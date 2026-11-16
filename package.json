@@ -1,0 +1,26 @@
+{
+  "name": "hotkey",
+  "private": true,
+  "packageManager": "bun@1.2.20",
+  "engines": {
+    "node": "24.6.0",
+    "bun": "1.2.20"
+  },
+  "scripts": {
+    "build": "turbo run build --cache=local:rw",
+    "check": "turbo run check --cache=local:rw",
+    "fmt": "turbo run fmt --cache=local:rw",
+    "fmt:check": "turbo run fmt:check --cache=local:rw",
+    "lint": "turbo run lint --cache=local:rw",
+    "test": "turbo run test --cache=local:rw",
+    "verify": "bun run fmt:check && bun run lint && bun run test",
+    "dev": "bun run --filter @hotkey/gpui-prototype dev"
+  },
+  "devDependencies": {
+    "turbo": "2.11.11"
+  },
+  "workspaces": [
+    "apps/*",
+    "prototypes/*"
+  ]
+}
