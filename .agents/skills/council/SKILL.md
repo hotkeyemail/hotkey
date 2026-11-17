@@ -14,7 +14,7 @@ Bring in three delegates to help with the user's request, usually for review
 or feedback. Use one strong model from each of three different providers, at
 high reasoning effort. If the user's instructions name council members, use
 those. Otherwise pick the latest flagship model from each provider, for
-example Claude Opus, GPT Sol, and Gemini Pro.
+example Kimi 2.7 Code, GPT Sol, and Gemini.
 
 In T3 Code, use `orchestrator_capabilities` to resolve the models, then
 `delegate_task` to start one delegate per model in parallel. Elsewhere, use
@@ -47,7 +47,7 @@ Rounds: 2
 | --- | --- | --- |
 | Kimi K2 Code | 7/10 | 9/10 |
 | GPT Sol | 8/10 | 10/10 |
-| Deepseek V4.1 Flash Free | 7/10 | 9/10 |
+| Gemini 3.8 Flash | 7/10 | 9/10 |
 ```
 
 If a delegate gives no score, write `no score`. Do not invent one.
