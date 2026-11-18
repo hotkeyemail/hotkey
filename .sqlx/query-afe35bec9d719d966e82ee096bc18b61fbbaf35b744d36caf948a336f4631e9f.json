@@ -1,0 +1,35 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT EXISTS(SELECT 1 FROM sync_scopes) AS \"started!: bool\",\n                      EXISTS(SELECT 1 FROM sync_scopes WHERE recent_complete = 0)\n                          AS \"recent_pending!: bool\",\n                      (EXISTS(SELECT 1 FROM sync_scopes WHERE backfill_complete = 0)\n                        OR EXISTS(SELECT 1 FROM messages JOIN message_locations USING (message_id)\n                                  WHERE body_complete = 0 AND remote_missing = 0))\n                          AS \"history_pending!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "started!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "recent_pending!: bool",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "history_pending!: bool",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "afe35bec9d719d966e82ee096bc18b61fbbaf35b744d36caf948a336f4631e9f"
+}

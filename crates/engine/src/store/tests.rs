@@ -1,9 +1,14 @@
-use std::path::PathBuf;
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 
-use sqlx::Connection;
+use sqlx::{Connection, SqliteConnection};
 
-use super::*;
-use crate::{Folder, RemoteLocation};
+use super::{AccountStore, DATABASE_FILE, MIGRATOR, StoreError};
+use crate::organize::MembershipModel;
+use crate::{
+    Change, Error, Folder, MailboxId, MessageId, NewMailbox, NewMessage, Page, PageCursor,
+    PagePosition, PageRequest, RemoteLocation, Role,
+};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -550,5 +555,43 @@ async fn existing_queued_changes_can_be_undone_after_the_outbox_migration() -> T
             .unread
     );
     assert_eq!(store.pending_operation_count().await?, 0);
+    Ok(())
+}
+
+async fn thread_count(store: &AccountStore) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar("SELECT COUNT(*) FROM threads")
+        .fetch_one(&store.readers)
+        .await
+}
+
+#[tokio::test]
+async fn deleting_a_message_removes_its_thread_unless_another_message_shares_it() -> TestResult {
+    let directory = DisposableDirectory::new("orphan-threads")?;
+    let (store, [inbox, ..]) = labelled_store(&directory.0).await?;
+    let shared = |reference: &str, arrival| NewMessage {
+        provider_thread: Some("shared-thread".into()),
+        ..located(arrival, &[inbox], reference)
+    };
+    store
+        .add_messages(&[
+            shared("a", 1),
+            shared("b", 2),
+            located(3, &[inbox], "alone"),
+        ])
+        .await?;
+    assert_eq!(thread_count(&store).await?, 2);
+
+    store.remove_location("account", "a").await?;
+    assert_eq!(
+        thread_count(&store).await?,
+        2,
+        "b still uses the shared thread"
+    );
+
+    store.remove_location("account", "b").await?;
+    assert_eq!(thread_count(&store).await?, 1, "the shared thread is gone");
+
+    store.remove_location("account", "alone").await?;
+    assert_eq!(thread_count(&store).await?, 0);
     Ok(())
 }

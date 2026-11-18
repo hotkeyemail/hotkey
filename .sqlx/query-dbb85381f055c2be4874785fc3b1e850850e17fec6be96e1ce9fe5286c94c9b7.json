@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE message_locations SET remote_missing = 0\n             WHERE scope = ? AND reference = ? AND remote_missing = 1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "dbb85381f055c2be4874785fc3b1e850850e17fec6be96e1ce9fe5286c94c9b7"
+}

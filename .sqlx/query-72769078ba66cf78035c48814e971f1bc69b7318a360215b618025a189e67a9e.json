@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT EXISTS(SELECT 1 FROM pending_operations WHERE message_id = ?)\n                       AS \"has_history!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "has_history!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "72769078ba66cf78035c48814e971f1bc69b7318a360215b618025a189e67a9e"
+}

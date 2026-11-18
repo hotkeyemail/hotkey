@@ -1,12 +1,12 @@
 //! Outbox writes and the confirmed state used to project queued changes.
+use super::mailboxes::{mailbox_exists, role_mailboxes};
 use super::{
-    AccountStore, DeltaRow, StoreError, WriteTransaction, delta_from_row, id_from_column,
-    membership_of, open_writer,
+    AccountStore, StoreError, WriteTransaction, id_from_column, membership_of, open_writer,
 };
 use crate::{
-    Error, MessageId, OperationId, OperationKind, OperationState, OutboxEntry, OutboxPage,
-    RemoteLocation,
-    organize::{Delta, MembershipModel, Organizable, deltas_between},
+    Change, Error, MailboxId, MessageId, OperationId, OperationKind, OperationState, OutboxEntry,
+    OutboxPage, RemoteLocation,
+    organize::{Delta, MembershipModel, Organizable, deltas_between, plan},
     provider::{ApplyResult, RemoteDelta, RemoteOperation},
 };
 use sqlx::Connection;
@@ -588,4 +588,92 @@ async fn remote_operation(
         locations,
         deltas: remote,
     }))
+}
+
+#[derive(sqlx::FromRow)]
+struct DeltaRow {
+    kind: String,
+    mailbox_id: Option<i64>,
+    unread: Option<i64>,
+}
+
+fn delta_from_row(row: DeltaRow) -> Result<Delta, StoreError> {
+    let mailbox = || {
+        row.mailbox_id
+            .ok_or(StoreError::Corrupt)
+            .and_then(id_from_column)
+            .map(MailboxId)
+    };
+    match row.kind.as_str() {
+        "add_mailbox" => Ok(Delta::AddMailbox(mailbox()?)),
+        "remove_mailbox" => Ok(Delta::RemoveMailbox(mailbox()?)),
+        "set_unread" => Ok(Delta::SetUnread(
+            row.unread.ok_or(StoreError::Corrupt)? != 0,
+        )),
+        _ => Err(StoreError::Corrupt),
+    }
+}
+
+impl AccountStore {
+    /// Applies `change` and queues its deltas for synchronization in one
+    /// transaction. Returns its receipt ID, or `None` when nothing changed.
+    pub(crate) async fn record(
+        &self,
+        id: MessageId,
+        change: &Change,
+        model: MembershipModel,
+    ) -> Result<Option<OperationId>, Error> {
+        let message_id = i64::from(id.0);
+        let mut guard = self.writer.lock().await;
+        let mut transaction = open_writer(&mut guard)?.begin().await?;
+        let unread = sqlx::query_scalar!(
+            "SELECT unread FROM messages WHERE message_id = ?",
+            message_id
+        )
+        .fetch_optional(&mut *transaction)
+        .await?;
+        let Some(unread) = unread else {
+            return Err(Error::MessageNotFound);
+        };
+        if let Change::RestoreMailboxes(mailboxes) = change {
+            for &mailbox in mailboxes {
+                if !mailbox_exists(&mut transaction, mailbox).await? {
+                    return Err(Error::MailboxNotFound);
+                }
+            }
+        }
+
+        let before = Organizable {
+            membership: membership_of(&mut transaction, message_id).await?,
+            unread: unread != 0,
+        };
+        let roles = role_mailboxes(&mut transaction).await?;
+        let (after, deltas) = plan(change, &before, &roles, model)?;
+        if deltas.is_empty() {
+            // Dropping the transaction rolls it back; nothing was written.
+            return Ok(None);
+        }
+        let deleted: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM message_locations WHERE message_id = ?)
+                AND NOT EXISTS(SELECT 1 FROM message_locations WHERE message_id = ? AND remote_missing = 0)",
+        ).bind(message_id).bind(message_id).fetch_one(&mut *transaction).await?;
+        if deleted {
+            return Err(Error::OperationUnavailable);
+        }
+        save_initial_base(&mut transaction, message_id, &before).await?;
+        let id = record_deltas(&mut transaction, message_id, &deltas, true).await?;
+        write_projection(&mut transaction, message_id, &after).await?;
+        transaction.commit().await?;
+        self.notify_change();
+        Ok(Some(id))
+    }
+
+    /// How many recorded operations the provider has not confirmed yet.
+    pub(crate) async fn pending_operation_count(&self) -> Result<u32, StoreError> {
+        let count =
+            sqlx::query_scalar!(r#"SELECT COUNT(*) AS "count!: i64" FROM pending_operations WHERE status IN ('queued', 'failed', 'uncertain')"#)
+                .fetch_one(&self.readers)
+                .await?;
+        u32::try_from(count).map_err(|_| StoreError::Corrupt)
+    }
 }

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM message_locations WHERE scope = ? AND reference = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "693bb1f5dfb6d4dc5687a227cda832698863bc95691522bf4c6a9cdfd3f218b1"
+}

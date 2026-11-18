@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE messages\n             SET sender = ?, subject = ?, body = ?, rfc_message_id = ?, body_complete = 1\n             WHERE message_id = (SELECT message_id FROM message_locations\n                                 WHERE scope = ? AND reference = ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "8f5776d689b45ddefe76528e825cf8f2232520c8def56f0d86d6541987402e41"
+}

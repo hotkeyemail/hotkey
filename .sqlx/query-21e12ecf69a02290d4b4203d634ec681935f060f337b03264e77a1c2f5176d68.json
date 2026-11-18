@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT reference FROM message_locations\n               WHERE scope = ?1 AND (?2 IS NULL OR reference > ?2)\n               ORDER BY reference LIMIT 100",
+  "describe": {
+    "columns": [
+      {
+        "name": "reference",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "message_locations",
+            "name": "reference"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "21e12ecf69a02290d4b4203d634ec681935f060f337b03264e77a1c2f5176d68"
+}

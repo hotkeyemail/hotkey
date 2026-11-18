@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "INSERT INTO messages\n               (thread_id, received_at, sender, subject, body, unread, rfc_message_id)\n           VALUES (?, ?, ?, ?, ?, ?, ?)\n           RETURNING message_id AS \"message_id!\"",
+  "query": "INSERT INTO messages\n               (thread_id, received_at, sender, subject, body, unread, rfc_message_id,\n                body_complete)\n           VALUES (?, ?, ?, ?, ?, ?, ?, ?)\n           RETURNING message_id AS \"message_id!\"",
   "describe": {
     "columns": [
       {
@@ -16,11 +16,11 @@
       }
     ],
     "parameters": {
-      "Right": 7
+      "Right": 8
     },
     "nullable": [
       null
     ]
   },
-  "hash": "a6fc44409fef6ac4dd06fc67edfbbb18a9bd1aea0d2b62b3a0817b0da1b990df"
+  "hash": "28a1b6b65689105f64478ce16f3335010037f1e96e4820fffe2273bed429017c"
 }
