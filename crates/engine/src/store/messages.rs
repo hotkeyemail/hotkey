@@ -49,6 +49,7 @@ pub(super) fn message_from_row(
         body: row.body,
         body_complete: row.body_complete != 0,
         state: MessageState {
+            starred: roles.is_starred(&mailboxes),
             folder: roles.folder_of(&mailboxes),
             unread: row.unread != 0,
         },

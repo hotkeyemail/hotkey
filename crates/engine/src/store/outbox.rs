@@ -635,11 +635,16 @@ impl AccountStore {
         let Some(unread) = unread else {
             return Err(Error::MessageNotFound);
         };
-        if let Change::RestoreMailboxes(mailboxes) = change {
-            for &mailbox in mailboxes {
-                if !mailbox_exists(&mut transaction, mailbox).await? {
-                    return Err(Error::MailboxNotFound);
-                }
+        let named_mailboxes: &[MailboxId] = match change {
+            Change::RestoreMailboxes(mailboxes) => mailboxes,
+            Change::AddLabel(mailbox) | Change::RemoveLabel(mailbox) => {
+                std::slice::from_ref(mailbox)
+            }
+            _ => &[],
+        };
+        for &mailbox in named_mailboxes {
+            if !mailbox_exists(&mut transaction, mailbox).await? {
+                return Err(Error::MailboxNotFound);
             }
         }
 

@@ -748,3 +748,78 @@ async fn read_state_changes_cost_no_index_maintenance_but_text_changes_do() -> T
     );
     Ok(())
 }
+
+/// Walks every page of `mailbox` from newest to oldest, then back from the oldest
+/// page towards the newest. Returns arrival times in both walks, newest first.
+/// Walking back should yield exactly the pages before the oldest one.
+async fn walk_both_ways(
+    store: &AccountStore,
+    mailbox: MailboxId,
+    page_size: u32,
+) -> Result<(Vec<i64>, Vec<i64>, usize), Box<dyn std::error::Error>> {
+    let mut forward = Vec::new();
+    let mut position = PagePosition::Newest;
+    let (last_page_newer, last_page_length) = loop {
+        let page = store
+            .mailbox_page(ACCOUNT, mailbox, PageRequest::new(position, page_size)?)
+            .await?
+            .ok_or("the mailbox exists")?;
+        forward.extend(arrivals(&page));
+        match page.older {
+            Some(older) => position = PagePosition::OlderThan(older),
+            None => break (page.newer, page.messages.len()),
+        }
+    };
+
+    let mut backward = Vec::new();
+    let mut newer = last_page_newer;
+    while let Some(cursor) = newer {
+        let request = PageRequest::new(PagePosition::NewerThan(cursor), page_size)?;
+        let page = store
+            .mailbox_page(ACCOUNT, mailbox, request)
+            .await?
+            .ok_or("the mailbox exists")?;
+        backward.splice(0..0, arrivals(&page));
+        newer = page.newer;
+    }
+    Ok((forward, backward, last_page_length))
+}
+
+#[tokio::test]
+async fn small_and_large_mailboxes_page_identically_in_both_directions() -> TestResult {
+    let directory = DisposableDirectory::new("mailbox-pages")?;
+    let (store, [inbox, _, projects]) = labelled_store(&directory.0).await?;
+    // 2,500 Inbox messages, more than the small-mailbox limit, so they are paged
+    // in arrival order; every 500th is also labelled Projects (5 messages, paged by
+    // sorting the members).
+    let messages: Vec<NewMessage> = (1..=2_500)
+        .map(|arrival| {
+            if arrival % 500 == 0 {
+                message(arrival, &[inbox, projects])
+            } else {
+                message(arrival, &[inbox])
+            }
+        })
+        .collect();
+    store.add_messages(&messages).await?;
+
+    for (mailbox, page_size, expected) in [
+        (inbox, 100, (1..=2_500).rev().collect::<Vec<i64>>()),
+        (projects, 2, vec![2_500, 2_000, 1_500, 1_000, 500]),
+    ] {
+        let (forward, backward, last_page_length) =
+            walk_both_ways(&store, mailbox, page_size).await?;
+        assert_eq!(
+            forward, expected,
+            "{mailbox:?}: newest first, nothing skipped"
+        );
+        let before_last_page = &expected[..expected.len() - last_page_length];
+        assert_eq!(backward, before_last_page, "{mailbox:?}: walking back");
+    }
+
+    let missing = store
+        .mailbox_page(ACCOUNT, MailboxId(999), PageRequest::newest(10)?)
+        .await?;
+    assert!(missing.is_none());
+    Ok(())
+}

@@ -24,6 +24,8 @@ pub enum Folder {
 pub struct MessageState {
     pub folder: Folder,
     pub unread: bool,
+    /// In the account's Starred mailbox.
+    pub starred: bool,
 }
 
 /// One requested change. Each sets a value rather than toggling one, so a
@@ -37,6 +39,13 @@ pub enum Change {
     RestoreMailboxes(Vec<MailboxId>),
     /// Undo a particular recording. The engine owns the inverse and validates its target.
     Undo(OperationId),
+    /// Stars or unstars: membership of the mailbox with the Starred role. Only on
+    /// providers with labels; folder providers keep stars as a flag, not a folder.
+    SetStarred(bool),
+    /// Applies a label: a mailbox without a role. Only on providers with labels.
+    AddLabel(MailboxId),
+    /// Removes a label. Only on providers with labels.
+    RemoveLabel(MailboxId),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,11 +77,15 @@ pub(crate) enum Delta {
 }
 
 /// The account's mailboxes with the roles that organizing relies on.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct RoleMailboxes {
     pub inbox: Option<MailboxId>,
     pub archive: Option<MailboxId>,
     pub trash: Option<MailboxId>,
+    pub starred: Option<MailboxId>,
+    /// Mailboxes with any other role (Sent, Drafts, Spam, All). They are the
+    /// provider's own, never labels a person applies.
+    pub other_roles: BTreeSet<MailboxId>,
 }
 
 impl RoleMailboxes {
@@ -86,6 +99,17 @@ impl RoleMailboxes {
         } else {
             Folder::Archive
         }
+    }
+
+    pub fn is_starred(&self, membership: &BTreeSet<MailboxId>) -> bool {
+        self.starred
+            .is_some_and(|starred| membership.contains(&starred))
+    }
+
+    /// Whether `mailbox` is a label: a mailbox without a role.
+    fn is_label(&self, mailbox: MailboxId) -> bool {
+        let roles = [self.inbox, self.archive, self.trash, self.starred];
+        !roles.contains(&Some(mailbox)) && !self.other_roles.contains(&mailbox)
     }
 
     fn mailbox_for(&self, folder: Folder) -> Option<MailboxId> {
@@ -153,9 +177,46 @@ pub(crate) fn plan(
                 unread: before.unread,
             }
         }
+        Change::SetStarred(starred) => {
+            let mailbox = roles.starred.ok_or(Error::OrganizeUnavailable)?;
+            labelled(before, model, mailbox, *starred)?
+        }
+        Change::AddLabel(mailbox) | Change::RemoveLabel(mailbox) => {
+            if !roles.is_label(*mailbox) {
+                return Err(Error::OrganizeUnavailable);
+            }
+            labelled(
+                before,
+                model,
+                *mailbox,
+                matches!(change, Change::AddLabel(_)),
+            )?
+        }
     };
     let deltas = deltas_between(before, &after);
     Ok((after, deltas))
+}
+
+/// `before` with `mailbox` added or removed, on providers with labels.
+fn labelled(
+    before: &Organizable,
+    model: MembershipModel,
+    mailbox: MailboxId,
+    present: bool,
+) -> Result<Organizable, Error> {
+    if model == MembershipModel::Folders {
+        return Err(Error::OrganizeUnavailable);
+    }
+    let mut membership = before.membership.clone();
+    if present {
+        membership.insert(mailbox);
+    } else {
+        membership.remove(&mailbox);
+    }
+    Ok(Organizable {
+        membership,
+        unread: before.unread,
+    })
 }
 
 fn membership_after_move(
@@ -291,16 +352,22 @@ mod tests {
     const ARCHIVE: MailboxId = MailboxId(2);
     const TRASH: MailboxId = MailboxId(3);
     const PROJECTS: MailboxId = MailboxId(4);
+    const STARRED: MailboxId = MailboxId(5);
+    const SENT: MailboxId = MailboxId(6);
 
     const LABEL_ROLES: RoleMailboxes = RoleMailboxes {
         inbox: Some(INBOX),
         archive: None,
         trash: Some(TRASH),
+        starred: Some(STARRED),
+        other_roles: BTreeSet::new(),
     };
     const FOLDER_ROLES: RoleMailboxes = RoleMailboxes {
         inbox: Some(INBOX),
         archive: Some(ARCHIVE),
         trash: Some(TRASH),
+        starred: None,
+        other_roles: BTreeSet::new(),
     };
 
     fn message_in(mailboxes: &[MailboxId]) -> Organizable {
@@ -419,5 +486,104 @@ mod tests {
         assert_eq!(deltas, [Delta::SetUnread(false)]);
         assert_eq!(deltas[0].inverse(), Delta::SetUnread(true));
         Ok(())
+    }
+
+    #[test]
+    fn starring_adds_the_starred_mailbox_and_keeps_everything_else() -> Result<(), Error> {
+        let before = message_in(&[INBOX, PROJECTS]);
+        let (after, deltas) = plan(
+            &Change::SetStarred(true),
+            &before,
+            &LABEL_ROLES,
+            MembershipModel::Labels,
+        )?;
+        assert_eq!(after.membership, BTreeSet::from([INBOX, PROJECTS, STARRED]));
+        assert_eq!(deltas, [Delta::AddMailbox(STARRED)]);
+        assert!(LABEL_ROLES.is_starred(&after.membership));
+
+        let (unstarred, _) = plan(
+            &Change::SetStarred(false),
+            &after,
+            &LABEL_ROLES,
+            MembershipModel::Labels,
+        )?;
+        assert_eq!(unstarred.membership, before.membership);
+        Ok(())
+    }
+
+    #[test]
+    fn archiving_keeps_a_star() -> Result<(), Error> {
+        let before = message_in(&[INBOX, STARRED]);
+        let (after, _) = plan(
+            &Change::Move(Folder::Archive),
+            &before,
+            &LABEL_ROLES,
+            MembershipModel::Labels,
+        )?;
+        assert_eq!(after.membership, BTreeSet::from([STARRED]));
+        Ok(())
+    }
+
+    #[test]
+    fn labels_apply_and_remove_only_on_label_providers() -> Result<(), Error> {
+        let before = message_in(&[INBOX]);
+        let (labelled, deltas) = plan(
+            &Change::AddLabel(PROJECTS),
+            &before,
+            &LABEL_ROLES,
+            MembershipModel::Labels,
+        )?;
+        assert_eq!(deltas, [Delta::AddMailbox(PROJECTS)]);
+        let (unlabelled, _) = plan(
+            &Change::RemoveLabel(PROJECTS),
+            &labelled,
+            &LABEL_ROLES,
+            MembershipModel::Labels,
+        )?;
+        assert_eq!(unlabelled.membership, before.membership);
+
+        let on_folders = plan(
+            &Change::AddLabel(PROJECTS),
+            &before,
+            &FOLDER_ROLES,
+            MembershipModel::Folders,
+        );
+        assert_eq!(on_folders, Err(Error::OrganizeUnavailable));
+        Ok(())
+    }
+
+    #[test]
+    fn role_mailboxes_are_not_labels() {
+        let mut roles = LABEL_ROLES;
+        roles.other_roles.insert(SENT);
+        for role_mailbox in [INBOX, TRASH, STARRED, SENT] {
+            let result = plan(
+                &Change::AddLabel(role_mailbox),
+                &message_in(&[INBOX]),
+                &roles,
+                MembershipModel::Labels,
+            );
+            assert_eq!(result, Err(Error::OrganizeUnavailable), "{role_mailbox:?}");
+        }
+    }
+
+    #[test]
+    fn starring_without_a_starred_mailbox_or_on_folders_is_unavailable() {
+        let no_star = RoleMailboxes {
+            starred: None,
+            ..LABEL_ROLES
+        };
+        for (roles, model) in [
+            (&no_star, MembershipModel::Labels),
+            (&FOLDER_ROLES, MembershipModel::Folders),
+        ] {
+            let result = plan(
+                &Change::SetStarred(true),
+                &message_in(&[INBOX]),
+                roles,
+                model,
+            );
+            assert_eq!(result, Err(Error::OrganizeUnavailable));
+        }
     }
 }

@@ -353,6 +353,7 @@ impl MailProvider for FakeProvider {
                 Shape::Labels => vec![
                     mailbox("INBOX", Some(Role::Inbox)),
                     mailbox("TRASH", Some(Role::Trash)),
+                    mailbox("STARRED", Some(Role::Starred)),
                     mailbox("Projects", None),
                 ],
                 Shape::Folders => vec![

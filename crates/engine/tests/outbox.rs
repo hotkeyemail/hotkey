@@ -305,3 +305,54 @@ async fn outstanding_operations_are_pageable_and_finished_undo_history_is_bounde
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn a_star_and_a_label_reach_the_provider_and_survive_the_next_sync() -> TestResult {
+    let (test, provider, target) = setup(Shape::Labels).await?;
+    provider.enable_push();
+    let engine = &test.engine;
+    let projects = engine
+        .mailboxes(ACCOUNT)
+        .await?
+        .into_iter()
+        .find(|mailbox| mailbox.name == "Projects")
+        .ok_or("the fake has a Projects label")?
+        .id;
+
+    record(engine, target, Change::SetStarred(true)).await?;
+    record(engine, target, Change::AddLabel(projects)).await?;
+    let local = engine.message(ACCOUNT, target.message_id).await?;
+    assert!(local.state.starred, "starring shows at once");
+    assert!(local.mailboxes.contains(&projects));
+
+    synchronize(engine, &provider).await?;
+
+    let pushed: Vec<RemoteDelta> = provider
+        .applied()
+        .into_iter()
+        .flat_map(|(_, deltas)| deltas)
+        .collect();
+    assert!(pushed.contains(&RemoteDelta::AddMailbox("STARRED".into())));
+    assert!(pushed.contains(&RemoteDelta::AddMailbox("Projects".into())));
+    let synced = engine.message(ACCOUNT, target.message_id).await?;
+    assert!(
+        synced.state.starred,
+        "the provider's own state now says starred"
+    );
+    assert!(synced.mailboxes.contains(&projects));
+    Ok(())
+}
+
+#[tokio::test]
+async fn stars_and_labels_are_refused_where_the_provider_has_folders() -> TestResult {
+    let (test, _provider, target) = setup(Shape::Folders).await?;
+    let result = test
+        .engine
+        .execute(Command {
+            target,
+            change: Change::SetStarred(true),
+        })
+        .await;
+    assert_eq!(result, Err(Error::OrganizeUnavailable));
+    Ok(())
+}
