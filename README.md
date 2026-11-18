@@ -6,7 +6,7 @@
 
 Hotkey is a planned keyboard-driven, offline-first desktop email client for technical people. It starts on macOS, with a provider-independent Rust engine and future desktop platforms in mind.
 
-The initial Tauri desktop scaffold uses React/TypeScript with Vite and an independent Rust engine. It displays temporary synthetic mail across two accounts with generated Rust-to-TypeScript bindings. Real provider integration, persistence and remaining framework acceptance checks are still ahead. No release date is committed.
+The initial Tauri desktop scaffold uses React/TypeScript with Vite and an independent Rust engine. Gmail accounts connect through Google sign-in with credentials in the macOS Keychain, and each account's mail is stored locally by the engine. Mail synchronization, sending and remaining framework acceptance checks are still ahead. No release date is committed.
 
 - [Project specification](docs/project-spec.md)
 - [Milestones and backlog](docs/roadmap.md)

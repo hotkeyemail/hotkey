@@ -16,7 +16,9 @@ bun run dev
 
 Tauri starts Vite directly, with React HMR, generated TanStack hash routes and
 Tailwind's official Vite plugin. No custom supervisor, CSS watcher, hosted service
-or provider account is needed for synthetic development and ordinary checks.
+or provider account is needed for ordinary checks. Running the app and seeing
+mail needs a Gmail development account and a Google OAuth client (see below);
+automated tests use synthetic data only.
 Initial dependency downloads require network access.
 
 ## Commands
@@ -62,7 +64,7 @@ apps/desktop/src-tauri/scripts/sqlx-prepare.sh --check  # drift check
 
 The script builds a disposable database under `target/sqlx-dev` from the application
 migrations (`apps/desktop/src-tauri/migrations`), the per-account mail migrations
-(`apps/desktop/src-tauri/mail-migrations`) and the storage probe's synthetic schema, and needs the `sqlite3` command-line tool. Commit `.sqlx/` with the query or
+(`crates/engine/migrations`) and the storage probe's synthetic schema, and needs the `sqlite3` command-line tool. It runs SQLx from the workspace root so every crate's test-only queries are included. Commit `.sqlx/` with the query or
 migration change. Never point `DATABASE_URL` at user mail. The CLI's own SQLite is
 unrelated to the application's linked engine. The probe's tests run with
 `cargo test -p hotkey-desktop --example storage_probe --locked`; they are not part

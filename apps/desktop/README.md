@@ -4,11 +4,12 @@ Tauri hosts a React/TypeScript frontend built with Vite, shadcn Base UI Lyra,
 Tailwind and file-based TanStack Router routes using hash history. Rust owns
 mailbox behavior through the independent `hotkey-engine` crate.
 
-The inbox contains two synthetic, temporary, read-only accounts. Select an account,
-use arrow keys within the message list, or page through messages. Plain text is
-rendered as text; no email HTML or external resources are loaded. No real provider,
-credentials, durable mail persistence or sending exists yet. Composer and stars
-are explicit temporary previews owned by the Rust engine.
+Connect a Gmail account from the onboarding account step (needs a Google OAuth
+client; see `docs/development.md`). Each account's mail is stored locally by the
+engine, but synchronization does not exist yet, so a connected inbox is empty.
+Plain text is rendered as text; no email HTML or external resources are loaded.
+Sending does not exist yet. Composer and stars are explicit temporary previews
+owned by the Rust engine.
 
 From the repository root:
 

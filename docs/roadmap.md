@@ -12,15 +12,16 @@ Roadmap restructured on 2026-11-18 to follow that design.
   first-run onboarding (sign-in still simulated) and window chrome.
 - **Accounts:** durable lifecycle, recovery and status in Rust; macOS Keychain
   credential store; Google OAuth with identity scopes. The live Google flow
-  passed on a development client (2026-11-18). Not yet wired into the onboarding
-  UI.
-- **Engine:** pure account rules, an async `Mailbox` seam, a first organizing
-  command slice (archive, trash, read state, undo) and synthetic demo accounts,
-  which are being removed in favor of real providers
+  passed on a development client (2026-11-18). Sign-in now requests full Gmail
+  access and runs from the onboarding account step.
+- **Engine:** pure account rules, per-account SQLite mail storage opened and
+  removed by the account lifecycle, and a first organizing command slice (archive,
+  trash, read state, undo). Demo accounts are gone; connected Gmail accounts start
+  with empty local mail until synchronization exists
   ([decision](decisions.md#accounts-drive-the-engine-providers-first--2026-11-18)).
-- **Storage:** per-account `mail.sqlite` in desktop Rust holds message state and
-  pending changes only, ahead of the storage gate. No headers, bodies, attachments
-  or search are stored yet.
+- **Storage:** each account's `accounts/<id>/mail.sqlite` is engine-owned and
+  holds plain-text messages, their state and pending changes, ahead of the storage
+  gate. No raw MIME, attachments or search are stored yet.
 - **Not started:** engine-owned storage, synchronization, provider mail access,
   sending, drafts, search, attachment storage and the relay.
 
@@ -53,21 +54,29 @@ for automated tests. Follows build steps 1–5 of the
 - [x] Durable account lifecycle, recovery and status observation in Rust.
 - [x] macOS Keychain credential store and Google OAuth adapter (identity scopes).
 - [x] Live Google sign-in on a development client.
-- [ ] Lifecycle events open, start, pause and remove engine accounts under
-  `accounts/<id>/`, with removal disclosure and an interrupted-removal sweep.
-- [ ] Engine access-token interface implemented from the Keychain refresh token.
-- [ ] Synchronization status dimension fed by the engine.
-- [ ] Request `https://mail.google.com/` with `openid email` at sign-in; existing
-  identity-only accounts reconnect once.
-- [ ] Replace the simulated onboarding sign-in with the real lifecycle.
-- [ ] Remove the synthetic demo accounts and `fixture-mail/` databases.
+- [x] Lifecycle events open and remove engine accounts under `accounts/<id>/`,
+  with an interrupted-removal sweep at startup; `Engine::unsent_work` counts what
+  a removal would destroy.
+- [ ] Start and pause per-account sync workers from lifecycle events (with the
+  sync core in build step 3).
+- [ ] Show the removal disclosure in an account-removal UI (none exists yet).
+- [ ] Engine access-token interface implemented from the Keychain refresh token
+  (with its first consumer, the Gmail adapter).
+- [ ] Synchronization status dimension fed by the engine (once fetching exists).
+- [x] Request `https://mail.google.com/` with `openid email` at sign-in and decline
+  sign-ins that do not grant it; existing identity-only accounts reconnect once.
+- [x] Replace the simulated onboarding sign-in with the real lifecycle (Gmail;
+  IMAP and Outlook are listed as not available yet).
+- [x] Remove the synthetic demo accounts and `fixture-mail/` databases.
 
 ### Domain and storage
 
 - [x] First organizing command slice: archive, trash, read state and undo with
   typed outcomes, shared by shortcuts, menu and toolbar over one IPC command.
-- [ ] Move Tokio and SQLx into the engine (recorded scope change) and move
+- [x] Move Tokio and SQLx into the engine (recorded scope change) and move
   per-account mail storage from desktop `persistence/mail.rs` into the engine.
+  The database opener with the shared durability settings is the engine's; the
+  desktop's `app.sqlite` uses it too.
 - [ ] Domain model: internal IDs with provider reference mapping, set-of-mailboxes
   membership with fixed roles, logical messages with remote locations, provider
   or engine threading, conversation-level actions.

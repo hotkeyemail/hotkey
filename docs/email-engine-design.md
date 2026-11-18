@@ -501,7 +501,7 @@ the engine owns its mail.
 | Reconnect, same identity | Resume the worker; mail and outbox kept. |
 | Refresh rejected during sync | Report to `credentials_rejected`; reconnect required; worker paused, outbox kept. |
 | Disconnect | Pause the worker, then the lifecycle deletes credentials; local mail kept. |
-| Remove | Engine reports unsent drafts and pending operations for the confirmation; removal recorded as pending, `accounts/<id>/` deleted, then the row; startup sweeps interrupted removals. |
+| Remove | Engine reports unsent drafts and pending operations for the confirmation; the row is deleted first (it is the authority), then `accounts/<id>/`; the startup sweep deletes mail whose row is gone, so no separate pending-removal flag is needed. |
 
 Sign-in requests `openid email https://mail.google.com/`. The engine obtains
 access tokens through an interface implemented by desktop Rust from the Keychain
@@ -525,12 +525,14 @@ dependencies, not a new adoption.
 
 ## Relationship to existing code
 
-- `crates/engine` today has pure account rules, an async `Mailbox` seam, an
-  organizing `Command`/`Change` model with a single `Folder`, a session preview and
-  synthetic demo accounts. The demo accounts are removed in build step 1. The single-folder model becomes set membership with roles;
-  `PageRequest { offset, limit }` becomes keyset pagination.
-- `apps/desktop/src-tauri/src/persistence/mail.rs` stores message state and
-  pending changes per account. Its content moves into the engine store in build
-  step 1. Its rule that pending changes record the value they set carries over.
+- Build step 1 is implemented: the engine owns per-account storage
+  (`crates/engine/src/store`) and the account registry
+  (`crates/engine/src/registry.rs`); the lifecycle opens and removes accounts; the
+  demo accounts and the `Mailbox` seam are gone. Pending changes still record the
+  value they set. Sync workers, the access-token interface and the sync status
+  dimension arrive with their first consumer in build step 3.
+- The organizing model still has a single `Folder`; it becomes set membership
+  with roles, and `PageRequest { offset, limit }` becomes keyset pagination, in
+  build step 2.
 - The `organize_message` IPC command and the frontend re-read-after-command flow
   remain; change events later replace time-based freshness.
