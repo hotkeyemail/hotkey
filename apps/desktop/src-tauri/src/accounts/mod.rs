@@ -11,6 +11,8 @@
 //!   OS, real providers and tests.
 mod attempts;
 mod credentials;
+#[cfg(unix)]
+mod development_store;
 mod google;
 mod keychain;
 mod lifecycle;
@@ -22,6 +24,8 @@ mod tests;
 use std::fmt;
 
 pub use credentials::{CredentialStore, Credentials};
+#[cfg(unix)]
+pub use development_store::DevelopmentCredentialStore;
 pub use google::GoogleProvider;
 pub use keychain::KeychainCredentialStore;
 pub use lifecycle::{AccountLifecycle, LifecycleConfig};

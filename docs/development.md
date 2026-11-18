@@ -133,11 +133,14 @@ builds depend on the environment alone. This also applies to the opt-in live tes
 
 Google issues a secret to desktop clients but does not treat it as confidential.
 Without both values the app starts normally and reports sign-in as not set up.
-Credentials are stored in the macOS Keychain under the service `dev.hotkey.desktop`;
-account metadata is in `app.sqlite` inside the app data directory. There is no
-accounts screen yet. From the webview developer tools you can drive the generated
-commands, for example
-`await window.__TAURI_INTERNALS__.invoke("connect_account", { accountId: null })`.
+Release builds store credentials in the macOS Keychain under the service
+`dev.hotkey.desktop`. Debug builds are unsigned, so the Keychain would ask for your
+login password after every rebuild; they store credentials instead in
+`development-credentials/` inside the app data directory, one owner-only file per
+account. Those files are **not encrypted**: use development accounts only. Set
+`HOTKEY_DEV_KEYCHAIN=1` to make a debug build use the Keychain. Account metadata is
+in `app.sqlite` and each account's mail in `accounts/<id>/` inside the app data
+directory. Connect an account from the onboarding account step.
 
 Opt-in checks (they touch real machine state and are excluded from `bun run test`):
 

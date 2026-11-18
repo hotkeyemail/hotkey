@@ -755,3 +755,13 @@ Build step 2 of the [email engine design](email-engine-design.md#build-order):
   or parses it, and it avoids 64-bit integers, which the bindings cannot carry.
   Going back past the start shows the full newest page. The inbox footer shows
   "n of total"; position ranges are not computed.
+
+## Development credential store — 2026-11-18
+
+The user asked to stop the Keychain password prompts during development. Debug
+builds are unsigned, so each rebuild looks like a new application to the macOS
+Keychain. Debug builds on Unix now store credentials in owner-only files under
+`development-credentials/` in the app data directory (atomic, durable writes);
+`HOTKEY_DEV_KEYCHAIN=1` opts back into the Keychain. The files are not encrypted,
+so they suit development accounts only. Release builds always use the OS
+credential store, as the security defaults require.

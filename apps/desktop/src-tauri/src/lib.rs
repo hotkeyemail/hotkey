@@ -122,6 +122,30 @@ fn provider_from_environment() -> std::sync::Arc<dyn accounts::IdentityProvider>
     }
 }
 
+/// Set to `1` to make a debug build use the OS credential store anyway.
+const DEVELOPMENT_KEYCHAIN_VARIABLE: &str = "HOTKEY_DEV_KEYCHAIN";
+
+/// Where sign-in credentials live: the OS credential store in release builds.
+/// Debug builds are unsigned, so the macOS Keychain would ask for the login
+/// password after every rebuild; they use a private, unencrypted file store
+/// instead unless `HOTKEY_DEV_KEYCHAIN=1` (see docs/development.md).
+fn credential_store(
+    data_directory: &std::path::Path,
+    keychain_service: &str,
+) -> std::sync::Arc<dyn accounts::CredentialStore> {
+    let use_development_store = cfg!(all(debug_assertions, unix))
+        && std::env::var(DEVELOPMENT_KEYCHAIN_VARIABLE).as_deref() != Ok("1");
+    #[cfg(unix)]
+    if use_development_store {
+        return std::sync::Arc::new(accounts::DevelopmentCredentialStore::new(
+            data_directory.join("development-credentials"),
+        ));
+    }
+    #[cfg(not(unix))]
+    let _ = (use_development_store, data_directory);
+    std::sync::Arc::new(accounts::KeychainCredentialStore::new(keychain_service))
+}
+
 /// # Errors
 /// Returns a sanitized startup error if storage setup or native startup fails.
 pub fn run() -> Result<(), &'static str> {
@@ -131,9 +155,7 @@ pub fn run() -> Result<(), &'static str> {
         .setup(|app| {
             use tauri::Manager;
             let data_directory = app.path().app_data_dir()?;
-            let credentials = std::sync::Arc::new(accounts::KeychainCredentialStore::new(
-                app.config().identifier.clone(),
-            ));
+            let credentials = credential_store(&data_directory, &app.config().identifier);
             // Startup is the one place that waits for storage: the window needs the
             // account and mailbox snapshots, and opening plus migrating takes
             // milliseconds per database.
@@ -166,10 +188,7 @@ mod tests {
 
         let (engine, lifecycle) = start_accounts(
             directory.clone(),
-            std::sync::Arc::new(accounts::KeychainCredentialStore::new(format!(
-                "dev.hotkey.desktop.test-startup-{}",
-                std::process::id()
-            ))),
+            credential_store(&directory, "dev.hotkey.desktop.test-startup"),
             std::sync::Arc::new(accounts::UnavailableProvider),
         )
         .await?;
