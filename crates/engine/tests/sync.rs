@@ -80,7 +80,10 @@ async fn the_first_sync_shows_recent_mail_and_backfill_fills_in_history() -> Tes
             .await?
             .messages
             .remove(0);
-        assert_eq!(newest.sender, "Fixture Sender", "parsed from raw MIME");
+        assert_eq!(
+            newest.sender, "Fixture Sender · sender@example.test",
+            "parsed from raw MIME"
+        );
         assert!(newest.body.contains("Synthetic body for Message 5"));
         assert!(newest.state.unread);
     }

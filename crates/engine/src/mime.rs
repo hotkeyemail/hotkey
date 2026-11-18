@@ -52,9 +52,16 @@ fn sender_name(from: &AddressList<'_>) -> String {
         return String::new();
     };
     let name = first.name().map(str::trim).filter(|name| !name.is_empty());
-    name.or_else(|| first.address())
-        .unwrap_or_default()
-        .to_owned()
+    let address = first
+        .address()
+        .map(str::trim)
+        .filter(|addr| !addr.is_empty());
+    match (name, address) {
+        (Some(name), Some(address)) if name != address => format!("{name} · {address}"),
+        (Some(name), _) => name.to_owned(),
+        (None, Some(address)) => address.to_owned(),
+        (None, None) => String::new(),
+    }
 }
 
 #[cfg(test)]
@@ -71,7 +78,7 @@ Message-ID: <plans-1@example.test>\r\n\
 \r\n\
 See you at ten.\r\n";
         let parsed = parse(raw);
-        assert_eq!(parsed.sender, "Ana Silva");
+        assert_eq!(parsed.sender, "Ana Silva · ana@example.test");
         assert_eq!(parsed.subject, "Plans for Thursday");
         assert_eq!(parsed.body.trim_end(), "See you at ten.");
         assert_eq!(parsed.sent_at, Some(1_700_000_000_000));
