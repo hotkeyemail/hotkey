@@ -97,7 +97,7 @@ pub async fn toggle_star(
     target: MessageTarget,
     engine: tauri::State<'_, Engine>,
 ) -> Result<SessionPreview, CommandError> {
-    Ok(engine.toggle_star(target.into())?.into())
+    Ok(engine.toggle_star(target.into()).await?.into())
 }
 
 #[tauri::command]
@@ -132,5 +132,5 @@ pub async fn prepare_reply(
         account_id: AccountId(request.account_id),
         message_id: MessageId(request.message_id),
     };
-    Ok(engine.prepare_reply(target, mode)?.into())
+    Ok(engine.prepare_reply(target, mode).await?.into())
 }

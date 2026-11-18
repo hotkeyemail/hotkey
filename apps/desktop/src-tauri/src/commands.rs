@@ -9,6 +9,7 @@ pub struct Account {
     label: String,
     provider_label: String,
     can_read_inbox: bool,
+    can_organize: bool,
 }
 
 #[derive(Deserialize, Type)]
@@ -46,6 +47,7 @@ pub enum CommandError {
     SourceUnavailable,
     PreviewTooLarge,
     SessionUnavailable,
+    OrganizeUnavailable,
 }
 
 impl From<hotkey_engine::Error> for CommandError {
@@ -59,6 +61,7 @@ impl From<hotkey_engine::Error> for CommandError {
             hotkey_engine::Error::SourceUnavailable => Self::SourceUnavailable,
             hotkey_engine::Error::PreviewTooLarge => Self::PreviewTooLarge,
             hotkey_engine::Error::SessionUnavailable => Self::SessionUnavailable,
+            hotkey_engine::Error::OrganizeUnavailable => Self::OrganizeUnavailable,
         }
     }
 }
@@ -74,6 +77,7 @@ pub async fn accounts(engine: tauri::State<'_, Engine>) -> Result<Vec<Account>, 
             label: account.label,
             provider_label: account.provider_label,
             can_read_inbox: account.capabilities.read_inbox,
+            can_organize: account.capabilities.organize,
         })
         .collect())
 }
@@ -86,14 +90,16 @@ pub async fn inbox(
     request: InboxRequest,
     engine: tauri::State<'_, Engine>,
 ) -> Result<Page, CommandError> {
-    query_inbox(&engine, request)
+    query_inbox(&engine, request).await
 }
 
-fn query_inbox(engine: &Engine, request: InboxRequest) -> Result<Page, CommandError> {
-    let page = engine.inbox(
-        AccountId(request.account_id),
-        PageRequest::new(request.offset, request.limit)?,
-    )?;
+async fn query_inbox(engine: &Engine, request: InboxRequest) -> Result<Page, CommandError> {
+    let page = engine
+        .inbox(
+            AccountId(request.account_id),
+            PageRequest::new(request.offset, request.limit)?,
+        )
+        .await?;
     Ok(Page {
         total: page.total,
         messages: page
@@ -104,7 +110,7 @@ fn query_inbox(engine: &Engine, request: InboxRequest) -> Result<Page, CommandEr
                 sender: message.sender,
                 subject: message.subject,
                 body: message.body,
-                unread: message.unread,
+                unread: message.state.unread,
             })
             .collect(),
     })
@@ -114,8 +120,9 @@ fn query_inbox(engine: &Engine, request: InboxRequest) -> Result<Page, CommandEr
 mod tests {
     use super::*;
 
-    #[test]
-    fn ipc_requests_preserve_validation_and_account_routing() -> Result<(), hotkey_engine::Error> {
+    #[tokio::test]
+    async fn ipc_requests_preserve_validation_and_account_routing()
+    -> Result<(), hotkey_engine::Error> {
         let engine = hotkey_engine::synthetic::demo_engine()?;
         assert!(matches!(
             query_inbox(
@@ -125,7 +132,8 @@ mod tests {
                     offset: 0,
                     limit: 101
                 }
-            ),
+            )
+            .await,
             Err(CommandError::InvalidPage)
         ));
         assert!(matches!(
@@ -136,7 +144,8 @@ mod tests {
                     offset: 0,
                     limit: 10
                 }
-            ),
+            )
+            .await,
             Err(CommandError::UnknownAccount)
         ));
         let result = query_inbox(
@@ -146,7 +155,8 @@ mod tests {
                 offset: 120,
                 limit: 10,
             },
-        );
+        )
+        .await;
         assert!(matches!(result, Ok(Page { total: 125, messages }) if messages.len() == 5));
         Ok(())
     }

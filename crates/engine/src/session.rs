@@ -1,14 +1,7 @@
 //! Temporary previews only. Nothing in this module acknowledges a durable save.
 use std::collections::BTreeSet;
 
-use crate::{AccountId, Engine, Error, MessageId};
-
-/// A message identity is meaningful only alongside its account.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub struct MessageTarget {
-    pub account_id: AccountId,
-    pub message_id: MessageId,
-}
+use crate::{AccountId, Engine, Error, MessageTarget};
 
 /// Unsaved composer content. Avoid Debug to keep mail content out of diagnostics.
 #[derive(Clone, Default, PartialEq, Eq)]
@@ -84,8 +77,8 @@ impl Engine {
     /// # Errors
     /// Returns mailbox lookup failures, `PreviewTooLarge` at the star bound,
     /// or `SessionUnavailable` if another preview operation is in progress.
-    pub fn toggle_star(&self, target: MessageTarget) -> Result<SessionPreview, Error> {
-        self.message(target.account_id, target.message_id)?;
+    pub async fn toggle_star(&self, target: MessageTarget) -> Result<SessionPreview, Error> {
+        self.message(target.account_id, target.message_id).await?;
         let mut session = self
             .session
             .try_lock()
@@ -134,12 +127,12 @@ impl Engine {
     ///
     /// # Errors
     /// Returns mailbox lookup failures, `PreviewTooLarge`, or `SessionUnavailable`.
-    pub fn prepare_reply(
+    pub async fn prepare_reply(
         &self,
         target: MessageTarget,
         mode: ReplyMode,
     ) -> Result<SessionPreview, Error> {
-        let message = self.message(target.account_id, target.message_id)?;
+        let message = self.message(target.account_id, target.message_id).await?;
         let mut session = self
             .session
             .try_lock()

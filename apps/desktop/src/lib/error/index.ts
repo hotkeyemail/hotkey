@@ -11,6 +11,7 @@ const commandMessages = {
   duplicateAccount: "This account is already registered.",
   readUnavailable: "This account does not support inbox reading.",
   messageNotFound: "This message is unavailable.",
+  organizeUnavailable: "This account does not support organizing messages.",
   previewTooLarge: "This session preview exceeds its size limit.",
   sessionUnavailable: "Session previews are busy. Try again shortly.",
   sourceUnavailable: "The local mailbox is unavailable.",

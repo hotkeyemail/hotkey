@@ -5,13 +5,17 @@
 //! thread rather than putting network I/O in these methods.
 
 pub mod account;
+mod organize;
 mod session;
 pub mod synthetic;
 
-pub use session::{DraftPreview, MessageTarget, ReplyMode, SessionPreview};
+pub use organize::{Change, Command, Folder, MessageState, Outcome};
+pub use session::{DraftPreview, ReplyMode, SessionPreview};
 
 use std::collections::BTreeMap;
 use std::fmt;
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Mutex;
 
 /// An application-owned account identity, independent of provider identifiers.
@@ -22,10 +26,19 @@ pub struct AccountId(pub u32);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct MessageId(pub u32);
 
+/// A message identity is meaningful only alongside its account.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct MessageTarget {
+    pub account_id: AccountId,
+    pub message_id: MessageId,
+}
+
 /// Only capabilities exercised by this slice; extend alongside real workflows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Capabilities {
     pub read_inbox: bool,
+    /// Moving messages between folders and changing their read state.
+    pub organize: bool,
 }
 
 /// Display metadata; provider labels do not select behavior or encode IDs.
@@ -44,7 +57,7 @@ pub struct Message {
     pub sender: String,
     pub subject: String,
     pub body: String,
-    pub unread: bool,
+    pub state: MessageState,
 }
 
 /// A bounded range, validated before it reaches a mailbox implementation.
@@ -92,6 +105,7 @@ pub enum Error {
     SourceUnavailable,
     PreviewTooLarge,
     SessionUnavailable,
+    OrganizeUnavailable,
 }
 
 impl fmt::Display for Error {
@@ -105,23 +119,39 @@ impl fmt::Display for Error {
             Self::SourceUnavailable => "local mailbox is unavailable",
             Self::PreviewTooLarge => "temporary preview exceeds its size limit",
             Self::SessionUnavailable => "temporary preview is unavailable",
+            Self::OrganizeUnavailable => "organizing messages is unavailable for this account",
         })
     }
 }
 
 impl std::error::Error for Error {}
 
+/// The future a [`Mailbox`] returns. Boxed so mailboxes of different types can
+/// be registered side by side; the engine depends on no async runtime.
+pub type MailboxFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, Error>> + Send + 'a>>;
+
 /// Minimal extension seam for heterogeneous account-local mailbox sources.
 ///
-/// Implementations must return at most `request.limit()` messages, preserve
-/// stable account-local IDs, and avoid network I/O. This is not a public plugin
+/// Implementations must return at most `request.limit()` messages, list only
+/// messages in [`Folder::Inbox`] from `inbox`, preserve stable account-local IDs,
+/// and avoid network I/O. Storage-backed mailboxes must do their I/O
+/// asynchronously or off the calling thread; never block the caller. This is not a public plugin
 /// API or a finalized interface for Gmail/IMAP synchronization.
 ///
 /// Methods may fail with `SourceUnavailable`; callers must surface failures.
 pub trait Mailbox: Send + Sync {
     fn capabilities(&self) -> Capabilities;
-    fn inbox(&self, request: PageRequest) -> Result<Page, Error>;
-    fn message(&self, id: MessageId) -> Result<Message, Error>;
+    fn inbox(&self, request: PageRequest) -> MailboxFuture<'_, Page>;
+    fn message(&self, id: MessageId) -> MailboxFuture<'_, Message>;
+
+    /// Atomically replaces the message's state with `change.apply_to(current)`
+    /// and records that change for synchronization, returning the state from
+    /// before the change. Record nothing when the state would not change.
+    ///
+    /// Return `Ok` only once both the state and the pending change are saved;
+    /// on failure, neither may be. Callers reach this through
+    /// [`Engine::execute`], which checks the `organize` capability first.
+    fn record(&self, id: MessageId, change: Change) -> MailboxFuture<'_, MessageState>;
 }
 
 struct RegisteredAccount {
@@ -172,15 +202,15 @@ impl Engine {
 
     /// # Errors
     /// Returns `UnknownAccount`, `ReadUnavailable`, or a local source failure.
-    pub fn inbox(&self, account: AccountId, request: PageRequest) -> Result<Page, Error> {
-        self.readable(account)?.inbox(request)
+    pub async fn inbox(&self, account: AccountId, request: PageRequest) -> Result<Page, Error> {
+        self.readable(account)?.inbox(request).await
     }
 
     /// # Errors
     /// Returns `UnknownAccount`, `ReadUnavailable`, `MessageNotFound`, or a
     /// local source failure. Message IDs are always resolved within the account.
-    pub fn message(&self, account: AccountId, message: MessageId) -> Result<Message, Error> {
-        self.readable(account)?.message(message)
+    pub async fn message(&self, account: AccountId, message: MessageId) -> Result<Message, Error> {
+        self.readable(account)?.message(message).await
     }
 
     fn readable(&self, id: AccountId) -> Result<&dyn Mailbox, Error> {

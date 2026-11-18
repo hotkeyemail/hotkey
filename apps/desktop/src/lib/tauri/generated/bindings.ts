@@ -53,6 +53,7 @@ export type Account = {
 	label: string,
 	providerLabel: string,
 	canReadInbox: boolean,
+	canOrganize: boolean,
 };
 
 export type AccountError = { kind: "accountNotFound" } | { kind: "identityMismatch" } | { kind: "authorizationDenied" } | { kind: "authorizationTimedOut" } | { kind: "authorizationCancelled" } | { kind: "providerUnavailable" } | { kind: "providerFailed" } | { kind: "credentialStoreUnavailable" } | { kind: "storageUnavailable" };
@@ -67,7 +68,7 @@ export type AccountStatus = {
 
 export type Authentication = "disconnected" | "connecting" | "authenticated" | "reconnectRequired" | "credentialsUnavailable";
 
-export type CommandError = { kind: "invalidPage" } | { kind: "unknownAccount" } | { kind: "duplicateAccount" } | { kind: "readUnavailable" } | { kind: "messageNotFound" } | { kind: "sourceUnavailable" } | { kind: "previewTooLarge" } | { kind: "sessionUnavailable" };
+export type CommandError = { kind: "invalidPage" } | { kind: "unknownAccount" } | { kind: "duplicateAccount" } | { kind: "readUnavailable" } | { kind: "messageNotFound" } | { kind: "sourceUnavailable" } | { kind: "previewTooLarge" } | { kind: "sessionUnavailable" } | { kind: "organizeUnavailable" };
 
 export type Connection = "checking" | "online" | "offline";
 
