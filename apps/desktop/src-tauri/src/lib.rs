@@ -59,6 +59,30 @@ async fn start_accounts(
     Ok(lifecycle)
 }
 
+/// Opens a durable mail database for each demo account and registers it.
+///
+/// Fixture databases live apart from real accounts' data because a fixture's
+/// account ID can equal a real account's ID.
+async fn start_mail(
+    data_directory: &std::path::Path,
+) -> Result<hotkey_engine::Engine, Box<dyn std::error::Error>> {
+    use hotkey_engine::{MessageId, synthetic};
+
+    let mut engine = hotkey_engine::Engine::default();
+    for account in synthetic::DEMO_ACCOUNTS {
+        let directory = data_directory
+            .join("fixture-mail")
+            .join(account.id.0.to_string());
+        let store = persistence::MailStore::open(&directory, account.label.into()).await?;
+        let messages = (0..account.message_count)
+            .map(MessageId)
+            .map(|id| (id, synthetic::initial_state(id)));
+        store.add_messages(messages).await?;
+        engine.register(account.id, account.label.into(), "Synthetic".into(), store)?;
+    }
+    Ok(engine)
+}
+
 /// The window is created hidden so it never flashes with buttons, a material or the
 /// wrong size before first-run setup styles it. It is styled here and shown with its
 /// opening animation when the page reports it has rendered (`window_ready`); if that
@@ -96,16 +120,17 @@ fn provider_from_environment() -> std::sync::Arc<dyn accounts::IdentityProvider>
 /// # Errors
 /// Returns a sanitized startup error if fixture setup or native startup fails.
 pub fn run() -> Result<(), &'static str> {
-    let engine = hotkey_engine::synthetic::demo_engine().map_err(|_| "fixture setup failed")?;
     tauri::Builder::default()
-        .manage(engine)
         .manage(shortcuts::ShortcutStorage::default())
         .manage(window_motion::Opening::default())
         .setup(|app| {
             use tauri::Manager;
             let data_directory = app.path().app_data_dir()?;
             // Startup is the one place that waits for storage: the window needs the
-            // account snapshot, and opening plus migrating takes milliseconds.
+            // account and mailbox snapshots, and opening plus migrating takes
+            // milliseconds.
+            let engine = tauri::async_runtime::block_on(start_mail(&data_directory))?;
+            app.manage(engine);
             let credentials = std::sync::Arc::new(accounts::KeychainCredentialStore::new(
                 app.config().identifier.clone(),
             ));
@@ -147,6 +172,24 @@ mod tests {
         assert!(snapshot.accounts.is_empty());
         assert!(!snapshot.new_account_attempt_active);
         assert!(directory.join(persistence::DATABASE_FILE).is_file());
+        let _ = std::fs::remove_dir_all(&directory);
+        Ok(())
+    }
+    #[tokio::test]
+    async fn startup_serves_demo_mail_from_fresh_databases()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let directory =
+            std::env::temp_dir().join(format!("hotkey-startup-mail-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+
+        let engine = start_mail(&directory).await?;
+        let page = engine
+            .inbox(
+                hotkey_engine::AccountId(2),
+                hotkey_engine::PageRequest::new(0, 1)?,
+            )
+            .await?;
+        assert_eq!(page.total, 125);
         let _ = std::fs::remove_dir_all(&directory);
         Ok(())
     }

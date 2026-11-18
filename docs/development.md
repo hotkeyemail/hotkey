@@ -61,8 +61,8 @@ apps/desktop/src-tauri/scripts/sqlx-prepare.sh --check  # drift check
 ```
 
 The script builds a disposable database under `target/sqlx-dev` from the application
-migrations (`apps/desktop/src-tauri/migrations`) plus the storage probe's synthetic
-schema, and needs the `sqlite3` command-line tool. Commit `.sqlx/` with the query or
+migrations (`apps/desktop/src-tauri/migrations`), the per-account mail migrations
+(`apps/desktop/src-tauri/mail-migrations`) and the storage probe's synthetic schema, and needs the `sqlite3` command-line tool. Commit `.sqlx/` with the query or
 migration change. Never point `DATABASE_URL` at user mail. The CLI's own SQLite is
 unrelated to the application's linked engine. The probe's tests run with
 `cargo test -p hotkey-desktop --example storage_probe --locked`; they are not part

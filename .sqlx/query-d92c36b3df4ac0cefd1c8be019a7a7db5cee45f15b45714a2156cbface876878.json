@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE message_states SET folder = ?, unread = ? WHERE message_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "d92c36b3df4ac0cefd1c8be019a7a7db5cee45f15b45714a2156cbface876878"
+}

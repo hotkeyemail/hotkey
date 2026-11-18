@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT message_id AS \"message_id!\", folder, unread FROM message_states\n               WHERE folder = 'inbox' ORDER BY message_id LIMIT ? OFFSET ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "message_id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "message_states",
+            "name": "message_id"
+          }
+        }
+      },
+      {
+        "name": "folder",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "message_states",
+            "name": "folder"
+          }
+        }
+      },
+      {
+        "name": "unread",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "message_states",
+            "name": "unread"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "ae2a26c805c2a4e18b2b80380c8173968204119f908cfef2d1ba57db746400f7"
+}
