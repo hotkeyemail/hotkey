@@ -9,6 +9,7 @@ export * from "./chevron-right";
 export * from "./chevron-up";
 export * from "./circle";
 export * from "./close";
+export * from "./cloud-off";
 export * from "./draft";
 export * from "./error";
 export * from "./folder";

@@ -271,7 +271,6 @@ function Inbox({ accountId, page: position }: { accountId: number; page: PagePos
       )}
       <Mailbox
         page={page}
-        accountId={accountId}
         account={account}
         starredOnly={starredOnly}
         messages={messages}

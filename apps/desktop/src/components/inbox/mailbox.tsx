@@ -7,14 +7,15 @@ import {
   StarIcon as Star,
   CloseIcon as X,
 } from "@hotkey/ui/icons";
+import { useEffect } from "react";
+import { preloadIcons } from "../../lib/sender-icon";
 import type { Message, Page, PagePosition } from "../../lib/tauri/generated/bindings";
 import { useShortcuts } from "../shortcuts/provider";
+import { useUiPreferences } from "../ui-preferences";
 import { messageTime, senderName } from "./presentation";
-import { InboxSyncStatus } from "./sync-status";
 
 type MailboxProps = {
   page: Page;
-  accountId: number;
   account: { label: string } | undefined;
   starredOnly: boolean;
   messages: Message[];
@@ -31,7 +32,6 @@ type MailboxProps = {
 };
 export function Mailbox({
   page,
-  accountId,
   account,
   starredOnly,
   messages,
@@ -46,6 +46,21 @@ export function Mailbox({
   searchRef,
 }: MailboxProps) {
   const shortcuts = useShortcuts();
+  const { showSenderIcons } = useUiPreferences();
+
+  // Warm the icon cache for this page so the reader's avatar is ready on open.
+  // A string key keeps the effect from restarting when `messages` is rebuilt
+  // with the same senders.
+  const sendersKey = messages.map((item) => item.sender).join("\n");
+  useEffect(() => {
+    if (!showSenderIcons || sendersKey === "") {
+      return;
+    }
+    const controller = new AbortController();
+    preloadIcons(sendersKey.split("\n"), controller.signal);
+    return () => controller.abort();
+  }, [sendersKey, showSenderIcons]);
+
   let emptyMessage = unreadOnly ? "No unread messages on this page." : "No messages in this inbox.";
   if (starredOnly) {
     emptyMessage = "Star a message to find it here. Stars are temporary for this session.";
@@ -66,7 +81,6 @@ export function Mailbox({
           {starredOnly && <span> · Stars on this page</span>}
         </p>
       </header>
-      <InboxSyncStatus accountId={accountId} coverage={page.coverage} />
       <div className="mailbox-controls">
         <div role="toolbar" className="filter-tabs" aria-label="Message filters">
           <button

@@ -210,6 +210,11 @@ polling. Record remaining limitations before inviting testers.
   self-hosted builds disable the relay and poll.
 - [ ] Document the relay's privacy cost and local development setup.
 - [ ] Deploy `relay.hotkey.email` as a free optional service.
+- [ ] Review sender-icon privacy: icons currently come from Google's favicon service
+  directly, which reveals the user's sender domains to Google. Decide whether to serve
+  them through a Hotkey relay endpoint (open source, no logging of domains or IPs,
+  cacheable so the relay sees each domain once) or keep the direct service, and make
+  the Privacy settings text match. See the "Sender icons" decision.
 
 ### Release preparation
 

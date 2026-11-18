@@ -1,0 +1,62 @@
+import { Button } from "@hotkey/ui";
+import { describeError } from "../lib/error";
+import { useAccountStatus, useRequestMailSync } from "../lib/mail";
+import type { AccountStatus } from "../lib/tauri/generated/bindings";
+
+export function SyncInspector() {
+  const status = useAccountStatus();
+  const sync = useRequestMailSync();
+  const snapshot = status.data;
+
+  return (
+    <section className="settings-group" aria-label="Live sync snapshot">
+      <h3>Live sync snapshot</h3>
+      <div className="setting-row">
+        <div>
+          {snapshot && <strong>Snapshot revision {snapshot.revision}</strong>}
+          {status.isPending && <p role="status">Reading worker state…</p>}
+          {status.isError && <p role="alert">{describeError(status.error)}</p>}
+          {snapshot?.accounts.length === 0 && <p>No accounts registered.</p>}
+          {sync.isSuccess && <p role="status">Sync requested for all running workers.</p>}
+          {sync.isError && <p role="alert">{describeError(sync.error)}</p>}
+        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={sync.isPending || !snapshot?.accounts.length}
+          onClick={() => sync.mutate()}
+        >
+          {sync.isPending ? "Requesting…" : "Sync now"}
+        </Button>
+      </div>
+      {snapshot?.accounts.map((account) => (
+        <AccountSyncSnapshot key={account.id} account={account} />
+      ))}
+    </section>
+  );
+}
+
+function AccountSyncSnapshot({ account }: { account: AccountStatus }) {
+  const fields = [
+    ["Authentication", account.authentication],
+    ["Connection", account.connection],
+    ["Worker activity", account.syncActivity ?? "None reported"],
+    ["Sync failed", String(account.syncFailed)],
+  ];
+
+  return (
+    <div className="sync-inspector-account">
+      <h4>Account {account.id}</h4>
+      <dl>
+        {fields.map(([label, value]) => (
+          <div className="sync-inspector-field" key={label}>
+            <dt>{label}</dt>
+            <dd>
+              <code>{value}</code>
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}

@@ -112,9 +112,6 @@
     color: var(--muted-text);
     margin-bottom: 10px;
   }
-  .sidebar-account {
-    margin-bottom: 8px;
-  }
   .account-item {
     color: var(--text);
     display: flex;
@@ -133,13 +130,26 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .account-activity {
-    font-size: 10px;
+  .account-indicator {
+    display: grid;
+    place-items: center;
+    flex: 0 0 20px;
+    margin-inline-start: auto;
     color: var(--muted-text);
-    line-height: 1.45;
-    margin: 3px 5px 0 37px;
-    min-height: 2lh;
-    overflow-wrap: anywhere;
+    pointer-events: none;
+  }
+  .account-indicator[data-state="error"] {
+    color: var(--destructive);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    :root:not([data-motion="off"]) .account-indicator[data-state="working"] svg {
+      animation: account-sync-spin 1.4s linear infinite;
+    }
+  }
+  @keyframes account-sync-spin {
+    to {
+      transform: rotate(1turn);
+    }
   }
   .account-monogram {
     display: grid;
@@ -234,22 +244,6 @@
   }
   .mailbox-heading p span {
     color: var(--subtle);
-  }
-  .inbox-sync-status {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 6px 16px;
-    border-bottom: 1px solid var(--line);
-    font-size: 11px;
-    color: var(--muted-text);
-  }
-  .inbox-sync-status a {
-    text-decoration: underline;
-  }
-  .inbox-sync-details {
-    min-width: 0;
   }
   .mailbox-controls {
     display: flex;
@@ -493,6 +487,25 @@
     font-size: 10px;
     color: var(--muted-text);
     flex-shrink: 0;
+  }
+  .sender-avatar img {
+    width: 18px;
+    height: 18px;
+    object-fit: contain;
+    display: block;
+  }
+  .sender-identity {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+  }
+  .sender-address {
+    color: var(--muted-text);
+    font-size: 10px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   /* biome-ignore lint/style/noDescendingSpecificity: These selectors target separate component structures; source order does not change their cascade. */
   .sender-details strong {
@@ -778,6 +791,25 @@
     line-height: 1.8;
     margin-top: 6px;
     max-width: 300px;
+  }
+  .sync-inspector-account {
+    border-top: 1px solid var(--line);
+    padding: 14px 0;
+    font-size: 11px;
+  }
+  .sync-inspector-account dl {
+    margin-top: 8px;
+    color: var(--muted-text);
+  }
+  .sync-inspector-field {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+    gap: 10px;
+    padding: 3px 0;
+  }
+  .sync-inspector-account dd {
+    color: var(--text);
+    overflow-wrap: anywhere;
   }
   .settings-footnote {
     display: flex;

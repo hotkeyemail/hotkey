@@ -92,8 +92,10 @@ export function observeAccountStatus(queryClient: QueryClient): () => void {
 }
 
 export function useRequestMailSync() {
+  const queryClient = useQueryClient();
   return useMutation({
     mutationFn: () => readCommand(commands.requestMailSync(), describeCommandError),
+    onSuccess: () => reloadMail(queryClient),
   });
 }
 
@@ -206,14 +208,15 @@ export function useSession(): { session: SessionPreview_Serialize | null; error:
 }
 
 /**
- * Refreshes the account's mail and retries shell snapshots that failed to load.
+ * Refreshes mail for one or all accounts and retries failed shell snapshots.
  * Only the page on screen is re-read now; other cached pages of the account are
  * marked stale and re-read when shown again. Snapshots that loaded successfully
  * stay cached; their commands keep them current.
  */
-export async function reloadMail(queryClient: QueryClient, accountId: number): Promise<void> {
+export async function reloadMail(queryClient: QueryClient, accountId?: number): Promise<void> {
+  const queryKey = accountId === undefined ? ["mail"] : mailKeys.account(accountId);
   await Promise.all([
-    queryClient.invalidateQueries({ queryKey: mailKeys.account(accountId) }),
+    queryClient.invalidateQueries({ queryKey }),
     queryClient.refetchQueries({ queryKey: mailKeys.accounts, predicate: hasFailed }),
     queryClient.refetchQueries({ queryKey: mailKeys.session, predicate: hasFailed }),
   ]);
@@ -221,11 +224,6 @@ export async function reloadMail(queryClient: QueryClient, accountId: number): P
 
 function hasFailed(query: Query): boolean {
   return query.state.status === "error";
-}
-
-export function useReloadMail(): (accountId: number) => Promise<void> {
-  const queryClient = useQueryClient();
-  return (accountId) => reloadMail(queryClient, accountId);
 }
 
 /**

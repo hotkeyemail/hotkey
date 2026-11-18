@@ -14,7 +14,9 @@ import type { CommandId } from "../../lib/shortcuts/core";
 import type { Message } from "../../lib/tauri/generated/bindings";
 import { PerformanceMetrics } from "../performance-metrics";
 import { useShortcuts } from "../shortcuts/provider";
-import { initials, messageTime, senderName } from "./presentation";
+import { useUiPreferences } from "../ui-preferences";
+import { messageTime, senderAddress, senderName } from "./presentation";
+import { SenderAvatar } from "./sender-avatar";
 
 type ReaderProps = {
   message: Message | undefined;
@@ -44,6 +46,7 @@ export function MessageReader({
   openCommands,
 }: ReaderProps) {
   const shortcuts = useShortcuts();
+  const { showSenderIcons } = useUiPreferences();
   // Names the action with the first of its commands that has a key bound.
   function titleWithShortcut(action: string, ...commandIds: CommandId[]): string {
     const keys = commandIds.map((id) => shortcuts.label(id)).find((label) => label !== "");
@@ -53,6 +56,7 @@ export function MessageReader({
     ? titleWithShortcut("Mark as read", "markRead", "toggleRead")
     : titleWithShortcut("Mark as unread", "markUnread", "toggleRead");
   const received = message ? messageTime(message.receivedAt, "full") : null;
+  const address = message ? senderAddress(message.sender) : null;
 
   return (
     // biome-ignore lint/a11y/noNoninteractiveTabindex: The reader is a programmatic keyboard focus destination for the reader shortcut.
@@ -118,9 +122,10 @@ export function MessageReader({
             <article className="message-content" key={`${accountId}:${message.id}`}>
               <h1 data-selectable>{message.subject}</h1>
               <div className="sender-details" data-selectable>
-                <span className="sender-avatar">{initials(message.sender)}</span>
-                <div>
+                <SenderAvatar sender={message.sender} showIcons={showSenderIcons} />
+                <div className="sender-identity">
                   <strong>{senderName(message.sender)}</strong>
+                  {address && <span className="sender-address">{address}</span>}
                 </div>
                 {received && <time dateTime={received.dateTime}>{received.label}</time>}
               </div>

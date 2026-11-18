@@ -281,18 +281,21 @@ message has its own write transaction. The inbox refreshes from typed account
 notifications and shows when local coverage is incomplete. Full-text search is
 tracked separately from this coverage signal.
 
-The sidebar shows each account’s current sync activity, including checks for
+The sidebar spins each account’s sync icon while it works and shows a cloud-off
+icon when disconnected or waiting to retry, or an error icon when action is
+needed. The icon stays still between checks. Hover over an account to read its
+current sync activity, including checks for
 new changes, initial Inbox download, recent headers, full message bodies, older
 mail, and the wait between polls. The worker publishes these phases before doing
 the work. Updates contain phase names without message data.
 
-Open an Inbox to watch it move from preparing the first download through recent
-headers and older mail to completed coverage. The Inbox count represents messages
-already listed locally. Opening a header-only message shows a waiting state until
-the body arrives. **Sync now** requests an early poll for all running workers and
-re-reads the displayed page. **Settings → Accounts** shows connection and recovery
-states and offers Gmail sign-in, reconnect and disconnect. Disconnect keeps local
-mail available.
+Enable **Settings → Labs → Sync inspector** to see the live Rust snapshot
+revision and each account’s internal ID, authentication, connection, worker
+activity, and failure flag. The toggle resets on quit. **Sync now** in the
+inspector requests an early poll for all running workers. The Inbox count
+represents messages already listed locally. Opening a header-only message
+shows a waiting state until its body arrives. **Settings → Accounts** offers
+Gmail sign-in, reconnect and disconnect. Disconnect keeps local mail available.
 
 The ordinary tests use a synthetic Gmail HTTP server, disposable SQLite
 databases, and Gmail-like and IMAP-like fake providers. The opt-in

@@ -1,6 +1,9 @@
+import { Toggle } from "@hotkey/ui";
 import { LockIcon as Lock, ShieldCheckIcon as ShieldCheck } from "@hotkey/ui/icons";
+import { useUiPreferences } from "../ui-preferences";
 
 export function PrivacySettings() {
+  const { showSenderIcons, setShowSenderIcons } = useUiPreferences();
   return (
     <>
       <div className="settings-callout">
@@ -11,6 +14,24 @@ export function PrivacySettings() {
             This demo uses synthetic messages. No provider is connected and no email data is sent to
             a service.
           </p>
+        </div>
+      </div>
+      <div className="settings-group">
+        <h3>Sender icons</h3>
+        <div className="setting-row">
+          <div>
+            <strong>Show sender icons</strong>
+            <p>
+              Display brand icons for senders. Hotkey asks Google's favicon service for each
+              sender's domain, so Google learns which domains you receive mail from. Turn this off
+              to keep sender domains local.
+            </p>
+          </div>
+          <Toggle
+            checked={showSenderIcons}
+            onChange={setShowSenderIcons}
+            label="Show sender icons"
+          />
         </div>
       </div>
       <div className="settings-group">

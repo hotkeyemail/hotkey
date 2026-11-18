@@ -1,5 +1,6 @@
 import { Toggle } from "@hotkey/ui";
 import { DeveloperTools } from "../developer-tools";
+import { SyncInspector } from "../sync-inspector";
 import { useUiPreferences } from "../ui-preferences";
 
 export function LabsSettings() {
@@ -22,11 +23,20 @@ export function LabsSettings() {
             label="Performance metrics"
           />
         </div>
+        <div className="setting-row">
+          <div>
+            <strong>Sync inspector</strong>
+            <p>Show live account and worker state reported by Rust.</p>
+          </div>
+          <Toggle
+            checked={app.syncInspector}
+            onChange={app.setSyncInspector}
+            label="Sync inspector"
+          />
+        </div>
       </div>
-      <p className="fine-print">
-        Off by default. Applies to this session and resets when you quit. Frame timing describes the
-        UI only, not engine or provider performance.
-      </p>
+      <p className="fine-print">These toggles reset when you quit Hotkey.</p>
+      {app.syncInspector && <SyncInspector />}
       <DeveloperTools />
     </>
   );

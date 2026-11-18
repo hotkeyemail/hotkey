@@ -1,4 +1,10 @@
 export const senderName = (sender: string) => sender.split(" · ")[0];
+
+/** The address shown under the name, or null when the sender has no separate address. */
+export function senderAddress(sender: string): string | null {
+  const address = sender.split(" · ")[1]?.trim();
+  return address ? address : null;
+}
 export const initials = (sender: string) =>
   senderName(sender)
     .split(" ")
