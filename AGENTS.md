@@ -154,6 +154,17 @@ Production acceptance requires manual keyboard, HTML isolation, composing and ac
 
 Report exactly which checks ran and their outcomes. State unavailable or skipped checks and the reason; never imply they passed. Update affected documentation and decisions.
 
+## Commit conventions
+
+Commit only when the user asks, and never push without authorization. Follow [Conventional Commits](https://www.conventionalcommits.org/): `type(scope): subject`.
+
+- Types: `feat`, `fix`, `docs`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `style`, `revert`. Use `!` after the type or scope (or a `BREAKING CHANGE:` footer) for incompatible changes.
+- The scope is optional and names the module touched, such as `engine`, `desktop`, `onboarding`, `ui` or `window-chrome`.
+- Write the subject in the imperative mood, lower case, without a trailing period, and keep it to about 72 characters.
+- Keep commits small and modular: one logical change per commit, grouped by module or responsibility. Do not mix unrelated changes, and keep generated files (bindings, lockfiles, route trees) with the change that produced them.
+- Add a body when the reason is not obvious from the subject; explain why, not what.
+- Run the relevant checks before committing, and say in the message or handoff which ones did not run.
+
 ## Scope and handoff
 
 Preserve unrelated and user-authored work. Make focused changes. Routine reversible implementation within the approved scope needs no repeated permission. Ask when a dependency approval or unresolved product decision is actually required; continue independent authorized work while waiting.
