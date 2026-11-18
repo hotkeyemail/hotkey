@@ -20,6 +20,7 @@ import {
   type MessageTarget,
   type OrganizeOutcome,
   type OrganizeRequest,
+  type PagePosition,
   type ReplyPreviewRequest,
   type SessionPreview_Serialize,
 } from "../tauri/generated/bindings";
@@ -40,11 +41,11 @@ const mailKeys = {
   // The session preview is global, not per account, and its key says so.
   session: ["session"],
   account: (accountId: number) => ["mail", accountId],
-  inbox: (accountId: number, offset: number) => [
+  inbox: (accountId: number, position: PagePosition) => [
     "mail",
     accountId,
     "inbox",
-    { offset, limit: INBOX_PAGE_SIZE },
+    { position, limit: INBOX_PAGE_SIZE },
   ],
 } as const;
 
@@ -63,12 +64,37 @@ export const sessionQuery = queryOptions({
   staleTime: Number.POSITIVE_INFINITY,
 });
 
-export function inboxQuery(accountId: number, offset: number) {
+/** The first page: the newest messages. */
+export const NEWEST_PAGE: PagePosition = { kind: "newest" };
+
+/** Cursors are short tokens from Rust; anything longer did not come from it. */
+const MAX_CURSOR_LENGTH = 64;
+
+/**
+ * Reads a page position from untrusted URL state. Anything malformed falls back
+ * to the newest page; Rust validates cursors again before using them.
+ */
+export function pagePositionFromSearch(value: unknown): PagePosition {
+  if (typeof value !== "object" || value === null) {
+    return NEWEST_PAGE;
+  }
+  const { kind, cursor } = value as Record<string, unknown>;
+  const isDirection = kind === "olderThan" || kind === "newerThan";
+  const isCursor =
+    typeof cursor === "string" && cursor.length > 0 && cursor.length <= MAX_CURSOR_LENGTH;
+  if (!isDirection || !isCursor) {
+    return NEWEST_PAGE;
+  }
+  return { kind, cursor };
+}
+
+/** One inbox page. Pages are found from a message position Rust returned, not counted. */
+export function inboxQuery(accountId: number, position: PagePosition) {
   return queryOptions({
-    queryKey: mailKeys.inbox(accountId, offset),
+    queryKey: mailKeys.inbox(accountId, position),
     queryFn: () =>
       readCommand(
-        commands.inbox({ accountId, offset, limit: INBOX_PAGE_SIZE }),
+        commands.inbox({ accountId, position, limit: INBOX_PAGE_SIZE }),
         describeCommandError,
       ),
     // Rust does not announce mail changes yet, so time bounds how stale a page

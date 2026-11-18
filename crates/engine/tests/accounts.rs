@@ -5,11 +5,11 @@ use std::collections::BTreeSet;
 use common::{FULL_ACCESS, TestEngine, TestResult, profile, synthetic_message, target};
 use hotkey_engine::{
     AccountId, Capabilities, Change, Command, Engine, Error, Folder, MessageId, Outcome,
-    PageRequest,
+    PagePosition, PageRequest,
 };
 
 fn first_page() -> Result<PageRequest, Error> {
-    PageRequest::new(0, 10)
+    PageRequest::newest(10)
 }
 
 #[tokio::test]
@@ -33,6 +33,31 @@ async fn accounts_keep_their_own_mail() -> TestResult {
         engine.message(AccountId(2), MessageId(3)).await,
         Err(Error::MessageNotFound)
     ));
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_cursor_from_another_account_is_rejected() -> TestResult {
+    let test = TestEngine::new()
+        .with_account(1, "Personal", 3)
+        .await?
+        .with_account(2, "Work", 3)
+        .await?;
+    let personal = test
+        .engine
+        .inbox(AccountId(1), PageRequest::newest(1)?)
+        .await?;
+    let cursor = personal.older.ok_or("personal has a second page")?;
+
+    let result = test
+        .engine
+        .inbox(
+            AccountId(2),
+            PageRequest::new(PagePosition::OlderThan(cursor), 1)?,
+        )
+        .await;
+
+    assert!(matches!(result, Err(Error::InvalidPage)));
     Ok(())
 }
 

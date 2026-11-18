@@ -20,14 +20,14 @@ async fn two_accounts() -> Result<TestEngine, Box<dyn std::error::Error>> {
 
 async fn inbox_ids(engine: &Engine, account_id: u32) -> Result<Vec<u32>, Error> {
     let page = engine
-        .inbox(AccountId(account_id), PageRequest::new(0, 3)?)
+        .inbox(AccountId(account_id), PageRequest::newest(3)?)
         .await?;
     Ok(page.messages.iter().map(|message| message.id.0).collect())
 }
 
 async fn inbox_total(engine: &Engine, account_id: u32) -> Result<u32, Error> {
     let page = engine
-        .inbox(AccountId(account_id), PageRequest::new(0, 1)?)
+        .inbox(AccountId(account_id), PageRequest::newest(1)?)
         .await?;
     Ok(page.total)
 }

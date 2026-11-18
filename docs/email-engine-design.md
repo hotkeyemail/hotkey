@@ -531,8 +531,10 @@ dependencies, not a new adoption.
   demo accounts and the `Mailbox` seam are gone. Pending changes still record the
   value they set. Sync workers, the access-token interface and the sync status
   dimension arrive with their first consumer in build step 3.
-- The organizing model still has a single `Folder`; it becomes set membership
-  with roles, and `PageRequest { offset, limit }` becomes keyset pagination, in
-  build step 2.
+- Build step 2 is implemented: mailboxes with roles, set membership, threads,
+  server locations and delta-based pending operations (migration 0002), with
+  keyset pages through IPC and the inbox. `Folder` remains as the derived
+  Inbox/Archive/Trash view the interface organizes by. Still to come: header
+  threading, conversation-level lists and actions, cross-account queries.
 - The `organize_message` IPC command and the frontend re-read-after-command flow
   remain; change events later replace time-based freshness.

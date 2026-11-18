@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use hotkey_engine::{AccountId, Engine, PageRequest};
+use hotkey_engine::{AccountId, Engine, MessageId, PageRequest};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
@@ -14,11 +14,27 @@ pub struct Account {
     can_organize: bool,
 }
 
+/// Which page to read. Cursors are opaque strings that Rust returned with an
+/// earlier page of the same account; the frontend never builds or parses them.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Type)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum PagePosition {
+    Newest,
+    /// The next page: messages older than the cursor.
+    OlderThan {
+        cursor: String,
+    },
+    /// The previous page: messages newer than the cursor.
+    NewerThan {
+        cursor: String,
+    },
+}
+
 #[derive(Deserialize, Type)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct InboxRequest {
     account_id: u32,
-    offset: u32,
+    position: PagePosition,
     limit: u32,
 }
 
@@ -36,6 +52,50 @@ pub struct Message {
 pub struct Page {
     messages: Vec<Message>,
     total: u32,
+    /// The cursor for the next (older) page; `null` on the last page.
+    older: Option<String>,
+    /// The cursor for the previous (newer) page; `null` on the first page.
+    newer: Option<String>,
+}
+
+/// Encodes an engine cursor as `<arrival time>.<message id>`. The account is not
+/// included: a cursor is only ever used with the account it came from.
+fn encode_cursor(cursor: hotkey_engine::PageCursor) -> String {
+    format!("{}.{}", cursor.received_at, cursor.message_id.0)
+}
+
+/// Parses a cursor from [`encode_cursor`] within `account`.
+fn decode_cursor(
+    cursor: &str,
+    account: AccountId,
+) -> Result<hotkey_engine::PageCursor, CommandError> {
+    let (received_at, message_id) = cursor.split_once('.').ok_or(CommandError::InvalidPage)?;
+    let received_at = received_at
+        .parse::<i64>()
+        .map_err(|_| CommandError::InvalidPage)?;
+    let message_id = message_id
+        .parse::<u32>()
+        .map_err(|_| CommandError::InvalidPage)?;
+    Ok(hotkey_engine::PageCursor {
+        received_at,
+        account_id: account,
+        message_id: MessageId(message_id),
+    })
+}
+
+impl PagePosition {
+    /// The engine position. Cursors are always within the requested account.
+    fn into_engine(self, account: AccountId) -> Result<hotkey_engine::PagePosition, CommandError> {
+        Ok(match self {
+            Self::Newest => hotkey_engine::PagePosition::Newest,
+            Self::OlderThan { cursor } => {
+                hotkey_engine::PagePosition::OlderThan(decode_cursor(&cursor, account)?)
+            }
+            Self::NewerThan { cursor } => {
+                hotkey_engine::PagePosition::NewerThan(decode_cursor(&cursor, account)?)
+            }
+        })
+    }
 }
 
 #[derive(Serialize, Type)]
@@ -96,14 +156,15 @@ pub async fn inbox(
 }
 
 async fn query_inbox(engine: &Engine, request: InboxRequest) -> Result<Page, CommandError> {
+    let account = AccountId(request.account_id);
+    let position = request.position.into_engine(account)?;
     let page = engine
-        .inbox(
-            AccountId(request.account_id),
-            PageRequest::new(request.offset, request.limit)?,
-        )
+        .inbox(account, PageRequest::new(position, request.limit)?)
         .await?;
     Ok(Page {
         total: page.total,
+        older: page.older.map(encode_cursor),
+        newer: page.newer.map(encode_cursor),
         messages: page
             .messages
             .into_iter()
@@ -122,45 +183,73 @@ async fn query_inbox(engine: &Engine, request: InboxRequest) -> Result<Page, Com
 mod tests {
     use super::*;
 
+    fn request(account_id: u32, position: PagePosition, limit: u32) -> InboxRequest {
+        InboxRequest {
+            account_id,
+            position,
+            limit,
+        }
+    }
+
     #[tokio::test]
     async fn ipc_requests_preserve_validation_and_account_routing()
     -> Result<(), Box<dyn std::error::Error>> {
         let mail = crate::test_mail::engine_with_mail(&[(1, 3), (2, 125)]).await?;
         let engine = &mail.engine;
         assert!(matches!(
-            query_inbox(
-                engine,
-                InboxRequest {
-                    account_id: 1,
-                    offset: 0,
-                    limit: 101
-                }
-            )
-            .await,
+            query_inbox(engine, request(1, PagePosition::Newest, 101)).await,
             Err(CommandError::InvalidPage)
         ));
         assert!(matches!(
-            query_inbox(
-                engine,
-                InboxRequest {
-                    account_id: 99,
-                    offset: 0,
-                    limit: 10
-                }
-            )
-            .await,
+            query_inbox(engine, request(99, PagePosition::Newest, 10)).await,
             Err(CommandError::UnknownAccount)
         ));
-        let result = query_inbox(
-            engine,
-            InboxRequest {
-                account_id: 2,
-                offset: 120,
-                limit: 10,
-            },
-        )
-        .await;
-        assert!(matches!(result, Ok(Page { total: 125, messages }) if messages.len() == 5));
+
+        let first = query_inbox(engine, request(2, PagePosition::Newest, 100))
+            .await
+            .map_err(|_| "the first page")?;
+        assert_eq!((first.total, first.messages.len()), (125, 100));
+        assert_eq!(first.newer, None);
+        let cursor = first.older.ok_or("a second page")?;
+        let second = query_inbox(engine, request(2, PagePosition::OlderThan { cursor }, 100))
+            .await
+            .map_err(|_| "the second page")?;
+        assert_eq!(second.messages.len(), 25);
+        assert_eq!(second.older, None);
         Ok(())
+    }
+
+    #[test]
+    fn page_positions_use_the_documented_wire_format() -> Result<(), serde_json::Error> {
+        let position: PagePosition =
+            serde_json::from_str(r#"{"kind":"olderThan","cursor":"1700000000000.7"}"#)?;
+        assert_eq!(
+            position,
+            PagePosition::OlderThan {
+                cursor: "1700000000000.7".into()
+            }
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn cursors_round_trip_and_malformed_ones_are_rejected() {
+        let cursor = hotkey_engine::PageCursor {
+            received_at: -5,
+            account_id: AccountId(3),
+            message_id: MessageId(42),
+        };
+        assert!(
+            matches!(decode_cursor(&encode_cursor(cursor), AccountId(3)), Ok(decoded) if decoded == cursor)
+        );
+        for malformed in ["", "12", "1.5.6", "x.1", "1.-2", "1.4294967296"] {
+            assert!(
+                matches!(
+                    decode_cursor(malformed, AccountId(3)),
+                    Err(CommandError::InvalidPage)
+                ),
+                "{malformed:?} must be rejected"
+            );
+        }
     }
 }

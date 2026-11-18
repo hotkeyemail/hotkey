@@ -985,7 +985,7 @@ async fn connecting_opens_the_account_mail_and_restart_reopens_it() -> TestResul
 
     assert_eq!(harness.open_mail_accounts(), [id]);
     assert_eq!(harness.engine.accounts()[0].label, "one@example.invalid");
-    let first_page = PageRequest::new(0, 10)?;
+    let first_page = PageRequest::newest(10)?;
     assert_eq!(harness.engine.inbox(id, first_page).await?.total, 0);
     assert!(harness.mail_directory(id).is_dir());
 
@@ -1007,7 +1007,7 @@ async fn disconnected_accounts_keep_readable_mail() -> TestResult {
     assert!(
         harness
             .engine
-            .inbox(id, PageRequest::new(0, 1)?)
+            .inbox(id, PageRequest::newest(1)?)
             .await
             .is_ok()
     );

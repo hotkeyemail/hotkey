@@ -9,12 +9,14 @@
 pub mod account;
 mod mailbox;
 mod organize;
+mod page;
 mod registry;
 mod session;
 mod store;
 
 pub use mailbox::{Mailbox, MailboxId, NewMailbox, Role};
 pub use organize::{Change, Command, Folder, MessageState, Outcome};
+pub use page::{Page, PageCursor, PagePosition, PageRequest};
 pub use registry::{AccountProfile, UnsentWork};
 pub use session::{DraftPreview, ReplyMode, SessionPreview};
 pub use store::database;
@@ -106,40 +108,6 @@ pub struct NewMessage {
     pub location: Option<RemoteLocation>,
 }
 
-/// A bounded range, validated before it reaches storage.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct PageRequest {
-    offset: u32,
-    limit: u32,
-}
-
-impl PageRequest {
-    pub const MAX_LIMIT: u32 = 100;
-
-    /// # Errors
-    /// Returns `InvalidPage` unless the limit is in 1..=100.
-    pub fn new(offset: u32, limit: u32) -> Result<Self, Error> {
-        if !(1..=Self::MAX_LIMIT).contains(&limit) {
-            return Err(Error::InvalidPage);
-        }
-        Ok(Self { offset, limit })
-    }
-
-    pub fn offset(self) -> u32 {
-        self.offset
-    }
-
-    pub fn limit(self) -> u32 {
-        self.limit
-    }
-}
-
-#[derive(Clone, PartialEq, Eq)]
-pub struct Page {
-    pub messages: Vec<Message>,
-    pub total: u32,
-}
-
 /// Sanitized failures, carrying no message content or provider diagnostics.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Error {
@@ -158,7 +126,7 @@ pub enum Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::InvalidPage => "page limit must be between 1 and 100",
+            Self::InvalidPage => "the page limit or position is invalid",
             Self::UnknownAccount => "account not found",
             Self::ReadUnavailable => "inbox reading is unavailable for this account",
             Self::MessageNotFound => "message not found",
@@ -219,11 +187,20 @@ impl Engine {
         }
     }
 
+    /// One page of the account's Inbox, newest first.
+    ///
     /// # Errors
-    /// Returns `UnknownAccount`, `ReadUnavailable`, or `SourceUnavailable`.
+    /// Returns `UnknownAccount`, `ReadUnavailable`, `InvalidPage` for a cursor
+    /// from another account, or `SourceUnavailable`.
     pub async fn inbox(&self, account: AccountId, request: PageRequest) -> Result<Page, Error> {
+        if request
+            .cursor_account()
+            .is_some_and(|cursor| cursor != account)
+        {
+            return Err(Error::InvalidPage);
+        }
         let store = self.readable(account)?;
-        Ok(store.inbox_page(request).await?)
+        Ok(store.inbox_page(account, request).await?)
     }
 
     /// # Errors

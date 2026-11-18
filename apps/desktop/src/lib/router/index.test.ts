@@ -1,7 +1,7 @@
 import { beforeEach, expect, mock, test } from "bun:test";
 import { createMemoryHistory } from "@tanstack/react-router";
 
-let requests: { accountId: number; offset: number; limit: number }[] = [];
+let requests: { accountId: number; position: unknown; limit: number }[] = [];
 let commandCalls: string[] = [];
 let unavailable = false;
 let sessionUnavailable = false;
@@ -60,24 +60,25 @@ function routerAt(path: string) {
 }
 
 test("inbox loader validates URL state and uses the first Rust account by default", async () => {
-  const router = routerAt("/?account=invalid&offset=-1");
+  const router = routerAt("/?account=invalid&page=%7B%22kind%22%3A%22sideways%22%7D");
   await router.load();
   expect(router.state.matches.at(-1)?.status).toBe("success");
-  expect(requests).toEqual([{ accountId: 1, offset: 0, limit: 25 }]);
+  expect(requests).toEqual([{ accountId: 1, position: { kind: "newest" }, limit: 25 }]);
 });
 
 test("account and page search state select the IPC request and survive history navigation", async () => {
   const router = routerAt("/");
   await router.load();
-  await router.navigate({ to: "/", search: { account: 2, offset: 25, starred: true } });
-  expect(requests.at(-1)).toEqual({ accountId: 2, offset: 25, limit: 25 });
+  const olderPage = { kind: "olderThan", cursor: "50.9" } as const;
+  await router.navigate({ to: "/", search: { account: 2, page: olderPage, starred: true } });
+  expect(requests.at(-1)).toEqual({ accountId: 2, position: olderPage, limit: 25 });
   expect(router.state.location.search.starred).toBe(true);
   await router.navigate({ to: "/settings", search: { account: 2, section: "shortcuts" } });
   expect(router.state.location.search.section).toBe("shortcuts");
   router.history.back();
   await router.load();
   expect(router.state.location.pathname).toBe("/");
-  expect(router.state.location.search.offset).toBe(25);
+  expect(router.state.location.search.page).toEqual(olderPage);
 });
 
 test("a failed mailbox leaves the mail layout available and invalidation retries the query", async () => {
@@ -108,11 +109,12 @@ test("a failed shell snapshot keeps the inbox open and route retry refetches onl
 test("returning to a recently loaded page reuses its cached snapshot", async () => {
   const router = routerAt("/");
   await router.load();
-  await router.navigate({ to: "/", search: { offset: 25 } });
-  await router.navigate({ to: "/", search: { offset: 0 } });
+  const olderPage = { kind: "olderThan", cursor: "50.9" } as const;
+  await router.navigate({ to: "/", search: { page: olderPage } });
+  await router.navigate({ to: "/", search: { page: { kind: "newest" } } });
   expect(requests).toEqual([
-    { accountId: 1, offset: 0, limit: 25 },
-    { accountId: 1, offset: 25, limit: 25 },
+    { accountId: 1, position: { kind: "newest" }, limit: 25 },
+    { accountId: 1, position: olderPage, limit: 25 },
   ]);
 });
 
@@ -169,5 +171,5 @@ test("after setup completes the inbox opens without another redirect", async () 
   completeOnboarding();
   await router.navigate({ to: "/" });
   expect(router.state.location.pathname).toBe("/");
-  expect(requests).toEqual([{ accountId: 1, offset: 0, limit: 25 }]);
+  expect(requests).toEqual([{ accountId: 1, position: { kind: "newest" }, limit: 25 }]);
 });

@@ -31,7 +31,7 @@ export const commands = {
 	/**  Whether this native build permits opening the webview inspector. */
 	developerToolsAvailable: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("developer_tools_available", undefined, options),
 	openDeveloperTools: (options?: InvokeOptions) => typedError<null, DeveloperError>(__TAURI_INVOKE("open_developer_tools", undefined, options)),
-	inbox: (request: InboxRequest, options?: InvokeOptions) => typedError<Page, CommandError>(__TAURI_INVOKE("inbox", { request }, options)),
+	inbox: (request: InboxRequest, options?: InvokeOptions) => typedError<Page_Serialize, CommandError>(__TAURI_INVOKE("inbox", { request }, options)),
 	organizeMessage: (request: OrganizeRequest, options?: InvokeOptions) => typedError<OrganizeOutcome, CommandError>(__TAURI_INVOKE("organize_message", { request }, options)),
 	session: (options?: InvokeOptions) => typedError<SessionPreview_Serialize, CommandError>(__TAURI_INVOKE("session", undefined, options)),
 	toggleStar: (target: MessageTarget, options?: InvokeOptions) => typedError<SessionPreview_Serialize, CommandError>(__TAURI_INVOKE("toggle_star", { target }, options)),
@@ -70,6 +70,8 @@ export type AccountStatus = {
 export type Authentication = "disconnected" | "connecting" | "authenticated" | "reconnectRequired" | "credentialsUnavailable";
 
 export type Change = { kind: "move"; folder: Folder } | { kind: "setUnread"; unread: boolean } | 
+/**  Only produced by the engine as an undo; the frontend sends it back unchanged. */
+{ kind: "restoreMailboxes"; mailboxIds: number[] };
 
 export type CommandError = { kind: "invalidPage" } | { kind: "unknownAccount" } | { kind: "readUnavailable" } | { kind: "messageNotFound" } | { kind: "mailboxNotFound" } | { kind: "sourceUnavailable" } | { kind: "previewTooLarge" } | { kind: "sessionUnavailable" } | { kind: "organizeUnavailable" };
 
@@ -97,7 +99,7 @@ export type Folder = "inbox" | "archive" | "trash";
 
 export type InboxRequest = {
 	accountId: number,
-	offset: number,
+	position: PagePosition,
 	limit: number,
 };
 
@@ -126,9 +128,34 @@ export type OrganizeRequest = {
 	change: Change,
 };
 
-export type Page = {
+export type Page = Page_Serialize | Page_Deserialize;
+
+/**
+ *  Which page to read. Cursors are opaque strings that Rust returned with an
+ *  earlier page of the same account; the frontend never builds or parses them.
+ */
+export type PagePosition = { kind: "newest" } | 
+/**  The next page: messages older than the cursor. */
+{ kind: "olderThan"; cursor: string } | 
+/**  The previous page: messages newer than the cursor. */
+{ kind: "newerThan"; cursor: string };
+
+export type Page_Deserialize = {
 	messages: Message[],
 	total: number,
+	/**  The cursor for the next (older) page; `null` on the last page. */
+	older?: string | null,
+	/**  The cursor for the previous (newer) page; `null` on the first page. */
+	newer?: string | null,
+};
+
+export type Page_Serialize = {
+	messages: Message[],
+	total: number,
+	/**  The cursor for the next (older) page; `null` on the last page. */
+	older: string | null,
+	/**  The cursor for the previous (newer) page; `null` on the first page. */
+	newer: string | null,
 };
 
 export type RemoteRevocation = "notNeeded" | "revoked" | 

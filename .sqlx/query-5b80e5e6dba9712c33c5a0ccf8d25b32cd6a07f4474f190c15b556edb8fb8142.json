@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT EXISTS (\n                   SELECT 1 FROM messages\n                   JOIN message_mailboxes ON message_mailboxes.message_id = messages.message_id\n                   WHERE message_mailboxes.mailbox_id = ?\n                     AND (received_at, messages.message_id) < (?, ?)\n               ) AS \"found!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "found!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "5b80e5e6dba9712c33c5a0ccf8d25b32cd6a07f4474f190c15b556edb8fb8142"
+}

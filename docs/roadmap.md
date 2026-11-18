@@ -77,12 +77,17 @@ for automated tests. Follows build steps 1–5 of the
   per-account mail storage from desktop `persistence/mail.rs` into the engine.
   The database opener with the shared durability settings is the engine's; the
   desktop's `app.sqlite` uses it too.
-- [ ] Domain model: internal IDs with provider reference mapping, set-of-mailboxes
-  membership with fixed roles, logical messages with remote locations, provider
-  or engine threading, conversation-level actions.
-- [ ] Per-account schema: messages, membership, locations, threads, parsed fields,
-  compressed raw MIME with `raw_partial`, sync scopes and cursors, outbox, drafts,
-  attachment metadata, FTS5 index.
+- [x] Domain model: internal IDs, set-of-mailboxes membership with fixed roles
+  (labels or folders by the `multi_membership` capability), logical messages with
+  server locations, provider thread identity, arrival time, and pending changes
+  as replayable add/remove/set deltas. Undo restores the exact previous mailboxes.
+- [ ] Engine threading from `References`/`In-Reply-To` (needs MIME parsing),
+  conversation-level lists and actions, and Message-ID/fingerprint matching of
+  copies across IMAP folders.
+- [ ] Rest of the per-account schema: parsed fields, compressed raw MIME with
+  `raw_partial`, sync scopes and cursors, outbox states, drafts, attachment
+  metadata, FTS5 index. (Messages, mailboxes, membership, threads, locations and
+  pending deltas exist: migration 0002.)
 - [ ] Content-addressed attachment file store: temp → fsync → rename → commit,
   orphan sweep, pinning and LRU eviction.
 - [ ] Forward-only migrations with pre-migration backup, rebuildable disposable data
@@ -96,7 +101,9 @@ for automated tests. Follows build steps 1–5 of the
   unpushed operations and undo by cancellation or compensating operation.
 - [ ] Typed change events; the frontend invalidates query keys instead of using
   time-based freshness.
-- [ ] Keyset pagination replacing offset pages.
+- [x] Keyset pagination replacing offset pages: newest first by arrival, cursors
+  of (arrival, account, message), stable while mail arrives, through IPC and the
+  inbox route.
 - [ ] Account scope × role/mailbox queries supporting unified and per-account
   layouts; unified as the multi-account default; sidebar layout preference.
 

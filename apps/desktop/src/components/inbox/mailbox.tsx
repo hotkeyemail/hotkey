@@ -8,7 +8,7 @@ import {
   StarIcon as Star,
   CloseIcon as X,
 } from "@hotkey/ui/icons";
-import type { Message, Page } from "../../lib/tauri/generated/bindings";
+import type { Message, Page, PagePosition } from "../../lib/tauri/generated/bindings";
 import { useShortcuts } from "../shortcuts/provider";
 import { senderName, timeLabel } from "./presentation";
 
@@ -23,8 +23,8 @@ type MailboxProps = {
   setUnreadOnly: (value: boolean) => void;
   filter: string;
   setFilter: (value: string) => void;
-  offset: number;
-  setOffset: (update: (offset: number) => number) => void;
+  /** Shows another page, by a position Rust returned with this one. */
+  showPage: (position: PagePosition) => void;
   reload: () => void;
   setSelectedId: (id: number) => void;
   searchRef: React.RefObject<HTMLInputElement | null>;
@@ -40,8 +40,7 @@ export function Mailbox({
   setUnreadOnly,
   filter,
   setFilter,
-  offset,
-  setOffset,
+  showPage,
   reload,
   setSelectedId,
   searchRef,
@@ -148,7 +147,7 @@ export function Mailbox({
       )}
       <footer className="pagination">
         <span>
-          {`${page.messages.length ? offset + 1 : 0}–${offset + page.messages.length} of ${page.total}`}
+          {`${page.messages.length} of ${page.total}`}
           {filter ? " · filtered" : ""}
         </span>
         <div>
@@ -156,8 +155,12 @@ export function Mailbox({
             variant="ghost"
             size="icon-sm"
             aria-label="Previous page"
-            disabled={offset === 0}
-            onClick={() => setOffset((v) => Math.max(0, v - 25))}
+            disabled={!page.newer}
+            onClick={() => {
+              if (page.newer) {
+                showPage({ kind: "newerThan", cursor: page.newer });
+              }
+            }}
           >
             <ChevronLeft />
           </Button>
@@ -165,8 +168,12 @@ export function Mailbox({
             variant="ghost"
             size="icon-sm"
             aria-label="Next page"
-            disabled={offset + 25 >= page.total}
-            onClick={() => setOffset((v) => v + 25)}
+            disabled={!page.older}
+            onClick={() => {
+              if (page.older) {
+                showPage({ kind: "olderThan", cursor: page.older });
+              }
+            }}
           >
             <ChevronRight />
           </Button>

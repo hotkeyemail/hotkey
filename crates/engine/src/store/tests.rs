@@ -76,8 +76,17 @@ fn located(received_at: i64, mailboxes: &[MailboxId], reference: &str) -> NewMes
     }
 }
 
+const ACCOUNT: crate::AccountId = crate::AccountId(1);
+
 fn first_page() -> Result<PageRequest, Error> {
-    PageRequest::new(0, 10)
+    PageRequest::newest(10)
+}
+
+fn arrivals(page: &Page) -> Vec<i64> {
+    page.messages
+        .iter()
+        .map(|message| message.received_at)
+        .collect()
 }
 
 /// Inbox, Trash and a custom label, as a Gmail account has them.
@@ -156,7 +165,7 @@ async fn a_message_in_an_unknown_mailbox_stores_nothing() -> TestResult {
         .await;
 
     assert!(matches!(result, Err(Error::MailboxNotFound)));
-    assert_eq!(store.inbox_page(first_page()?).await?.total, 0);
+    assert_eq!(store.inbox_page(ACCOUNT, first_page()?).await?.total, 0);
     Ok(())
 }
 
@@ -172,14 +181,102 @@ async fn the_inbox_lists_newest_first() -> TestResult {
         ])
         .await?;
 
-    let page = store.inbox_page(first_page()?).await?;
+    let page = store.inbox_page(ACCOUNT, first_page()?).await?;
 
-    let arrivals: Vec<i64> = page
-        .messages
-        .iter()
-        .map(|message| message.received_at)
+    assert_eq!((arrivals(&page), page.total), (vec![30, 10], 2));
+    assert_eq!(
+        (page.older, page.newer),
+        (None, None),
+        "one page, nothing either side"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn pages_walk_older_and_back_newer() -> TestResult {
+    let directory = DisposableDirectory::new("keyset")?;
+    let (store, [inbox, ..]) = labelled_store(&directory.0).await?;
+    let messages: Vec<NewMessage> = (1..=7).map(|arrival| message(arrival, &[inbox])).collect();
+    store.add_messages(&messages).await?;
+    let page_of_three = |position| PageRequest::new(position, 3);
+
+    let first = store
+        .inbox_page(ACCOUNT, page_of_three(PagePosition::Newest)?)
+        .await?;
+    assert_eq!(arrivals(&first), [7, 6, 5]);
+    assert_eq!(first.newer, None);
+    let older = first.older.ok_or("a second page")?;
+    assert_eq!(older.account_id, ACCOUNT);
+
+    let second = store
+        .inbox_page(ACCOUNT, page_of_three(PagePosition::OlderThan(older))?)
+        .await?;
+    assert_eq!(arrivals(&second), [4, 3, 2]);
+    let third_cursor = second.older.ok_or("a third page")?;
+    let third = store
+        .inbox_page(
+            ACCOUNT,
+            page_of_three(PagePosition::OlderThan(third_cursor))?,
+        )
+        .await?;
+    assert_eq!(arrivals(&third), [1]);
+    assert_eq!(third.older, None);
+
+    let newer = third.newer.ok_or("a newer page")?;
+    let back = store
+        .inbox_page(ACCOUNT, page_of_three(PagePosition::NewerThan(newer))?)
+        .await?;
+    assert_eq!(arrivals(&back), [4, 3, 2]);
+    assert_eq!(back.total, 7);
+    Ok(())
+}
+
+#[tokio::test]
+async fn new_mail_does_not_shift_an_older_page() -> TestResult {
+    let directory = DisposableDirectory::new("keyset-stable")?;
+    let (store, [inbox, ..]) = labelled_store(&directory.0).await?;
+    let messages: Vec<NewMessage> = (1..=6)
+        .map(|arrival| message(arrival * 10, &[inbox]))
         .collect();
-    assert_eq!((arrivals, page.total), (vec![30, 10], 2));
+    store.add_messages(&messages).await?;
+    let first = store.inbox_page(ACCOUNT, PageRequest::newest(3)?).await?;
+    let older = first.older.ok_or("a second page")?;
+
+    // Mail arrives while the first page is showing.
+    store.add_messages(&[message(100, &[inbox])]).await?;
+
+    let second_page = PageRequest::new(PagePosition::OlderThan(older), 3)?;
+    let second = store.inbox_page(ACCOUNT, second_page).await?;
+    assert_eq!(
+        arrivals(&second),
+        [30, 20, 10],
+        "no message repeats or goes missing"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn going_back_past_the_start_shows_the_full_newest_page() -> TestResult {
+    let directory = DisposableDirectory::new("keyset-start")?;
+    let (store, [inbox, ..]) = labelled_store(&directory.0).await?;
+    let messages: Vec<NewMessage> = (1..=5).map(|arrival| message(arrival, &[inbox])).collect();
+    let ids = store.add_messages(&messages).await?;
+    let after_fourth = PageCursor {
+        received_at: 4,
+        account_id: ACCOUNT,
+        message_id: ids[3],
+    };
+    let second_page = PageRequest::new(PagePosition::OlderThan(after_fourth), 3)?;
+    let second = store.inbox_page(ACCOUNT, second_page).await?;
+    assert_eq!(arrivals(&second), [3, 2, 1]);
+
+    // Only two messages are newer than that page, but going back still shows a
+    // full page.
+    let newer = second.newer.ok_or("a newer page")?;
+    let previous_page = PageRequest::new(PagePosition::NewerThan(newer), 3)?;
+    let back = store.inbox_page(ACCOUNT, previous_page).await?;
+    assert_eq!(arrivals(&back), [5, 4, 3]);
+    assert_eq!(back.newer, None);
     Ok(())
 }
 
@@ -313,7 +410,7 @@ async fn mail_from_the_single_folder_schema_carries_over() -> TestResult {
         roles,
         [Some(Role::Inbox), Some(Role::Archive), Some(Role::Trash)]
     );
-    let inbox = store.inbox_page(first_page()?).await?;
+    let inbox = store.inbox_page(ACCOUNT, first_page()?).await?;
     assert_eq!(inbox.total, 1);
     assert_eq!(inbox.messages[0].subject, "Kept in the inbox");
     assert!(inbox.messages[0].state.unread);
@@ -331,6 +428,6 @@ async fn an_empty_account_gets_no_invented_mailboxes() -> TestResult {
     let directory = DisposableDirectory::new("empty")?;
     let store = AccountStore::open(&directory.0).await?;
     assert!(store.mailboxes().await?.is_empty());
-    assert_eq!(store.inbox_page(first_page()?).await?.total, 0);
+    assert_eq!(store.inbox_page(ACCOUNT, first_page()?).await?.total, 0);
     Ok(())
 }

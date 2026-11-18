@@ -13,7 +13,12 @@ import {
   useToggleStar,
 } from "../../lib/mail";
 import type { CommandId } from "../../lib/shortcuts/core";
-import type { Change, OrganizeOutcome, OrganizeRequest } from "../../lib/tauri/generated/bindings";
+import type {
+  Change,
+  OrganizeOutcome,
+  OrganizeRequest,
+  PagePosition,
+} from "../../lib/tauri/generated/bindings";
 import { useShortcuts } from "../shortcuts/provider";
 import { useUiPreferences } from "../ui-preferences";
 import { Mailbox } from "./mailbox";
@@ -31,8 +36,8 @@ function Inbox() {
   const ui = useUiPreferences();
   const { accounts } = useAccounts();
   const { session } = useSession();
-  const { accountId, offset } = Route.useLoaderData();
-  const inbox = useSuspenseQuery(inboxQuery(accountId, offset));
+  const { accountId, page: position } = Route.useLoaderData();
+  const inbox = useSuspenseQuery(inboxQuery(accountId, position));
   const page = inbox.data;
   const search = AppRoute.useSearch();
   const starredOnly = search.starred === true;
@@ -57,8 +62,8 @@ function Inbox() {
   }
   const shortcuts = useShortcuts();
   const navigate = Route.useNavigate();
-  const setOffset = (update: (offset: number) => number) => {
-    void navigate({ search: (previous) => ({ ...previous, offset: update(offset) }) });
+  const showPage = (nextPosition: PagePosition) => {
+    void navigate({ search: (previous) => ({ ...previous, page: nextPosition }) });
   };
   const reloadMail = useReloadMail();
   const reload = () => {
@@ -271,8 +276,7 @@ function Inbox() {
         setUnreadOnly={setUnreadOnly}
         filter={filter}
         setFilter={setFilter}
-        offset={offset}
-        setOffset={setOffset}
+        showPage={showPage}
         reload={reload}
         setSelectedId={setSelectedId}
         searchRef={searchRef}
