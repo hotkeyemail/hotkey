@@ -1,0 +1,124 @@
+//! Synchronizing an account with its provider (docs/email-engine-design.md,
+//! "Synchronization"). One pass, per scope:
+//!
+//! 1. Store the provider's mailboxes.
+//! 2. First time: take the change cursor, then import the most recent messages.
+//!    Afterwards: apply the changes since the stored cursor. An expired cursor
+//!    starts the scope over; stored mail is kept and re-matched by location.
+//! 3. Import one more page of older history, until the scope is complete.
+//!
+//! The worker runs passes until stopped: after each one it waits for the poll
+//! interval or a `sync_now` request, and backs off after temporary failures.
+//! Push-capable adapters drain a bounded outbox batch before pulling mail.
+mod backfill;
+mod events;
+mod import;
+mod page_walk;
+mod pass;
+mod settings;
+mod worker;
+
+pub use events::{SyncActivity, SyncCoverage, SyncEvent, SyncFailure, SyncObserver};
+pub use settings::SyncSettings;
+pub(crate) use worker::Worker;
+
+use std::sync::Arc;
+
+use crate::provider::MailProvider;
+use crate::{AccountId, Engine, Error};
+
+impl Engine {
+    /// Starts synchronizing an open account with `provider`, replacing any
+    /// worker already running for it. Events go to `observer`.
+    ///
+    /// # Errors
+    /// Returns `UnknownAccount` or `SourceUnavailable`.
+    pub async fn start_sync(
+        &self,
+        account: AccountId,
+        provider: Arc<dyn MailProvider>,
+        settings: SyncSettings,
+        observer: SyncObserver,
+    ) -> Result<(), Error> {
+        let _membership = self.membership.lock().await;
+        let store = self.find_account(account)?.store_or_unavailable()?;
+        self.stop_sync(account).await;
+        let worker = Worker::spawn(account, store, provider, settings, observer);
+        self.workers.lock().await.insert(account, worker);
+        Ok(())
+    }
+
+    /// Runs one synchronization pass for an open account and waits for it.
+    ///
+    /// # Errors
+    /// `SyncFailure::Storage` when the account is unknown or its storage failed,
+    /// `InvalidSettings` for a zero page size, or the provider failure that stopped
+    /// the pass.
+    pub async fn synchronize_once(
+        &self,
+        account: AccountId,
+        provider: &dyn MailProvider,
+        settings: SyncSettings,
+    ) -> Result<(), SyncFailure> {
+        let store = self.find_account(account)?.store_or_unavailable()?;
+        pass::synchronize(&store, provider, settings, &|_| {})
+            .await
+            .map(|_| ())
+    }
+
+    /// Stops the account's worker, if any, and waits for it. Local mail stays.
+    pub async fn stop_sync(&self, account: AccountId) {
+        let worker = self.workers.lock().await.remove(&account);
+        if let Some(worker) = worker {
+            worker.stop().await;
+        }
+    }
+
+    /// Reads the persisted coverage of the account's mail.
+    ///
+    /// # Errors
+    /// Returns an error if the account or local mail storage is unavailable.
+    pub async fn sync_coverage(&self, account: AccountId) -> Result<SyncCoverage, Error> {
+        let store = self.find_account(account)?.store_or_unavailable()?;
+        Ok(store.sync_coverage().await?)
+    }
+
+    /// Pauses recent and historical downloads between passes. Incremental
+    /// synchronization keeps running and resuming uses the same checkpoints.
+    pub async fn set_backfill_paused(&self, account: AccountId, paused: bool) {
+        if let Some(worker) = self.workers.lock().await.get(&account) {
+            worker.set_backfill_paused(paused);
+        }
+    }
+
+    /// Wakes running workers when the desktop regains focus or connectivity.
+    pub async fn sync_active_accounts(&self) {
+        for worker in self.workers.lock().await.values() {
+            worker.sync_now();
+        }
+    }
+
+    /// Reports whether the account currently has a worker that can push edits.
+    pub async fn can_push_changes(&self, account: AccountId) -> bool {
+        self.workers
+            .lock()
+            .await
+            .get(&account)
+            .is_some_and(|worker| worker.pushes_edits() && worker.is_running())
+    }
+
+    pub(crate) async fn wake_outbox(&self, account: AccountId) {
+        if let Some(worker) = self.workers.lock().await.get(&account)
+            && worker.pushes_edits()
+        {
+            worker.sync_now();
+        }
+    }
+
+    /// Asks the account's worker to run a pass now instead of waiting.
+    pub async fn sync_now(&self, account: AccountId) {
+        if let Some(worker) = self.workers.lock().await.get(&account) {
+            worker.sync_now();
+        }
+    }
+}

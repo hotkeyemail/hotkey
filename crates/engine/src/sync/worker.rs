@@ -1,0 +1,173 @@
+//! The long-running task that keeps one account synchronized.
+use std::hash::{BuildHasher, RandomState};
+use std::sync::Arc;
+use std::time::Duration;
+
+use tokio::sync::{Notify, watch};
+use tokio::task::JoinHandle;
+
+use super::pass::synchronize;
+use super::{SyncActivity, SyncEvent, SyncFailure, SyncObserver, SyncSettings};
+use crate::AccountId;
+use crate::provider::{MailProvider, ProviderError};
+use crate::store::AccountStore;
+
+/// A running worker and how to stop it.
+pub(crate) struct Worker {
+    stop: watch::Sender<bool>,
+    wake: Arc<Notify>,
+    backfill_paused: watch::Sender<bool>,
+    pushes_edits: bool,
+    task: JoinHandle<()>,
+}
+
+impl Worker {
+    /// Asks the worker to run a pass now instead of waiting for the next check.
+    pub(crate) fn sync_now(&self) {
+        self.wake.notify_one();
+    }
+
+    /// Pauses or resumes recent and historical downloads between passes. Resuming
+    /// wakes the worker so it does not wait out the poll interval.
+    pub(crate) fn set_backfill_paused(&self, paused: bool) {
+        self.backfill_paused.send_if_modified(|current| {
+            if *current == paused {
+                return false;
+            }
+            *current = paused;
+            true
+        });
+        self.sync_now();
+    }
+
+    /// Whether the provider accepts the account's queued organizing changes.
+    pub(crate) fn pushes_edits(&self) -> bool {
+        self.pushes_edits
+    }
+
+    /// False once the task ended: stopped by a permanent failure or rejected
+    /// credentials.
+    pub(crate) fn is_running(&self) -> bool {
+        !self.task.is_finished()
+    }
+
+    /// Stops the worker and waits for it, so its store can be closed safely.
+    pub(crate) async fn stop(self) {
+        // An error means the worker already ended, which is what we want.
+        let _ = self.stop.send(true);
+        let _ = self.task.await;
+    }
+
+    pub(crate) fn spawn(
+        account: AccountId,
+        store: Arc<AccountStore>,
+        provider: Arc<dyn MailProvider>,
+        settings: SyncSettings,
+        observer: SyncObserver,
+    ) -> Self {
+        spawn_worker(account, store, provider, settings, observer)
+    }
+}
+
+fn spawn_worker(
+    account: AccountId,
+    store: Arc<AccountStore>,
+    provider: Arc<dyn MailProvider>,
+    settings: SyncSettings,
+    observer: SyncObserver,
+) -> Worker {
+    let pushes_edits = provider.supports_organizing_push();
+    let (stop, mut stopped) = watch::channel(false);
+    let (backfill_paused, paused) = watch::channel(false);
+    let wake = Arc::new(Notify::new());
+    let woken = Arc::clone(&wake);
+    let task = tokio::spawn(async move {
+        let mut failures: u32 = 0;
+        let report = |activity| observer(account, SyncEvent::Activity(activity));
+        loop {
+            let mut pass_settings = settings;
+            let downloads_paused = *paused.borrow();
+            if downloads_paused {
+                pass_settings.backfill_pages_per_pass = 0;
+            }
+            let pass = tokio::select! {
+                _ = stopped.changed() => return,
+                result = synchronize(&store, provider.as_ref(), pass_settings, &report) => result,
+            };
+            let wait = match pass {
+                Ok(backfill_pending) => {
+                    failures = 0;
+                    observer(account, SyncEvent::Synchronized);
+                    if backfill_pending {
+                        Duration::from_millis(250).min(settings.poll_interval)
+                    } else {
+                        report(if downloads_paused {
+                            SyncActivity::DownloadsPaused
+                        } else {
+                            SyncActivity::WaitingForNextCheck
+                        });
+                        settings.poll_interval
+                    }
+                }
+                Err(SyncFailure::Provider(
+                    ProviderError::Temporary | ProviderError::PageExpired,
+                )) => {
+                    failures = failures.saturating_add(1);
+                    observer(account, SyncEvent::Retrying);
+                    backoff(failures, settings.max_backoff)
+                }
+                Err(SyncFailure::Provider(ProviderError::AuthorizationRejected)) => {
+                    observer(account, SyncEvent::AuthorizationRejected);
+                    return;
+                }
+                Err(_) => {
+                    observer(account, SyncEvent::Failed);
+                    return;
+                }
+            };
+            tokio::select! {
+                _ = stopped.changed() => return,
+                () = woken.notified() => {}
+                () = tokio::time::sleep(wait) => {}
+            }
+            if *stopped.borrow() {
+                return;
+            }
+        }
+    });
+    Worker {
+        stop,
+        wake,
+        backfill_paused,
+        pushes_edits,
+        task,
+    }
+}
+
+/// Exponential backoff from 5 seconds up to `max`, with up to 20% random jitter
+/// so many accounts do not retry in lockstep.
+fn backoff(failures: u32, max: Duration) -> Duration {
+    let exponent = failures.saturating_sub(1).min(16);
+    let base = Duration::from_secs(5)
+        .saturating_mul(1 << exponent)
+        .min(max);
+    let jitter_percent = RandomState::new().hash_one(failures) % 21;
+    base.saturating_add(base * u32::try_from(jitter_percent).unwrap_or(0) / 100)
+        .min(max)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn backoff_grows_and_stays_below_the_cap_with_jitter() {
+        let max = Duration::from_secs(300);
+        let first = backoff(1, max);
+        assert!(first >= Duration::from_secs(5) && first <= Duration::from_secs(6));
+        let third = backoff(3, max);
+        assert!(third >= Duration::from_secs(20) && third <= Duration::from_secs(24));
+        let many = backoff(40, max);
+        assert_eq!(many, max);
+    }
+}
