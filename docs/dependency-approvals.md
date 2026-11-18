@@ -365,6 +365,50 @@ Verification: root `bun run verify` (Biome, rustfmt, Clippy, Cargo tests, fronte
 tests, binding drift, strict TypeScript) and `bun run --cwd apps/desktop frontend`
 production build. Native interaction was not re-checked for this change.
 
+## CodeMirror 6 (markdown composer editor)
+
+2026-11-18. Proposed in the markdown composer design review and approved by the
+user as option A below.
+
+Problem: the composer was a native `<textarea>`, which cannot style markdown in
+place. A textarea with a styled overlay misaligns selection, scrolling and IME
+composition, and a document-model editor (ProseMirror, Tiptap, Lexical) would make
+its internal tree the source of truth instead of the markdown text.
+
+Adopted: exactly `@codemirror/state` 6.7.6, `@codemirror/view` 6.43.15,
+`@codemirror/commands` 6.11.1, `@codemirror/language` 6.13.1,
+`@codemirror/lang-markdown` 6.5.2, `@lezer/markdown` 1.8.1 and `@lezer/highlight`
+1.2.5, desktop runtime only (`apps/desktop`), from the npm registry. Bun resolved
+22 packages in total: these seven plus 15 transitive, all MIT licensed per the
+registry metadata (`@codemirror/autocomplete`, `lang-css`, `lang-html`,
+`lang-javascript`, `lint`, `streamparser`; `@lezer/common`, `css`, `html`,
+`javascript`, `lr`; `@marijn/find-cluster-break`, `crelt`, `style-mod`,
+`w3c-keyname`). The lockfile gained exactly that set. No Rust crate, service,
+account or native SDK.
+
+Alternatives: option B used `@lezer/markdown` and `@codemirror/language` without
+`lang-markdown` (about 13 packages) and would have meant owning list-continuation
+and indentation logic. Option A was chosen for the library's tested list handling.
+`lang-markdown` depends on `lang-html`, so the HTML, CSS and JavaScript parsers
+install and bundle even though the composer never uses them. Option B remains the
+fallback if the bundle cost is later judged too high.
+
+Costs and measurements: the production build emits the editor as a separate
+493 kB chunk (172 kB gzipped) that loads on first compose; a search of the build
+output found `cm-editor` only in that chunk, and `index.html` does not preload it.
+Not measured: the bundle-size delta against the pre-adoption build, startup time,
+webview memory and the latency of opening the composer for the first time. The
+CodeMirror packages' MIT notices are not yet copied into the build the way the
+shared UI license is; settle that with the dependency-license check in M0.
+
+Maintenance: the packages share one primary maintainer. The registry call used
+returned no release dates, so no maintenance cadence is claimed.
+
+Verification: root `bun run verify` (Biome, rustfmt, Clippy, Cargo tests, frontend
+tests, binding drift, strict TypeScript) and `bun run --cwd apps/desktop frontend`
+production build. IME, VoiceOver, undo, clipboard and focus behavior in the macOS
+webview were not checked; they remain open under the M0 composing gate.
+
 ## MIME parsing (mail-parser) and Gmail adapter scope
 
 Approved by the user on 2026-11-18 for build step 3 of the

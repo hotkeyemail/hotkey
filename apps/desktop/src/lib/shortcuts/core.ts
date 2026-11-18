@@ -18,7 +18,21 @@ export type Command = {
   repeat: boolean;
   allowInInput?: boolean;
   unavailable?: string;
+  /** Editor-local commands are discoverable in help and settings, never in the command palette. */
+  hideFromPalette?: boolean;
 };
+
+/** Formatting commands act on the focused composer editor and only resolve while composing. */
+function composerFormatting(id: CommandId, title: string): Command {
+  return {
+    id,
+    title,
+    contexts: ["compose"],
+    repeat: false,
+    allowInInput: true,
+    hideFromPalette: true,
+  };
+}
 export const catalog: Command[] = [
   { id: "toggleSidebar", title: "Toggle sidebar", contexts: ["global"], repeat: false },
   {
@@ -87,6 +101,15 @@ export const catalog: Command[] = [
     allowInInput: true,
     unavailable: "Sending is disabled in the composer preview.",
   },
+  composerFormatting("toggleBold", "Bold"),
+  composerFormatting("toggleItalic", "Italic"),
+  composerFormatting("insertLink", "Link"),
+  composerFormatting("toggleInlineCode", "Inline code"),
+  composerFormatting("toggleBulletedList", "Bulleted list"),
+  composerFormatting("toggleNumberedList", "Numbered list"),
+  composerFormatting("toggleQuote", "Block quote"),
+  composerFormatting("indentListItem", "Indent list item"),
+  composerFormatting("outdentListItem", "Outdent list item"),
 ];
 /** Desktop actions may be discoverable without entering the persisted shortcut schema. */
 export type ActionId = CommandId | "openDeveloperTools" | "checkForUpdates";
@@ -132,7 +155,7 @@ export function paletteActions(context: Context, query: string): PaletteAction[]
   }
   return actionCatalog
     .filter((action) => {
-      if (action.id === "commands" || !applicable(action, context)) {
+      if (action.id === "commands" || action.hideFromPalette || !applicable(action, context)) {
         return false;
       }
       const text = [action.title, ...(action.aliases ?? [])].join(" ").toLowerCase();
@@ -156,6 +179,15 @@ const common: Partial<Record<CommandId, string[]>> = {
   first: ["Home"],
   last: ["End"],
   send: ["Mod+Enter"],
+  // Bulleted lists, numbered lists and quotes ship unbound: Shift+digit is encoded as
+  // the produced character, which differs between keyboard layouts. Users can still
+  // bind them in settings.
+  toggleBold: ["Mod+b"],
+  toggleItalic: ["Mod+i"],
+  insertLink: ["Mod+Shift+k"],
+  toggleInlineCode: ["Mod+e"],
+  indentListItem: ["Mod+]"],
+  outdentListItem: ["Mod+["],
 };
 // Sources and deliberate Hotkey adaptations are recorded in docs/shortcut-system.md.
 export const presetBindings: Record<Preset, Partial<Record<CommandId, string[]>>> = {
@@ -337,6 +369,14 @@ export function bindingProblem(binding: string, command: Command): string | null
     return null;
   }
   if (binding === "Mod+z" && command.id === "undo") {
+    return null;
+  }
+  // The composer is a CodeMirror editor with no native rich-text formatting, and the
+  // resolver prevents the default action, so the WebKit bold/italic shortcuts cannot fire.
+  if (binding === "Mod+b" && command.id === "toggleBold") {
+    return null;
+  }
+  if (binding === "Mod+i" && command.id === "toggleItalic") {
     return null;
   }
   for (const stroke of binding.split(" ")) {

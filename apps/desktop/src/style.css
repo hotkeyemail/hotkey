@@ -1023,7 +1023,7 @@
     font-size: 10px;
   }
   .compose-dialog {
-    width: 650px;
+    width: 860px;
   }
   .compose-fields {
     padding: 0 22px;
@@ -1044,15 +1044,130 @@
     outline: none;
     font-size: 12px;
   }
-  .compose-fields textarea {
-    resize: vertical;
+  .compose-editor {
     min-height: 220px;
-    width: 100%;
-    border: 0;
-    outline: none;
+    max-height: 42dvh;
+    overflow-y: auto;
     padding: 24px 0;
     font-size: 12px;
     line-height: 1.9;
+  }
+  .compose-editor-loading {
+    color: var(--muted-text);
+  }
+  /* Keep Markdown source cues visible while the adjacent preview shows the result. */
+  .compose-editor .md-heading {
+    font-weight: 700;
+  }
+  .compose-editor .md-heading-minor,
+  .compose-editor .md-strong {
+    font-weight: 600;
+  }
+  .compose-editor .md-emphasis {
+    font-style: italic;
+  }
+  .compose-editor .md-strikethrough {
+    text-decoration: line-through;
+  }
+  .compose-editor .md-code {
+    background: var(--muted);
+  }
+  .compose-editor .md-link {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .compose-editor .md-quote {
+    color: var(--muted-text);
+  }
+  .compose-editor .md-mark {
+    color: var(--muted-text);
+    font-weight: 400;
+  }
+  .compose-preview {
+    border-top: 1px solid var(--line);
+    padding: 16px 0 18px;
+  }
+  .compose-preview-label {
+    margin: 0 0 12px;
+    color: var(--muted-text);
+    font-size: 10px;
+    font-weight: 400;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  .compose-preview-content {
+    min-height: 112px;
+    max-height: 30dvh;
+    overflow: auto;
+    font-size: 12px;
+    line-height: 1.9;
+    overflow-wrap: anywhere;
+  }
+  .compose-preview-content > :first-child {
+    margin-top: 0;
+  }
+  .compose-preview-content > :last-child {
+    margin-bottom: 0;
+  }
+  .compose-preview-content p,
+  .compose-preview-content ul,
+  .compose-preview-content ol,
+  .compose-preview-content blockquote,
+  .compose-preview-content pre {
+    margin: 0 0 14px;
+  }
+  .compose-preview-content h1,
+  .compose-preview-content h2,
+  .compose-preview-content h3,
+  .compose-preview-content h4,
+  .compose-preview-content h5,
+  .compose-preview-content h6 {
+    margin: 18px 0 8px;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.5;
+  }
+  .compose-preview-content ul,
+  .compose-preview-content ol {
+    padding-left: 20px;
+  }
+  .compose-preview-content li > :where(p) {
+    margin-bottom: 0;
+  }
+  .compose-preview-content blockquote {
+    border-left: 1px solid var(--muted-text);
+    color: var(--muted-text);
+    padding-left: 12px;
+  }
+  .compose-preview-content code {
+    background: var(--muted);
+    padding: 1px 3px;
+  }
+  .compose-preview-content pre {
+    background: var(--muted);
+    overflow: auto;
+    padding: 12px;
+  }
+  .compose-preview-content pre code {
+    background: transparent;
+    padding: 0;
+  }
+  .compose-preview-content a {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .compose-preview-content hr {
+    border: 0;
+    border-top: 1px solid var(--line);
+    margin: 18px 0;
+  }
+  .compose-preview-placeholder {
+    color: var(--muted-text);
+  }
+  .compose-hint {
+    font-size: 10px;
+    color: var(--muted-text);
+    padding-bottom: 14px;
   }
   .compose-footer {
     border-top: 1px solid var(--line);

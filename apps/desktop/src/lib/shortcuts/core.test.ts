@@ -327,7 +327,10 @@ describe("command palette context and discovery", () => {
   test("palette and keyboard share eligibility and isolate composer/modal contexts", () => {
     for (const context of ["inbox", "list", "reader", "settings", "compose", "modal"] as const) {
       const expected = actionCatalog
-        .filter((action) => action.id !== "commands" && applicable(action, context))
+        .filter(
+          (action) =>
+            action.id !== "commands" && !action.hideFromPalette && applicable(action, context),
+        )
         .map((action) => action.id)
         .sort();
       expect(
@@ -338,3 +341,100 @@ describe("command palette context and discovery", () => {
     }
   });
 });
+
+describe("composer formatting commands", () => {
+  const composing: ResolveState = {
+    context: "compose",
+    editing: true,
+    repeat: false,
+    singleKeys: true,
+  };
+  const formattingIds = [
+    "toggleBold",
+    "toggleItalic",
+    "insertLink",
+    "toggleInlineCode",
+    "toggleBulletedList",
+    "toggleNumberedList",
+    "toggleQuote",
+    "indentListItem",
+    "outdentListItem",
+  ] as const;
+
+  test("default bindings resolve while typing in the composer", () => {
+    const expected: Record<string, string> = {
+      "Mod+b": "toggleBold",
+      "Mod+i": "toggleItalic",
+      "Mod+e": "toggleInlineCode",
+      "Mod+Shift+k": "insertLink",
+      "Mod+]": "indentListItem",
+      "Mod+[": "outdentListItem",
+    };
+    for (const [stroke, command] of Object.entries(expected)) {
+      expect(new Resolver().handle(stroke, composing, config())).toEqual({
+        consumed: true,
+        command,
+      });
+    }
+  });
+
+  test("lists and quotes ship unbound in every preset", () => {
+    for (const preset of presets) {
+      const configured = { ...config(), preset };
+      for (const id of ["toggleBulletedList", "toggleNumberedList", "toggleQuote"] as const) {
+        expect(effectiveBindings(configured, id)).toEqual([]);
+      }
+    }
+  });
+
+  test("Mod+K stays inert in the composer so the command palette keeps the key", () => {
+    expect(new Resolver().handle("Mod+k", composing, config())).toEqual({ consumed: false });
+  });
+
+  test("formatting never resolves outside the composer", () => {
+    for (const context of ["inbox", "list", "reader", "settings", "modal"] as const) {
+      const result = new Resolver().handle("Mod+b", { ...composing, context }, config());
+      expect(result.command).toBeUndefined();
+    }
+  });
+
+  test("a user can bind a list command and it resolves in the composer", () => {
+    const configured = config();
+    configured.overrides.superhuman.toggleBulletedList = ["Mod+Shift+l"];
+    expect(configurationIssues(configured)).toEqual([]);
+    expect(new Resolver().handle("Mod+Shift+l", composing, configured).command).toBe(
+      "toggleBulletedList",
+    );
+  });
+
+  test("native bold and italic keys are exempt only for their own commands", () => {
+    const bold = catalog.find((command) => command.id === "toggleBold") ?? missing();
+    const italic = catalog.find((command) => command.id === "toggleItalic") ?? missing();
+    expect(bindingProblem("Mod+b", bold)).toBeNull();
+    expect(bindingProblem("Mod+i", italic)).toBeNull();
+    expect(bindingProblem("Mod+i", bold)).not.toBeNull();
+    expect(bindingProblem("Mod+b", italic)).not.toBeNull();
+  });
+
+  test("formatting commands never appear in the command palette", () => {
+    for (const context of ["inbox", "list", "reader", "settings", "compose", "modal"] as const) {
+      const ids = paletteActions(context, "").map((action) => action.id);
+      for (const id of formattingIds) {
+        expect(ids).not.toContain(id);
+      }
+    }
+    expect(paletteActions("compose", "bold")).toEqual([]);
+  });
+
+  test("they are catalog entries, so help and the shortcut editor list them", () => {
+    for (const id of formattingIds) {
+      const command = catalog.find((candidate) => candidate.id === id);
+      expect(command?.contexts).toEqual(["compose"]);
+      expect(command?.allowInInput).toBe(true);
+    }
+  });
+});
+
+function missing(): never {
+  throw new Error("Expected catalog command is missing.");
+}

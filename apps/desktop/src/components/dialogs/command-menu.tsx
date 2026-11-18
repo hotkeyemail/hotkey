@@ -62,6 +62,17 @@ const actionIcons: Record<ActionId, ComponentType<IconProps>> = {
   send: SentIcon,
   openDeveloperTools: TerminalIcon,
   checkForUpdates: RefreshCwIcon,
+  // Composer formatting commands are hidden from the palette (`hideFromPalette`), so
+  // these icons are never rendered; they only satisfy the exhaustive record.
+  toggleBold: PencilIcon,
+  toggleItalic: PencilIcon,
+  insertLink: PencilIcon,
+  toggleInlineCode: PencilIcon,
+  toggleBulletedList: PencilIcon,
+  toggleNumberedList: PencilIcon,
+  toggleQuote: PencilIcon,
+  indentListItem: PencilIcon,
+  outdentListItem: PencilIcon,
 };
 
 export function CommandMenu() {

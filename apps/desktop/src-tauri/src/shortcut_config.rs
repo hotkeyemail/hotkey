@@ -33,6 +33,15 @@ pub enum ShortcutCommandId {
     MarkUnread,
     Undo,
     Send,
+    ToggleBold,
+    ToggleItalic,
+    InsertLink,
+    ToggleInlineCode,
+    ToggleBulletedList,
+    ToggleNumberedList,
+    ToggleQuote,
+    IndentListItem,
+    OutdentListItem,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -219,6 +228,33 @@ mod tests {
             preferences.validate(),
             Err(ShortcutStorageError::InvalidConfig)
         );
+    }
+
+    #[test]
+    fn stores_composer_formatting_commands_by_their_camel_case_ids() {
+        let formatting_commands = [
+            (ShortcutCommandId::ToggleBold, "toggleBold"),
+            (ShortcutCommandId::ToggleItalic, "toggleItalic"),
+            (ShortcutCommandId::InsertLink, "insertLink"),
+            (ShortcutCommandId::ToggleInlineCode, "toggleInlineCode"),
+            (ShortcutCommandId::ToggleBulletedList, "toggleBulletedList"),
+            (ShortcutCommandId::ToggleNumberedList, "toggleNumberedList"),
+            (ShortcutCommandId::ToggleQuote, "toggleQuote"),
+            (ShortcutCommandId::IndentListItem, "indentListItem"),
+            (ShortcutCommandId::OutdentListItem, "outdentListItem"),
+        ];
+        let mut preferences = config();
+        for (command, _) in formatting_commands {
+            // An explicit empty override is how a command is left unbound.
+            preferences.overrides.superhuman.insert(command, Vec::new());
+        }
+        let json = serde_json::to_string(&preferences).expect("serialize preferences");
+        for (_, id) in formatting_commands {
+            assert!(json.contains(&format!("\"{id}\":[]")), "{id}");
+        }
+        let restored: ShortcutConfig = serde_json::from_str(&json).expect("read preferences");
+        assert_eq!(restored, preferences);
+        assert_eq!(restored.validate(), Ok(()));
     }
 
     #[test]

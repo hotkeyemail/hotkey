@@ -279,3 +279,28 @@ commands disappear outside Settings. Unavailable matching commands remain visibl
 with an explanation and are skipped by selection. Search uses case-insensitive
 words across titles/aliases, ranking exact titles, prefixes and substrings before
 alias matches; empty results show an explicit message. Opening starts a fresh query.
+
+## Composer formatting commands
+
+The markdown composer ([decision](decisions.md#markdown-composer-editor--2026-11-18))
+adds nine commands in the `compose` context: `toggleBold`, `toggleItalic`,
+`insertLink`, `toggleInlineCode`, `toggleBulletedList`, `toggleNumberedList`,
+`toggleQuote`, `indentListItem` and `outdentListItem`. They are catalog entries with
+`allowInInput`, so the resolver runs them while the editor has focus, and the editor
+registers their handlers through the provider like other commands. The Rust
+`ShortcutCommandId` enum, the generated bindings and the catalog change together.
+The pure editing logic and its tests live in `src/lib/markdown-editor`.
+
+- Defaults in every preset: `Mod+B` bold, `Mod+I` italic, `Mod+E` inline code,
+  `Mod+Shift+K` link, `Mod+]` indent and `Mod+[` outdent. Lists and quotes have no
+  default; Shift+digit is encoded as the produced character, which depends on the
+  keyboard layout. Users can bind them in settings.
+- `Mod+K` stays the command palette's key and does nothing in the composer.
+- `Mod+B` and `Mod+I` are exempt from the native-editing reservation for their own
+  commands only.
+- The commands set `hideFromPalette`, so they never appear in the palette. They are
+  listed in help and the shortcut editor, and the composer shows the bound ones in a
+  one-line hint.
+- The editor's own keymap binds only text-editing keys (arrows, Enter, Backspace,
+  history, select all). It leaves Tab and `Mod+Enter` unbound so focus navigation and
+  send keep working.

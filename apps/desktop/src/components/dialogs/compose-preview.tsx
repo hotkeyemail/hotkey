@@ -1,10 +1,27 @@
 import { Button, Dialog, Input, Label } from "@hotkey/ui";
 import { ArrowUpRightIcon as ArrowUpRight } from "@hotkey/ui/icons";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { describeError } from "../../lib/error";
 import { useSession, useUpdateDraft } from "../../lib/mail";
+import { MarkdownPreview } from "../../lib/markdown-editor/preview";
+import { type CommandId, catalog } from "../../lib/shortcuts/core";
 import type { DraftPreview_Serialize } from "../../lib/tauri/generated/bindings";
+import { useShortcuts } from "../shortcuts/provider";
 import { useUiPreferences } from "../ui-preferences";
+
+// The editor library is only needed once someone composes, so it stays out of startup.
+const MarkdownEditor = lazy(async () => {
+  const module = await import("./markdown-editor");
+  return { default: module.MarkdownEditor };
+});
+
+/** Shown under the editor. Commands the user has left unbound are omitted. */
+const hintedCommands: CommandId[] = [
+  "toggleBold",
+  "toggleItalic",
+  "toggleInlineCode",
+  "insertLink",
+];
 
 export function ComposePreview() {
   const { session } = useSession();
@@ -62,13 +79,15 @@ function Composer({ initialDraft }: { initialDraft: DraftPreview_Serialize }) {
             onChange={(event) => setDraft({ ...draft, subject: event.target.value })}
           />
         </Label>
-        <textarea
-          aria-label="Message body"
-          disabled={saving}
-          placeholder="Write something thoughtful…"
-          value={draft.body}
-          onChange={(event) => setDraft({ ...draft, body: event.target.value })}
-        />
+        <Suspense fallback={<div className="compose-editor compose-editor-loading">Loading…</div>}>
+          <MarkdownEditor
+            initialSource={initialDraft.body}
+            disabled={saving}
+            onChange={(body) => setDraft((current) => ({ ...current, body }))}
+          />
+        </Suspense>
+        <MarkdownPreview source={draft.body} />
+        <FormattingHint />
       </div>
       {error && <p role="alert">{error} Your text is still here.</p>}
       <footer className="compose-footer">
@@ -82,4 +101,14 @@ function Composer({ initialDraft }: { initialDraft: DraftPreview_Serialize }) {
       </footer>
     </Dialog>
   );
+}
+
+function FormattingHint() {
+  const shortcuts = useShortcuts();
+  const hints = hintedCommands.flatMap((id) => {
+    const title = catalog.find((command) => command.id === id)?.title;
+    const keys = shortcuts.label(id);
+    return title && keys ? [`${title} ${keys}`] : [];
+  });
+  return <p className="compose-hint">{["Markdown", ...hints].join(" · ")}</p>;
 }
