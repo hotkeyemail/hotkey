@@ -8,6 +8,7 @@
 
 pub mod account;
 mod mailbox;
+pub mod mime;
 mod organize;
 mod page;
 mod registry;

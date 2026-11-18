@@ -364,3 +364,25 @@ startup time or webview memory.
 Verification: root `bun run verify` (Biome, rustfmt, Clippy, Cargo tests, frontend
 tests, binding drift, strict TypeScript) and `bun run --cwd apps/desktop frontend`
 production build. Native interaction was not re-checked for this change.
+
+## MIME parsing (mail-parser) and Gmail adapter scope
+
+Approved by the user on 2026-11-18 for build step 3 of the
+[email engine design](email-engine-design.md).
+
+- **mail-parser =1.0.1 with `full_encoding`**, in `crates/engine`: parses raw
+  RFC 5322/MIME from every provider (Gmail `format=RAW`, IMAP bodies). License
+  Apache-2.0 OR MIT; released 2026-11-02 by Stalwart Labs; MSRV 1.98 (the pinned
+  toolchain is 1.100). It uses SIMD `unsafe` internally; the engine still forbids
+  `unsafe` in its own code. Transitive additions, all checked in the registry
+  sources: encodify 1.0.2, hashify 0.3.2, simdutf8 0.1.5, multiversion_no_op
+  1.0.0 (Apache-2.0 OR MIT), core_detect 1.0.0 (MIT/Apache-2.0) and, through
+  `full_encoding`, encoding_rs 0.8.44 ((Apache-2.0 OR MIT) AND BSD-3-Clause) for
+  legacy CJK charsets. Alternative considered: mailparse 0.18 (0BSD), slower and
+  without threading helpers.
+- **Scope only:** the Gmail adapter (`crates/gmail`) reuses the already-approved
+  ureq 3.5.2 (native-tls), serde 1.0.229, serde_json 1.0.154 and base64 0.23.1.
+  No new crate or version.
+
+Verification: lockfile review, registry license check, and synthetic MIME tests
+(plain, encoded headers, multipart, HTML-only, ISO-2022-JP, malformed input).
