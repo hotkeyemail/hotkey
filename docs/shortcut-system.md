@@ -1,0 +1,277 @@
+# Shortcut system
+
+Agreed through design review on 2026-11-17. The user approved implementation.
+
+## Boundaries
+
+The desktop command catalog defines stable IDs, titles, contexts, repeat policy,
+input eligibility and unavailable reasons. Commands, presets, the resolver,
+configuration storage and the editor are separate responsibilities under
+`apps/desktop/src/lib/shortcuts`. This is a UI command catalog, not adoption
+of the proposed Rust engine command registry or a plugin API. Real mail mutations
+will still need typed engine behavior, persistence and capability checks.
+
+All accounts on a device share one selected preset: Superhuman (default), Gmail,
+or Outlook desktop for Mac. Presets change bindings, never provider semantics. Each
+preset retains separate user overrides, including explicit empty bindings.
+Multiple bindings, command reset and preset reset are supported. Public preset
+sharing, scripting, physical-position bindings, per-account settings and sync
+are deferred.
+
+The command menu, help, editor and shortcut hints derive labels from the catalog
+and effective bindings. Unavailable actions explain their reason and never fall
+through to another action. Archive, trash and send remain unavailable in this
+scaffold; compose/reply/forward are session-only previews and stars are temporary.
+
+## Resolution and protection
+
+Contexts cover application navigation, inbox, focused list, reader, composer,
+settings and modal. Inbox commands apply in its list and reader. Modal contexts
+contain handling; application shortcuts do not pierce an open dialog. Text fields,
+editable content and IME are protected. Only explicitly eligible modified
+commands run in inputs. Native list navigation remains in the focused list.
+Next/previous message commands (J/K in Superhuman and Gmail, Ctrl+]/Ctrl+[ in
+Outlook) apply across the inbox workspace, including the reader, toolbar and
+sidebar. They start from the displayed message, focus the destination row,
+repeat while held and stop at the current filtered page boundaries without
+wrapping or changing pages. Arrow keys for these commands remain list-only.
+Navigation repeats; other actions execute once per press.
+
+Printable shortcuts follow the active layout's produced character. Shifted
+punctuation uses the resulting character. Option/Alt and AltGraph input are
+protected; known native editing and OS shortcuts are rejected. OS delivery of
+other combinations cannot be guaranteed. There is a separate switch disabling
+unmodified character bindings and sequences.
+
+Sequences allow up to four strokes, expire after one second, show possible
+continuations, and cancel with Escape, focus changes, route changes, overlays,
+account or configuration changes, window blur and composition. A mismatching
+stroke is processed as a fresh shortcut. Complete bindings cannot also be
+sequence prefixes in overlapping contexts. Conflicts require explicit removal
+or reassignment; reuse in mutually exclusive contexts is permitted.
+
+## Editing and durability
+
+Settings → Shortcuts provides command/context search, a keyboard recorder,
+multiple bindings, removals, reset and explicit Save/Discard. Captured keys never
+execute commands. Settings changes are drafts until Save succeeds. Other
+preferences remain session-only.
+
+The version-1 configuration is validated on load. Unknown/invalid entries produce
+visible explanations. Conflicting valid overrides are retained for repair and
+ambiguous bindings are inactive. Original stored bytes remain untouched until
+an explicit successful Save. New preset defaults apply only where no override
+exists; removals remain removals.
+
+Rust stores bounded UTF-8 configuration at the fixed application config path
+`shortcuts.json`; it does not interpret keybindings. Generated IPC and a trusted
+main-window permission expose load/save. I/O runs on a background worker with
+single-operation admission. Save writes a private temporary file, syncs it,
+atomically replaces the destination and syncs the Unix directory before
+acknowledgment. Errors are sanitized and surfaced; uncertain commits never
+claim success. No dependency was added. Hardware power-loss durability and
+Windows replacement behavior require platform-specific validation.
+
+## Preset references and deliberate differences
+
+Verified against official product documentation during implementation:
+
+- [Superhuman keyboard reference](https://download.superhuman.com/Superhuman%20Keyboard%20Shortcuts.pdf):
+  C compose, G then I inbox, J/K navigation, R reply, Enter reply-all, F forward,
+  S star, E archive and # trash. Enter reply-all is reader-only and never
+  overrides native button/link activation.
+- [Gmail keyboard shortcuts](https://support.google.com/mail/answer/6594):
+  C compose, G then I inbox, J/K navigation, R reply, A reply-all, F forward,
+  S star, E archive and # trash.
+- [Outlook for Mac desktop shortcuts](https://support.microsoft.com/en-us/accessibility/outlook/mac/keyboard-shortcuts-in-outlook-for-mac):
+  Command+N compose, Command+R reply, Command+Shift+R reply-all,
+  Command+J forward, Control+E archive, Delete/Backspace trash,
+  Control+[ / Control+] previous/next message. The user replaced the original
+  web preset with the Mac desktop preset on 2026-11-17. Existing explicit
+  per-command overrides remain intact.
+
+These are familiarity presets for supported workflows, not exact emulations.
+Hotkey adds Command/Ctrl+K command menu, Command/Ctrl+comma settings, ? help,
+focused arrows/Home/End, Escape to exit settings and Command/Ctrl+Enter for the
+unavailable send command. Superhuman G then G selects and scrolls to the first
+message in the current loaded/filtered list without changing account, mailbox,
+filter or pagination. In current Superhuman, ? invokes AI; Hotkey intentionally
+uses it for help. Gmail/Superhuman / focuses Hotkey's current-page filter, not
+full-mail search.
+
+Outlook now follows the Mac desktop reference: Command+N compose, Command+R
+reply, Shift+Command+R reply-all, Command+J forward, Control+E archive,
+Delete/Backspace trash and Control+[ / Control+] message navigation. It retains
+focused arrow navigation. Current-folder Option+Command+F search stays unbound
+because Option input remains protected; inbox/star remain unbound. Exceptions to
+reserved key validation are limited to compose Command+N, archive Control+E,
+trash Backspace and settings Escape; input fields still retain native editing.
+Existing user overrides/removals remain intact. No bindings imply unsupported
+provider features are implemented.
+
+## Verification
+
+Core behavior is exercised with Bun's explicit test runner invocation (distinct
+from the Cargo-backed package test script):
+
+```sh
+bun test ./apps/desktop/src/lib/shortcuts/core.test.ts
+```
+
+Desktop checks use `bun run --cwd apps/desktop check` and build uses
+`bun run --cwd apps/desktop build`. Storage changes require the root workspace's
+pinned Cargo formatting, Clippy and locked tests. Full VoiceOver, real IME,
+non-US physical keyboards, hardware power-loss and future platforms remain
+manual acceptance gates; deterministic checks are not substitutes for those.
+
+### Implementation checks — 2026-11-17
+
+Passed root `cargo fmt --all -- --check`,
+`cargo clippy --workspace --all-targets --locked -- -D warnings`, and
+`cargo test --workspace --locked` (9 tests, including 5 storage tests).
+Desktop `bun run --cwd apps/desktop check` passed generated binding drift,
+Cargo check and strict TypeScript. Explicit Bun core tests passed 17 tests /
+71 assertions. An initial Bun test invocation without the relative `./` prefix
+failed with EMFILE while resolving the test path; the explicit relative path
+passed. Release Tauri `.app` packaging passed with the existing dependencies.
+
+Native production-app inspection verified shortcut settings navigation,
+search-field typing without triggering commands, recording X as an additional
+compose binding without executing it, explicit Save, updated sidebar hints,
+execution of X after Save, persistence after a full quit/relaunch, and reset/save
+back to the original C binding. The editor was visually inspected in the existing
+light neutral theme at the app's current desktop size. No screenshot artifact was
+saved. Final small repeat-timer and inactive-preset validation fixes were checked
+by TypeScript/core tests and release compilation; those fixes were not separately
+exercised through native automation.
+
+Full VoiceOver, real IME, actual international keyboard layouts, all conflict
+editor interactions, sequence timing under native input, dark/minimum-size visual
+coverage and hardware power-loss behavior remain unverified. No claim of M0
+acceptance completion follows from these checks.
+
+
+### Shortcut settings refinements — 2026-11-17
+
+The user requested a visible unsaved-changes popup, Superhuman G then G for the
+current mail list, Escape to exit settings, red recording errors and Outlook
+desktop bindings. A sticky unsaved-changes bar exposes Save/Discard immediately;
+leaving through a route change (including Escape) or a different settings section
+opens a Save and leave / Discard and leave / Keep editing dialog. Failed saves
+keep the editor open. Browser unload protection is also enabled while dirty;
+native process termination/OS shutdown is not claimed to be intercepted.
+
+Escape cancels recording, open select menus and dialogs before it exits settings.
+The exit-settings command is available in inputs but nowhere outside settings.
+Superhuman G then G selects and scrolls to the first message of the current
+filtered/paginated list; it never changes mailbox, account or pagination.
+
+Mac desktop Outlook shortcuts require narrow native-policy exceptions:
+Command+N belongs only to compose, Control+E only to archive and Backspace only
+to trash outside editable fields. Native text editing stays protected. Shortcut
+recording validation, conflicts and storage errors use the destructive red theme
+token, with explanatory text and alert semantics retained.
+
+### Unsaved changes and desktop refinements — 2026-11-17
+
+The user requested an explicit unsaved-changes popup, Superhuman G G, settings
+Escape, red shortcut errors and desktop Outlook mappings. A sticky Save/Discard
+bar appears for unapplied changes, and navigation away or changing settings
+sections prompts with Keep editing, Discard and leave, or Save and leave. Failed
+saves keep the editor and draft open. Browser unload protection is enabled while
+dirty; native OS force-quit/crash recovery of unapplied configuration is not
+claimed. Recording Escape cancels recording; dialog/dropdown Escape dismisses
+that surface before settings can exit. The prompt is portaled to the document
+body so the scrolling/animated settings content cannot clip it in WebKit.
+
+Recorder validation/conflict messages and save/storage errors use the existing
+red destructive theme token while retaining text explanations and alert roles.
+No external dependencies or Rust implementation were changed.
+
+Refinement verification: `bun test ./apps/desktop/src/lib/shortcuts/core.test.ts`
+passed 20 tests / 93 assertions; `bun run --cwd apps/desktop check` passed
+binding drift, Cargo check and TypeScript; `bun run --cwd apps/desktop build`
+passed final macOS release packaging. Native production-app checks verified
+sticky unsaved controls, route and section departure prompts, Keep editing,
+Discard and leave, Save and leave, saved preference reload in the editor,
+recording conflict feedback, Escape canceling recording before exiting settings,
+and G G restoring the first selected message after J navigation. The temporary
+single-character setting change was restored; existing custom bindings were
+preserved. The visible confirmation uses explicit fixed placement with opaque
+background and no backdrop filter on the dialog itself to avoid the observed
+WebKit compositing failure. Its backdrop retains the shared dim treatment.
+Recorder red styling is code-checked; a reliable native screenshot of that error
+state was unavailable. Full VoiceOver, real IME and dark/minimum-size coverage
+were not repeated. Rust formatting/Clippy/tests were not rerun because no Rust
+source or dependency changed; Cargo checks and release compilation passed.
+
+## Sidebar toggle — 2026-11-17
+
+`toggleSidebar` is a global UI command, available from the command palette and
+shortcut editor. All presets default to `Mod+s` (⌘S on Mac, Ctrl+S elsewhere).
+It does not resolve while editing, in compose/modal contexts, or on key repeat;
+native editor actions remain available. The binding-policy exception is specific
+to this command. Shell registers the action and retains width when toggled.
+
+The toggle uses Remix Icon v4.6.0 `side-bar-line`, matching the existing icon
+collection; source URL/hash is recorded in [UI attribution](../packages/ui/THIRD_PARTY.md).
+Sidebar remains mounted but inert while hidden. A 180ms slide/fade and width
+transition animate both directions, with existing reduced-motion and disabled
+animation overrides. Pointer resizing bypasses the width transition.
+
+Verification: 21 shortcut tests passed, including all-preset toggle resolution,
+settings context, editing/modal exclusion and key-repeat behavior. Desktop check
+(binding drift, Cargo check, TypeScript), shared UI TypeScript, frontend build,
+root formatting and targeted UI/icon Biome checks passed. Root lint remains
+blocked by pre-existing missing-block-statement violations, including in the
+shortcut core and app-state; no blanket suppression was added. Native animation
+and shortcut interaction were not visually retested in this pass. No Rust source
+changed, so Rust tests were not rerun.
+
+
+### Traffic-light placement refinement
+
+User changed the default to ⌘S / Ctrl+S. The toggle is now a single persistent
+button beside native traffic lights at x=88px in both states. Removed the
+collapsed full-width chrome and shell top padding; only the first content heading
+reserves horizontal room for native controls. Sidebar slide/fade is retained.
+Custom shortcut overrides remain authoritative.
+
+Verified native macOS release app at 1200×720: ⌘S hides and reopens the sidebar,
+toggle remains beside traffic lights, content expands without an extra top bar.
+21 shortcut tests, desktop check (bindings/Cargo/TypeScript), frontend build and
+release app packaging passed. Root fmt:check and lint were attempted and failed
+on existing/concurrent formatting in shortcuts/provider.tsx and missing braces
+in shortcut core/tests and developer-tools.tsx. Changed layout files are formatted.
+No Rust behavior tests rerun; no Rust source changed. Dark/minimum-size and full
+accessibility checks were not rerun.
+
+## Typed desktop settings contract
+
+Rust desktop `shortcut_config.rs` owns the versioned JSON/IPC schema. Specta
+generates command IDs, presets, configuration and error types under
+`src/lib/tauri/generated`. Persistence accepts a structured configuration, validates
+its version, known command/preset values and bounded binding syntax, and retains
+atomic replacement and uncertain-commit handling. The existing version-one file
+shape and explicit removals remain compatible. Browser policy still protects
+native inputs, validates context-specific reservations and detects conflicts.
+The editor keeps an unsaved buffer; activation follows confirmed save success.
+React integration/editor presentation lives in `src/components/shortcuts`; the
+pure resolver and its tests live in `src/lib/shortcuts`. Settings section changes
+use router search navigation and the same router blocker as route departures.
+
+## Palette action discovery
+
+`lib/shortcuts/core.ts` owns `actionCatalog`, assembled from the existing shortcut
+command definitions and desktop-only actions with optional shortcut IDs. Add labels,
+aliases and contexts there; implement desktop execution and dynamic availability in
+`components/shortcuts/provider.tsx`. Mail behavior remains Rust-owned. Palette-only
+actions do not enter the persisted Rust shortcut schema automatically.
+
+The palette uses the underlying route and last focused list/reader, not its modal
+keyboard context. Keyboard interception still isolates dialogs and composer input.
+Both discovery and execution check the shared `applicable` policy. Settings-only
+commands disappear outside Settings. Unavailable matching commands remain visible
+with an explanation and are skipped by selection. Search uses case-insensitive
+words across titles/aliases, ranking exact titles, prefixes and substrings before
+alias matches; empty results show an explicit message. Opening starts a fresh query.

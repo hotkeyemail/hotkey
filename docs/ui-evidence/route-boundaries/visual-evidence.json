@@ -1,0 +1,200 @@
+{
+  "schemaVersion": "uizze.visual-evidence.v1",
+  "scope": "Shared router error/loading/not-found states, preserving the current Hotkey mono/neutral presentation",
+  "platform": "web",
+  "surface": "Native macOS Tauri WKWebView",
+  "comparison": "existing-system",
+  "baseline": {
+    "path": "baseline.png",
+    "sha256": "488e91bb7ce837d8eb39e2576884fda57b40eec6e802ae861b1e4a10d9ee7bff",
+    "kind": "image"
+  },
+  "sources": [
+    {
+      "path": "../../../apps/desktop/src/lib/router.ts",
+      "sha256": "e955a71859e398f0a621d730e0e763247e219acbf7e76a560cda9a992278c3e6"
+    },
+    {
+      "path": "../../../apps/desktop/src/main.tsx",
+      "sha256": "56dba2ea5ff7a1c2e684f61382d44d119168d536fe97cc7dc1885021ba0e0b76"
+    },
+    {
+      "path": "../../../apps/desktop/src/routes/__root.tsx",
+      "sha256": "97bdf1535481181de6df29623f001ea2de930bb6353778059e6499c9539f962d"
+    },
+    {
+      "path": "../../../apps/desktop/src/routes/index.tsx",
+      "sha256": "05c9151d41d7e47b19fbf024fe66f8d6b1fe808cb3a602479cf7f428bead0b1a"
+    },
+    {
+      "path": "../../../apps/desktop/src/components/route-state.tsx",
+      "sha256": "36f4aa6e54019bbd974b22f08d1a6b6ec4d9f8f33c17c82f3bef1c9afa9155e3"
+    },
+    {
+      "path": "../../../apps/desktop/src/components/error/index.tsx",
+      "sha256": "28c175806295b12380ba2756864b9d40161a8d2b6b8f5819df775ab331edbb3d"
+    },
+    {
+      "path": "../../../apps/desktop/src/components/loading/index.tsx",
+      "sha256": "135d7c2825d4acc1d886fd1ab805a66d7ccfeb03d2d3920b2d392ea482ebc16b"
+    },
+    {
+      "path": "../../../apps/desktop/src/components/not-found/index.tsx",
+      "sha256": "c2f5e640de957a6e41e2db0744aec692e88a0138a786fb7a5cf292e6cb3e418a"
+    },
+    {
+      "path": "../../../apps/desktop/src/components/app-shell.tsx",
+      "sha256": "a347bf7f6d7483719bbae2628374e44a35f52aff8a01864236f4a81fd855f2c7"
+    },
+    {
+      "path": "../../../apps/desktop/src/lib/error.ts",
+      "sha256": "5969c3418159e2cf6ec2a3a586f2e0b7a6994beec9f28a5336228eb4d97e5a74"
+    },
+    {
+      "path": "../../../apps/desktop/src/style.css",
+      "sha256": "33fad12b5f457856ceca8cd651b6e4b1b4848c8493d6c6fda23fac57f9d3e577"
+    },
+    {
+      "path": "../../../packages/ui/src/styles/globals.css",
+      "sha256": "6626282c54045b97ff9ef2dd7a9e7cd4c57dbe8e037017bf176f7acde9948131"
+    },
+    {
+      "path": "../../../packages/ui/src/styles/fonts.css",
+      "sha256": "e06f36b7326f761a142f707a7ef7a7b7f6bb987e578dea76fb27d52961da6378"
+    },
+    {
+      "path": "../../../packages/ui/src/components/button/index.tsx",
+      "sha256": "b744582d44eddfba49dc8c30fec5886e8b397d2d0a65556c9bebf133a8fa492f"
+    },
+    {
+      "path": "../../../packages/ui/src/components/spinner/index.tsx",
+      "sha256": "76a6e2f65fa2538e56efa41e864a3a43c9360e47fa83eee80621141be2d7dae3"
+    },
+    {
+      "path": "../../../packages/ui/src/icons/error.tsx",
+      "sha256": "c2d769f91cd96bb9b6bf4b9656b1151e0689700b58d39928d607f064afd5f1c2"
+    },
+    {
+      "path": "../../../packages/ui/src/icons/folder.tsx",
+      "sha256": "e25547424a3b18d5de3303988b0c34108d38b7cee17dde99153ee6dcaa9c17b9"
+    },
+    {
+      "path": "../../../packages/ui/src/fonts/CommitMono-400-Regular.otf",
+      "sha256": "58c55c192a94cba2b7c3868d90ed418087e5b4e645c104bb6bdc13665252623e"
+    },
+    {
+      "path": "../../../packages/ui/src/fonts/CommitMono-500-Regular.otf",
+      "sha256": "f4b4f7cb1e0f904e767d1d897b3c0694772390157f97a5fe5e67ee9f6f288d02"
+    }
+  ],
+  "requiredChecks": [
+    {
+      "id": "not-found-light",
+      "kind": "interaction"
+    },
+    {
+      "id": "error-light",
+      "kind": "interaction"
+    },
+    {
+      "id": "loading-native",
+      "kind": "visual"
+    },
+    {
+      "id": "dark-minimum-size",
+      "kind": "visual"
+    }
+  ],
+  "checks": [
+    {
+      "id": "not-found-light",
+      "status": "pass",
+      "state": "Unknown #/missing-view route, 1200×720 light",
+      "environment": {
+        "kind": "device",
+        "name": "macOS 27.0.1 · Tauri debug WKWebView",
+        "width": 1200,
+        "height": 720,
+        "scale": 2,
+        "screenshotWidth": 2400,
+        "screenshotHeight": 1440
+      },
+      "observed": "Centered mono copy, muted folder icon and square inbox action fit beside the existing sidebar. Back to inbox returned to valid synthetic mail. No raw missing URL or invented support action shown.",
+      "steps": [
+        "Use the local debug inspector to set the hash to #/missing-view.",
+        "Close the inspector and inspect/save the rendered boundary.",
+        "Activate Back to inbox and observe the loaded inbox."
+      ],
+      "artifacts": [
+        {
+          "path": "not-found-light.png",
+          "sha256": "7e66edac7302a18b11e56bebc3fffb971dad5b2782f1230d9a581074bcd20b1e",
+          "kind": "image"
+        }
+      ]
+    },
+    {
+      "id": "error-light",
+      "status": "pass",
+      "state": "Real engine unknown-account failure for #/?account=999, 1200×720 light",
+      "environment": {
+        "kind": "device",
+        "name": "macOS 27.0.1 · Tauri debug WKWebView",
+        "width": 1200,
+        "height": 720,
+        "scale": 2,
+        "screenshotWidth": 2400,
+        "screenshotHeight": 1440
+      },
+      "observed": "Sanitized account-unavailable copy, filled status icon and square primary/outline recovery buttons match the incumbent system. Retry passed through loading then retained the error for the still-invalid account. Back to inbox recovered.",
+      "steps": [
+        "Navigate via the local debug inspector to #/?account=999.",
+        "Close the inspector and inspect/save the typed error boundary.",
+        "Activate Try again: loading appears, then the same safe error for the unavailable account.",
+        "Activate Back to inbox and observe successful recovery."
+      ],
+      "artifacts": [
+        {
+          "path": "error-light.png",
+          "sha256": "80d358a57a5cfbb13285eb0c7d1725765f493332d9cebe56babd80496d24cc6f",
+          "kind": "image"
+        }
+      ]
+    },
+    {
+      "id": "loading-native",
+      "status": "blocked",
+      "state": "Pending fallback observed during native retry; extended capture unavailable",
+      "environment": {
+        "kind": "device",
+        "name": "macOS 27.0.1 · Tauri debug WKWebView",
+        "width": 1200,
+        "height": 720,
+        "scale": 2,
+        "screenshotWidth": 2400,
+        "screenshotHeight": 1440
+      },
+      "observed": "The loading heading/status appeared during retry. Desktop-control conflicts prevented completion of the extended deferred-loader screenshot. Deterministic pending→success and loading live-region tests passed; a screenshot-backed loading visual pass is not claimed.",
+      "artifacts": []
+    },
+    {
+      "id": "dark-minimum-size",
+      "status": "blocked",
+      "state": "Dark appearance and native minimum-size matrix unverified",
+      "environment": {
+        "kind": "device",
+        "name": "macOS 27.0.1 · Tauri debug WKWebView",
+        "width": 1200,
+        "height": 720,
+        "scale": 2,
+        "screenshotWidth": 2400,
+        "screenshotHeight": 1440
+      },
+      "observed": "Desktop-control conflicts interrupted the extended native pass. Source uses current theme tokens and flexible/wrapping actions; native dark/minimum-size inspection remains outstanding.",
+      "artifacts": []
+    }
+  ],
+  "unresolved": [
+    "Native loading screenshot and dark/minimum-size visual verification remain incomplete due to desktop-control conflicts."
+  ]
+}
