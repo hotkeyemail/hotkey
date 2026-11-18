@@ -71,44 +71,53 @@ test("completion is remembered until reset", () => {
   expect(isOnboardingComplete()).toBe(false);
 });
 
-test("a browser provider starts signing in immediately and connects after every step", () => {
-  const gmail = findSignInProvider("gmail");
+test("Gmail starts signing in and connects when Rust confirms", () => {
   let state = signInReducer(initialSignInState, { type: "select", provider: "gmail" });
-  expect(state).toEqual({ phase: "signing-in", provider: "gmail", completedSteps: 0 });
-
-  for (let step = 1; step < gmail.steps.length; step += 1) {
-    state = signInReducer(state, { type: "step-finished" });
-    expect(state).toEqual({ phase: "signing-in", provider: "gmail", completedSteps: step });
-  }
-  state = signInReducer(state, { type: "step-finished" });
+  expect(state).toEqual({ phase: "signing-in", provider: "gmail", attempt: 1 });
+  state = signInReducer(state, { type: "succeeded", attempt: 1 });
   expect(state).toEqual({ phase: "connected", provider: "gmail" });
 });
 
-test("IMAP asks for details before signing in", () => {
-  let state = signInReducer(initialSignInState, { type: "select", provider: "imap" });
-  expect(state).toEqual({ phase: "entering-details", provider: "imap" });
-  state = signInReducer(state, { type: "submit-details" });
-  expect(state).toEqual({ phase: "signing-in", provider: "imap", completedSteps: 0 });
+test("providers this build cannot connect are listed but not selectable", () => {
+  for (const provider of signInProviders.filter((candidate) => !candidate.available)) {
+    expect(signInReducer(initialSignInState, { type: "select", provider: provider.id })).toBe(
+      initialSignInState,
+    );
+  }
+  expect(findSignInProvider("gmail").available).toBe(true);
 });
 
-test("cancelling returns to the provider list and later timers are ignored", () => {
-  let state = signInReducer(initialSignInState, { type: "select", provider: "outlook" });
-  state = signInReducer(state, { type: "cancel" });
-  expect(state).toEqual(initialSignInState);
+test("a failed sign-in shows its message and can be retried as a new attempt", () => {
+  let state = signInReducer(initialSignInState, { type: "select", provider: "gmail" });
+  state = signInReducer(state, { type: "failed", attempt: 1, message: "Sign-in was declined." });
+  expect(state).toEqual({
+    phase: "failed",
+    provider: "gmail",
+    attempt: 1,
+    message: "Sign-in was declined.",
+  });
+  state = signInReducer(state, { type: "select", provider: "gmail" });
+  expect(state).toEqual({ phase: "signing-in", provider: "gmail", attempt: 2 });
+});
 
-  // A step timer that fires after cancelling must not resurrect the sign-in.
-  state = signInReducer(state, { type: "step-finished" });
-  expect(state).toEqual(initialSignInState);
+test("the outcome of a cancelled attempt never affects a newer one", () => {
+  let state = signInReducer(initialSignInState, { type: "select", provider: "gmail" });
+  state = signInReducer(state, { type: "cancel" });
+  expect(state).toEqual({ phase: "choosing", lastAttempt: 1 });
+
+  state = signInReducer(state, { type: "select", provider: "gmail" });
+  expect(state).toEqual({ phase: "signing-in", provider: "gmail", attempt: 2 });
+
+  // Rust reports the first attempt as cancelled after the second one started.
+  state = signInReducer(state, { type: "failed", attempt: 1, message: "Sign-in was cancelled." });
+  expect(state).toEqual({ phase: "signing-in", provider: "gmail", attempt: 2 });
+  state = signInReducer(state, { type: "succeeded", attempt: 1 });
+  expect(state).toEqual({ phase: "signing-in", provider: "gmail", attempt: 2 });
 });
 
 test("a connected account cannot be cancelled or reselected by stray events", () => {
   const connected: SignInState = { phase: "connected", provider: "gmail" };
   expect(signInReducer(connected, { type: "cancel" })).toBe(connected);
-  expect(signInReducer(connected, { type: "select", provider: "imap" })).toBe(connected);
-});
-
-test("every provider ends by saving credentials to the OS credential store", () => {
-  for (const provider of signInProviders) {
-    expect(provider.steps.at(-1)).toContain("Keychain");
-  }
+  expect(signInReducer(connected, { type: "select", provider: "gmail" })).toBe(connected);
+  expect(signInReducer(connected, { type: "failed", attempt: 1, message: "late" })).toBe(connected);
 });

@@ -7,7 +7,12 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { DesktopTransportError, describeCommandError, describeError } from "../error";
+import {
+  DesktopTransportError,
+  describeAccountError,
+  describeCommandError,
+  describeError,
+} from "../error";
 import {
   type Account,
   commands,
@@ -116,6 +121,37 @@ function hasFailed(query: Query): boolean {
 export function useReloadMail(): (accountId: number) => Promise<void> {
   const queryClient = useQueryClient();
   return (accountId) => reloadMail(queryClient, accountId);
+}
+
+/**
+ * Connects a new account through Rust's sign-in, which opens the browser and
+ * resolves once the account is stored, or fails with a typed account error.
+ */
+export function connectAccountMutation(queryClient: QueryClient): MutationOptions<number, Error> {
+  return {
+    mutationFn: () => readCommand(commands.connectAccount(null), describeAccountError),
+    // Re-read the account list from Rust, also after a failure: the account may
+    // have been stored before the transport failed.
+    onSettled: () => queryClient.invalidateQueries({ queryKey: mailKeys.accounts }),
+  };
+}
+
+export function useConnectAccount() {
+  const queryClient = useQueryClient();
+  return useMutation(connectAccountMutation(queryClient));
+}
+
+/**
+ * Stops a running new-account sign-in. Rust then rejects its late result, so the
+ * pending connect resolves as cancelled. Best effort: if the request itself
+ * fails, the sign-in still times out in Rust.
+ */
+export async function cancelConnectAccount(): Promise<void> {
+  try {
+    await commands.cancelConnectAccount(null);
+  } catch {
+    // Nothing to show: the attempt ends by timeout and nothing is stored.
+  }
 }
 
 /** Organizing commands share one scope, so changes reach Rust in the order they were made. */

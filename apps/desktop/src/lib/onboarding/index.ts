@@ -1,8 +1,9 @@
 /**
- * First-run flow definition and the mocked sign-in state machine.
+ * First-run flow definition and the sign-in state machine.
  *
- * Nothing here talks to a provider. `completeOnboarding` is session-only until
- * Rust owns a durable first-run preference, so the flow reappears after a restart.
+ * Nothing here talks to a provider: the account step runs Rust's sign-in and
+ * reports its outcome as events. `completeOnboarding` is session-only until Rust
+ * owns a durable first-run preference, so the flow reappears after a restart.
  */
 
 export type OnboardingStepId = "welcome" | "account" | "appearance" | "shortcuts";
@@ -91,40 +92,30 @@ export type SignInProvider = {
   id: SignInProviderId;
   name: string;
   summary: string;
-  /** Browser-based providers need nothing from the user before starting. */
-  requiresDetails: boolean;
-  /** Progress lines shown while the mocked sign-in runs. */
-  steps: readonly string[];
+  /** Whether this build can connect the provider. Others are listed as coming. */
+  available: boolean;
 };
-
-const KEYCHAIN_STEP = "Saving credentials to the macOS Keychain";
 
 export const signInProviders: readonly SignInProvider[] = [
   {
     id: "gmail",
     name: "Gmail",
     summary: "Sign in with Google in your browser",
-    requiresDetails: false,
-    steps: ["Opening your browser", "Waiting for Google to confirm access", KEYCHAIN_STEP],
+    available: true,
   },
   {
     id: "imap",
     name: "IMAP / SMTP",
-    summary: "Any provider, with a server and password",
-    requiresDetails: true,
-    steps: ["Finding your mail servers", "Signing in securely", KEYCHAIN_STEP],
+    summary: "Not available yet",
+    available: false,
   },
   {
     id: "outlook",
     name: "Outlook",
-    summary: "Sign in with Microsoft in your browser",
-    requiresDetails: false,
-    steps: ["Opening your browser", "Waiting for Microsoft to confirm access", KEYCHAIN_STEP],
+    summary: "Not available yet",
+    available: false,
   },
 ];
-
-/** How long each mocked progress line takes before the next begins. */
-export const SIGN_IN_STEP_MS = 1100;
 
 export function findSignInProvider(id: SignInProviderId): SignInProvider {
   const provider = signInProviders.find((candidate) => candidate.id === id);
@@ -134,54 +125,71 @@ export function findSignInProvider(id: SignInProviderId): SignInProvider {
   return provider;
 }
 
+/**
+ * `attempt` numbers each sign-in, so the outcome of an attempt the user already
+ * cancelled can never be mistaken for the outcome of a newer one.
+ */
 export type SignInState =
-  | { phase: "choosing" }
-  | { phase: "entering-details"; provider: SignInProviderId }
-  | { phase: "signing-in"; provider: SignInProviderId; completedSteps: number }
-  | { phase: "connected"; provider: SignInProviderId };
+  | { phase: "choosing"; lastAttempt: number }
+  | { phase: "signing-in"; provider: SignInProviderId; attempt: number }
+  | { phase: "connected"; provider: SignInProviderId }
+  | { phase: "failed"; provider: SignInProviderId; attempt: number; message: string };
 
 export type SignInEvent =
   | { type: "select"; provider: SignInProviderId }
-  | { type: "submit-details" }
-  | { type: "step-finished" }
+  | { type: "succeeded"; attempt: number }
+  | { type: "failed"; attempt: number; message: string }
   | { type: "cancel" };
 
-export const initialSignInState: SignInState = { phase: "choosing" };
+export const initialSignInState: SignInState = { phase: "choosing", lastAttempt: 0 };
+
+function lastAttemptOf(state: SignInState): number {
+  switch (state.phase) {
+    case "choosing":
+      return state.lastAttempt;
+    case "signing-in":
+    case "failed":
+      return state.attempt;
+    case "connected":
+      return 0;
+  }
+}
 
 export function signInReducer(state: SignInState, event: SignInEvent): SignInState {
   switch (event.type) {
     case "select": {
-      if (state.phase !== "choosing") {
+      // Choosing again after a failure is how the user retries.
+      if (state.phase !== "choosing" && state.phase !== "failed") {
         return state;
       }
-      const provider = findSignInProvider(event.provider);
-      if (provider.requiresDetails) {
-        return { phase: "entering-details", provider: provider.id };
+      if (!findSignInProvider(event.provider).available) {
+        return state;
       }
-      return { phase: "signing-in", provider: provider.id, completedSteps: 0 };
+      return { phase: "signing-in", provider: event.provider, attempt: lastAttemptOf(state) + 1 };
     }
-    case "submit-details": {
-      if (state.phase !== "entering-details") {
+    case "succeeded": {
+      if (state.phase !== "signing-in" || state.attempt !== event.attempt) {
         return state;
       }
-      return { phase: "signing-in", provider: state.provider, completedSteps: 0 };
+      return { phase: "connected", provider: state.provider };
     }
-    case "step-finished": {
-      if (state.phase !== "signing-in") {
+    case "failed": {
+      if (state.phase !== "signing-in" || state.attempt !== event.attempt) {
         return state;
       }
-      const completedSteps = state.completedSteps + 1;
-      if (completedSteps >= findSignInProvider(state.provider).steps.length) {
-        return { phase: "connected", provider: state.provider };
-      }
-      return { ...state, completedSteps };
+      return {
+        phase: "failed",
+        provider: state.provider,
+        attempt: state.attempt,
+        message: event.message,
+      };
     }
     case "cancel": {
-      // A finished connection is not cancellable; late timers cannot undo it.
-      if (state.phase === "connected") {
+      // A finished connection is not cancellable; a late result cannot undo it.
+      if (state.phase === "connected" || state.phase === "choosing") {
         return state;
       }
-      return initialSignInState;
+      return { phase: "choosing", lastAttempt: state.attempt };
     }
   }
 }

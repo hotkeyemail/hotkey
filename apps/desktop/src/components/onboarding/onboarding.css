@@ -221,10 +221,14 @@
     color: var(--text);
     text-align: left;
   }
-  .onboarding-provider:hover,
+  .onboarding-provider:not(:disabled):hover,
   .onboarding-provider:focus-visible {
     border-color: var(--text);
     background: var(--selected);
+  }
+  .onboarding-provider:disabled {
+    opacity: 0.55;
+    cursor: default;
   }
   .onboarding-provider-text {
     flex: 1;
@@ -251,26 +255,6 @@
     border-color: var(--text);
     background: var(--text);
     color: var(--bg);
-  }
-  .onboarding-form {
-    display: grid;
-    gap: 14px;
-  }
-  .onboarding-field {
-    display: grid;
-    gap: 7px;
-  }
-  .onboarding-field label {
-    font-size: 10px;
-    color: var(--muted-text);
-  }
-  .onboarding-field input {
-    font-size: 12px;
-  }
-  .onboarding-field-pair {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 12px;
   }
   .onboarding-progress-panel h2,
   .onboarding-connected h2 {

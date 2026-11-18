@@ -1,26 +1,17 @@
-import { Button, Input, Label, Spinner } from "@hotkey/ui";
+import { Button, Spinner } from "@hotkey/ui";
 import {
   CheckIcon as Check,
   ChevronRightIcon as ChevronRight,
-  CircleIcon as Circle,
   ShieldCheckIcon as ShieldCheck,
 } from "@hotkey/ui/icons";
 import { useNavigate } from "@tanstack/react-router";
-import {
-  type Dispatch,
-  type FormEvent,
-  type RefObject,
-  useEffect,
-  useId,
-  useReducer,
-  useRef,
-} from "react";
+import { type RefObject, useEffect, useReducer, useRef } from "react";
+import { describeError } from "../../lib/error";
+import { cancelConnectAccount, useConnectAccount } from "../../lib/mail";
 import {
   findSignInProvider,
   initialSignInState,
   nextStep,
-  SIGN_IN_STEP_MS,
-  type SignInEvent,
   type SignInProvider,
   type SignInProviderId,
   type SignInState,
@@ -31,25 +22,47 @@ import { StepFrame } from "./step-frame";
 import { useAutofocus } from "./use-autofocus";
 
 const accountNextStep = nextStep("account");
-const IMAP_FORM_ID = "onboarding-imap-form";
 
 /**
- * Mocked account connection. No provider is contacted and nothing typed here is
- * stored; the state machine only demonstrates the intended progress and recovery.
+ * Connects an account through Rust's sign-in. Rust opens the browser, stores the
+ * credentials in the Keychain and resolves only once the account is saved; this
+ * step shows that progress and its typed outcome.
  */
 export function AccountStep() {
   const [state, dispatch] = useReducer(signInReducer, initialSignInState);
+  const connectAccount = useConnectAccount();
   const navigate = useNavigate();
 
-  const cancel = () => dispatch({ type: "cancel" });
+  const selectProvider = (provider: SignInProviderId) => {
+    // The reducer decides whether this starts a sign-in and numbers the attempt;
+    // computing it here too lets the command's outcome name the same attempt.
+    const started = signInReducer(state, { type: "select", provider });
+    if (started.phase !== "signing-in") {
+      return;
+    }
+    dispatch({ type: "select", provider });
+    const { attempt } = started;
+    connectAccount.mutateAsync().then(
+      () => dispatch({ type: "succeeded", attempt }),
+      (error: unknown) => dispatch({ type: "failed", attempt, message: describeError(error) }),
+    );
+  };
+
+  const cancel = () => {
+    if (state.phase === "signing-in") {
+      void cancelConnectAccount();
+    }
+    dispatch({ type: "cancel" });
+  };
+
   const continueToNextStep = () => {
     if (accountNextStep) {
       void navigate({ to: accountNextStep.path });
     }
   };
+  const retry = state.phase === "failed" ? () => selectProvider(state.provider) : undefined;
 
-  useSignInTimer(state, dispatch);
-  useChooserKeys(state, dispatch);
+  useChooserKeys(state, selectProvider);
 
   const { onBack, backLabel } = backBehaviorFor(state, cancel);
 
@@ -60,28 +73,23 @@ export function AccountStep() {
       description="Hotkey talks to your provider directly. There is no Hotkey account, and credentials stay in your Mac's Keychain."
       onBack={onBack}
       backLabel={backLabel}
-      onContinue={state.phase === "connected" ? continueToNextStep : undefined}
-      primaryAction={primaryActionFor(state, continueToNextStep)}
+      onContinue={state.phase === "connected" ? continueToNextStep : retry}
+      primaryAction={primaryActionFor(state, continueToNextStep, retry)}
     >
-      {state.phase === "choosing" && (
-        <ProviderList onSelect={(provider) => dispatch({ type: "select", provider })} />
-      )}
-      {state.phase === "entering-details" && (
-        <ImapDetailsForm onSubmit={() => dispatch({ type: "submit-details" })} />
-      )}
+      {state.phase === "choosing" && <ProviderList onSelect={selectProvider} />}
       {state.phase === "signing-in" && (
-        <SignInProgress
-          provider={findSignInProvider(state.provider)}
-          completedSteps={state.completedSteps}
-        />
+        <SignInProgress provider={findSignInProvider(state.provider)} />
+      )}
+      {state.phase === "failed" && (
+        <SignInFailure provider={findSignInProvider(state.provider)} message={state.message} />
       )}
       {state.phase === "connected" && (
         <ConnectedSummary provider={findSignInProvider(state.provider)} />
       )}
       <p className="onboarding-notice">
         <ShieldCheck size={14} />
-        Preview only. No real sign-in happens in this build, and nothing you enter is sent or
-        stored.
+        Hotkey asks Google for full Gmail access so it can read, organize and send your mail. Your
+        sign-in is stored only in the macOS Keychain.
       </p>
     </StepFrame>
   );
@@ -93,37 +101,40 @@ function backBehaviorFor(state: SignInState, cancel: () => void) {
     case "choosing":
       // Leaves the account step for the previous one.
       return { onBack: undefined, backLabel: "Back" };
-    case "entering-details":
-      return { onBack: cancel, backLabel: "Back" };
     case "signing-in":
       return { onBack: cancel, backLabel: "Cancel" };
+    case "failed":
+      return { onBack: cancel, backLabel: "Back" };
     case "connected":
       return { onBack: null, backLabel: "Back" };
   }
 }
 
-function primaryActionFor(state: SignInState, continueToNextStep: () => void) {
-  switch (state.phase) {
-    case "entering-details":
-      return (
-        <Button type="submit" form={IMAP_FORM_ID} className="onboarding-primary">
-          Connect<kbd>↵</kbd>
-        </Button>
-      );
-    case "connected":
-      return (
-        <Button className="onboarding-primary" onClick={continueToNextStep}>
-          Continue<kbd>↵</kbd>
-        </Button>
-      );
-    default:
-      return null;
+function primaryActionFor(
+  state: SignInState,
+  continueToNextStep: () => void,
+  retry: (() => void) | undefined,
+) {
+  if (state.phase === "connected") {
+    return (
+      <Button className="onboarding-primary" onClick={continueToNextStep}>
+        Continue<kbd>↵</kbd>
+      </Button>
+    );
   }
+  if (state.phase === "failed" && retry) {
+    return (
+      <Button className="onboarding-primary" onClick={retry}>
+        Try again<kbd>↵</kbd>
+      </Button>
+    );
+  }
+  return null;
 }
 
 const arrowKeySteps: Record<string, number> = { ArrowDown: 1, ArrowUp: -1 };
 
-/** Up and Down move focus between the buttons inside `list`, wrapping at either end. */
+/** Up and Down move focus between the enabled buttons inside `list`, wrapping at either end. */
 function useArrowKeyFocus(list: RefObject<HTMLElement | null>) {
   useEffect(() => {
     const container = list.current;
@@ -135,11 +146,14 @@ function useArrowKeyFocus(list: RefObject<HTMLElement | null>) {
       if (step === undefined) {
         return;
       }
-      const buttons = [...container.querySelectorAll("button")];
+      const buttons = [...container.querySelectorAll("button:not(:disabled)")];
       const focusedIndex = buttons.findIndex((button) => button.matches(":focus"));
       const nextIndex = (focusedIndex + step + buttons.length) % buttons.length;
       event.preventDefault();
-      buttons[nextIndex]?.focus();
+      const nextButton = buttons[nextIndex];
+      if (nextButton instanceof HTMLElement) {
+        nextButton.focus();
+      }
     };
     container.addEventListener("keydown", handleKeyDown);
     return () => container.removeEventListener("keydown", handleKeyDown);
@@ -158,6 +172,7 @@ function ProviderList({ onSelect }: { onSelect: (provider: SignInProviderId) => 
             type="button"
             ref={index === 0 ? firstProviderRef : undefined}
             className="onboarding-provider"
+            disabled={!provider.available}
             onClick={() => onSelect(provider.id)}
           >
             <span className="onboarding-monogram" aria-hidden="true">
@@ -167,8 +182,8 @@ function ProviderList({ onSelect }: { onSelect: (provider: SignInProviderId) => 
               <strong>{provider.name}</strong>
               <small>{provider.summary}</small>
             </span>
-            <kbd>{index + 1}</kbd>
-            <ChevronRight size={14} aria-hidden="true" />
+            {provider.available && <kbd>{index + 1}</kbd>}
+            {provider.available && <ChevronRight size={14} aria-hidden="true" />}
           </button>
         </li>
       ))}
@@ -176,82 +191,32 @@ function ProviderList({ onSelect }: { onSelect: (provider: SignInProviderId) => 
   );
 }
 
-function ImapDetailsForm({ onSubmit }: { onSubmit: () => void }) {
-  const emailId = useId();
-  const passwordId = useId();
-  const incomingId = useId();
-  const outgoingId = useId();
-  const emailRef = useAutofocus<HTMLInputElement>();
-
-  const submit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    onSubmit();
-  };
-
-  return (
-    <form id={IMAP_FORM_ID} className="onboarding-form" onSubmit={submit}>
-      <div className="onboarding-field">
-        <Label htmlFor={emailId}>Email address</Label>
-        <Input
-          id={emailId}
-          ref={emailRef}
-          type="email"
-          required
-          autoComplete="off"
-          placeholder="you@example.com"
-        />
-      </div>
-      <div className="onboarding-field">
-        <Label htmlFor={passwordId}>Password or app password</Label>
-        <Input id={passwordId} type="password" required autoComplete="off" />
-      </div>
-      <div className="onboarding-field-pair">
-        <div className="onboarding-field">
-          <Label htmlFor={incomingId}>Incoming server (IMAP)</Label>
-          <Input id={incomingId} autoComplete="off" placeholder="Detected automatically" />
-        </div>
-        <div className="onboarding-field">
-          <Label htmlFor={outgoingId}>Outgoing server (SMTP)</Label>
-          <Input id={outgoingId} autoComplete="off" placeholder="Detected automatically" />
-        </div>
-      </div>
-    </form>
-  );
-}
-
-function lineState(index: number, completedSteps: number): "done" | "current" | "todo" {
-  if (index < completedSteps) {
-    return "done";
-  }
-  return index === completedSteps ? "current" : "todo";
-}
-
-function SignInProgress({
-  provider,
-  completedSteps,
-}: {
-  provider: SignInProvider;
-  completedSteps: number;
-}) {
+function SignInProgress({ provider }: { provider: SignInProvider }) {
   return (
     <div className="onboarding-progress-panel" role="status" aria-live="polite">
       <h2>Connecting {provider.name}</h2>
       <ol>
-        {provider.steps.map((label, index) => {
-          const isDone = index < completedSteps;
-          const isCurrent = index === completedSteps;
-          return (
-            <li key={label} data-state={lineState(index, completedSteps)}>
-              <span className="onboarding-progress-marker" aria-hidden="true">
-                {isDone && <Check size={14} />}
-                {isCurrent && <Spinner size="sm" />}
-                {!isDone && !isCurrent && <Circle size={8} />}
-              </span>
-              {label}
-            </li>
-          );
-        })}
+        <li data-state="current">
+          <span className="onboarding-progress-marker" aria-hidden="true">
+            <Spinner size="sm" />
+          </span>
+          Approve access in the browser window that opened
+        </li>
       </ol>
+    </div>
+  );
+}
+
+function SignInFailure({ provider, message }: { provider: SignInProvider; message: string }) {
+  return (
+    <div className="onboarding-connected" role="alert">
+      <span className="onboarding-monogram" aria-hidden="true">
+        {provider.name[0]}
+      </span>
+      <div>
+        <h2>{provider.name} was not connected</h2>
+        <p>{message}</p>
+      </div>
     </div>
   );
 }
@@ -264,25 +229,21 @@ function ConnectedSummary({ provider }: { provider: SignInProvider }) {
       </span>
       <div>
         <h2>{provider.name} connected</h2>
-        <p>Your mailbox is ready to sync. Next, make Hotkey feel like yours.</p>
+        <p>
+          Your account is saved. Mail synchronization is still being built, so your inbox starts
+          empty for now.
+        </p>
       </div>
     </div>
   );
 }
 
-/** Advances the mocked sign-in one step per timer; cleanup makes late callbacks harmless. */
-function useSignInTimer(state: SignInState, dispatch: Dispatch<SignInEvent>) {
-  useEffect(() => {
-    if (state.phase !== "signing-in") {
-      return;
-    }
-    const timer = window.setTimeout(() => dispatch({ type: "step-finished" }), SIGN_IN_STEP_MS);
-    return () => window.clearTimeout(timer);
-  }, [state, dispatch]);
-}
-
 /** Number keys pick a provider while the list is showing. */
-function useChooserKeys(state: SignInState, dispatch: Dispatch<SignInEvent>) {
+function useChooserKeys(state: SignInState, selectProvider: (provider: SignInProviderId) => void) {
+  // The latest handler, so the listener below never calls one from an old render.
+  const selectRef = useRef(selectProvider);
+  selectRef.current = selectProvider;
+
   useEffect(() => {
     if (state.phase !== "choosing") {
       return;
@@ -292,12 +253,12 @@ function useChooserKeys(state: SignInState, dispatch: Dispatch<SignInEvent>) {
         return;
       }
       const provider = signInProviders[Number(event.key) - 1];
-      if (provider) {
+      if (provider?.available) {
         event.preventDefault();
-        dispatch({ type: "select", provider: provider.id });
+        selectRef.current(provider.id);
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [state.phase, dispatch]);
+  }, [state.phase]);
 }
