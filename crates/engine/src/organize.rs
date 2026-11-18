@@ -1,8 +1,8 @@
 //! Typed organizing commands shared by every entry point (keyboard, menu, UI).
 //!
 //! The engine owns the rules (what a change does, how it is undone, which accounts
-//! allow it); each account's [`Mailbox`](crate::Mailbox) applies a change and its
-//! pending synchronization atomically. A recorded command is saved locally; it
+//! allow it); each account's store applies a change and its pending
+//! synchronization atomically. A recorded command is saved locally; it
 //! never implies that the provider has applied it.
 
 use crate::{Engine, Error, MessageTarget};
@@ -65,25 +65,27 @@ pub enum Outcome {
 }
 
 impl Engine {
-    /// Applies `command` to local state through the target account's mailbox.
+    /// Applies `command` to the target account's local state and queues it for
+    /// synchronization, both in one transaction.
     ///
     /// # Errors
-    /// Returns `UnknownAccount`, `OrganizeUnavailable`, `MessageNotFound`, or a
-    /// local source failure. On error nothing was recorded.
+    /// Returns `UnknownAccount`, `OrganizeUnavailable`, `MessageNotFound`, or
+    /// `SourceUnavailable`. On error nothing was recorded.
     pub async fn execute(&self, command: Command) -> Result<Outcome, Error> {
         let MessageTarget {
             account_id,
             message_id,
         } = command.target;
-        let entry = self
-            .accounts
-            .get(&account_id)
-            .ok_or(Error::UnknownAccount)?;
-        if !entry.mailbox.capabilities().organize {
+        let open = self.find_account(account_id)?;
+        if !open.account.capabilities.organize {
             return Err(Error::OrganizeUnavailable);
         }
+        let store = open.store_or_unavailable()?;
 
-        let previous = entry.mailbox.record(message_id, command.change).await?;
+        let previous = store
+            .record(message_id, command.change)
+            .await?
+            .ok_or(Error::MessageNotFound)?;
         if command.change.apply_to(previous) == previous {
             return Ok(Outcome::Unchanged);
         }

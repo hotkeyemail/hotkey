@@ -71,7 +71,7 @@ export type Authentication = "disconnected" | "connecting" | "authenticated" | "
 
 export type Change = { kind: "move"; folder: Folder } | { kind: "setUnread"; unread: boolean };
 
-export type CommandError = { kind: "invalidPage" } | { kind: "unknownAccount" } | { kind: "duplicateAccount" } | { kind: "readUnavailable" } | { kind: "messageNotFound" } | { kind: "sourceUnavailable" } | { kind: "previewTooLarge" } | { kind: "sessionUnavailable" } | { kind: "organizeUnavailable" };
+export type CommandError = { kind: "invalidPage" } | { kind: "unknownAccount" } | { kind: "readUnavailable" } | { kind: "messageNotFound" } | { kind: "sourceUnavailable" } | { kind: "previewTooLarge" } | { kind: "sessionUnavailable" } | { kind: "organizeUnavailable" };
 
 export type Connection = "checking" | "online" | "offline";
 

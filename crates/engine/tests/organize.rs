@@ -1,80 +1,85 @@
 mod common;
 
-use common::complete;
-use hotkey_engine::synthetic::demo_engine;
+use common::{TestEngine, TestResult, target};
 use hotkey_engine::{
     AccountId, Change, Command, Engine, Error, Folder, MessageId, MessageTarget, Outcome,
     PageRequest,
 };
 
-fn target(account_id: u32, message_id: u32) -> MessageTarget {
-    MessageTarget {
-        account_id: AccountId(account_id),
-        message_id: MessageId(message_id),
-    }
+/// Two accounts with distinct mail, like a personal and a work account.
+async fn two_accounts() -> Result<TestEngine, Box<dyn std::error::Error>> {
+    TestEngine::new()
+        .with_account(1, "Personal", 240)
+        .await?
+        .with_account(2, "Work", 125)
+        .await
 }
 
-fn inbox_ids(engine: &Engine, account_id: u32) -> Result<Vec<u32>, Error> {
-    let page = complete(engine.inbox(AccountId(account_id), PageRequest::new(0, 3)?))?;
+async fn inbox_ids(engine: &Engine, account_id: u32) -> Result<Vec<u32>, Error> {
+    let page = engine
+        .inbox(AccountId(account_id), PageRequest::new(0, 3)?)
+        .await?;
     Ok(page.messages.iter().map(|message| message.id.0).collect())
 }
 
-fn inbox_total(engine: &Engine, account_id: u32) -> Result<u32, Error> {
-    let page = complete(engine.inbox(AccountId(account_id), PageRequest::new(0, 1)?))?;
+async fn inbox_total(engine: &Engine, account_id: u32) -> Result<u32, Error> {
+    let page = engine
+        .inbox(AccountId(account_id), PageRequest::new(0, 1)?)
+        .await?;
     Ok(page.total)
 }
 
 /// Executes a command that must change state and returns its undo command.
-fn record(engine: &Engine, target: MessageTarget, change: Change) -> Result<Command, Error> {
-    match complete(engine.execute(Command { target, change }))? {
+async fn record(engine: &Engine, target: MessageTarget, change: Change) -> Result<Command, Error> {
+    match engine.execute(Command { target, change }).await? {
         Outcome::Recorded { undo } => Ok(undo),
         Outcome::Unchanged => panic!("expected {change:?} to change the message"),
     }
 }
 
-#[test]
-fn archive_leaves_the_inbox_and_undo_restores_it() -> Result<(), Error> {
-    let engine = demo_engine()?;
-    let undo = record(&engine, target(1, 0), Change::Move(Folder::Archive))?;
+#[tokio::test]
+async fn archive_leaves_the_inbox_and_undo_restores_it() -> TestResult {
+    let test = two_accounts().await?;
+    let engine = &test.engine;
+    let undo = record(engine, target(1, 0), Change::Move(Folder::Archive)).await?;
     assert_eq!(undo.change, Change::Move(Folder::Inbox));
-    assert_eq!(inbox_ids(&engine, 1)?, [1, 2, 3]);
-    assert_eq!(inbox_total(&engine, 1)?, 239);
-    let archived = complete(engine.message(AccountId(1), MessageId(0)))?;
+    assert_eq!(inbox_ids(engine, 1).await?, [1, 2, 3]);
+    assert_eq!(inbox_total(engine, 1).await?, 239);
+    let archived = engine.message(AccountId(1), MessageId(0)).await?;
     assert_eq!(archived.state.folder, Folder::Archive);
 
-    record(&engine, undo.target, undo.change)?;
-    assert_eq!(inbox_ids(&engine, 1)?, [0, 1, 2]);
-    assert_eq!(inbox_total(&engine, 1)?, 240);
+    record(engine, undo.target, undo.change).await?;
+    assert_eq!(inbox_ids(engine, 1).await?, [0, 1, 2]);
+    assert_eq!(inbox_total(engine, 1).await?, 240);
     Ok(())
 }
 
-#[test]
-fn repeating_a_change_records_nothing() -> Result<(), Error> {
-    let engine = demo_engine()?;
-    let undo = record(&engine, target(1, 0), Change::SetUnread(false))?;
+#[tokio::test]
+async fn repeating_a_change_records_nothing() -> TestResult {
+    let test = two_accounts().await?;
+    let engine = &test.engine;
+    let undo = record(engine, target(1, 0), Change::SetUnread(false)).await?;
     assert_eq!(undo.change, Change::SetUnread(true));
     let repeated = Command {
         target: target(1, 0),
         change: Change::SetUnread(false),
     };
-    assert_eq!(complete(engine.execute(repeated))?, Outcome::Unchanged);
-    assert!(
-        !complete(engine.message(AccountId(1), MessageId(0)))?
-            .state
-            .unread
-    );
+    assert_eq!(engine.execute(repeated).await?, Outcome::Unchanged);
+    let message = engine.message(AccountId(1), MessageId(0)).await?;
+    assert!(!message.state.unread);
     Ok(())
 }
 
-#[test]
-fn undo_restores_only_the_changed_property() -> Result<(), Error> {
-    let engine = demo_engine()?;
+#[tokio::test]
+async fn undo_restores_only_the_changed_property() -> TestResult {
+    let test = two_accounts().await?;
+    let engine = &test.engine;
     let message = target(1, 0);
-    let undo_trash = record(&engine, message, Change::Move(Folder::Trash))?;
-    record(&engine, message, Change::SetUnread(false))?;
+    let undo_trash = record(engine, message, Change::Move(Folder::Trash)).await?;
+    record(engine, message, Change::SetUnread(false)).await?;
 
-    record(&engine, undo_trash.target, undo_trash.change)?;
-    let restored = complete(engine.message(AccountId(1), MessageId(0)))?;
+    record(engine, undo_trash.target, undo_trash.change).await?;
+    let restored = engine.message(AccountId(1), MessageId(0)).await?;
     assert_eq!(restored.state.folder, Folder::Inbox);
     assert!(
         !restored.state.unread,
@@ -83,30 +88,33 @@ fn undo_restores_only_the_changed_property() -> Result<(), Error> {
     Ok(())
 }
 
-#[test]
-fn changes_are_scoped_to_their_account() -> Result<(), Error> {
-    let engine = demo_engine()?;
-    record(&engine, target(1, 0), Change::Move(Folder::Archive))?;
-    assert_eq!(inbox_ids(&engine, 2)?, [0, 1, 2]);
-    assert_eq!(inbox_total(&engine, 2)?, 125);
+#[tokio::test]
+async fn changes_are_scoped_to_their_account() -> TestResult {
+    let test = two_accounts().await?;
+    let engine = &test.engine;
+    record(engine, target(1, 0), Change::Move(Folder::Archive)).await?;
+    assert_eq!(inbox_ids(engine, 2).await?, [0, 1, 2]);
+    assert_eq!(inbox_total(engine, 2).await?, 125);
     Ok(())
 }
 
-#[test]
-fn invalid_targets_record_nothing() -> Result<(), Error> {
-    let engine = demo_engine()?;
+#[tokio::test]
+async fn invalid_targets_record_nothing() -> TestResult {
+    let test = two_accounts().await?;
+    let engine = &test.engine;
     let archive = |target| Command {
         target,
         change: Change::Move(Folder::Archive),
     };
     assert!(matches!(
-        complete(engine.execute(archive(target(9, 0)))),
+        engine.execute(archive(target(9, 0))).await,
         Err(Error::UnknownAccount)
     ));
     assert!(matches!(
-        complete(engine.execute(archive(target(2, 125)))),
+        engine.execute(archive(target(2, 125))).await,
         Err(Error::MessageNotFound)
     ));
-    assert_eq!(inbox_total(&engine, 2)?, 125);
+    assert_eq!(inbox_total(engine, 2).await?, 125);
+    assert_eq!(engine.unsent_work(AccountId(2)).await?.pending_changes, 0);
     Ok(())
 }

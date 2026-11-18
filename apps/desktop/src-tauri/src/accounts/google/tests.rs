@@ -652,8 +652,10 @@ async fn a_google_account_connects_survives_restart_and_disconnects_with_revocat
     let _ = std::fs::remove_dir_all(&directory);
     let start = || async {
         let persistence = Arc::new(Persistence::open(&directory).await?);
+        let engine = Arc::new(hotkey_engine::Engine::new(directory.join("accounts")));
         let lifecycle = AccountLifecycle::start(
             persistence,
+            engine,
             Credentials::new(Arc::clone(&store) as Arc<dyn CredentialStore>),
             Arc::clone(&provider),
             LifecycleConfig::default(),
@@ -706,8 +708,10 @@ async fn live_google_account_flow() -> TestResult {
     let _ = std::fs::remove_dir_all(&directory);
     let start = || async {
         let persistence = Arc::new(Persistence::open(&directory).await?);
+        let engine = Arc::new(hotkey_engine::Engine::new(directory.join("accounts")));
         let lifecycle = AccountLifecycle::start(
             persistence,
+            engine,
             Credentials::new(Arc::clone(&store) as Arc<dyn CredentialStore>),
             Arc::clone(&provider),
             LifecycleConfig::default(),

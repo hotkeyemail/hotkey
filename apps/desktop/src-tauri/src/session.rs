@@ -1,4 +1,6 @@
 //! Transport for temporary engine-owned previews, without persistence claims.
+use std::sync::Arc;
+
 use hotkey_engine::{AccountId, Engine, MessageId};
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -87,7 +89,9 @@ impl From<hotkey_engine::SessionPreview> for SessionPreview {
 
 #[tauri::command]
 #[specta::specta]
-pub async fn session(engine: tauri::State<'_, Engine>) -> Result<SessionPreview, CommandError> {
+pub async fn session(
+    engine: tauri::State<'_, Arc<Engine>>,
+) -> Result<SessionPreview, CommandError> {
     Ok(engine.session()?.into())
 }
 
@@ -95,7 +99,7 @@ pub async fn session(engine: tauri::State<'_, Engine>) -> Result<SessionPreview,
 #[specta::specta]
 pub async fn toggle_star(
     target: MessageTarget,
-    engine: tauri::State<'_, Engine>,
+    engine: tauri::State<'_, Arc<Engine>>,
 ) -> Result<SessionPreview, CommandError> {
     Ok(engine.toggle_star(target.into()).await?.into())
 }
@@ -104,7 +108,7 @@ pub async fn toggle_star(
 #[specta::specta]
 pub async fn update_draft(
     draft: DraftPreview,
-    engine: tauri::State<'_, Engine>,
+    engine: tauri::State<'_, Arc<Engine>>,
 ) -> Result<SessionPreview, CommandError> {
     Ok(engine.update_draft(draft.into())?.into())
 }
@@ -112,7 +116,7 @@ pub async fn update_draft(
 #[tauri::command]
 #[specta::specta]
 pub async fn discard_draft(
-    engine: tauri::State<'_, Engine>,
+    engine: tauri::State<'_, Arc<Engine>>,
 ) -> Result<SessionPreview, CommandError> {
     Ok(engine.discard_draft()?.into())
 }
@@ -121,7 +125,7 @@ pub async fn discard_draft(
 #[specta::specta]
 pub async fn prepare_reply(
     request: ReplyPreviewRequest,
-    engine: tauri::State<'_, Engine>,
+    engine: tauri::State<'_, Arc<Engine>>,
 ) -> Result<SessionPreview, CommandError> {
     let mode = match request.mode {
         ReplyMode::Reply => hotkey_engine::ReplyMode::Reply,

@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use hotkey_engine::{AccountId, Engine, PageRequest};
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -41,7 +43,6 @@ pub struct Page {
 pub enum CommandError {
     InvalidPage,
     UnknownAccount,
-    DuplicateAccount,
     ReadUnavailable,
     MessageNotFound,
     SourceUnavailable,
@@ -55,7 +56,6 @@ impl From<hotkey_engine::Error> for CommandError {
         match error {
             hotkey_engine::Error::InvalidPage => Self::InvalidPage,
             hotkey_engine::Error::UnknownAccount => Self::UnknownAccount,
-            hotkey_engine::Error::DuplicateAccount => Self::DuplicateAccount,
             hotkey_engine::Error::ReadUnavailable => Self::ReadUnavailable,
             hotkey_engine::Error::MessageNotFound => Self::MessageNotFound,
             hotkey_engine::Error::SourceUnavailable => Self::SourceUnavailable,
@@ -68,7 +68,7 @@ impl From<hotkey_engine::Error> for CommandError {
 
 #[tauri::command]
 #[specta::specta]
-pub async fn accounts(engine: tauri::State<'_, Engine>) -> Result<Vec<Account>, CommandError> {
+pub async fn accounts(engine: tauri::State<'_, Arc<Engine>>) -> Result<Vec<Account>, CommandError> {
     Ok(engine
         .accounts()
         .into_iter()
@@ -82,13 +82,13 @@ pub async fn accounts(engine: tauri::State<'_, Engine>) -> Result<Vec<Account>, 
         .collect())
 }
 
-// This bounded, generated-on-demand fixture query does no I/O and starts no
-// background work. Revisit execution/concurrency before introducing storage.
+// A bounded page read from the account's local database; it starts no background
+// work and never touches the network.
 #[tauri::command]
 #[specta::specta]
 pub async fn inbox(
     request: InboxRequest,
-    engine: tauri::State<'_, Engine>,
+    engine: tauri::State<'_, Arc<Engine>>,
 ) -> Result<Page, CommandError> {
     query_inbox(&engine, request).await
 }
@@ -122,11 +122,12 @@ mod tests {
 
     #[tokio::test]
     async fn ipc_requests_preserve_validation_and_account_routing()
-    -> Result<(), hotkey_engine::Error> {
-        let engine = hotkey_engine::synthetic::demo_engine()?;
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mail = crate::test_mail::engine_with_mail(&[(1, 3), (2, 125)]).await?;
+        let engine = &mail.engine;
         assert!(matches!(
             query_inbox(
-                &engine,
+                engine,
                 InboxRequest {
                     account_id: 1,
                     offset: 0,
@@ -138,7 +139,7 @@ mod tests {
         ));
         assert!(matches!(
             query_inbox(
-                &engine,
+                engine,
                 InboxRequest {
                     account_id: 99,
                     offset: 0,
@@ -149,7 +150,7 @@ mod tests {
             Err(CommandError::UnknownAccount)
         ));
         let result = query_inbox(
-            &engine,
+            engine,
             InboxRequest {
                 account_id: 2,
                 offset: 120,

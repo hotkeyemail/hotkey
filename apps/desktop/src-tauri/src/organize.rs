@@ -2,6 +2,8 @@
 //!
 //! A `recorded` outcome means the change is saved locally; it does not mean the
 //! provider has applied it.
+use std::sync::Arc;
+
 use hotkey_engine::{AccountId, Engine, MessageId, MessageTarget};
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -115,7 +117,7 @@ impl From<hotkey_engine::Outcome> for OrganizeOutcome {
 #[specta::specta]
 pub async fn organize_message(
     request: OrganizeRequest,
-    engine: tauri::State<'_, Engine>,
+    engine: tauri::State<'_, Arc<Engine>>,
 ) -> Result<OrganizeOutcome, CommandError> {
     let outcome = engine.execute(request.into()).await?;
     Ok(outcome.into())
@@ -137,8 +139,9 @@ mod tests {
 
     #[tokio::test]
     async fn requests_round_trip_through_the_engine_with_their_undo()
-    -> Result<(), hotkey_engine::Error> {
-        let engine = hotkey_engine::synthetic::demo_engine()?;
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mail = crate::test_mail::engine_with_mail(&[(1, 2)]).await?;
+        let engine = &mail.engine;
         let outcome = engine.execute(archive(1, 0).into()).await?.into();
         let OrganizeOutcome::Recorded { undo } = outcome else {
             panic!("archiving an inbox message must record a change");

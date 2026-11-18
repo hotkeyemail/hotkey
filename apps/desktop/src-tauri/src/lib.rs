@@ -8,6 +8,8 @@ mod persistence;
 mod session;
 mod shortcut_config;
 mod shortcuts;
+#[cfg(test)]
+mod test_mail;
 mod window_chrome;
 mod window_motion;
 
@@ -40,49 +42,50 @@ pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
         .error_handling(tauri_specta::ErrorHandlingMode::Result)
 }
 
-/// Opens account storage and starts the lifecycle, repairing interrupted work.
+/// Each account's mail lives in `<data directory>/accounts/<account id>/`.
+const ACCOUNTS_DIRECTORY: &str = "accounts";
+
+/// Synthetic demo databases written by earlier development builds. They held only
+/// generated content and are no longer used.
+const RETIRED_FIXTURE_DIRECTORY: &str = "fixture-mail";
+
+/// Opens account metadata, starts the lifecycle (repairing interrupted work) and
+/// opens the mail of every kept account in the engine.
 ///
-/// Credentials go to the OS credential store under `credential_service`. Google
-/// sign-in needs an OAuth client in the environment (see development.md); without
-/// one the provider reports itself unavailable and no account can be connected.
+/// Credentials go to the OS credential store. Google sign-in needs an OAuth client
+/// in the environment (see development.md); without one the provider reports
+/// itself unavailable and no account can be connected.
 async fn start_accounts(
     data_directory: std::path::PathBuf,
     credentials: std::sync::Arc<dyn accounts::CredentialStore>,
     provider: std::sync::Arc<dyn accounts::IdentityProvider>,
-) -> Result<accounts::AccountLifecycle, Box<dyn std::error::Error>> {
+) -> Result<
+    (
+        std::sync::Arc<hotkey_engine::Engine>,
+        accounts::AccountLifecycle,
+    ),
+    Box<dyn std::error::Error>,
+> {
+    remove_retired_fixture_mail(&data_directory).await;
     let persistence = std::sync::Arc::new(persistence::Persistence::open(&data_directory).await?);
+    let engine = std::sync::Arc::new(hotkey_engine::Engine::new(
+        data_directory.join(ACCOUNTS_DIRECTORY),
+    ));
     let lifecycle = accounts::AccountLifecycle::start(
         persistence,
+        std::sync::Arc::clone(&engine),
         accounts::Credentials::new(credentials),
         provider,
         accounts::LifecycleConfig::default(),
     )
     .await?;
-    Ok(lifecycle)
+    Ok((engine, lifecycle))
 }
 
-/// Opens a durable mail database for each demo account and registers it.
-///
-/// Fixture databases live apart from real accounts' data because a fixture's
-/// account ID can equal a real account's ID.
-async fn start_mail(
-    data_directory: &std::path::Path,
-) -> Result<hotkey_engine::Engine, Box<dyn std::error::Error>> {
-    use hotkey_engine::{MessageId, synthetic};
-
-    let mut engine = hotkey_engine::Engine::default();
-    for account in synthetic::DEMO_ACCOUNTS {
-        let directory = data_directory
-            .join("fixture-mail")
-            .join(account.id.0.to_string());
-        let store = persistence::MailStore::open(&directory, account.label.into()).await?;
-        let messages = (0..account.message_count)
-            .map(MessageId)
-            .map(|id| (id, synthetic::initial_state(id)));
-        store.add_messages(messages).await?;
-        engine.register(account.id, account.label.into(), "Synthetic".into(), store)?;
-    }
-    Ok(engine)
+async fn remove_retired_fixture_mail(data_directory: &std::path::Path) {
+    let directory = data_directory.join(RETIRED_FIXTURE_DIRECTORY);
+    // Best effort: a leftover holds only synthetic content and is retried next launch.
+    let _ = tokio::task::spawn_blocking(move || std::fs::remove_dir_all(directory)).await;
 }
 
 /// The window is created hidden so it never flashes with buttons, a material or the
@@ -120,7 +123,7 @@ fn provider_from_environment() -> std::sync::Arc<dyn accounts::IdentityProvider>
 }
 
 /// # Errors
-/// Returns a sanitized startup error if fixture setup or native startup fails.
+/// Returns a sanitized startup error if storage setup or native startup fails.
 pub fn run() -> Result<(), &'static str> {
     tauri::Builder::default()
         .manage(shortcuts::ShortcutStorage::default())
@@ -128,19 +131,18 @@ pub fn run() -> Result<(), &'static str> {
         .setup(|app| {
             use tauri::Manager;
             let data_directory = app.path().app_data_dir()?;
-            // Startup is the one place that waits for storage: the window needs the
-            // account and mailbox snapshots, and opening plus migrating takes
-            // milliseconds.
-            let engine = tauri::async_runtime::block_on(start_mail(&data_directory))?;
-            app.manage(engine);
             let credentials = std::sync::Arc::new(accounts::KeychainCredentialStore::new(
                 app.config().identifier.clone(),
             ));
-            let lifecycle = tauri::async_runtime::block_on(start_accounts(
+            // Startup is the one place that waits for storage: the window needs the
+            // account and mailbox snapshots, and opening plus migrating takes
+            // milliseconds per database.
+            let (engine, lifecycle) = tauri::async_runtime::block_on(start_accounts(
                 data_directory,
                 credentials,
                 provider_from_environment(),
             ))?;
+            app.manage(engine);
             app.manage(lifecycle);
             prepare_setup_window(app);
             Ok(())
@@ -159,8 +161,10 @@ mod tests {
     -> Result<(), Box<dyn std::error::Error>> {
         let directory = std::env::temp_dir().join(format!("hotkey-startup-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&directory);
+        let retired = directory.join(RETIRED_FIXTURE_DIRECTORY).join("1");
+        std::fs::create_dir_all(&retired)?;
 
-        let lifecycle = start_accounts(
+        let (engine, lifecycle) = start_accounts(
             directory.clone(),
             std::sync::Arc::new(accounts::KeychainCredentialStore::new(format!(
                 "dev.hotkey.desktop.test-startup-{}",
@@ -173,25 +177,9 @@ mod tests {
         let snapshot = lifecycle.status().snapshot();
         assert!(snapshot.accounts.is_empty());
         assert!(!snapshot.new_account_attempt_active);
+        assert!(engine.accounts().is_empty(), "no demo accounts");
         assert!(directory.join(persistence::DATABASE_FILE).is_file());
-        let _ = std::fs::remove_dir_all(&directory);
-        Ok(())
-    }
-    #[tokio::test]
-    async fn startup_serves_demo_mail_from_fresh_databases()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let directory =
-            std::env::temp_dir().join(format!("hotkey-startup-mail-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&directory);
-
-        let engine = start_mail(&directory).await?;
-        let page = engine
-            .inbox(
-                hotkey_engine::AccountId(2),
-                hotkey_engine::PageRequest::new(0, 1)?,
-            )
-            .await?;
-        assert_eq!(page.total, 125);
+        assert!(!directory.join(RETIRED_FIXTURE_DIRECTORY).exists());
         let _ = std::fs::remove_dir_all(&directory);
         Ok(())
     }

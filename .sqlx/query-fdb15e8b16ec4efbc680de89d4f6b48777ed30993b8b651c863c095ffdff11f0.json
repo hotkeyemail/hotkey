@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO probe_messages(id, thread_id, sender, subject, body, original)\n                 VALUES (?, ?, 'alice@example.invalid', 'Synthetic Rust update', ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "fdb15e8b16ec4efbc680de89d4f6b48777ed30993b8b651c863c095ffdff11f0"
+}

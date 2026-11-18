@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO messages (message_id, sender, subject, body, folder, unread)\n                 VALUES (?, ?, ?, ?, ?, ?)\n                 ON CONFLICT (message_id) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "d128bd45947eaa61b093de75b91076b8fb299a58f40eee32f08c5971911ab680"
+}

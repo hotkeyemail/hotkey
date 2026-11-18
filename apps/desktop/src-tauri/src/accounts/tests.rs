@@ -12,7 +12,7 @@ use std::{
 };
 
 use hotkey_engine::{
-    AccountId,
+    AccountId, Engine, PageRequest,
     account::{
         AccountStatus, Authentication, Connection, ExternalIdentity, RemoteRevocation,
         StoredAuthentication,
@@ -238,6 +238,7 @@ struct Harness {
     credentials: Arc<MemoryCredentialStore>,
     provider: Arc<ScriptedProvider>,
     persistence: Arc<Persistence>,
+    engine: Arc<Engine>,
     lifecycle: Arc<AccountLifecycle>,
 }
 
@@ -246,12 +247,14 @@ impl Harness {
         let directory = DisposableDirectory::new(label)?;
         let credentials = Arc::new(MemoryCredentialStore::default());
         let provider = Arc::new(ScriptedProvider::default());
-        let (persistence, lifecycle) = Self::start(&directory, &credentials, &provider).await?;
+        let (persistence, engine, lifecycle) =
+            Self::start(&directory, &credentials, &provider).await?;
         Ok(Self {
             directory,
             credentials,
             provider,
             persistence,
+            engine,
             lifecycle,
         })
     }
@@ -260,28 +263,31 @@ impl Harness {
         directory: &DisposableDirectory,
         credentials: &Arc<MemoryCredentialStore>,
         provider: &Arc<ScriptedProvider>,
-    ) -> Result<(Arc<Persistence>, Arc<AccountLifecycle>), Box<dyn Error>> {
+    ) -> Result<(Arc<Persistence>, Arc<Engine>, Arc<AccountLifecycle>), Box<dyn Error>> {
         let persistence = Arc::new(Persistence::open(&directory.0).await?);
+        let engine = Arc::new(Engine::new(directory.0.join("accounts")));
         let config = LifecycleConfig {
             attempt_timeout: Duration::from_millis(250),
             revocation_timeout: Duration::from_millis(250),
         };
         let lifecycle = AccountLifecycle::start(
             Arc::clone(&persistence),
+            Arc::clone(&engine),
             Credentials::new(Arc::clone(credentials) as Arc<dyn CredentialStore>),
             Arc::clone(provider) as Arc<dyn IdentityProvider>,
             config,
         )
         .await?;
-        Ok((persistence, Arc::new(lifecycle)))
+        Ok((persistence, engine, Arc::new(lifecycle)))
     }
 
     /// Simulates quitting and relaunching: all in-memory state is rebuilt from
     /// SQLite and the credential store.
     async fn restart(&mut self) -> TestResult {
-        let (persistence, lifecycle) =
+        let (persistence, engine, lifecycle) =
             Self::start(&self.directory, &self.credentials, &self.provider).await?;
         self.persistence = persistence;
+        self.engine = engine;
         self.lifecycle = lifecycle;
         Ok(())
     }
@@ -289,6 +295,18 @@ impl Harness {
     async fn connect_new(&self, subject: &str, email: &str) -> Result<AccountId, Box<dyn Error>> {
         self.provider.succeed_with(subject, email)?;
         Ok(self.lifecycle.connect(None).await?)
+    }
+
+    fn mail_directory(&self, id: AccountId) -> PathBuf {
+        self.directory.0.join("accounts").join(id.0.to_string())
+    }
+
+    fn open_mail_accounts(&self) -> Vec<AccountId> {
+        self.engine
+            .accounts()
+            .iter()
+            .map(|account| account.id)
+            .collect()
     }
 
     fn statuses(&self) -> Vec<AccountStatus> {
@@ -956,6 +974,80 @@ async fn removing_an_account_deletes_its_record_and_credentials() -> TestResult 
     Ok(())
 }
 
+// ------------------------------------------------------------------- mail
+
+#[tokio::test]
+async fn connecting_opens_the_account_mail_and_restart_reopens_it() -> TestResult {
+    let mut harness = Harness::new("mail-open").await?;
+    let id = harness
+        .connect_new("subject-1", "one@example.invalid")
+        .await?;
+
+    assert_eq!(harness.open_mail_accounts(), [id]);
+    assert_eq!(harness.engine.accounts()[0].label, "one@example.invalid");
+    let first_page = PageRequest::new(0, 10)?;
+    assert_eq!(harness.engine.inbox(id, first_page).await?.total, 0);
+    assert!(harness.mail_directory(id).is_dir());
+
+    harness.restart().await?;
+    assert_eq!(harness.open_mail_accounts(), [id]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn disconnected_accounts_keep_readable_mail() -> TestResult {
+    let mut harness = Harness::new("mail-disconnect").await?;
+    let id = harness
+        .connect_new("subject-1", "one@example.invalid")
+        .await?;
+    harness.lifecycle.disconnect(id).await?;
+    harness.restart().await?;
+
+    assert_eq!(harness.open_mail_accounts(), [id]);
+    assert!(
+        harness
+            .engine
+            .inbox(id, PageRequest::new(0, 1)?)
+            .await
+            .is_ok()
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn removing_an_account_deletes_its_mail() -> TestResult {
+    let harness = Harness::new("mail-remove").await?;
+    let removed = harness
+        .connect_new("subject-1", "one@example.invalid")
+        .await?;
+    let kept = harness
+        .connect_new("subject-2", "two@example.invalid")
+        .await?;
+
+    harness.lifecycle.remove(removed).await?;
+
+    assert_eq!(harness.open_mail_accounts(), [kept]);
+    assert!(!harness.mail_directory(removed).exists());
+    assert!(harness.mail_directory(kept).is_dir());
+    Ok(())
+}
+
+#[tokio::test]
+async fn startup_deletes_mail_left_by_an_interrupted_removal() -> TestResult {
+    let mut harness = Harness::new("mail-sweep").await?;
+    let id = harness
+        .connect_new("subject-1", "one@example.invalid")
+        .await?;
+    // As if the app quit after deleting the record but before deleting the mail.
+    harness.persistence.delete_account(id).await?;
+
+    harness.restart().await?;
+
+    assert!(harness.open_mail_accounts().is_empty());
+    assert!(!harness.mail_directory(id).exists());
+    Ok(())
+}
+
 #[tokio::test]
 async fn removal_keeps_the_account_when_credentials_cannot_be_deleted() -> TestResult {
     let harness = Harness::new("remove-store-failure").await?;
@@ -968,6 +1060,7 @@ async fn removal_keeps_the_account_when_credentials_cannot_be_deleted() -> TestR
 
     assert_eq!(result, Err(LifecycleError::CredentialStoreUnavailable));
     assert_eq!(harness.persistence.accounts().await?.len(), 1);
+    assert_eq!(harness.open_mail_accounts(), [id], "its mail is kept too");
     Ok(())
 }
 

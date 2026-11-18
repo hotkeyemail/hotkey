@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO probe_drafts(id, body) VALUES (1, ?)\n             ON CONFLICT(id) DO UPDATE SET body = excluded.body",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "d12c00b29567af095573333bf6c65dcd71ec105d4704f2df535e762f46c209e1"
+}

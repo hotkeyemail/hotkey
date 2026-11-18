@@ -58,7 +58,7 @@ impl Database {
             let thread_id = id / 100;
             let original = body.as_bytes();
             sqlx::query!(
-                "INSERT INTO messages(id, thread_id, sender, subject, body, original)
+                "INSERT INTO probe_messages(id, thread_id, sender, subject, body, original)
                  VALUES (?, ?, 'alice@example.invalid', 'Synthetic Rust update', ?, ?)",
                 id,
                 thread_id,
@@ -73,7 +73,7 @@ impl Database {
 
     pub async fn save_draft(&mut self, body: &str) -> Result<(), sqlx::Error> {
         sqlx::query!(
-            "INSERT INTO drafts(id, body) VALUES (1, ?)
+            "INSERT INTO probe_drafts(id, body) VALUES (1, ?)
              ON CONFLICT(id) DO UPDATE SET body = excluded.body",
             body
         )
@@ -90,7 +90,7 @@ impl Database {
 
 pub async fn foreground_read(readers: &sqlx::SqlitePool) -> Result<(), sqlx::Error> {
     let page = sqlx::query!(
-        "SELECT id, subject FROM messages WHERE mailbox = 'inbox' ORDER BY id DESC LIMIT 50"
+        "SELECT id, subject FROM probe_messages WHERE mailbox = 'inbox' ORDER BY id DESC LIMIT 50"
     )
     .fetch_all(readers)
     .await?;

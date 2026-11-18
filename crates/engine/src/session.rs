@@ -98,10 +98,8 @@ impl Engine {
     /// Returns `UnknownAccount`, `PreviewTooLarge`, or `SessionUnavailable`.
     pub fn update_draft(&self, draft: DraftPreview) -> Result<SessionPreview, Error> {
         draft.validate()?;
-        if let Some(account) = draft.account_id
-            && !self.accounts.contains_key(&account)
-        {
-            return Err(Error::UnknownAccount);
+        if let Some(account) = draft.account_id {
+            self.find_account(account)?;
         }
         let mut session = self
             .session

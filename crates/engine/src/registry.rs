@@ -1,0 +1,167 @@
+//! Which accounts the engine has open: opening their stores, removing their mail,
+//! and sweeping mail left behind by an interrupted removal.
+//!
+//! The account lifecycle is the authority on which accounts exist. It opens every
+//! account it keeps and removes an account's mail after deleting its record, so a
+//! directory whose account is gone can always be deleted safely.
+use std::collections::{BTreeMap, BTreeSet};
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use crate::{Account, AccountId, Capabilities, Engine, Error, OpenAccount, store::AccountStore};
+
+/// What the lifecycle knows about an account, shown alongside its mail.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccountProfile {
+    pub label: String,
+    pub provider_label: String,
+    pub capabilities: Capabilities,
+}
+
+/// Local work that removing an account would destroy, for the confirmation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UnsentWork {
+    /// Organizing changes the provider has not confirmed.
+    pub pending_changes: u32,
+}
+
+impl Engine {
+    /// Opens the account's mail, creating its storage on first use, or updates the
+    /// profile of an account that is already open.
+    ///
+    /// If the storage cannot be opened the account is still listed, and its mail
+    /// operations fail with `SourceUnavailable`, so the failure stays visible.
+    ///
+    /// # Errors
+    /// Returns `SourceUnavailable` when the storage could not be opened.
+    pub async fn open_account(&self, id: AccountId, profile: AccountProfile) -> Result<(), Error> {
+        let _membership = self.membership.lock().await;
+        let existing_store = self
+            .find_account(id)
+            .ok()
+            .and_then(|open| open.store.clone());
+        let store = match existing_store {
+            Some(store) => Some(store),
+            None => AccountStore::open(&self.account_directory(id))
+                .await
+                .ok()
+                .map(Arc::new),
+        };
+        let opened = store.is_some();
+
+        let open = OpenAccount {
+            account: Account {
+                id,
+                label: profile.label,
+                provider_label: profile.provider_label,
+                capabilities: profile.capabilities,
+            },
+            store,
+        };
+        self.accounts_mut()?.insert(id, Arc::new(open));
+        if opened {
+            Ok(())
+        } else {
+            Err(Error::SourceUnavailable)
+        }
+    }
+
+    /// Counts the local work that removing the account would destroy.
+    ///
+    /// # Errors
+    /// Returns `UnknownAccount` or `SourceUnavailable`.
+    pub async fn unsent_work(&self, id: AccountId) -> Result<UnsentWork, Error> {
+        let store = self.find_account(id)?.store_or_unavailable()?;
+        Ok(UnsentWork {
+            pending_changes: store.pending_change_count().await?,
+        })
+    }
+
+    /// Closes the account and permanently deletes its local mail. Removing an
+    /// account that is not open still deletes any mail left on disk.
+    ///
+    /// # Errors
+    /// Returns `SourceUnavailable` if the files could not be deleted. The account
+    /// is closed either way; [`Engine::remove_unknown_accounts`] retries later.
+    pub async fn remove_account(&self, id: AccountId) -> Result<(), Error> {
+        let _membership = self.membership.lock().await;
+        let removed = self.accounts_mut()?.remove(&id);
+        if let Some(store) = removed.and_then(|open| open.store.clone()) {
+            store.close().await;
+        }
+        delete_directory(self.account_directory(id)).await
+    }
+
+    /// Deletes the mail of every account not in `known`: what an interrupted
+    /// removal left behind. Directories the engine did not name are left alone.
+    ///
+    /// # Errors
+    /// Returns `SourceUnavailable` if the accounts directory cannot be listed or a
+    /// leftover cannot be deleted.
+    pub async fn remove_unknown_accounts(&self, known: &BTreeSet<AccountId>) -> Result<(), Error> {
+        let _membership = self.membership.lock().await;
+        let directory = self.accounts_directory.clone();
+        let stored = tokio::task::spawn_blocking(move || stored_account_ids(&directory))
+            .await
+            .map_err(|_| Error::SourceUnavailable)?
+            .map_err(|_| Error::SourceUnavailable)?;
+        let open: BTreeSet<AccountId> = self
+            .accounts
+            .read()
+            .map_err(|_| Error::SourceUnavailable)?
+            .keys()
+            .copied()
+            .collect();
+        for id in stored {
+            if !known.contains(&id) && !open.contains(&id) {
+                delete_directory(self.account_directory(id)).await?;
+            }
+        }
+        Ok(())
+    }
+
+    fn account_directory(&self, id: AccountId) -> PathBuf {
+        self.accounts_directory.join(id.0.to_string())
+    }
+
+    fn accounts_mut(
+        &self,
+    ) -> Result<std::sync::RwLockWriteGuard<'_, BTreeMap<AccountId, Arc<OpenAccount>>>, Error> {
+        self.accounts.write().map_err(|_| Error::SourceUnavailable)
+    }
+}
+
+/// Account IDs with a directory under `accounts_directory`. Names that are not an
+/// account ID are skipped. A missing directory means no accounts have mail yet.
+fn stored_account_ids(accounts_directory: &Path) -> io::Result<Vec<AccountId>> {
+    let entries = match std::fs::read_dir(accounts_directory) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error),
+    };
+    let mut ids = Vec::new();
+    for entry in entries {
+        let entry = entry?;
+        if !entry.file_type()?.is_dir() {
+            continue;
+        }
+        let name = entry.file_name();
+        if let Some(id) = name.to_str().and_then(|name| name.parse::<u32>().ok()) {
+            ids.push(AccountId(id));
+        }
+    }
+    Ok(ids)
+}
+
+async fn delete_directory(directory: PathBuf) -> Result<(), Error> {
+    let deleted = tokio::task::spawn_blocking(move || match std::fs::remove_dir_all(directory) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        other => other,
+    })
+    .await;
+    match deleted {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(_)) | Err(_) => Err(Error::SourceUnavailable),
+    }
+}

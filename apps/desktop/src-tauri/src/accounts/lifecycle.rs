@@ -12,10 +12,15 @@
 //!
 //! One async mutex serializes the multi-step writes. It is never held while waiting
 //! for the user, only while storing results.
-use std::{sync::Arc, time::Duration};
+//!
+//! The lifecycle also decides which accounts the engine has open: every kept
+//! account's mail is opened at startup and on connect, and removed after its record
+//! is deleted. A crash between those two steps leaves mail without a record, which
+//! the startup sweep deletes.
+use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 use hotkey_engine::{
-    AccountId,
+    AccountId, AccountProfile, Capabilities, Engine,
     account::{Recovery, RemoteRevocation, StoredAuthentication, recover},
 };
 use tokio::sync::{Mutex, watch};
@@ -48,6 +53,7 @@ impl Default for LifecycleConfig {
 
 pub struct AccountLifecycle {
     persistence: Arc<Persistence>,
+    engine: Arc<Engine>,
     credentials: Credentials,
     provider: Arc<dyn IdentityProvider>,
     status: Arc<StatusHub>,
@@ -65,6 +71,7 @@ impl AccountLifecycle {
     /// Returns `StorageUnavailable` if accounts cannot be read or repaired.
     pub async fn start(
         persistence: Arc<Persistence>,
+        engine: Arc<Engine>,
         credentials: Credentials,
         provider: Arc<dyn IdentityProvider>,
         config: LifecycleConfig,
@@ -73,6 +80,7 @@ impl AccountLifecycle {
         let lifecycle = Self {
             attempts: Attempts::new(Arc::clone(&status)),
             persistence,
+            engine,
             credentials,
             provider,
             status,
@@ -80,6 +88,7 @@ impl AccountLifecycle {
             config,
         };
         lifecycle.recover_accounts().await?;
+        lifecycle.open_kept_accounts().await?;
         Ok(lifecycle)
     }
 
@@ -115,6 +124,32 @@ impl AccountLifecycle {
             }
         }
         Ok(())
+    }
+
+    /// Opens the mail of every account that survived recovery, then deletes mail
+    /// whose account record is gone.
+    async fn open_kept_accounts(&self) -> Result<(), LifecycleError> {
+        let records = self.persistence.accounts().await?;
+        let mut known = BTreeSet::new();
+        for record in records {
+            known.insert(record.id);
+            if record.authentication != StoredAuthentication::Pending {
+                self.open_mail(&record).await;
+            }
+        }
+        // Best effort: leftovers are harmless until the next startup tries again.
+        let _ = self.engine.remove_unknown_accounts(&known).await;
+        Ok(())
+    }
+
+    /// Opens the account's mail, also when disconnected, so local mail stays
+    /// readable. An unopenable store stays visible through the engine as
+    /// unavailable mail; it does not change the account's authentication.
+    async fn open_mail(&self, record: &AccountRecord) {
+        let _ = self
+            .engine
+            .open_account(record.id, mail_profile(record))
+            .await;
     }
 
     /// Connects a new account (`None`) or reconnects an existing one.
@@ -231,7 +266,8 @@ impl AccountLifecycle {
 
         // The acknowledgment: only now is the account reported as connected.
         self.persistence.mark_authenticated(id, &email).await?;
-        self.show_stored(id).await?;
+        let record = self.show_stored(id).await?;
+        self.open_mail(&record).await;
         Ok(id)
     }
 
@@ -286,11 +322,11 @@ impl AccountLifecycle {
         }
     }
 
-    /// Permanently removes the account record after disconnecting it.
+    /// Permanently removes the account record after disconnecting it, then its mail.
     ///
     /// This is destructive: callers must have shown the user that local data tied to
-    /// the account, especially unsent drafts and pending operations, will be lost.
-    /// No such data exists yet; add that check when drafts are stored.
+    /// the account, especially unsent drafts and pending operations, will be lost
+    /// (see `Engine::unsent_work`).
     ///
     /// # Errors
     /// The account is kept if its credentials cannot be deleted, so they are not
@@ -300,6 +336,9 @@ impl AccountLifecycle {
         let _commit = self.commit.lock().await;
         self.persistence.delete_account(id).await?;
         self.status.hide(id);
+        // The record is the authority and is already gone. Mail that fails to delete
+        // now is deleted by the next startup's sweep.
+        let _ = self.engine.remove_account(id).await;
         Ok(revocation)
     }
 
@@ -324,7 +363,8 @@ impl AccountLifecycle {
         self.persistence
             .set_authentication(id, StoredAuthentication::ReconnectRequired)
             .await?;
-        self.show_stored(id).await
+        self.show_stored(id).await?;
+        Ok(())
     }
 
     /// An account that exists and has been acknowledged to the user.
@@ -335,15 +375,28 @@ impl AccountLifecycle {
         }
     }
 
-    /// Publishes the stored state of an account to observers.
-    async fn show_stored(&self, id: AccountId) -> Result<(), LifecycleError> {
+    /// Publishes the stored state of an account to observers and returns it.
+    async fn show_stored(&self, id: AccountId) -> Result<AccountRecord, LifecycleError> {
         let record = self
             .persistence
             .account(id)
             .await?
             .ok_or(LifecycleError::UnknownAccount)?;
         self.status.show(&record, false);
-        Ok(())
+        Ok(record)
+    }
+}
+
+/// How an account's mail is presented. Google is the only identity provider, so
+/// every account is Gmail; provider adapters will supply their own profiles.
+fn mail_profile(record: &AccountRecord) -> AccountProfile {
+    AccountProfile {
+        label: record.email.clone(),
+        provider_label: "Gmail".to_owned(),
+        capabilities: Capabilities {
+            read_inbox: true,
+            organize: true,
+        },
     }
 }
 

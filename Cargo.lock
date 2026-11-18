@@ -1765,6 +1765,10 @@ dependencies = [
 [[package]]
 name = "hotkey-engine"
 version = "0.0.0"
+dependencies = [
+ "sqlx",
+ "tokio",
+]
 
 [[package]]
 name = "hotkey-window-chrome"

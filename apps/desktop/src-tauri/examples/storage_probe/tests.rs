@@ -64,7 +64,7 @@ async fn saving_a_draft_twice_keeps_only_the_latest_body() {
     database.save_draft("first").await.unwrap();
     database.save_draft("second").await.unwrap();
 
-    let stored: Vec<String> = sqlx::query_scalar("SELECT body FROM drafts")
+    let stored: Vec<String> = sqlx::query_scalar("SELECT body FROM probe_drafts")
         .fetch_all(&database.readers())
         .await
         .unwrap();
@@ -77,7 +77,7 @@ async fn reader_connections_cannot_write() {
     let directory = DisposableDirectory::new("readonly");
     let database = Database::open(&directory.database_path()).await.unwrap();
 
-    let attempt = sqlx::query("INSERT INTO drafts(id, body) VALUES (2, 'rejected')")
+    let attempt = sqlx::query("INSERT INTO probe_drafts(id, body) VALUES (2, 'rejected')")
         .execute(&database.readers())
         .await;
 

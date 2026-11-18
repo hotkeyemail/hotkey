@@ -8,7 +8,6 @@ import type {
 const commandMessages = {
   invalidPage: "The requested page is invalid.",
   unknownAccount: "This account is unavailable.",
-  duplicateAccount: "This account is already registered.",
   readUnavailable: "This account does not support inbox reading.",
   messageNotFound: "This message is unavailable.",
   organizeUnavailable: "This account does not support organizing messages.",

@@ -1,22 +1,28 @@
-//! Framework-independent local mailbox queries and account selection.
+//! Framework-independent mail behavior: accounts' local mail storage, queries and
+//! organizing commands.
 //!
-//! This initial read-only seam is not a synchronization/provider protocol API.
-//! Queries read local state; future network adapters must synchronize off the UI
-//! thread rather than putting network I/O in these methods.
+//! The account lifecycle (desktop Rust) decides which accounts exist and opens or
+//! removes them here; the engine owns everything about their mail. Queries read
+//! local state; synchronization with providers will run off the UI thread rather
+//! than putting network I/O in these methods.
 
 pub mod account;
 mod organize;
+mod registry;
 mod session;
-pub mod synthetic;
+mod store;
 
 pub use organize::{Change, Command, Folder, MessageState, Outcome};
+pub use registry::{AccountProfile, UnsentWork};
 pub use session::{DraftPreview, ReplyMode, SessionPreview};
+pub use store::database;
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::future::Future;
-use std::pin::Pin;
-use std::sync::Mutex;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, RwLock};
+
+use store::{AccountStore, StoreError};
 
 /// An application-owned account identity, independent of provider identifiers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -60,7 +66,7 @@ pub struct Message {
     pub state: MessageState,
 }
 
-/// A bounded range, validated before it reaches a mailbox implementation.
+/// A bounded range, validated before it reaches storage.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PageRequest {
     offset: u32,
@@ -99,9 +105,9 @@ pub struct Page {
 pub enum Error {
     InvalidPage,
     UnknownAccount,
-    DuplicateAccount,
     ReadUnavailable,
     MessageNotFound,
+    /// The account's local mail storage could not be opened, read or written.
     SourceUnavailable,
     PreviewTooLarge,
     SessionUnavailable,
@@ -113,7 +119,6 @@ impl fmt::Display for Error {
         f.write_str(match self {
             Self::InvalidPage => "page limit must be between 1 and 100",
             Self::UnknownAccount => "account not found",
-            Self::DuplicateAccount => "account already registered",
             Self::ReadUnavailable => "inbox reading is unavailable for this account",
             Self::MessageNotFound => "message not found",
             Self::SourceUnavailable => "local mailbox is unavailable",
@@ -126,98 +131,98 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-/// The future a [`Mailbox`] returns. Boxed so mailboxes of different types can
-/// be registered side by side; the engine depends on no async runtime.
-pub type MailboxFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, Error>> + Send + 'a>>;
-
-/// Minimal extension seam for heterogeneous account-local mailbox sources.
-///
-/// Implementations must return at most `request.limit()` messages, list only
-/// messages in [`Folder::Inbox`] from `inbox`, preserve stable account-local IDs,
-/// and avoid network I/O. Storage-backed mailboxes must do their I/O
-/// asynchronously or off the calling thread; never block the caller. This is not a public plugin
-/// API or a finalized interface for Gmail/IMAP synchronization.
-///
-/// Methods may fail with `SourceUnavailable`; callers must surface failures.
-pub trait Mailbox: Send + Sync {
-    fn capabilities(&self) -> Capabilities;
-    fn inbox(&self, request: PageRequest) -> MailboxFuture<'_, Page>;
-    fn message(&self, id: MessageId) -> MailboxFuture<'_, Message>;
-
-    /// Atomically replaces the message's state with `change.apply_to(current)`
-    /// and records that change for synchronization, returning the state from
-    /// before the change. Record nothing when the state would not change.
-    ///
-    /// Return `Ok` only once both the state and the pending change are saved;
-    /// on failure, neither may be. Callers reach this through
-    /// [`Engine::execute`], which checks the `organize` capability first.
-    fn record(&self, id: MessageId, change: Change) -> MailboxFuture<'_, MessageState>;
+impl From<StoreError> for Error {
+    fn from(_: StoreError) -> Self {
+        Self::SourceUnavailable
+    }
 }
 
-struct RegisteredAccount {
+/// An account the engine has open. `store` is `None` when its database could not
+/// be opened; the account stays listed so the failure is visible, and every mail
+/// operation on it fails with `SourceUnavailable`.
+struct OpenAccount {
     account: Account,
-    mailbox: Box<dyn Mailbox>,
+    store: Option<Arc<AccountStore>>,
 }
 
-/// Owns account routing. There is no global "current provider" singleton.
-#[derive(Default)]
+/// Owns the open accounts and their mail. There is no global "current account".
 pub struct Engine {
-    accounts: BTreeMap<AccountId, RegisteredAccount>,
+    /// Each account's mail lives in `accounts_directory/<account id>/`.
+    accounts_directory: PathBuf,
+    /// Held only to look up or replace entries, never across an await.
+    accounts: RwLock<BTreeMap<AccountId, Arc<OpenAccount>>>,
+    /// Serializes opening and removing accounts, which await file and database work.
+    membership: tokio::sync::Mutex<()>,
     session: Mutex<session::Session>,
 }
 
 impl Engine {
-    /// Registers one account and its local source without replacing other data.
-    ///
-    /// # Errors
-    /// Returns `DuplicateAccount` if this identity is already registered.
-    pub fn register(
-        &mut self,
-        id: AccountId,
-        label: String,
-        provider_label: String,
-        mailbox: impl Mailbox + 'static,
-    ) -> Result<(), Error> {
-        use std::collections::btree_map::Entry;
-        match self.accounts.entry(id) {
-            Entry::Occupied(_) => Err(Error::DuplicateAccount),
-            Entry::Vacant(entry) => {
-                entry.insert(RegisteredAccount {
-                    account: Account {
-                        id,
-                        label,
-                        provider_label,
-                        capabilities: mailbox.capabilities(),
-                    },
-                    mailbox: Box::new(mailbox),
-                });
-                Ok(())
-            }
+    /// An engine with no open accounts, keeping account mail under
+    /// `accounts_directory`. Use an application-owned directory.
+    pub fn new(accounts_directory: PathBuf) -> Self {
+        Self {
+            accounts_directory,
+            accounts: RwLock::default(),
+            membership: tokio::sync::Mutex::default(),
+            session: Mutex::default(),
         }
     }
 
     pub fn accounts(&self) -> Vec<Account> {
-        self.accounts.values().map(|a| a.account.clone()).collect()
+        match self.accounts.read() {
+            Ok(accounts) => accounts.values().map(|open| open.account.clone()).collect(),
+            // A poisoned lock means a panic while replacing an entry; report no
+            // accounts rather than possibly inconsistent ones.
+            Err(_) => Vec::new(),
+        }
     }
 
     /// # Errors
-    /// Returns `UnknownAccount`, `ReadUnavailable`, or a local source failure.
+    /// Returns `UnknownAccount`, `ReadUnavailable`, or `SourceUnavailable`.
     pub async fn inbox(&self, account: AccountId, request: PageRequest) -> Result<Page, Error> {
-        self.readable(account)?.inbox(request).await
+        let store = self.readable(account)?;
+        Ok(store.inbox_page(request).await?)
     }
 
     /// # Errors
-    /// Returns `UnknownAccount`, `ReadUnavailable`, `MessageNotFound`, or a
-    /// local source failure. Message IDs are always resolved within the account.
+    /// Returns `UnknownAccount`, `ReadUnavailable`, `MessageNotFound`, or
+    /// `SourceUnavailable`. Message IDs are always resolved within the account.
     pub async fn message(&self, account: AccountId, message: MessageId) -> Result<Message, Error> {
-        self.readable(account)?.message(message).await
+        let store = self.readable(account)?;
+        store.message(message).await?.ok_or(Error::MessageNotFound)
     }
 
-    fn readable(&self, id: AccountId) -> Result<&dyn Mailbox, Error> {
-        let entry = self.accounts.get(&id).ok_or(Error::UnknownAccount)?;
-        if !entry.mailbox.capabilities().read_inbox {
+    /// Stores messages the account does not know yet; known messages keep their
+    /// content and state. This is synchronization's way in, and how tests seed
+    /// mail.
+    ///
+    /// # Errors
+    /// Returns `UnknownAccount` or `SourceUnavailable`; then nothing was stored.
+    pub async fn add_messages(
+        &self,
+        account: AccountId,
+        messages: &[Message],
+    ) -> Result<(), Error> {
+        let store = self.find_account(account)?.store_or_unavailable()?;
+        Ok(store.add_messages(messages).await?)
+    }
+
+    fn find_account(&self, id: AccountId) -> Result<Arc<OpenAccount>, Error> {
+        let accounts = self.accounts.read().map_err(|_| Error::SourceUnavailable)?;
+        accounts.get(&id).cloned().ok_or(Error::UnknownAccount)
+    }
+
+    fn readable(&self, id: AccountId) -> Result<Arc<AccountStore>, Error> {
+        let open = self.find_account(id)?;
+        if !open.account.capabilities.read_inbox {
             return Err(Error::ReadUnavailable);
         }
-        Ok(entry.mailbox.as_ref())
+        open.store_or_unavailable()
+    }
+}
+
+impl OpenAccount {
+    fn store_or_unavailable(&self) -> Result<Arc<AccountStore>, Error> {
+        self.store.clone().ok_or(Error::SourceUnavailable)
     }
 }

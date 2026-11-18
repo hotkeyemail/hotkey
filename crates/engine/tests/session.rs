@@ -1,41 +1,43 @@
 mod common;
 
-use common::complete;
-use hotkey_engine::synthetic::demo_engine;
-use hotkey_engine::{AccountId, DraftPreview, Error, MessageId, MessageTarget, ReplyMode};
+use common::{TestEngine, TestResult, target};
+use hotkey_engine::{AccountId, DraftPreview, Error, ReplyMode};
 
-fn target(account_id: u32, message_id: u32) -> MessageTarget {
-    MessageTarget {
-        account_id: AccountId(account_id),
-        message_id: MessageId(message_id),
-    }
+async fn two_accounts() -> Result<TestEngine, Box<dyn std::error::Error>> {
+    TestEngine::new()
+        .with_account(1, "Personal", 3)
+        .await?
+        .with_account(2, "Work", 3)
+        .await
 }
 
-#[test]
-fn temporary_stars_are_account_scoped_and_validate_targets() -> Result<(), Error> {
-    let engine = demo_engine()?;
+#[tokio::test]
+async fn temporary_stars_are_account_scoped_and_validate_targets() -> TestResult {
+    let test = two_accounts().await?;
+    let engine = &test.engine;
     let first = target(1, 0);
     let second = target(2, 0);
-    assert_eq!(complete(engine.toggle_star(first))?.stars, [first]);
-    assert_eq!(complete(engine.toggle_star(second))?.stars, [first, second]);
-    assert_eq!(complete(engine.toggle_star(first))?.stars, [second]);
+    assert_eq!(engine.toggle_star(first).await?.stars, [first]);
+    assert_eq!(engine.toggle_star(second).await?.stars, [first, second]);
+    assert_eq!(engine.toggle_star(first).await?.stars, [second]);
     assert!(matches!(
-        complete(engine.toggle_star(target(99, 0))),
+        engine.toggle_star(target(99, 0)).await,
         Err(Error::UnknownAccount)
     ));
     assert!(matches!(
-        complete(engine.toggle_star(target(1, 999))),
+        engine.toggle_star(target(1, 999)).await,
         Err(Error::MessageNotFound)
     ));
     assert_eq!(engine.session()?.stars, [second]);
-    assert!(demo_engine()?.session()?.stars.is_empty());
+    assert!(TestEngine::new().engine.session()?.stars.is_empty());
     Ok(())
 }
 
-#[test]
-fn reply_preview_never_invents_addresses_or_overwrites_a_draft() -> Result<(), Error> {
-    let engine = demo_engine()?;
-    let preview = complete(engine.prepare_reply(target(1, 0), ReplyMode::Reply))?;
+#[tokio::test]
+async fn reply_preview_never_invents_addresses_or_overwrites_a_draft() -> TestResult {
+    let test = two_accounts().await?;
+    let engine = &test.engine;
+    let preview = engine.prepare_reply(target(1, 0), ReplyMode::Reply).await?;
     assert!(preview.draft.to.is_empty());
     assert!(preview.draft.subject.starts_with("Re: "));
     assert_eq!(preview.draft.account_id, Some(AccountId(1)));
@@ -46,24 +48,29 @@ fn reply_preview_never_invents_addresses_or_overwrites_a_draft() -> Result<(), E
         body: "Unsaved local editing".into(),
     };
     engine.update_draft(draft.clone())?;
-    let preserved = complete(engine.prepare_reply(target(2, 0), ReplyMode::Forward))?;
+    let preserved = engine
+        .prepare_reply(target(2, 0), ReplyMode::Forward)
+        .await?;
     assert!(preserved.draft == draft);
     assert!(matches!(
-        complete(engine.prepare_reply(target(2, 999), ReplyMode::Reply)),
+        engine.prepare_reply(target(2, 999), ReplyMode::Reply).await,
         Err(Error::MessageNotFound)
     ));
     assert!(engine.session()?.draft == draft);
     let discarded = engine.discard_draft()?;
     assert!(discarded.draft == DraftPreview::default());
-    let forward = complete(engine.prepare_reply(target(2, 0), ReplyMode::Forward))?;
+    let forward = engine
+        .prepare_reply(target(2, 0), ReplyMode::Forward)
+        .await?;
     assert!(forward.draft.subject.starts_with("Fwd: "));
-    assert!(demo_engine()?.session()?.draft == DraftPreview::default());
+    assert!(TestEngine::new().engine.session()?.draft == DraftPreview::default());
     Ok(())
 }
 
-#[test]
-fn rejected_draft_updates_preserve_the_previous_preview() -> Result<(), Error> {
-    let engine = demo_engine()?;
+#[tokio::test]
+async fn rejected_draft_updates_preserve_the_previous_preview() -> TestResult {
+    let test = two_accounts().await?;
+    let engine = &test.engine;
     let draft = DraftPreview {
         subject: "Original".into(),
         ..DraftPreview::default()
@@ -97,27 +104,18 @@ fn rejected_draft_updates_preserve_the_previous_preview() -> Result<(), Error> {
     Ok(())
 }
 
-#[test]
-fn temporary_star_storage_has_a_fixed_bound() -> Result<(), Error> {
-    use hotkey_engine::{Engine, synthetic::SyntheticMailbox};
-    let mut engine = Engine::default();
-    engine.register(
-        AccountId(1),
-        "Bounded fixture".into(),
-        "Synthetic".into(),
-        SyntheticMailbox::new(4097, "Bounded".into()),
-    )?;
+#[tokio::test]
+async fn temporary_star_storage_has_a_fixed_bound() -> TestResult {
+    let test = TestEngine::new().with_account(1, "Bounded", 4097).await?;
+    let engine = &test.engine;
     for message_id in 0..4096 {
-        complete(engine.toggle_star(target(1, message_id)))?;
+        engine.toggle_star(target(1, message_id)).await?;
     }
     assert!(matches!(
-        complete(engine.toggle_star(target(1, 4096))),
+        engine.toggle_star(target(1, 4096)).await,
         Err(Error::PreviewTooLarge)
     ));
-    complete(engine.toggle_star(target(1, 0)))?;
-    assert_eq!(
-        complete(engine.toggle_star(target(1, 4096)))?.stars.len(),
-        4096
-    );
+    engine.toggle_star(target(1, 0)).await?;
+    assert_eq!(engine.toggle_star(target(1, 4096)).await?.stars.len(), 4096);
     Ok(())
 }
