@@ -1,5 +1,71 @@
 # Decision record
 
+## Account foundation design — 2026-11-17
+
+The user confirmed the [account foundation design](account-foundation-design.md)
+and requested implementation. First prove connect/restart/recover for one Gmail
+development account, with multiple-account identity modeled from the start.
+Rust coordinates durable account metadata, OS credentials and safe typed status
+observation. Connection, authentication and synchronization are separate status
+dimensions, delivered through generated IPC snapshots and pushed updates.
+Disconnect preserves local work; removal is separately destructive. Authentication
+attempts are bounded/cancellable and late callbacks cannot reconnect an account.
+SQLx with checked queries and committed offline metadata is the preferred wrapper
+candidate. Exact dependencies require separate approval; the existing synthetic
+storage validation gate still precedes production database adoption.
+
+## Account foundation implementation — 2026-11-17
+
+The user reviewed the first synthetic storage probe and chose to proceed to real
+code without extending it to the full measurement gate. Consequences:
+
+- SQLx 0.9.0, Tokio 1.54.1 and the bundled SQLite 3.51.3 are production
+  dependencies of desktop Rust (still absent from the engine). The measurement gate
+  in [storage-design.md](storage-design.md) is **not** satisfied: sustained mixed
+  load, crash/interruption recovery, multiple accounts, checkpoint/FTS maintenance
+  and native UI latency remain unmeasured and must be recorded before the mail
+  schema is built on this choice.
+- The shared `app.sqlite` holds only account metadata. Per-account mail databases
+  and attachment files remain future work.
+- Account rules (identity, state, recovery decisions) live in the engine; desktop
+  Rust coordinates SQLite, credentials and provider through two seams. The OS
+  credential store and the Gmail adapter are **not implemented**: their crates need
+  separate approval, so the app ships inert placeholders that report themselves
+  unavailable. No account can be connected yet.
+- Status has connection and authentication dimensions only. Synchronization is
+  omitted until fetching exists, so status cannot imply it.
+- Unacknowledged setup is hidden, never reported as connected. Recovery repairs
+  database/credential disagreements; an unreadable credential store never changes
+  stored state and is distinguished from rejected credentials.
+- Disconnect records owed revocation before deleting local credentials; a failed or
+  interrupted revocation stays visible. Removal is refused if credentials cannot
+  be deleted, so none are orphaned.
+
+## Authentication adapters — 2026-11-17
+
+The user approved the [authentication dependency set](authentication-dependencies.md)
+as proposed and chose identity-only scopes (`openid email`) for the first milestone.
+
+- The OS credential store (macOS Keychain through `keyring`) and the Google OAuth
+  adapter are implemented behind the lifecycle's two seams. The placeholder
+  credential store was removed; the placeholder provider remains for builds without
+  an OAuth client in the environment.
+- The adapter uses the system browser, a loopback listener on `127.0.0.1`, PKCE
+  (S256), `state` and a nonce. The listener is bound, size- and time-limited,
+  checks `Host` and `state`, and closes when the attempt ends.
+- Identity is the ID token's `iss`/`sub`, validated for issuer, audience, expiry
+  and nonce but **not** signature, because it comes directly from Google's token
+  endpoint over validated TLS (OpenID Connect Core 3.1.3.7). The token is never
+  accepted from any other source.
+- The refresh token is the stored credential and lives only in the OS store. Real
+  endpoints are HTTPS-only. Gmail scopes arrive with synchronization via
+  incremental authorization, so the first live consent shows identity only.
+- Google's 7-day refresh-token expiry for apps in "Testing" applies to apps that
+  request more than basic identity scopes; whether it applies here has not been
+  observed. Verify during the live check.
+- The live Google flow, an OAuth client for distribution, and non-macOS builds are
+  unverified.
+
 Agreed during project planning on 2026-11-16.
 
 ## Accepted
@@ -21,35 +87,40 @@ Agreed during project planning on 2026-11-16.
 
 ## Provisional
 
-- GPUI UI, contingent on M0. Evaluate Tauri if the prototype fails its feasibility checks.
+- Tauri is selected for production under the approved scaffold scope below.
+  Remaining M0 acceptance gates are open; dependency additions outside that scope
+  still require approval.
 - WebKit-backed email viewing, contingent on integration and isolation validation.
 - Performance thresholds are targets, not benchmark results.
+- SQLite + FTS5 with per-account databases and attachment files is the preferred
+  storage evaluation direction after considering redb, LMDB/heed, Fjall, RocksDB
+  and a separate Tantivy index. UI responsiveness takes priority over backfill
+  throughput. Production adoption remains gated by measurements and dependency approval. See
+  [requirements, evidence and experiment gate](storage-design.md).
 
 ## Repository working rules
 
 Agreed after the initial product plan; enforced as agent instructions in `../AGENTS.md`.
 
-- Use `apps/`, `crates/`, `prototypes/`, `fixtures/`, `docs/`, and `scripts/` as needed. Do not scaffold empty production crates.
-- Keep the GPUI prototype in an independent Cargo workspace. Establish the production workspace after the framework decision.
+- Use `apps/`, `crates/`, `packages/`, and `docs/` as needed. Do not scaffold empty production crates.
 - Require the repository-local Rust skill for Rust writing, review, and refactoring; project safety rules also apply to experiments.
 - Pin a tested Rust toolchain and commit workspace/application lockfiles. Use Cargo, rustfmt, and Clippy as the authoritative baseline.
-- Prefer Turborepo for monorepo orchestration with optional Just shortcuts and documented direct commands. No mandatory hosted caching account.
-- Evaluate Blaze for faster development builds; retain Cargo verification with the pinned project toolchain. Blaze adoption is not yet approved for a specific version.
+- Prefer Turborepo for monorepo orchestration through Bun scripts and documented direct commands. No mandatory hosted caching account.
 - New external dependencies, tooling installations, and dependency upgrades require a concrete assessment and explicit user approval before adoption. Routine implementation remains autonomous.
 - Require relevant verification, protect unrelated work and private data, and report limitations honestly.
 
-The bare scaffold uses Node 24.6.0, Bun 1.2.20, Rust 1.89.0, and Turbo 2.11.11. See `development.md` for the initial dependency assessment, commands, and caching policy. The isolated workspace contains no external Rust dependencies. The user authorized initial structure and tooling installation; future dependencies retain the explicit approval requirement.
-
-Blaze integration remains an evaluation, not installed infrastructure. [Blaze's upstream documentation](https://github.com/indexable-inc/blaze) describes its separate compiler toolchain and recommends Cargo/CI as the final correctness check; compatibility and speed for Hotkey remain unmeasured. Just shortcuts are present but the optional binary is not installed.
+The bare scaffold uses Node 24.6.0, Bun 1.2.20, Rust 1.100.0, and Turbo 2.11.11. See `development.md` for the initial dependency assessment, commands, and caching policy. The engine contains no external Rust dependencies. The user authorized initial structure and tooling installation; future dependencies retain the explicit approval requirement.
 
 ## Deferred decisions and their trigger
 
-- UI framework and HTML integration: M0 evidence.
-- Persistence, search, provider API/protocol approach, and concurrency implementation: focused design before relevant implementation.
+- HTML integration: production isolation and interaction validation.
+- Persistence/search adoption and concurrency implementation: validate the
+  [provisional storage direction](storage-design.md) and approve concrete
+  dependencies before implementation. Provider API/protocol approach remains open.
 - Gmail authentication and distribution constraints: current official documentation research in M2.
 - Exact license: dependency review before public distribution.
-- Memory/CPU budgets: prototype baseline.
-- Minimum macOS version and supported hardware: prototype requirements, finalized before release.
+- Memory/CPU budgets: production measurements.
+- Minimum macOS version and supported hardware: production requirements, finalized before release.
 - Signing, packaging, updates, rollback, and diagnostics policy: before public binary distribution.
 - Outlook account types: before the Outlook adapter.
 - Extension runtime, sandboxing, and permission enforcement: before public extension support.
@@ -57,10 +128,447 @@ Blaze integration remains an evaluation, not installed infrastructure. [Blaze's 
 - Next desktop platform and JMAP implementation: demand and capacity review after the core release.
 - Timeline: maintainer capacity and milestone evidence; no date currently promised.
 
-## Research starting points
+## Command-driven engine candidate
 
-These links informed the UI shortlist; they do not constitute validation of the prototype or a completed license audit. Recheck current documentation when implementation begins.
+The user requested recording a command-driven engine as an interesting option
+for Hotkey. The supplied Photocraft summary motivates evaluating shared command
+dispatch across interaction surfaces; its implementation has not been inspected
+or validated for Hotkey.
 
-- [GPUI](https://gpui.rs/) and [examples](https://gpui.rs/examples/).
-- [Tauri source and licensing](https://github.com/tauri-apps/tauri) and [system webview documentation](https://tauri.app/reference/webview-versions/).
-- [Apple WebKit for SwiftUI](https://developer.apple.com/documentation/webkit/webkit-for-swiftui), considered during research; SwiftUI is not the selected UI direction because shared-platform UI is preferred.
+In M1, evaluate typed application commands shared by keyboard shortcuts, menus
+and UI controls, with behavior owned by the Rust engine independently of the UI
+framework and provider adapters. Start with concrete workflows such as archive,
+move and save draft. Read-only queries and background synchronization need not
+be forced through the same abstraction.
+
+Before adoption, establish argument/result/error types, account and target
+identity, provider capability checks, asynchronous completion and cancellation,
+durable acknowledgment semantics, and operation-specific undo. In particular,
+command acceptance must not imply successful persistence or provider completion;
+uncertain sends must retain the existing recovery guarantees. Test the same
+behavior without a UI and ensure email HTML cannot invoke application commands.
+
+Prefer the smallest interface justified by those workflows. A string-ID registry,
+serialization format, event sourcing, CLI, JSON control channel and MCP server
+are not selected or added to release scope by this evaluation. Future automation
+or extensions would require separate permission and exposure design. No new
+dependency, crate layout or production implementation is authorized or required
+by recording this candidate.
+
+## Production Tauri adoption and initial engine scaffold
+
+The user explicitly selected Tauri for production and confirmed the initial
+scaffold proposal, React / shadcn Base UI Lyra / Tailwind / TanStack Router,
+Rust-owned application behavior and generated Rust-to-TypeScript IPC bindings.
+This supersedes earlier statements that framework adoption remains unresolved;
+remaining M0 acceptance checks are still open and are not waived.
+
+Production dependency scope and exact approved Specta pins are in
+[the scaffold proposal](dependency-approvals.md#production-scaffold-proposal). The user prefers Vite;
+the user subsequently approved Vite 8.3.8, plugin-react 6.3.0 and router-plugin 1.169.0 for file-based routes. Production IPC permissions and CSP remain narrowly scoped.
+
+A root production Cargo workspace now contains dependency-free `hotkey-engine`.
+Its first read-only local-query seam routes account-scoped IDs to heterogeneous
+mailbox sources and checks the currently exercised read capability. Synthetic
+accounts and a distinct failing test adapter validate routing/failure handling;
+no provider integration or durable storage is implemented. The user explicitly
+requires multiple providers and extensibility. Revisit this seam with actual
+Gmail and second-provider needs; no plugin ABI, sync runtime, command registry
+or broad capability model is adopted here.
+
+
+The production desktop scaffold now hosts the engine through generated Tauri
+Specta bindings, typed error values and a narrow accounts/inbox permission set.
+Vite/React HMR and file-based hash routes provide the frontend development path;
+Bun remains the package manager and script runner. Root dev launches this app.
+Reviewed shared components retain their source attribution and license notices. No HTML renderer
+or remote-loading policy was promoted. Provider integration remains future work.
+
+## Desktop presentation refinement and preview scope
+
+The user authorized a complete UI refinement and settings mockups. Retain the
+square Menlo/neutral direction with Lucide icons and restrained CSS motion.
+General, account, appearance, shortcut, privacy and about screens now distinguish
+working session preferences from unavailable provider/system features. The local
+composer is explicitly a temporary preview with sending disabled; it does not
+acknowledge durable draft saves. Stars are temporary presentation/demo state,
+account-scoped, and page-filtered. These do not adopt production mutations,
+persistence, a public plugin system or provider synchronization semantics.
+
+Native inspection now works, with the tested workflows and remaining gates in
+[the UI evidence](ui-evidence/README.md). No new dependencies were introduced.
+
+
+## Shared UI package extraction
+
+At the user's request, reusable desktop UI is extracted to private `@hotkey/ui`
+under `packages/ui`. Its interface exposes Button/buttonVariants, controlled
+Dialog and Toggle, and a shared Tailwind CSS entry. Desktop owns feature layouts,
+routing, app state, settings content, command/composer content and Rust IPC.
+The package must not import desktop, Tauri or provider concerns. It is source-only,
+consumed by Vite/Tailwind, with React/React DOM peers and existing approved pins.
+This adds no external dependency/version, distribution build tool, publication
+or product scope.
+
+## Legacy UI styling reuse
+
+The user supplied the older Hotkey UI package as the styling/component reference.
+Reuse its compatible components, filled icons and neutral OKLCH tokens while
+retaining the approved Base UI stack, native modal behavior, square controls and
+Rust-owned application behavior. Radix/cmdk/resizable dependencies are not adopted.
+The user separately approved the source package's four regular CommitMono 1.143
+weights; retain their OFL notice and bundle fonts locally. Source hashes, retained
+MIT notice, adaptations and checks are documented in
+[the port record](development.md#ui-and-native-verification) and packages/ui/THIRD_PARTY.md.
+
+## Modular shortcut system
+
+The user approved the [shortcut design](shortcut-system.md) and implementation:
+provider-independent Superhuman/default, Gmail and Outlook-web presets; shared UI
+command catalog; context-aware resolution; per-preset durable overrides;
+validated recording/reassignment; native input protection; sequence hints and
+cancellation; repeat policy and accessible single-character disablement. This
+catalog does not adopt a Rust engine registry or public scripting/plugin API.
+The implementation uses existing dependencies and keeps unavailable mail actions
+and session-only previews explicit.
+
+## Compact macOS window chrome
+
+The user approved hiding the visible native title strip and replacing sidebar
+branding with real macOS traffic lights. Use Tauri Overlay/hiddenTitle while
+retaining native decorations and an underlying Hotkey window title. Reserve a
+40px sidebar header, move search/navigation upward, and use explicitly scoped
+Tauri drag regions. Window behavior stays in desktop, not @hotkey/ui. Only drag
+and the built-in double-click zoom capability are added to trusted-main. See
+[implementation and native checks](development.md#ui-and-native-verification). No dependency was added.
+
+## Shortcut settings feedback and desktop Outlook preset
+
+The user replaced the original Outlook-web preset with Outlook for Mac desktop
+bindings, matching Hotkey's current target OS. Existing explicit overrides remain
+intact. The user also requested unsaved shortcut feedback: expose a persistent
+Save/Discard bar and confirm route/settings-section departures with Save and
+leave, Discard and leave, or Keep editing. Escape exits settings through that
+same guard and retains recording/select/dialog cancellation priority. Superhuman
+G then G goes to the top of the current list without changing its mailbox/page.
+Recording errors use red semantic styling. See [details](shortcut-system.md).
+
+
+## Shortcut settings refinement
+
+At the user's request, shortcut settings explicitly require Save, show persistent
+unsaved controls, and confirm route/section departures with Save, Discard or
+Keep editing. Settings Escape respects this guard and nested interaction surfaces.
+Superhuman gains G then G for the current list. Outlook's preset now follows
+Microsoft's Mac desktop reference, superseding the earlier web preset choice;
+existing per-preset overrides remain intact. Recorder errors use semantic red.
+See [updated behavior and source mappings](shortcut-system.md).
+
+## Biome linting and formatting — 2026-11-17
+
+The user approved exact root development dependency `@biomejs/biome@2.6.8`.
+Biome owns supported JS/TS/JSX/TSX, JSON/JSONC and CSS formatting and linting
+across the project through root `biome.json`. Recommended rules
+are augmented with explicit errors for `any`, non-null assertions, loose equality,
+console calls, unused imports/variables, type imports and unsafe HTML injection.
+Warnings fail the root lint command; import organization is required.
+Generated outputs/build directories and content fixtures retain their owning tools.
+Rust continues to use rustfmt/Clippy and TypeScript retains compiler checks.
+
+Assessment: existing tools did not provide frontend linting/formatting. Biome
+2.6.8 is actively maintained upstream (https://github.com/biomejs/biome), dual
+MIT OR Apache-2.0, compatible with the project's open-source direction; final
+application redistribution review remains separate. It runs locally without an
+account or service and adds no application runtime dependency. Installation
+resolves version-matched optional platform binaries; the installed graph adds
+Biome and the host binary. The binary is executable development tooling and
+must be updated through the dependency approval policy. ESLint plus Prettier
+would require more dependencies/configuration; retaining only tsc leaves the
+requested lint/format gap. Adoption verification includes a zero-warning Biome
+check, existing workspace checks and deterministic frontend tests.
+
+## shadcn sidebar and command palette — 2026-11-17
+
+The user approved cmdk 1.1.1 and adapted shadcn Base Lyra sidebar/command source.
+Shared UI owns reusable primitives; desktop retains mailbox/account state and
+command dispatch. The desktop sidebar remains fixed width, with scrollable content
+and a separate footer. Native Tauri sidebar material plus a translucent CSS tint
+provides macOS window blur; inbox and settings remain opaque. Reduced transparency
+uses a solid sidebar. Native window configuration requires app restart.
+Source hashes and adaptation boundaries are in `packages/ui/THIRD_PARTY.md`.
+
+## Retired experiment cleanup — 2026-11-17
+
+The user approved removing all disposable experiment workspaces, their build
+artifacts, dedicated scripts and historical experiment documentation/evidence.
+Only production app and shared-package workspaces remain. Existing production
+dependency approvals and retained-source notices remain in force. Removing the
+experiments does not close security, accessibility, IME, performance, storage
+or clean-machine acceptance requirements. SQLite/FTS5 remains provisional.
+
+## Route-owned desktop screens
+
+Account discovery and inbox pages use TanStack Router loaders rather than React
+fetch effects. Validated search parameters own account selection, starred view,
+page offset and settings section; inbox loader dependencies include account and
+offset. Reload invalidates router data. Inbox and settings screens live in their
+route files. Shared shortcut machinery and focused supporting components remain
+outside routes. Temporary command/composer dialogs remain local UI state; theme
+DOM synchronization and keyboard subscriptions retain effects. No dependency or
+production persistence scope changed.
+
+## Responsibility-based organization and Rust authority — 2026-11-17
+
+The user requires desktop routes for routing/loading, components for presentation,
+focused `lib` modules for reusable logic, generated Specta IPC under `lib/tauri`,
+and shared exhaustive error presentation under `lib/error`. A broad frontend
+application context must not become the authoritative owner of mail behavior.
+Rust owns application data/rules; Router owns navigation; React owns presentation
+and editing buffers. The independent engine and desktop adapter retain distinct
+responsibilities. These standing principles are recorded in `AGENTS.md`.
+
+The [concrete migration plan](code-organization-plan.md), including the proposed
+Rust-owned temporary star/composer state and typed shortcut settings migration,
+was subsequently approved and implemented as recorded below. Session previews remain temporary;
+this record does not adopt durable storage, dependencies or additional product
+scope. The earlier local repository was inspected as an organizational reference,
+including shortcomings to avoid; it is not adopted wholesale.
+
+## Organization plan implementation and Vite lifecycle — 2026-11-17
+
+The user approved the [organization plan](code-organization-plan.md), including
+Rust-owned temporary star/composer state. `features/` and the mixed application
+context are removed. Routes own loading/navigation, focused components own
+presentation, and library modules own keyboard/error/transport logic. Generated
+Specta commands/types live under `lib/tauri/generated`, with deterministic export
+and drift checks retained. Rust desktop owns structured shortcut configuration
+and bounded/validated JSON storage; the browser owns key interpretation and
+context resolution. Unknown IPC failures use sanitized presentation messages.
+
+The user also explicitly approved `@tailwindcss/vite@4.3.5` replacing the desktop
+CLI and direct desktop `serde_json@1.0.154`; see the [assessment and resolved
+adoption](dependency-approvals.md#refactor-dependency-proposal). Tauri starts Vite directly, which owns
+Tailwind CSS/HMR, eliminating `dev.ts` and intermediate generated theme CSS. Root
+verification now includes frontend tests. Biome's non-null assertion rule again
+matches the accepted strict policy. No production storage/provider integration
+or durable draft acknowledgement is adopted.
+
+## Workspace and attribution cleanup — 2026-11-17
+
+The user approved consolidating historical UI reports, dependency approvals and
+source provenance; removing unused icons, static HTML samples, mobile platform
+icons, placeholder scripts, the redundant UI entry point and optional Just
+wrappers. Windows/macOS icons and local build artifacts remain. New consumers
+required retaining Spinner, ErrorIcon and FolderIcon. Product requirements and
+acceptance gaps remain unchanged. Full UI license texts remain byte-identical;
+THIRD_PARTY.md is the attribution index and Vite still bundles LICENSE.
+
+## Shared router recovery states — 2026-11-17
+
+At the user's request, use the earlier Hotkey desktop's router-wide fallback
+approach with the current visual system. Shared error/loading/not-found modules
+live under `components/`; `lib/router/index.ts` owns their default configuration and
+pending timing. Routes inherit the defaults. Retain safe generated-error messaging,
+loader invalidation plus render-error reset, and a real return-to-inbox action.
+Do not copy raw diagnostic rendering, unsupported contact links or app-close IPC
+from the reference. These states add no provider or persistence capability.
+
+## Library module folders — 2026-11-17
+
+The user requires every desktop `lib` module to live in its own named folder,
+with its implementation, tests and internal helpers together. Error and router
+entry points now use `lib/error/index.ts` and `lib/router/index.ts`; their tests
+are colocated. Callers import the folder. Keep the `lib` root free of loose
+modules/tests and do not leave compatibility forwarding files. This is a standing
+agent instruction; the move changes no runtime behavior or dependencies.
+
+## Contextual command palette — 2026-11-17
+
+The user approved a Superhuman-inspired, search-first command palette: no visible
+header, at least 44px result rows, larger icons and right-aligned shortcut hints.
+Keep an accessible dialog name and native focus containment/return. Search matches
+names and aliases with stable relevance ranking; empty search puts contextual
+commands before global ones. No usage tracking or recent-command persistence.
+
+The desktop action catalog extends the shortcut catalog without duplicating its
+command definitions. Actions may have no keyboard binding or persisted shortcut
+ID. Palette discovery and execution share the keyboard context eligibility rule;
+opening the palette retains the underlying route and last mail-surface focus.
+Irrelevant commands are hidden; relevant unavailable actions show a reason and
+cannot execute. Exit Settings is Settings-only and preserves account/starred state.
+
+Open developer tools is global, with native Rust reporting debug-build eligibility
+and retaining enforcement on execution. Check for updates is globally discoverable
+but explicitly disabled until updater integration is implemented. This adopts no
+updater dependency, engine registry, provider behavior or public automation API.
+
+## First-run onboarding mockup — 2026-11-17
+
+The user requested a first-run flow: a translucent welcome ("The Email Client For
+What's Next") with an animated ASCII gradient, an account screen offering Gmail,
+IMAP / SMTP and Outlook with a mocked sign-in, then theme and shortcut-layout steps.
+It is a presentation mockup. The root route only provides UI preferences. A
+pathless `_app` layout route owns the mail shell, its account/session/shortcut
+loader and the `account`/`starred` search, and redirects to `/onboarding` until
+setup finishes, so `/` and `/settings` live under it (`/_app/`, `/_app/settings`).
+The `onboarding` route owns the steps and loads nothing mail-related; its shortcuts
+step loads the stored configuration itself and saves through the typed command
+rather than through the mail shell's shortcut provider, which is not mounted during
+setup. Setup is keyboard-complete: Enter continues, Esc goes back (or cancels the
+current sign-in phase), arrow keys move through lists and radio groups, and number
+keys pick a provider. Key policy is the pure `stepKeyIntent` in `lib/onboarding`.
+The window is nearly transparent (light tint over the native effect, with a soft
+scrim behind the content), steps have no panels or progress bar, and the ASCII
+backdrop ignores the pointer and fades out toward the window borders. The welcome
+screen shows the application icon (`src-tauri/icons/icon.png`, imported directly so
+there is one source). The mail shell fades in and its sidebar slides in whenever it
+mounts. Finishing setup plays a handoff: the panel steps back, the backdrop flares,
+and a view transition blooms the app outward from the window center through a
+feathered mask while the setup view pushes forward and dissolves (`data-handoff` on
+the document root selects the styles; WebKit view transitions and `@property` are
+required, otherwise navigation is a plain cut). Opening setup uses the same
+feathered bloom on the whole window, and the logo eases in. All of it is gated by
+`lib/motion` (system reduced motion and the in-app animation toggle). The mocked sign-in is a pure state machine in `lib/onboarding` and is
+labeled as a preview in the UI; no provider is contacted and nothing typed is sent
+or stored. Theme and density use the existing session-only preferences. The chosen
+shortcut preset and single-key switch stay an unacknowledged React buffer until the
+existing typed `save_shortcuts` command succeeds. The ASCII backdrop is a 2D canvas
+with a pre-rendered glyph atlas and no new dependency; it stops under reduced motion
+or the in-app animation toggle.
+
+Open decision: completion is session-only, so setup reappears after every restart.
+A durable first-run flag belongs in desktop Rust preference storage and needs a
+typed command and its own review before this ships. Real account creation also
+depends on the M2 authentication work. Translucency relies on the existing native
+window effect; reduced transparency uses solid surfaces. Text legibility over a
+bright or busy wallpaper with the light tint has not been checked in the native
+window.
+
+## First-launch window and handoff — 2026-11-18
+
+The user asked for setup to open on an invisible or translucent window with no
+traffic-light buttons, to grow open, and for a more dramatic handoff into the app.
+
+Findings that shaped it: Tauri ignores `transparent: true` on macOS unless the
+`macos-private-api` feature is enabled, so the window was never truly transparent;
+and Tauri cannot hide the window buttons (see the
+[approval](dependency-approvals.md#macos-window-chrome-objc2--objc2-app-kit)).
+
+Decisions. (1) Enable `macos-private-api` and `app.macOSPrivateApi`. Tradeoff: it
+uses private WebKit API, which App Store review may reject; direct, notarized
+distribution is unaffected. Revisit before any Mac App Store plan. (2) Rust owns the
+native chrome: `set_window_chrome(setup | app)` clears or applies the sidebar window
+effect and hides or shows the buttons; the window is created hidden, styled for setup
+in the startup hook, then shown. The app window removes the config `windowEffects`
+and the frontend asks for the `app` chrome when the mail layout mounts, so a missed
+call cannot leave the app without buttons for long. Failures there are cosmetic and
+never block the app. (3) During setup the webview draws the visible window: a
+translucent, rounded, bordered panel that grows from a small rounded rectangle at
+the center by animating `clip-path` and a frame together, so content is revealed
+rather than squashed. The native window is a fixed 1200x720 rectangle; it does not
+resize. (4) Finishing setup restores the app chrome, preloads the mail route during a
+short leaving beat, then navigates through a view transition: the app blooms outward
+from the center through a feathered mask while the setup view dissolves, and the
+sidebar slides in.
+
+Verification: a native macOS run (`tauri dev`) driven by synthetic key events showed
+the transparent borderless setup window with its growth and logo, keyboard-only
+navigation through every step, buttons returning at handoff, and the iris reveal into
+the inbox, captured by screenshots. Not verified: sampled frame pacing of the
+animations, behavior on other macOS versions, other platforms, VoiceOver, light/dark
+wallpaper legibility (the panel is translucent without a blur, so busy wallpapers show
+through faintly), or a release build. Not verified beyond the screenshots above: legibility on every wallpaper.
+
+Follow-up, same day: the transparent panel was hard to read, so setup now adds a
+native glass material (`Popover`, corner radius 14 to match the panel, always active)
+once the panel has finished growing. The material covers the whole window, so
+applying it earlier would show a blurred rectangle around the still-small panel;
+`set_window_chrome` therefore has three modes: `setup` (transparent), `glass`, `app`.
+The frontend requests `glass` after the grow animation (immediately when motion is
+off) and skips it under reduced transparency, where the panel is solid. While glass
+is active the CSS tint is lighter. Hiding and re-showing the traffic lights also lost
+their configured position: tao only applies `trafficLightPosition` while its own view
+redraws, and AppKit resets it on other chrome changes. `window-chrome` now re-applies
+the configured inset (same placement as tao) whenever the buttons are shown, and the
+configured y moved from 22 to 26 so the buttons centre on the sidebar toggle (both at
+about 23.5 pt from the window top, measured on screen).
+
+Second follow-up: (1) The glass is applied from the panel's own `animationend`, not a
+timer. The opening animation starts at first paint, which can trail mounting while the
+page loads, so a timer could blur the whole window while the panel was still small
+(the panel then looked like it grew inside a frosted rectangle); without the animation
+(reduced or disabled motion) it applies immediately. The blur still appears at once
+rather than fading, because the native material cannot be faded. (2) The mail shell no
+longer has its own fade-in. Its animation was switched off while `data-handoff` was set
+and the marker is removed after the reveal, which re-enabled the animation and restarted
+it from transparent, flashing the whole shell about a second after the reveal. The
+sidebar slide remains and nothing there depends on the marker. (3) The app chrome is
+requested once: the handoff and the mail layout both ask for it, and applying the
+window material twice rebuilds it. Diagnosis of (2) and (3) is from reading the code;
+the flash itself was not captured before the fix. After the fix, native captures every
+~0.3 s for five seconds after the reveal showed a steady inbox with no dimming.
+
+Third follow-up: the glass appearing suddenly on an invisible window looked wrong and
+the CSS opening was slow, so the opening moved from the webview to the native window.
+Setup has glass from the first frame (`WindowChrome` is `setup` = glass and button-free,
+and `app`; the `glass` mode and the `animationend` trigger are gone) and the CSS
+clip-path "window grow" is replaced by a short fade of the tint. A first version opened
+the window small and grew it when the user pressed Continue; that was reverted, and the
+window opens at its full configured size (1200x720) on the first page.
+
+Opening animation (`window_motion.rs`): the window stays hidden until the frontend's
+root layout reports it has rendered (`window_ready`), so it never opens as an empty
+frosted pane; Rust shows it anyway after 3 s if that never arrives. It then starts
+invisible at 90% of its size, centered, and fades in while growing to full size using
+exponential smoothing: each 16 ms step closes a share of the remaining distance that
+depends on elapsed time, so it leaves fast and settles gently (about 95% in a third of
+a second). The staggered welcome content (logo, title, tagline, button) fades in with
+it. Readiness is signalled on mount rather than after a paint because a hidden window
+does not run animation frames, so waiting for one only ever fired the 3 s fallback.
+Resizing and fading go through `window-chrome` (`resize_around_center`, one
+`setFrame:display:` per step, and `set_opacity`): Tauri's size and position calls are
+separate and tear when called every frame. The animation does not know the system's
+reduced-motion setting (Rust cannot read it from here); it is a short, small scale.
+Verified natively by screen recording: with the window hidden-then-shown it fades in
+at full size with the content arriving together, and unit tests cover the easing. Not
+verified: the smoothness of the per-frame resize and fade (the recording samples every
+0.1 s), other macOS versions, other platforms, a release build, and how long the page
+takes to render in a release build (3.5 s to first window in the debug build was the
+fallback timeout, not rendering).
+
+## TanStack Query for Rust snapshots — 2026-11-18
+
+The user approved adopting TanStack Query (see
+[dependency approval](dependency-approvals.md#tanstack-query-tanstackreact-query))
+ahead of the research note's M1 recommendation. Router keeps navigation, validated
+search state, route composition and loading/error/not-found recovery. Query holds
+replaceable snapshots of Rust data; Rust stays authoritative for mail rules,
+persistence and retries. Query caches are never persisted or used as an outbox.
+
+- One `QueryClient` per app (`lib/query`) is passed through Router context and
+  `QueryClientProvider`. Policy: `networkMode: "always"` (local IPC must work while
+  the browser reports offline), no query or mutation retries, no refetch on focus,
+  reconnect or failed remount. Resources set their own freshness.
+- `lib/mail` owns keys, query options and session commands for accounts, the
+  global session preview and inbox pages (`["mail", accountId, "inbox", {offset,
+  limit}]`). `lib/shortcuts/storage.ts` owns the stored shortcut configuration;
+  `lib/developer-tools` owns build eligibility. Components use these; they do not
+  call generated read commands or write cache keys themselves.
+- Loaders prefetch/ensure the same query options components subscribe to. The
+  `_app` layout prefetches without throwing, so one failed snapshot keeps the shell
+  usable; route retry refetches only failed snapshots. The inbox loader returns
+  the resolved `{ accountId, offset }` so the screen subscribes to exactly that page.
+- Session commands (star, reply preparation, draft update) share one mutation
+  scope so Rust's snapshots apply in order, cancel older in-flight session reads,
+  and replace the cached snapshot with the command's response instead of
+  reloading. A transport failure (`DesktopTransportError`, a new typed subclass of
+  the sanitized request error) may follow a committed command, so it triggers a
+  session re-read rather than a retry. The shortcut save replaces the cached
+  configuration only after Rust acknowledges it.
+- Freshness: accounts, session and shortcuts are cached indefinitely because only
+  their own commands change them. Inbox pages are fresh for 30 s and dropped 60 s
+  after leaving the screen, bounding message bodies held in webview memory. Replace
+  time-based inbox freshness with scoped Rust change events once Rust emits them.
+- Not adopted: optimistic mail updates, Query devtools, cache persistence, infinite
+  queries, or a Router–Query integration package. Opening developer tools and the
+  bridge measurement remain direct commands because they change no cached data.

@@ -34,6 +34,17 @@ Deferred: calendars, shared inboxes, snoozing, send-later, public extensions, pl
 - Persist queued actions before acknowledging them as saved locally. Distinguish queued, synchronized, and failed states.
 - On first connection, immediately explain progress and make recent mail usable before backfilling older history. Never require a complete mailbox download before interaction.
 - Clearly indicate incomplete local search coverage during backfill.
+- Retain downloaded headers and bodies until explicit removal. Unpinned attachment
+  downloads may be evicted; keep-offline and draft attachments must be protected.
+- Preserve original downloaded message representations for reparsing and export.
+  Copy local draft attachments into application-controlled storage before
+  acknowledging safe attachment; include irreplaceable local work in backup/restore.
+- Start with word-based search and sender, recipient, date, mailbox and attachment
+  filters, with addresses and code-like identifiers as acceptance cases. Fuzzy,
+  semantic and attachment-content search are deferred.
+- Prioritize responsive navigation, search and drafting over history throughput;
+  backfill and indexing may slow or pause. Storage failures must be visible and
+  must not trigger silent deletion or acknowledgment of an unsuccessful save.
 - Reconcile against provider state after interruptions and changes made in other clients. Define conflict behavior for each operation before implementation.
 - Do not blindly retry a send when its outcome is uncertain. Preserve the message and provide a recoverable state.
 - Undo is operation-specific; do not imply that a delivered message can be recalled.
@@ -43,12 +54,18 @@ Deferred: calendars, shared inboxes, snoozing, send-later, public extensions, pl
 These are responsibilities, not a fixed crate layout or finalized API.
 
 1. Rust engine: accounts, messages, threads, mailbox operations, and capability-aware application commands. No dependency on the UI framework.
-2. Persistence and search: durable local state, attachment cache, index, migrations, and pending operations. Storage and indexing technologies remain unselected.
+2. Persistence and search: durable local state, attachment cache, index, migrations, and pending operations. SQLite + FTS5 with per-account databases and attachment files is the provisional evaluation direction; adoption awaits the [storage validation and dependency assessment](storage-design.md).
 3. Synchronization: incremental fetching, progressive backfill, retry policy, reconciliation, and observable progress.
 4. Provider adapters: provider-specific authentication, identifiers, mailbox semantics, and capabilities. Order: Gmail, generic IMAP/SMTP, Outlook. Do not force every provider into identical semantics.
-5. Desktop interface: keyboard workflow, rendering, composing, accessibility, and platform integration. GPUI is provisional; Tauri is the fallback to evaluate if necessary.
+5. Desktop interface: keyboard workflow, rendering, composing, accessibility, and platform integration. Tauri is selected for production under the [approved scaffold scope](dependency-approvals.md#production-scaffold-proposal). Production interaction, isolation, accessibility and performance acceptance remain open.
 
 Use the second adapter to validate the shared engine rather than designing speculative abstractions for every protocol up front.
+
+Evaluate a command-driven engine in M1: keyboard shortcuts, menus and other UI
+controls would invoke the same typed application commands for actions such as
+archive, move and save draft. This is a design candidate, independent of the UI
+framework, not an adopted command registry or wire protocol. See the
+[evaluation scope](decisions.md#command-driven-engine-candidate).
 
 ## Privacy and security defaults
 
@@ -67,7 +84,7 @@ Provisional targets on the maintainer's development Mac with 100,000 locally ind
 - Visible feedback to keyboard actions within 50 ms.
 - Initial local search results within 200 ms.
 
-Measure while synchronization runs. Record hardware, OS, build mode, dataset, cold/warm conditions, and latency distributions. These are engineering targets, not published guarantees. Memory and idle CPU budgets will be set from prototype measurements.
+Measure while synchronization runs. Record hardware, OS, build mode, dataset, cold/warm conditions, and latency distributions. These are engineering targets, not published guarantees. Memory and idle CPU budgets will be set from production measurements.
 
 ## Future extensions and AI
 

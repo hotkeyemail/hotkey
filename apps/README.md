@@ -1,3 +1,4 @@
 # Applications
 
-Production desktop applications will live here after the interface decision. No production Cargo workspace is established yet.
+`desktop/` contains the initial Tauri production scaffold. See its README for
+commands and limits. Its Rust adapter belongs to the root Cargo workspace.

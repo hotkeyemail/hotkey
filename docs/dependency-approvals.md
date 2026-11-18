@@ -1,0 +1,366 @@
+# Dependency approvals
+
+Historical approvals preserve exact versions, scope and source provenance.
+Current manifests and lockfiles describe the installed graph; later approved
+changes supersede earlier build plans. This record does not authorize upgrades.
+
+## Production scaffold proposal
+
+2026-11-16. Core scaffold and listed production dependencies approved by the user.
+The user approved the exact Vite amendment below.
+
+The user selected Tauri for production, a minimal synthetic app with an initial
+Rust engine, Rust ownership of application behavior, generated IPC bindings, and
+React / shadcn Base UI Lyra / Tailwind / TanStack Router. They approved the
+proposed binding pins below. Outstanding M0 checks remain open; selecting a
+framework does not mark them passed. The engine and desktop scaffold are implemented; verification results are recorded in development.md.
+
+### Proposed deliverable
+
+A root Cargo workspace with `crates/engine` and `apps/desktop/src-tauri`, using
+the existing Rust 1.100.0 toolchain.
+The engine has no Tauri dependency. Keep transport DTOs and Specta derives in
+the desktop adapter initially; map from engine results instead of exposing
+internal state or provider representations. No separate contracts crate yet.
+
+Frontend responsibility folders: `features/inbox`, `components/ui`, and
+`generated`. Use strict TypeScript, typed application error results, a dedicated
+binding export command, committed generated output and a regeneration drift
+check. Root dev launches the production scaffold.
+
+Start with a bounded synthetic inbox page query and plain-text reader, with
+selection, keyboard navigation and Inbox/Settings routes. Validate query bounds
+and typed error handling. Fixtures are synthetic and volatile; the UI must say
+so. This establishes the engine seam without selecting production persistence,
+synchronization, sending, or the broader command registry candidate. No HTML
+renderer or composer is included in this first deliverable.
+
+### Approved production dependency scope
+
+Existing code cannot supply React rendering, Tauri hosting, component primitives
+or generated IPC. Use the exact approved frontend versions below; upgrades
+require separate approval.
+
+| Package | Pin | Scope | Declared license |
+| --- | --- | --- | --- |
+| tauri | 2.12.6 | Desktop Rust runtime | MIT OR Apache-2.0 |
+| tauri-build | 2.7.5 | Rust build tooling | MIT OR Apache-2.0 |
+| serde | 1.0.229 | Desktop IPC serialization, derive | MIT OR Apache-2.0 |
+| tauri-specta | 2.0.0-rc.29 | Command bindings, typescript feature | MIT |
+| specta | 2.0.0-rc.28 | Boundary type metadata, derive/function | MIT |
+| specta-typescript | 0.0.15 | Binding export | MIT |
+| @tauri-apps/api | 2.12.5 | Frontend IPC | MIT OR Apache-2.0 |
+| @tauri-apps/cli | 2.12.5 | Local development/build | MIT OR Apache-2.0 |
+| react / react-dom | 19.3.1 | Frontend runtime | MIT |
+| @base-ui/react | 1.9.0 | Component primitives | MIT |
+| @tanstack/react-router | 1.170.46 | Navigation | MIT |
+| class-variance-authority | 0.7.1 | Component variants | Apache-2.0 |
+| cn | 0.5.2 | Component class utility | MIT |
+| lucide-react | 1.73.0 | Icons | ISC |
+| tw-animate-css | 1.4.0 | Component transition styles | MIT |
+| typescript | 7.0.2 | Type checking | Apache-2.0 |
+| @types/react / @types/react-dom | 19.3.0 | Development types | MIT |
+| tailwindcss / @tailwindcss/cli | 4.3.5 | CSS build | MIT |
+| shadcn | 4.23.0 | Lyra CSS/local component tooling | MIT |
+
+Sources are crates.io and npm registry releases at these exact versions.
+Retained shadcn component sources are bounded to the six snapshots and upstream
+revision recorded in [the existing assessment](dependency-approvals.md#tauri-frontend-components-and-routing), with
+MIT attribution and explicit review of retained modifications. Adopt only needed
+components. Ordinary transitive resolution is included; record the resolved graph.
+Use exact direct version requirements and commit Cargo.lock and root bun.lock.
+
+Binding pins were checked against published crates.io metadata: rc.29 requires
+Specta exactly rc.28 and accepts specta-typescript 0.0.15. Local compatibility is
+verified in the scaffold checks recorded in development.md. Frontend source
+provenance remains recorded in the retained UI assessment.
+Specta has recent releases but v2 remains prerelease. Other selected projects are
+established upstream dependencies; release activity is not a security audit.
+Permissive direct licenses appear compatible with the copyleft direction; the
+resolved transitive and retained-source review is still required.
+
+Costs include native compilation, additional macro work, registry downloads,
+platform CLI/Tailwind binaries, WebView processes, JS runtime/bundle overhead,
+and local component maintenance. Inspect installation scripts; retain blocked
+hooks unless separately justified. No service, account, bundled Node runtime or
+new platform/toolchain installation is proposed. Keep narrowly scoped IPC and
+deny external resource loading through the production CSP.
+Generated types provide compile-time checking, not runtime trust or permissions.
+
+### Build choice and alternatives
+
+The user selected Vite rather than Bun-only bundling. Bun remains the package
+manager and script runner. The exact amendment proposed is `vite@8.3.8`,
+`@vitejs/plugin-react@6.3.0`, and `@tanstack/router-plugin@1.169.0`, all MIT,
+from npm, development-only. The router plugin declares compatibility with the
+approved react-router version; package version numbers need not match.
+Use file-based routes and hash history. The alternative is code-defined routes
+without the router plugin. Vite brings local HMR, bundling, native Rolldown/CSS
+binaries and a development server bound to loopback; no account or hosted service.
+Declared Node requirements fit existing Node 24.6.0. Plugin/registry metadata
+shows active upstream releases, not a security audit. This adds installation,
+transitive supply-chain and local build costs. Verify frozen installation, route
+generation, TypeScript, production bundle and Tauri build on the pinned tools;
+review resolved licenses/scripts and report compatibility failures without
+upgrading tools. The user explicitly approved this exact amendment before installation.
+Use existing Turbo for orchestration, with production Cargo checks run once per
+workspace. Document direct Cargo and Bun commands. No new test runner is needed.
+
+ts-rs 12.0.1 is the type-only fallback; it would require additional command-wrapper
+work. Typeshare serves multi-language clients that this scaffold does not need.
+Schemars plus TS generation adds a schema pipeline without a demonstrated need.
+rspc's official documentation marks it unmaintained. None is being adopted.
+
+### Acceptance and limits
+
+Run root-workspace Cargo formatting, warnings-as-errors Clippy and locked tests;
+frontend type checking, binding drift check and production frontend/macOS bundle
+build. Cover meaningful query/error behavior and demonstrate compile-time command
+argument/result linkage. Report native interaction checks separately and preserve
+unrun M0 gates. No speed, accessibility, clean-machine or HTML safety acceptance
+follows from a successful build. No push, publication or release is authorized.
+
+Read the repository Rust skill and relevant detailed rules before implementation.
+Update decisions, specification, roadmap and development instructions after final
+confirmation, preserving existing user work.
+
+### Provider extensibility clarification
+
+The user explicitly requires multiple providers and extensibility. The engine now
+routes application-owned account IDs to heterogeneous account-local sources, with
+a minimal capability check. Two synthetic accounts and a distinct test adapter
+exercise routing and failure behavior. Provider-specific IDs, authentication and
+network synchronization are not part of this initial local-query interface. Its
+shape must be revisited with real Gmail/IMAP needs; it is not a stable extension
+ABI or a claim that provider independence has been proven.
+
+## Tauri frontend components and routing
+
+2026-11-16. Status: exact dependency/source proposal explicitly approved by the user on 2026-11-16.
+This record retains the approved frontend package and source provenance used by
+the production scaffold. The [production scaffold approval](dependency-approvals.md#production-scaffold-proposal)
+supersedes the original build plan: production uses Vite, file-based TanStack
+routes and hash history. Current manifests and third-party notices record later
+approved component/icon changes; this historical approval is not a new dependency
+installation instruction.
+
+Use shadcn Base UI Lyra components with source attribution and reviewed local
+modifications. App chrome and controls disable text selection; editing fields
+and reader content preserve native selection and clipboard behavior. HTML
+isolation, keyboard, IME and accessibility remain production acceptance work.
+
+### Exact additions
+
+Versions and declared licenses inspected from npm registry metadata today.
+Source for every package is https://registry.npmjs.org/<package>/<version>.
+
+| Package | Version | Scope | License |
+| --- | --- | --- | --- |
+| react | 19.3.1 | frontend runtime | MIT |
+| react-dom | 19.3.1 | frontend renderer | MIT |
+| @base-ui/react | 1.9.0 | accessible component primitives | MIT |
+| @tanstack/react-router | 1.170.46 | frontend navigation | MIT |
+| class-variance-authority | 0.7.1 | shadcn variants | Apache-2.0 |
+| cn | 0.5.2 | current shadcn class utility | MIT |
+| lucide-react | 1.73.0 | component icons | ISC |
+| tw-animate-css | 1.4.0 | component transition styles | MIT |
+| @types/react | 19.3.0 | development types | MIT |
+| @types/react-dom | 19.3.0 | development types | MIT |
+| tailwindcss | 4.3.5 | development CSS compilation | MIT |
+| @tailwindcss/cli | 4.3.5 | development CSS CLI | MIT |
+| shadcn | 4.23.0 | development CSS exports / pinned local component tooling | MIT |
+
+Approval covers these exact direct additions, ordinary transitives and the bounded
+vendored source below. No toolchain upgrade, service or additional direct package
+is authorized. Optional Base UI date-fns/timezone peers are unused and not proposed.
+
+Source adoption: MIT shadcn-ui/ui, upstream revision
+`e62c9435fff729a175f38983dee73b2cb4f6a069` for Lyra stylesheet and license;
+component registry snapshots at
+`https://ui.shadcn.com/r/styles/base-lyra/{button,input,textarea,dialog,select,separator}.json`
+are pinned by the SHA-256 values recorded below. Registry
+output is generated; do not assume it is byte-identical to a raw repository file.
+Preserve the upstream MIT notice with the adapted source. Changing a snapshot or
+expanding this component list requires a revised proposal if materially different.
+
+### Costs, maintenance and risks
+
+React, Base UI, TanStack Router, Tailwind and shadcn are maintained upstream
+projects with active release metadata; release recency is not a security audit.
+The proposed permissive licenses appear compatible with the project's direction;
+review actual licenses/transitives on resolution. shadcn copies source into this
+repo, so maintenance/security fixes require explicit local review rather than an
+automatic library update. React/component dependencies expand the privileged UI's
+supply chain. Keep email bytes outside that DOM and never render email HTML with
+React's dangerous HTML insertion.
+
+Costs: registry downloads, larger JS bundle, React DOM/runtime work, Tailwind's
+platform-specific native build tooling/transitives, and extra local build time.
+No account/backend/network service or bundled Node runtime is required at runtime.
+Existing Node 24.6.0 exceeds Router's declared >=20.19 and shadcn's >=20.18.1;
+existing Bun 1.2.20, TypeScript 7.0.2 and Rust remain pinned. Inspect resolved
+installation scripts and report unexpected services/licenses. Do not silently
+upgrade tools to resolve compatibility failures.
+
+### Verification and interaction requirements
+
+Freeze root bun.lock; run frozen install, TypeScript, focused frontend behavior
+tests, existing Rust verification and macOS bundle build. Check navigation/back,
+selection identity and stale completions, draft retention on routing, shortcuts,
+IME guards, menu/dialog focus entry/return/escape, both sizes and all themes.
+Record actual native checks separately; ScreenCaptureKit/VoiceOver/IME and reader
+isolation gaps remain open until observed. Record resolved license inventory and
+bundle/build changes; no performance winner follows from adopting components.
+
+Disable selection for app chrome, buttons, menus and mailbox rows. Preserve native
+text selection, caret, clipboard and editing in input/textarea/contenteditable
+and message reader content; keep visible keyboard focus and accessible names.
+Implement selection CSS with the approved stack; additional dependencies require approval.
+
+References: https://ui.shadcn.com/docs/installation/manual,
+https://ui.shadcn.com/docs/changelog/2025-12-shadcn-create,
+https://tanstack.com/router/latest/docs/how-to/install.
+
+### Approved-source candidates (SHA-256 of registry JSON)
+
+```text
+button     d4fa1b8055c871576601a95c6993e399db880f62e00e21b7c0c83b9e6190760b
+input      23d2a71863af80e17277cdf25f9ebc172e6e286d536a7abd4f01302a13e57cab
+textarea   a87a85a89a6dcf7320c6b9d306b1199b8843d5268fd7a53d115d7f7a77b7a9c0
+dialog     00d4ee362790ce1340c035f2bfecfb51d754d98e9d28e9f9c4181cd9c110035a
+select     79489fdfa0e6918b271cf63197eb055ad0b99a1b4440a05e690083c77cc27028
+separator  09f1246300ec76da5a848f25e944b963b67593c65b1ede0b7c0214bc25fe7a19
+```
+
+## Authentication dependency proposal
+
+Approved by the user on 2026-11-17 and adopted; scope, footprint and verification
+are recorded in [authentication-dependencies.md](authentication-dependencies.md).
+
+## Refactor dependency proposal
+
+Status: explicitly approved by the user on 2026-11-17; adopted. Scope: complete the approved organization plan
+and replace `dev.ts` with Vite-managed CSS, as in the earlier Hotkey repository.
+
+### Tailwind Vite integration
+
+Adopt exact development dependency `@tailwindcss/vite@4.3.5` from
+https://github.com/tailwindlabs/tailwindcss (npm registry), replacing desktop
+`@tailwindcss/cli@4.3.5`. Existing Tailwind remains at 4.3.5.
+
+Problem: the CLI needs a second watcher plus a custom Bun process supervisor.
+Vite's official Tailwind plugin integrates CSS build/HMR into the existing Vite
+lifecycle, allowing deletion of `dev.ts` and generated intermediate theme CSS.
+The alternative is keeping the CLI with a custom supervisor/plugin, which retains
+more maintenance code. Recommend the official plugin.
+
+License: MIT, compatible with current open-source direction. Maintained alongside
+Tailwind; exact published metadata confirms Vite 8 compatibility and dependencies
+on tailwindcss, @tailwindcss/node and @tailwindcss/oxide 4.3.5, already in the CLI
+family. Dependency/build-time execution and platform-specific Oxide/native tooling
+remain supply-chain costs; resolved lockfile changes will be inspected. No new
+application runtime, account or network service. Network is needed for installation;
+ordinary development then runs locally. No build hooks will be enabled implicitly.
+
+Verification: Bun frozen-lockfile install, dependency/lockfile review, Vite production
+build, CSS/font/license output, dev HMR request, process lifecycle and native Tauri
+build/launch. Preserve current CSP, capability restrictions and approved versions.
+
+Source: https://tailwindcss.com/docs/installation/using-vite and exact npm metadata
+https://registry.npmjs.org/@tailwindcss/vite/4.3.5 (read on 2026-11-17).
+
+### Typed shortcut JSON
+
+Declare exact direct Rust dependency `serde_json = "=1.0.154"` in desktop Rust
+only, from https://github.com/serde-rs/json / crates.io. This exact version is
+already resolved transitively in the current production Cargo.lock.
+
+Problem: Rust currently stores arbitrary strings and delegates schema ownership
+to TypeScript. Serde is already approved, but does not parse JSON itself. Typed
+Rust settings require JSON parsing/serialization to preserve existing user files.
+Alternatives are leaving the contract stringly typed, hand-writing a JSON parser,
+or adopting a different storage format with migration costs. Recommend serde_json.
+
+License: MIT OR Apache-2.0, compatible with the current direction. Established,
+actively maintained Serde project; published version requires Rust 1.71 (below the
+pinned toolchain). It runs in-process with no service/accounts. Declaring the already
+resolved package directly should not change its runtime/transitive footprint;
+verify rather than assume. Malformed/deep/oversized JSON remains untrusted input:
+retain bounded file size, default parser recursion limits, typed validation and
+sanitized errors. No new runtime or engine dependency.
+
+Verification: locked Cargo resolution, generated structured Specta payloads,
+existing-file compatibility, invalid schema/encoding/size rejection, save/activation
+behavior, existing atomic-write/uncertain-commit tests, Cargo fmt/Clippy/tests and
+TypeScript contract checks. Preserve existing overrides and storage guarantees.
+
+Source: https://github.com/serde-rs/json and exact crates.io metadata
+https://crates.io/api/v1/crates/serde_json/1.0.154 (read on 2026-11-17).
+
+### Resolved adoption
+
+Bun installed one new package, `@tailwindcss/vite@4.3.5`; its Tailwind/node/Oxide
+4.3.5 dependencies reuse the approved toolchain family. The desktop CLI dependency
+was removed and its unused graph pruned. `bun install --frozen-lockfile` passed;
+`bun pm untrusted` reports zero blocked install scripts after the CLI graph removal.
+No install hook was enabled. Cargo retains serde_json 1.0.154 and its existing
+transitive versions; only the desktop dependency edge is added. No engine dependency,
+service or account was introduced.
+
+## macOS window chrome (objc2 / objc2-app-kit)
+
+2026-11-18. Status: approved by the user in the session that asked for a first-launch
+window without the macOS traffic-light buttons.
+
+Problem: Tauri 2.12.6 and tao 0.37.2 expose no way to hide the close, minimize and
+zoom buttons of an existing window, and changing decorations at runtime drops the
+overlay title bar (`set_decorations(true)` rebuilds the style mask without full-size
+content). Recreating the window would need a Rust-owned setup state and new commands
+for a cosmetic effect.
+
+Adopted: exact direct dependencies `objc2 = "=0.6.5"` and
+`objc2-app-kit = "=0.3.2"` (features `std`, `NSWindow`, `NSButton`, `NSControl`,
+`NSView`, `NSResponder`), macOS-only, in the new `crates/window-chrome` crate. Both
+were already in the lockfile through Tauri/tao/wry at these exact versions, so
+resolution added no crate and changed no version; only the new workspace member and
+its dependency edges appear in `Cargo.lock`. Licenses match the rest of the graph
+(MIT/Apache-2.0/Zlib family); the project is actively maintained
+(https://github.com/madsmtm/objc2). No service, account or setup cost.
+
+Safety: the workspace forbids unsafe code, so the one `unsafe` dereference of the
+`NSWindow` pointer lives in `crates/window-chrome/src/macos.rs` behind a safe function
+that checks the main thread, with a SAFETY note. The crate denies unsafe everywhere
+else. Miri does not apply (AppKit FFI); the behavior needs a native check.
+
+Also changed, not a dependency: the existing `tauri` dependency now enables its
+`macos-private-api` feature (with `app.macOSPrivateApi` in `tauri.conf.json`). That is
+the only way Tauri makes the macOS webview transparent; without it `transparent: true`
+is ignored and the window stays opaque. It uses private WebKit API, which can matter
+for Mac App Store distribution (see the decision record).
+
+Verification: locked Cargo fmt/Clippy/tests, Specta bindings check, and a manual native
+run recorded in the decision record.
+
+## TanStack Query (@tanstack/react-query)
+
+2026-11-18. Approved by the user after the
+[TanStack Query research](tanstack-query-research.md) and migration plan.
+
+Problem: Rust-backed snapshots (accounts, session preview, inbox pages, stored
+shortcuts) were route loader data. Every successful mutation called
+`router.invalidate()`, which reloaded unrelated root data and the inbox and
+discarded the snapshot the command had already returned. Several screens read
+the same snapshots through layout loader data with no shared identity.
+
+Adopted: `@tanstack/react-query` exactly `5.108.0`, desktop runtime only
+(`apps/desktop`), from the npm registry. Bun resolved exactly one transitive
+package, `@tanstack/query-core@5.108.0`; peers accept React ^18/^19 (React 19.3.1
+installed). Both are MIT licensed. No devtools, persistence or Router integration
+package, no Rust crate, service, account or native SDK. Costs: frontend bundle and
+heap, plus the cache/freshness/invalidation policy documented in `lib/query` and
+`lib/mail`. Not measured: the bundle-size delta against the pre-adoption build,
+startup time or webview memory.
+
+Verification: root `bun run verify` (Biome, rustfmt, Clippy, Cargo tests, frontend
+tests, binding drift, strict TypeScript) and `bun run --cwd apps/desktop frontend`
+production build. Native interaction was not re-checked for this change.

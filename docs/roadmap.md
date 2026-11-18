@@ -2,27 +2,35 @@
 
 Milestones are ordered by dependency, without delivery dates. Unchecked work is planned, not implemented. Product scope is defined in [the specification](project-spec.md).
 
-## M0 — Resolve the interface risk
+## M0 — Production interface acceptance
 
-- [x] Record repository layout, mandatory Rust skill, safety rules, verification requirements, and dependency approval policy in root `AGENTS.md`.
-- [x] Configure the bare isolated Rust workspace and pinned minimal tooling under the user's initial setup authorization; record the dependency assessment.
-- [x] Define Turbo orchestration boundaries and optional Just shortcuts around direct Cargo commands.
-- [ ] Evaluate Blaze compatibility and incremental build performance when the GPUI prototype exists.
-- [ ] Build a throwaway GPUI prototype, separate from production architecture.
-- [ ] Exercise a virtualized large inbox, continuous keyboard navigation, and search during background activity.
-- [ ] Integrate isolated WebKit-backed message viewing; test representative HTML messages, selection/copy, inline attachments, blocked remote content, and navigation behavior.
-- [ ] Exercise composing: IME, undo, clipboard, focus, and attachments.
-- [ ] Verify VoiceOver and full keyboard operation.
-- [ ] Measure startup, interaction latency, memory, and idle CPU on recorded hardware.
-- [ ] Review dependency licenses, embedding feasibility, and clean-machine setup.
-- [ ] Record a GPUI go/no-go decision. If unsuitable, evaluate Tauri against the same fixtures before choosing.
+Tauri is selected for production under the approved
+[scaffold scope](dependency-approvals.md#production-scaffold-proposal). Acceptance remains incomplete.
 
-Exit: demonstrated feasibility and an explicit framework decision with measured limitations. Rust preference alone is not a pass criterion.
+- [x] Establish the production Rust workspace, desktop app and shared UI package.
+- [x] Configure pinned tooling and local task orchestration.
+- [ ] Exercise large-inbox navigation and search during background activity.
+- [ ] Validate isolated HTML viewing, remote-content controls and native interaction.
+- [ ] Exercise composing: IME, undo, clipboard, focus and attachments.
+- [ ] Verify VoiceOver and complete keyboard operation.
+- [ ] Measure startup, interaction latency, memory and idle CPU on recorded hardware.
+- [ ] Verify clean-machine setup, dependency licenses and minimum window size.
+
+Exit: demonstrated production interaction, isolation and accessibility with
+measured limitations. A successful build alone does not establish acceptance.
 
 ## M1 — Build the local email experience
 
 - [ ] Define shared message/account concepts and provider capability handling.
+- [ ] Evaluate the [command-driven engine candidate](decisions.md#command-driven-engine-candidate)
+  using archive, move and save-draft workflows shared by keyboard/menu/UI entry
+  points; resolve typed results, durable completion, capability checks and undo
+  before adopting an interface.
 - [ ] Choose persistence and search tools through a focused design decision.
+- [ ] Validate the [SQLite/FTS5 storage direction](storage-design.md): compare mixed
+  foreground/backfill latency, durable-save queueing, checkpoint/FTS maintenance,
+  file recovery and backup/restore before adopting production storage dependencies.
+  A first synthetic single-account probe exists (see storage-design.md); the gate remains open.
 - [ ] Create synthetic or consented message fixtures, including malformed MIME and large threads.
 - [ ] Implement navigation, reading, threading, and local search without a live account.
 - [ ] Implement composing, attachments, and crash-recoverable drafts.
@@ -34,7 +42,13 @@ Exit: core workflows work offline from fixtures and drafts survive forced restar
 ## M2 — Make Gmail usable daily
 
 - [ ] Research current Gmail integration, OAuth setup, scopes, distribution requirements, and credential lifecycle before choosing the adapter implementation.
-- [ ] Support multiple Gmail accounts and OS credential storage.
+- [ ] Support multiple Gmail accounts and OS credential storage. Done so far: the
+  account lifecycle, SQLite metadata, recovery and status observation, tested
+  against fake credential-store and provider adapters (see the decision record).
+  The macOS Keychain store and the Google OAuth adapter (identity scopes) are
+  implemented and tested against fakes. Remaining: frontend subscription/UI, the
+  opt-in live run against a development Google account, Gmail scopes with
+  synchronization, and Windows/Linux credential-store verification.
 - [ ] Show immediate authentication and synchronization feedback.
 - [ ] Fetch recent mail first and backfill history without blocking interaction.
 - [ ] Implement sending, attachment fetching, and the agreed mailbox actions.
@@ -49,6 +63,7 @@ Exit: the maintainer can use Gmail daily with the full agreed core scope. Record
 - [ ] Verify uncertain-send recovery without blind duplicate sends.
 - [ ] Test revoked/expired credentials, conflicting remote changes, and recovery after long offline periods.
 - [ ] Verify migrations, interrupted migrations, and index reconstruction without losing user-authored state.
+- [ ] Implement and validate blocked-by-default external content: per-message load/block controls, clear state, sender-trust policy, redirect/network tests and tracking/privacy coverage.
 - [ ] Validate rendering isolation, remote-resource blocking, and credential handling.
 - [ ] Measure performance against 100,000 locally indexed messages during sync.
 - [ ] Complete keyboard and accessibility checks.
@@ -81,3 +96,38 @@ Exit: optional capabilities do not compromise core responsiveness, privacy, or r
 ## Later platform expansion
 
 Choose the next OS from actual contributor/user demand. A shared Rust engine does not by itself prove portable HTML rendering, credential storage, accessibility, or packaging. Validate those integrations before committing release dates.
+
+## Production scaffold progress
+
+The user selected Tauri for production. M0 acceptance remains incomplete. The initial root Cargo workspace and
+read-only, dependency-free engine are implemented: account-scoped selection,
+bounded synthetic pages, a plain-text message model and typed failures. Three
+integration tests cover heterogeneous source routing, capability/failure behavior,
+duplicate registration and query bounds. Desktop UI and generated IPC integration
+are implemented with the approved Vite stack. No real provider,
+persistence or production synchronization implementation is complete.
+
+The desktop UI has been refined with native-checked inbox/reader navigation,
+settings mockups, theme/density preferences, a command menu and a clearly labeled
+session-only composer preview. See [UI evidence](ui-evidence/README.md). These
+presentation previews do not complete the M1 persistence/composing exit criteria
+or the remaining M0 accessibility, IME, minimum-size and performance checks.
+
+Reusable UI primitives/theme now live in private `packages/ui`, consumed by the
+desktop through workspace exports. This structural refactor adds no product
+capability or dependency version; see [verification](development.md#ui-and-native-verification).
+
+## Shortcut system implementation
+
+The agreed [modular shortcut design](shortcut-system.md) is implemented in the
+desktop: three presets, shared catalog/help/menu hints, context resolution,
+sequence handling, customization and durable local configuration. Complete the
+remaining manual VoiceOver, real IME and international-layout acceptance checks
+before claiming keyboard/accessibility release readiness.
+
+## First-run onboarding mockup
+
+A presentation mockup of the welcome, account, theme and shortcut-layout flow is in
+the desktop under `/onboarding` (see the [decision](decisions.md#first-run-onboarding-mockup--2026-11-17)).
+Sign-in is simulated, completion is not durable, and no accessibility, VoiceOver or
+performance measurement has been done for it; it does not advance M2.

@@ -1,78 +1,256 @@
-# Development setup
+# Development
 
-## Current scope
+## Toolchain and setup
 
-The repository has monorepo tooling and an isolated, dependency-free Rust entry point in `prototypes/gpui/`. There is no production Cargo workspace, GPUI dependency, window, email engine, or service integration yet. Read [AGENTS.md](../AGENTS.md) before changing the project.
-
-## Toolchain
-
-- Node **24.6.0**, recorded in `.node-version` and package engines.
-- Bun **1.2.20**, recorded in `packageManager` and package engines.
-- Rust **1.89.0**, pinned in `rust-toolchain.toml` with rustfmt and Clippy.
-- Turborepo **2.11.11**, installed as the sole direct development package.
-
-Node and Bun match the existing installed versions. Bun is required for all JavaScript package management and script execution. Rust pins its existing stable compiler version for reproducibility. These are bootstrap versions, not long-term compatibility promises. Reevaluate Rust before selecting GPUI; do not silently change the toolchain to satisfy a dependency.
-
-Install Node/Bun through your preferred version manager at the specified versions, and install Rust through rustup. From the repository root:
-
-If Bun is installed in `~/.bun/bin` but not found by your shell, add that directory to your PATH (and shell configuration for future sessions):
+Use Node 24.6.0, Bun 1.2.20 and Rust 1.100.0 as pinned in the repository.
+Root development tools are Turbo 2.11.11 and Biome 2.6.8. macOS native builds
+require the installed Xcode SDK; set
+`DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` when needed.
+If Bun is not on PATH, add `$HOME/.bun/bin` to your shell configuration.
 
 ```sh
-export PATH="$HOME/.bun/bin:$PATH"
-bun --version
-```
-
-Then install and verify:
-
-```sh
-rustup show active-toolchain
 bun install --frozen-lockfile
-bun run check
 bun run verify
-bun run build
 bun run dev
 ```
 
-The first Rust command installs the pinned toolchain if absent. First-time tool/package downloads require network access. Core scaffold checks require no account or hosted service. `bun run dev` currently prints a scaffold message and exits; it is not a desktop application yet.
+Tauri starts Vite directly, with React HMR, generated TanStack hash routes and
+Tailwind's official Vite plugin. No custom supervisor, CSS watcher, hosted service
+or provider account is needed for synthetic development and ordinary checks.
+Initial dependency downloads require network access.
 
 ## Commands
 
 | Root command | Purpose |
 | --- | --- |
-| `bun run build` | Build the prototype through Turbo |
-| `bun run check` | Type-check all prototype targets |
-| `bun run fmt` | Format Rust code |
+| `bun run dev` | Launch the desktop application |
+| `bun run build` | Build the native app through Turbo |
+| `bun run check` | Binding drift, Cargo all-targets and strict TypeScript |
+| `bun run fmt` | Format frontend/config files and Rust |
 | `bun run fmt:check` | Check formatting without edits |
-| `bun run lint` | Clippy across prototype targets, warnings as errors |
-| `bun run test` | Run workspace tests; none exist in the bare entry point |
-| `bun run verify` | Formatting, lint, and tests in sequence |
-| `bun run dev` | Run the prototype entry point |
+| `bun run lint` | Biome checks and Clippy, warnings treated as failures |
+| `bun run lint:fix` | Apply safe Biome fixes and formatting |
+| `bun run test` | Run locked production Cargo tests |
+| `bun run test:frontend` | Run desktop frontend behavior tests |
+| `bun run verify` | Formatting, lint, Rust/frontend tests and type checks |
 
-Without Turbo/Bun, run directly inside `prototypes/gpui/`:
+Bun discovers `apps/*` and `packages/*`. Turbo follows package dependencies for
+checks; the desktop package owns root-workspace Cargo tasks. Task-result caching
+is disabled; Cargo keeps its incremental cache. No remote caching is required.
+See [desktop commands](../apps/desktop/README.md) for binding generation and
+frontend-only builds. Use Bun for package scripts and dependency management.
+
+Direct Rust verification from the repository root:
 
 ```sh
-cargo build --workspace --locked
-cargo check --workspace --all-targets --locked
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
-cargo run --locked
 ```
 
-An optional `justfile` forwards to Bun. Just is not installed or required. Underlying Cargo commands are defined in the prototype's `package.json`; wrappers do not duplicate logic.
+SQLx checks static queries at compile time. Ordinary builds and tests use the
+committed `.sqlx/` metadata and need no database (`SQLX_OFFLINE` is implied when
+`DATABASE_URL` is unset). After changing a query or migration, regenerate the
+metadata against a disposable database built from the migrations:
 
-Always use Bun for package installation and package scripts, and commit `bun.lock`. Use `bun run test` rather than `bun test`: the former invokes our Cargo test script, while the latter invokes Bun's own test runner. No other JavaScript package-manager lockfiles belong in this repository.
+```sh
+cargo install sqlx-cli --version 0.9.0 --locked --no-default-features \
+  --features sqlite --root target/sqlx-tool          # once
+apps/desktop/src-tauri/scripts/sqlx-prepare.sh          # regenerate .sqlx/
+apps/desktop/src-tauri/scripts/sqlx-prepare.sh --check  # drift check
+```
 
-## Task orchestration and caching
+The script builds a disposable database under `target/sqlx-dev` from the application
+migrations (`apps/desktop/src-tauri/migrations`) plus the storage probe's synthetic
+schema, and needs the `sqlite3` command-line tool. Commit `.sqlx/` with the query or
+migration change. Never point `DATABASE_URL` at user mail. The CLI's own SQLite is
+unrelated to the application's linked engine. The probe's tests run with
+`cargo test -p hotkey-desktop --example storage_probe --locked`; they are not part
+of `cargo test --workspace`.
 
-Bun discovers `apps/*` and `prototypes/*` through the root `package.json` workspaces field. Shared Rust libraries will be managed by Cargo when the production workspace exists; do not turn every crate into a JavaScript package.
+Direct frontend checks use the installed tools:
 
-Turbo orchestrates Cargo tasks. Task-result caching is initially disabled: restoring compiler outputs or skipping checks based on incomplete platform/toolchain hashes would be premature. Cargo retains its own incremental build cache. Root Turbo commands restrict cache access to local storage; no remote cache account is required.
+```sh
+bunx --no-install biome format .
+bunx --no-install biome check --error-on-warnings .
+bun run --cwd packages/ui check
+bun run --cwd apps/desktop test:frontend
+bun run --cwd apps/desktop frontend
+```
 
-Compilation and tests remain authoritative through pinned Cargo. Blaze is not installed or required. Evaluate a specific version on the actual GPUI dependency graph before adoption, recording cold and incremental timings, resource usage, and correctness differences. Upstream currently describes a separate compiler toolchain; do not treat it as a transparent replacement for the project Rust pin.
+## Ownership and generated files
 
-## Dependency assessment: initial tooling
+The framework-independent engine owns mailbox/session behavior. Desktop Rust
+owns transport, OS integration and preference persistence. Routes compose screens
+and own navigation/loading. Components present query snapshots and editing buffers.
+See the [organization plan and implementation record](code-organization-plan.md).
+Session mail/composer previews are not durable; no real provider is integrated.
 
-The user authorized bare structure and dependency installation after agreeing the repository policy. This setup uses that authorization for one direct development dependency: `turbo@2.11.11` from the npm registry, the requested task orchestration layer. It is MIT-licensed, with source at [vercel/turborepo](https://github.com/vercel/turborepo). Bun resolves platform-specific Turbo binaries into the lockfile and installs the applicable binary; no application runtime dependencies or service accounts are introduced.
+Regenerate Specta bindings with `bun run --cwd apps/desktop bindings`; the drift
+checker verifies `src/lib/tauri/generated/bindings.ts` without rewriting it.
+TanStack owns `src/routeTree.gen.ts`; Tauri owns generated command permissions
+and schemas. Do not delete required generated contracts or edit them by hand.
 
-Cargo alone remains sufficient for the Rust scaffold; Turbo adds the requested common monorepo command layer. Verification covers frozen-lockfile installation, task discovery, and underlying checks/build/run. No Rust crates, Blaze, Just binary, CI integrations, or hosted caching are introduced. Subsequent external additions remain subject to the approval rule in `AGENTS.md`.
+Biome's shared `biome.json` covers JS/TS/JSX/TSX, JSON/JSONC and CSS with Tailwind
+v4 syntax. Root lint checks formatting, lint rules and import organization;
+warnings fail. Build outputs, generated source and historical UI evidence are
+excluded. Rust, Markdown, Python and Swift use their respective tooling.
+
+## Dependencies and attribution
+
+Exact dependency scopes, sources, assessments and approvals are consolidated in
+[dependency approvals](dependency-approvals.md) and the [decision record](decisions.md).
+Manifests and lockfiles describe the current dependency graph. Removed historical
+CSV inventories must not be treated as a current redistribution audit.
+
+[UI attribution](../packages/ui/THIRD_PARTY.md) indexes retained source, fonts and
+icons. The complete notices remain in [UI LICENSE](../packages/ui/LICENSE).
+Vite copies that file byte-for-byte to `dist/licenses/hotkey-ui-LICENSE.txt`.
+The application license remains undecided. Do not replace individual upstream
+notices with a general application license.
+
+## Google sign-in for development
+
+Connecting an account needs a Google OAuth client of type **Desktop app**. Create one
+in the Google Cloud console: an OAuth consent screen (External, in Testing, with your
+development Google account as a test user), then Credentials → Create OAuth client
+ID → Desktop app. Hotkey requests only `openid email` for now.
+
+Provide the client in a `.env` file at the repository root (ignored by git; copy
+`.env.example`), or through the environment. It is never committed:
+
+```sh
+HOTKEY_GOOGLE_CLIENT_ID=…apps.googleusercontent.com
+HOTKEY_GOOGLE_CLIENT_SECRET=…
+```
+
+Real environment variables take precedence over the file, and an empty variable counts
+as unset. Only debug builds read `.env` (a small built-in reader: `KEY=value` lines,
+`#` comments, optional `export ` and one pair of quotes; no expansion), so release
+builds depend on the environment alone. This also applies to the opt-in live test.
+
+Google issues a secret to desktop clients but does not treat it as confidential.
+Without both values the app starts normally and reports sign-in as not set up.
+Credentials are stored in the macOS Keychain under the service `dev.hotkey.desktop`;
+account metadata is in `app.sqlite` inside the app data directory. There is no
+accounts screen yet. From the webview developer tools you can drive the generated
+commands, for example
+`await window.__TAURI_INTERNALS__.invoke("connect_account", { accountId: null })`.
+
+Opt-in checks (they touch real machine state and are excluded from `bun run test`):
+
+```sh
+# Real macOS Keychain, throwaway service names, cleaned up afterwards.
+cargo test -p hotkey-desktop keychain -- --ignored
+# Real Google development account: opens a browser, connects, restarts, removes.
+cargo test -p hotkey-desktop live_google -- --ignored --nocapture
+```
+
+## UI and native verification
+
+Earlier native checks covered inbox/reader navigation, filtering, themes,
+text selection, command/composer dialogs, window chrome and shortcut editing.
+The later [organization verification](code-organization-plan.md) records engine
+session ownership, generated transport checks, route guards and native checks.
+A [historical baseline](ui-evidence/README.md) is retained for context; obsolete
+screenshots and stale source-hash receipts were removed.
+
+Full VoiceOver, real IME, native HTML isolation, performance/resource measurements,
+clean-machine operation and remaining focus/shortcut acceptance work remain open.
+Builds and type checks do not establish these gates. No provider integration,
+durable draft persistence or release readiness follows from local verification.
+
+## Workspace housekeeping
+
+Unused static HTML samples, mobile icons, placeholder scripts, optional Just
+wrappers and unused UI exports were removed with user approval. Windows/macOS
+icons and local build artifacts are retained. Source provenance now lives in
+one UI attribution document rather than separate JSON ledgers. Full license
+texts are unchanged. Future test samples must remain synthetic and contain no
+credentials or personal mailbox content.
+
+## Sidebar action order and command launcher
+
+Compose now comes before the command palette launcher. The launcher reads
+“Commands”, displays its configured shortcut, and uses a locally drawn terminal
+prompt icon (no external source/dependency added). Its accessible name is
+“Open command palette” and its tooltip explains “Find and run a command”.
+Spacing keeps the actions together before mailbox navigation.
+
+Passed root fmt:check, root lint (including Clippy), desktop frontend
+(TypeScript/Vite), shared UI TypeScript, targeted Biome and git diff whitespace
+check. Native visual checks and behavior tests were not rerun for this
+presentation-only order/label/icon change.
+
+Cleanup verification on the existing Mac: `bun run verify` passed (Biome and
+rustfmt, warnings-as-errors lint/Clippy, locked Rust tests, 32 frontend tests,
+binding drift and strict TypeScript). `bun run --cwd apps/desktop frontend`
+passed. The bundled UI license and original LICENSE have identical SHA-256
+`af9537de7f8735b0d55636d7953375a056c4f63ecc5d4748810fec9390b4949c`.
+Retained Markdown file links, cleanup scope, Windows/macOS icon retention,
+build artifact retention and `git diff --check` passed. No native acceptance,
+release packaging or clean-machine checks were run for this cleanup.
+
+## Shared route fallbacks — 2026-11-17
+
+`src/lib/router/index.ts` configures shared ErrorBoundary, LoadingBoundary and
+NotFoundBoundary defaults, used by production and memory-history tests. Routes
+inherit them unless a specialized fallback is necessary. Retry invalidates failed
+loader data and resets caught render errors; error text comes from the sanitized
+error module. Unknown routes have a valid return-to-inbox action. Pending feedback
+starts after 200ms and stays visible for at least 200ms to limit flashing.
+
+Presentation follows the earlier desktop's router-wide approach, using the current
+Hotkey fonts, theme tokens, icons and buttons. Root-level fallbacks reserve the
+native drag strip; nested fallbacks fill the remaining workspace beside the sidebar.
+No new dependency or Rust behavior was introduced.
+
+Passed: `bun run fmt`, `bun run verify` (format/lint, workspace Rust checks/tests,
+binding drift, TypeScript and 33 frontend tests), frontend production build, and
+macOS debug `.app` packaging. Native light error/not-found layouts, retry feedback
+and return-to-inbox recovery were checked. Loading screenshot and dark/minimum-size
+checks were interrupted by desktop-control conflicts and remain unverified. See
+the [capture/hash receipt](ui-evidence/route-boundaries/visual-evidence.json).
+
+Desktop library modules use named folders with colocated implementation/tests.
+For example, `lib/error/index.ts` and `index.test.ts` live together; router
+configuration and route tests live in `lib/router`. Imports target the module
+folder, so callers remain stable when its internal files change.
+
+### Commands button overflow and window breathing room
+
+Removed the visible Commands shortcut, which could overflow the narrow sidebar
+when multiple bindings were configured. All configured bindings remain in the
+button tooltip. Moved native traffic lights from y=16 to y=22 and aligned the
+shared header/sidebar-toggle row at 48px, leaving more top breathing room.
+Root fmt:check/lint, targeted Biome, release macOS packaging (including
+TypeScript/Vite) and git diff whitespace checks passed. Restarted release app
+was visually inspected in light appearance at 1200×720: Compose/Commands order,
+no shortcut overflow, and native control/header alignment confirmed. Full
+accessibility, minimum-size/dark checks and behavior tests were not rerun for
+this presentation/configuration adjustment.
+
+## Contextual command palette — 2026-11-17
+
+Removed the palette's visible title while preserving its accessible dialog name.
+Results have 44px minimum height, 20px icons and right-aligned shortcut hints.
+Shared context eligibility now governs palette discovery and execution, including
+Settings-only exit, retained list/reader context, alias search and contextual-first
+empty-query ordering. Developer tools use native build eligibility; update checking
+is explicitly disabled pending integration. No dependencies changed.
+
+Passed `bun run fmt`, `bun run lint:fix`, `bun run verify` (Biome/rustfmt,
+warnings-as-errors Clippy, 17 Rust tests, 38 frontend tests, binding drift,
+Cargo all-targets checks and desktop/shared UI TypeScript),
+`bun run --cwd apps/desktop frontend` (production Vite build), and
+`git diff --check`. Generated IPC and permission files were regenerated through
+the Rust exporter/build. Native visual/focus, VoiceOver and release-runtime
+inspector checks were not run; automated checks do not establish those gates.
+
+Palette actions now use an exhaustive, typed icon mapping in `command-menu.tsx`,
+using the existing shared icons for compose, settings, inbox, reply/reply-all,
+forward, star, archive, trash and navigation. New actions must select an icon;
+there is no generic fallback. Passed `bun run fmt`, `bun run lint:fix`,
+`bun run fmt:check`, `bun run lint` (including Clippy), desktop TypeScript/Vite
+production build and `git diff --check`. Behavior tests and native visual checks
+were not rerun for this icon-only presentation change.
