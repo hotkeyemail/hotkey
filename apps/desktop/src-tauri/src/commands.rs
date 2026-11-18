@@ -134,6 +134,8 @@ pub enum CommandError {
     PreviewTooLarge,
     SessionUnavailable,
     OrganizeUnavailable,
+    OperationUnavailable,
+    OperationInProgress,
 }
 
 impl From<hotkey_engine::Error> for CommandError {
@@ -148,6 +150,8 @@ impl From<hotkey_engine::Error> for CommandError {
             hotkey_engine::Error::PreviewTooLarge => Self::PreviewTooLarge,
             hotkey_engine::Error::SessionUnavailable => Self::SessionUnavailable,
             hotkey_engine::Error::OrganizeUnavailable => Self::OrganizeUnavailable,
+            hotkey_engine::Error::OperationUnavailable => Self::OperationUnavailable,
+            hotkey_engine::Error::OperationInProgress => Self::OperationInProgress,
         }
     }
 }

@@ -11,6 +11,8 @@ const commandMessages = {
   readUnavailable: "This account does not support inbox reading.",
   messageNotFound: "This message is unavailable.",
   mailboxNotFound: "That mailbox no longer exists in this account.",
+  operationUnavailable: "This mail change is no longer available.",
+  operationInProgress: "Waiting for provider confirmation. Try again after it finishes.",
   organizeUnavailable: "This account does not support organizing messages.",
   previewTooLarge: "This session preview exceeds its size limit.",
   sessionUnavailable: "Session previews are busy. Try again shortly.",

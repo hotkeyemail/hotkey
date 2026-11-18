@@ -22,6 +22,7 @@ import {
   type MessageTarget,
   type OrganizeOutcome,
   type OrganizeRequest,
+  type OutboxResolution,
   type PagePosition,
   type ReplyPreviewRequest,
   type SessionPreview_Serialize,
@@ -286,6 +287,23 @@ export function organizeMessageMutation(
 export function useOrganizeMessage() {
   const queryClient = useQueryClient();
   return useMutation(organizeMessageMutation(queryClient));
+}
+
+export function mailOutboxQuery(accountId: number, before: string | null) {
+  return queryOptions({
+    queryKey: [...mailKeys.account(accountId), "outbox", before],
+    queryFn: () => readCommand(commands.mailOutbox(accountId, before), describeCommandError),
+  });
+}
+
+export function useResolveMailOperation(accountId: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    scope: organizeMutationScope,
+    mutationFn: ({ id, resolution }: { id: string; resolution: OutboxResolution }) =>
+      readCommand(commands.resolveMailOperation(accountId, id, resolution), describeCommandError),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: mailKeys.account(accountId) }),
+  });
 }
 
 type SessionCommand<Variables> = (variables: Variables) => ReturnType<typeof commands.session>;

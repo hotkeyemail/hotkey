@@ -304,10 +304,7 @@ async fn recording_writes_the_change_and_its_deltas_together() -> TestResult {
         )
         .await?;
 
-    assert_eq!(
-        before.map(|state| state.membership),
-        Some(BTreeSet::from([inbox, projects]))
-    );
+    assert!(before.is_some(), "the move records an operation");
     assert!(repeated.is_none(), "a repeated move records nothing");
     let trashed = store.message(ids[0]).await?.ok_or("message")?;
     assert_eq!(trashed.mailboxes, [trash, projects]);
@@ -466,5 +463,92 @@ async fn staged_sync_databases_keep_their_checkpoints_when_upgraded() -> TestRes
     sqlx::query("SELECT remote_missing FROM message_locations LIMIT 0")
         .execute(&store.readers)
         .await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_queued_folder_move_replaces_the_remote_folder_and_undo_reveals_it() -> TestResult {
+    let directory = DisposableDirectory::new("outbox-folder-rebase")?;
+    let (store, [inbox, trash, projects]) = labelled_store(&directory.0).await?;
+    let message = store
+        .add_messages(&[located(1, &[inbox], "fixture")])
+        .await?[0];
+    let model = MembershipModel::Folders;
+    let operation = store
+        .record(message, &Change::Move(Folder::Trash), model)
+        .await?
+        .ok_or("move receipt")?;
+
+    store
+        .apply_remote_state(
+            "account",
+            "fixture",
+            &BTreeSet::from([projects]),
+            false,
+            model,
+        )
+        .await?;
+    let moved = store.message(message).await?.ok_or("moved message")?;
+    assert_eq!(moved.mailboxes, [trash]);
+
+    store.undo_operation(message, operation, model).await?;
+    let restored = store.message(message).await?.ok_or("restored message")?;
+    assert_eq!(restored.mailboxes, [projects]);
+    assert!(!restored.state.unread);
+    Ok(())
+}
+
+#[tokio::test]
+async fn existing_queued_changes_can_be_undone_after_the_outbox_migration() -> TestResult {
+    let directory = DisposableDirectory::new("outbox-upgrade")?;
+    let options = sqlx::sqlite::SqliteConnectOptions::new()
+        .filename(directory.0.join(DATABASE_FILE))
+        .create_if_missing(true);
+    let mut connection = SqliteConnection::connect_with(&options).await?;
+    MIGRATOR.run_direct(Some(5), &mut connection, false).await?;
+    sqlx::query(
+        "INSERT INTO mailboxes (mailbox_id, name, role) VALUES (1, 'Inbox', 'inbox'), (2, 'Trash', 'trash');
+         INSERT INTO threads (thread_id) VALUES (1);
+         INSERT INTO messages (message_id, thread_id, received_at, sender, subject, body, unread)
+             VALUES (1, 1, 100, 'Test', 'Synthetic message', '', 0);
+         INSERT INTO message_mailboxes VALUES (1, 2);
+         INSERT INTO pending_operations (operation_id, message_id) VALUES (1, 1), (2, 1);
+         INSERT INTO pending_deltas (operation_id, kind, mailbox_id, unread)
+             VALUES (1, 'remove_mailbox', 1, NULL), (1, 'add_mailbox', 2, NULL), (2, 'set_unread', NULL, 0);",
+    )
+    .execute(&mut connection)
+    .await?;
+    connection.close().await?;
+
+    let store = AccountStore::open(&directory.0).await?;
+    let id = MessageId(1);
+    let entries = store.outbox(None).await?.entries;
+    assert_eq!(entries.len(), 2);
+    assert!(
+        entries
+            .iter()
+            .all(|entry| entry.state == crate::OperationState::Queued)
+    );
+    store
+        .undo_operation(id, entries[1].id, MembershipModel::Labels)
+        .await?;
+    let restored = store.message(id).await?.ok_or("saved message")?;
+    assert_eq!(restored.mailboxes, [MailboxId(1)]);
+    assert!(
+        !restored.state.unread,
+        "the later read receipt remains queued"
+    );
+    store
+        .undo_operation(id, entries[0].id, MembershipModel::Labels)
+        .await?;
+    assert!(
+        store
+            .message(id)
+            .await?
+            .ok_or("saved message")?
+            .state
+            .unread
+    );
+    assert_eq!(store.pending_operation_count().await?, 0);
     Ok(())
 }

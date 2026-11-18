@@ -10,6 +10,7 @@ pub mod account;
 mod mailbox;
 pub mod mime;
 mod organize;
+mod outbox;
 mod page;
 pub mod provider;
 mod registry;
@@ -19,6 +20,7 @@ mod sync;
 
 pub use mailbox::{Mailbox, MailboxId, NewMailbox, Role};
 pub use organize::{Change, Command, Folder, MessageState, Outcome};
+pub use outbox::{OperationId, OperationKind, OperationState, OutboxEntry, OutboxPage};
 pub use page::{Page, PageCursor, PagePosition, PageRequest};
 pub use registry::{AccountProfile, UnsentWork};
 pub use session::{DraftPreview, ReplyMode, SessionPreview};
@@ -129,6 +131,8 @@ pub enum Error {
     PreviewTooLarge,
     SessionUnavailable,
     OrganizeUnavailable,
+    OperationUnavailable,
+    OperationInProgress,
 }
 
 impl fmt::Display for Error {
@@ -143,6 +147,8 @@ impl fmt::Display for Error {
             Self::PreviewTooLarge => "temporary preview exceeds its size limit",
             Self::SessionUnavailable => "temporary preview is unavailable",
             Self::OrganizeUnavailable => "organizing messages is unavailable for this account",
+            Self::OperationUnavailable => "this operation is no longer available",
+            Self::OperationInProgress => "this operation is being confirmed by the provider",
         })
     }
 }

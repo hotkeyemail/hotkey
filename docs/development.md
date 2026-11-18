@@ -302,3 +302,32 @@ checkpoint before testing restart. Run it only with a development account.
 Keep applied migrations byte-for-byte unchanged. Migration 0005 adds the pending
 body index and remote-missing marker so databases that already applied migration
 0004 can upgrade with their stored sync checkpoints intact.
+
+
+## Organizing outbox
+
+Archive, trash, move to Inbox and read state update the local database and record
+a durable operation in the same transaction. In Settings → Accounts → Mail
+changes, you can inspect the receipts, undo eligible changes, and retry or
+discard failed work. The inbox shortcut uses the same undo receipt as Settings.
+
+The queue keeps confirmed provider state separately from the visible state.
+Provider refreshes reapply queued changes. Undo before push removes the queued
+operation and rebuilds the local view. Undo after confirmation queues an inverse
+for fields without newer edits. The engine retains up to 50 completed receipts
+per account. Failed work can block later operations on its message until it is
+retried or discarded. Changes to other messages can proceed.
+
+The worker coalesces queued edits on one message before pushing. In-flight
+organizing requests must be idempotent, so restart can replay a request whose
+response was lost without pushing newer changes ahead of it. A vanished message
+marks its pending work obsolete. Gmail-like and IMAP-like fakes cover both
+provider shapes. The production Gmail adapter still reads only, so those
+operations stay queued until the Gmail write path is implemented in step 6.
+Sending and its uncertain-delivery recovery are also part of that later work.
+
+Verified with `bun run verify` (199 Rust tests, 128 frontend tests, formatting,
+lint, types, and binding drift), SQLx metadata drift, and the production frontend
+build. The outbox integration tests exercise restart, lost replies, coalescing,
+rejection, retry, discard, undo, and worker wakeup. Live Gmail and native desktop
+interaction were outside this verification.

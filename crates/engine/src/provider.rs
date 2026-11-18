@@ -105,9 +105,45 @@ pub struct ChangesPage {
     pub next_page: Option<String>,
 }
 
+/// An idempotent change to one provider-side fact.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RemoteDelta {
+    AddMailbox(String),
+    RemoveMailbox(String),
+    SetUnread(bool),
+}
+
+/// A batch of organizing changes on one logical message.
+pub struct RemoteOperation {
+    pub locations: Vec<crate::RemoteLocation>,
+    pub deltas: Vec<RemoteDelta>,
+}
+
+/// Provider confirmation for an organizing batch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ApplyResult {
+    Applied,
+    /// The operation replaced server copies, for example by moving folders.
+    Relocated(Vec<crate::RemoteLocation>),
+    Obsolete,
+    Rejected,
+}
+
 /// A provider adapter for one account.
 pub trait MailProvider: Send + Sync {
     fn capabilities(&self) -> Capabilities;
+
+    /// Whether the adapter can push organizing changes. Read-only adapters
+    /// keep the queue locally until a write adapter is available.
+    fn supports_organizing_push(&self) -> bool {
+        false
+    }
+
+    /// Applies the batch idempotently. Temporary responses must be safe to
+    /// replay after interruption, including when the first attempt succeeded.
+    fn apply<'a>(&'a self, _operation: &'a RemoteOperation) -> ProviderFuture<'a, ApplyResult> {
+        Box::pin(async { Ok(ApplyResult::Rejected) })
+    }
 
     /// Every mailbox, with the fixed roles mapped.
     fn mailboxes(&self) -> ProviderFuture<'_, Vec<RemoteMailbox>>;

@@ -12,10 +12,10 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use hotkey_engine::provider::{
-    Changes, ChangesPage, ListedPage, MailProvider, PriorityPage, ProviderError, ProviderFuture,
-    RemoteMailbox, RemoteState,
+    ApplyResult, Changes, ChangesPage, ListedPage, MailProvider, PriorityPage, ProviderError,
+    ProviderFuture, RemoteDelta, RemoteMailbox, RemoteOperation, RemoteState,
 };
-use hotkey_engine::{Capabilities, Role};
+use hotkey_engine::{Capabilities, RemoteLocation, Role};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Shape {
@@ -57,6 +57,10 @@ struct State {
     raw_requests: Vec<String>,
     recent_cutoffs: Vec<i64>,
     expire_recent_page: bool,
+    push_enabled: bool,
+    reject_next_apply: bool,
+    lose_next_reply: bool,
+    applied: Vec<(String, Vec<RemoteDelta>)>,
 }
 
 pub struct FakeProvider {
@@ -175,6 +179,22 @@ impl FakeProvider {
         self.with_state(|state| state.oldest_valid_cursor = state.version + 1);
     }
 
+    pub fn enable_push(&self) {
+        self.with_state(|state| state.push_enabled = true);
+    }
+
+    pub fn reject_next_apply(&self) {
+        self.with_state(|state| state.reject_next_apply = true);
+    }
+
+    pub fn lose_next_apply_reply(&self) {
+        self.with_state(|state| state.lose_next_reply = true);
+    }
+
+    pub fn applied(&self) -> Vec<(String, Vec<RemoteDelta>)> {
+        self.with_state(|state| state.applied.clone())
+    }
+
     pub fn fail_next_request(&self, error: ProviderError) {
         self.with_state(|state| state.fail_next = Some(error));
     }
@@ -253,6 +273,69 @@ impl MailProvider for FakeProvider {
             organize: true,
             multi_membership: self.shape == Shape::Labels,
         }
+    }
+
+    fn supports_organizing_push(&self) -> bool {
+        self.with_state(|state| state.push_enabled)
+    }
+
+    fn apply<'a>(&'a self, operation: &'a RemoteOperation) -> ProviderFuture<'a, ApplyResult> {
+        Box::pin(async move {
+            self.begin_request()?;
+            let location = operation.locations.first().ok_or(ProviderError::Failed)?;
+            self.with_state(|state| {
+                let reference = &location.reference;
+                state
+                    .applied
+                    .push((reference.clone(), operation.deltas.clone()));
+                if std::mem::take(&mut state.reject_next_apply) {
+                    return Ok(ApplyResult::Rejected);
+                }
+                let Some(message) = state
+                    .messages
+                    .iter_mut()
+                    .find(|m| m.reference == *reference)
+                else {
+                    return Ok(ApplyResult::Obsolete);
+                };
+                let old_scope = self.scope_of(&message.mailboxes);
+                for delta in &operation.deltas {
+                    match delta {
+                        RemoteDelta::AddMailbox(mailbox) => {
+                            if !message.mailboxes.contains(mailbox) {
+                                message.mailboxes.push(mailbox.clone());
+                            }
+                        }
+                        RemoteDelta::RemoveMailbox(mailbox) => {
+                            message.mailboxes.retain(|value| value != mailbox)
+                        }
+                        RemoteDelta::SetUnread(unread) => message.unread = *unread,
+                    }
+                }
+                let new_scope = self.scope_of(&message.mailboxes);
+                state.version += 1;
+                let version = state.version;
+                if old_scope != new_scope {
+                    state
+                        .log
+                        .push((version, old_scope, reference.clone(), true));
+                }
+                state
+                    .log
+                    .push((version, new_scope.clone(), reference.clone(), false));
+                if std::mem::take(&mut state.lose_next_reply) {
+                    return Err(ProviderError::Temporary);
+                }
+                if new_scope == location.scope {
+                    Ok(ApplyResult::Applied)
+                } else {
+                    Ok(ApplyResult::Relocated(vec![RemoteLocation {
+                        scope: new_scope,
+                        reference: reference.clone(),
+                    }]))
+                }
+            })
+        })
     }
 
     fn mailboxes(&self) -> ProviderFuture<'_, Vec<RemoteMailbox>> {

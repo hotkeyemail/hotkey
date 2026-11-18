@@ -1,9 +1,11 @@
 import { Button } from "@hotkey/ui";
 import { AddIcon as Plus } from "@hotkey/ui/icons";
+import { useId, useState } from "react";
 import { describeError } from "../../lib/error";
 import { useAccountStatus, useConnectAccount, useDisconnectAccount } from "../../lib/mail";
 import type { AccountStatus } from "../../lib/tauri/generated/bindings";
 import { useUiPreferences } from "../ui-preferences";
+import { MailChanges } from "./mail-changes";
 
 export function AccountsSettings() {
   const { setOverlay } = useUiPreferences();
@@ -53,6 +55,8 @@ function accountStatusLabel(account: AccountStatus): string {
 }
 
 function AccountCard({ account }: { account: AccountStatus }) {
+  const [showChanges, setShowChanges] = useState(false);
+  const changesId = useId();
   const connect = useConnectAccount();
   const disconnect = useDisconnectAccount();
   const pending = connect.isPending || disconnect.isPending;
@@ -60,43 +64,56 @@ function AccountCard({ account }: { account: AccountStatus }) {
   const error = connect.error ?? disconnect.error;
 
   return (
-    <div className="account-card">
-      <div className="account-card-details">
-        <strong>{account.email}</strong>
-        <small role="status">{accountStatusLabel(account)}</small>
-        {account.remoteRevocationPending && (
-          <small>Google has not confirmed access was revoked.</small>
-        )}
-        {error && <p role="alert">{describeError(error)}</p>}
-      </div>
-      <div className="account-card-actions">
-        {canReconnect && (
+    <>
+      <div className="account-card">
+        <div className="account-card-details">
+          <strong>{account.email}</strong>
+          <small role="status">{accountStatusLabel(account)}</small>
+          {account.remoteRevocationPending && (
+            <small>Google has not confirmed access was revoked.</small>
+          )}
+          {error && <p role="alert">{describeError(error)}</p>}
+        </div>
+        <div className="account-card-actions">
           <Button
             variant="outline"
             size="sm"
-            disabled={pending || account.authentication === "connecting"}
-            onClick={() => {
-              disconnect.reset();
-              connect.mutate(account.id);
-            }}
+            aria-expanded={showChanges}
+            aria-controls={showChanges ? changesId : undefined}
+            aria-label={`Mail changes for ${account.email}`}
+            onClick={() => setShowChanges(!showChanges)}
           >
-            Reconnect
+            Mail changes
           </Button>
-        )}
-        {account.authentication === "authenticated" && (
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={pending}
-            onClick={() => {
-              connect.reset();
-              disconnect.mutate(account.id);
-            }}
-          >
-            Disconnect
-          </Button>
-        )}
+          {canReconnect && (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={pending || account.authentication === "connecting"}
+              onClick={() => {
+                disconnect.reset();
+                connect.mutate(account.id);
+              }}
+            >
+              Reconnect
+            </Button>
+          )}
+          {account.authentication === "authenticated" && (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={pending}
+              onClick={() => {
+                connect.reset();
+                disconnect.mutate(account.id);
+              }}
+            >
+              Disconnect
+            </Button>
+          )}
+        </div>
       </div>
-    </div>
+      {showChanges && <MailChanges accountId={account.id} id={changesId} />}
+    </>
   );
 }

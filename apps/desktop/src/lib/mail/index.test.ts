@@ -19,6 +19,7 @@ const { createQueryClient } = await import("../query");
 const {
   accountsQuery,
   inboxQuery,
+  mailOutboxQuery,
   NEWEST_PAGE,
   pagePositionFromSearch,
   organizeMessageMutation,
@@ -93,6 +94,26 @@ test("inbox pages are cached separately per account and position", async () => {
   expect(queryClient.getQueryData(inboxQuery(2, NEWEST_PAGE).queryKey)).toMatchObject({
     request: { accountId: 2, position: { kind: "newest" }, limit: 25 },
   });
+});
+
+test("mail change snapshots are scoped to the account and cursor", async () => {
+  const queryClient = createQueryClient();
+  const requests: unknown[] = [];
+  handle = async (_command, args) => {
+    requests.push(args);
+    return { entries: [], older: null, canPush: false };
+  };
+  await queryClient.ensureQueryData(mailOutboxQuery(1, null));
+  await queryClient.ensureQueryData(mailOutboxQuery(2, null));
+  await queryClient.ensureQueryData(mailOutboxQuery(1, "12"));
+  await queryClient.ensureQueryData(mailOutboxQuery(1, null));
+
+  expect(calls).toEqual(["mail_outbox", "mail_outbox", "mail_outbox"]);
+  expect(requests).toEqual([
+    { accountId: 1, before: null },
+    { accountId: 2, before: null },
+    { accountId: 1, before: "12" },
+  ]);
 });
 
 test("a star command replaces the session snapshot with Rust's response", async () => {

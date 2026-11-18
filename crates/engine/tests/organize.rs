@@ -2,12 +2,9 @@ mod common;
 
 use common::{TestEngine, TestResult, target};
 use hotkey_engine::{
-    AccountId, Change, Command, Engine, Error, Folder, MailboxId, MessageId, MessageTarget,
-    Outcome, PageRequest,
+    AccountId, Change, Command, Engine, Error, Folder, MessageId, MessageTarget, Outcome,
+    PageRequest,
 };
-
-/// The Inbox label every test account is created with.
-const INBOX: MailboxId = MailboxId(1);
 
 /// Two accounts with distinct mail, like a personal and a work account.
 async fn two_accounts() -> Result<TestEngine, Box<dyn std::error::Error>> {
@@ -39,8 +36,8 @@ async fn record(engine: &Engine, target: MessageTarget, change: Change) -> Resul
         change: change.clone(),
     };
     match engine.execute(command).await? {
-        Outcome::Recorded { undo } => Ok(undo),
-        Outcome::Unchanged => panic!("expected {change:?} to change the message"),
+        Outcome::Recorded { undo, .. } => Ok(undo),
+        Outcome::Unchanged | Outcome::Undone => panic!("expected {change:?} to change the message"),
     }
 }
 
@@ -49,13 +46,13 @@ async fn archive_leaves_the_inbox_and_undo_restores_it() -> TestResult {
     let test = two_accounts().await?;
     let engine = &test.engine;
     let undo = record(engine, target(1, 1), Change::Move(Folder::Archive)).await?;
-    assert_eq!(undo.change, Change::RestoreMailboxes(vec![INBOX]));
+    assert!(matches!(undo.change, Change::Undo(_)));
     assert_eq!(inbox_ids(engine, 1).await?, [2, 3, 4]);
     assert_eq!(inbox_total(engine, 1).await?, 239);
     let archived = engine.message(AccountId(1), MessageId(1)).await?;
     assert_eq!(archived.state.folder, Folder::Archive);
 
-    record(engine, undo.target, undo.change).await?;
+    assert_eq!(engine.execute(undo).await?, Outcome::Undone);
     assert_eq!(inbox_ids(engine, 1).await?, [1, 2, 3]);
     assert_eq!(inbox_total(engine, 1).await?, 240);
     Ok(())
@@ -66,7 +63,7 @@ async fn repeating_a_change_records_nothing() -> TestResult {
     let test = two_accounts().await?;
     let engine = &test.engine;
     let undo = record(engine, target(1, 1), Change::SetUnread(false)).await?;
-    assert_eq!(undo.change, Change::SetUnread(true));
+    assert!(matches!(undo.change, Change::Undo(_)));
     let repeated = Command {
         target: target(1, 1),
         change: Change::SetUnread(false),
@@ -85,7 +82,7 @@ async fn undo_restores_only_the_changed_property() -> TestResult {
     let undo_trash = record(engine, message, Change::Move(Folder::Trash)).await?;
     record(engine, message, Change::SetUnread(false)).await?;
 
-    record(engine, undo_trash.target, undo_trash.change).await?;
+    assert_eq!(engine.execute(undo_trash).await?, Outcome::Undone);
     let restored = engine.message(AccountId(1), MessageId(1)).await?;
     assert_eq!(restored.state.folder, Folder::Inbox);
     assert!(
@@ -170,7 +167,7 @@ async fn folder_accounts_move_between_folders_and_undo_to_the_original_folder() 
     let archived = engine.message(AccountId(1), message_id).await?;
     assert_eq!(archived.mailboxes, [archive]);
 
-    record(engine, undo.target, undo.change).await?;
+    assert_eq!(engine.execute(undo).await?, Outcome::Undone);
     let restored = engine.message(AccountId(1), message_id).await?;
     assert_eq!(
         restored.mailboxes,

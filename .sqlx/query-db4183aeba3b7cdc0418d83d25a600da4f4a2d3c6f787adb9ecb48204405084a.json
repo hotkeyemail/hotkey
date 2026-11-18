@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT COUNT(*) AS \"count!: i64\" FROM pending_operations",
+  "query": "SELECT COUNT(*) AS \"count!: i64\" FROM pending_operations WHERE status IN ('queued', 'failed', 'uncertain')",
   "describe": {
     "columns": [
       {
@@ -17,5 +17,5 @@
       false
     ]
   },
-  "hash": "588308bc0ef7a4e6ff6cdfd0dfc413d69eefc8ecdef3aead1c11ace47134a26f"
+  "hash": "db4183aeba3b7cdc0418d83d25a600da4f4a2d3c6f787adb9ecb48204405084a"
 }

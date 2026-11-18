@@ -152,7 +152,10 @@ The engine checks capabilities itself; a hidden button is never the only guard.
 - **Before push:** undo removes the operation from the outbox and restores local
   state. Pending operations on the same target coalesce (archive then unarchive
   cancels out).
-- **After push:** undo enqueues the compensating operation recorded in the receipt.
+- **After push:** undo resolves the receipt in the engine and enqueues the
+  compensating changes. It preserves newer local edits to the same fields.
+- **While awaiting confirmation:** organizing changes can be replayed safely,
+  but undo waits for the provider outcome before choosing how to reverse them.
 - **Send:** a configurable undo-send window (default 10 s; 0 disables) holds the
   message in the outbox. Once delivery begins, undo is no longer offered; a
   delivered message is never presented as recallable.

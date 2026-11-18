@@ -4,6 +4,7 @@ mod accounts;
 mod commands;
 mod developer;
 mod organize;
+mod outbox;
 mod persistence;
 mod session;
 mod shortcut_config;
@@ -30,6 +31,8 @@ pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             commands::inbox,
             commands::request_mail_sync,
             organize::organize_message,
+            outbox::mail_outbox,
+            outbox::resolve_mail_operation,
             session::session,
             session::toggle_star,
             session::update_draft,

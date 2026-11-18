@@ -15,6 +15,8 @@ fn main() {
             "open_developer_tools",
             "inbox",
             "organize_message",
+            "mail_outbox",
+            "resolve_mail_operation",
             "request_mail_sync",
             "session",
             "toggle_star",

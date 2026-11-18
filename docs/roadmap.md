@@ -99,12 +99,14 @@ for automated tests. Follows build steps 1–5 of the
 
 ### Commands and interface integration
 
-- [ ] Typed `Command` enum and `LocallyApplied` receipts for every core action;
-  engine-side capability checks with typed `Unsupported` rejections.
-- [ ] Outbox states (queued, synced, failed, uncertain, obsolete), coalescing of
-  unpushed operations and undo by cancellation or compensating operation.
-- [ ] Typed change events; the frontend invalidates query keys instead of using
-  time-based freshness.
+- [x] Typed archive, trash, move to Inbox and read-state commands with durable
+  receipts and engine-side capability checks.
+- [x] Organizing outbox with queued, synced, failed and obsolete states,
+  coalescing, retry and discard, and undo by cancellation or compensation.
+- [x] Desktop Mail changes shows operation state and uses typed account change
+  events to invalidate the affected inbox and outbox snapshots.
+- [ ] Extend commands and receipts to the rest of the core Gmail actions.
+  Uncertain delivery handling is part of sending in M2.
 - [x] Keyset pagination replacing offset pages: newest first by arrival, cursors
   of (arrival, account, message), stable while mail arrives, through IPC and the
   inbox route.
@@ -117,7 +119,7 @@ for automated tests. Follows build steps 1–5 of the
   metadata and raw MIME, and paged `history.list` with cursor-expiry handling.
 - [ ] On-demand attachment fetch and keep-offline support, tracked under M2.
 - [x] Polling with desktop focus and network-restoration triggers.
-- [ ] Wake synchronization after an outbox push.
+- [x] Wake a write-capable worker for queued changes and pull after pushing.
 - [ ] Provider adapter contract: capabilities, sync scopes, `changes_since`,
   paging, fetch, apply, send, draft operations, lookup by `Message-ID` and
   notification channels.

@@ -36,6 +36,8 @@ export const commands = {
 	/**  Requests an early poll from each running worker. */
 	requestMailSync: (options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("request_mail_sync", undefined, options)),
 	organizeMessage: (request: OrganizeRequest, options?: InvokeOptions) => typedError<OrganizeOutcome, CommandError>(__TAURI_INVOKE("organize_message", { request }, options)),
+	mailOutbox: (accountId: number, before: string | null, options?: InvokeOptions) => typedError<OutboxPage_Serialize, CommandError>(__TAURI_INVOKE("mail_outbox", { accountId, before }, options)),
+	resolveMailOperation: (accountId: number, operationId: string, resolution: OutboxResolution, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("resolve_mail_operation", { accountId, operationId, resolution }, options)),
 	session: (options?: InvokeOptions) => typedError<SessionPreview_Serialize, CommandError>(__TAURI_INVOKE("session", undefined, options)),
 	toggleStar: (target: MessageTarget, options?: InvokeOptions) => typedError<SessionPreview_Serialize, CommandError>(__TAURI_INVOKE("toggle_star", { target }, options)),
 	updateDraft: (draft: DraftPreview_Deserialize, options?: InvokeOptions) => typedError<SessionPreview_Serialize, CommandError>(__TAURI_INVOKE("update_draft", { draft }, options)),
@@ -92,10 +94,10 @@ export type AccountStatus_Serialize = {
 export type Authentication = "disconnected" | "connecting" | "authenticated" | "reconnectRequired" | "credentialsUnavailable";
 
 export type Change = { kind: "move"; folder: Folder } | { kind: "setUnread"; unread: boolean } | 
-/**  Only produced by the engine as an undo; the frontend sends it back unchanged. */
-{ kind: "restoreMailboxes"; mailboxIds: number[] };
+/**  A receipt from an earlier command. The engine resolves the inverse. */
+{ kind: "undo"; operationId: string };
 
-export type CommandError = { kind: "invalidPage" } | { kind: "unknownAccount" } | { kind: "readUnavailable" } | { kind: "messageNotFound" } | { kind: "mailboxNotFound" } | { kind: "sourceUnavailable" } | { kind: "previewTooLarge" } | { kind: "sessionUnavailable" } | { kind: "organizeUnavailable" };
+export type CommandError = { kind: "invalidPage" } | { kind: "unknownAccount" } | { kind: "readUnavailable" } | { kind: "messageNotFound" } | { kind: "mailboxNotFound" } | { kind: "sourceUnavailable" } | { kind: "previewTooLarge" } | { kind: "sessionUnavailable" } | { kind: "organizeUnavailable" } | { kind: "operationUnavailable" } | { kind: "operationInProgress" };
 
 export type Connection = "checking" | "online" | "offline";
 
@@ -151,14 +153,43 @@ export type MessageTarget = {
 export type OrganizeOutcome = 
 /**  The message was already in the requested state. */
 { kind: "unchanged" } | 
-/**  Sending `undo` back through `organize_message` restores the previous state. */
-{ kind: "recorded"; undo: OrganizeRequest };
+/**  Sending `undo` back to the engine cancels or compensates for the operation. */
+{ kind: "recorded"; operationId: string; undo: OrganizeRequest } | { kind: "undone" };
 
 export type OrganizeRequest = {
 	accountId: number,
 	messageId: number,
 	change: Change,
 };
+
+export type OutboxKind = "mailboxChange" | "markRead" | "markUnread";
+
+export type OutboxOperation = {
+	id: string,
+	messageId: number,
+	state: OutboxState,
+	kind: OutboxKind,
+	subject: string,
+	canUndo: boolean,
+};
+
+export type OutboxPage = OutboxPage_Serialize | OutboxPage_Deserialize;
+
+export type OutboxPage_Deserialize = {
+	entries: OutboxOperation[],
+	older?: string | null,
+	canPush: boolean,
+};
+
+export type OutboxPage_Serialize = {
+	entries: OutboxOperation[],
+	older: string | null,
+	canPush: boolean,
+};
+
+export type OutboxResolution = "retry" | "discard";
+
+export type OutboxState = "queued" | "synced" | "failed" | "uncertain" | "obsolete";
 
 export type Page = Page_Serialize | Page_Deserialize;
 

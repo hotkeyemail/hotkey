@@ -4,6 +4,7 @@
 //! Callers see typed reads and writes. SQLx types, SQL, migrations and connection
 //! handling stay inside this module.
 pub mod database;
+mod outbox;
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -14,7 +15,8 @@ use tokio::sync::{Mutex, MutexGuard};
 use crate::organize::{Delta, MembershipModel, Organizable, RoleMailboxes, plan};
 use crate::{
     AccountId, Change, Error, Mailbox, MailboxId, Message, MessageId, MessageState, NewMailbox,
-    NewMessage, Page, PageCursor, PagePosition, PageRequest, Role, SyncCoverage, ThreadId,
+    NewMessage, OperationId, Page, PageCursor, PagePosition, PageRequest, Role, SyncCoverage,
+    ThreadId,
 };
 
 const DATABASE_FILE: &str = "mail.sqlite";
@@ -207,81 +209,6 @@ async fn membership_of(
     rows.into_iter()
         .map(|id| id_from_column(id).map(MailboxId))
         .collect()
-}
-
-/// Applies `deltas` to the message and records them as one pending operation.
-async fn apply_deltas(
-    transaction: &mut WriteTransaction<'_>,
-    message_id: i64,
-    deltas: &[Delta],
-) -> Result<(), StoreError> {
-    let operation_id = sqlx::query_scalar!(
-        r#"INSERT INTO pending_operations (message_id) VALUES (?)
-           RETURNING operation_id AS "operation_id!""#,
-        message_id
-    )
-    .fetch_one(&mut **transaction)
-    .await?;
-
-    for delta in deltas {
-        match *delta {
-            Delta::AddMailbox(mailbox) => {
-                let mailbox_id = i64::from(mailbox.0);
-                sqlx::query!(
-                    "INSERT INTO message_mailboxes (message_id, mailbox_id) VALUES (?, ?)",
-                    message_id,
-                    mailbox_id
-                )
-                .execute(&mut **transaction)
-                .await?;
-                sqlx::query!(
-                    "INSERT INTO pending_deltas (operation_id, kind, mailbox_id)
-                     VALUES (?, 'add_mailbox', ?)",
-                    operation_id,
-                    mailbox_id
-                )
-                .execute(&mut **transaction)
-                .await?;
-            }
-            Delta::RemoveMailbox(mailbox) => {
-                let mailbox_id = i64::from(mailbox.0);
-                sqlx::query!(
-                    "DELETE FROM message_mailboxes WHERE message_id = ? AND mailbox_id = ?",
-                    message_id,
-                    mailbox_id
-                )
-                .execute(&mut **transaction)
-                .await?;
-                sqlx::query!(
-                    "INSERT INTO pending_deltas (operation_id, kind, mailbox_id)
-                     VALUES (?, 'remove_mailbox', ?)",
-                    operation_id,
-                    mailbox_id
-                )
-                .execute(&mut **transaction)
-                .await?;
-            }
-            Delta::SetUnread(unread) => {
-                let unread = i64::from(unread);
-                sqlx::query!(
-                    "UPDATE messages SET unread = ? WHERE message_id = ?",
-                    unread,
-                    message_id
-                )
-                .execute(&mut **transaction)
-                .await?;
-                sqlx::query!(
-                    "INSERT INTO pending_deltas (operation_id, kind, unread)
-                     VALUES (?, 'set_unread', ?)",
-                    operation_id,
-                    unread
-                )
-                .execute(&mut **transaction)
-                .await?;
-            }
-        }
-    }
-    Ok(())
 }
 
 impl AccountStore {
@@ -486,14 +413,13 @@ impl AccountStore {
     }
 
     /// Applies `change` and queues its deltas for synchronization in one
-    /// transaction. Returns the state from before, or `None` when the change would
-    /// not alter anything and nothing was written.
+    /// transaction. Returns its receipt ID, or `None` when nothing changed.
     pub(crate) async fn record(
         &self,
         id: MessageId,
         change: &Change,
         model: MembershipModel,
-    ) -> Result<Option<Organizable>, Error> {
+    ) -> Result<Option<OperationId>, Error> {
         let message_id = i64::from(id.0);
         let mut guard = self.writer.lock().await;
         let mut transaction = open_writer(&mut guard)?.begin().await?;
@@ -519,20 +445,30 @@ impl AccountStore {
             unread: unread != 0,
         };
         let roles = role_mailboxes(&mut transaction).await?;
-        let (_after, deltas) = plan(change, &before, &roles, model)?;
+        let (after, deltas) = plan(change, &before, &roles, model)?;
         if deltas.is_empty() {
             // Dropping the transaction rolls it back; nothing was written.
             return Ok(None);
         }
-        apply_deltas(&mut transaction, message_id, &deltas).await?;
+        let deleted: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM message_locations WHERE message_id = ?)
+                AND NOT EXISTS(SELECT 1 FROM message_locations WHERE message_id = ? AND remote_missing = 0)",
+        ).bind(message_id).bind(message_id).fetch_one(&mut *transaction).await?;
+        if deleted {
+            return Err(Error::OperationUnavailable);
+        }
+        outbox::save_initial_base(&mut transaction, message_id, &before).await?;
+        let id = outbox::record_deltas(&mut transaction, message_id, &deltas, true).await?;
+        outbox::write_projection(&mut transaction, message_id, &after).await?;
         transaction.commit().await?;
-        Ok(Some(before))
+        self.notify_change();
+        Ok(Some(id))
     }
 
     /// How many recorded operations the provider has not confirmed yet.
     pub(crate) async fn pending_operation_count(&self) -> Result<u32, StoreError> {
         let count =
-            sqlx::query_scalar!(r#"SELECT COUNT(*) AS "count!: i64" FROM pending_operations"#)
+            sqlx::query_scalar!(r#"SELECT COUNT(*) AS "count!: i64" FROM pending_operations WHERE status IN ('queued', 'failed', 'uncertain')"#)
                 .fetch_one(&self.readers)
                 .await?;
         u32::try_from(count).map_err(|_| StoreError::Corrupt)
@@ -559,6 +495,7 @@ struct SyncStateRow {
     recent_complete: i64,
 }
 
+#[derive(sqlx::FromRow)]
 struct DeltaRow {
     kind: String,
     mailbox_id: Option<i64>,
@@ -766,6 +703,7 @@ impl AccountStore {
         reference: &str,
         mailboxes: &BTreeSet<MailboxId>,
         unread: bool,
+        model: MembershipModel,
     ) -> Result<bool, StoreError> {
         let mut guard = self.writer.lock().await;
         let mut transaction = open_writer(&mut guard)?.begin().await?;
@@ -780,30 +718,6 @@ impl AccountStore {
             return Ok(false);
         };
 
-        let pending = sqlx::query_as!(
-            DeltaRow,
-            "SELECT kind, mailbox_id, unread FROM pending_deltas
-             JOIN pending_operations USING (operation_id)
-             WHERE pending_operations.message_id = ?
-             ORDER BY delta_id",
-            message_id
-        )
-        .fetch_all(&mut *transaction)
-        .await?;
-        let mut membership = mailboxes.clone();
-        let mut unread = unread;
-        for row in pending {
-            match delta_from_row(row)? {
-                Delta::AddMailbox(mailbox) => {
-                    membership.insert(mailbox);
-                }
-                Delta::RemoveMailbox(mailbox) => {
-                    membership.remove(&mailbox);
-                }
-                Delta::SetUnread(value) => unread = value,
-            }
-        }
-
         let restored = sqlx::query(
             "UPDATE message_locations SET remote_missing = 0 WHERE scope = ? AND reference = ? AND remote_missing = 1",
         )
@@ -811,47 +725,15 @@ impl AccountStore {
         .bind(reference)
         .execute(&mut *transaction)
         .await?;
-        let saved_unread: i64 =
-            sqlx::query_scalar("SELECT unread FROM messages WHERE message_id = ?")
-                .bind(message_id)
-                .fetch_one(&mut *transaction)
-                .await?;
-        if membership_of(&mut transaction, message_id).await? == membership
-            && saved_unread == i64::from(unread)
-        {
-            transaction.commit().await?;
-            if restored.rows_affected() > 0 {
-                self.notify_change();
-            }
-            return Ok(true);
-        }
-
-        sqlx::query!(
-            "DELETE FROM message_mailboxes WHERE message_id = ?",
-            message_id
-        )
-        .execute(&mut *transaction)
-        .await?;
-        for mailbox in membership {
-            let mailbox_id = i64::from(mailbox.0);
-            sqlx::query!(
-                "INSERT INTO message_mailboxes (message_id, mailbox_id) VALUES (?, ?)",
-                message_id,
-                mailbox_id
-            )
-            .execute(&mut *transaction)
-            .await?;
-        }
-        let unread = i64::from(unread);
-        sqlx::query!(
-            "UPDATE messages SET unread = ? WHERE message_id = ?",
+        let remote = Organizable {
+            membership: mailboxes.clone(),
             unread,
-            message_id
-        )
-        .execute(&mut *transaction)
-        .await?;
+        };
+        let changed = outbox::rebase(&mut transaction, message_id, remote, model).await?;
         transaction.commit().await?;
-        self.notify_change();
+        if changed || restored.rows_affected() > 0 {
+            self.notify_change();
+        }
         Ok(true)
     }
 
@@ -882,25 +764,16 @@ impl AccountStore {
         .fetch_one(&mut *transaction)
         .await?;
         if remaining == 1 {
-            // Pending user actions must survive even if the server copy vanished.
-            // Keep its location until an outbox can report the obsolete operation.
-            let pending: i64 =
-                sqlx::query_scalar("SELECT COUNT(*) FROM pending_operations WHERE message_id = ?")
-                    .bind(message_id)
-                    .fetch_one(&mut *transaction)
-                    .await?;
-            if pending > 0 {
-                let marked = sqlx::query(
-                    "UPDATE message_locations SET remote_missing = 1 WHERE scope = ? AND reference = ? AND remote_missing = 0",
-                )
-                .bind(scope)
-                .bind(reference)
-                .execute(&mut *transaction)
-                .await?;
+            let has_history: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM pending_operations WHERE message_id = ?)",
+            )
+            .bind(message_id)
+            .fetch_one(&mut *transaction)
+            .await?;
+            if has_history {
+                outbox::mark_obsolete(&mut transaction, message_id).await?;
                 transaction.commit().await?;
-                if marked.rows_affected() > 0 {
-                    self.notify_change();
-                }
+                self.notify_change();
                 return Ok(());
             }
         }
@@ -910,20 +783,6 @@ impl AccountStore {
             .execute(&mut *transaction)
             .await?;
         if remaining == 1 {
-            // Children before parents, so no foreign key is ever violated.
-            sqlx::query!(
-                "DELETE FROM pending_deltas WHERE operation_id IN
-                     (SELECT operation_id FROM pending_operations WHERE message_id = ?)",
-                message_id
-            )
-            .execute(&mut *transaction)
-            .await?;
-            sqlx::query!(
-                "DELETE FROM pending_operations WHERE message_id = ?",
-                message_id
-            )
-            .execute(&mut *transaction)
-            .await?;
             sqlx::query!(
                 "DELETE FROM message_mailboxes WHERE message_id = ?",
                 message_id

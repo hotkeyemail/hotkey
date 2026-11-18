@@ -199,7 +199,7 @@ async fn an_expired_cursor_rereads_the_scope_without_duplicates() -> TestResult 
 }
 
 #[tokio::test]
-async fn expired_cursor_removes_disappeared_copies_but_preserves_pending_work() -> TestResult {
+async fn expired_cursor_removes_disappeared_copies_and_marks_pending_work_obsolete() -> TestResult {
     for shape in SHAPES {
         let provider = FakeProvider::new(shape);
         provider.deliver("m1", "Deleted", 10);
@@ -234,7 +234,11 @@ async fn expired_cursor_removes_disappeared_copies_but_preserves_pending_work() 
         );
         assert_eq!(
             test.engine.unsent_work(ACCOUNT).await?.pending_operations,
-            1
+            0
+        );
+        assert_eq!(
+            test.engine.outbox(ACCOUNT, None).await?.entries[0].state,
+            hotkey_engine::OperationState::Obsolete
         );
     }
     Ok(())

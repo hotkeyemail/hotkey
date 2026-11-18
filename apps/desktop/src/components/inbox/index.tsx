@@ -119,7 +119,7 @@ function Inbox({ accountId, page: position }: { accountId: number; page: PagePos
     const index = messages.findIndex((item) => item.id === message.id);
     const neighbor = messages[index + 1] ?? messages[index - 1];
     const outcome = await sendOrganize({ accountId, messageId: message.id, change });
-    if (outcome === null || outcome.kind === "unchanged") {
+    if (outcome?.kind !== "recorded") {
       return;
     }
     setLastChange({ summary, undo: outcome.undo });
@@ -258,7 +258,7 @@ function Inbox({ accountId, page: position }: { accountId: number; page: PagePos
       {lastChange && (
         // Fixed to the bottom of the window, so it never shifts the mailbox grid.
         <div role="status" className="shortcut-status">
-          {lastChange.summary}.
+          {lastChange.summary} locally.
           <Button
             variant="ghost"
             size="sm"

@@ -8,7 +8,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::{Engine, Error, MailboxId, MessageTarget};
+use crate::{Engine, Error, MailboxId, MessageTarget, OperationId};
 
 /// Where a message appears for organizing, derived from its mailboxes: Trash wins
 /// over Inbox, and a message in neither is archived.
@@ -35,6 +35,8 @@ pub enum Change {
     /// Puts the message back in exactly these mailboxes. Undo uses it, so undoing
     /// a move also restores labels or folders the move removed.
     RestoreMailboxes(Vec<MailboxId>),
+    /// Undo a particular recording. The engine owns the inverse and validates its target.
+    Undo(OperationId),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,9 +50,13 @@ pub struct Command {
 pub enum Outcome {
     /// The message was already in the requested state; nothing was recorded.
     Unchanged,
-    /// The change was saved locally and awaits synchronization. Executing `undo`
-    /// records a new change that restores the previous state.
-    Recorded { undo: Command },
+    /// The change was saved locally and awaits synchronization.
+    Recorded {
+        operation_id: OperationId,
+        undo: Command,
+    },
+    /// The recorded action was cancelled or a compensating action was queued.
+    Undone,
 }
 
 /// One fact a pending operation sets, as synchronization will replay it.
@@ -107,6 +113,16 @@ pub(crate) enum MembershipModel {
     Folders,
 }
 
+impl MembershipModel {
+    pub(crate) fn from_capabilities(capabilities: crate::Capabilities) -> Self {
+        if capabilities.multi_membership {
+            Self::Labels
+        } else {
+            Self::Folders
+        }
+    }
+}
+
 /// The state after `change` and the deltas that get there from `before`.
 ///
 /// # Errors
@@ -119,6 +135,7 @@ pub(crate) fn plan(
     model: MembershipModel,
 ) -> Result<(Organizable, Vec<Delta>), Error> {
     let after = match change {
+        Change::Undo(_) => return Err(Error::OperationUnavailable),
         Change::SetUnread(unread) => Organizable {
             membership: before.membership.clone(),
             unread: *unread,
@@ -175,7 +192,7 @@ fn membership_after_move(
     Ok(next)
 }
 
-fn deltas_between(before: &Organizable, after: &Organizable) -> Vec<Delta> {
+pub(crate) fn deltas_between(before: &Organizable, after: &Organizable) -> Vec<Delta> {
     let mut deltas: Vec<Delta> = before
         .membership
         .difference(&after.membership)
@@ -193,12 +210,34 @@ fn deltas_between(before: &Organizable, after: &Organizable) -> Vec<Delta> {
     deltas
 }
 
-/// The change that restores `before` after `change` was applied.
-fn undo_of(change: &Change, before: &Organizable) -> Change {
-    match change {
-        Change::SetUnread(_) => Change::SetUnread(before.unread),
-        Change::Move(_) | Change::RestoreMailboxes(_) => {
-            Change::RestoreMailboxes(before.membership.iter().copied().collect())
+impl Delta {
+    pub(crate) fn apply(self, state: &mut Organizable, model: MembershipModel) {
+        match self {
+            Self::AddMailbox(mailbox) => {
+                if model == MembershipModel::Folders {
+                    state.membership.clear();
+                }
+                state.membership.insert(mailbox);
+            }
+            Self::RemoveMailbox(mailbox) => {
+                state.membership.remove(&mailbox);
+            }
+            Self::SetUnread(unread) => state.unread = unread,
+        }
+    }
+
+    pub(crate) fn inverse(self) -> Self {
+        match self {
+            Self::AddMailbox(mailbox) => Self::RemoveMailbox(mailbox),
+            Self::RemoveMailbox(mailbox) => Self::AddMailbox(mailbox),
+            Self::SetUnread(unread) => Self::SetUnread(!unread),
+        }
+    }
+
+    pub(crate) fn field(self) -> Option<MailboxId> {
+        match self {
+            Self::AddMailbox(mailbox) | Self::RemoveMailbox(mailbox) => Some(mailbox),
+            Self::SetUnread(_) => None,
         }
     }
 }
@@ -220,22 +259,27 @@ impl Engine {
         if !capabilities.organize {
             return Err(Error::OrganizeUnavailable);
         }
-        let model = if capabilities.multi_membership {
-            MembershipModel::Labels
-        } else {
-            MembershipModel::Folders
-        };
+        let model = MembershipModel::from_capabilities(capabilities);
         let store = open.store_or_unavailable()?;
 
-        let before = store.record(message_id, &command.change, model).await?;
-        let Some(before) = before else {
+        if let Change::Undo(operation_id) = command.change {
+            store
+                .undo_operation(message_id, operation_id, model)
+                .await?;
+            self.wake_outbox(account_id).await;
+            return Ok(Outcome::Undone);
+        }
+        let Some(operation_id) = store.record(message_id, &command.change, model).await? else {
             return Ok(Outcome::Unchanged);
         };
-        let undo = Command {
-            target: command.target,
-            change: undo_of(&command.change, &before),
-        };
-        Ok(Outcome::Recorded { undo })
+        self.wake_outbox(account_id).await;
+        Ok(Outcome::Recorded {
+            operation_id,
+            undo: Command {
+                target: command.target,
+                change: Change::Undo(operation_id),
+            },
+        })
     }
 }
 
@@ -327,7 +371,7 @@ mod tests {
         // Archiving from a custom folder must not undo into the Archive folder.
         let before = message_in(&[PROJECTS]);
         let change = Change::Move(Folder::Archive);
-        let undo = undo_of(&change, &before);
+        let undo = Change::RestoreMailboxes(before.membership.iter().copied().collect());
         assert_eq!(undo, Change::RestoreMailboxes(vec![PROJECTS]));
 
         let (archived, _) = plan(&change, &before, &FOLDER_ROLES, MembershipModel::Folders)?;
@@ -373,10 +417,7 @@ mod tests {
         )?;
         assert_eq!(after.membership, before.membership);
         assert_eq!(deltas, [Delta::SetUnread(false)]);
-        assert_eq!(
-            undo_of(&Change::SetUnread(false), &before),
-            Change::SetUnread(true)
-        );
+        assert_eq!(deltas[0].inverse(), Delta::SetUnread(true));
         Ok(())
     }
 }

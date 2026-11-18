@@ -9,7 +9,7 @@
 //!
 //! The worker runs passes until stopped: after each one it waits for the poll
 //! interval or a `sync_now` request, and backs off after temporary failures.
-//! It pushes no local changes yet; the outbox arrives with build step 4.
+//! Push-capable adapters drain a bounded outbox batch before pulling mail.
 use std::collections::BTreeSet;
 use std::hash::{BuildHasher, RandomState};
 use std::sync::Arc;
@@ -18,10 +18,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::sync::{Notify, Semaphore, watch};
 use tokio::task::JoinHandle;
 
-use crate::mime;
 use crate::provider::{MailProvider, ProviderError, RemoteState};
 use crate::store::{AccountStore, SyncState};
 use crate::{AccountId, Engine, Error, NewMailbox, NewMessage, RemoteLocation};
+use crate::{mime, organize::MembershipModel};
 
 /// How much to fetch and how often. Every value is a setting, not a constant.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -150,6 +150,7 @@ async fn synchronize(
     let _synchronization = store.synchronization.lock().await;
     report(SyncActivity::CheckingMailboxes);
     store_mailboxes(store, provider).await?;
+    let more_push_work = crate::outbox::push_outbox(store, provider).await?;
     let scopes = provider.scopes().await?;
     let mut states = Vec::with_capacity(scopes.len());
     for scope in &scopes {
@@ -160,7 +161,7 @@ async fn synchronize(
         backfill_pending |=
             advance_backfill(store, provider, settings, scope, state, report).await?;
     }
-    Ok(backfill_pending)
+    Ok(more_push_work || backfill_pending)
 }
 
 async fn store_mailboxes(
@@ -480,6 +481,7 @@ async fn refresh(
         return Ok(());
     }
     let mailbox_ids = store.mailbox_references().await?;
+    let model = MembershipModel::from_capabilities(provider.capabilities());
     for state in provider.states(scope, &known).await? {
         let mailboxes: BTreeSet<_> = state
             .mailboxes
@@ -487,7 +489,7 @@ async fn refresh(
             .filter_map(|reference| mailbox_ids.get(reference).copied())
             .collect();
         store
-            .apply_remote_state(scope, &state.reference, &mailboxes, state.unread)
+            .apply_remote_state(scope, &state.reference, &mailboxes, state.unread, model)
             .await?;
     }
     Ok(())
@@ -585,6 +587,7 @@ pub(crate) struct Worker {
     stop: watch::Sender<bool>,
     wake: Arc<Notify>,
     backfill_paused: watch::Sender<bool>,
+    can_push: bool,
     task: JoinHandle<()>,
 }
 
@@ -608,6 +611,7 @@ pub(crate) fn spawn_worker(
     settings: SyncSettings,
     observer: SyncObserver,
 ) -> Worker {
+    let can_push = provider.supports_organizing_push();
     let (stop, mut stopped) = watch::channel(false);
     let (backfill_paused, paused) = watch::channel(false);
     let wake = Arc::new(Notify::new());
@@ -670,6 +674,7 @@ pub(crate) fn spawn_worker(
         stop,
         wake,
         backfill_paused,
+        can_push,
         task,
     }
 }
@@ -760,6 +765,23 @@ impl Engine {
     /// Wakes running workers when the desktop regains focus or connectivity.
     pub async fn sync_active_accounts(&self) {
         for worker in self.workers.lock().await.values() {
+            worker.sync_now();
+        }
+    }
+
+    /// Reports whether the account currently has a worker that can push edits.
+    pub async fn can_push_changes(&self, account: AccountId) -> bool {
+        self.workers
+            .lock()
+            .await
+            .get(&account)
+            .is_some_and(|worker| worker.can_push && !worker.task.is_finished())
+    }
+
+    pub(crate) async fn wake_outbox(&self, account: AccountId) {
+        if let Some(worker) = self.workers.lock().await.get(&account)
+            && worker.can_push
+        {
             worker.sync_now();
         }
     }

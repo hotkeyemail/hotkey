@@ -845,6 +845,34 @@
     flex-wrap: wrap;
     gap: 8px;
   }
+  .mail-changes {
+    margin-bottom: 20px;
+    padding: 12px 16px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+  }
+  .mail-changes ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .mail-changes li {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding-block: 8px;
+  }
+  .mail-changes li + li {
+    border-top: 1px solid var(--line);
+  }
+  .mail-change-subject,
+  .mail-change-status {
+    display: block;
+    font-size: 12px;
+  }
+  .mail-change-status {
+    color: var(--muted-text);
+  }
   .settings-callout {
     display: flex;
     gap: 12px;
