@@ -1,0 +1,360 @@
+//! Connect, reconnect, cancel, disconnect and remove, with startup recovery.
+//!
+//! SQLite and the OS credential store cannot share a transaction, so every
+//! operation orders its writes so that an interruption at any step leaves a state
+//! that [`hotkey_engine::account::recover`] can repair:
+//!
+//! - Connect stores a hidden `Pending` record, then credentials, then marks the
+//!   account authenticated. Success is acknowledged only after all three.
+//! - Disconnect stops provider access (and records that revocation is owed) before
+//!   deleting credentials, so a crash never leaves a usable account without
+//!   credentials, or credentials the user believes are gone.
+//!
+//! One async mutex serializes the multi-step writes. It is never held while waiting
+//! for the user, only while storing results.
+use std::{sync::Arc, time::Duration};
+
+use hotkey_engine::{
+    AccountId,
+    account::{Recovery, RemoteRevocation, StoredAuthentication, recover},
+};
+use tokio::sync::{Mutex, watch};
+
+use super::{
+    LifecycleError,
+    attempts::{AttemptGuard, AttemptOutcome, AttemptTarget, Attempts, Participation},
+    credentials::Credentials,
+    provider::{AuthorizationRequest, AuthorizedAccount, IdentityProvider},
+    status::StatusHub,
+};
+use crate::persistence::{AccountRecord, Persistence};
+
+#[derive(Debug, Clone, Copy)]
+pub struct LifecycleConfig {
+    /// How long an interactive authorization may run before it is abandoned.
+    pub attempt_timeout: Duration,
+    /// How long to wait for the provider to confirm a revocation.
+    pub revocation_timeout: Duration,
+}
+
+impl Default for LifecycleConfig {
+    fn default() -> Self {
+        Self {
+            attempt_timeout: Duration::from_secs(5 * 60),
+            revocation_timeout: Duration::from_secs(10),
+        }
+    }
+}
+
+pub struct AccountLifecycle {
+    persistence: Arc<Persistence>,
+    credentials: Credentials,
+    provider: Arc<dyn IdentityProvider>,
+    status: Arc<StatusHub>,
+    attempts: Arc<Attempts>,
+    /// Serializes multi-step writes across SQLite and the credential store.
+    pub(super) commit: Mutex<()>,
+    config: LifecycleConfig,
+}
+
+impl AccountLifecycle {
+    /// Loads stored accounts, repairs anything an earlier run left half-done, and
+    /// publishes the initial status.
+    ///
+    /// # Errors
+    /// Returns `StorageUnavailable` if accounts cannot be read or repaired.
+    pub async fn start(
+        persistence: Arc<Persistence>,
+        credentials: Credentials,
+        provider: Arc<dyn IdentityProvider>,
+        config: LifecycleConfig,
+    ) -> Result<Self, LifecycleError> {
+        let status = Arc::new(StatusHub::default());
+        let lifecycle = Self {
+            attempts: Attempts::new(Arc::clone(&status)),
+            persistence,
+            credentials,
+            provider,
+            status,
+            commit: Mutex::new(()),
+            config,
+        };
+        lifecycle.recover_accounts().await?;
+        Ok(lifecycle)
+    }
+
+    pub fn status(&self) -> &StatusHub {
+        &self.status
+    }
+
+    async fn recover_accounts(&self) -> Result<(), LifecycleError> {
+        for record in self.persistence.accounts().await? {
+            let presence = self.credentials.presence(record.id).await;
+            match recover(record.authentication, presence) {
+                Recovery::Keep => self.status.show(&record, false),
+                Recovery::CredentialsUnavailable => self.status.show(&record, true),
+                Recovery::FinalizeSetup => {
+                    self.persistence
+                        .mark_authenticated(record.id, &record.email)
+                        .await?;
+                    self.show_stored(record.id).await?;
+                }
+                Recovery::DiscardPendingSetup => self.persistence.delete_account(record.id).await?,
+                Recovery::RequireReconnect => {
+                    self.persistence
+                        .set_authentication(record.id, StoredAuthentication::ReconnectRequired)
+                        .await?;
+                    self.show_stored(record.id).await?;
+                }
+                Recovery::DeleteStrayCredentials => {
+                    // A failure leaves harmless leftovers on a disconnected account;
+                    // the next startup tries again.
+                    let _ = self.credentials.delete(record.id).await;
+                    self.status.show(&record, false);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Connects a new account (`None`) or reconnects an existing one.
+    ///
+    /// Repeated starts for the same target join the running attempt. Connecting an
+    /// identity that is already stored updates that account instead of adding one.
+    /// Success is returned only after credentials and metadata are both stored.
+    ///
+    /// # Errors
+    /// See [`LifecycleError`]. On any error the previously stored account, if any,
+    /// keeps its state.
+    pub async fn connect(&self, target: Option<AccountId>) -> Result<AccountId, LifecycleError> {
+        let (attempt_target, login_hint) = match target {
+            Some(id) => {
+                let record = self.acknowledged_account(id).await?;
+                (AttemptTarget::Existing(id), Some(record.email))
+            }
+            None => (AttemptTarget::New, None),
+        };
+        match self.attempts.begin(attempt_target) {
+            Participation::Follower(outcome) => wait_for_outcome(outcome).await,
+            Participation::Driver(mut guard) => {
+                let outcome = self.drive(&mut guard, target, login_hint).await;
+                guard.finish(outcome);
+                outcome
+            }
+        }
+    }
+
+    /// Cancels a running attempt. Late provider results are then ignored.
+    pub fn cancel_connect(&self, target: Option<AccountId>) {
+        self.attempts.cancel(attempt_target(target));
+    }
+
+    async fn drive(
+        &self,
+        guard: &mut AttemptGuard,
+        target: Option<AccountId>,
+        login_hint: Option<String>,
+    ) -> AttemptOutcome {
+        let authorized = self.authorize(guard, login_hint).await?;
+
+        let _commit = self.commit.lock().await;
+        // A cancel, timeout or disconnect can land between the provider answering and
+        // this point. Its result must not connect the account.
+        if !guard.is_current() {
+            self.discard_authorization(authorized).await;
+            return Err(LifecycleError::Cancelled);
+        }
+        self.store_authorization(target, authorized).await
+    }
+
+    async fn authorize(
+        &self,
+        guard: &mut AttemptGuard,
+        login_hint: Option<String>,
+    ) -> Result<AuthorizedAccount, LifecycleError> {
+        let request = AuthorizationRequest { login_hint };
+        // Losing a branch drops the provider future, which must cancel its flow.
+        tokio::select! {
+            result = self.provider.authorize(request) => result.map_err(LifecycleError::from),
+            () = guard.cancelled() => Err(LifecycleError::Cancelled),
+            () = tokio::time::sleep(self.config.attempt_timeout) => Err(LifecycleError::TimedOut),
+        }
+    }
+
+    /// Stores a verified authorization. The caller holds the commit lock.
+    async fn store_authorization(
+        &self,
+        target: Option<AccountId>,
+        authorized: AuthorizedAccount,
+    ) -> AttemptOutcome {
+        let existing = match target {
+            Some(id) => {
+                let record = self.acknowledged_account(id).await?;
+                if record.identity != authorized.identity {
+                    // Never replace an account with a different identity.
+                    self.discard_authorization(authorized).await;
+                    return Err(LifecycleError::IdentityMismatch);
+                }
+                Some(record)
+            }
+            None => {
+                self.persistence
+                    .account_by_identity(&authorized.identity)
+                    .await?
+            }
+        };
+
+        let AuthorizedAccount {
+            identity,
+            email,
+            credentials,
+        } = authorized;
+        let id = match existing {
+            Some(record) => {
+                self.credentials.write(record.id, credentials).await?;
+                record.id
+            }
+            None => {
+                let record = self
+                    .persistence
+                    .insert_pending_account(&identity, &email)
+                    .await?;
+                if let Err(error) = self.credentials.write(record.id, credentials).await {
+                    // Best effort: if this fails, startup recovery discards the
+                    // unacknowledged record because it has no credentials.
+                    let _ = self.persistence.delete_account(record.id).await;
+                    return Err(error.into());
+                }
+                record.id
+            }
+        };
+
+        // The acknowledgment: only now is the account reported as connected.
+        self.persistence.mark_authenticated(id, &email).await?;
+        self.show_stored(id).await?;
+        Ok(id)
+    }
+
+    /// Revokes credentials that were obtained but will not be kept.
+    async fn discard_authorization(&self, authorized: AuthorizedAccount) {
+        // Best effort. These credentials were never stored, so there is nothing for
+        // the user to act on if revocation fails; the failed attempt is reported.
+        let revoke = self.provider.revoke(&authorized.credentials);
+        let _ = tokio::time::timeout(self.config.revocation_timeout, revoke).await;
+    }
+
+    /// Stops provider access and deletes local credentials, keeping local mail and
+    /// work. Revocation failures stay visible in the account status.
+    ///
+    /// # Errors
+    /// Returns `CredentialStoreUnavailable` if credentials could not be read or
+    /// deleted. The account is still marked disconnected in that case.
+    pub async fn disconnect(&self, id: AccountId) -> Result<RemoteRevocation, LifecycleError> {
+        // Invalidate any authorization in flight so a late result cannot reconnect.
+        self.attempts.cancel(AttemptTarget::Existing(id));
+
+        let credentials = {
+            let _commit = self.commit.lock().await;
+            let record = self.acknowledged_account(id).await?;
+            let read = self.credentials.read(id).await;
+            // An unreadable store may still hold credentials, so revocation stays owed.
+            let revocation_owed = record.remote_revocation_pending || !matches!(read, Ok(None));
+            self.persistence
+                .mark_disconnected(id, revocation_owed)
+                .await?;
+            self.show_stored(id).await?;
+
+            let credentials = read?;
+            if credentials.is_some() {
+                self.credentials.delete(id).await?;
+            }
+            credentials
+        };
+
+        let Some(credentials) = credentials else {
+            return Ok(RemoteRevocation::NotNeeded);
+        };
+        let revoke = self.provider.revoke(&credentials);
+        match tokio::time::timeout(self.config.revocation_timeout, revoke).await {
+            Ok(Ok(())) => {
+                let _commit = self.commit.lock().await;
+                self.persistence.clear_revocation_pending(id).await?;
+                self.show_stored(id).await?;
+                Ok(RemoteRevocation::Revoked)
+            }
+            Ok(Err(_)) | Err(_) => Ok(RemoteRevocation::Failed),
+        }
+    }
+
+    /// Permanently removes the account record after disconnecting it.
+    ///
+    /// This is destructive: callers must have shown the user that local data tied to
+    /// the account, especially unsent drafts and pending operations, will be lost.
+    /// No such data exists yet; add that check when drafts are stored.
+    ///
+    /// # Errors
+    /// The account is kept if its credentials cannot be deleted, so they are not
+    /// orphaned in the credential store.
+    pub async fn remove(&self, id: AccountId) -> Result<RemoteRevocation, LifecycleError> {
+        let revocation = self.disconnect(id).await?;
+        let _commit = self.commit.lock().await;
+        self.persistence.delete_account(id).await?;
+        self.status.hide(id);
+        Ok(revocation)
+    }
+
+    /// Records that the provider rejected an account's credentials. Cached mail and
+    /// local work are kept; operations needing authorization must pause.
+    ///
+    /// # Errors
+    /// Returns `UnknownAccount` or `StorageUnavailable`.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "called when a provider request is rejected, which needs a real provider adapter"
+        )
+    )]
+    pub async fn credentials_rejected(&self, id: AccountId) -> Result<(), LifecycleError> {
+        let _commit = self.commit.lock().await;
+        let record = self.acknowledged_account(id).await?;
+        if record.authentication != StoredAuthentication::Authenticated {
+            return Ok(());
+        }
+        self.persistence
+            .set_authentication(id, StoredAuthentication::ReconnectRequired)
+            .await?;
+        self.show_stored(id).await
+    }
+
+    /// An account that exists and has been acknowledged to the user.
+    async fn acknowledged_account(&self, id: AccountId) -> Result<AccountRecord, LifecycleError> {
+        match self.persistence.account(id).await? {
+            Some(record) if record.authentication != StoredAuthentication::Pending => Ok(record),
+            Some(_) | None => Err(LifecycleError::UnknownAccount),
+        }
+    }
+
+    /// Publishes the stored state of an account to observers.
+    async fn show_stored(&self, id: AccountId) -> Result<(), LifecycleError> {
+        let record = self
+            .persistence
+            .account(id)
+            .await?
+            .ok_or(LifecycleError::UnknownAccount)?;
+        self.status.show(&record, false);
+        Ok(())
+    }
+}
+
+fn attempt_target(target: Option<AccountId>) -> AttemptTarget {
+    target.map_or(AttemptTarget::New, AttemptTarget::Existing)
+}
+
+async fn wait_for_outcome(mut outcome: watch::Receiver<Option<AttemptOutcome>>) -> AttemptOutcome {
+    match outcome.wait_for(Option::is_some).await {
+        Ok(finished) => (*finished).unwrap_or(Err(LifecycleError::Cancelled)),
+        // The attempt ended without publishing an outcome: it was cancelled.
+        Err(_) => Err(LifecycleError::Cancelled),
+    }
+}

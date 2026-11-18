@@ -1,0 +1,29 @@
+{
+  "identifier": "trusted-main",
+  "description": "Only the trusted desktop window can query synthetic mail and operate its drag regions.",
+  "windows": ["main"],
+  "permissions": [
+    "allow-accounts",
+    "allow-account-status",
+    "allow-watch-account-status",
+    "allow-connect-account",
+    "allow-cancel-connect-account",
+    "allow-disconnect-account",
+    "allow-remove-account",
+    "allow-bridge-ping",
+    "allow-open-developer-tools",
+    "allow-developer-tools-available",
+    "allow-inbox",
+    "allow-session",
+    "allow-toggle-star",
+    "allow-update-draft",
+    "allow-discard-draft",
+    "allow-prepare-reply",
+    "allow-load-shortcuts",
+    "allow-save-shortcuts",
+    "allow-set-window-chrome",
+    "allow-window-ready",
+    "core:window:allow-start-dragging",
+    "core:window:allow-internal-toggle-maximize"
+  ]
+}

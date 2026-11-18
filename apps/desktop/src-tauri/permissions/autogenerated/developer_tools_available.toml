@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-developer-tools-available"
+description = "Enables the developer_tools_available command without any pre-configured scope."
+commands.allow = ["developer_tools_available"]
+
+[[permission]]
+identifier = "deny-developer-tools-available"
+description = "Denies the developer_tools_available command without any pre-configured scope."
+commands.deny = ["developer_tools_available"]

@@ -1,0 +1,246 @@
+//! Desktop shortcut preference schema. Keyboard context and resolution stay in the UI.
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use specta::Type;
+
+use crate::shortcuts::ShortcutStorageError;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ShortcutCommandId {
+    ExitSettings,
+    ListTop,
+    ToggleSidebar,
+    Commands,
+    Compose,
+    Settings,
+    Shortcuts,
+    Inbox,
+    Filter,
+    Next,
+    Previous,
+    First,
+    Last,
+    Reply,
+    ReplyAll,
+    Forward,
+    Star,
+    Archive,
+    Trash,
+    Send,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ShortcutPreset {
+    Superhuman,
+    Gmail,
+    Outlook,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(deny_unknown_fields)]
+pub struct ShortcutOverrides {
+    pub superhuman: BTreeMap<ShortcutCommandId, Vec<String>>,
+    pub gmail: BTreeMap<ShortcutCommandId, Vec<String>>,
+    pub outlook: BTreeMap<ShortcutCommandId, Vec<String>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ShortcutConfig {
+    pub version: u8,
+    pub preset: ShortcutPreset,
+    pub single_keys: bool,
+    pub overrides: ShortcutOverrides,
+}
+
+impl ShortcutConfig {
+    /// Validate persisted schema invariants independently of the browser.
+    /// Conflicts remain editable: UI resolution disables ambiguous bindings.
+    pub fn validate(&self) -> Result<(), ShortcutStorageError> {
+        if self.version != 1 {
+            return Err(ShortcutStorageError::InvalidConfig);
+        }
+        for overrides in [
+            &self.overrides.superhuman,
+            &self.overrides.gmail,
+            &self.overrides.outlook,
+        ] {
+            for bindings in overrides.values() {
+                if bindings.len() > 8 || bindings.iter().any(|binding| !valid_binding(binding)) {
+                    return Err(ShortcutStorageError::InvalidConfig);
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+fn valid_binding(binding: &str) -> bool {
+    // JavaScript's limit counts UTF-16 code units, so persisted limits agree.
+    if binding.encode_utf16().count() > 100 {
+        return false;
+    }
+    let strokes: Vec<_> = binding.split(' ').collect();
+    (1..=4).contains(&strokes.len()) && strokes.into_iter().all(valid_stroke)
+}
+
+fn valid_stroke(stroke: &str) -> bool {
+    let mut parts: Vec<_> = stroke.split('+').collect();
+    let Some(key) = parts.pop() else {
+        return false;
+    };
+    let named_key = matches!(
+        key,
+        "ArrowDown"
+            | "ArrowUp"
+            | "ArrowLeft"
+            | "ArrowRight"
+            | "Home"
+            | "End"
+            | "PageUp"
+            | "PageDown"
+            | "Enter"
+            | "Delete"
+            | "Backspace"
+            | "Tab"
+            | "Escape"
+            | "Space"
+    );
+    let function_key = key.strip_prefix('F').is_some_and(|number| {
+        number
+            .parse::<u8>()
+            .is_ok_and(|number| (1..=12).contains(&number))
+            && !number.starts_with('0')
+    });
+    let character_key = key.chars().count() == 1
+        && !key.chars().any(char::is_whitespace)
+        && key != "+"
+        && key.to_lowercase() == key;
+    if !named_key && !function_key && !character_key {
+        return false;
+    }
+    if parts.contains(&"Mod") && parts.contains(&"Ctrl") {
+        return false;
+    }
+    let modifiers = ["Mod", "Ctrl", "Alt", "Shift"];
+    let mut previous = None;
+    for modifier in parts {
+        let Some(index) = modifiers
+            .iter()
+            .position(|candidate| *candidate == modifier)
+        else {
+            return false;
+        };
+        if previous.is_some_and(|previous| previous >= index) {
+            return false;
+        }
+        previous = Some(index);
+    }
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn config() -> ShortcutConfig {
+        ShortcutConfig {
+            version: 1,
+            preset: ShortcutPreset::Superhuman,
+            single_keys: true,
+            overrides: ShortcutOverrides {
+                superhuman: BTreeMap::new(),
+                gmail: BTreeMap::new(),
+                outlook: BTreeMap::new(),
+            },
+        }
+    }
+
+    #[test]
+    fn preserves_version_one_schema_and_explicit_removals() {
+        let mut original = config();
+        original
+            .overrides
+            .gmail
+            .insert(ShortcutCommandId::Compose, Vec::new());
+        original
+            .overrides
+            .outlook
+            .insert(ShortcutCommandId::ReplyAll, vec!["Mod+Shift+r".into()]);
+        let json = serde_json::to_string(&original).expect("serialize preferences");
+        assert!(json.contains("\"singleKeys\":true"));
+        assert!(json.contains("\"replyAll\""));
+        let restored: ShortcutConfig = serde_json::from_str(&json).expect("read preferences");
+        assert_eq!(restored, original);
+        assert_eq!(restored.validate(), Ok(()));
+    }
+
+    #[test]
+    fn rejects_unsupported_versions_and_unbounded_or_malformed_bindings() {
+        let mut preferences = config();
+        preferences.version = 2;
+        assert_eq!(
+            preferences.validate(),
+            Err(ShortcutStorageError::InvalidConfig)
+        );
+        preferences.version = 1;
+        for invalid in [
+            "",
+            "Mod+Ctrl+k",
+            "Shift+Mod+k",
+            "Mod+Mod+k",
+            "F01",
+            "g  i",
+            "g g g g g",
+            "A",
+        ] {
+            preferences
+                .overrides
+                .superhuman
+                .insert(ShortcutCommandId::Compose, vec![invalid.into()]);
+            assert_eq!(
+                preferences.validate(),
+                Err(ShortcutStorageError::InvalidConfig),
+                "{invalid}"
+            );
+        }
+        preferences
+            .overrides
+            .superhuman
+            .insert(ShortcutCommandId::Compose, vec!["c".into(); 9]);
+        assert_eq!(
+            preferences.validate(),
+            Err(ShortcutStorageError::InvalidConfig)
+        );
+    }
+
+    #[test]
+    fn rejects_unknown_commands_and_presets_at_deserialization() {
+        for json in [
+            r#"{"version":1,"preset":"unknown","singleKeys":true,"overrides":{"superhuman":{},"gmail":{},"outlook":{}}}"#,
+            r#"{"version":1,"preset":"gmail","singleKeys":true,"overrides":{"superhuman":{"unknown":["x"]},"gmail":{},"outlook":{}}}"#,
+        ] {
+            assert!(serde_json::from_str::<ShortcutConfig>(json).is_err());
+        }
+    }
+
+    #[test]
+    fn accepts_valid_sequences_and_unicode_keys_without_resolving_conflicts() {
+        for binding in ["g g", "Mod+Shift+r", "Ctrl+]", "ArrowDown", "F12", "é", "?"] {
+            assert!(valid_binding(binding), "{binding}");
+        }
+        let mut preferences = config();
+        preferences
+            .overrides
+            .superhuman
+            .insert(ShortcutCommandId::Compose, vec!["c".into()]);
+        preferences
+            .overrides
+            .superhuman
+            .insert(ShortcutCommandId::Reply, vec!["c".into()]);
+        assert_eq!(preferences.validate(), Ok(()));
+    }
+}

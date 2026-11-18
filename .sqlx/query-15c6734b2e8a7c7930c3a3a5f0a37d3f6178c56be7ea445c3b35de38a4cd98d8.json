@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE accounts SET state = 'disconnected', remote_revocation_pending = ?\n             WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "15c6734b2e8a7c7930c3a3a5f0a37d3f6178c56be7ea445c3b35de38a4cd98d8"
+}

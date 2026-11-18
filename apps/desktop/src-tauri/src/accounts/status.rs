@@ -1,0 +1,191 @@
+//! Account status observation: one snapshot plus pushed changes.
+//!
+//! The hub holds the latest status in a `tokio::sync::watch` channel. That gives the
+//! guarantees observers need without extra machinery:
+//!
+//! - A subscriber's first value is the current snapshot, so no update falls between
+//!   "read the snapshot" and "start listening".
+//! - Only the latest value is retained: memory is bounded, and a slow or reconnecting
+//!   observer simply sees the newest snapshot instead of replaying history.
+//! - Every change carries a higher `revision`, so a stale snapshot can be rejected.
+//! - Dropping the receiver releases the subscription.
+use std::{
+    collections::BTreeMap,
+    sync::{Mutex, MutexGuard, PoisonError},
+};
+
+use hotkey_engine::{
+    AccountId,
+    account::{AccountStatus, Authentication, Connection, StoredAuthentication},
+};
+use tokio::sync::watch;
+
+use super::attempts::AttemptTarget;
+use crate::persistence::AccountRecord;
+
+/// Everything observers need, replaced as a whole on each change.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StatusSnapshot {
+    /// Starts at 0 and increases with every visible change.
+    pub revision: u64,
+    /// Acknowledged accounts in ID order.
+    pub accounts: Vec<AccountStatus>,
+    /// A connection attempt for an account that has no record yet is in progress.
+    pub new_account_attempt_active: bool,
+}
+
+struct Entry {
+    email: String,
+    stored: StoredAuthentication,
+    credentials_unavailable: bool,
+    remote_revocation_pending: bool,
+    connection: Connection,
+    attempt_in_progress: bool,
+}
+
+impl Entry {
+    fn status(&self, id: AccountId) -> AccountStatus {
+        AccountStatus {
+            id,
+            email: self.email.clone(),
+            authentication: Authentication::derive(
+                self.stored,
+                self.attempt_in_progress,
+                self.credentials_unavailable,
+            ),
+            connection: self.connection,
+            remote_revocation_pending: self.remote_revocation_pending,
+        }
+    }
+}
+
+#[derive(Default)]
+struct State {
+    revision: u64,
+    accounts: BTreeMap<AccountId, Entry>,
+    new_account_attempt_active: bool,
+}
+
+impl State {
+    fn visible_accounts(&self) -> Vec<AccountStatus> {
+        self.accounts
+            .iter()
+            .map(|(id, entry)| entry.status(*id))
+            .collect()
+    }
+}
+
+pub struct StatusHub {
+    state: Mutex<State>,
+    sender: watch::Sender<StatusSnapshot>,
+}
+
+impl Default for StatusHub {
+    fn default() -> Self {
+        let (sender, _) = watch::channel(StatusSnapshot {
+            revision: 0,
+            accounts: Vec::new(),
+            new_account_attempt_active: false,
+        });
+        Self {
+            state: Mutex::new(State::default()),
+            sender,
+        }
+    }
+}
+
+impl StatusHub {
+    pub fn snapshot(&self) -> StatusSnapshot {
+        self.sender.borrow().clone()
+    }
+
+    /// The receiver's current value is the latest snapshot; later changes follow.
+    pub fn subscribe(&self) -> watch::Receiver<StatusSnapshot> {
+        self.sender.subscribe()
+    }
+
+    /// Shows an acknowledged account, keeping its runtime-only connection and
+    /// attempt state. Unacknowledged (`Pending`) setup is never shown.
+    pub fn show(&self, record: &AccountRecord, credentials_unavailable: bool) {
+        self.change(|state| {
+            if record.authentication == StoredAuthentication::Pending {
+                state.accounts.remove(&record.id);
+                return;
+            }
+            let previous = state.accounts.get(&record.id);
+            let connection = previous.map_or(Connection::Checking, |entry| entry.connection);
+            let attempt_in_progress = previous.is_some_and(|entry| entry.attempt_in_progress);
+            state.accounts.insert(
+                record.id,
+                Entry {
+                    email: record.email.clone(),
+                    stored: record.authentication,
+                    credentials_unavailable,
+                    remote_revocation_pending: record.remote_revocation_pending,
+                    connection,
+                    attempt_in_progress,
+                },
+            );
+        });
+    }
+
+    pub fn hide(&self, id: AccountId) {
+        self.change(|state| {
+            state.accounts.remove(&id);
+        });
+    }
+
+    /// Records reachability learned from a real provider request or network change.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "called by synchronization, which does not exist yet"
+        )
+    )]
+    pub fn set_connection(&self, id: AccountId, connection: Connection) {
+        self.change(|state| {
+            if let Some(entry) = state.accounts.get_mut(&id) {
+                entry.connection = connection;
+            }
+        });
+    }
+
+    pub(super) fn set_attempt_in_progress(&self, target: AttemptTarget, in_progress: bool) {
+        self.change(|state| match target {
+            AttemptTarget::New => state.new_account_attempt_active = in_progress,
+            AttemptTarget::Existing(id) => {
+                if let Some(entry) = state.accounts.get_mut(&id) {
+                    entry.attempt_in_progress = in_progress;
+                }
+            }
+        });
+    }
+
+    /// Applies a change and publishes a new revision only if observers would see a
+    /// difference. Publishing happens under the lock so revisions arrive in order.
+    fn change(&self, apply: impl FnOnce(&mut State)) {
+        let mut state = self.lock();
+        let accounts_before = state.visible_accounts();
+        let attempt_before = state.new_account_attempt_active;
+
+        apply(&mut state);
+
+        let accounts_after = state.visible_accounts();
+        if accounts_after == accounts_before && state.new_account_attempt_active == attempt_before {
+            return;
+        }
+        state.revision += 1;
+        self.sender.send_replace(StatusSnapshot {
+            revision: state.revision,
+            accounts: accounts_after,
+            new_account_attempt_active: state.new_account_attempt_active,
+        });
+    }
+
+    fn lock(&self) -> MutexGuard<'_, State> {
+        // Every mutation leaves the state consistent before it can panic, so a
+        // poisoned lock does not mean corrupt data.
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
