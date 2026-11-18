@@ -119,7 +119,7 @@ Each proposal must state:
 
 Research and read-only inspection may proceed without approval. A named candidate or roadmap preference is permission to evaluate, not blanket permission for arbitrary packages or versions. Do not re-request approval already given for a concrete dependency and scope. Report automatically resolved transitive changes with the approved adoption; unexpected service/license requirements or material scope changes need a revised proposal.
 
-No mandatory proprietary infrastructure services. Required additional services must be open source and runnable locally. OS SDKs/system components and the user's email provider are accepted exceptions. Local fixture development and ordinary tests must not require provider accounts.
+No mandatory proprietary infrastructure services. Required additional services must be open source and runnable locally. OS SDKs/system components and the user's email provider are accepted exceptions. Ordinary automated tests must not require provider accounts; they use fake providers. Running the app for development may require a provider test account (see `docs/decisions.md`).
 
 ## Rust safety and reliability
 

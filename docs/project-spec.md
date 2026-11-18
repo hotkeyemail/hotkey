@@ -92,4 +92,4 @@ Start with permission-based commands and selected-message actions. Defer a marke
 
 ## Open-source policy
 
-Prefer a copyleft application license so distributed modifications remain open. Exact license selection is deferred until dependency compatibility review. Document a clean-machine setup without mandatory accounts for unrelated infrastructure. Live provider testing necessarily requires a test email account; local fixture-based development must not.
+Prefer a copyleft application license so distributed modifications remain open. Exact license selection is deferred until dependency compatibility review. Document a clean-machine setup without mandatory accounts for unrelated infrastructure. Live provider testing and running the app for development require a test email account (Gmail until a local IMAP server is supported); ordinary automated tests must not. See the [decision](decisions.md#accounts-drive-the-engine-providers-first--2026-11-18).

@@ -30,8 +30,9 @@ start so the shared design is not Gmail-shaped.
 15. [Runtime and lifecycle](#runtime-and-lifecycle)
 16. [Testing](#testing)
 17. [Build order](#build-order)
-18. [Dependency candidates](#dependency-candidates)
-19. [Relationship to existing code](#relationship-to-existing-code)
+18. [Accounts integration](#accounts-integration)
+19. [Dependency candidates](#dependency-candidates)
+20. [Relationship to existing code](#relationship-to-existing-code)
 
 ## Responsibilities and boundaries
 
@@ -469,17 +470,42 @@ for not-yet-downloaded history is deferred and not designed.
 
 ## Build order
 
-1. Domain model, per-account schema and store in the engine; engine-owned reads
-   replace the synthetic source and the desktop `persistence/mail.rs` store.
-2. Fake providers (Gmail-like, IMAP-like), synchronization loops, outbox and
-   scheduler.
-3. Commands, receipts, undo and change events wired into the desktop.
-4. Storage gate as automated tests.
-5. Gmail adapter: reading, incremental sync, backfill.
+Revised 2026-11-18 so development starts with real providers
+([decision](decisions.md#accounts-drive-the-engine-providers-first--2026-11-18)).
+
+1. Move mail storage into the engine and let the account lifecycle drive it:
+   `accounts/<id>/` layout, open/start/pause/remove interface, access-token
+   interface, synchronization status, removal of the demo accounts, Gmail
+   full-access consent at sign-in and real sign-in in onboarding.
+2. Domain model and schema: mailbox sets with roles, logical messages with
+   locations, threads, keyset pagination.
+3. Gmail adapter read path together with the synchronization core (scopes,
+   cursors, initial sync, incremental sync, backfill, scheduler), with the
+   Gmail-like and IMAP-like fake providers for tests.
+4. Commands, outbox, undo and change events wired into the desktop.
+5. Storage gate as automated tests.
 6. Gmail actions, sending and uncertain-send recovery; begin dogfooding.
 7. Draft synchronization.
 8. Relay (`apps/relay`) and the Gmail relay channel.
 9. IMAP/SMTP adapter (M4), validating the shared contract.
+
+## Accounts integration
+
+The account lifecycle decides whether an account exists and is authenticated;
+the engine owns its mail.
+
+| Lifecycle event | Engine response |
+| --- | --- |
+| Startup recovery | Open every non-removed account's store (local mail readable while disconnected); start workers only for authenticated accounts. |
+| Connect acknowledged | Create the store, start the worker, begin initial sync. |
+| Reconnect, same identity | Resume the worker; mail and outbox kept. |
+| Refresh rejected during sync | Report to `credentials_rejected`; reconnect required; worker paused, outbox kept. |
+| Disconnect | Pause the worker, then the lifecycle deletes credentials; local mail kept. |
+| Remove | Engine reports unsent drafts and pending operations for the confirmation; removal recorded as pending, `accounts/<id>/` deleted, then the row; startup sweeps interrupted removals. |
+
+Sign-in requests `openid email https://mail.google.com/`. The engine obtains
+access tokens through an interface implemented by desktop Rust from the Keychain
+refresh token; tokens stay in memory.
 
 ## Dependency candidates
 
@@ -501,7 +527,7 @@ dependencies, not a new adoption.
 
 - `crates/engine` today has pure account rules, an async `Mailbox` seam, an
   organizing `Command`/`Change` model with a single `Folder`, a session preview and
-  synthetic fixtures. The single-folder model becomes set membership with roles;
+  synthetic demo accounts. The demo accounts are removed in build step 1. The single-folder model becomes set membership with roles;
   `PageRequest { offset, limit }` becomes keyset pagination.
 - `apps/desktop/src-tauri/src/persistence/mail.rs` stores message state and
   pending changes per account. Its content moves into the engine store in build

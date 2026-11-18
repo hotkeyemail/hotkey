@@ -15,7 +15,9 @@ Roadmap restructured on 2026-11-18 to follow that design.
   passed on a development client (2026-11-18). Not yet wired into the onboarding
   UI.
 - **Engine:** pure account rules, an async `Mailbox` seam, a first organizing
-  command slice (archive, trash, read state, undo) and synthetic message content.
+  command slice (archive, trash, read state, undo) and synthetic demo accounts,
+  which are being removed in favor of real providers
+  ([decision](decisions.md#accounts-drive-the-engine-providers-first--2026-11-18)).
 - **Storage:** per-account `mail.sqlite` in desktop Rust holds message state and
   pending changes only, ahead of the storage gate. No headers, bodies, attachments
   or search are stored yet.
@@ -40,10 +42,25 @@ Exit: demonstrated production interaction, isolation and accessibility with
 measured limitations. A successful build alone does not establish acceptance.
 Several items depend on real content from M1 and M2.
 
-## M1 — Engine foundation and the offline experience
+## M1 — Engine foundation and Gmail reading
 
-Build the provider-agnostic engine against fake providers. Follows build steps 1–4
-of the [engine design](email-engine-design.md#build-order).
+Build the provider-agnostic engine directly against Gmail, with fake providers
+for automated tests. Follows build steps 1–5 of the
+[engine design](email-engine-design.md#build-order).
+
+### Accounts drive the engine
+
+- [x] Durable account lifecycle, recovery and status observation in Rust.
+- [x] macOS Keychain credential store and Google OAuth adapter (identity scopes).
+- [x] Live Google sign-in on a development client.
+- [ ] Lifecycle events open, start, pause and remove engine accounts under
+  `accounts/<id>/`, with removal disclosure and an interrupted-removal sweep.
+- [ ] Engine access-token interface implemented from the Keychain refresh token.
+- [ ] Synchronization status dimension fed by the engine.
+- [ ] Request `https://mail.google.com/` with `openid email` at sign-in; existing
+  identity-only accounts reconnect once.
+- [ ] Replace the simulated onboarding sign-in with the real lifecycle.
+- [ ] Remove the synthetic demo accounts and `fixture-mail/` databases.
 
 ### Domain and storage
 
@@ -74,8 +91,13 @@ of the [engine design](email-engine-design.md#build-order).
 - [ ] Account scope × role/mailbox queries supporting unified and per-account
   layouts; unified as the multi-account default; sidebar layout preference.
 
-### Synchronization core (fake providers)
+### Gmail reading and synchronization core
 
+- [ ] `crates/gmail` read path: mailbox and role mapping, labels, `threadId`,
+  message and attachment fetches, `history.list` incremental sync with
+  `CursorExpired` handling (dependencies need approval).
+- [ ] Polling notification channel with focus, network-restore and post-push
+  triggers.
 - [ ] Provider adapter contract: capabilities, sync scopes, `changes_since`,
   paging, fetch, apply, send, draft operations, lookup by `Message-ID` and
   notification channels.
@@ -95,7 +117,8 @@ of the [engine design](email-engine-design.md#build-order).
 
 ### Reading, composing and search
 
-- [ ] Synthetic fixtures, including malformed MIME, large threads and large attachments.
+- [ ] Synthetic test fixtures for the fake providers, including malformed MIME,
+  large threads and large attachments.
 - [ ] MIME parsing, text extraction and HTML sanitization in the engine
   (dependencies need approval).
 - [ ] Navigation, reading and threading from engine storage.
@@ -109,30 +132,17 @@ of the [engine design](email-engine-design.md#build-order).
   mixed load, checkpoint and FTS maintenance, crash and restart, multiple
   accounts. Record results in [storage-design.md](storage-design.md).
 
-Exit: core workflows work offline against fake providers, drafts and pending
-operations survive forced restart, and shared behavior tests pass for both fakes.
+Exit: a connected Gmail account syncs recent mail and backfills history, reading
+and search work offline afterwards, local drafts and pending operations survive
+forced restart, and shared behavior tests pass for both fakes.
 
 ## M2 — Make Gmail usable daily
 
-Follows build steps 5–7 of the engine design. The storage gate must pass before
-dogfooding.
+Follows build steps 6–7 of the engine design. The storage gate (M1) must pass
+before dogfooding.
 
-### Accounts
-
-- [x] Durable account lifecycle, recovery and status observation in Rust.
-- [x] macOS Keychain credential store and Google OAuth adapter (identity scopes).
-- [x] Live Google sign-in on a development client.
-- [ ] Replace the simulated onboarding sign-in and wire account status into the UI.
-- [ ] Incremental authorization for Gmail scopes when synchronization starts.
-- [ ] Research restricted-scope verification and distribution requirements for the
-  official OAuth client.
-
-### Gmail adapter (`crates/gmail`)
-
-- [ ] Reading: mailbox and role mapping, labels, `threadId`, recent-first initial
-  sync, backfill and `history.list` incremental sync with `CursorExpired` handling.
-- [ ] Polling notification channel with focus, network-restore and post-push
-  triggers.
+- [ ] Research restricted-scope verification and the security assessment for
+  `https://mail.google.com/` on the official OAuth client.
 - [ ] Actions: archive, move, label, read state, star, trash, permanent delete.
 - [ ] Sending through `messages.send`, undo-send window and uncertain-send
   recovery through `rfc822msgid:` lookup.
