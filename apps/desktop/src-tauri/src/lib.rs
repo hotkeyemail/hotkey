@@ -3,6 +3,7 @@ mod account_management;
 mod accounts;
 mod commands;
 mod developer;
+mod organize;
 mod persistence;
 mod session;
 mod shortcut_config;
@@ -25,6 +26,7 @@ pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             developer::developer_tools_available,
             developer::open_developer_tools,
             commands::inbox,
+            organize::organize_message,
             session::session,
             session::toggle_star,
             session::update_draft,

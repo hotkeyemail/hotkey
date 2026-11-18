@@ -32,6 +32,7 @@ export const commands = {
 	developerToolsAvailable: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("developer_tools_available", undefined, options),
 	openDeveloperTools: (options?: InvokeOptions) => typedError<null, DeveloperError>(__TAURI_INVOKE("open_developer_tools", undefined, options)),
 	inbox: (request: InboxRequest, options?: InvokeOptions) => typedError<Page, CommandError>(__TAURI_INVOKE("inbox", { request }, options)),
+	organizeMessage: (request: OrganizeRequest, options?: InvokeOptions) => typedError<OrganizeOutcome, CommandError>(__TAURI_INVOKE("organize_message", { request }, options)),
 	session: (options?: InvokeOptions) => typedError<SessionPreview_Serialize, CommandError>(__TAURI_INVOKE("session", undefined, options)),
 	toggleStar: (target: MessageTarget, options?: InvokeOptions) => typedError<SessionPreview_Serialize, CommandError>(__TAURI_INVOKE("toggle_star", { target }, options)),
 	updateDraft: (draft: DraftPreview_Deserialize, options?: InvokeOptions) => typedError<SessionPreview_Serialize, CommandError>(__TAURI_INVOKE("update_draft", { draft }, options)),
@@ -68,6 +69,8 @@ export type AccountStatus = {
 
 export type Authentication = "disconnected" | "connecting" | "authenticated" | "reconnectRequired" | "credentialsUnavailable";
 
+export type Change = { kind: "move"; folder: Folder } | { kind: "setUnread"; unread: boolean };
+
 export type CommandError = { kind: "invalidPage" } | { kind: "unknownAccount" } | { kind: "duplicateAccount" } | { kind: "readUnavailable" } | { kind: "messageNotFound" } | { kind: "sourceUnavailable" } | { kind: "previewTooLarge" } | { kind: "sessionUnavailable" } | { kind: "organizeUnavailable" };
 
 export type Connection = "checking" | "online" | "offline";
@@ -90,6 +93,8 @@ export type DraftPreview_Serialize = {
 	body: string,
 };
 
+export type Folder = "inbox" | "archive" | "trash";
+
 export type InboxRequest = {
 	accountId: number,
 	offset: number,
@@ -107,6 +112,18 @@ export type Message = {
 export type MessageTarget = {
 	accountId: number,
 	messageId: number,
+};
+
+export type OrganizeOutcome = 
+/**  The message was already in the requested state. */
+{ kind: "unchanged" } | 
+/**  Sending `undo` back through `organize_message` restores the previous state. */
+{ kind: "recorded"; undo: OrganizeRequest };
+
+export type OrganizeRequest = {
+	accountId: number,
+	messageId: number,
+	change: Change,
 };
 
 export type Page = {
