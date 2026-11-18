@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT messages.message_id AS \"message_id!\", thread_id, received_at,\n                              sender, subject, body, body_complete, unread,\n                              (SELECT group_concat(mailbox_id) FROM message_mailboxes AS membership\n                               WHERE membership.message_id = messages.message_id)\n                                  AS \"mailbox_ids?: String\"\n                       FROM messages\n                       JOIN message_mailboxes ON message_mailboxes.message_id = messages.message_id\n                       WHERE message_mailboxes.mailbox_id = ?\n                         AND (received_at, messages.message_id) < (?, ?)\n                       ORDER BY received_at DESC, messages.message_id DESC\n                       LIMIT ?",
+  "query": "SELECT messages.message_id AS \"message_id!\", thread_id, received_at,\n                              sender, subject, body, body_complete, unread,\n                              (SELECT group_concat(mailbox_id) FROM message_mailboxes AS membership\n                               WHERE membership.message_id = messages.message_id)\n                                  AS \"mailbox_ids?: String\"\n                       FROM messages\n                       WHERE EXISTS (SELECT 1 FROM message_mailboxes AS member\n                                     WHERE member.message_id = messages.message_id\n                                       AND member.mailbox_id = ?)\n                         AND (received_at, messages.message_id) > (?, ?)\n                       ORDER BY received_at ASC, messages.message_id ASC\n                       LIMIT ?",
   "describe": {
     "columns": [
       {
@@ -113,5 +113,5 @@
       true
     ]
   },
-  "hash": "11ea0e8307af2d1f5e33070d74cb53ba714ef645fb242e46a0c923a5fbdba426"
+  "hash": "f1422933f7d565974461c895e8687d97f3e539fb11d884499af97a64d1217804"
 }

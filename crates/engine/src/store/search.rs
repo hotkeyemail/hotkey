@@ -17,6 +17,10 @@ impl AccountStore {
         // No Trash mailbox yet: no message can be in it. IDs start at 1.
         let trash = roles.trash.map_or(0, |trash| i64::from(trash.0));
         let limit = i64::from(limit);
+        // Two steps: pick the newest matches by ID alone, then read whole messages
+        // for just those. Sorting full rows would drag every match's body, up to
+        // tens of kilobytes each, through the sorter before the limit applies:
+        // 330 ms against 2,000 matches at 100,000 messages.
         let rows = sqlx::query_as!(
             MessageRow,
             r#"SELECT messages.message_id AS "message_id!", messages.thread_id,
@@ -25,15 +29,20 @@ impl AccountStore {
                       (SELECT group_concat(mailbox_id) FROM message_mailboxes AS membership
                        WHERE membership.message_id = messages.message_id)
                           AS "mailbox_ids?: String"
-               FROM mail_search JOIN messages ON messages.message_id = mail_search.rowid
-               WHERE mail_search MATCH ?1
-                 AND EXISTS (SELECT 1 FROM message_mailboxes AS member
-                             WHERE member.message_id = messages.message_id)
-                 AND NOT EXISTS (SELECT 1 FROM message_mailboxes AS trashed
-                                 WHERE trashed.message_id = messages.message_id
-                                   AND trashed.mailbox_id = ?2)
-               ORDER BY messages.received_at DESC, messages.message_id DESC
-               LIMIT ?3"#,
+               FROM messages
+               WHERE messages.message_id IN (
+                   SELECT found.message_id
+                   FROM mail_search
+                   JOIN messages AS found ON found.message_id = mail_search.rowid
+                   WHERE mail_search MATCH ?1
+                     AND EXISTS (SELECT 1 FROM message_mailboxes AS member
+                                 WHERE member.message_id = found.message_id)
+                     AND NOT EXISTS (SELECT 1 FROM message_mailboxes AS trashed
+                                     WHERE trashed.message_id = found.message_id
+                                       AND trashed.mailbox_id = ?2)
+                   ORDER BY found.received_at DESC, found.message_id DESC
+                   LIMIT ?3)
+               ORDER BY messages.received_at DESC, messages.message_id DESC"#,
             expression,
             trash,
             limit

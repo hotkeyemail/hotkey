@@ -128,6 +128,34 @@ impl AccountStore {
         }
     }
 
+    /// Folds the write-ahead log into the database and, when no reader is using
+    /// it, restarts the log from the beginning so it stops growing.
+    ///
+    /// SQLite can only restart the log while no reader holds an older snapshot.
+    /// During a long import with a person constantly reading, that moment never
+    /// comes by itself, and a log of many megabytes slows every read. This asks
+    /// for it between sync passes, waiting only briefly for readers: the writer
+    /// is held meanwhile, so a long wait would stall the person's own edits.
+    /// Best effort: a busy database just tries again after the next pass.
+    pub(crate) async fn checkpoint(&self) {
+        const PATIENCE: &str = "PRAGMA busy_timeout = 100";
+        let restored = format!(
+            "PRAGMA busy_timeout = {}",
+            database::BUSY_TIMEOUT.as_millis()
+        );
+        let mut guard = self.writer.lock().await;
+        let Ok(writer) = open_writer(&mut guard) else {
+            return;
+        };
+        let _ = sqlx::query(PATIENCE).execute(&mut *writer).await;
+        let _ = sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
+            .execute(&mut *writer)
+            .await;
+        let _ = sqlx::query(sqlx::AssertSqlSafe(restored))
+            .execute(&mut *writer)
+            .await;
+    }
+
     /// Closes every connection so the database files can be deleted. Later reads
     /// and writes fail with `Unavailable`.
     pub(crate) async fn close(&self) {

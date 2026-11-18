@@ -36,6 +36,8 @@ pub(super) async fn synchronize(
         backfill_pending |=
             advance_backfill(store, provider, settings, scope, state, report).await?;
     }
+    // Between passes nothing is mid-write, which is when the log can be reset.
+    store.checkpoint().await;
     Ok(more_push_work || backfill_pending)
 }
 

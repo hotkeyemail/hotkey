@@ -18,7 +18,7 @@ use sqlx::{
 use tokio::sync::Mutex;
 
 const READER_LIMIT: u32 = 2;
-const BUSY_TIMEOUT: Duration = Duration::from_secs(2);
+pub(super) const BUSY_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// An open database: the single writer and the read-only pool.
 pub struct Database {

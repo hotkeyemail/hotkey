@@ -595,3 +595,156 @@ async fn deleting_a_message_removes_its_thread_unless_another_message_shares_it(
     assert_eq!(thread_count(&store).await?, 0);
     Ok(())
 }
+
+/// Limits the database to its current size, as a full disk would, or lifts the
+/// limit. SQLite then fails any write that needs a new page.
+async fn limit_database_size(
+    store: &AccountStore,
+    limit_to_current_size: bool,
+) -> Result<(), StoreError> {
+    let mut guard = store.writer.lock().await;
+    let writer = super::open_writer(&mut guard)?;
+    let pages: i64 = sqlx::query_scalar("PRAGMA page_count")
+        .fetch_one(&mut *writer)
+        .await?;
+    let limit = if limit_to_current_size {
+        pages
+    } else {
+        1_073_741_823
+    };
+    // PRAGMA does not take bound parameters. `limit` is an integer computed above.
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "PRAGMA max_page_count = {limit}"
+    )))
+    .execute(&mut *writer)
+    .await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_full_disk_refuses_the_write_whole_and_everything_stored_stays_intact() -> TestResult {
+    let directory = DisposableDirectory::new("disk-full")?;
+    let (store, [inbox, ..]) = labelled_store(&directory.0).await?;
+    store
+        .add_messages(&[message(1, &[inbox]), message(2, &[inbox])])
+        .await?;
+    limit_database_size(&store, true).await?;
+
+    // A message that cannot fit: neither the row nor its search entry, thread or
+    // mailbox membership may be half-saved.
+    let large = NewMessage {
+        body: "needle ".repeat(300_000),
+        ..located(3, &[inbox], "too-big")
+    };
+    let refused = store.add_messages(&[large]).await;
+
+    assert!(
+        matches!(refused, Err(Error::SourceUnavailable)),
+        "a write that cannot be saved is reported, never acknowledged"
+    );
+    let page = store.inbox_page(ACCOUNT, first_page()?).await?;
+    assert_eq!(page.total, 2, "nothing was partly stored");
+    assert_eq!(thread_count(&store).await?, 2);
+    let hits = store.search("\"needle\"*", 10).await?;
+    assert!(hits.is_empty(), "no search entry without its message");
+
+    // Space comes back: the same write now succeeds, and the file is sound.
+    limit_database_size(&store, false).await?;
+    let retried = NewMessage {
+        body: "needle ".repeat(300_000),
+        ..located(3, &[inbox], "too-big")
+    };
+    store.add_messages(&[retried]).await?;
+    assert_eq!(store.inbox_page(ACCOUNT, first_page()?).await?.total, 3);
+    assert_eq!(store.search("\"needle\"*", 10).await?.len(), 1);
+    // Raises an error if the index disagrees with the messages it covers.
+    let mut guard = store.writer.lock().await;
+    let writer = super::open_writer(&mut guard)?;
+    sqlx::query("INSERT INTO mail_search (mail_search, rank) VALUES ('integrity-check', 1)")
+        .execute(writer)
+        .await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_body_downloaded_later_becomes_searchable_and_the_old_text_is_forgotten() -> TestResult {
+    let directory = DisposableDirectory::new("search-update")?;
+    let (store, [inbox, ..]) = labelled_store(&directory.0).await?;
+    let header_only = NewMessage {
+        subject: "Contract".into(),
+        body: String::new(),
+        ..located(1, &[inbox], "m1")
+    };
+    store.add_header(&header_only).await?;
+    assert_eq!(
+        store.search("\"contract\"*", 10).await?.len(),
+        1,
+        "the subject is indexed"
+    );
+    assert!(
+        store.search("\"warranty\"*", 10).await?.is_empty(),
+        "no body yet"
+    );
+
+    let downloaded = crate::mime::ParsedMessage {
+        sender: "Ana".into(),
+        subject: "Contract renewal".into(),
+        body: "The warranty clause changed.".into(),
+        sent_at: None,
+        message_id: None,
+    };
+    store.complete_body("account", "m1", &downloaded).await?;
+
+    assert_eq!(
+        store.search("\"warranty\"*", 10).await?.len(),
+        1,
+        "the body is indexed"
+    );
+    assert_eq!(
+        store.search("\"renewal\"*", 10).await?.len(),
+        1,
+        "the new subject is indexed"
+    );
+    Ok(())
+}
+
+/// Rows SQLite modified on this connection so far, counting the work triggers do.
+async fn total_changes(connection: &mut SqliteConnection) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar("SELECT total_changes()")
+        .fetch_one(connection)
+        .await
+}
+
+#[tokio::test]
+async fn read_state_changes_cost_no_index_maintenance_but_text_changes_do() -> TestResult {
+    let directory = DisposableDirectory::new("search-untouched")?;
+    let (store, [inbox, ..]) = labelled_store(&directory.0).await?;
+    let ids = store.add_messages(&[message(1, &[inbox])]).await?;
+    let id = i64::from(ids[0].0);
+    let mut guard = store.writer.lock().await;
+    let writer = super::open_writer(&mut guard)?;
+
+    let before = total_changes(writer).await?;
+    sqlx::query("UPDATE messages SET unread = 0 WHERE message_id = ?")
+        .bind(id)
+        .execute(&mut *writer)
+        .await?;
+    let read_state_cost = total_changes(writer).await? - before;
+
+    let before = total_changes(writer).await?;
+    sqlx::query("UPDATE messages SET subject = 'Changed subject' WHERE message_id = ?")
+        .bind(id)
+        .execute(&mut *writer)
+        .await?;
+    let text_cost = total_changes(writer).await? - before;
+
+    assert_eq!(
+        read_state_cost, 1,
+        "marking read changes only the message row"
+    );
+    assert!(
+        text_cost > 1,
+        "changing the subject must reindex it (positive control), cost {text_cost}"
+    );
+    Ok(())
+}
