@@ -9,9 +9,11 @@ import {
 } from "@hotkey/ui";
 import {
   ArchiveIcon,
+  CheckIcon,
   ChevronDownIcon,
   ChevronLeftIcon,
   ChevronUpIcon,
+  CircleIcon,
   ForwardIcon,
   type IconProps,
   InboxIcon,
@@ -53,6 +55,10 @@ const actionIcons: Record<ActionId, ComponentType<IconProps>> = {
   star: StarIcon,
   archive: ArchiveIcon,
   trash: TrashIcon,
+  toggleRead: CircleIcon,
+  markRead: CheckIcon,
+  markUnread: CircleIcon,
+  undo: ChevronLeftIcon,
   send: SentIcon,
   openDeveloperTools: TerminalIcon,
   checkForUpdates: RefreshCwIcon,

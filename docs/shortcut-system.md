@@ -20,8 +20,10 @@ are deferred.
 
 The command menu, help, editor and shortcut hints derive labels from the catalog
 and effective bindings. Unavailable actions explain their reason and never fall
-through to another action. Archive, trash and send remain unavailable in this
-scaffold; compose/reply/forward are session-only previews and stars are temporary.
+through to another action. Archive, trash, read state and undo are recorded by
+Rust (see [decisions](decisions.md#organizing-commands-in-the-desktop--2026-11-18));
+send remains unavailable, compose/reply/forward are session-only previews and
+stars are temporary.
 
 ## Resolution and protection
 
@@ -78,15 +80,16 @@ Verified against official product documentation during implementation:
 
 - [Superhuman keyboard reference](https://download.superhuman.com/Superhuman%20Keyboard%20Shortcuts.pdf):
   C compose, G then I inbox, J/K navigation, R reply, Enter reply-all, F forward,
-  S star, E archive and # trash. Enter reply-all is reader-only and never
-  overrides native button/link activation.
+  S star, E archive and # trash, U mark read or unread, Z undo. Enter reply-all
+  is reader-only and never overrides native button/link activation.
 - [Gmail keyboard shortcuts](https://support.google.com/mail/answer/6594):
   C compose, G then I inbox, J/K navigation, R reply, A reply-all, F forward,
-  S star, E archive and # trash.
+  S star, E archive and # trash, Shift+I mark read, Shift+U mark unread, Z undo.
 - [Outlook for Mac desktop shortcuts](https://support.microsoft.com/en-us/accessibility/outlook/mac/keyboard-shortcuts-in-outlook-for-mac):
   Command+N compose, Command+R reply, Command+Shift+R reply-all,
   Command+J forward, Control+E archive, Delete/Backspace trash,
-  Control+[ / Control+] previous/next message. The user replaced the original
+  Control+[ / Control+] previous/next message, Command+T mark read,
+  Shift+Command+T mark unread, Command+Z undo. The user replaced the original
   web preset with the Mac desktop preset on 2026-11-17. Existing explicit
   per-command overrides remain intact.
 
@@ -167,8 +170,9 @@ Superhuman G then G selects and scrolls to the first message of the current
 filtered/paginated list; it never changes mailbox, account or pagination.
 
 Mac desktop Outlook shortcuts require narrow native-policy exceptions:
-Command+N belongs only to compose, Control+E only to archive and Backspace only
-to trash outside editable fields. Native text editing stays protected. Shortcut
+Command+N belongs only to compose, Control+E only to archive, Backspace only
+to trash, Command+T only to mark read and Command+Z only to undo outside editable
+fields. Inbox commands never resolve in fields, so native text undo is kept. Native text editing stays protected. Shortcut
 recording validation, conflicts and storage errors use the destructive red theme
 token, with explanatory text and alert semantics retained.
 

@@ -26,6 +26,14 @@ measured limitations. A successful build alone does not establish acceptance.
   using archive, move and save-draft workflows shared by keyboard/menu/UI entry
   points; resolve typed results, durable completion, capability checks and undo
   before adopting an interface.
+  First slice: engine `execute` for move (inbox/archive/trash) and read state,
+  with typed outcomes, capability checks, undo and an atomic per-account
+  `Mailbox::record` seam. Desktop persists message state and pending changes in a
+  per-account SQLite database (see the
+  [decision](decisions.md#durable-message-state-ahead-of-the-storage-gate--2026-11-18)).
+  The desktop exposes it over IPC: archive, trash, read state and undo work from
+  shortcuts, the command menu and the reader toolbar. Save draft and sync status
+  remain open.
 - [ ] Choose persistence and search tools through a focused design decision.
 - [ ] Validate the [SQLite/FTS5 storage direction](storage-design.md): compare mixed
   foreground/backfill latency, durable-save queueing, checkpoint/FTS maintenance,

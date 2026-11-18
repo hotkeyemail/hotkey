@@ -1,3 +1,4 @@
+import { Button } from "@hotkey/ui";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
@@ -5,12 +6,14 @@ import { describeError } from "../../lib/error";
 import {
   inboxQuery,
   useAccounts,
+  useOrganizeMessage,
   usePrepareReply,
   useReloadMail,
   useSession,
   useToggleStar,
 } from "../../lib/mail";
 import type { CommandId } from "../../lib/shortcuts/core";
+import type { Change, OrganizeOutcome, OrganizeRequest } from "../../lib/tauri/generated/bindings";
 import { useShortcuts } from "../shortcuts/provider";
 import { useUiPreferences } from "../ui-preferences";
 import { Mailbox } from "./mailbox";
@@ -76,6 +79,70 @@ function Inbox() {
   const message = messages.find((item) => item.id === selectedId) ?? messages[0];
   const account = accounts.find((item) => item.id === accountId);
   const starred = message ? stars.has(message.id) : false;
+  const organizeMutation = useOrganizeMessage();
+  // Only the latest recorded change can be undone, and undoing it is not itself undoable.
+  const [lastChange, setLastChange] = useState<{ summary: string; undo: OrganizeRequest } | null>(
+    null,
+  );
+  let organizeUnavailable: string | undefined;
+  if (!message) {
+    organizeUnavailable = "No message is selected.";
+  } else if (!account?.canOrganize) {
+    organizeUnavailable = "This account does not support organizing messages.";
+  }
+
+  async function sendOrganize(request: OrganizeRequest): Promise<OrganizeOutcome | null> {
+    setActionError("");
+    try {
+      return await organizeMutation.mutateAsync(request);
+    } catch (error) {
+      setActionError(describeError(error));
+      return null;
+    }
+  }
+
+  async function organizeSelected(change: Change, summary: string) {
+    if (!message) {
+      return;
+    }
+    // A message that leaves the inbox hands the selection to its neighbor
+    // instead of letting it jump back to the top of the list.
+    const index = messages.findIndex((item) => item.id === message.id);
+    const neighbor = messages[index + 1] ?? messages[index - 1];
+    const outcome = await sendOrganize({ accountId, messageId: message.id, change });
+    if (outcome === null || outcome.kind === "unchanged") {
+      return;
+    }
+    setLastChange({ summary, undo: outcome.undo });
+    const leftInbox = change.kind === "move" && change.folder !== "inbox";
+    if (leftInbox && neighbor) {
+      setSelectedId(neighbor.id);
+    }
+  }
+
+  async function undoLastChange() {
+    if (!lastChange) {
+      return;
+    }
+    const outcome = await sendOrganize(lastChange.undo);
+    if (outcome === null) {
+      return;
+    }
+    setLastChange(null);
+    setSelectedId(lastChange.undo.messageId);
+  }
+
+  const archive = () => organizeSelected({ kind: "move", folder: "archive" }, "Archived");
+  const trash = () => organizeSelected({ kind: "move", folder: "trash" }, "Moved to trash");
+  const markRead = () => organizeSelected({ kind: "setUnread", unread: false }, "Marked as read");
+  const markUnread = () =>
+    organizeSelected({ kind: "setUnread", unread: true }, "Marked as unread");
+  const toggleRead = () => {
+    if (message?.unread) {
+      return markRead();
+    }
+    return markUnread();
+  };
   const reply = async (mode: "reply" | "all" | "forward") => {
     if (!message) {
       return;
@@ -148,12 +215,28 @@ function Inbox() {
         },
       ],
     ];
-    const cleanups = entries.map(([id, run]) =>
-      shortcuts.register(id, {
-        run,
-        unavailable: id !== "filter" && !message ? "No message is selected." : undefined,
+    const organizeEntries: [CommandId, () => void][] = [
+      ["archive", () => void archive()],
+      ["trash", () => void trash()],
+      ["toggleRead", () => void toggleRead()],
+      ["markRead", () => void markRead()],
+      ["markUnread", () => void markUnread()],
+    ];
+    const cleanups = [
+      ...entries.map(([id, run]) =>
+        shortcuts.register(id, {
+          run,
+          unavailable: id !== "filter" && !message ? "No message is selected." : undefined,
+        }),
+      ),
+      ...organizeEntries.map(([id, run]) =>
+        shortcuts.register(id, { run, unavailable: organizeUnavailable }),
+      ),
+      shortcuts.register("undo", {
+        run: () => void undoLastChange(),
+        unavailable: lastChange ? undefined : "There is no change to undo.",
       }),
-    );
+    ];
     return () =>
       cleanups.forEach((cleanup) => {
         cleanup();
@@ -163,6 +246,20 @@ function Inbox() {
     <main className="workspace">
       {actionError && <p role="alert">{actionError}</p>}
       {refreshError && <p role="alert">{refreshError}</p>}
+      {lastChange && (
+        // Fixed to the bottom of the window, so it never shifts the mailbox grid.
+        <div role="status" className="shortcut-status">
+          {lastChange.summary}.
+          <Button
+            variant="ghost"
+            size="sm"
+            title={shortcuts.label("undo")}
+            onClick={() => void undoLastChange()}
+          >
+            Undo
+          </Button>
+        </div>
+      )}
       <Mailbox
         page={page}
         account={account}
@@ -184,6 +281,10 @@ function Inbox() {
         message={message}
         accountId={accountId}
         starred={starred}
+        organizeUnavailable={organizeUnavailable}
+        archive={() => void archive()}
+        trash={() => void trash()}
+        toggleRead={() => void toggleRead()}
         developerMetrics={ui.developerMetrics}
         toggleStar={() => void toggleStar()}
         reply={(mode) => void reply(mode)}

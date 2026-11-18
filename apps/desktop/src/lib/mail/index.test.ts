@@ -13,9 +13,14 @@ mock.module("@tauri-apps/api/core", () => ({
 }));
 const { DesktopTransportError } = await import("../error");
 const { createQueryClient } = await import("../query");
-const { accountsQuery, inboxQuery, reloadMail, sessionQuery, toggleStarMutation } = await import(
-  "./index"
-);
+const {
+  accountsQuery,
+  inboxQuery,
+  organizeMessageMutation,
+  reloadMail,
+  sessionQuery,
+  toggleStarMutation,
+} = await import("./index");
 
 const emptySession = { stars: [], draft: { accountId: null, to: "", subject: "", body: "" } };
 const starredSession = { ...emptySession, stars: [{ accountId: 1, messageId: 7 }] };
@@ -194,4 +199,53 @@ test("reload re-reads the page on screen, marks the account's other pages stale 
   expect(queryClient.getQueryData(sessionQuery.queryKey)).toEqual(emptySession);
   expect(queryClient.getQueryState(inboxQuery(1, 25).queryKey)?.isInvalidated).toBe(true);
   expect(queryClient.getQueryState(inboxQuery(2, 0).queryKey)?.isInvalidated).toBe(false);
+});
+
+function archiveMessage(queryClient: ReturnType<typeof createQueryClient>) {
+  return new MutationObserver(queryClient, organizeMessageMutation(queryClient)).mutate({
+    accountId: 1,
+    messageId: 7,
+    change: { kind: "move", folder: "archive" },
+  });
+}
+
+/** Subscribes to account 1's first page, as the inbox screen does, and clears recorded calls. */
+async function showFirstPage(queryClient: ReturnType<typeof createQueryClient>) {
+  const visiblePage = new QueryObserver(queryClient, inboxQuery(1, 0));
+  const unsubscribe = visiblePage.subscribe(() => {});
+  await visiblePage.refetch();
+  calls = [];
+  return unsubscribe;
+}
+
+test("organizing returns Rust's undo and re-reads the account's page instead of predicting it", async () => {
+  const undo = { accountId: 1, messageId: 7, change: { kind: "move", folder: "inbox" } };
+  handle = async (command) =>
+    command === "organize_message" ? { kind: "recorded", undo } : { messages: [], total: 0 };
+  const queryClient = createQueryClient();
+  await queryClient.ensureQueryData(inboxQuery(2, 0));
+  const unsubscribe = await showFirstPage(queryClient);
+
+  const outcome = await archiveMessage(queryClient);
+  unsubscribe();
+
+  expect(outcome).toEqual({ kind: "recorded", undo });
+  expect(calls).toEqual(["organize_message", "inbox"]);
+  expect(queryClient.getQueryState(inboxQuery(2, 0).queryKey)?.isInvalidated).toBe(false);
+});
+
+test("an organizing transport failure still re-reads the page, since Rust may have recorded it", async () => {
+  handle = async (command) => {
+    if (command === "organize_message") {
+      throw new Error("connection reset");
+    }
+    return { messages: [], total: 0 };
+  };
+  const queryClient = createQueryClient();
+  const unsubscribe = await showFirstPage(queryClient);
+
+  await expect(archiveMessage(queryClient)).rejects.toBeInstanceOf(DesktopTransportError);
+  unsubscribe();
+
+  expect(calls).toEqual(["organize_message", "inbox"]);
 });

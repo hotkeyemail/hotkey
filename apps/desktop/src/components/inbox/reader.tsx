@@ -1,6 +1,7 @@
 import { Button } from "@hotkey/ui";
 import {
   ArchiveIcon as Archive,
+  CircleIcon,
   ForwardIcon as Forward,
   InboxIcon,
   MoreHorizontalIcon as MoreHorizontal,
@@ -9,6 +10,7 @@ import {
   StarIcon as Star,
   TrashIcon as Trash2,
 } from "@hotkey/ui/icons";
+import type { CommandId } from "../../lib/shortcuts/core";
 import type { Message } from "../../lib/tauri/generated/bindings";
 import { PerformanceMetrics } from "../performance-metrics";
 import { useShortcuts } from "../shortcuts/provider";
@@ -18,6 +20,11 @@ type ReaderProps = {
   message: Message | undefined;
   accountId: number | null;
   starred: boolean;
+  /** Why archive, trash and read changes are disabled, if they are. */
+  organizeUnavailable: string | undefined;
+  archive: () => void;
+  trash: () => void;
+  toggleRead: () => void;
   developerMetrics: boolean;
   toggleStar: () => void;
   reply: (mode: "reply" | "all" | "forward") => void;
@@ -27,12 +34,24 @@ export function MessageReader({
   message,
   accountId,
   starred,
+  organizeUnavailable,
+  archive,
+  trash,
+  toggleRead,
   developerMetrics,
   toggleStar,
   reply,
   openCommands,
 }: ReaderProps) {
   const shortcuts = useShortcuts();
+  // Names the action with the first of its commands that has a key bound.
+  function titleWithShortcut(action: string, ...commandIds: CommandId[]): string {
+    const keys = commandIds.map((id) => shortcuts.label(id)).find((label) => label !== "");
+    return keys ? `${action} · ${keys}` : action;
+  }
+  const readToggleTitle = message?.unread
+    ? titleWithShortcut("Mark as read", "markRead", "toggleRead")
+    : titleWithShortcut("Mark as unread", "markUnread", "toggleRead");
   return (
     // biome-ignore lint/a11y/noNoninteractiveTabindex: The reader is a programmatic keyboard focus destination for the reader shortcut.
     <section className="reader" aria-label="Message reader" tabIndex={0}>
@@ -41,20 +60,32 @@ export function MessageReader({
           <Button
             variant="ghost"
             size="icon-sm"
-            disabled
-            title={`Archive is not connected · ${shortcuts.label("archive")}`}
-            aria-label="Archive unavailable"
+            disabled={organizeUnavailable !== undefined}
+            title={organizeUnavailable ?? titleWithShortcut("Archive", "archive")}
+            aria-label="Archive"
+            onClick={archive}
           >
             <Archive />
           </Button>
           <Button
             variant="ghost"
             size="icon-sm"
-            disabled
-            title="Trash is not connected"
-            aria-label="Trash unavailable"
+            disabled={organizeUnavailable !== undefined}
+            title={organizeUnavailable ?? titleWithShortcut("Move to trash", "trash")}
+            aria-label="Move to trash"
+            onClick={trash}
           >
             <Trash2 />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            disabled={organizeUnavailable !== undefined}
+            title={organizeUnavailable ?? readToggleTitle}
+            aria-label={message?.unread ? "Mark as read" : "Mark as unread"}
+            onClick={toggleRead}
+          >
+            <CircleIcon style={{ opacity: message?.unread ? 1 : 0.45 }} />
           </Button>
           <span className="toolbar-divider" />
           <Button

@@ -28,6 +28,10 @@ pub enum ShortcutCommandId {
     Star,
     Archive,
     Trash,
+    ToggleRead,
+    MarkRead,
+    MarkUnread,
+    Undo,
     Send,
 }
 

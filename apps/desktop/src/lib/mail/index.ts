@@ -13,6 +13,8 @@ import {
   commands,
   type DraftPreview_Deserialize,
   type MessageTarget,
+  type OrganizeOutcome,
+  type OrganizeRequest,
   type ReplyPreviewRequest,
   type SessionPreview_Serialize,
 } from "../tauri/generated/bindings";
@@ -114,6 +116,29 @@ function hasFailed(query: Query): boolean {
 export function useReloadMail(): (accountId: number) => Promise<void> {
   const queryClient = useQueryClient();
   return (accountId) => reloadMail(queryClient, accountId);
+}
+
+/** Organizing commands share one scope, so changes reach Rust in the order they were made. */
+const organizeMutationScope = { id: "organize-message" };
+
+export function organizeMessageMutation(
+  queryClient: QueryClient,
+): MutationOptions<OrganizeOutcome, Error, OrganizeRequest> {
+  return {
+    mutationFn: (request) => readCommand(commands.organizeMessage(request), describeCommandError),
+    scope: organizeMutationScope,
+    // Re-read the account's pages from Rust rather than predicting the change.
+    // This also runs after a failure, because the command may have been recorded
+    // before the transport failed.
+    onSettled: (_outcome, _error, request) =>
+      queryClient.invalidateQueries({ queryKey: mailKeys.account(request.accountId) }),
+  };
+}
+
+/** Archive, trash and read-state changes, recorded by Rust before they resolve. */
+export function useOrganizeMessage() {
+  const queryClient = useQueryClient();
+  return useMutation(organizeMessageMutation(queryClient));
 }
 
 type SessionCommand<Variables> = (variables: Variables) => ReturnType<typeof commands.session>;

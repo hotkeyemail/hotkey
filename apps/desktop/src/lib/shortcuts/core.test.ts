@@ -180,8 +180,22 @@ describe("keyboard resolution", () => {
     ).toBeNull();
   });
   test("unavailable commands still resolve for the runtime to consume and explain", () => {
-    expect(new Resolver().handle("e", list, config()).command).toBe("archive");
-    expect(catalog.find((command) => command.id === "archive")?.unavailable).toBeTruthy();
+    const compose = { ...list, context: "compose" as const, editing: true };
+    expect(new Resolver().handle("Mod+Enter", compose, config()).command).toBe("send");
+    expect(catalog.find((command) => command.id === "send")?.unavailable).toBeTruthy();
+  });
+  test("Outlook read and undo keys are allowed only for their commands and never in fields", () => {
+    const command = (id: string) => catalog.find((item) => item.id === id) ?? missingValue();
+    expect(bindingProblem("Mod+t", command("markRead"))).toBeNull();
+    expect(bindingProblem("Mod+z", command("undo"))).toBeNull();
+    expect(bindingProblem("Mod+t", command("archive"))).not.toBeNull();
+    expect(bindingProblem("Mod+z", command("archive"))).not.toBeNull();
+
+    const outlook = { ...config(), preset: "outlook" as const };
+    expect(new Resolver().handle("Mod+z", list, outlook).command).toBe("undo");
+    expect(new Resolver().handle("Mod+z", { ...list, editing: true }, outlook).consumed).toBe(
+      false,
+    );
   });
 });
 describe("layout-aware normalization", () => {

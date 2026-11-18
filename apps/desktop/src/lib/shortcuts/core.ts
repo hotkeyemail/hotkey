@@ -67,20 +67,18 @@ export const catalog: Command[] = [
   { id: "replyAll", title: "Reply all preview", contexts: ["reader"], repeat: false },
   { id: "forward", title: "Forward preview", contexts: ["inbox"], repeat: false },
   { id: "star", title: "Toggle star for this session", contexts: ["inbox"], repeat: false },
+  { id: "archive", title: "Archive", aliases: ["done"], contexts: ["inbox"], repeat: false },
+  { id: "trash", title: "Move to trash", aliases: ["delete"], contexts: ["inbox"], repeat: false },
   {
-    id: "archive",
-    title: "Archive",
+    id: "toggleRead",
+    title: "Mark read or unread",
+    aliases: ["toggle read"],
     contexts: ["inbox"],
     repeat: false,
-    unavailable: "Archive is not connected in this build.",
   },
-  {
-    id: "trash",
-    title: "Move to trash",
-    contexts: ["inbox"],
-    repeat: false,
-    unavailable: "Trash is not connected in this build.",
-  },
+  { id: "markRead", title: "Mark as read", contexts: ["inbox"], repeat: false },
+  { id: "markUnread", title: "Mark as unread", contexts: ["inbox"], repeat: false },
+  { id: "undo", title: "Undo last change", contexts: ["inbox"], repeat: false },
   {
     id: "send",
     title: "Send message",
@@ -175,6 +173,8 @@ export const presetBindings: Record<Preset, Partial<Record<CommandId, string[]>>
     star: ["s"],
     archive: ["e"],
     trash: ["#"],
+    toggleRead: ["u"],
+    undo: ["z"],
   },
   gmail: {
     ...common,
@@ -189,6 +189,9 @@ export const presetBindings: Record<Preset, Partial<Record<CommandId, string[]>>
     star: ["s"],
     archive: ["e"],
     trash: ["#"],
+    markRead: ["Shift+i"],
+    markUnread: ["Shift+u"],
+    undo: ["z"],
   },
   outlook: {
     ...common,
@@ -203,6 +206,9 @@ export const presetBindings: Record<Preset, Partial<Record<CommandId, string[]>>
     star: [],
     archive: ["Ctrl+e"],
     trash: ["Backspace", "Delete"],
+    markRead: ["Mod+t"],
+    markUnread: ["Mod+Shift+t"],
+    undo: ["Mod+z"],
   },
 };
 export const defaults: ShortcutConfig = {
@@ -323,6 +329,14 @@ export function bindingProblem(binding: string, command: Command): string | null
     return null;
   }
   if (binding === "Ctrl+e" && command.id === "archive") {
+    return null;
+  }
+  // Outlook for Mac. Inbox commands never resolve in editable fields, so native
+  // text undo stays intact; the desktop window has no tabs for Command+T to open.
+  if (binding === "Mod+t" && command.id === "markRead") {
+    return null;
+  }
+  if (binding === "Mod+z" && command.id === "undo") {
     return null;
   }
   for (const stroke of binding.split(" ")) {
