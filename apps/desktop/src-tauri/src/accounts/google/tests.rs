@@ -752,22 +752,36 @@ async fn live_google_account_flow() -> TestResult {
         let engine = Arc::new(hotkey_engine::Engine::new(directory.join("accounts")));
         let lifecycle = AccountLifecycle::start(
             persistence,
-            engine,
+            Arc::clone(&engine),
             Credentials::new(Arc::clone(&store) as Arc<dyn CredentialStore>),
             Arc::clone(&provider),
             LifecycleConfig::default(),
         )
         .await?;
-        Ok::<_, Box<dyn Error>>(lifecycle)
+        Ok::<_, Box<dyn Error>>((lifecycle, engine))
     };
 
-    let lifecycle = start().await?;
+    let (lifecycle, engine) = start().await?;
     println!("Sign in with your development Google account in the browser…");
     let id = lifecycle.connect(None).await?;
     println!("connected account {}", id.0);
+    tokio::time::timeout(Duration::from_secs(180), async {
+        loop {
+            if engine.sync_coverage(id).await? != hotkey_engine::SyncCoverage::NotStarted {
+                let _ = engine
+                    .inbox(id, hotkey_engine::PageRequest::newest(1)?)
+                    .await?;
+                return Ok::<_, Box<dyn Error>>(());
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+    })
+    .await??;
+    engine.stop_sync(id).await;
     drop(lifecycle);
+    drop(engine);
 
-    let lifecycle = start().await?;
+    let (lifecycle, _engine) = start().await?;
     let accounts = lifecycle.status().snapshot().accounts;
     println!(
         "after restart: {:?}",
@@ -782,5 +796,50 @@ async fn live_google_account_flow() -> TestResult {
     let revocation = lifecycle.remove(id).await?;
     println!("removed; revocation: {revocation:?}");
     let _ = std::fs::remove_dir_all(&directory);
+    Ok(())
+}
+
+#[tokio::test]
+async fn access_tokens_are_cached_invalidated_and_rejected_credentials_are_reported() -> TestResult
+{
+    use hotkey_engine::provider::ProviderError as MailError;
+    use hotkey_gmail::AccessToken;
+
+    let google = FakeGoogle::start().await?;
+    google.reply_to_token_requests_with(TokenReply::Raw(
+        200,
+        r#"{"access_token":"temporary-access","expires_in":3600}"#.into(),
+    ));
+    let browser = FakeBrowser::new(Browser::Approves, &google);
+    let identity = provider(&google, &browser);
+    let store = Arc::new(MemoryStore::default());
+    let account = AccountId(42);
+    store.write(account, &Secret::new(REFRESH_TOKEN.as_bytes().to_vec()))?;
+    let tokens = super::access_token::GoogleAccessToken::new(
+        account,
+        Credentials::new(store),
+        identity.http.clone(),
+    );
+
+    assert_eq!(tokens.access_token().await?, "temporary-access");
+    assert_eq!(tokens.access_token().await?, "temporary-access");
+    let requests = google.token_requests();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(
+        requests[0].get("grant_type").map(String::as_str),
+        Some("refresh_token")
+    );
+    assert_eq!(
+        requests[0].get("refresh_token").map(String::as_str),
+        Some(REFRESH_TOKEN)
+    );
+
+    tokens.invalidate();
+    google
+        .reply_to_token_requests_with(TokenReply::Raw(400, r#"{"error":"invalid_grant"}"#.into()));
+    assert_eq!(
+        tokens.access_token().await,
+        Err(MailError::AuthorizationRejected)
+    );
     Ok(())
 }

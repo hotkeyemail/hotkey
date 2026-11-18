@@ -3,17 +3,18 @@ import {
   ChevronLeftIcon as ChevronLeft,
   ChevronRightIcon as ChevronRight,
   InboxIcon,
-  RefreshCwIcon as RefreshCw,
   SearchIcon as Search,
   StarIcon as Star,
   CloseIcon as X,
 } from "@hotkey/ui/icons";
 import type { Message, Page, PagePosition } from "../../lib/tauri/generated/bindings";
 import { useShortcuts } from "../shortcuts/provider";
-import { senderName, timeLabel } from "./presentation";
+import { messageTime, senderName } from "./presentation";
+import { InboxSyncStatus } from "./sync-status";
 
 type MailboxProps = {
   page: Page;
+  accountId: number;
   account: { label: string } | undefined;
   starredOnly: boolean;
   messages: Message[];
@@ -25,12 +26,12 @@ type MailboxProps = {
   setFilter: (value: string) => void;
   /** Shows another page, by a position Rust returned with this one. */
   showPage: (position: PagePosition) => void;
-  reload: () => void;
   setSelectedId: (id: number) => void;
   searchRef: React.RefObject<HTMLInputElement | null>;
 };
 export function Mailbox({
   page,
+  accountId,
   account,
   starredOnly,
   messages,
@@ -41,16 +42,17 @@ export function Mailbox({
   filter,
   setFilter,
   showPage,
-  reload,
   setSelectedId,
   searchRef,
 }: MailboxProps) {
   const shortcuts = useShortcuts();
-  let emptyMessage = "No unread messages on this page.";
+  let emptyMessage = unreadOnly ? "No unread messages on this page." : "No messages in this inbox.";
   if (starredOnly) {
     emptyMessage = "Star a message to find it here. Stars are temporary for this session.";
   } else if (filter) {
     emptyMessage = "No messages match this page filter.";
+  } else if (page.total === 0 && page.coverage !== "complete") {
+    emptyMessage = "Downloaded messages will appear here.";
   }
   return (
     <section className="mailbox" aria-label="Inbox">
@@ -60,10 +62,11 @@ export function Mailbox({
           <span className="mailbox-count">{starredOnly ? messages.length : page.total}</span>
         </div>
         <p className="sr-only">
-          {account?.label ?? "Your workspace"}{" "}
-          <span>· {starredOnly ? "Stars on this page" : "Synthetic mail"}</span>
+          {account?.label ?? "Your workspace"}
+          {starredOnly && <span> · Stars on this page</span>}
         </p>
       </header>
+      <InboxSyncStatus accountId={accountId} coverage={page.coverage} />
       <div className="mailbox-controls">
         <div role="toolbar" className="filter-tabs" aria-label="Message filters">
           <button
@@ -83,9 +86,6 @@ export function Mailbox({
             Unread
           </button>
         </div>
-        <Button variant="ghost" size="icon-sm" aria-label="Reload inbox" onClick={reload}>
-          <RefreshCw size={14} />
-        </Button>
       </div>
       <div className="page-filter">
         <Search size={14} />
@@ -107,7 +107,7 @@ export function Mailbox({
       {!messages.length ? (
         <div className="empty-state">
           <InboxIcon />
-          <h2>{starredOnly ? "Keep the good ones close." : "A little breathing room."}</h2>
+          <h2>{starredOnly ? "No starred messages" : "No messages to show"}</h2>
           <p>{emptyMessage}</p>
           {filter && (
             <Button variant="outline" onClick={() => setFilter("")}>
@@ -132,7 +132,7 @@ export function Mailbox({
               <div className="row-sender">
                 <span className={`unread-dot ${item.unread ? "visible" : ""}`} />
                 <strong>{senderName(item.sender)}</strong>
-                <time>{timeLabel(item.id)}</time>
+                <MessageListTime receivedAt={item.receivedAt} />
               </div>
               <div className="row-subject">
                 {item.subject}
@@ -147,7 +147,7 @@ export function Mailbox({
       )}
       <footer className="pagination">
         <span>
-          {`${page.messages.length} of ${page.total}`}
+          {`${page.messages.length} of ${page.total} in local Inbox`}
           {filter ? " · filtered" : ""}
         </span>
         <div>
@@ -181,4 +181,9 @@ export function Mailbox({
       </footer>
     </section>
   );
+}
+
+function MessageListTime({ receivedAt }: { receivedAt: string }) {
+  const time = messageTime(receivedAt, "short");
+  return time ? <time dateTime={time.dateTime}>{time.label}</time> : null;
 }

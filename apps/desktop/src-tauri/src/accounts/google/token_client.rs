@@ -32,6 +32,12 @@ pub struct TokenResponse {
 }
 
 #[derive(Deserialize)]
+pub struct RefreshedToken {
+    pub access_token: String,
+    pub expires_in: u64,
+}
+
+#[derive(Deserialize)]
 struct ErrorResponse {
     error: Option<String>,
 }
@@ -97,6 +103,45 @@ impl TokenClient {
         })
         .await
         .unwrap_or(Err(ProviderError::Failed))
+    }
+
+    /// Refreshes a stored credential. Only an invalid grant means reconnect is needed.
+    pub async fn refresh(
+        &self,
+        token: Zeroizing<String>,
+    ) -> Result<RefreshedToken, hotkey_engine::provider::ProviderError> {
+        let client = self.clone();
+        tokio::task::spawn_blocking(move || {
+            use hotkey_engine::provider::ProviderError as MailError;
+            let mut response = client
+                .agent
+                .post(&client.token_endpoint)
+                .send_form([
+                    ("grant_type", "refresh_token"),
+                    ("refresh_token", token.as_str()),
+                    ("client_id", client.client.id.as_str()),
+                    ("client_secret", client.client.secret.as_str()),
+                ])
+                .map_err(|_| MailError::Temporary)?;
+            let status = response.status().as_u16();
+            let body = read_limited(&mut response).map_err(|_| MailError::Temporary)?;
+            if status == 400 {
+                let error: ErrorResponse =
+                    serde_json::from_str(&body).map_err(|_| MailError::Failed)?;
+                if error.error.as_deref() == Some("invalid_grant") {
+                    return Err(MailError::AuthorizationRejected);
+                }
+            }
+            if status == 429 || status >= 500 {
+                return Err(MailError::Temporary);
+            }
+            if !(200..300).contains(&status) {
+                return Err(MailError::Failed);
+            }
+            serde_json::from_str(&body).map_err(|_| MailError::Failed)
+        })
+        .await
+        .map_err(|_| hotkey_engine::provider::ProviderError::Temporary)?
     }
 
     /// Asks Google to revoke a refresh token. A token Google already considers

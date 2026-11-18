@@ -8,7 +8,6 @@ import {
   useAccounts,
   useOrganizeMessage,
   usePrepareReply,
-  useReloadMail,
   useSession,
   useToggleStar,
 } from "../../lib/mail";
@@ -28,15 +27,24 @@ import { scrollRowIntoView } from "./scroll";
 const AppRoute = getRouteApi("/_app");
 const Route = getRouteApi("/_app/");
 export function InboxRoute() {
-  const { accountId } = Route.useLoaderData();
-  return <Inbox key={accountId} />;
+  const page = Route.useLoaderData();
+  const { setOverlay } = useUiPreferences();
+  if (page === null) {
+    return (
+      <main className="empty-state">
+        <h1>No account connected</h1>
+        <p>Connect Gmail to download and read your mail.</p>
+        <Button onClick={() => setOverlay("connect")}>Connect Gmail</Button>
+      </main>
+    );
+  }
+  return <Inbox key={page.accountId} {...page} />;
 }
 
-function Inbox() {
+function Inbox({ accountId, page: position }: { accountId: number; page: PagePosition }) {
   const ui = useUiPreferences();
   const { accounts } = useAccounts();
   const { session } = useSession();
-  const { accountId, page: position } = Route.useLoaderData();
   const inbox = useSuspenseQuery(inboxQuery(accountId, position));
   const page = inbox.data;
   const search = AppRoute.useSearch();
@@ -64,10 +72,6 @@ function Inbox() {
   const navigate = Route.useNavigate();
   const showPage = (nextPosition: PagePosition) => {
     void navigate({ search: (previous) => ({ ...previous, page: nextPosition }) });
-  };
-  const reloadMail = useReloadMail();
-  const reload = () => {
-    void reloadMail(accountId);
   };
   // A failed refresh keeps the last page visible and explains why it is not newer.
   const refreshError = inbox.isRefetchError ? describeError(inbox.error) : "";
@@ -267,6 +271,7 @@ function Inbox() {
       )}
       <Mailbox
         page={page}
+        accountId={accountId}
         account={account}
         starredOnly={starredOnly}
         messages={messages}
@@ -277,7 +282,6 @@ function Inbox() {
         filter={filter}
         setFilter={setFilter}
         showPage={showPage}
-        reload={reload}
         setSelectedId={setSelectedId}
         searchRef={searchRef}
       />

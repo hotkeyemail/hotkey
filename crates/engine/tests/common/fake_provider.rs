@@ -1,0 +1,534 @@
+//! An in-memory, scriptable provider for synchronization tests. It behaves like
+//! Gmail (one account-wide scope, labels) or like IMAP (one scope per folder,
+//! each message in one folder), records every change with a version number for
+//! cursors, can expire old cursors, and can fail the next request.
+#![allow(
+    dead_code,
+    reason = "each test binary uses a different part of this helper"
+)]
+
+use std::collections::BTreeMap;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use hotkey_engine::provider::{
+    Changes, ChangesPage, ListedPage, MailProvider, PriorityPage, ProviderError, ProviderFuture,
+    RemoteMailbox, RemoteState,
+};
+use hotkey_engine::{Capabilities, Role};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shape {
+    /// Gmail: one scope ("all"), labels INBOX, TRASH and Projects.
+    Labels,
+    /// IMAP: scopes INBOX, Archive and Trash, one folder per message.
+    Folders,
+}
+
+pub const ALL_SCOPE: &str = "all";
+
+#[derive(Clone)]
+struct FakeMessage {
+    reference: String,
+    thread: Option<String>,
+    /// Labels (Gmail) or the single folder (IMAP).
+    mailboxes: Vec<String>,
+    unread: bool,
+    received_at: i64,
+    subject: String,
+}
+
+#[derive(Default)]
+struct State {
+    messages: Vec<FakeMessage>,
+    /// (version, scope, reference, removed)
+    log: Vec<(u64, String, String, bool)>,
+    version: u64,
+    /// Cursors older than this report `CursorExpired`.
+    oldest_valid_cursor: u64,
+    fail_next: Option<ProviderError>,
+    requests: u32,
+    priority_threads: Option<Vec<Vec<String>>>,
+    history_page_size: Option<usize>,
+    fail_history_page: Option<usize>,
+    staged: bool,
+    failed_raw: Option<(String, ProviderError)>,
+    header_requests: Vec<String>,
+    raw_requests: Vec<String>,
+    recent_cutoffs: Vec<i64>,
+    expire_recent_page: bool,
+}
+
+pub struct FakeProvider {
+    pub shape: Shape,
+    state: Mutex<State>,
+    block_requests: AtomicBool,
+}
+
+/// The raw message the fake serves for `subject`.
+pub fn raw_message(subject: &str, reference: &str) -> Vec<u8> {
+    format!(
+        "From: Fixture Sender <sender@example.test>\r\n\
+         Subject: {subject}\r\n\
+         Message-ID: <{reference}@example.test>\r\n\
+         \r\n\
+         Synthetic body for {subject}.\r\n"
+    )
+    .into_bytes()
+}
+
+impl FakeProvider {
+    pub fn new(shape: Shape) -> Self {
+        Self {
+            shape,
+            state: Mutex::new(State::default()),
+            block_requests: AtomicBool::new(false),
+        }
+    }
+
+    fn with_state<T>(&self, change: impl FnOnce(&mut State) -> T) -> T {
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        change(&mut state)
+    }
+
+    /// The scope a message in `mailboxes` belongs to.
+    fn scope_of(&self, mailboxes: &[String]) -> String {
+        match self.shape {
+            Shape::Labels => ALL_SCOPE.to_owned(),
+            Shape::Folders => mailboxes.first().cloned().unwrap_or_default(),
+        }
+    }
+
+    /// The Inbox's reference in this shape.
+    pub fn inbox(&self) -> &'static str {
+        "INBOX"
+    }
+
+    /// Delivers a new unread message to the Inbox.
+    pub fn deliver(&self, reference: &str, subject: &str, received_at: i64) {
+        let message = FakeMessage {
+            reference: reference.to_owned(),
+            thread: (self.shape == Shape::Labels).then(|| format!("thread-{reference}")),
+            mailboxes: vec![self.inbox().to_owned()],
+            unread: true,
+            received_at,
+            subject: subject.to_owned(),
+        };
+        let scope = self.scope_of(&message.mailboxes);
+        self.with_state(|state| {
+            state.messages.push(message);
+            state.version += 1;
+            let version = state.version;
+            state
+                .log
+                .push((version, scope, reference.to_owned(), false));
+        });
+    }
+
+    /// Marks a message read elsewhere, as another client would.
+    pub fn mark_read(&self, reference: &str) {
+        let scope = self.scope_for(reference);
+        self.with_state(|state| {
+            for message in &mut state.messages {
+                if message.reference == reference {
+                    message.unread = false;
+                }
+            }
+            state.version += 1;
+            let version = state.version;
+            state
+                .log
+                .push((version, scope, reference.to_owned(), false));
+        });
+    }
+
+    /// Deletes a message elsewhere.
+    pub fn delete(&self, reference: &str) {
+        let scope = self.scope_for(reference);
+        self.with_state(|state| {
+            state
+                .messages
+                .retain(|message| message.reference != reference);
+            state.version += 1;
+            let version = state.version;
+            state.log.push((version, scope, reference.to_owned(), true));
+        });
+    }
+
+    fn scope_for(&self, reference: &str) -> String {
+        let mailboxes = self.with_state(|state| {
+            state
+                .messages
+                .iter()
+                .find(|message| message.reference == reference)
+                .map(|message| message.mailboxes.clone())
+                .unwrap_or_default()
+        });
+        self.scope_of(&mailboxes)
+    }
+
+    /// Makes every cursor handed out so far expired.
+    pub fn expire_cursors(&self) {
+        self.with_state(|state| state.oldest_valid_cursor = state.version + 1);
+    }
+
+    pub fn fail_next_request(&self, error: ProviderError) {
+        self.with_state(|state| state.fail_next = Some(error));
+    }
+
+    pub fn expire_next_recent_page(&self) {
+        self.with_state(|state| state.expire_recent_page = true);
+    }
+
+    pub fn enable_staged_fetch(&self) {
+        self.with_state(|state| state.staged = true);
+    }
+
+    pub fn fail_raw_once(&self, reference: &str) {
+        self.fail_raw_with(reference, ProviderError::Temporary);
+    }
+
+    pub fn fail_raw_with(&self, reference: &str, error: ProviderError) {
+        self.with_state(|state| state.failed_raw = Some((reference.to_owned(), error)));
+    }
+
+    pub fn fetched_parts(&self) -> (Vec<String>, Vec<String>, Vec<i64>) {
+        self.with_state(|state| {
+            (
+                state.header_requests.clone(),
+                state.raw_requests.clone(),
+                state.recent_cutoffs.clone(),
+            )
+        })
+    }
+
+    pub fn paginate_changes_and_fail_once(&self, page_size: usize, failed_page: usize) {
+        self.with_state(|state| {
+            state.history_page_size = Some(page_size);
+            state.fail_history_page = Some(failed_page);
+        });
+    }
+
+    pub fn set_priority_threads(&self, threads: Vec<Vec<String>>) {
+        self.with_state(|state| state.priority_threads = Some(threads));
+    }
+
+    pub fn block_requests(&self) {
+        self.block_requests.store(true, Ordering::SeqCst);
+    }
+
+    pub fn request_count(&self) -> u32 {
+        self.with_state(|state| state.requests)
+    }
+
+    /// Counts the request and returns the scripted failure, if any.
+    fn begin_request(&self) -> Result<(), ProviderError> {
+        self.with_state(|state| {
+            state.requests += 1;
+            state.fail_next.take().map_or(Ok(()), Err)
+        })
+    }
+
+    fn messages_in(&self, scope: &str) -> Vec<FakeMessage> {
+        let mut messages: Vec<FakeMessage> = self.with_state(|state| {
+            state
+                .messages
+                .iter()
+                .filter(|message| self.scope_of(&message.mailboxes) == scope)
+                .cloned()
+                .collect()
+        });
+        messages.sort_by_key(|message| std::cmp::Reverse(message.received_at));
+        messages
+    }
+}
+
+impl MailProvider for FakeProvider {
+    fn capabilities(&self) -> Capabilities {
+        Capabilities {
+            read_inbox: true,
+            organize: true,
+            multi_membership: self.shape == Shape::Labels,
+        }
+    }
+
+    fn mailboxes(&self) -> ProviderFuture<'_, Vec<RemoteMailbox>> {
+        Box::pin(async move {
+            self.begin_request()?;
+            if self.block_requests.load(Ordering::SeqCst) {
+                std::future::pending::<()>().await;
+            }
+            let mailbox = |reference: &str, role| RemoteMailbox {
+                reference: reference.to_owned(),
+                name: reference.to_owned(),
+                role,
+            };
+            Ok(match self.shape {
+                Shape::Labels => vec![
+                    mailbox("INBOX", Some(Role::Inbox)),
+                    mailbox("TRASH", Some(Role::Trash)),
+                    mailbox("Projects", None),
+                ],
+                Shape::Folders => vec![
+                    mailbox("INBOX", Some(Role::Inbox)),
+                    mailbox("Archive", Some(Role::Archive)),
+                    mailbox("Trash", Some(Role::Trash)),
+                ],
+            })
+        })
+    }
+
+    fn scopes(&self) -> ProviderFuture<'_, Vec<String>> {
+        Box::pin(async move {
+            self.begin_request()?;
+            Ok(match self.shape {
+                Shape::Labels => vec![ALL_SCOPE.to_owned()],
+                Shape::Folders => {
+                    vec!["INBOX".to_owned(), "Archive".to_owned(), "Trash".to_owned()]
+                }
+            })
+        })
+    }
+
+    fn current_cursor<'a>(&'a self, _scope: &'a str) -> ProviderFuture<'a, String> {
+        Box::pin(async move {
+            self.begin_request()?;
+            Ok(self.with_state(|state| state.version.to_string()))
+        })
+    }
+
+    fn changes_since<'a>(&'a self, scope: &'a str, cursor: &'a str) -> ProviderFuture<'a, Changes> {
+        Box::pin(async move {
+            self.begin_request()?;
+            let since: u64 = cursor.parse().map_err(|_| ProviderError::Failed)?;
+            self.with_state(|state| {
+                if since < state.oldest_valid_cursor.saturating_sub(1) {
+                    return Err(ProviderError::CursorExpired);
+                }
+                let mut latest: BTreeMap<String, bool> = BTreeMap::new();
+                for (version, entry_scope, reference, removed) in &state.log {
+                    if *version > since && entry_scope == scope {
+                        latest.insert(reference.clone(), *removed);
+                    }
+                }
+                let mut changes = Changes {
+                    cursor: state.version.to_string(),
+                    ..Changes::default()
+                };
+                for (reference, removed) in latest {
+                    if removed {
+                        changes.removed.push(reference);
+                    } else {
+                        changes.changed.push(reference);
+                    }
+                }
+                Ok(changes)
+            })
+        })
+    }
+
+    fn changes_page<'a>(
+        &'a self,
+        scope: &'a str,
+        cursor: &'a str,
+        page: Option<&'a str>,
+    ) -> ProviderFuture<'a, ChangesPage> {
+        Box::pin(async move {
+            let index = page
+                .map_or(Ok(0), str::parse::<usize>)
+                .map_err(|_| ProviderError::Failed)?;
+            let page_size = self.with_state(|state| {
+                if state.fail_history_page == Some(index) {
+                    state.fail_history_page = None;
+                    return Err(ProviderError::Temporary);
+                }
+                Ok(state.history_page_size)
+            })?;
+            let mut changes = self.changes_since(scope, cursor).await?;
+            let Some(page_size) = page_size else {
+                return Ok(ChangesPage {
+                    changes,
+                    next_page: None,
+                });
+            };
+            if !changes.removed.is_empty() {
+                return Err(ProviderError::Failed);
+            }
+            let end = index.saturating_add(page_size).min(changes.changed.len());
+            let references = changes
+                .changed
+                .get(index..end)
+                .ok_or(ProviderError::Failed)?
+                .to_vec();
+            let next_page = (end < changes.changed.len()).then(|| end.to_string());
+            changes.changed = references;
+            Ok(ChangesPage { changes, next_page })
+        })
+    }
+
+    fn list<'a>(
+        &'a self,
+        scope: &'a str,
+        page: Option<&'a str>,
+        limit: u32,
+    ) -> ProviderFuture<'a, ListedPage> {
+        Box::pin(async move {
+            self.begin_request()?;
+            let start: usize = page
+                .map_or(Ok(0), str::parse)
+                .map_err(|_| ProviderError::Failed)?;
+            let limit = usize::try_from(limit).map_err(|_| ProviderError::Failed)?;
+            let messages = self.messages_in(scope);
+            let end = (start + limit).min(messages.len());
+            let references = messages
+                .get(start..end)
+                .unwrap_or_default()
+                .iter()
+                .map(|message| message.reference.clone())
+                .collect();
+            let next_page = (end < messages.len()).then(|| end.to_string());
+            Ok(ListedPage {
+                references,
+                next_page,
+            })
+        })
+    }
+
+    fn priority_list<'a>(
+        &'a self,
+        _scope: &'a str,
+        page: Option<&'a str>,
+        limit: u32,
+    ) -> ProviderFuture<'a, Option<PriorityPage>> {
+        Box::pin(async move {
+            let start = page
+                .map_or(Ok(0), str::parse::<usize>)
+                .map_err(|_| ProviderError::Failed)?;
+            let limit = usize::try_from(limit).map_err(|_| ProviderError::Failed)?;
+            self.with_state(|state| {
+                let Some(threads) = &state.priority_threads else {
+                    return Ok(None);
+                };
+                let end = start.saturating_add(limit).min(threads.len());
+                let selected = threads.get(start..end).ok_or(ProviderError::Failed)?;
+                Ok(Some(PriorityPage {
+                    references: selected.iter().flatten().cloned().collect(),
+                    conversations: u32::try_from(selected.len())
+                        .map_err(|_| ProviderError::Failed)?,
+                    next_page: (end < threads.len()).then(|| end.to_string()),
+                }))
+            })
+        })
+    }
+
+    fn recent_list<'a>(
+        &'a self,
+        scope: &'a str,
+        since: i64,
+        page: Option<&'a str>,
+        limit: u32,
+    ) -> ProviderFuture<'a, Option<ListedPage>> {
+        Box::pin(async move {
+            if !self.with_state(|state| state.staged) {
+                return Ok(None);
+            }
+            self.begin_request()?;
+            let expired = self.with_state(|state| {
+                state.recent_cutoffs.push(since);
+                page.is_some() && std::mem::take(&mut state.expire_recent_page)
+            });
+            if expired {
+                return Err(ProviderError::PageExpired);
+            }
+            let start = page
+                .map_or(Ok(0), str::parse::<usize>)
+                .map_err(|_| ProviderError::Failed)?;
+            let limit = usize::try_from(limit).map_err(|_| ProviderError::Failed)?;
+            let messages: Vec<_> = self
+                .messages_in(scope)
+                .into_iter()
+                .filter(|message| message.received_at >= since)
+                .collect();
+            let end = start.saturating_add(limit).min(messages.len());
+            let selected = messages.get(start..end).ok_or(ProviderError::Failed)?;
+            Ok(Some(ListedPage {
+                references: selected
+                    .iter()
+                    .map(|message| message.reference.clone())
+                    .collect(),
+                next_page: (end < messages.len()).then(|| end.to_string()),
+            }))
+        })
+    }
+
+    fn headers<'a>(
+        &'a self,
+        scope: &'a str,
+        reference: &'a str,
+    ) -> ProviderFuture<'a, Option<Vec<u8>>> {
+        Box::pin(async move {
+            if !self.with_state(|state| state.staged) {
+                return Ok(None);
+            }
+            self.begin_request()?;
+            self.with_state(|state| state.header_requests.push(reference.to_owned()));
+            let message = self
+                .messages_in(scope)
+                .into_iter()
+                .find(|message| message.reference == reference)
+                .ok_or(ProviderError::Temporary)?;
+            let mut raw = raw_message(&message.subject, reference);
+            if let Some(end) = raw.windows(4).position(|part| part == b"\r\n\r\n") {
+                raw.truncate(end + 4);
+            }
+            Ok(Some(raw))
+        })
+    }
+
+    fn states<'a>(
+        &'a self,
+        scope: &'a str,
+        references: &'a [String],
+    ) -> ProviderFuture<'a, Vec<RemoteState>> {
+        Box::pin(async move {
+            self.begin_request()?;
+            Ok(self
+                .messages_in(scope)
+                .into_iter()
+                .filter(|message| references.contains(&message.reference))
+                .map(|message| RemoteState {
+                    reference: message.reference,
+                    thread: message.thread,
+                    mailboxes: message.mailboxes,
+                    unread: message.unread,
+                    received_at: message.received_at,
+                })
+                .collect())
+        })
+    }
+
+    fn raw<'a>(&'a self, _scope: &'a str, reference: &'a str) -> ProviderFuture<'a, Vec<u8>> {
+        Box::pin(async move {
+            self.begin_request()?;
+            self.with_state(|state| {
+                state.raw_requests.push(reference.to_owned());
+                if let Some((target, error)) = &state.failed_raw
+                    && target == reference
+                {
+                    let error = *error;
+                    state.failed_raw = None;
+                    return Err(error);
+                }
+                state
+                    .messages
+                    .iter()
+                    .find(|message| message.reference == reference)
+                    .map(|message| raw_message(&message.subject, &message.reference))
+                    .ok_or(ProviderError::Failed)
+            })
+        })
+    }
+}

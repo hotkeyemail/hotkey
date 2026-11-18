@@ -45,13 +45,37 @@ pub struct Message {
     sender: String,
     subject: String,
     body: String,
+    body_complete: bool,
+    /// Unix milliseconds, carried as a string to preserve the engine's integer.
+    received_at: String,
     unread: bool,
+}
+
+#[derive(Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+enum MailCoverage {
+    NotStarted,
+    RecentHeaders,
+    History,
+    Complete,
+}
+
+impl From<hotkey_engine::SyncCoverage> for MailCoverage {
+    fn from(coverage: hotkey_engine::SyncCoverage) -> Self {
+        match coverage {
+            hotkey_engine::SyncCoverage::NotStarted => Self::NotStarted,
+            hotkey_engine::SyncCoverage::RecentHeaders => Self::RecentHeaders,
+            hotkey_engine::SyncCoverage::History => Self::History,
+            hotkey_engine::SyncCoverage::Complete => Self::Complete,
+        }
+    }
 }
 
 #[derive(Serialize, Type)]
 pub struct Page {
     messages: Vec<Message>,
     total: u32,
+    coverage: MailCoverage,
     /// The cursor for the next (older) page; `null` on the last page.
     older: Option<String>,
     /// The cursor for the previous (newer) page; `null` on the first page.
@@ -155,6 +179,14 @@ pub async fn inbox(
     query_inbox(&engine, request).await
 }
 
+/// Requests an early poll from each running worker.
+#[tauri::command]
+#[specta::specta]
+pub async fn request_mail_sync(engine: tauri::State<'_, Arc<Engine>>) -> Result<(), CommandError> {
+    engine.sync_active_accounts().await;
+    Ok(())
+}
+
 async fn query_inbox(engine: &Engine, request: InboxRequest) -> Result<Page, CommandError> {
     let account = AccountId(request.account_id);
     let position = request.position.into_engine(account)?;
@@ -163,6 +195,7 @@ async fn query_inbox(engine: &Engine, request: InboxRequest) -> Result<Page, Com
         .await?;
     Ok(Page {
         total: page.total,
+        coverage: engine.sync_coverage(account).await?.into(),
         older: page.older.map(encode_cursor),
         newer: page.newer.map(encode_cursor),
         messages: page
@@ -173,6 +206,8 @@ async fn query_inbox(engine: &Engine, request: InboxRequest) -> Result<Page, Com
                 sender: message.sender,
                 subject: message.subject,
                 body: message.body,
+                body_complete: message.body_complete,
+                received_at: message.received_at.to_string(),
                 unread: message.state.unread,
             })
             .collect(),

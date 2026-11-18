@@ -28,6 +28,7 @@ pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             developer::developer_tools_available,
             developer::open_developer_tools,
             commands::inbox,
+            commands::request_mail_sync,
             organize::organize_message,
             session::session,
             session::toggle_star,
@@ -39,7 +40,41 @@ pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             window_chrome::set_window_chrome,
             window_motion::window_ready
         ])
+        .events(tauri_specta::collect_events![MailChanged])
         .error_handling(tauri_specta::ErrorHandlingMode::Result)
+}
+
+/// An account's mail snapshot changed. No message content crosses this event.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct MailChanged {
+    account_id: u32,
+}
+
+impl tauri_specta::Event for MailChanged {
+    const NAME: &'static str = "mail-changed";
+}
+
+fn forward_mail_changes(app: tauri::AppHandle, engine: &hotkey_engine::Engine) {
+    use tauri_specta::Event;
+    let mut receiver = engine.subscribe_mail_changes();
+    tauri::async_runtime::spawn(async move {
+        let mut previous = receiver.borrow_and_update().clone();
+        while receiver.changed().await.is_ok() {
+            // Coalesce consecutive commits before asking the webview to refetch.
+            tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+            let current = receiver.borrow_and_update().clone();
+            for (account, revision) in &current {
+                if previous.get(account) != Some(revision) {
+                    let _ = MailChanged {
+                        account_id: account.0,
+                    }
+                    .emit(&app);
+                }
+            }
+            previous = current;
+        }
+    });
 }
 
 /// Each account's mail lives in `<data directory>/accounts/<account id>/`.
@@ -149,11 +184,14 @@ fn credential_store(
 /// # Errors
 /// Returns a sanitized startup error if storage setup or native startup fails.
 pub fn run() -> Result<(), &'static str> {
+    let event_bindings = bindings();
+    let invoke_handler = event_bindings.invoke_handler();
     tauri::Builder::default()
         .manage(shortcuts::ShortcutStorage::default())
         .manage(window_motion::Opening::default())
-        .setup(|app| {
+        .setup(move |app| {
             use tauri::Manager;
+            event_bindings.mount_events(app);
             let data_directory = app.path().app_data_dir()?;
             let credentials = credential_store(&data_directory, &app.config().identifier);
             // Startup is the one place that waits for storage: the window needs the
@@ -164,12 +202,13 @@ pub fn run() -> Result<(), &'static str> {
                 credentials,
                 provider_from_environment(),
             ))?;
+            forward_mail_changes(app.handle().clone(), &engine);
             app.manage(engine);
             app.manage(lifecycle);
             prepare_setup_window(app);
             Ok(())
         })
-        .invoke_handler(bindings().invoke_handler())
+        .invoke_handler(invoke_handler)
         .run(tauri::generate_context!())
         .map_err(|_| "desktop startup failed")
 }

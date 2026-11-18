@@ -813,3 +813,11 @@ Keychain. Debug builds on Unix now store credentials in owner-only files under
 `HOTKEY_DEV_KEYCHAIN=1` opts back into the Keychain. The files are not encrypted,
 so they suit development accounts only. Release builds always use the OS
 credential store, as the security defaults require.
+
+## Onboarding on restart — 2026-11-18
+
+On app entry, the route checks for accounts already saved by the desktop
+lifecycle. A saved account opens the app even when offline, disconnected, or
+waiting for reauthorization. A successful empty result starts onboarding. An
+account-list error follows the app’s normal recovery flow. The in-memory
+completion flag still covers the handoff from the final setup step.

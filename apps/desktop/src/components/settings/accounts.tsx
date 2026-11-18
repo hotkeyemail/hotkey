@@ -1,47 +1,102 @@
 import { Button } from "@hotkey/ui";
-import { AddIcon as Plus, ShieldCheckIcon as ShieldCheck } from "@hotkey/ui/icons";
-import { useAccounts } from "../../lib/mail";
+import { AddIcon as Plus } from "@hotkey/ui/icons";
+import { describeError } from "../../lib/error";
+import { useAccountStatus, useConnectAccount, useDisconnectAccount } from "../../lib/mail";
+import type { AccountStatus } from "../../lib/tauri/generated/bindings";
 import { useUiPreferences } from "../ui-preferences";
 
 export function AccountsSettings() {
-  const app = useUiPreferences();
-  const { accounts } = useAccounts();
+  const { setOverlay } = useUiPreferences();
+  const status = useAccountStatus();
+
   return (
-    <>
-      <div className="settings-group">
-        <div className="group-heading">
-          <h3>Your accounts</h3>
-          <Button variant="outline" size="sm" onClick={() => app.setOverlay("connect")}>
-            <Plus />
-            Add account
+    <div className="settings-group">
+      <div className="group-heading">
+        <h3>Your accounts</h3>
+        <Button variant="outline" size="sm" onClick={() => setOverlay("connect")}>
+          <Plus />
+          Add account
+        </Button>
+      </div>
+      {status.isPending && <p role="status">Loading accounts…</p>}
+      {status.isError && <p role="alert">{describeError(status.error)}</p>}
+      {status.data?.accounts.length === 0 && <p>No accounts connected.</p>}
+      {status.data?.accounts.map((account) => (
+        <AccountCard key={account.id} account={account} />
+      ))}
+    </div>
+  );
+}
+
+const authenticationLabel = {
+  disconnected: "Disconnected",
+  connecting: "Waiting for Google sign-in",
+  authenticated: "Connected",
+  reconnectRequired: "Reconnect required",
+  credentialsUnavailable: "Credentials unavailable",
+} satisfies Record<AccountStatus["authentication"], string>;
+
+function accountStatusLabel(account: AccountStatus): string {
+  if (account.authentication !== "authenticated") {
+    return authenticationLabel[account.authentication];
+  }
+  if (account.syncFailed) {
+    return "Sync stopped";
+  }
+  if (account.connection === "offline") {
+    return "Gmail unavailable · retrying";
+  }
+  if (account.connection === "checking") {
+    return "Checking Gmail connection";
+  }
+  return "Connected";
+}
+
+function AccountCard({ account }: { account: AccountStatus }) {
+  const connect = useConnectAccount();
+  const disconnect = useDisconnectAccount();
+  const pending = connect.isPending || disconnect.isPending;
+  const canReconnect = account.authentication !== "authenticated" || account.syncFailed;
+  const error = connect.error ?? disconnect.error;
+
+  return (
+    <div className="account-card">
+      <div className="account-card-details">
+        <strong>{account.email}</strong>
+        <small role="status">{accountStatusLabel(account)}</small>
+        {account.remoteRevocationPending && (
+          <small>Google has not confirmed access was revoked.</small>
+        )}
+        {error && <p role="alert">{describeError(error)}</p>}
+      </div>
+      <div className="account-card-actions">
+        {canReconnect && (
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={pending || account.authentication === "connecting"}
+            onClick={() => {
+              disconnect.reset();
+              connect.mutate(account.id);
+            }}
+          >
+            Reconnect
           </Button>
-        </div>
-        {accounts.map((account, index) => (
-          <div className="account-card" key={account.id}>
-            <span className="large-monogram">{index === 0 ? "P" : "W"}</span>
-            <div>
-              <strong>{account.label}</strong>
-              <p>{index === 0 ? "you" : "work"}@example.test</p>
-              <small>Synthetic fixture · no connection</small>
-            </div>
-            <span className="demo-pill">Demo</span>
-          </div>
-        ))}
+        )}
+        {account.authentication === "authenticated" && (
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={pending}
+            onClick={() => {
+              connect.reset();
+              disconnect.mutate(account.id);
+            }}
+          >
+            Disconnect
+          </Button>
+        )}
       </div>
-      <div className="settings-callout">
-        <ShieldCheck />
-        <div>
-          <h3>Direct by design.</h3>
-          <p>
-            Hotkey is designed to connect directly to your providers. No Hotkey account or hosted
-            application backend is required.
-          </p>
-        </div>
-      </div>
-      <p className="fine-print">
-        Gmail is planned first. IMAP / SMTP and Outlook follow. Adding a real account is not
-        available yet.
-      </p>
-    </>
+    </div>
   );
 }

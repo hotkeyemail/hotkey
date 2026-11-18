@@ -123,6 +123,7 @@ struct ScriptedProvider {
     revoked: Mutex<Vec<Vec<u8>>>,
     login_hints: Mutex<Vec<Option<String>>>,
     revocation_fails: Mutex<bool>,
+    mail: Mutex<Option<Arc<dyn hotkey_engine::provider::MailProvider>>>,
 }
 
 impl ScriptedProvider {
@@ -168,6 +169,14 @@ fn issued_credentials(email: &str) -> Vec<u8> {
 }
 
 impl IdentityProvider for ScriptedProvider {
+    fn mail_provider(
+        &self,
+        _account: AccountId,
+        _credentials: Credentials,
+    ) -> Option<Arc<dyn hotkey_engine::provider::MailProvider>> {
+        self.mail.lock().ok().and_then(|mail| mail.clone())
+    }
+
     fn authorize(
         &self,
         request: AuthorizationRequest,
@@ -1229,4 +1238,116 @@ async fn wait_until(mut condition: impl FnMut() -> bool) -> TestResult {
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
     Err("condition was not met in time".into())
+}
+
+/// Fails the first sync request with a controlled provider error.
+struct FailingMail(hotkey_engine::provider::ProviderError);
+impl hotkey_engine::provider::MailProvider for FailingMail {
+    fn capabilities(&self) -> hotkey_engine::Capabilities {
+        hotkey_engine::Capabilities {
+            read_inbox: true,
+            organize: true,
+            multi_membership: true,
+        }
+    }
+    fn mailboxes(
+        &self,
+    ) -> hotkey_engine::provider::ProviderFuture<'_, Vec<hotkey_engine::provider::RemoteMailbox>>
+    {
+        Box::pin(async { Err(self.0) })
+    }
+    fn scopes(&self) -> hotkey_engine::provider::ProviderFuture<'_, Vec<String>> {
+        Box::pin(async { Ok(vec![]) })
+    }
+    fn current_cursor<'a>(
+        &'a self,
+        _: &'a str,
+    ) -> hotkey_engine::provider::ProviderFuture<'a, String> {
+        Box::pin(async { Err(hotkey_engine::provider::ProviderError::Failed) })
+    }
+    fn changes_since<'a>(
+        &'a self,
+        _: &'a str,
+        _: &'a str,
+    ) -> hotkey_engine::provider::ProviderFuture<'a, hotkey_engine::provider::Changes> {
+        Box::pin(async { Err(hotkey_engine::provider::ProviderError::Failed) })
+    }
+    fn list<'a>(
+        &'a self,
+        _: &'a str,
+        _: Option<&'a str>,
+        _: u32,
+    ) -> hotkey_engine::provider::ProviderFuture<'a, hotkey_engine::provider::ListedPage> {
+        Box::pin(async { Err(hotkey_engine::provider::ProviderError::Failed) })
+    }
+    fn states<'a>(
+        &'a self,
+        _: &'a str,
+        _: &'a [String],
+    ) -> hotkey_engine::provider::ProviderFuture<'a, Vec<hotkey_engine::provider::RemoteState>>
+    {
+        Box::pin(async { Err(hotkey_engine::provider::ProviderError::Failed) })
+    }
+    fn raw<'a>(
+        &'a self,
+        _: &'a str,
+        _: &'a str,
+    ) -> hotkey_engine::provider::ProviderFuture<'a, Vec<u8>> {
+        Box::pin(async { Err(hotkey_engine::provider::ProviderError::Failed) })
+    }
+}
+
+#[tokio::test]
+async fn a_connected_account_starts_sync_and_reports_rejected_credentials() -> TestResult {
+    let harness = Harness::new("sync-rejected").await?;
+    *harness.provider.mail.lock().map_err(|_| "poisoned")? = Some(Arc::new(FailingMail(
+        hotkey_engine::provider::ProviderError::AuthorizationRejected,
+    )));
+    let id = harness
+        .connect_new("sync-subject", "sync@example.invalid")
+        .await?;
+    let mut updates = harness.lifecycle.status().subscribe();
+    tokio::time::timeout(
+        Duration::from_secs(5),
+        updates.wait_for(|snapshot| {
+            snapshot.accounts.iter().any(|account| {
+                account.id == id && account.authentication == Authentication::ReconnectRequired
+            })
+        }),
+    )
+    .await??;
+    assert_eq!(
+        harness
+            .persistence
+            .account(id)
+            .await?
+            .ok_or("missing account")?
+            .authentication,
+        StoredAuthentication::ReconnectRequired
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_permanent_sync_failure_is_reported_without_rejecting_the_credentials() -> TestResult {
+    let harness = Harness::new("sync-failed").await?;
+    *harness.provider.mail.lock().map_err(|_| "poisoned")? = Some(Arc::new(FailingMail(
+        hotkey_engine::provider::ProviderError::Failed,
+    )));
+    let id = harness
+        .connect_new("sync-subject", "sync@example.invalid")
+        .await?;
+    let mut updates = harness.lifecycle.status().subscribe();
+    tokio::time::timeout(
+        Duration::from_secs(5),
+        updates.wait_for(|snapshot| {
+            snapshot.accounts.iter().any(|account| {
+                account.id == id
+                    && account.sync_failed
+                    && account.authentication == Authentication::Authenticated
+            })
+        }),
+    )
+    .await??;
+    Ok(())
 }

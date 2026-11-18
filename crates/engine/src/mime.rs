@@ -126,7 +126,10 @@ Content-Type: text/html; charset=utf-8\r\n\
 Content-Type: text/plain; charset=ISO-2022-JP\r\n\
 \r\n\
 \x1b$B$3$s$K$A$O\x1b(B\r\n";
-        assert_eq!(parse(raw).body.trim_end(), "\u{3053}\u{3093}\u{306b}\u{3061}\u{306f}");
+        assert_eq!(
+            parse(raw).body.trim_end(),
+            "\u{3053}\u{3093}\u{306b}\u{3061}\u{306f}"
+        );
     }
 
     #[test]

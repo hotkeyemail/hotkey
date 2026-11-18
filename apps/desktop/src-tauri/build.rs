@@ -14,6 +14,8 @@ fn main() {
             "developer_tools_available",
             "open_developer_tools",
             "inbox",
+            "organize_message",
+            "request_mail_sync",
             "session",
             "toggle_star",
             "update_draft",

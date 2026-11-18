@@ -63,6 +63,7 @@ fn message(received_at: i64, mailboxes: &[MailboxId]) -> NewMessage {
         mailboxes: mailboxes.to_vec(),
         provider_thread: None,
         location: None,
+        rfc_message_id: None,
     }
 }
 
@@ -429,5 +430,41 @@ async fn an_empty_account_gets_no_invented_mailboxes() -> TestResult {
     let store = AccountStore::open(&directory.0).await?;
     assert!(store.mailboxes().await?.is_empty());
     assert_eq!(store.inbox_page(ACCOUNT, first_page()?).await?.total, 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn staged_sync_databases_keep_their_checkpoints_when_upgraded() -> TestResult {
+    let directory = DisposableDirectory::new("staged-sync-upgrade")?;
+    let options = sqlx::sqlite::SqliteConnectOptions::new()
+        .filename(directory.0.join(DATABASE_FILE))
+        .create_if_missing(true);
+    let mut connection = SqliteConnection::connect_with(&options).await?;
+    MIGRATOR.run_direct(Some(4), &mut connection, false).await?;
+
+    // This is the checksum already stored by development builds that shipped
+    // the staged sync schema. Changing migration 4 prevents those DBs opening.
+    let checksum: String =
+        sqlx::query_scalar("SELECT lower(hex(checksum)) FROM _sqlx_migrations WHERE version = 4")
+            .fetch_one(&mut connection)
+            .await?;
+    assert_eq!(
+        checksum,
+        "b0fdd67e9e1b2f4f7c2a8a91bf57f90f575ca627904be258829ade2d567008d24632f9790ef3508f821b6263984b4e0f"
+    );
+    sqlx::query("INSERT INTO sync_scopes (scope, cursor) VALUES ('mail', 'checkpoint')")
+        .execute(&mut connection)
+        .await?;
+    connection.close().await?;
+
+    let store = AccountStore::open(&directory.0).await?;
+    let cursor: String = sqlx::query_scalar("SELECT cursor FROM sync_scopes WHERE scope = 'mail'")
+        .fetch_one(&store.readers)
+        .await?;
+    assert_eq!(cursor, "checkpoint");
+
+    sqlx::query("SELECT remote_missing FROM message_locations LIMIT 0")
+        .execute(&store.readers)
+        .await?;
     Ok(())
 }

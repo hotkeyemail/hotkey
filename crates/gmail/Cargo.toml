@@ -1,0 +1,20 @@
+[package]
+name = "hotkey-gmail"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+hotkey-engine = { path = "../engine" }
+tokio = { version = "=1.54.1", default-features = false, features = ["rt", "sync", "time"] }
+ureq = { version = "=3.5.2", default-features = false, features = ["native-tls"] }
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = "=1.0.154"
+base64 = "=0.23.1"
+
+[dev-dependencies]
+tokio = { version = "=1.54.1", default-features = false, features = ["macros", "rt-multi-thread"] }

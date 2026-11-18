@@ -2,8 +2,8 @@
  * First-run flow definition and the sign-in state machine.
  *
  * Nothing here talks to a provider: the account step runs Rust's sign-in and
- * reports its outcome as events. `completeOnboarding` is session-only until Rust
- * owns a durable first-run preference, so the flow reappears after a restart.
+ * reports its outcome as events. The completion flag covers the handoff in the
+ * current session. On a new launch, the app route checks for a saved Rust account.
  */
 
 export type OnboardingStepId = "welcome" | "account" | "appearance" | "shortcuts";

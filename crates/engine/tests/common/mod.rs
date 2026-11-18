@@ -4,6 +4,8 @@
     reason = "each test binary uses a different part of this helper"
 )]
 
+pub mod fake_provider;
+
 use std::error::Error as StdError;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -49,6 +51,7 @@ pub fn synthetic_message(index: u32, account_label: &str, mailboxes: &[MailboxId
         mailboxes: mailboxes.to_vec(),
         provider_thread: None,
         location: None,
+        rfc_message_id: None,
     }
 }
 

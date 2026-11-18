@@ -1784,6 +1784,7 @@ dependencies = [
  "base64 0.23.1",
  "getrandom 0.4.3",
  "hotkey-engine",
+ "hotkey-gmail",
  "hotkey-window-chrome",
  "keyring",
  "libsqlite3-sys",
@@ -1810,6 +1811,18 @@ dependencies = [
  "mail-parser",
  "sqlx",
  "tokio",
+]
+
+[[package]]
+name = "hotkey-gmail"
+version = "0.0.0"
+dependencies = [
+ "base64 0.23.1",
+ "hotkey-engine",
+ "serde",
+ "serde_json",
+ "tokio",
+ "ureq",
 ]
 
 [[package]]

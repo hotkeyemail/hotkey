@@ -9,6 +9,7 @@
 //! in one consent, so a connected account can synchronize without asking again.
 //! Google lets the user untick Gmail access; such a sign-in is declined and its
 //! token revoked rather than stored as a half-usable account.
+mod access_token;
 mod development_file;
 mod identity;
 mod loopback;
@@ -65,6 +66,7 @@ pub struct GoogleProvider {
     http: TokenClient,
     authorization_endpoint: String,
     open_browser: OpenBrowser,
+    mail_enabled: bool,
 }
 
 impl GoogleProvider {
@@ -81,6 +83,7 @@ impl GoogleProvider {
                 REVOCATION_ENDPOINT.to_owned(),
                 true,
             ),
+            mail_enabled: true,
             authorization_endpoint: AUTHORIZATION_ENDPOINT.to_owned(),
             open_browser: Arc::new(|url| open::that_detached(url).map_err(|_| BrowserLaunchFailed)),
         }
@@ -111,6 +114,7 @@ impl GoogleProvider {
         };
         Self {
             http: TokenClient::new(client, token_endpoint, revoke_endpoint, false),
+            mail_enabled: false,
             authorization_endpoint,
             open_browser,
         }
@@ -198,6 +202,18 @@ impl GoogleProvider {
 }
 
 impl IdentityProvider for GoogleProvider {
+    fn mail_provider(
+        &self,
+        account: hotkey_engine::AccountId,
+        credentials: super::credentials::Credentials,
+    ) -> Option<Arc<dyn hotkey_engine::provider::MailProvider>> {
+        if !self.mail_enabled {
+            return None;
+        }
+        let token = access_token::GoogleAccessToken::new(account, credentials, self.http.clone());
+        Some(Arc::new(hotkey_gmail::Gmail::new(Arc::new(token))))
+    }
+
     fn authorize(
         &self,
         request: AuthorizationRequest,

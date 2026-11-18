@@ -12,7 +12,7 @@ workspace = true
 # storage (see docs/decisions.md, "Email engine design").
 [dependencies]
 sqlx = { version = "=0.9.0", default-features = false, features = ["sqlite-bundled", "macros", "migrate", "runtime-tokio"] }
-tokio = { version = "=1.54.1", default-features = false, features = ["rt", "sync"] }
+tokio = { version = "=1.54.1", default-features = false, features = ["rt", "sync", "time", "macros"] }
 # Approved 2026-11-18 (docs/dependency-approvals.md): MIME parsing shared by every
 # provider. `full_encoding` decodes legacy CJK charsets through encoding_rs.
 mail-parser = { version = "=1.0.1", features = ["full_encoding"] }

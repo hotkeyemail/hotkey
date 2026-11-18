@@ -1,0 +1,86 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT cursor, backfill_page, backfill_complete, recent_since, recent_page, recent_complete FROM sync_scopes WHERE scope = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "cursor",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sync_scopes",
+            "name": "cursor"
+          }
+        }
+      },
+      {
+        "name": "backfill_page",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sync_scopes",
+            "name": "backfill_page"
+          }
+        }
+      },
+      {
+        "name": "backfill_complete",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sync_scopes",
+            "name": "backfill_complete"
+          }
+        }
+      },
+      {
+        "name": "recent_since",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sync_scopes",
+            "name": "recent_since"
+          }
+        }
+      },
+      {
+        "name": "recent_page",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sync_scopes",
+            "name": "recent_page"
+          }
+        }
+      },
+      {
+        "name": "recent_complete",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sync_scopes",
+            "name": "recent_complete"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      true,
+      false,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "0143f5bc2b8b9bb087a4902ceeb692f4a601faba449a8671d086c5e1ef366051"
+}

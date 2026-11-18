@@ -7,6 +7,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { Channel } from "@tauri-apps/api/core";
 import {
   DesktopTransportError,
   describeAccountError,
@@ -17,12 +18,14 @@ import {
   type Account,
   commands,
   type DraftPreview_Deserialize,
+  events,
   type MessageTarget,
   type OrganizeOutcome,
   type OrganizeRequest,
   type PagePosition,
   type ReplyPreviewRequest,
   type SessionPreview_Serialize,
+  type StatusSnapshot,
 } from "../tauri/generated/bindings";
 import { readCommand } from "../tauri/result";
 
@@ -38,6 +41,7 @@ export const INBOX_PAGE_SIZE = 25;
 
 const mailKeys = {
   accounts: ["accounts"],
+  accountStatus: ["account-status"],
   // The session preview is global, not per account, and its key says so.
   session: ["session"],
   account: (accountId: number) => ["mail", accountId],
@@ -56,6 +60,50 @@ export const accountsQuery = queryOptions({
   // explicitly by route recovery or the inbox reload.
   staleTime: Number.POSITIVE_INFINITY,
 });
+
+const accountStatusQuery = queryOptions({
+  queryKey: mailKeys.accountStatus,
+  queryFn: async ({ client }) => {
+    const snapshot = await readCommand(commands.accountStatus(), describeAccountError);
+    const current = client.getQueryData<StatusSnapshot>(mailKeys.accountStatus);
+    return current && current.revision > snapshot.revision ? current : snapshot;
+  },
+  staleTime: Number.POSITIVE_INFINITY,
+});
+
+export function useAccountStatus() {
+  return useQuery(accountStatusQuery);
+}
+
+export function observeAccountStatus(queryClient: QueryClient): () => void {
+  const channel = new Channel<StatusSnapshot>((snapshot) => {
+    queryClient.setQueryData<StatusSnapshot>(mailKeys.accountStatus, (current) =>
+      current && current.revision >= snapshot.revision ? current : snapshot,
+    );
+  });
+  void readCommand(commands.watchAccountStatus(channel), describeAccountError).catch(() => {
+    // Keep the last snapshot usable if the subscription could not be established.
+    void queryClient.invalidateQueries({ queryKey: mailKeys.accountStatus });
+  });
+  return () => {
+    channel.onmessage = () => undefined;
+  };
+}
+
+export function useRequestMailSync() {
+  return useMutation({
+    mutationFn: () => readCommand(commands.requestMailSync(), describeCommandError),
+  });
+}
+
+export function useDisconnectAccount() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (accountId: number) =>
+      readCommand(commands.disconnectAccount(accountId), describeAccountError),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: mailKeys.accountStatus }),
+  });
+}
 
 export const sessionQuery = queryOptions({
   queryKey: mailKeys.session,
@@ -97,13 +145,43 @@ export function inboxQuery(accountId: number, position: PagePosition) {
         commands.inbox({ accountId, position, limit: INBOX_PAGE_SIZE }),
         describeCommandError,
       ),
-    // Rust does not announce mail changes yet, so time bounds how stale a page
-    // can be when revisited. Replace with event-driven invalidation once it does.
+    // Native change events invalidate the affected account. Keep a freshness
+    // limit so returning to a page can also recover after a missed event.
     staleTime: 30_000,
     // Pages carry full message bodies; drop pages nobody shows so mail does not
     // accumulate in webview memory.
     gcTime: 60_000,
   });
+}
+
+/** Keep cached mail in step with native sync while the mail shell is open. */
+export function observeMailSync(queryClient: QueryClient): () => void {
+  let active = true;
+  const subscription = events.mailChanged.listen(({ payload }) => {
+    if (active) {
+      void queryClient.invalidateQueries({ queryKey: mailKeys.account(payload.accountId) });
+    }
+  });
+  void subscription
+    .then(() => {
+      if (active) {
+        // The loader may have read before the listener was registered.
+        void queryClient.invalidateQueries({ queryKey: ["mail"] });
+      }
+    })
+    .catch(() => undefined);
+
+  function wakeWorkers(): void {
+    void commands.requestMailSync().catch(() => undefined);
+  }
+  window.addEventListener("focus", wakeWorkers);
+  window.addEventListener("online", wakeWorkers);
+  return () => {
+    active = false;
+    window.removeEventListener("focus", wakeWorkers);
+    window.removeEventListener("online", wakeWorkers);
+    void subscription.then((unlisten) => unlisten()).catch(() => undefined);
+  };
 }
 
 const noAccounts: Account[] = [];
@@ -150,15 +228,22 @@ export function useReloadMail(): (accountId: number) => Promise<void> {
 }
 
 /**
- * Connects a new account through Rust's sign-in, which opens the browser and
+ * Connects or reconnects an account through Rust's sign-in, which opens the browser and
  * resolves once the account is stored, or fails with a typed account error.
  */
-export function connectAccountMutation(queryClient: QueryClient): MutationOptions<number, Error> {
+export function connectAccountMutation(
+  queryClient: QueryClient,
+): MutationOptions<number, Error, number | null> {
   return {
-    mutationFn: () => readCommand(commands.connectAccount(null), describeAccountError),
+    mutationFn: (accountId) =>
+      readCommand(commands.connectAccount(accountId), describeAccountError),
     // Re-read the account list from Rust, also after a failure: the account may
     // have been stored before the transport failed.
-    onSettled: () => queryClient.invalidateQueries({ queryKey: mailKeys.accounts }),
+    onSettled: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: mailKeys.accounts }),
+        queryClient.invalidateQueries({ queryKey: mailKeys.accountStatus }),
+      ]),
   };
 }
 

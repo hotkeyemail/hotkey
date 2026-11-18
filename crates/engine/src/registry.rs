@@ -49,6 +49,15 @@ impl Engine {
                 .map(Arc::new),
         };
         let opened = store.is_some();
+        if let Some(store) = &store {
+            let revisions = self.mail_revisions.clone();
+            store.set_change_notifier(Arc::new(move || {
+                revisions.send_modify(|values| {
+                    let revision = values.entry(id).or_default();
+                    *revision = revision.saturating_add(1);
+                });
+            }));
+        }
 
         let open = OpenAccount {
             account: Account {
@@ -86,8 +95,11 @@ impl Engine {
     /// is closed either way; [`Engine::remove_unknown_accounts`] retries later.
     pub async fn remove_account(&self, id: AccountId) -> Result<(), Error> {
         let _membership = self.membership.lock().await;
+        // Serialize worker startup with removal and stop before closing the store.
+        self.stop_sync(id).await;
         let removed = self.accounts_mut()?.remove(&id);
         if let Some(store) = removed.and_then(|open| open.store.clone()) {
+            let _synchronization = store.synchronization.lock().await;
             store.close().await;
         }
         delete_directory(self.account_directory(id)).await

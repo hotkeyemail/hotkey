@@ -5,5 +5,17 @@ export const initials = (sender: string) =>
     .map((part) => part[0])
     .slice(0, 2)
     .join("");
-export const timeLabel = (id: number) =>
-  ["10:42", "09:18", "Yesterday", "Yesterday", "Mon", "Mon", "Sun", "Sun"][id % 8];
+const shortDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
+const fullDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+
+export function messageTime(
+  receivedAt: string,
+  detail: "short" | "full",
+): { dateTime: string; label: string } | null {
+  const date = new Date(Number(receivedAt));
+  if (!Number.isFinite(date.getTime())) {
+    return null;
+  }
+  const format = detail === "short" ? shortDate : fullDate;
+  return { dateTime: date.toISOString(), label: format.format(date) };
+}

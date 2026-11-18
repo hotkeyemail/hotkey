@@ -14,7 +14,7 @@ import type { CommandId } from "../../lib/shortcuts/core";
 import type { Message } from "../../lib/tauri/generated/bindings";
 import { PerformanceMetrics } from "../performance-metrics";
 import { useShortcuts } from "../shortcuts/provider";
-import { initials, senderName, timeLabel } from "./presentation";
+import { initials, messageTime, senderName } from "./presentation";
 
 type ReaderProps = {
   message: Message | undefined;
@@ -52,6 +52,8 @@ export function MessageReader({
   const readToggleTitle = message?.unread
     ? titleWithShortcut("Mark as read", "markRead", "toggleRead")
     : titleWithShortcut("Mark as unread", "markUnread", "toggleRead");
+  const received = message ? messageTime(message.receivedAt, "full") : null;
+
   return (
     // biome-ignore lint/a11y/noNoninteractiveTabindex: The reader is a programmatic keyboard focus destination for the reader shortcut.
     <section className="reader" aria-label="Message reader" tabIndex={0}>
@@ -114,26 +116,23 @@ export function MessageReader({
         <>
           <div className="reader-scroll">
             <article className="message-content" key={`${accountId}:${message.id}`}>
-              <div className="message-category">
-                <span className="category-dot" />
-                Personal correspondence<span className="demo-pill">Sample</span>
-              </div>
               <h1 data-selectable>{message.subject}</h1>
               <div className="sender-details" data-selectable>
                 <span className="sender-avatar">{initials(message.sender)}</span>
                 <div>
                   <strong>{senderName(message.sender)}</strong>
-                  <p>
-                    to you <span>· Synthetic sender</span>
-                  </p>
                 </div>
-                <time>{timeLabel(message.id)}</time>
+                {received && <time dateTime={received.dateTime}>{received.label}</time>}
               </div>
               <div className="email-body" data-selectable>
-                {message.body.split("\n\n").map((paragraph, index) => (
-                  // biome-ignore lint/suspicious/noArrayIndexKey: This synthetic preview list has no per-item component state or editable child controls.
-                  <p key={index}>{paragraph}</p>
-                ))}
+                {message.bodyComplete ? (
+                  message.body.split("\n\n").map((paragraph, index) => (
+                    // biome-ignore lint/suspicious/noArrayIndexKey: These plain-text paragraphs have no per-item component state or editable controls.
+                    <p key={index}>{paragraph}</p>
+                  ))
+                ) : (
+                  <p role="status">Waiting to download the message body…</p>
+                )}
               </div>
               <div className="reply-preview">
                 <span className="your-avatar">Y</span>

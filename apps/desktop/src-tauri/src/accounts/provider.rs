@@ -50,6 +50,15 @@ pub struct AuthorizedAccount {
 
 /// Implemented by concrete provider adapters and by test doubles.
 pub trait IdentityProvider: Send + Sync + 'static {
+    /// Creates the mail adapter for an authenticated account, when available.
+    fn mail_provider(
+        &self,
+        _account: hotkey_engine::AccountId,
+        _credentials: super::credentials::Credentials,
+    ) -> Option<std::sync::Arc<dyn hotkey_engine::provider::MailProvider>> {
+        None
+    }
+
     /// Runs the interactive authorization. The returned future may take minutes.
     ///
     /// Dropping the future must cancel the flow and release any listener it opened:

@@ -4,13 +4,19 @@ import { createMemoryHistory } from "@tanstack/react-router";
 let requests: { accountId: number; position: unknown; limit: number }[] = [];
 let commandCalls: string[] = [];
 let unavailable = false;
+let noAccounts = false;
 let sessionUnavailable = false;
 let inboxGate: Promise<void> | null = null;
 let inboxStarted: (() => void) | null = null;
+const tauriCore = { ...(await import("@tauri-apps/api/core")) };
 mock.module("@tauri-apps/api/core", () => ({
+  ...tauriCore,
   invoke: async (command: string, args?: { request: (typeof requests)[number] }) => {
     commandCalls.push(command);
     if (command === "accounts") {
+      if (noAccounts) {
+        return [];
+      }
       return [{ id: 1, label: "Fixture", providerLabel: "Synthetic", canReadInbox: true }];
     }
     if (command === "session") {
@@ -46,6 +52,7 @@ beforeEach(() => {
   requests = [];
   commandCalls = [];
   unavailable = false;
+  noAccounts = false;
   sessionUnavailable = false;
   inboxGate = null;
   inboxStarted = null;
@@ -64,6 +71,17 @@ test("inbox loader validates URL state and uses the first Rust account by defaul
   await router.load();
   expect(router.state.matches.at(-1)?.status).toBe("success");
   expect(requests).toEqual([{ accountId: 1, position: { kind: "newest" }, limit: 25 }]);
+});
+
+test("the inbox opens its account connection state without asking Rust for mail", async () => {
+  noAccounts = true;
+  const router = routerAt("/");
+  await router.load();
+
+  const inbox = router.state.matches.at(-1);
+  expect(inbox?.status).toBe("success");
+  expect(inbox?.loaderData).toBeNull();
+  expect(requests).toHaveLength(0);
 });
 
 test("account and page search state select the IPC request and survive history navigation", async () => {
@@ -142,14 +160,25 @@ test("a delayed inbox remains pending until data arrives", async () => {
   expect(router.state.matches.at(-1)?.status).toBe("success");
 });
 
-test("first launch redirects every mail route to the welcome step until setup finishes", async () => {
+test("first launch without a saved account redirects mail routes to setup", async () => {
   resetOnboarding();
+  noAccounts = true;
   for (const path of ["/", "/settings", "/?starred=true"]) {
     const router = routerAt(path);
     await router.load();
     expect(router.state.location.pathname).toBe("/onboarding");
   }
   expect(requests).toEqual([]);
+});
+
+test("a fresh app session opens the inbox when Rust has a saved account", async () => {
+  resetOnboarding();
+  const router = routerAt("/");
+  await router.load();
+
+  expect(router.state.location.pathname).toBe("/");
+  expect(router.state.matches.at(-1)?.status).toBe("success");
+  expect(requests).toEqual([{ accountId: 1, position: { kind: "newest" }, limit: 25 }]);
 });
 
 test("setup steps are reachable before completion and do not request mail", async () => {

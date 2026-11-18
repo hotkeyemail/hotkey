@@ -136,15 +136,15 @@ pub enum Connection {
 }
 
 /// The status of one account as presented to users.
-///
-/// Synchronization is deliberately absent until fetching exists; a state for it
-/// would imply behavior that is not implemented.
 #[derive(Clone, PartialEq, Eq)]
 pub struct AccountStatus {
     pub id: AccountId,
     pub email: String,
     pub authentication: Authentication,
     pub connection: Connection,
+    /// The current sync worker stopped after a permanent failure.
+    pub sync_failed: bool,
+    pub sync_activity: Option<crate::SyncActivity>,
     /// The provider has not confirmed that this account's credentials were revoked.
     pub remote_revocation_pending: bool,
 }
@@ -157,6 +157,8 @@ impl fmt::Debug for AccountStatus {
             .field("email", &"<redacted>")
             .field("authentication", &self.authentication)
             .field("connection", &self.connection)
+            .field("sync_failed", &self.sync_failed)
+            .field("sync_activity", &self.sync_activity)
             .field("remote_revocation_pending", &self.remote_revocation_pending)
             .finish()
     }
@@ -254,6 +256,8 @@ mod tests {
             email: "person@example.invalid".into(),
             authentication: Authentication::Authenticated,
             connection: Connection::Checking,
+            sync_failed: false,
+            sync_activity: None,
             remote_revocation_pending: false,
         };
         assert!(!format!("{status:?}").contains("person@example.invalid"));

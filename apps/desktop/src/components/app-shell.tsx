@@ -4,7 +4,6 @@ import {
   SidebarContent,
   SidebarFooter,
   SidebarGroup,
-  SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
   SidebarMenuButton,
@@ -22,11 +21,12 @@ import {
   StarIcon as Star,
   TerminalIcon as Terminal,
 } from "@hotkey/ui/icons";
-import { getRouteApi, Link, Outlet, useLocation, useNavigate } from "@tanstack/react-router";
+import { getRouteApi, Link, Outlet, useLocation } from "@tanstack/react-router";
 import { type CSSProperties, useEffect, useState } from "react";
 import { useAccounts, useSession } from "../lib/mail";
 import { Dialogs } from "./dialogs";
 import { useShortcuts } from "./shortcuts/provider";
+import { SidebarAccounts } from "./sidebar-accounts";
 import {
   clampSidebarWidth,
   DEFAULT_SIDEBAR_WIDTH,
@@ -57,7 +57,6 @@ export function AppShell() {
   useEffect(() => shortcuts.register("toggleSidebar", { run: toggleSidebar }));
   const starCount = session?.stars.filter((target) => target.accountId === accountId).length ?? 0;
   const inInbox = useLocation().pathname === "/";
-  const navigate = useNavigate();
   return (
     <div
       className={`shell ${sidebarHidden ? "sidebar-hidden" : ""}`}
@@ -117,11 +116,7 @@ export function AppShell() {
                     { name: "Drafts", icon: FileText },
                   ].map((item) => (
                     <SidebarMenuItem key={item.name}>
-                      <SidebarMenuButton
-                        className="future-item"
-                        disabled
-                        title="Not available in this demo"
-                      >
+                      <SidebarMenuButton className="future-item" disabled title="Not available yet">
                         <item.icon />
                         <span>{item.name}</span>
                         <small>Soon</small>
@@ -131,38 +126,12 @@ export function AppShell() {
                 </SidebarMenu>
               </nav>
             </SidebarGroup>
-            <SidebarGroup className="account-section">
-              <SidebarGroupLabel className="section-label">
-                Accounts{" "}
-                <button
-                  type="button"
-                  aria-label="Preview account setup"
-                  onClick={() => app.setOverlay("connect")}
-                >
-                  +
-                </button>
-              </SidebarGroupLabel>
-              {accounts.map((account, index) => (
-                <button
-                  type="button"
-                  className={`account-item ${accountId === account.id ? "active" : ""}`}
-                  key={account.id}
-                  onClick={() => {
-                    void navigate({
-                      to: "/",
-                      search: { account: account.id, starred: starredOnly || undefined },
-                    });
-                  }}
-                >
-                  <span className="account-monogram">{index === 0 ? "P" : "W"}</span>
-                  <span>
-                    {account.label}
-                    <small>Synthetic provider</small>
-                  </span>
-                  {accountId === account.id && <span className="account-dot" />}
-                </button>
-              ))}
-            </SidebarGroup>
+            <SidebarAccounts
+              accounts={accounts}
+              selectedId={accountId}
+              starredOnly={starredOnly}
+              inInbox={inInbox}
+            />
           </SidebarContent>
           <SidebarFooter className="sidebar-bottom">
             <nav aria-label="Application">
@@ -181,7 +150,7 @@ export function AppShell() {
             </nav>
             <div className="build-label">
               <Circle size={7} fill="currentColor" />
-              Demo workspace
+              Hotkey
               <span>
                 v0.0.0 <ArrowUpRight size={10} />
               </span>

@@ -15,7 +15,7 @@ use std::{
 };
 
 use hotkey_engine::{
-    AccountId,
+    AccountId, SyncActivity,
     account::{AccountStatus, Authentication, Connection, StoredAuthentication},
 };
 use tokio::sync::watch;
@@ -40,6 +40,8 @@ struct Entry {
     credentials_unavailable: bool,
     remote_revocation_pending: bool,
     connection: Connection,
+    sync_failed: bool,
+    sync_activity: Option<SyncActivity>,
     attempt_in_progress: bool,
 }
 
@@ -54,6 +56,8 @@ impl Entry {
                 self.credentials_unavailable,
             ),
             connection: self.connection,
+            sync_failed: self.sync_failed,
+            sync_activity: self.sync_activity,
             remote_revocation_pending: self.remote_revocation_pending,
         }
     }
@@ -123,6 +127,8 @@ impl StatusHub {
                     credentials_unavailable,
                     remote_revocation_pending: record.remote_revocation_pending,
                     connection,
+                    sync_failed: previous.is_some_and(|entry| entry.sync_failed),
+                    sync_activity: previous.and_then(|entry| entry.sync_activity),
                     attempt_in_progress,
                 },
             );
@@ -136,17 +142,40 @@ impl StatusHub {
     }
 
     /// Records reachability learned from a real provider request or network change.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "called by synchronization, which does not exist yet"
-        )
-    )]
     pub fn set_connection(&self, id: AccountId, connection: Connection) {
         self.change(|state| {
             if let Some(entry) = state.accounts.get_mut(&id) {
                 entry.connection = connection;
+            }
+        });
+    }
+
+    pub(super) fn begin_sync(&self, id: AccountId) {
+        self.change(|state| {
+            if let Some(entry) = state.accounts.get_mut(&id) {
+                entry.connection = Connection::Checking;
+                entry.sync_failed = false;
+                entry.sync_activity = None;
+            }
+        });
+    }
+
+    pub(super) fn fail_sync(&self, id: AccountId) {
+        self.change(|state| {
+            if let Some(entry) = state.accounts.get_mut(&id) {
+                entry.sync_failed = true;
+                entry.sync_activity = None;
+            }
+        });
+    }
+
+    pub(super) fn set_sync_activity(&self, id: AccountId, activity: SyncActivity) {
+        self.change(|state| {
+            if let Some(entry) = state.accounts.get_mut(&id) {
+                if entry.connection == Connection::Offline {
+                    entry.connection = Connection::Checking;
+                }
+                entry.sync_activity = Some(activity);
             }
         });
     }

@@ -11,9 +11,11 @@ mod mailbox;
 pub mod mime;
 mod organize;
 mod page;
+pub mod provider;
 mod registry;
 mod session;
 mod store;
+mod sync;
 
 pub use mailbox::{Mailbox, MailboxId, NewMailbox, Role};
 pub use organize::{Change, Command, Folder, MessageState, Outcome};
@@ -21,6 +23,7 @@ pub use page::{Page, PageCursor, PagePosition, PageRequest};
 pub use registry::{AccountProfile, UnsentWork};
 pub use session::{DraftPreview, ReplyMode, SessionPreview};
 pub use store::database;
+pub use sync::{SyncActivity, SyncCoverage, SyncEvent, SyncFailure, SyncObserver, SyncSettings};
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -79,6 +82,8 @@ pub struct Message {
     pub sender: String,
     pub subject: String,
     pub body: String,
+    /// False while only headers have been downloaded.
+    pub body_complete: bool,
     /// Every mailbox the message is in, in ID order.
     pub mailboxes: Vec<MailboxId>,
     pub state: MessageState,
@@ -107,6 +112,8 @@ pub struct NewMessage {
     pub provider_thread: Option<String>,
     /// A message whose location is already stored is not stored again.
     pub location: Option<RemoteLocation>,
+    /// The `Message-ID` header without angle brackets.
+    pub rfc_message_id: Option<String>,
 }
 
 /// Sanitized failures, carrying no message content or provider diagnostics.
@@ -164,6 +171,9 @@ pub struct Engine {
     accounts: RwLock<BTreeMap<AccountId, Arc<OpenAccount>>>,
     /// Serializes opening and removing accounts, which await file and database work.
     membership: tokio::sync::Mutex<()>,
+    /// Running synchronization workers, at most one per account.
+    workers: tokio::sync::Mutex<BTreeMap<AccountId, sync::Worker>>,
+    mail_revisions: tokio::sync::watch::Sender<BTreeMap<AccountId, u64>>,
     session: Mutex<session::Session>,
 }
 
@@ -171,12 +181,21 @@ impl Engine {
     /// An engine with no open accounts, keeping account mail under
     /// `accounts_directory`. Use an application-owned directory.
     pub fn new(accounts_directory: PathBuf) -> Self {
+        let (mail_revisions, _) = tokio::sync::watch::channel(BTreeMap::new());
         Self {
             accounts_directory,
             accounts: RwLock::default(),
             membership: tokio::sync::Mutex::default(),
+            workers: tokio::sync::Mutex::default(),
+            mail_revisions,
             session: Mutex::default(),
         }
+    }
+
+    /// Latest account revisions. Slow listeners observe the latest map and can
+    /// refetch changed account snapshots without receiving any message content.
+    pub fn subscribe_mail_changes(&self) -> tokio::sync::watch::Receiver<BTreeMap<AccountId, u64>> {
+        self.mail_revisions.subscribe()
     }
 
     pub fn accounts(&self) -> Vec<Account> {

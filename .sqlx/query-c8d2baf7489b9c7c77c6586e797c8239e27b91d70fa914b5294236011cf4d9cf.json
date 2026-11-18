@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT kind, mailbox_id, unread FROM pending_deltas\n             JOIN pending_operations USING (operation_id)\n             WHERE pending_operations.message_id = ?\n             ORDER BY delta_id",
+  "describe": {
+    "columns": [
+      {
+        "name": "kind",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pending_deltas",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "mailbox_id",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "pending_deltas",
+            "name": "mailbox_id"
+          }
+        }
+      },
+      {
+        "name": "unread",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "pending_deltas",
+            "name": "unread"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "c8d2baf7489b9c7c77c6586e797c8239e27b91d70fa914b5294236011cf4d9cf"
+}

@@ -22,6 +22,10 @@ Roadmap restructured on 2026-11-18 to follow that design.
 - **Storage:** each account's `accounts/<id>/mail.sqlite` is engine-owned and
   holds plain-text messages, their state and pending changes, ahead of the storage
   gate. No raw MIME, attachments or search are stored yet.
+- **Composer:** a Markdown source editor (CodeMirror 6) replaces the preview's
+  textarea, with a live rendered result and rebindable formatting commands
+  ([decision](decisions.md#markdown-composer-editor--2026-11-18)). The preview is
+  still session-only; IME, VoiceOver, undo, clipboard and focus are not yet checked.
 - **Not started:** engine-owned storage, synchronization, provider mail access,
   sending, drafts, search, attachment storage and the relay.
 
@@ -60,9 +64,9 @@ for automated tests. Follows build steps 1–5 of the
 - [ ] Start and pause per-account sync workers from lifecycle events (with the
   sync core in build step 3).
 - [ ] Show the removal disclosure in an account-removal UI (none exists yet).
-- [ ] Engine access-token interface implemented from the Keychain refresh token
-  (with its first consumer, the Gmail adapter).
-- [ ] Synchronization status dimension fed by the engine (once fetching exists).
+- [x] Access-token interface backed by the stored refresh token, with the Gmail
+  read adapter as its first consumer.
+- [x] Per-account sync activity reported by the engine and shown in the sidebar.
 - [x] Request `https://mail.google.com/` with `openid email` at sign-in and decline
   sign-ins that do not grant it; existing identity-only accounts reconnect once.
 - [x] Replace the simulated onboarding sign-in with the real lifecycle (Gmail;
@@ -109,24 +113,25 @@ for automated tests. Follows build steps 1–5 of the
 
 ### Gmail reading and synchronization core
 
-- [ ] `crates/gmail` read path: mailbox and role mapping, labels, `threadId`,
-  message and attachment fetches, `history.list` incremental sync with
-  `CursorExpired` handling (dependencies need approval).
-- [ ] Polling notification channel with focus, network-restore and post-push
-  triggers.
+- [x] `crates/gmail` mailbox and role mapping, labels, `threadId`, message
+  metadata and raw MIME, and paged `history.list` with cursor-expiry handling.
+- [ ] On-demand attachment fetch and keep-offline support, tracked under M2.
+- [x] Polling with desktop focus and network-restoration triggers.
+- [ ] Wake synchronization after an outbox push.
 - [ ] Provider adapter contract: capabilities, sync scopes, `changes_since`,
   paging, fetch, apply, send, draft operations, lookup by `Message-ID` and
   notification channels.
-- [ ] Gmail-like and IMAP-like fake providers with fault injection; shared
-  behavior tests run against both.
+- [x] Gmail-like and IMAP-like fake providers with fault injection and shared
+  sync behavior tests.
 - [ ] Per-account worker with priority scheduling, global concurrency limits and
   time-bounded backfill batches.
-- [ ] Initial sync, recent window, resumable backfill with coverage reporting,
-  incremental sync and per-scope cursor-expiry resync.
+- [x] Initial Inbox conversation sync, recent headers and bodies, resumable
+  backfill with local coverage reporting, incremental sync and per-scope
+  cursor-expiry resync.
 - [ ] Pure conflict rules: deltas for flags and membership, vanished-source
   resolution, remote deletion to `obsolete`, per-target ordering.
-- [ ] Retry policy: transient backoff with jitter, permanent failures, credential
-  rejection pausing the account.
+- [x] Read worker retries with capped jitter, stops on permanent errors, and
+  requires reconnect after refresh credentials are rejected.
 - [ ] Notification channel health monitor with fallback to polling and a safety
   poll (exercised with fakes).
 - [ ] Bounded shutdown and safe resumption after restart.

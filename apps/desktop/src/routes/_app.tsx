@@ -2,7 +2,7 @@ import { createFileRoute, redirect } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { AppShell } from "../components/app-shell";
 import { ShortcutsProvider } from "../components/shortcuts/provider";
-import { accountsQuery, sessionQuery } from "../lib/mail";
+import { accountsQuery, observeAccountStatus, observeMailSync, sessionQuery } from "../lib/mail";
 import { isOnboardingComplete } from "../lib/onboarding";
 import { shortcutConfigQuery } from "../lib/shortcuts/storage";
 import { enterAppWindow } from "../lib/window";
@@ -18,9 +18,14 @@ export const Route = createFileRoute("/_app")({
         : undefined,
     starred: search.starred === true ? true : undefined,
   }),
-  beforeLoad: () => {
-    // First launch starts with setup; the mail shell is not reachable until it finishes.
-    if (!isOnboardingComplete()) {
+  beforeLoad: async ({ context: { queryClient } }) => {
+    if (isOnboardingComplete()) {
+      return;
+    }
+    // A saved account admits the user even when offline or disconnected.
+    // An unreadable account list belongs in the app's error recovery.
+    const accounts = await queryClient.fetchQuery(accountsQuery).catch(() => undefined);
+    if (accounts?.length === 0) {
       throw redirect({ to: "/onboarding" });
     }
   },
@@ -40,6 +45,9 @@ export const Route = createFileRoute("/_app")({
 });
 
 function AppLayout() {
+  const { queryClient } = Route.useRouteContext();
+  useEffect(() => observeMailSync(queryClient), [queryClient]);
+  useEffect(() => observeAccountStatus(queryClient), [queryClient]);
   // Idempotent: also covers reaching the app without going through setup.
   useEffect(() => {
     void enterAppWindow();

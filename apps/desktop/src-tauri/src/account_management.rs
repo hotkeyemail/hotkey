@@ -31,6 +31,37 @@ pub enum Connection {
     Offline,
 }
 
+#[derive(Clone, Copy, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+enum SyncActivity {
+    CheckingMailboxes,
+    CheckingForChanges,
+    DownloadingInbox,
+    ReconcilingMailbox,
+    DownloadingRecentHeaders,
+    DownloadingBodies,
+    DownloadingOlderMail,
+    WaitingForNextCheck,
+    DownloadsPaused,
+}
+
+impl From<hotkey_engine::SyncActivity> for SyncActivity {
+    fn from(activity: hotkey_engine::SyncActivity) -> Self {
+        use hotkey_engine::SyncActivity as EngineActivity;
+        match activity {
+            EngineActivity::CheckingMailboxes => Self::CheckingMailboxes,
+            EngineActivity::CheckingForChanges => Self::CheckingForChanges,
+            EngineActivity::DownloadingInbox => Self::DownloadingInbox,
+            EngineActivity::ReconcilingMailbox => Self::ReconcilingMailbox,
+            EngineActivity::DownloadingRecentHeaders => Self::DownloadingRecentHeaders,
+            EngineActivity::DownloadingBodies => Self::DownloadingBodies,
+            EngineActivity::DownloadingOlderMail => Self::DownloadingOlderMail,
+            EngineActivity::WaitingForNextCheck => Self::WaitingForNextCheck,
+            EngineActivity::DownloadsPaused => Self::DownloadsPaused,
+        }
+    }
+}
+
 #[derive(Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct AccountStatus {
@@ -38,6 +69,8 @@ pub struct AccountStatus {
     email: String,
     authentication: Authentication,
     connection: Connection,
+    sync_failed: bool,
+    sync_activity: Option<SyncActivity>,
     remote_revocation_pending: bool,
 }
 
@@ -102,6 +135,8 @@ impl From<&engine::AccountStatus> for AccountStatus {
             email: status.email.clone(),
             authentication: status.authentication.into(),
             connection: status.connection.into(),
+            sync_failed: status.sync_failed,
+            sync_activity: status.sync_activity.map(Into::into),
             remote_revocation_pending: status.remote_revocation_pending,
         }
     }

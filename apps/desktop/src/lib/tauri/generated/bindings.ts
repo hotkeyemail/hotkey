@@ -2,12 +2,13 @@
 
 import { invoke as __TAURI_INVOKE, Channel } from "@tauri-apps/api/core";
 import type { InvokeOptions } from "@tauri-apps/api/core";
+import * as __TAURI_EVENT from "@tauri-apps/api/event";
 
 /** Commands */
 export const commands = {
 	accounts: (options?: InvokeOptions) => typedError<Account[], CommandError>(__TAURI_INVOKE("accounts", undefined, options)),
 	/**  The current status of every account. */
-	accountStatus: (options?: InvokeOptions) => typedError<StatusSnapshot, AccountError>(__TAURI_INVOKE("account_status", undefined, options)),
+	accountStatus: (options?: InvokeOptions) => typedError<StatusSnapshot_Serialize, AccountError>(__TAURI_INVOKE("account_status", undefined, options)),
 	/**
 	 *  Sends the current snapshot, then every later change, until the frontend closes
 	 *  the channel.
@@ -15,7 +16,7 @@ export const commands = {
 	 *  Only the latest snapshot is kept for a slow listener, so memory stays bounded.
 	 *  A listener whose webview has gone away is dropped at its next change.
 	 */
-	watchAccountStatus: (onUpdate: Channel<StatusSnapshot>, options?: InvokeOptions) => typedError<null, AccountError>(__TAURI_INVOKE("watch_account_status", { onUpdate }, options)),
+	watchAccountStatus: (onUpdate: Channel<StatusSnapshot_Deserialize>, options?: InvokeOptions) => typedError<null, AccountError>(__TAURI_INVOKE("watch_account_status", { onUpdate }, options)),
 	/**
 	 *  Connects a new account (`null`) or reconnects an existing one. Resolves only
 	 *  once credentials and account metadata are both stored.
@@ -32,6 +33,8 @@ export const commands = {
 	developerToolsAvailable: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("developer_tools_available", undefined, options),
 	openDeveloperTools: (options?: InvokeOptions) => typedError<null, DeveloperError>(__TAURI_INVOKE("open_developer_tools", undefined, options)),
 	inbox: (request: InboxRequest, options?: InvokeOptions) => typedError<Page_Serialize, CommandError>(__TAURI_INVOKE("inbox", { request }, options)),
+	/**  Requests an early poll from each running worker. */
+	requestMailSync: (options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("request_mail_sync", undefined, options)),
 	organizeMessage: (request: OrganizeRequest, options?: InvokeOptions) => typedError<OrganizeOutcome, CommandError>(__TAURI_INVOKE("organize_message", { request }, options)),
 	session: (options?: InvokeOptions) => typedError<SessionPreview_Serialize, CommandError>(__TAURI_INVOKE("session", undefined, options)),
 	toggleStar: (target: MessageTarget, options?: InvokeOptions) => typedError<SessionPreview_Serialize, CommandError>(__TAURI_INVOKE("toggle_star", { target }, options)),
@@ -48,6 +51,11 @@ export const commands = {
 	windowReady: (options?: InvokeOptions) => __TAURI_INVOKE<void>("window_ready", undefined, options),
 };
 
+/** Events */
+export const events = {
+	mailChanged: makeEvent<MailChanged, MailChanged>("mail-changed"),
+};
+
 /* Types */
 export type Account = {
 	id: number,
@@ -59,11 +67,25 @@ export type Account = {
 
 export type AccountError = { kind: "accountNotFound" } | { kind: "identityMismatch" } | { kind: "authorizationDenied" } | { kind: "authorizationTimedOut" } | { kind: "authorizationCancelled" } | { kind: "providerUnavailable" } | { kind: "providerFailed" } | { kind: "credentialStoreUnavailable" } | { kind: "storageUnavailable" };
 
-export type AccountStatus = {
+export type AccountStatus = AccountStatus_Serialize | AccountStatus_Deserialize;
+
+export type AccountStatus_Deserialize = {
 	id: number,
 	email: string,
 	authentication: Authentication,
 	connection: Connection,
+	syncFailed: boolean,
+	syncActivity?: SyncActivity | null,
+	remoteRevocationPending: boolean,
+};
+
+export type AccountStatus_Serialize = {
+	id: number,
+	email: string,
+	authentication: Authentication,
+	connection: Connection,
+	syncFailed: boolean,
+	syncActivity: SyncActivity | null,
 	remoteRevocationPending: boolean,
 };
 
@@ -103,11 +125,21 @@ export type InboxRequest = {
 	limit: number,
 };
 
+/**  An account's mail snapshot changed. No message content crosses this event. */
+export type MailChanged = {
+	accountId: number,
+};
+
+export type MailCoverage = "notStarted" | "recentHeaders" | "history" | "complete";
+
 export type Message = {
 	id: number,
 	sender: string,
 	subject: string,
 	body: string,
+	bodyComplete: boolean,
+	/**  Unix milliseconds, carried as a string to preserve the engine's integer. */
+	receivedAt: string,
 	unread: boolean,
 };
 
@@ -143,6 +175,7 @@ export type PagePosition = { kind: "newest" } |
 export type Page_Deserialize = {
 	messages: Message[],
 	total: number,
+	coverage: MailCoverage,
 	/**  The cursor for the next (older) page; `null` on the last page. */
 	older?: string | null,
 	/**  The cursor for the previous (newer) page; `null` on the first page. */
@@ -152,6 +185,7 @@ export type Page_Deserialize = {
 export type Page_Serialize = {
 	messages: Message[],
 	total: number,
+	coverage: MailCoverage,
 	/**  The cursor for the next (older) page; `null` on the last page. */
 	older: string | null,
 	/**  The cursor for the previous (newer) page; `null` on the first page. */
@@ -203,12 +237,23 @@ export type ShortcutStorageError = { kind: "busy" } | { kind: "unavailable" } | 
 /**  Rename succeeded but directory synchronization failed: reload to reconcile. */
 { kind: "commitUncertain" };
 
-export type StatusSnapshot = {
+export type StatusSnapshot = StatusSnapshot_Serialize | StatusSnapshot_Deserialize;
+
+export type StatusSnapshot_Deserialize = {
 	/**  Increases with every change; ignore a snapshot older than one already shown. */
 	revision: number,
-	accounts: AccountStatus[],
+	accounts: AccountStatus_Deserialize[],
 	newAccountAttemptActive: boolean,
 };
+
+export type StatusSnapshot_Serialize = {
+	/**  Increases with every change; ignore a snapshot older than one already shown. */
+	revision: number,
+	accounts: AccountStatus_Serialize[],
+	newAccountAttemptActive: boolean,
+};
+
+export type SyncActivity = "checkingMailboxes" | "checkingForChanges" | "downloadingInbox" | "reconcilingMailbox" | "downloadingRecentHeaders" | "downloadingBodies" | "downloadingOlderMail" | "waitingForNextCheck" | "downloadsPaused";
 
 export type WindowChrome = 
 /**  Blurred glass behind the webview's panel, without window buttons. */
@@ -226,4 +271,29 @@ async function typedError<T, E>(result: Promise<T>): Promise<{ status: "ok"; dat
         if (e instanceof Error) throw e;
         return { status: "error", error: e as any };
     }
+}
+
+type EventEmit<T> = [T] extends [null] ? () => Promise<void> : (payload: T) => Promise<void>;
+
+type EventEmitTo<T> = [T] extends [null] ? (target: __TAURI_EVENT.EventTarget | string) => Promise<void> : (target: __TAURI_EVENT.EventTarget | string, payload: T) => Promise<void>;
+
+function makeEvent<TListen, TEmit = TListen>(name: string, serialize?: (payload: TEmit) => unknown, deserialize?: (payload: any) => TListen) {
+    const mapEvent = (cb: __TAURI_EVENT.EventCallback<TListen>) => (event: __TAURI_EVENT.Event<any>) => cb({ ...event, payload: deserialize ? deserialize(event.payload) : event.payload });
+    const mapPayload = (payload: TEmit) => serialize ? serialize(payload) : payload;
+
+    const base = {
+        listen: (cb: __TAURI_EVENT.EventCallback<TListen>) => __TAURI_EVENT.listen(name, mapEvent(cb)),
+        once: (cb: __TAURI_EVENT.EventCallback<TListen>) => __TAURI_EVENT.once(name, mapEvent(cb)),
+        emit: ((payload: TEmit) => __TAURI_EVENT.emit(name, mapPayload(payload)) as unknown) as EventEmit<TEmit>,
+        emitTo: ((to: __TAURI_EVENT.EventTarget | string, payload: TEmit) => __TAURI_EVENT.emitTo(to, name, mapPayload(payload)) as unknown) as EventEmitTo<TEmit>
+    };
+
+    const fn = (target: import("@tauri-apps/api/webview").Webview | import("@tauri-apps/api/window").Window) => ({
+        listen: (cb: __TAURI_EVENT.EventCallback<TListen>) => target.listen(name, mapEvent(cb)),
+        once: (cb: __TAURI_EVENT.EventCallback<TListen>) => target.once(name, mapEvent(cb)),
+        emit: ((payload: TEmit) => target.emit(name, mapPayload(payload)) as unknown) as EventEmit<TEmit>,
+        emitTo: ((to: __TAURI_EVENT.EventTarget | string, payload: TEmit) => target.emitTo(to, name, mapPayload(payload)) as unknown) as EventEmitTo<TEmit>
+    });
+
+    return Object.assign(fn, base);
 }

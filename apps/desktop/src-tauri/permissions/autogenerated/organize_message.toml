@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-organize-message"
+description = "Enables the organize_message command without any pre-configured scope."
+commands.allow = ["organize_message"]
+
+[[permission]]
+identifier = "deny-organize-message"
+description = "Denies the organize_message command without any pre-configured scope."
+commands.deny = ["organize_message"]

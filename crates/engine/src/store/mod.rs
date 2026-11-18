@@ -14,7 +14,7 @@ use tokio::sync::{Mutex, MutexGuard};
 use crate::organize::{Delta, MembershipModel, Organizable, RoleMailboxes, plan};
 use crate::{
     AccountId, Change, Error, Mailbox, MailboxId, Message, MessageId, MessageState, NewMailbox,
-    NewMessage, Page, PageCursor, PagePosition, PageRequest, Role, ThreadId,
+    NewMessage, Page, PageCursor, PagePosition, PageRequest, Role, SyncCoverage, ThreadId,
 };
 
 const DATABASE_FILE: &str = "mail.sqlite";
@@ -56,6 +56,8 @@ pub(crate) struct AccountStore {
     /// `None` once the store is closed, so a write racing a removal fails instead
     /// of recreating files in a deleted directory.
     writer: Mutex<Option<SqliteConnection>>,
+    pub(crate) synchronization: Mutex<()>,
+    change_notifier: std::sync::Mutex<Option<std::sync::Arc<dyn Fn() + Send + Sync>>>,
     readers: SqlitePool,
 }
 
@@ -66,6 +68,7 @@ struct MessageRow {
     sender: String,
     subject: String,
     body: String,
+    body_complete: i64,
     unread: i64,
     /// Comma-separated mailbox IDs, or `None` when the message is in none.
     mailbox_ids: Option<String>,
@@ -109,6 +112,7 @@ fn message_from_row(row: MessageRow, roles: &RoleMailboxes) -> Result<Message, S
         sender: row.sender,
         subject: row.subject,
         body: row.body,
+        body_complete: row.body_complete != 0,
         state: MessageState {
             folder: roles.folder_of(&mailboxes),
             unread: row.unread != 0,
@@ -288,8 +292,27 @@ impl AccountStore {
             .map_err(|_| StoreError::Unavailable)?;
         Ok(Self {
             writer: Mutex::new(Some(database.writer.into_inner())),
+            synchronization: Mutex::new(()),
+            change_notifier: std::sync::Mutex::new(None),
             readers: database.readers,
         })
+    }
+
+    pub(crate) fn set_change_notifier(&self, notifier: std::sync::Arc<dyn Fn() + Send + Sync>) {
+        if let Ok(mut slot) = self.change_notifier.lock() {
+            *slot = Some(notifier);
+        }
+    }
+
+    fn notify_change(&self) {
+        let notifier = self
+            .change_notifier
+            .lock()
+            .ok()
+            .and_then(|slot| slot.clone());
+        if let Some(notifier) = notifier {
+            notifier();
+        }
     }
 
     /// Closes every connection so the database files can be deleted. Later reads
@@ -385,6 +408,9 @@ impl AccountStore {
             ids.push(MessageId(id_from_column(id)?));
         }
         transaction.commit().await?;
+        if !messages.is_empty() {
+            self.notify_change();
+        }
         Ok(ids)
     }
 
@@ -448,7 +474,7 @@ impl AccountStore {
         let row = sqlx::query_as!(
             MessageRow,
             r#"SELECT message_id AS "message_id!", thread_id, received_at, sender, subject,
-                      body, unread,
+                      body, body_complete, unread,
                       (SELECT group_concat(mailbox_id) FROM message_mailboxes AS membership
                        WHERE membership.message_id = messages.message_id) AS "mailbox_ids?: String"
                FROM messages WHERE message_id = ?"#,
@@ -513,6 +539,407 @@ impl AccountStore {
     }
 }
 
+/// Where synchronization of one scope stands.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct SyncState {
+    pub cursor: Option<String>,
+    pub backfill_page: Option<String>,
+    pub backfill_complete: bool,
+    pub recent_since: Option<i64>,
+    pub recent_page: Option<String>,
+    pub recent_complete: bool,
+}
+
+struct SyncStateRow {
+    cursor: Option<String>,
+    backfill_page: Option<String>,
+    backfill_complete: i64,
+    recent_since: Option<i64>,
+    recent_page: Option<String>,
+    recent_complete: i64,
+}
+
+struct DeltaRow {
+    kind: String,
+    mailbox_id: Option<i64>,
+    unread: Option<i64>,
+}
+
+fn delta_from_row(row: DeltaRow) -> Result<Delta, StoreError> {
+    let mailbox = || {
+        row.mailbox_id
+            .ok_or(StoreError::Corrupt)
+            .and_then(id_from_column)
+            .map(MailboxId)
+    };
+    match row.kind.as_str() {
+        "add_mailbox" => Ok(Delta::AddMailbox(mailbox()?)),
+        "remove_mailbox" => Ok(Delta::RemoveMailbox(mailbox()?)),
+        "set_unread" => Ok(Delta::SetUnread(
+            row.unread.ok_or(StoreError::Corrupt)? != 0,
+        )),
+        _ => Err(StoreError::Corrupt),
+    }
+}
+
+impl AccountStore {
+    pub(crate) async fn sync_state(&self, scope: &str) -> Result<SyncState, StoreError> {
+        let row = sqlx::query_as!(
+            SyncStateRow,
+            "SELECT cursor, backfill_page, backfill_complete, recent_since, recent_page, recent_complete FROM sync_scopes WHERE scope = ?",
+            scope
+        )
+        .fetch_optional(&self.readers)
+        .await?;
+        Ok(row.map_or_else(SyncState::default, |row| SyncState {
+            cursor: row.cursor,
+            backfill_page: row.backfill_page,
+            backfill_complete: row.backfill_complete != 0,
+            recent_since: row.recent_since,
+            recent_page: row.recent_page,
+            recent_complete: row.recent_complete != 0,
+        }))
+    }
+
+    pub(crate) async fn save_sync_state(
+        &self,
+        scope: &str,
+        state: &SyncState,
+    ) -> Result<(), StoreError> {
+        let mut guard = self.writer.lock().await;
+        let writer = open_writer(&mut guard)?;
+        let backfill_complete = i64::from(state.backfill_complete);
+        let recent_complete = i64::from(state.recent_complete);
+        let saved = sqlx::query!(
+            "INSERT INTO sync_scopes (scope, cursor, backfill_page, backfill_complete, recent_since, recent_page, recent_complete)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             ON CONFLICT (scope) DO UPDATE SET
+                 cursor = ?2, backfill_page = ?3, backfill_complete = ?4,
+                 recent_since = ?5, recent_page = ?6, recent_complete = ?7
+             WHERE sync_scopes.cursor IS NOT ?2 OR sync_scopes.backfill_page IS NOT ?3
+                OR sync_scopes.backfill_complete <> ?4 OR sync_scopes.recent_since IS NOT ?5
+                OR sync_scopes.recent_page IS NOT ?6 OR sync_scopes.recent_complete <> ?7",
+            scope, state.cursor, state.backfill_page, backfill_complete,
+            state.recent_since, state.recent_page, recent_complete
+        )
+        .execute(writer)
+        .await?;
+        if saved.rows_affected() > 0 {
+            self.notify_change();
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn sync_coverage(&self) -> Result<SyncCoverage, StoreError> {
+        let (started, recent_pending, history_pending): (bool, bool, bool) = sqlx::query_as(
+            "SELECT EXISTS(SELECT 1 FROM sync_scopes),
+                    EXISTS(SELECT 1 FROM sync_scopes WHERE recent_complete = 0),
+                    EXISTS(SELECT 1 FROM sync_scopes WHERE backfill_complete = 0)
+                      OR EXISTS(SELECT 1 FROM messages JOIN message_locations USING (message_id)
+                                WHERE body_complete = 0 AND remote_missing = 0)",
+        )
+        .fetch_one(&self.readers)
+        .await?;
+        Ok(if !started {
+            SyncCoverage::NotStarted
+        } else if recent_pending {
+            SyncCoverage::RecentHeaders
+        } else if history_pending {
+            SyncCoverage::History
+        } else {
+            SyncCoverage::Complete
+        })
+    }
+
+    /// Inserts a header-only message atomically with its incomplete marker.
+    pub(crate) async fn add_header(&self, message: &NewMessage) -> Result<(), Error> {
+        let location = message.location.as_ref().ok_or(Error::SourceUnavailable)?;
+        let mut guard = self.writer.lock().await;
+        let mut transaction = open_writer(&mut guard)?.begin().await?;
+        let existing: Option<i64> = sqlx::query_scalar(
+            "SELECT message_id FROM message_locations WHERE scope = ? AND reference = ?",
+        )
+        .bind(&location.scope)
+        .bind(&location.reference)
+        .fetch_optional(&mut *transaction)
+        .await?;
+        if existing.is_none() {
+            let id = add_message(&mut transaction, message).await?;
+            sqlx::query("UPDATE messages SET body_complete = 0 WHERE message_id = ?")
+                .bind(id)
+                .execute(&mut *transaction)
+                .await?;
+        }
+        transaction.commit().await?;
+        if existing.is_none() {
+            self.notify_change();
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn pending_bodies(
+        &self,
+        scope: &str,
+        limit: u32,
+    ) -> Result<Vec<String>, StoreError> {
+        Ok(sqlx::query_scalar::<_, String>(
+            "SELECT location.reference FROM message_locations AS location JOIN messages USING (message_id) WHERE location.scope = ? AND location.remote_missing = 0 AND messages.body_complete = 0 ORDER BY messages.received_at DESC, messages.message_id DESC LIMIT ?",
+        ).bind(scope).bind(i64::from(limit)).fetch_all(&self.readers).await?)
+    }
+
+    pub(crate) async fn complete_body(
+        &self,
+        scope: &str,
+        reference: &str,
+        parsed: &crate::mime::ParsedMessage,
+    ) -> Result<(), StoreError> {
+        let mut guard = self.writer.lock().await;
+        let writer = open_writer(&mut guard)?;
+        sqlx::query("UPDATE messages SET sender = ?, subject = ?, body = ?, rfc_message_id = ?, body_complete = 1 WHERE message_id = (SELECT message_id FROM message_locations WHERE scope = ? AND reference = ?)")
+            .bind(&parsed.sender).bind(&parsed.subject).bind(&parsed.body).bind(&parsed.message_id)
+            .bind(scope).bind(reference).execute(writer).await?;
+        self.notify_change();
+        Ok(())
+    }
+
+    /// Which of `references` in `scope` are already stored.
+    pub(crate) async fn known_references(
+        &self,
+        scope: &str,
+        references: &[String],
+    ) -> Result<BTreeSet<String>, StoreError> {
+        let mut known = BTreeSet::new();
+        let mut reader = self.readers.acquire().await?;
+        for reference in references {
+            let found = sqlx::query_scalar!(
+                "SELECT message_id FROM message_locations WHERE scope = ? AND reference = ?",
+                scope,
+                reference
+            )
+            .fetch_optional(&mut *reader)
+            .await?;
+            if found.is_some() {
+                known.insert(reference.clone());
+            }
+        }
+        Ok(known)
+    }
+
+    /// A bounded page of copies, used to reconcile an expired cursor.
+    pub(crate) async fn scope_references_after(
+        &self,
+        scope: &str,
+        after: Option<&str>,
+    ) -> Result<Vec<String>, StoreError> {
+        Ok(sqlx::query_scalar::<_, String>(
+            "SELECT reference FROM message_locations WHERE scope = ? AND (? IS NULL OR reference > ?) ORDER BY reference LIMIT 100",
+        )
+        .bind(scope)
+        .bind(after)
+        .bind(after)
+        .fetch_all(&self.readers)
+        .await?)
+    }
+
+    /// Mailbox IDs by provider reference.
+    pub(crate) async fn mailbox_references(
+        &self,
+    ) -> Result<std::collections::BTreeMap<String, MailboxId>, StoreError> {
+        let rows = sqlx::query!(
+            r#"SELECT mailbox_id, provider_ref AS "provider_ref!" FROM mailboxes
+               WHERE provider_ref IS NOT NULL"#
+        )
+        .fetch_all(&self.readers)
+        .await?;
+        rows.into_iter()
+            .map(|row| Ok((row.provider_ref, MailboxId(id_from_column(row.mailbox_id)?))))
+            .collect()
+    }
+
+    /// Sets a stored message's mailboxes and read state to what the provider
+    /// reports, then replays the message's pending local changes on top, so a
+    /// change the provider has not seen yet is never visibly undone. Returns
+    /// `false` when no message has that location.
+    pub(crate) async fn apply_remote_state(
+        &self,
+        scope: &str,
+        reference: &str,
+        mailboxes: &BTreeSet<MailboxId>,
+        unread: bool,
+    ) -> Result<bool, StoreError> {
+        let mut guard = self.writer.lock().await;
+        let mut transaction = open_writer(&mut guard)?.begin().await?;
+        let message_id = sqlx::query_scalar!(
+            "SELECT message_id FROM message_locations WHERE scope = ? AND reference = ?",
+            scope,
+            reference
+        )
+        .fetch_optional(&mut *transaction)
+        .await?;
+        let Some(message_id) = message_id else {
+            return Ok(false);
+        };
+
+        let pending = sqlx::query_as!(
+            DeltaRow,
+            "SELECT kind, mailbox_id, unread FROM pending_deltas
+             JOIN pending_operations USING (operation_id)
+             WHERE pending_operations.message_id = ?
+             ORDER BY delta_id",
+            message_id
+        )
+        .fetch_all(&mut *transaction)
+        .await?;
+        let mut membership = mailboxes.clone();
+        let mut unread = unread;
+        for row in pending {
+            match delta_from_row(row)? {
+                Delta::AddMailbox(mailbox) => {
+                    membership.insert(mailbox);
+                }
+                Delta::RemoveMailbox(mailbox) => {
+                    membership.remove(&mailbox);
+                }
+                Delta::SetUnread(value) => unread = value,
+            }
+        }
+
+        let restored = sqlx::query(
+            "UPDATE message_locations SET remote_missing = 0 WHERE scope = ? AND reference = ? AND remote_missing = 1",
+        )
+        .bind(scope)
+        .bind(reference)
+        .execute(&mut *transaction)
+        .await?;
+        let saved_unread: i64 =
+            sqlx::query_scalar("SELECT unread FROM messages WHERE message_id = ?")
+                .bind(message_id)
+                .fetch_one(&mut *transaction)
+                .await?;
+        if membership_of(&mut transaction, message_id).await? == membership
+            && saved_unread == i64::from(unread)
+        {
+            transaction.commit().await?;
+            if restored.rows_affected() > 0 {
+                self.notify_change();
+            }
+            return Ok(true);
+        }
+
+        sqlx::query!(
+            "DELETE FROM message_mailboxes WHERE message_id = ?",
+            message_id
+        )
+        .execute(&mut *transaction)
+        .await?;
+        for mailbox in membership {
+            let mailbox_id = i64::from(mailbox.0);
+            sqlx::query!(
+                "INSERT INTO message_mailboxes (message_id, mailbox_id) VALUES (?, ?)",
+                message_id,
+                mailbox_id
+            )
+            .execute(&mut *transaction)
+            .await?;
+        }
+        let unread = i64::from(unread);
+        sqlx::query!(
+            "UPDATE messages SET unread = ? WHERE message_id = ?",
+            unread,
+            message_id
+        )
+        .execute(&mut *transaction)
+        .await?;
+        transaction.commit().await?;
+        self.notify_change();
+        Ok(true)
+    }
+
+    /// Forgets one server copy. A message with no remaining copy is deleted only
+    /// when it has no pending local work. Otherwise keep the old reference for
+    /// the outbox and mark it unavailable for body downloads.
+    pub(crate) async fn remove_location(
+        &self,
+        scope: &str,
+        reference: &str,
+    ) -> Result<(), StoreError> {
+        let mut guard = self.writer.lock().await;
+        let mut transaction = open_writer(&mut guard)?.begin().await?;
+        let message_id = sqlx::query_scalar!(
+            "SELECT message_id FROM message_locations WHERE scope = ? AND reference = ?",
+            scope,
+            reference
+        )
+        .fetch_optional(&mut *transaction)
+        .await?;
+        let Some(message_id) = message_id else {
+            return Ok(());
+        };
+        let remaining = sqlx::query_scalar!(
+            r#"SELECT COUNT(*) AS "count!: i64" FROM message_locations WHERE message_id = ?"#,
+            message_id
+        )
+        .fetch_one(&mut *transaction)
+        .await?;
+        if remaining == 1 {
+            // Pending user actions must survive even if the server copy vanished.
+            // Keep its location until an outbox can report the obsolete operation.
+            let pending: i64 =
+                sqlx::query_scalar("SELECT COUNT(*) FROM pending_operations WHERE message_id = ?")
+                    .bind(message_id)
+                    .fetch_one(&mut *transaction)
+                    .await?;
+            if pending > 0 {
+                let marked = sqlx::query(
+                    "UPDATE message_locations SET remote_missing = 1 WHERE scope = ? AND reference = ? AND remote_missing = 0",
+                )
+                .bind(scope)
+                .bind(reference)
+                .execute(&mut *transaction)
+                .await?;
+                transaction.commit().await?;
+                if marked.rows_affected() > 0 {
+                    self.notify_change();
+                }
+                return Ok(());
+            }
+        }
+        sqlx::query("DELETE FROM message_locations WHERE scope = ? AND reference = ?")
+            .bind(scope)
+            .bind(reference)
+            .execute(&mut *transaction)
+            .await?;
+        if remaining == 1 {
+            // Children before parents, so no foreign key is ever violated.
+            sqlx::query!(
+                "DELETE FROM pending_deltas WHERE operation_id IN
+                     (SELECT operation_id FROM pending_operations WHERE message_id = ?)",
+                message_id
+            )
+            .execute(&mut *transaction)
+            .await?;
+            sqlx::query!(
+                "DELETE FROM pending_operations WHERE message_id = ?",
+                message_id
+            )
+            .execute(&mut *transaction)
+            .await?;
+            sqlx::query!(
+                "DELETE FROM message_mailboxes WHERE message_id = ?",
+                message_id
+            )
+            .execute(&mut *transaction)
+            .await?;
+            sqlx::query!("DELETE FROM messages WHERE message_id = ?", message_id)
+                .execute(&mut *transaction)
+                .await?;
+        }
+        transaction.commit().await?;
+        self.notify_change();
+        Ok(())
+    }
+}
+
 /// Keyset pages of one mailbox, newest first.
 struct MailboxPages {
     account: AccountId,
@@ -554,7 +981,7 @@ impl MailboxPages {
                 sqlx::query_as!(
                     MessageRow,
                     r#"SELECT messages.message_id AS "message_id!", thread_id, received_at,
-                              sender, subject, body, unread,
+                              sender, subject, body, body_complete, unread,
                               (SELECT group_concat(mailbox_id) FROM message_mailboxes AS membership
                                WHERE membership.message_id = messages.message_id)
                                   AS "mailbox_ids?: String"
@@ -577,7 +1004,7 @@ impl MailboxPages {
                 sqlx::query_as!(
                     MessageRow,
                     r#"SELECT messages.message_id AS "message_id!", thread_id, received_at,
-                              sender, subject, body, unread,
+                              sender, subject, body, body_complete, unread,
                               (SELECT group_concat(mailbox_id) FROM message_mailboxes AS membership
                                WHERE membership.message_id = messages.message_id)
                                   AS "mailbox_ids?: String"
@@ -707,15 +1134,17 @@ async fn add_message(
     let thread_id = thread_for(transaction, message.provider_thread.as_deref()).await?;
     let unread = i64::from(message.unread);
     let message_id = sqlx::query_scalar!(
-        r#"INSERT INTO messages (thread_id, received_at, sender, subject, body, unread)
-           VALUES (?, ?, ?, ?, ?, ?)
+        r#"INSERT INTO messages
+               (thread_id, received_at, sender, subject, body, unread, rfc_message_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?)
            RETURNING message_id AS "message_id!""#,
         thread_id,
         message.received_at,
         message.sender,
         message.subject,
         message.body,
-        unread
+        unread,
+        message.rfc_message_id
     )
     .fetch_one(&mut **transaction)
     .await?;

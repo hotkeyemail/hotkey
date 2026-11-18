@@ -42,7 +42,7 @@ export function AccountStep() {
     }
     dispatch({ type: "select", provider });
     const { attempt } = started;
-    connectAccount.mutateAsync().then(
+    connectAccount.mutateAsync(null).then(
       () => dispatch({ type: "succeeded", attempt }),
       (error: unknown) => dispatch({ type: "failed", attempt, message: describeError(error) }),
     );

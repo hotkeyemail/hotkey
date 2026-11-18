@@ -86,7 +86,8 @@ The framework-independent engine owns mailbox/session behavior. Desktop Rust
 owns transport, OS integration and preference persistence. Routes compose screens
 and own navigation/loading. Components present query snapshots and editing buffers.
 See the [organization plan and implementation record](code-organization-plan.md).
-Session mail/composer previews are not durable; no real provider is integrated.
+Session mail/composer previews are not durable. The Gmail read adapter and sync
+worker are described below.
 
 Regenerate Specta bindings with `bun run --cwd apps/desktop bindings`; the drift
 checker verifies `src/lib/tauri/generated/bindings.ts` without rewriting it.
@@ -116,7 +117,7 @@ notices with a general application license.
 Connecting an account needs a Google OAuth client of type **Desktop app**. Create one
 in the Google Cloud console: an OAuth consent screen (External, in Testing, with your
 development Google account as a test user), then Credentials → Create OAuth client
-ID → Desktop app. Hotkey requests only `openid email` for now.
+ID → Desktop app. Hotkey requests `openid`, `email`, and full Gmail access.
 
 Provide the client in a `.env` file at the repository root (ignored by git; copy
 `.env.example`), or through the environment. It is never committed:
@@ -162,8 +163,7 @@ screenshots and stale source-hash receipts were removed.
 
 Full VoiceOver, real IME, native HTML isolation, performance/resource measurements,
 clean-machine operation and remaining focus/shortcut acceptance work remain open.
-Builds and type checks do not establish these gates. No provider integration,
-durable draft persistence or release readiness follows from local verification.
+Builds and type checks do not establish these gates. Durable draft persistence and release readiness do not follow from local verification.
 
 ## Workspace housekeeping
 
@@ -259,3 +259,46 @@ there is no generic fallback. Passed `bun run fmt`, `bun run lint:fix`,
 `bun run fmt:check`, `bun run lint` (including Clippy), desktop TypeScript/Vite
 production build and `git diff --check`. Behavior tests and native visual checks
 were not rerun for this icon-only presentation change.
+
+## Gmail read synchronization
+
+Authenticated accounts start a read worker. Disconnect stops it before credentials
+are deleted. Refresh tokens stay in the credential store, and access tokens are
+cached in memory. Rejected refresh credentials require reconnect.
+
+The worker starts with Inbox conversations, then scans the last 30 days across
+mailboxes for headers before fetching their bodies. Older mail backfills in
+pages, with headers committed before bodies. SQLite keeps independent history
+and listing checkpoints, the recent cutoff, and pending body downloads. An
+expired listing token restarts that listing. An expired history cursor triggers
+scope reconciliation. Committed message locations make replay idempotent.
+
+Workers check incremental changes ahead of backfill, wake on desktop focus or
+network restoration, and back off after temporary failures. The engine can pause
+and resume background downloads without stopping incremental sync. Gmail HTTP
+requests and MIME parsing use separate process-wide concurrency limits. Each
+message has its own write transaction. The inbox refreshes from typed account
+notifications and shows when local coverage is incomplete. Full-text search is
+tracked separately from this coverage signal.
+
+The sidebar shows each account’s current sync activity, including checks for
+new changes, initial Inbox download, recent headers, full message bodies, older
+mail, and the wait between polls. The worker publishes these phases before doing
+the work. Updates contain phase names without message data.
+
+Open an Inbox to watch it move from preparing the first download through recent
+headers and older mail to completed coverage. The Inbox count represents messages
+already listed locally. Opening a header-only message shows a waiting state until
+the body arrives. **Sync now** requests an early poll for all running workers and
+re-reads the displayed page. **Settings → Accounts** shows connection and recovery
+states and offers Gmail sign-in, reconnect and disconnect. Disconnect keeps local
+mail available.
+
+The ordinary tests use a synthetic Gmail HTTP server, disposable SQLite
+databases, and Gmail-like and IMAP-like fake providers. The opt-in
+`live_google_account_flow` check also waits for read sync to reach a persistent
+checkpoint before testing restart. Run it only with a development account.
+
+Keep applied migrations byte-for-byte unchanged. Migration 0005 adds the pending
+body index and remote-missing marker so databases that already applied migration
+0004 can upgrade with their stored sync checkpoints intact.

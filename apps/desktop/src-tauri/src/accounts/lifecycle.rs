@@ -17,11 +17,15 @@
 //! account's mail is opened at startup and on connect, and removed after its record
 //! is deleted. A crash between those two steps leaves mail without a record, which
 //! the startup sweep deletes.
-use std::{collections::BTreeSet, sync::Arc, time::Duration};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+    time::Duration,
+};
 
 use hotkey_engine::{
-    AccountId, AccountProfile, Capabilities, Engine,
-    account::{Recovery, RemoteRevocation, StoredAuthentication, recover},
+    AccountId, AccountProfile, Capabilities, Engine, SyncEvent, SyncSettings,
+    account::{Connection, Recovery, RemoteRevocation, StoredAuthentication, recover},
 };
 use tokio::sync::{Mutex, watch};
 
@@ -59,7 +63,8 @@ pub struct AccountLifecycle {
     status: Arc<StatusHub>,
     attempts: Arc<Attempts>,
     /// Serializes multi-step writes across SQLite and the credential store.
-    pub(super) commit: Mutex<()>,
+    pub(super) commit: Arc<Mutex<()>>,
+    sync_generations: Arc<std::sync::Mutex<BTreeMap<AccountId, u64>>>,
     config: LifecycleConfig,
 }
 
@@ -84,7 +89,8 @@ impl AccountLifecycle {
             credentials,
             provider,
             status,
-            commit: Mutex::new(()),
+            commit: Arc::new(Mutex::new(())),
+            sync_generations: Arc::new(std::sync::Mutex::new(BTreeMap::new())),
             config,
         };
         lifecycle.recover_accounts().await?;
@@ -135,6 +141,9 @@ impl AccountLifecycle {
             known.insert(record.id);
             if record.authentication != StoredAuthentication::Pending {
                 self.open_mail(&record).await;
+                if record.authentication == StoredAuthentication::Authenticated {
+                    self.start_mail_sync(record.id).await;
+                }
             }
         }
         // Best effort: leftovers are harmless until the next startup tries again.
@@ -150,6 +159,103 @@ impl AccountLifecycle {
             .engine
             .open_account(record.id, mail_profile(record))
             .await;
+    }
+
+    /// Replaces the account worker, invalidating events from older workers.
+    async fn start_mail_sync(&self, account: AccountId) {
+        let generation = self.next_sync_generation(account);
+        let Some(provider) = self
+            .provider
+            .mail_provider(account, self.credentials.clone())
+        else {
+            self.status.fail_sync(account);
+            return;
+        };
+        self.status.begin_sync(account);
+        let generations = Arc::clone(&self.sync_generations);
+        let commit = Arc::clone(&self.commit);
+        let persistence = Arc::clone(&self.persistence);
+        let status = Arc::clone(&self.status);
+        let observer = Arc::new(move |id, event| {
+            {
+                // Publish runtime changes in worker order. Holding the generation
+                // lock through publication prevents a replaced worker from updating
+                // the new worker's status.
+                let Ok(current) = generations.lock() else {
+                    return;
+                };
+                if current.get(&id) != Some(&generation) {
+                    return;
+                }
+                match event {
+                    SyncEvent::Activity(activity) => {
+                        status.set_sync_activity(id, activity);
+                        return;
+                    }
+                    SyncEvent::Synchronized => {
+                        status.set_connection(id, Connection::Online);
+                        return;
+                    }
+                    SyncEvent::Retrying => {
+                        status.set_connection(id, Connection::Offline);
+                        return;
+                    }
+                    SyncEvent::Failed => {
+                        status.fail_sync(id);
+                        return;
+                    }
+                    SyncEvent::AuthorizationRejected => {}
+                }
+            }
+
+            let generations = Arc::clone(&generations);
+            let commit = Arc::clone(&commit);
+            let persistence = Arc::clone(&persistence);
+            let status = Arc::clone(&status);
+            tokio::spawn(async move {
+                let _commit = commit.lock().await;
+                let current = generations
+                    .lock()
+                    .ok()
+                    .and_then(|map| map.get(&id).copied());
+                if current != Some(generation) {
+                    return;
+                }
+                let Ok(Some(record)) = persistence.account(id).await else {
+                    return;
+                };
+                if record.authentication != StoredAuthentication::Authenticated {
+                    return;
+                }
+                if persistence
+                    .set_authentication(id, StoredAuthentication::ReconnectRequired)
+                    .await
+                    .is_err()
+                {
+                    return;
+                }
+                if let Ok(Some(updated)) = persistence.account(id).await {
+                    status.show(&updated, false);
+                }
+            });
+        });
+        if self
+            .engine
+            .start_sync(account, provider, SyncSettings::default(), observer)
+            .await
+            .is_err()
+        {
+            self.status.fail_sync(account);
+        }
+    }
+
+    fn next_sync_generation(&self, account: AccountId) -> u64 {
+        let Ok(mut generations) = self.sync_generations.lock() else {
+            return 0;
+        };
+        let generation = generations.entry(account).or_default();
+        *generation = generation.saturating_add(1);
+        *generation
     }
 
     /// Connects a new account (`None`) or reconnects an existing one.
@@ -268,6 +374,7 @@ impl AccountLifecycle {
         self.persistence.mark_authenticated(id, &email).await?;
         let record = self.show_stored(id).await?;
         self.open_mail(&record).await;
+        self.start_mail_sync(id).await;
         Ok(id)
     }
 
@@ -292,6 +399,8 @@ impl AccountLifecycle {
         let credentials = {
             let _commit = self.commit.lock().await;
             let record = self.acknowledged_account(id).await?;
+            self.next_sync_generation(id);
+            self.engine.stop_sync(id).await;
             let read = self.credentials.read(id).await;
             // An unreadable store may still hold credentials, so revocation stays owed.
             let revocation_owed = record.remote_revocation_pending || !matches!(read, Ok(None));

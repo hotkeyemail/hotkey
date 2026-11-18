@@ -6,7 +6,9 @@ type Handler = (command: string, args?: Record<string, unknown>) => Promise<unkn
 const OLDER_PAGE = { kind: "olderThan", cursor: "10.7" } as const;
 let calls: string[] = [];
 let handle: Handler = async () => null;
+const tauriCore = { ...(await import("@tauri-apps/api/core")) };
 mock.module("@tauri-apps/api/core", () => ({
+  ...tauriCore,
   invoke: (command: string, args?: Record<string, unknown>) => {
     calls.push(command);
     return handle(command, args);

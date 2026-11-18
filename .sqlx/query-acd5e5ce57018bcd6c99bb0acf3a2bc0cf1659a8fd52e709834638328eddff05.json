@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT mailbox_id, provider_ref AS \"provider_ref!\" FROM mailboxes\n               WHERE provider_ref IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "mailbox_id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "mailboxes",
+            "name": "mailbox_id"
+          }
+        }
+      },
+      {
+        "name": "provider_ref!",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mailboxes",
+            "name": "provider_ref"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "acd5e5ce57018bcd6c99bb0acf3a2bc0cf1659a8fd52e709834638328eddff05"
+}

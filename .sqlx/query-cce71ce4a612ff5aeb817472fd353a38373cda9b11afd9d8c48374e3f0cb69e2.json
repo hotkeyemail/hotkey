@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT messages.message_id AS \"message_id!\", thread_id, received_at,\n                              sender, subject, body, unread,\n                              (SELECT group_concat(mailbox_id) FROM message_mailboxes AS membership\n                               WHERE membership.message_id = messages.message_id)\n                                  AS \"mailbox_ids?: String\"\n                       FROM messages\n                       JOIN message_mailboxes ON message_mailboxes.message_id = messages.message_id\n                       WHERE message_mailboxes.mailbox_id = ?\n                         AND (received_at, messages.message_id) > (?, ?)\n                       ORDER BY received_at ASC, messages.message_id ASC\n                       LIMIT ?",
+  "query": "SELECT message_id AS \"message_id!\", thread_id, received_at, sender, subject,\n                      body, body_complete, unread,\n                      (SELECT group_concat(mailbox_id) FROM message_mailboxes AS membership\n                       WHERE membership.message_id = messages.message_id) AS \"mailbox_ids?: String\"\n               FROM messages WHERE message_id = ?",
   "describe": {
     "columns": [
       {
@@ -70,8 +70,19 @@
         }
       },
       {
-        "name": "unread",
+        "name": "body_complete",
         "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "body_complete"
+          }
+        }
+      },
+      {
+        "name": "unread",
+        "ordinal": 7,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -82,15 +93,16 @@
       },
       {
         "name": "mailbox_ids?: String",
-        "ordinal": 7,
+        "ordinal": 8,
         "type_info": "Integer",
         "origin": "Expression"
       }
     ],
     "parameters": {
-      "Right": 4
+      "Right": 1
     },
     "nullable": [
+      false,
       false,
       false,
       false,
@@ -101,5 +113,5 @@
       true
     ]
   },
-  "hash": "bd63f9201852f5a78038790beb93a9fc6b6a89f01378f946715652985e1a16a5"
+  "hash": "cce71ce4a612ff5aeb817472fd353a38373cda9b11afd9d8c48374e3f0cb69e2"
 }

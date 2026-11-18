@@ -112,44 +112,44 @@
     color: var(--muted-text);
     margin-bottom: 10px;
   }
-  .section-label button {
-    border: 0;
-    background: none;
-    color: var(--muted-text);
-    font-size: 17px;
+  .sidebar-account {
+    margin-bottom: 8px;
   }
   .account-item {
-    border: 0;
-    background: none;
     color: var(--text);
     display: flex;
     align-items: center;
-    gap: 9px;
-    width: 100%;
-    text-align: left;
-    padding: 9px 5px;
-    font-size: 10px;
+    gap: 8px;
+    padding: 5px;
+    font-size: 11px;
+    border-radius: 4px;
   }
-  .account-item:hover {
+  .account-item:hover,
+  .account-item[data-selected="true"] {
     background: var(--hover);
   }
-  /* biome-ignore lint/style/noDescendingSpecificity: These selectors target separate component structures; source order does not change their cascade. */
-  .account-item small {
-    display: block;
+  .account-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .account-activity {
     font-size: 10px;
     color: var(--muted-text);
-    margin-top: 4px;
+    line-height: 1.45;
+    margin: 3px 5px 0 37px;
+    min-height: 2lh;
+    overflow-wrap: anywhere;
   }
   .account-monogram {
     display: grid;
     place-items: center;
-    width: 24px;
-    height: 26px;
+    flex: 0 0 24px;
+    height: 24px;
     border: 1px solid var(--line);
     background: var(--bg);
     font-size: 10px;
   }
-  .account-dot,
   .tiny-status {
     width: 5px;
     height: 5px;
@@ -234,6 +234,22 @@
   }
   .mailbox-heading p span {
     color: var(--subtle);
+  }
+  .inbox-sync-status {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 16px;
+    border-bottom: 1px solid var(--line);
+    font-size: 11px;
+    color: var(--muted-text);
+  }
+  .inbox-sync-status a {
+    text-decoration: underline;
+  }
+  .inbox-sync-details {
+    min-width: 0;
   }
   .mailbox-controls {
     display: flex;
@@ -815,11 +831,19 @@
   }
   /* biome-ignore lint/style/noDescendingSpecificity: These selectors target separate component structures; source order does not change their cascade. */
   .account-card small {
+    display: block;
     font-size: 10px;
     color: var(--subtle);
   }
-  .account-card > .demo-pill {
-    margin-left: auto;
+  .account-card-details {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .account-card-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
   }
   .settings-callout {
     display: flex;

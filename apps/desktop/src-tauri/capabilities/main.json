@@ -1,6 +1,6 @@
 {
   "identifier": "trusted-main",
-  "description": "Only the trusted desktop window can query synthetic mail and operate its drag regions.",
+  "description": "Only the trusted desktop window can query local mail and operate its drag regions.",
   "windows": ["main"],
   "permissions": [
     "allow-accounts",
@@ -14,6 +14,10 @@
     "allow-open-developer-tools",
     "allow-developer-tools-available",
     "allow-inbox",
+    "allow-organize-message",
+    "allow-request-mail-sync",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
     "allow-session",
     "allow-toggle-star",
     "allow-update-draft",

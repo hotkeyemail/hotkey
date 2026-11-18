@@ -75,6 +75,7 @@ pub async fn engine_with_mail(
                 mailboxes: vec![INBOX],
                 provider_thread: None,
                 location: None,
+                rfc_message_id: None,
             })
             .collect();
         test.engine.add_messages(account, &messages).await?;
