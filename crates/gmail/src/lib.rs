@@ -1,5 +1,14 @@
-//! Gmail's read-only translation of the engine's provider contract.
-//! HTTP and OAuth credentials stay outside the framework-independent engine.
+//! Gmail's translation of the engine's provider contract: reading, organizing
+//! with labels, and sending. HTTP and OAuth credentials stay outside the
+//! framework-independent engine.
+mod http;
+#[cfg(test)]
+mod live_tests;
+mod organize;
+mod send;
+#[cfg(test)]
+mod test_support;
+
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
@@ -13,15 +22,20 @@ use base64::{
 use hotkey_engine::{
     Capabilities, Role,
     provider::{
-        Changes, ChangesPage, ListedPage, MailProvider, PriorityPage, ProviderError,
-        ProviderFuture, RemoteMailbox, RemoteState,
+        ApplyResult, Changes, ChangesPage, ListedPage, MailProvider, Outgoing, PriorityPage,
+        ProviderError, ProviderFuture, RemoteMailbox, RemoteOperation, RemoteState, SendOutcome,
     },
 };
 use serde::Deserialize;
 
 const SCOPE: &str = "account";
 const API_ROOT: &str = "https://gmail.googleapis.com/gmail/v1/users/me";
-const RESPONSE_LIMIT: u64 = 64 * 1024 * 1024;
+
+/// Gmail models read state as this label. The engine sees it as a flag instead,
+/// so it is never reported as a mailbox.
+const UNREAD_LABEL: &str = "UNREAD";
+/// Gmail's Trash label, which only its dedicated trash calls can change.
+const TRASH_LABEL: &str = "TRASH";
 
 /// Obtains a current access token. Implementations own refresh and secure storage.
 /// The returned token must never be logged or persisted in the mail database.
@@ -58,72 +72,6 @@ impl Gmail {
             .into();
         Self { token, agent, root }
     }
-
-    async fn get<T: serde::de::DeserializeOwned + Send + 'static>(
-        &self,
-        path: String,
-        query: Vec<(&'static str, String)>,
-        missing: ProviderError,
-    ) -> Result<T, ProviderError> {
-        // All other arguments stay fixed while paging a Gmail listing.
-        let is_continuation = query.iter().any(|(name, _)| *name == "pageToken");
-        let invalid_page = if path == "/history" {
-            ProviderError::CursorExpired
-        } else {
-            ProviderError::PageExpired
-        };
-        let token = self.token.access_token().await?;
-        let token_source = Arc::clone(&self.token);
-        let agent = self.agent.clone();
-        let url = format!("{}{path}", self.root);
-        static REQUESTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
-        let permit = REQUESTS
-            .acquire()
-            .await
-            .map_err(|_| ProviderError::Temporary)?;
-        tokio::task::spawn_blocking(move || {
-            // A cancelled worker can drop its future while the HTTP call finishes.
-            let _permit = permit;
-            let mut request = agent
-                .get(&url)
-                .header("Authorization", format!("Bearer {token}"));
-            for (key, value) in &query {
-                request = request.query(key, value);
-            }
-            let mut response = request.call().map_err(|_| ProviderError::Temporary)?;
-            match response.status().as_u16() {
-                200..=299 => {}
-                400 if is_continuation => return Err(invalid_page),
-                401 => {
-                    token_source.invalidate();
-                    return Err(ProviderError::Temporary);
-                }
-                404 => return Err(missing),
-                403 => {
-                    let body = response
-                        .body_mut()
-                        .with_config()
-                        .limit(64 * 1024)
-                        .read_to_vec()
-                        .map_err(|_| ProviderError::Temporary)?;
-                    let error: ApiError =
-                        serde_json::from_slice(&body).map_err(|_| ProviderError::Failed)?;
-                    return Err(classify_forbidden(&error.error));
-                }
-                429 | 500..=599 => return Err(ProviderError::Temporary),
-                _ => return Err(ProviderError::Failed),
-            }
-            let body = response
-                .body_mut()
-                .with_config()
-                .limit(RESPONSE_LIMIT)
-                .read_to_vec()
-                .map_err(|_| ProviderError::Failed)?;
-            serde_json::from_slice(&body).map_err(|_| ProviderError::Failed)
-        })
-        .await
-        .map_err(|_| ProviderError::Temporary)?
-    }
 }
 
 fn check_scope(scope: &str) -> Result<(), ProviderError> {
@@ -134,41 +82,17 @@ fn check_scope(scope: &str) -> Result<(), ProviderError> {
     }
 }
 
-// Gmail message IDs are hexadecimal. Validating path segments also prevents URL injection.
+/// Gmail message and thread IDs are hexadecimal. Checking this before using an ID
+/// in a URL path also prevents path injection.
+fn is_gmail_id(reference: &str) -> bool {
+    !reference.is_empty() && reference.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
 fn message_path(reference: &str) -> Result<String, ProviderError> {
-    if reference.is_empty() || !reference.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+    if !is_gmail_id(reference) {
         return Err(ProviderError::Failed);
     }
     Ok(format!("/messages/{reference}"))
-}
-
-#[derive(Deserialize)]
-struct ApiError {
-    error: ApiErrorBody,
-}
-#[derive(Deserialize)]
-struct ApiErrorBody {
-    #[serde(default)]
-    errors: Vec<ApiErrorDetail>,
-    #[serde(default)]
-    details: Vec<ApiErrorDetail>,
-}
-#[derive(Deserialize)]
-struct ApiErrorDetail {
-    reason: Option<String>,
-}
-
-fn classify_forbidden(error: &ApiErrorBody) -> ProviderError {
-    for detail in error.errors.iter().chain(&error.details) {
-        match detail.reason.as_deref() {
-            Some("rateLimitExceeded" | "userRateLimitExceeded") => return ProviderError::Temporary,
-            Some("insufficientPermissions" | "ACCESS_TOKEN_SCOPE_INSUFFICIENT") => {
-                return ProviderError::AuthorizationRejected;
-            }
-            _ => {}
-        }
-    }
-    ProviderError::Failed
 }
 
 #[derive(Deserialize)]
@@ -267,6 +191,7 @@ fn role(id: &str) -> Option<Role> {
         "TRASH" => Some(Role::Trash),
         "SPAM" => Some(Role::Spam),
         "ALL" => Some(Role::All),
+        "STARRED" => Some(Role::Starred),
         _ => None,
     }
 }
@@ -280,6 +205,26 @@ impl MailProvider for Gmail {
         }
     }
 
+    fn supports_organizing_push(&self) -> bool {
+        true
+    }
+
+    fn apply<'a>(&'a self, operation: &'a RemoteOperation) -> ProviderFuture<'a, ApplyResult> {
+        Box::pin(self.apply_operation(operation))
+    }
+
+    fn supports_sending(&self) -> bool {
+        true
+    }
+
+    fn send<'a>(&'a self, message: Outgoing<'a>) -> ProviderFuture<'a, SendOutcome> {
+        Box::pin(self.send_message(message))
+    }
+
+    fn find_sent<'a>(&'a self, rfc_message_id: &'a str) -> ProviderFuture<'a, bool> {
+        Box::pin(self.find_sent_message(rfc_message_id))
+    }
+
     fn mailboxes(&self) -> ProviderFuture<'_, Vec<RemoteMailbox>> {
         Box::pin(async move {
             let labels: Labels = self
@@ -288,7 +233,7 @@ impl MailProvider for Gmail {
             Ok(labels
                 .labels
                 .into_iter()
-                .filter(|label| label.id != "UNREAD")
+                .filter(|label| label.id != UNREAD_LABEL)
                 .map(|label| RemoteMailbox {
                     role: role(&label.id),
                     reference: label.id,
@@ -454,7 +399,7 @@ impl MailProvider for Gmail {
             let mut references = Vec::new();
             let mut conversations = 0_u32;
             for thread in list.threads {
-                if thread.id.is_empty() || !thread.id.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+                if !is_gmail_id(&thread.id) {
                     return Err(ProviderError::Failed);
                 }
                 let thread_id = thread.id;
@@ -584,14 +529,14 @@ impl MailProvider for Gmail {
                     .ok_or(ProviderError::Failed)?
                     .parse()
                     .map_err(|_| ProviderError::Failed)?;
-                let unread = message.label_ids.iter().any(|label| label == "UNREAD");
+                let unread = message.label_ids.iter().any(|label| label == UNREAD_LABEL);
                 states.push(RemoteState {
                     reference: message.id,
                     thread: message.thread_id,
                     mailboxes: message
                         .label_ids
                         .into_iter()
-                        .filter(|label| label != "UNREAD")
+                        .filter(|label| label != UNREAD_LABEL)
                         .collect(),
                     unread,
                     received_at,
@@ -626,68 +571,14 @@ impl MailProvider for Gmail {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{
-        io::{Read, Write},
-        net::TcpListener,
-        sync::mpsc,
-        thread,
-    };
-
-    struct Token;
-    impl AccessToken for Token {
-        fn access_token(&self) -> ProviderFuture<'_, String> {
-            Box::pin(async { Ok("synthetic-token".into()) })
-        }
-    }
-
-    fn server(
-        responses: Vec<(&'static str, &'static str)>,
-    ) -> (Gmail, mpsc::Receiver<String>, thread::JoinHandle<()>) {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("test listener");
-        let address = listener.local_addr().expect("test address");
-        let (sender, receiver) = mpsc::channel();
-        let handle = thread::spawn(move || {
-            for (status, body) in responses {
-                let (mut stream, _) = listener.accept().expect("test connection");
-                stream
-                    .set_read_timeout(Some(Duration::from_secs(5)))
-                    .expect("test timeout");
-                let mut request = Vec::new();
-                let mut buffer = [0; 1024];
-                loop {
-                    let read = stream.read(&mut buffer).expect("test request");
-                    if read == 0 {
-                        break;
-                    }
-                    request.extend_from_slice(&buffer[..read]);
-                    if request.windows(4).any(|part| part == b"\r\n\r\n") {
-                        break;
-                    }
-                }
-                sender
-                    .send(String::from_utf8(request).expect("request is UTF-8"))
-                    .expect("receiver is open");
-                write!(
-                    stream,
-                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                    body.len()
-                )
-                .expect("test response");
-            }
-        });
-        (
-            Gmail::with_endpoint(Arc::new(Token), format!("http://{address}"), false),
-            receiver,
-            handle,
-        )
-    }
+    use crate::test_support::FakeGmail;
 
     #[tokio::test]
     async fn lists_labels_and_reads_a_message() {
-        let (gmail, requests, server) = server(vec![
+        let fake = FakeGmail::start(vec![
             (
                 "200 OK",
-                r#"{"labels":[{"id":"INBOX","name":"Inbox"},{"id":"UNREAD","name":"Unread"},{"id":"custom","name":"Work"}]}"#,
+                r#"{"labels":[{"id":"INBOX","name":"Inbox"},{"id":"UNREAD","name":"Unread"},{"id":"STARRED","name":"Starred"},{"id":"custom","name":"Work"}]}"#,
             ),
             (
                 "200 OK",
@@ -699,9 +590,10 @@ mod tests {
             ),
             ("200 OK", r#"{"id":"abc","raw":"SGVsbG8="}"#),
         ]);
+        let gmail = &fake.gmail;
         let labels = gmail.mailboxes().await.expect("labels");
-        assert_eq!(labels.len(), 2);
-        assert_eq!(labels[0].role, Some(Role::Inbox));
+        let roles: Vec<_> = labels.iter().map(|label| label.role).collect();
+        assert_eq!(roles, [Some(Role::Inbox), Some(Role::Starred), None]);
         let page = gmail.list(SCOPE, None, 10).await.expect("list");
         assert_eq!(page.references, ["abc"]);
         assert_eq!(page.next_page.as_deref(), Some("next+page"));
@@ -710,21 +602,19 @@ mod tests {
         assert!(states[0].unread);
         assert_eq!(states[0].mailboxes, ["INBOX", "custom"]);
         assert_eq!(gmail.raw(SCOPE, "abc").await.expect("raw"), b"Hello");
-        server.join().expect("server completed");
-        let requests: Vec<_> = requests.try_iter().collect();
-        assert!(
-            requests[0]
-                .to_ascii_lowercase()
-                .contains("authorization: bearer synthetic-token")
+        let requests = fake.finish();
+        assert_eq!(
+            requests[0].header("authorization"),
+            Some("Bearer synthetic-token")
         );
-        assert!(requests[1].contains("includeSpamTrash=true"));
-        assert!(requests[2].contains("format=metadata"));
-        assert!(requests[3].contains("format=raw"));
+        assert_eq!(requests[1].query_value("includeSpamTrash"), Some("true"));
+        assert_eq!(requests[2].query_value("format"), Some("metadata"));
+        assert_eq!(requests[3].query_value("format"), Some("raw"));
     }
 
     #[tokio::test]
     async fn initial_priority_listing_returns_complete_inbox_conversations() {
-        let (gmail, requests, server) = server(vec![
+        let fake = FakeGmail::start(vec![
             ("200 OK", r#"{"threads":[{"id":"a"},{"id":"b"}]}"#),
             (
                 "200 OK",
@@ -732,23 +622,24 @@ mod tests {
             ),
             ("200 OK", r#"{"id":"b","messages":[{"id":"13"}]}"#),
         ]);
-        let page = gmail
+        let page = fake
+            .gmail
             .priority_list(SCOPE, None, 25)
             .await
             .expect("priority listing")
             .expect("supported");
         assert_eq!(page.conversations, 2);
         assert_eq!(page.references, ["11", "12", "13"]);
-        server.join().expect("server completed");
-        let requests: Vec<_> = requests.try_iter().collect();
-        assert!(requests[0].contains("/threads?"));
-        assert!(requests[0].contains("labelIds=INBOX"));
-        assert!(requests[1].contains("/threads/a?format=minimal"));
+        let requests = fake.finish();
+        assert_eq!(requests[0].path, "/threads");
+        assert_eq!(requests[0].query_value("labelIds"), Some("INBOX"));
+        assert_eq!(requests[1].path, "/threads/a");
+        assert_eq!(requests[1].query_value("format"), Some("minimal"));
     }
 
     #[tokio::test]
     async fn recent_window_fetches_headers_without_downloading_bodies() {
-        let (gmail, requests, server) = server(vec![
+        let fake = FakeGmail::start(vec![
             (
                 "200 OK",
                 r#"{"messages":[{"id":"abc"}],"nextPageToken":"next"}"#,
@@ -758,6 +649,7 @@ mod tests {
                 r#"{"id":"abc","payload":{"headers":[{"name":"From","value":"A <a@example.test>"},{"name":"Subject","value":"Hello"},{"name":"Message-ID","value":"<id@example.test>"}]}}"#,
             ),
         ]);
+        let gmail = &fake.gmail;
         let page = gmail
             .recent_list(SCOPE, 1_700_000_000_000, None, 10)
             .await
@@ -772,11 +664,10 @@ mod tests {
         let parsed = hotkey_engine::mime::parse(&headers);
         assert_eq!(parsed.subject, "Hello");
         assert!(parsed.body.is_empty());
-        server.join().expect("server completed");
-        let requests: Vec<_> = requests.try_iter().collect();
-        assert!(requests[0].contains("q=after%3A1700000000"));
-        assert!(requests[0].contains("includeSpamTrash=true"));
-        assert!(requests[1].contains("format=metadata"));
+        let requests = fake.finish();
+        assert!(requests[0].raw_query.contains("q=after%3A1700000000"));
+        assert_eq!(requests[0].query_value("includeSpamTrash"), Some("true"));
+        assert_eq!(requests[1].query_value("format"), Some("metadata"));
     }
 
     #[tokio::test]
@@ -792,7 +683,7 @@ mod tests {
         const SECOND: &str = r#"{"id":"bb","threadId":"bc","internalDate":"90","labelIds":["INBOX"],"payload":{"headers":[{"name":"Subject","value":"Older"}]}}"#;
         const RAW_FIRST: &str = r#"{"id":"aa","raw":"U3ViamVjdDogUmVjZW50DQpGcm9tOiBUZXN0IDx0ZXN0QGV4YW1wbGUudGVzdD4NCg0KUmVjZW50IGJvZHkNCg"}"#;
         const RAW_SECOND: &str = r#"{"id":"bb","raw":"U3ViamVjdDogT2xkZXINCkZyb206IFRlc3QgPHRlc3RAZXhhbXBsZS50ZXN0Pg0KDQpPbGRlciBib2R5DQo"}"#;
-        let (gmail, _requests, server) = server(vec![
+        let fake = FakeGmail::start(vec![
             ("200 OK", LABELS),
             ("200 OK", r#"{"historyId":"10"}"#),
             ("200 OK", r#"{"threads":[{"id":"ab"}]}"#),
@@ -813,6 +704,7 @@ mod tests {
             ("200 OK", r#"{"messages":[{"id":"bb"}]}"#),
             ("200 OK", SECOND),
         ]);
+        let gmail = &fake.gmail;
         let directory =
             std::env::temp_dir().join(format!("hotkey-gmail-sync-test-{}", std::process::id()));
         let engine = Engine::new(directory.clone());
@@ -833,7 +725,7 @@ mod tests {
             .await?;
         let updates = engine.subscribe_mail_changes();
 
-        engine.synchronize_once(account, &gmail, settings).await?;
+        engine.synchronize_once(account, gmail, settings).await?;
         let inbox = engine.inbox(account, PageRequest::newest(5)?).await?;
         assert_eq!(inbox.messages[0].subject, "Recent");
         assert!(inbox.messages[0].body_complete);
@@ -841,12 +733,12 @@ mod tests {
         assert!(!inbox.messages[1].body_complete);
         assert!(updates.has_changed()?);
 
-        engine.synchronize_once(account, &gmail, settings).await?;
+        engine.synchronize_once(account, gmail, settings).await?;
         let inbox = engine.inbox(account, PageRequest::newest(5)?).await?;
         assert_eq!(inbox.messages[1].body.trim(), "Older body");
         assert_eq!(engine.sync_coverage(account).await?, SyncCoverage::History);
 
-        engine.synchronize_once(account, &gmail, settings).await?;
+        engine.synchronize_once(account, gmail, settings).await?;
         assert_eq!(
             engine.inbox(account, PageRequest::newest(5)?).await?.total,
             1
@@ -854,13 +746,13 @@ mod tests {
         assert_eq!(engine.sync_coverage(account).await?, SyncCoverage::Complete);
         engine.remove_account(account).await?;
         std::fs::remove_dir(directory)?;
-        server.join().expect("server completed");
+        fake.finish();
         Ok(())
     }
 
     #[tokio::test]
     async fn history_pages_are_combined_and_expired_cursors_are_distinguished() {
-        let (gmail, requests, server) = server(vec![
+        let fake = FakeGmail::start(vec![
             (
                 "200 OK",
                 r#"{"history":[{"messagesAdded":[{"message":{"id":"a"}}]}],"nextPageToken":"next","historyId":"3"}"#,
@@ -871,6 +763,7 @@ mod tests {
             ),
             ("404 Not Found", "{}"),
         ]);
+        let gmail = &fake.gmail;
         let changes = gmail.changes_since(SCOPE, "1").await.expect("history");
         assert_eq!(changes.changed, ["b"]);
         assert_eq!(changes.removed, ["a"]);
@@ -879,14 +772,13 @@ mod tests {
             gmail.changes_since(SCOPE, "0").await,
             Err(ProviderError::CursorExpired)
         );
-        server.join().expect("server completed");
-        let requests: Vec<_> = requests.try_iter().collect();
-        assert!(requests[1].contains("pageToken=next"));
+        let requests = fake.finish();
+        assert_eq!(requests[1].query_value("pageToken"), Some("next"));
     }
 
     #[tokio::test]
     async fn missing_messages_are_omitted_and_transport_errors_are_typed() {
-        let (gmail, _requests, server) = server(vec![
+        let fake = FakeGmail::start(vec![
             ("404 Not Found", "{}"),
             ("401 Unauthorized", "{}"),
             ("503 Service Unavailable", "{}"),
@@ -899,6 +791,7 @@ mod tests {
                 r#"{"error":{"errors":[{"reason":"insufficientPermissions"}]}}"#,
             ),
         ]);
+        let gmail = &fake.gmail;
         assert!(
             gmail
                 .states(SCOPE, &["a".into()])
@@ -926,6 +819,8 @@ mod tests {
             gmail.raw(SCOPE, "../unsafe").await,
             Err(ProviderError::Failed)
         );
-        server.join().expect("server completed");
+        let token = Arc::clone(&fake.token);
+        assert_eq!(fake.finish().len(), 5);
+        assert_eq!(token.invalidations(), 1);
     }
 }
