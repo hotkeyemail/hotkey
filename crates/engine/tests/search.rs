@@ -1,0 +1,258 @@
+//! Local search over the real schema: what it finds, what it must not find, and
+//! that hostile input can never break it.
+mod common;
+
+use std::time::Duration;
+
+use common::fake_provider::{FakeProvider, Shape};
+use common::{TestEngine, TestResult, profile, synthetic_message, target};
+use hotkey_engine::provider::MailProvider;
+use hotkey_engine::{
+    AccountId, Change, Command, Engine, Folder, MailboxId, NewMessage, SyncCoverage, SyncSettings,
+};
+use sqlx::Connection;
+
+const ACCOUNT: AccountId = AccountId(1);
+const INBOX: MailboxId = MailboxId(1);
+
+fn message(arrival: u32, sender: &str, subject: &str, body: &str) -> NewMessage {
+    NewMessage {
+        sender: sender.into(),
+        subject: subject.into(),
+        body: body.into(),
+        ..synthetic_message(arrival, "Search", &[INBOX])
+    }
+}
+
+/// An account with a few distinct messages, IDs 1..=4 (newest first by number).
+async fn searchable() -> Result<TestEngine, Box<dyn std::error::Error>> {
+    let test = TestEngine::new();
+    test.engine
+        .open_account(ACCOUNT, profile("Search", common::FULL_ACCESS))
+        .await?;
+    test.engine
+        .add_mailboxes(ACCOUNT, &common::label_mailboxes())
+        .await?;
+    test.engine
+        .add_messages(
+            ACCOUNT,
+            &[
+                message(
+                    1,
+                    "Ana Silva · ana@example.test",
+                    "Quarterly report",
+                    "Numbers for Q3.",
+                ),
+                message(
+                    2,
+                    "Ben Okafor · ben@example.test",
+                    "Café on Thursday",
+                    "See you at ten.",
+                ),
+                message(
+                    3,
+                    "Dev Bot · bot@ci.example.test",
+                    "Build failed",
+                    "Check account_id in the log.",
+                ),
+                message(4, "Eve · eve@example.test", "Unrelated", "Nothing to see."),
+            ],
+        )
+        .await?;
+    Ok(test)
+}
+
+async fn subjects(engine: &Engine, text: &str) -> Result<Vec<String>, Box<dyn std::error::Error>> {
+    let results = engine.search(ACCOUNT, text, 50).await?;
+    Ok(results.messages.into_iter().map(|m| m.subject).collect())
+}
+
+#[tokio::test]
+async fn words_are_found_in_sender_subject_and_body_ignoring_case_and_accents() -> TestResult {
+    let test = searchable().await?;
+    let engine = &test.engine;
+    assert_eq!(subjects(engine, "quarterly").await?, ["Quarterly report"]);
+    assert_eq!(subjects(engine, "SILVA").await?, ["Quarterly report"]);
+    assert_eq!(subjects(engine, "numbers q3").await?, ["Quarterly report"]);
+    assert_eq!(subjects(engine, "cafe").await?, ["Café on Thursday"]);
+    assert_eq!(subjects(engine, "café").await?, ["Café on Thursday"]);
+    assert!(subjects(engine, "nonexistent").await?.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn addresses_and_code_identifiers_are_found_as_the_words_they_contain() -> TestResult {
+    let test = searchable().await?;
+    let engine = &test.engine;
+    assert_eq!(
+        subjects(engine, "ana@example.test").await?,
+        ["Quarterly report"]
+    );
+    assert_eq!(subjects(engine, "account_id").await?, ["Build failed"]);
+    // A partial identifier still matches while typing.
+    assert_eq!(subjects(engine, "account_i").await?, ["Build failed"]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_last_word_matches_as_a_prefix_and_all_words_are_required() -> TestResult {
+    let test = searchable().await?;
+    let engine = &test.engine;
+    assert_eq!(subjects(engine, "quart").await?, ["Quarterly report"]);
+    assert!(subjects(engine, "quarterly thursday").await?.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn results_are_newest_first() -> TestResult {
+    let test = searchable().await?;
+    // Every sender address contains "example".
+    let found = subjects(&test.engine, "example").await?;
+    assert_eq!(
+        found,
+        [
+            "Quarterly report",
+            "Café on Thursday",
+            "Build failed",
+            "Unrelated"
+        ]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn hostile_input_never_fails_and_finds_nothing_it_should_not() -> TestResult {
+    let test = searchable().await?;
+    for text in [
+        "\"",
+        "\"unbalanced",
+        "NOT",
+        "a OR b",
+        "(",
+        ")",
+        "*",
+        ":",
+        "sender:ana",
+        "-ana",
+        "^ana",
+        "ana AND",
+        "NEAR(a b)",
+        "'; DROP TABLE messages; --",
+        "\u{0}",
+        "%",
+        "   ",
+        "",
+    ] {
+        let results = test.engine.search(ACCOUNT, text, 10).await;
+        assert!(results.is_ok(), "{text:?} must not fail");
+    }
+    // Operators are words, not syntax: this does not mean "ana OR nothing".
+    assert!(subjects(&test.engine, "ana OR nothing").await?.is_empty());
+    // The table is still there.
+    assert_eq!(
+        subjects(&test.engine, "quarterly").await?,
+        ["Quarterly report"]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn trashed_mail_is_not_searchable_and_returns_when_undone() -> TestResult {
+    let test = searchable().await?;
+    let engine = &test.engine;
+    let trash = Command {
+        target: target(1, 1),
+        change: Change::Move(Folder::Trash),
+    };
+    let outcome = engine.execute(trash).await?;
+
+    assert!(subjects(engine, "quarterly").await?.is_empty());
+
+    let hotkey_engine::Outcome::Recorded { undo, .. } = outcome else {
+        return Err("moving to Trash must record a change".into());
+    };
+    assert_eq!(engine.execute(undo).await?, hotkey_engine::Outcome::Undone);
+    assert_eq!(subjects(engine, "quarterly").await?, ["Quarterly report"]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_limit_is_respected_and_clamped() -> TestResult {
+    let test = searchable().await?;
+    let engine = &test.engine;
+    assert_eq!(
+        engine.search(ACCOUNT, "example", 2).await?.messages.len(),
+        2
+    );
+    // Zero is treated as one, not as "no limit".
+    assert_eq!(
+        engine.search(ACCOUNT, "example", 0).await?.messages.len(),
+        1
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn deleting_mail_on_the_provider_removes_it_from_search_and_coverage_is_reported()
+-> TestResult {
+    let provider = FakeProvider::new(Shape::Labels);
+    provider.deliver("m1", "Tracking number 4711", 10);
+    let test = TestEngine::new();
+    test.engine
+        .open_account(ACCOUNT, profile("Synced", provider.capabilities()))
+        .await?;
+    assert_eq!(
+        test.engine.search(ACCOUNT, "tracking", 10).await?.coverage,
+        SyncCoverage::NotStarted
+    );
+    let settings = SyncSettings {
+        recent_messages: 10,
+        page_size: 10,
+        backfill_pages_per_pass: 5,
+        poll_interval: Duration::from_secs(3600),
+        ..SyncSettings::default()
+    };
+    // Recent headers, then history, until nothing is left to download.
+    for _ in 0..4 {
+        test.engine
+            .synchronize_once(ACCOUNT, &provider, settings)
+            .await?;
+    }
+
+    let found = test.engine.search(ACCOUNT, "tracking 4711", 10).await?;
+    assert_eq!(found.messages.len(), 1);
+    assert_eq!(found.coverage, SyncCoverage::Complete);
+
+    provider.delete("m1");
+    test.engine
+        .synchronize_once(ACCOUNT, &provider, settings)
+        .await?;
+    assert!(
+        test.engine
+            .search(ACCOUNT, "tracking", 10)
+            .await?
+            .messages
+            .is_empty()
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_lost_index_is_rebuilt_from_the_stored_messages() -> TestResult {
+    let test = searchable().await?;
+    let engine = &test.engine;
+    // Simulate a damaged index by emptying it behind the engine's back.
+    let path = test.accounts_directory.join("1").join("mail.sqlite");
+    let options = sqlx::sqlite::SqliteConnectOptions::new().filename(path);
+    let mut connection = sqlx::SqliteConnection::connect_with(&options).await?;
+    sqlx::query("INSERT INTO mail_search (mail_search) VALUES ('delete-all')")
+        .execute(&mut connection)
+        .await?;
+    assert!(subjects(engine, "quarterly").await?.is_empty());
+
+    engine.rebuild_search_index(ACCOUNT).await?;
+
+    assert_eq!(subjects(engine, "quarterly").await?, ["Quarterly report"]);
+    assert_eq!(subjects(engine, "account_id").await?, ["Build failed"]);
+    Ok(())
+}

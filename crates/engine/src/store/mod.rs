@@ -12,6 +12,7 @@ mod mailboxes;
 mod messages;
 mod outbox;
 mod paging;
+mod search;
 mod sync_state;
 
 pub(crate) use sync_state::SyncState;
