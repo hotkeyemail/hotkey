@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO message_mailboxes (message_id, mailbox_id) VALUES (?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "80cb16423fe9a7a2d0e69665700744ab0337b6c572d2abf7be2939308dc7d2da"
+}

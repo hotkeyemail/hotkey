@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO pending_operations (message_id) VALUES (?)\n           RETURNING operation_id AS \"operation_id!\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "operation_id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "pending_operations",
+            "name": "operation_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "2039cc2ce40e344b2548f649d33640049dfa5f16bbc2baef933ab8973bf49129"
+}

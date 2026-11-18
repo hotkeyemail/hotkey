@@ -1,16 +1,21 @@
-//! One account's mail database: its messages, their local state and the changes
-//! awaiting synchronization.
+//! One account's mail database: its mailboxes, threads and messages, where those
+//! messages live on the server, and the changes awaiting synchronization.
 //!
 //! Callers see typed reads and writes. SQLx types, SQL, migrations and connection
 //! handling stay inside this module.
 pub mod database;
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
-use sqlx::{Connection, SqliteConnection, SqlitePool};
+use sqlx::{Connection, SqliteConnection, SqlitePool, Transaction};
 use tokio::sync::{Mutex, MutexGuard};
 
-use crate::{Change, Folder, Message, MessageId, MessageState, Page, PageRequest};
+use crate::organize::{Delta, MembershipModel, Organizable, RoleMailboxes, plan};
+use crate::{
+    Change, Error, Mailbox, MailboxId, Message, MessageId, MessageState, NewMailbox, NewMessage,
+    Page, PageRequest, Role, ThreadId,
+};
 
 const DATABASE_FILE: &str = "mail.sqlite";
 static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!();
@@ -41,6 +46,12 @@ impl From<sqlx::Error> for StoreError {
     }
 }
 
+impl From<sqlx::Error> for Error {
+    fn from(_: sqlx::Error) -> Self {
+        Self::SourceUnavailable
+    }
+}
+
 pub(crate) struct AccountStore {
     /// `None` once the store is closed, so a write racing a removal fails instead
     /// of recreating files in a deleted directory.
@@ -50,52 +61,74 @@ pub(crate) struct AccountStore {
 
 struct MessageRow {
     message_id: i64,
+    thread_id: i64,
+    received_at: i64,
     sender: String,
     subject: String,
     body: String,
-    folder: String,
     unread: i64,
+    /// Comma-separated mailbox IDs, or `None` when the message is in none.
+    mailbox_ids: Option<String>,
 }
 
-struct StateRow {
-    folder: String,
-    unread: i64,
+struct MailboxRow {
+    mailbox_id: i64,
+    name: String,
+    role: Option<String>,
 }
 
-// These strings are the stored format; changing one needs a migration.
-fn folder_to_column(folder: Folder) -> &'static str {
-    match folder {
-        Folder::Inbox => "inbox",
-        Folder::Archive => "archive",
-        Folder::Trash => "trash",
-    }
+struct RoleRow {
+    mailbox_id: i64,
+    role: Option<String>,
 }
 
-fn folder_from_column(column: &str) -> Result<Folder, StoreError> {
-    match column {
-        "inbox" => Ok(Folder::Inbox),
-        "archive" => Ok(Folder::Archive),
-        "trash" => Ok(Folder::Trash),
-        _ => Err(StoreError::Corrupt),
-    }
+fn id_from_column(column: i64) -> Result<u32, StoreError> {
+    u32::try_from(column).map_err(|_| StoreError::Corrupt)
 }
 
-fn state_from_columns(folder: &str, unread: i64) -> Result<MessageState, StoreError> {
-    Ok(MessageState {
-        folder: folder_from_column(folder)?,
-        unread: unread != 0,
-    })
+fn mailbox_ids_from_column(column: Option<&str>) -> Result<BTreeSet<MailboxId>, StoreError> {
+    let Some(column) = column else {
+        return Ok(BTreeSet::new());
+    };
+    column
+        .split(',')
+        .map(|id| {
+            id.parse::<u32>()
+                .map(MailboxId)
+                .map_err(|_| StoreError::Corrupt)
+        })
+        .collect()
 }
 
-fn message_from_row(row: MessageRow) -> Result<Message, StoreError> {
-    let id = u32::try_from(row.message_id).map_err(|_| StoreError::Corrupt)?;
+fn message_from_row(row: MessageRow, roles: &RoleMailboxes) -> Result<Message, StoreError> {
+    let mailboxes = mailbox_ids_from_column(row.mailbox_ids.as_deref())?;
     Ok(Message {
-        id: MessageId(id),
-        state: state_from_columns(&row.folder, row.unread)?,
+        id: MessageId(id_from_column(row.message_id)?),
+        thread_id: ThreadId(id_from_column(row.thread_id)?),
+        received_at: row.received_at,
         sender: row.sender,
         subject: row.subject,
         body: row.body,
+        state: MessageState {
+            folder: roles.folder_of(&mailboxes),
+            unread: row.unread != 0,
+        },
+        mailboxes: mailboxes.into_iter().collect(),
     })
+}
+
+fn role_mailboxes_from_rows(rows: Vec<RoleRow>) -> Result<RoleMailboxes, StoreError> {
+    let mut roles = RoleMailboxes::default();
+    for row in rows {
+        let id = MailboxId(id_from_column(row.mailbox_id)?);
+        match row.role.as_deref().and_then(Role::from_column) {
+            Some(Role::Inbox) => roles.inbox = Some(id),
+            Some(Role::Archive) => roles.archive = Some(id),
+            Some(Role::Trash) => roles.trash = Some(id),
+            _ => {}
+        }
+    }
+    Ok(roles)
 }
 
 /// The open writer, or `Unavailable` once the store has been closed.
@@ -103,6 +136,148 @@ fn open_writer<'guard>(
     guard: &'guard mut MutexGuard<'_, Option<SqliteConnection>>,
 ) -> Result<&'guard mut SqliteConnection, StoreError> {
     guard.as_mut().ok_or(StoreError::Unavailable)
+}
+
+type WriteTransaction<'connection> = Transaction<'connection, sqlx::Sqlite>;
+
+async fn role_mailboxes(connection: &mut SqliteConnection) -> Result<RoleMailboxes, StoreError> {
+    let rows = sqlx::query_as!(
+        RoleRow,
+        "SELECT mailbox_id, role FROM mailboxes WHERE role IS NOT NULL"
+    )
+    .fetch_all(connection)
+    .await?;
+    role_mailboxes_from_rows(rows)
+}
+
+async fn mailbox_exists(
+    transaction: &mut WriteTransaction<'_>,
+    mailbox: MailboxId,
+) -> Result<bool, StoreError> {
+    let mailbox_id = i64::from(mailbox.0);
+    let found = sqlx::query_scalar!(
+        "SELECT mailbox_id FROM mailboxes WHERE mailbox_id = ?",
+        mailbox_id
+    )
+    .fetch_optional(&mut **transaction)
+    .await?;
+    Ok(found.is_some())
+}
+
+/// The ID of the thread with `provider_ref`, creating it when new. Without a
+/// provider reference the message starts a thread of its own.
+async fn thread_for(
+    transaction: &mut WriteTransaction<'_>,
+    provider_ref: Option<&str>,
+) -> Result<i64, StoreError> {
+    if let Some(provider_ref) = provider_ref {
+        let existing = sqlx::query_scalar!(
+            "SELECT thread_id FROM threads WHERE provider_ref = ?",
+            provider_ref
+        )
+        .fetch_optional(&mut **transaction)
+        .await?;
+        if let Some(thread_id) = existing {
+            return Ok(thread_id);
+        }
+    }
+    let created = sqlx::query_scalar!(
+        r#"INSERT INTO threads (provider_ref) VALUES (?) RETURNING thread_id AS "thread_id!""#,
+        provider_ref
+    )
+    .fetch_one(&mut **transaction)
+    .await?;
+    Ok(created)
+}
+
+async fn membership_of(
+    transaction: &mut WriteTransaction<'_>,
+    message_id: i64,
+) -> Result<BTreeSet<MailboxId>, StoreError> {
+    let rows = sqlx::query_scalar!(
+        "SELECT mailbox_id FROM message_mailboxes WHERE message_id = ?",
+        message_id
+    )
+    .fetch_all(&mut **transaction)
+    .await?;
+    rows.into_iter()
+        .map(|id| id_from_column(id).map(MailboxId))
+        .collect()
+}
+
+/// Applies `deltas` to the message and records them as one pending operation.
+async fn apply_deltas(
+    transaction: &mut WriteTransaction<'_>,
+    message_id: i64,
+    deltas: &[Delta],
+) -> Result<(), StoreError> {
+    let operation_id = sqlx::query_scalar!(
+        r#"INSERT INTO pending_operations (message_id) VALUES (?)
+           RETURNING operation_id AS "operation_id!""#,
+        message_id
+    )
+    .fetch_one(&mut **transaction)
+    .await?;
+
+    for delta in deltas {
+        match *delta {
+            Delta::AddMailbox(mailbox) => {
+                let mailbox_id = i64::from(mailbox.0);
+                sqlx::query!(
+                    "INSERT INTO message_mailboxes (message_id, mailbox_id) VALUES (?, ?)",
+                    message_id,
+                    mailbox_id
+                )
+                .execute(&mut **transaction)
+                .await?;
+                sqlx::query!(
+                    "INSERT INTO pending_deltas (operation_id, kind, mailbox_id)
+                     VALUES (?, 'add_mailbox', ?)",
+                    operation_id,
+                    mailbox_id
+                )
+                .execute(&mut **transaction)
+                .await?;
+            }
+            Delta::RemoveMailbox(mailbox) => {
+                let mailbox_id = i64::from(mailbox.0);
+                sqlx::query!(
+                    "DELETE FROM message_mailboxes WHERE message_id = ? AND mailbox_id = ?",
+                    message_id,
+                    mailbox_id
+                )
+                .execute(&mut **transaction)
+                .await?;
+                sqlx::query!(
+                    "INSERT INTO pending_deltas (operation_id, kind, mailbox_id)
+                     VALUES (?, 'remove_mailbox', ?)",
+                    operation_id,
+                    mailbox_id
+                )
+                .execute(&mut **transaction)
+                .await?;
+            }
+            Delta::SetUnread(unread) => {
+                let unread = i64::from(unread);
+                sqlx::query!(
+                    "UPDATE messages SET unread = ? WHERE message_id = ?",
+                    unread,
+                    message_id
+                )
+                .execute(&mut **transaction)
+                .await?;
+                sqlx::query!(
+                    "INSERT INTO pending_deltas (operation_id, kind, unread)
+                     VALUES (?, 'set_unread', ?)",
+                    operation_id,
+                    unread
+                )
+                .execute(&mut **transaction)
+                .await?;
+            }
+        }
+    }
+    Ok(())
 }
 
 impl AccountStore {
@@ -128,49 +303,126 @@ impl AccountStore {
         self.readers.close().await;
     }
 
-    /// Stores messages that are not known yet. Known messages keep their content
-    /// and state, so storing the same message again is harmless.
-    pub(crate) async fn add_messages(&self, messages: &[Message]) -> Result<(), StoreError> {
-        let mut guard = self.writer.lock().await;
-        let mut transaction = open_writer(&mut guard)?.begin().await?;
-        for message in messages {
-            let message_id = i64::from(message.id.0);
-            let folder = folder_to_column(message.state.folder);
-            let unread = i64::from(message.state.unread);
-            sqlx::query!(
-                "INSERT INTO messages (message_id, sender, subject, body, folder, unread)
-                 VALUES (?, ?, ?, ?, ?, ?)
-                 ON CONFLICT (message_id) DO NOTHING",
-                message_id,
-                message.sender,
-                message.subject,
-                message.body,
-                folder,
-                unread
-            )
-            .execute(&mut *transaction)
-            .await?;
-        }
-        transaction.commit().await?;
-        Ok(())
+    pub(crate) async fn mailboxes(&self) -> Result<Vec<Mailbox>, StoreError> {
+        let rows = sqlx::query_as!(
+            MailboxRow,
+            "SELECT mailbox_id, name, role FROM mailboxes ORDER BY mailbox_id"
+        )
+        .fetch_all(&self.readers)
+        .await?;
+        rows.into_iter()
+            .map(|row| {
+                Ok(Mailbox {
+                    id: MailboxId(id_from_column(row.mailbox_id)?),
+                    name: row.name,
+                    role: row.role.as_deref().and_then(Role::from_column),
+                })
+            })
+            .collect()
     }
 
+    /// Stores mailboxes in one transaction, returning their IDs in input order.
+    /// A stored mailbox with the same provider reference, else (for one without a
+    /// reference) the same role, is updated instead of duplicated.
+    pub(crate) async fn add_mailboxes(
+        &self,
+        mailboxes: &[NewMailbox],
+    ) -> Result<Vec<MailboxId>, StoreError> {
+        let mut guard = self.writer.lock().await;
+        let mut transaction = open_writer(&mut guard)?.begin().await?;
+        let mut ids = Vec::with_capacity(mailboxes.len());
+        for mailbox in mailboxes {
+            let role = mailbox.role.map(Role::as_column);
+            let existing = sqlx::query_scalar!(
+                "SELECT mailbox_id FROM mailboxes
+                 WHERE provider_ref = ?1 OR (?1 IS NULL AND role = ?2)",
+                mailbox.provider_ref,
+                role
+            )
+            .fetch_optional(&mut *transaction)
+            .await?;
+            let id = match existing {
+                Some(id) => {
+                    sqlx::query!(
+                        "UPDATE mailboxes SET name = ?, role = ? WHERE mailbox_id = ?",
+                        mailbox.name,
+                        role,
+                        id
+                    )
+                    .execute(&mut *transaction)
+                    .await?;
+                    id
+                }
+                None => {
+                    sqlx::query_scalar!(
+                        r#"INSERT INTO mailboxes (name, role, provider_ref) VALUES (?, ?, ?)
+                           RETURNING mailbox_id AS "mailbox_id!""#,
+                        mailbox.name,
+                        role,
+                        mailbox.provider_ref
+                    )
+                    .fetch_one(&mut *transaction)
+                    .await?
+                }
+            };
+            ids.push(MailboxId(id_from_column(id)?));
+        }
+        transaction.commit().await?;
+        Ok(ids)
+    }
+
+    /// Stores messages in one transaction, returning their IDs in input order. A
+    /// message whose location is already stored keeps its content and state.
+    pub(crate) async fn add_messages(
+        &self,
+        messages: &[NewMessage],
+    ) -> Result<Vec<MessageId>, Error> {
+        let mut guard = self.writer.lock().await;
+        let mut transaction = open_writer(&mut guard)?.begin().await?;
+        let mut ids = Vec::with_capacity(messages.len());
+        for message in messages {
+            let id = add_message(&mut transaction, message).await?;
+            ids.push(MessageId(id_from_column(id)?));
+        }
+        transaction.commit().await?;
+        Ok(ids)
+    }
+
+    /// One page of the Inbox, newest first.
     pub(crate) async fn inbox_page(&self, request: PageRequest) -> Result<Page, StoreError> {
         let limit = i64::from(request.limit());
         let offset = i64::from(request.offset());
         // One read transaction, so the page and the total come from the same snapshot.
         let mut reader = self.readers.begin().await?;
+        let roles = role_mailboxes(&mut reader).await?;
+        let Some(inbox) = roles.inbox else {
+            // No Inbox yet: the provider has not described its mailboxes.
+            return Ok(Page {
+                messages: Vec::new(),
+                total: 0,
+            });
+        };
+        let inbox_id = i64::from(inbox.0);
         let rows = sqlx::query_as!(
             MessageRow,
-            r#"SELECT message_id AS "message_id!", sender, subject, body, folder, unread
-               FROM messages WHERE folder = 'inbox' ORDER BY message_id LIMIT ? OFFSET ?"#,
+            r#"SELECT messages.message_id AS "message_id!", thread_id, received_at, sender,
+                      subject, body, unread,
+                      (SELECT group_concat(mailbox_id) FROM message_mailboxes AS membership
+                       WHERE membership.message_id = messages.message_id) AS "mailbox_ids?: String"
+               FROM messages
+               JOIN message_mailboxes ON message_mailboxes.message_id = messages.message_id
+               WHERE message_mailboxes.mailbox_id = ?
+               ORDER BY received_at DESC, messages.message_id DESC
+               LIMIT ? OFFSET ?"#,
+            inbox_id,
             limit,
             offset
         )
         .fetch_all(&mut *reader)
         .await?;
         let total = sqlx::query_scalar!(
-            r#"SELECT COUNT(*) AS "total!: i64" FROM messages WHERE folder = 'inbox'"#
+            r#"SELECT COUNT(*) AS "total!: i64" FROM message_mailboxes WHERE mailbox_id = ?"#,
+            inbox_id
         )
         .fetch_one(&mut *reader)
         .await?;
@@ -178,7 +430,7 @@ impl AccountStore {
 
         let messages = rows
             .into_iter()
-            .map(message_from_row)
+            .map(|row| message_from_row(row, &roles))
             .collect::<Result<Vec<_>, _>>()?;
         Ok(Page {
             messages,
@@ -188,218 +440,138 @@ impl AccountStore {
 
     pub(crate) async fn message(&self, id: MessageId) -> Result<Option<Message>, StoreError> {
         let message_id = i64::from(id.0);
+        let mut reader = self.readers.acquire().await?;
+        let roles = role_mailboxes(&mut reader).await?;
         let row = sqlx::query_as!(
             MessageRow,
-            r#"SELECT message_id AS "message_id!", sender, subject, body, folder, unread
+            r#"SELECT message_id AS "message_id!", thread_id, received_at, sender, subject,
+                      body, unread,
+                      (SELECT group_concat(mailbox_id) FROM message_mailboxes AS membership
+                       WHERE membership.message_id = messages.message_id) AS "mailbox_ids?: String"
                FROM messages WHERE message_id = ?"#,
             message_id
         )
-        .fetch_optional(&self.readers)
+        .fetch_optional(&mut *reader)
         .await?;
-        row.map(message_from_row).transpose()
+        row.map(|row| message_from_row(row, &roles)).transpose()
     }
 
-    /// Applies `change` and queues it for synchronization in one transaction.
-    /// Returns the previous state, or `None` if the message is unknown. Nothing is
-    /// written when the state would not change.
+    /// Applies `change` and queues its deltas for synchronization in one
+    /// transaction. Returns the state from before, or `None` when the change would
+    /// not alter anything and nothing was written.
     pub(crate) async fn record(
         &self,
         id: MessageId,
-        change: Change,
-    ) -> Result<Option<MessageState>, StoreError> {
+        change: &Change,
+        model: MembershipModel,
+    ) -> Result<Option<Organizable>, Error> {
         let message_id = i64::from(id.0);
         let mut guard = self.writer.lock().await;
         let mut transaction = open_writer(&mut guard)?.begin().await?;
-        let row = sqlx::query_as!(
-            StateRow,
-            "SELECT folder, unread FROM messages WHERE message_id = ?",
+        let unread = sqlx::query_scalar!(
+            "SELECT unread FROM messages WHERE message_id = ?",
             message_id
         )
         .fetch_optional(&mut *transaction)
         .await?;
-        let Some(row) = row else {
-            return Ok(None);
+        let Some(unread) = unread else {
+            return Err(Error::MessageNotFound);
         };
-        let previous = state_from_columns(&row.folder, row.unread)?;
-        let next = change.apply_to(previous);
-        if next == previous {
-            // Dropping the transaction rolls it back; nothing was written.
-            return Ok(Some(previous));
+        if let Change::RestoreMailboxes(mailboxes) = change {
+            for &mailbox in mailboxes {
+                if !mailbox_exists(&mut transaction, mailbox).await? {
+                    return Err(Error::MailboxNotFound);
+                }
+            }
         }
 
-        let folder = folder_to_column(next.folder);
-        let unread = i64::from(next.unread);
-        sqlx::query!(
-            "UPDATE messages SET folder = ?, unread = ? WHERE message_id = ?",
-            folder,
-            unread,
-            message_id
-        )
-        .execute(&mut *transaction)
-        .await?;
-
-        let (pending_folder, pending_unread) = match change {
-            Change::Move(folder) => (Some(folder_to_column(folder)), None),
-            Change::SetUnread(unread) => (None, Some(i64::from(unread))),
+        let before = Organizable {
+            membership: membership_of(&mut transaction, message_id).await?,
+            unread: unread != 0,
         };
-        sqlx::query!(
-            "INSERT INTO pending_changes (message_id, folder, unread) VALUES (?, ?, ?)",
-            message_id,
-            pending_folder,
-            pending_unread
-        )
-        .execute(&mut *transaction)
-        .await?;
+        let roles = role_mailboxes(&mut transaction).await?;
+        let (_after, deltas) = plan(change, &before, &roles, model)?;
+        if deltas.is_empty() {
+            // Dropping the transaction rolls it back; nothing was written.
+            return Ok(None);
+        }
+        apply_deltas(&mut transaction, message_id, &deltas).await?;
         transaction.commit().await?;
-        Ok(Some(previous))
+        Ok(Some(before))
     }
 
-    /// How many recorded changes the provider has not confirmed yet.
-    pub(crate) async fn pending_change_count(&self) -> Result<u32, StoreError> {
-        let count = sqlx::query_scalar!(r#"SELECT COUNT(*) AS "count!: i64" FROM pending_changes"#)
-            .fetch_one(&self.readers)
-            .await?;
+    /// How many recorded operations the provider has not confirmed yet.
+    pub(crate) async fn pending_operation_count(&self) -> Result<u32, StoreError> {
+        let count =
+            sqlx::query_scalar!(r#"SELECT COUNT(*) AS "count!: i64" FROM pending_operations"#)
+                .fetch_one(&self.readers)
+                .await?;
         u32::try_from(count).map_err(|_| StoreError::Corrupt)
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use std::path::PathBuf;
-
-    use super::*;
-
-    /// A uniquely named directory removed on drop, so failed assertions still clean up.
-    struct DisposableDirectory(PathBuf);
-
-    impl DisposableDirectory {
-        fn new(label: &str) -> std::io::Result<Self> {
-            let path =
-                std::env::temp_dir().join(format!("hotkey-store-{label}-{}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&path);
-            std::fs::create_dir(&path)?;
-            Ok(Self(path))
+/// Stores one message unless its location is already known, returning its ID.
+async fn add_message(
+    transaction: &mut WriteTransaction<'_>,
+    message: &NewMessage,
+) -> Result<i64, Error> {
+    if let Some(location) = &message.location {
+        let known = sqlx::query_scalar!(
+            "SELECT message_id FROM message_locations WHERE scope = ? AND reference = ?",
+            location.scope,
+            location.reference
+        )
+        .fetch_optional(&mut **transaction)
+        .await?;
+        if let Some(message_id) = known {
+            return Ok(message_id);
         }
     }
 
-    impl Drop for DisposableDirectory {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
+    for &mailbox in &message.mailboxes {
+        if !mailbox_exists(transaction, mailbox).await? {
+            return Err(Error::MailboxNotFound);
         }
     }
+    let thread_id = thread_for(transaction, message.provider_thread.as_deref()).await?;
+    let unread = i64::from(message.unread);
+    let message_id = sqlx::query_scalar!(
+        r#"INSERT INTO messages (thread_id, received_at, sender, subject, body, unread)
+           VALUES (?, ?, ?, ?, ?, ?)
+           RETURNING message_id AS "message_id!""#,
+        thread_id,
+        message.received_at,
+        message.sender,
+        message.subject,
+        message.body,
+        unread
+    )
+    .fetch_one(&mut **transaction)
+    .await?;
 
-    struct PendingRow {
-        message_id: i64,
-        folder: Option<String>,
-        unread: Option<i64>,
+    let membership: BTreeSet<MailboxId> = message.mailboxes.iter().copied().collect();
+    for mailbox in membership {
+        let mailbox_id = i64::from(mailbox.0);
+        sqlx::query!(
+            "INSERT INTO message_mailboxes (message_id, mailbox_id) VALUES (?, ?)",
+            message_id,
+            mailbox_id
+        )
+        .execute(&mut **transaction)
+        .await?;
     }
-
-    impl AccountStore {
-        async fn pending_changes(&self) -> Result<Vec<PendingRow>, StoreError> {
-            Ok(sqlx::query_as!(
-                PendingRow,
-                "SELECT message_id, folder, unread FROM pending_changes ORDER BY id"
-            )
-            .fetch_all(&self.readers)
-            .await?)
-        }
+    if let Some(location) = &message.location {
+        sqlx::query!(
+            "INSERT INTO message_locations (message_id, scope, reference) VALUES (?, ?, ?)",
+            message_id,
+            location.scope,
+            location.reference
+        )
+        .execute(&mut **transaction)
+        .await?;
     }
-
-    const UNREAD_IN_INBOX: MessageState = MessageState {
-        folder: Folder::Inbox,
-        unread: true,
-    };
-
-    fn fixture_message(id: u32) -> Message {
-        Message {
-            id: MessageId(id),
-            sender: format!("Sender {id}"),
-            subject: format!("Subject {id}"),
-            body: "Synthetic body".into(),
-            state: UNREAD_IN_INBOX,
-        }
-    }
-
-    async fn store_with_messages(directory: &Path, count: u32) -> Result<AccountStore, StoreError> {
-        let store = AccountStore::open(directory).await?;
-        let messages: Vec<Message> = (0..count).map(fixture_message).collect();
-        store.add_messages(&messages).await?;
-        Ok(store)
-    }
-
-    fn first_page() -> Result<PageRequest, crate::Error> {
-        PageRequest::new(0, 10)
-    }
-
-    #[tokio::test]
-    async fn recorded_changes_survive_reopening() -> Result<(), Box<dyn std::error::Error>> {
-        let directory = DisposableDirectory::new("reopen")?;
-        let store = store_with_messages(&directory.0, 3).await?;
-        let previous = store
-            .record(MessageId(0), Change::Move(Folder::Archive))
-            .await?;
-        assert_eq!(previous, Some(UNREAD_IN_INBOX));
-        store.close().await;
-
-        // Storing the same messages again keeps their recorded state.
-        let reopened = store_with_messages(&directory.0, 3).await?;
-        let page = reopened.inbox_page(first_page()?).await?;
-        let inbox_ids: Vec<u32> = page.messages.iter().map(|message| message.id.0).collect();
-        assert_eq!((inbox_ids, page.total), (vec![1, 2], 2));
-        let archived = reopened.message(MessageId(0)).await?;
-        assert_eq!(
-            archived.map(|message| message.state.folder),
-            Some(Folder::Archive)
-        );
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn each_change_is_queued_once_with_the_value_it_sets()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let directory = DisposableDirectory::new("queue")?;
-        let store = store_with_messages(&directory.0, 2).await?;
-        store
-            .record(MessageId(1), Change::Move(Folder::Trash))
-            .await?;
-        store
-            .record(MessageId(1), Change::Move(Folder::Trash))
-            .await?;
-        store.record(MessageId(1), Change::SetUnread(false)).await?;
-
-        let pending = store.pending_changes().await?;
-        assert_eq!(pending.len(), 2, "the repeated move must not be queued");
-        assert_eq!(store.pending_change_count().await?, 2);
-        assert_eq!(pending[0].message_id, 1);
-        assert_eq!(
-            (pending[0].folder.as_deref(), pending[0].unread),
-            (Some("trash"), None)
-        );
-        assert_eq!(
-            (pending[1].folder.as_deref(), pending[1].unread),
-            (None, Some(0))
-        );
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn unknown_messages_record_nothing() -> Result<(), Box<dyn std::error::Error>> {
-        let directory = DisposableDirectory::new("unknown")?;
-        let store = store_with_messages(&directory.0, 1).await?;
-        let previous = store.record(MessageId(7), Change::SetUnread(false)).await?;
-        assert_eq!(previous, None);
-        assert!(store.message(MessageId(7)).await?.is_none());
-        assert!(store.pending_changes().await?.is_empty());
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn a_closed_store_refuses_writes() -> Result<(), Box<dyn std::error::Error>> {
-        let directory = DisposableDirectory::new("closed")?;
-        let store = store_with_messages(&directory.0, 1).await?;
-        store.close().await;
-        let result = store.record(MessageId(0), Change::SetUnread(false)).await;
-        assert!(matches!(result, Err(StoreError::Unavailable)));
-        Ok(())
-    }
+    Ok(message_id)
 }
+
+#[cfg(test)]
+mod tests;

@@ -9,16 +9,17 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use hotkey_engine::{
-    AccountId, AccountProfile, Capabilities, Engine, Folder, Message, MessageId, MessageState,
-    MessageTarget,
+    AccountId, AccountProfile, Capabilities, Engine, MailboxId, MessageId, MessageTarget,
+    NewMailbox, NewMessage, Role,
 };
 
 pub type TestResult = Result<(), Box<dyn StdError>>;
 
-/// Both capabilities on, as a provider account has them.
+/// Everything on, as a Gmail account has it: labels, so several mailboxes each.
 pub const FULL_ACCESS: Capabilities = Capabilities {
     read_inbox: true,
     organize: true,
+    multi_membership: true,
 };
 
 pub fn target(account_id: u32, message_id: u32) -> MessageTarget {
@@ -36,18 +37,35 @@ pub fn profile(label: &str, capabilities: Capabilities) -> AccountProfile {
     }
 }
 
-/// Synthetic message `id` for `account_label`, unread in the inbox.
-pub fn synthetic_message(id: u32, account_label: &str) -> Message {
-    Message {
-        id: MessageId(id),
-        sender: format!("Sender {id} · {account_label}"),
-        subject: format!("Subject {id}"),
+/// Synthetic message number `index` for `account_label`, unread in `mailboxes`.
+/// Later indexes arrived earlier, so newest-first lists show them in index order.
+pub fn synthetic_message(index: u32, account_label: &str, mailboxes: &[MailboxId]) -> NewMessage {
+    NewMessage {
+        received_at: -i64::from(index),
+        sender: format!("Sender {index} · {account_label}"),
+        subject: format!("Subject {index}"),
         body: "Synthetic body, never real mail.".into(),
-        state: MessageState {
-            folder: Folder::Inbox,
-            unread: true,
-        },
+        unread: true,
+        mailboxes: mailboxes.to_vec(),
+        provider_thread: None,
+        location: None,
     }
+}
+
+/// The Inbox and Trash labels of a Gmail-like account.
+pub fn label_mailboxes() -> Vec<NewMailbox> {
+    vec![
+        NewMailbox {
+            name: "Inbox".into(),
+            role: Some(Role::Inbox),
+            provider_ref: Some("INBOX".into()),
+        },
+        NewMailbox {
+            name: "Trash".into(),
+            role: Some(Role::Trash),
+            provider_ref: Some("TRASH".into()),
+        },
+    ]
 }
 
 /// An engine whose accounts directory is deleted when this is dropped.
@@ -71,7 +89,9 @@ impl TestEngine {
         }
     }
 
-    /// Opens account `id` with full access and `message_count` synthetic messages.
+    /// Opens account `id` with full access, Inbox and Trash, and `message_count`
+    /// synthetic Inbox messages. Their IDs are `1..=message_count`, and the Inbox
+    /// lists them in ID order.
     pub async fn with_account(
         self,
         id: u32,
@@ -81,10 +101,17 @@ impl TestEngine {
         self.engine
             .open_account(AccountId(id), profile(label, FULL_ACCESS))
             .await?;
-        let messages: Vec<Message> = (0..message_count)
-            .map(|message_id| synthetic_message(message_id, label))
+        let mailboxes = self
+            .engine
+            .add_mailboxes(AccountId(id), &label_mailboxes())
+            .await?;
+        let inbox = mailboxes[0];
+        let messages: Vec<NewMessage> = (1..=message_count)
+            .map(|index| synthetic_message(index, label, &[inbox]))
             .collect();
-        self.engine.add_messages(AccountId(id), &messages).await?;
+        let ids = self.engine.add_messages(AccountId(id), &messages).await?;
+        let expected: Vec<MessageId> = (1..=message_count).map(MessageId).collect();
+        assert_eq!(ids, expected, "a fresh account numbers messages from 1");
         Ok(self)
     }
 }

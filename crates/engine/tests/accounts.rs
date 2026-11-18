@@ -40,7 +40,7 @@ async fn accounts_keep_their_own_mail() -> TestResult {
 async fn mail_survives_reopening_the_engine() -> TestResult {
     let test = TestEngine::new().with_account(1, "Personal", 3).await?;
     let archive = Command {
-        target: target(1, 0),
+        target: target(1, 1),
         change: Change::Move(Folder::Archive),
     };
     let outcome = test.engine.execute(archive).await?;
@@ -53,10 +53,13 @@ async fn mail_survives_reopening_the_engine() -> TestResult {
         .await?;
     let inbox = relaunched.inbox(AccountId(1), first_page()?).await?;
     assert_eq!(inbox.total, 2);
-    let archived = relaunched.message(AccountId(1), MessageId(0)).await?;
+    let archived = relaunched.message(AccountId(1), MessageId(1)).await?;
     assert_eq!(archived.state.folder, Folder::Archive);
     assert_eq!(
-        relaunched.unsent_work(AccountId(1)).await?.pending_changes,
+        relaunched
+            .unsent_work(AccountId(1))
+            .await?
+            .pending_operations,
         1
     );
     Ok(())
@@ -86,12 +89,13 @@ async fn capabilities_gate_reading_and_organizing() -> TestResult {
     let restricted = Capabilities {
         read_inbox: false,
         organize: false,
+        multi_membership: false,
     };
     engine
         .open_account(AccountId(4), profile("Restricted", restricted))
         .await?;
     engine
-        .add_messages(AccountId(4), &[synthetic_message(0, "Restricted")])
+        .add_messages(AccountId(4), &[synthetic_message(1, "Restricted", &[])])
         .await?;
 
     assert!(matches!(
@@ -99,11 +103,11 @@ async fn capabilities_gate_reading_and_organizing() -> TestResult {
         Err(Error::ReadUnavailable)
     ));
     assert!(matches!(
-        engine.message(AccountId(4), MessageId(0)).await,
+        engine.message(AccountId(4), MessageId(1)).await,
         Err(Error::ReadUnavailable)
     ));
     let archive = Command {
-        target: target(4, 0),
+        target: target(4, 1),
         change: Change::Move(Folder::Archive),
     };
     assert!(matches!(

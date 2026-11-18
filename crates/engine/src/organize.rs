@@ -1,13 +1,17 @@
 //! Typed organizing commands shared by every entry point (keyboard, menu, UI).
 //!
-//! The engine owns the rules (what a change does, how it is undone, which accounts
-//! allow it); each account's store applies a change and its pending
-//! synchronization atomically. A recorded command is saved locally; it
+//! The engine owns the rules: what a change does to a message's mailboxes on
+//! providers with labels or with folders, how it is undone, and which accounts
+//! allow it. Each account's store applies the result and records it for
+//! synchronization in one transaction. A recorded command is saved locally; it
 //! never implies that the provider has applied it.
 
-use crate::{Engine, Error, MessageTarget};
+use std::collections::BTreeSet;
 
-/// Provider-neutral message location. Adapters map it to labels or folders.
+use crate::{Engine, Error, MailboxId, MessageTarget};
+
+/// Where a message appears for organizing, derived from its mailboxes: Trash wins
+/// over Inbox, and a message in neither is archived.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Folder {
     Inbox,
@@ -15,47 +19,32 @@ pub enum Folder {
     Trash,
 }
 
-/// The locally organizable state of one message.
+/// The locally organizable state of one message, as the interface shows it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MessageState {
     pub folder: Folder,
     pub unread: bool,
 }
 
-/// One state change. Changes set a value rather than toggle it, so replaying a
-/// pending change during synchronization cannot flip it back.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// One requested change. Each sets a value rather than toggling one, so a
+/// repeated command changes nothing.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Change {
     Move(Folder),
     SetUnread(bool),
+    /// Puts the message back in exactly these mailboxes. Undo uses it, so undoing
+    /// a move also restores labels or folders the move removed.
+    RestoreMailboxes(Vec<MailboxId>),
 }
 
-impl Change {
-    #[must_use]
-    pub fn apply_to(self, state: MessageState) -> MessageState {
-        match self {
-            Self::Move(folder) => MessageState { folder, ..state },
-            Self::SetUnread(unread) => MessageState { unread, ..state },
-        }
-    }
-
-    /// The change that restores `previous`, the state before `self` was applied.
-    fn undo(self, previous: MessageState) -> Self {
-        match self {
-            Self::Move(_) => Self::Move(previous.folder),
-            Self::SetUnread(_) => Self::SetUnread(previous.unread),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Command {
     pub target: MessageTarget,
     pub change: Change,
 }
 
 #[must_use]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
     /// The message was already in the requested state; nothing was recorded.
     Unchanged,
@@ -64,35 +53,330 @@ pub enum Outcome {
     Recorded { undo: Command },
 }
 
+/// One fact a pending operation sets, as synchronization will replay it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Delta {
+    AddMailbox(MailboxId),
+    RemoveMailbox(MailboxId),
+    SetUnread(bool),
+}
+
+/// The account's mailboxes with the roles that organizing relies on.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct RoleMailboxes {
+    pub inbox: Option<MailboxId>,
+    pub archive: Option<MailboxId>,
+    pub trash: Option<MailboxId>,
+}
+
+impl RoleMailboxes {
+    pub fn folder_of(&self, membership: &BTreeSet<MailboxId>) -> Folder {
+        let contains =
+            |mailbox: Option<MailboxId>| mailbox.is_some_and(|id| membership.contains(&id));
+        if contains(self.trash) {
+            Folder::Trash
+        } else if contains(self.inbox) {
+            Folder::Inbox
+        } else {
+            Folder::Archive
+        }
+    }
+
+    fn mailbox_for(&self, folder: Folder) -> Option<MailboxId> {
+        match folder {
+            Folder::Inbox => self.inbox,
+            Folder::Archive => self.archive,
+            Folder::Trash => self.trash,
+        }
+    }
+}
+
+/// What organizing can change about a message.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Organizable {
+    pub membership: BTreeSet<MailboxId>,
+    pub unread: bool,
+}
+
+/// How the account's provider holds messages.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MembershipModel {
+    /// Labels: a message can carry several. Moving adds and removes labels.
+    Labels,
+    /// Folders: a message is in exactly one. Moving replaces it.
+    Folders,
+}
+
+/// The state after `change` and the deltas that get there from `before`.
+///
+/// # Errors
+/// `OrganizeUnavailable` when the account lacks a mailbox the change needs, or a
+/// restore names several mailboxes on a folder provider.
+pub(crate) fn plan(
+    change: &Change,
+    before: &Organizable,
+    roles: &RoleMailboxes,
+    model: MembershipModel,
+) -> Result<(Organizable, Vec<Delta>), Error> {
+    let after = match change {
+        Change::SetUnread(unread) => Organizable {
+            membership: before.membership.clone(),
+            unread: *unread,
+        },
+        Change::Move(folder) => Organizable {
+            membership: membership_after_move(*folder, &before.membership, roles, model)?,
+            unread: before.unread,
+        },
+        Change::RestoreMailboxes(mailboxes) => {
+            if model == MembershipModel::Folders && mailboxes.len() != 1 {
+                return Err(Error::OrganizeUnavailable);
+            }
+            Organizable {
+                membership: mailboxes.iter().copied().collect(),
+                unread: before.unread,
+            }
+        }
+    };
+    let deltas = deltas_between(before, &after);
+    Ok((after, deltas))
+}
+
+fn membership_after_move(
+    folder: Folder,
+    current: &BTreeSet<MailboxId>,
+    roles: &RoleMailboxes,
+    model: MembershipModel,
+) -> Result<BTreeSet<MailboxId>, Error> {
+    if model == MembershipModel::Folders {
+        let target = roles
+            .mailbox_for(folder)
+            .ok_or(Error::OrganizeUnavailable)?;
+        return Ok(BTreeSet::from([target]));
+    }
+
+    // Labels: Inbox and Trash are labels; other labels stay where they are.
+    let inbox = roles.inbox.ok_or(Error::OrganizeUnavailable)?;
+    let trash = roles.trash.ok_or(Error::OrganizeUnavailable)?;
+    let mut next = current.clone();
+    match folder {
+        Folder::Inbox => {
+            next.remove(&trash);
+            next.insert(inbox);
+        }
+        Folder::Archive => {
+            next.remove(&inbox);
+            next.remove(&trash);
+        }
+        Folder::Trash => {
+            next.remove(&inbox);
+            next.insert(trash);
+        }
+    }
+    Ok(next)
+}
+
+fn deltas_between(before: &Organizable, after: &Organizable) -> Vec<Delta> {
+    let mut deltas: Vec<Delta> = before
+        .membership
+        .difference(&after.membership)
+        .map(|&mailbox| Delta::RemoveMailbox(mailbox))
+        .collect();
+    deltas.extend(
+        after
+            .membership
+            .difference(&before.membership)
+            .map(|&mailbox| Delta::AddMailbox(mailbox)),
+    );
+    if before.unread != after.unread {
+        deltas.push(Delta::SetUnread(after.unread));
+    }
+    deltas
+}
+
+/// The change that restores `before` after `change` was applied.
+fn undo_of(change: &Change, before: &Organizable) -> Change {
+    match change {
+        Change::SetUnread(_) => Change::SetUnread(before.unread),
+        Change::Move(_) | Change::RestoreMailboxes(_) => {
+            Change::RestoreMailboxes(before.membership.iter().copied().collect())
+        }
+    }
+}
+
 impl Engine {
     /// Applies `command` to the target account's local state and queues it for
     /// synchronization, both in one transaction.
     ///
     /// # Errors
-    /// Returns `UnknownAccount`, `OrganizeUnavailable`, `MessageNotFound`, or
-    /// `SourceUnavailable`. On error nothing was recorded.
+    /// Returns `UnknownAccount`, `OrganizeUnavailable`, `MessageNotFound`,
+    /// `MailboxNotFound`, or `SourceUnavailable`.
     pub async fn execute(&self, command: Command) -> Result<Outcome, Error> {
         let MessageTarget {
             account_id,
             message_id,
         } = command.target;
         let open = self.find_account(account_id)?;
-        if !open.account.capabilities.organize {
+        let capabilities = open.account.capabilities;
+        if !capabilities.organize {
             return Err(Error::OrganizeUnavailable);
         }
+        let model = if capabilities.multi_membership {
+            MembershipModel::Labels
+        } else {
+            MembershipModel::Folders
+        };
         let store = open.store_or_unavailable()?;
 
-        let previous = store
-            .record(message_id, command.change)
-            .await?
-            .ok_or(Error::MessageNotFound)?;
-        if command.change.apply_to(previous) == previous {
+        let before = store.record(message_id, &command.change, model).await?;
+        let Some(before) = before else {
             return Ok(Outcome::Unchanged);
-        }
+        };
         let undo = Command {
             target: command.target,
-            change: command.change.undo(previous),
+            change: undo_of(&command.change, &before),
         };
         Ok(Outcome::Recorded { undo })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const INBOX: MailboxId = MailboxId(1);
+    const ARCHIVE: MailboxId = MailboxId(2);
+    const TRASH: MailboxId = MailboxId(3);
+    const PROJECTS: MailboxId = MailboxId(4);
+
+    const LABEL_ROLES: RoleMailboxes = RoleMailboxes {
+        inbox: Some(INBOX),
+        archive: None,
+        trash: Some(TRASH),
+    };
+    const FOLDER_ROLES: RoleMailboxes = RoleMailboxes {
+        inbox: Some(INBOX),
+        archive: Some(ARCHIVE),
+        trash: Some(TRASH),
+    };
+
+    fn message_in(mailboxes: &[MailboxId]) -> Organizable {
+        Organizable {
+            membership: mailboxes.iter().copied().collect(),
+            unread: true,
+        }
+    }
+
+    fn mailboxes_after(
+        change: &Change,
+        before: &Organizable,
+        roles: &RoleMailboxes,
+        model: MembershipModel,
+    ) -> Result<Vec<MailboxId>, Error> {
+        let (after, _) = plan(change, before, roles, model)?;
+        Ok(after.membership.into_iter().collect())
+    }
+
+    #[test]
+    fn archiving_a_labelled_message_removes_only_the_inbox_label() -> Result<(), Error> {
+        let before = message_in(&[INBOX, PROJECTS]);
+        let (after, deltas) = plan(
+            &Change::Move(Folder::Archive),
+            &before,
+            &LABEL_ROLES,
+            MembershipModel::Labels,
+        )?;
+        assert_eq!(after.membership, BTreeSet::from([PROJECTS]));
+        assert_eq!(deltas, [Delta::RemoveMailbox(INBOX)]);
+        assert_eq!(LABEL_ROLES.folder_of(&after.membership), Folder::Archive);
+        Ok(())
+    }
+
+    #[test]
+    fn trashing_and_restoring_labels_keep_custom_labels() -> Result<(), Error> {
+        let before = message_in(&[INBOX, PROJECTS]);
+        let model = MembershipModel::Labels;
+        let trashed = mailboxes_after(&Change::Move(Folder::Trash), &before, &LABEL_ROLES, model)?;
+        assert_eq!(trashed, [TRASH, PROJECTS]);
+
+        let in_trash = message_in(&trashed);
+        let restored =
+            mailboxes_after(&Change::Move(Folder::Inbox), &in_trash, &LABEL_ROLES, model)?;
+        assert_eq!(restored, [INBOX, PROJECTS]);
+        Ok(())
+    }
+
+    #[test]
+    fn moving_on_a_folder_provider_replaces_the_folder() -> Result<(), Error> {
+        let before = message_in(&[PROJECTS]);
+        let (after, deltas) = plan(
+            &Change::Move(Folder::Trash),
+            &before,
+            &FOLDER_ROLES,
+            MembershipModel::Folders,
+        )?;
+        assert_eq!(after.membership, BTreeSet::from([TRASH]));
+        assert_eq!(
+            deltas,
+            [Delta::RemoveMailbox(PROJECTS), Delta::AddMailbox(TRASH)]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn undoing_a_move_restores_the_exact_previous_mailboxes() -> Result<(), Error> {
+        // Archiving from a custom folder must not undo into the Archive folder.
+        let before = message_in(&[PROJECTS]);
+        let change = Change::Move(Folder::Archive);
+        let undo = undo_of(&change, &before);
+        assert_eq!(undo, Change::RestoreMailboxes(vec![PROJECTS]));
+
+        let (archived, _) = plan(&change, &before, &FOLDER_ROLES, MembershipModel::Folders)?;
+        let restored = mailboxes_after(&undo, &archived, &FOLDER_ROLES, MembershipModel::Folders)?;
+        assert_eq!(restored, [PROJECTS]);
+        Ok(())
+    }
+
+    #[test]
+    fn a_missing_role_mailbox_makes_the_move_unavailable() {
+        let no_archive = RoleMailboxes {
+            archive: None,
+            ..FOLDER_ROLES
+        };
+        let result = plan(
+            &Change::Move(Folder::Archive),
+            &message_in(&[INBOX]),
+            &no_archive,
+            MembershipModel::Folders,
+        );
+        assert_eq!(result, Err(Error::OrganizeUnavailable));
+    }
+
+    #[test]
+    fn a_folder_provider_cannot_restore_several_mailboxes() {
+        let result = plan(
+            &Change::RestoreMailboxes(vec![INBOX, PROJECTS]),
+            &message_in(&[ARCHIVE]),
+            &FOLDER_ROLES,
+            MembershipModel::Folders,
+        );
+        assert_eq!(result, Err(Error::OrganizeUnavailable));
+    }
+
+    #[test]
+    fn read_state_changes_only_the_read_state() -> Result<(), Error> {
+        let before = message_in(&[INBOX]);
+        let (after, deltas) = plan(
+            &Change::SetUnread(false),
+            &before,
+            &LABEL_ROLES,
+            MembershipModel::Labels,
+        )?;
+        assert_eq!(after.membership, before.membership);
+        assert_eq!(deltas, [Delta::SetUnread(false)]);
+        assert_eq!(
+            undo_of(&Change::SetUnread(false), &before),
+            Change::SetUnread(true)
+        );
+        Ok(())
     }
 }

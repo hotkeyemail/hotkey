@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO mailboxes (name, role, provider_ref) VALUES (?, ?, ?)\n                           RETURNING mailbox_id AS \"mailbox_id!\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "mailbox_id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "mailboxes",
+            "name": "mailbox_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "c2d0f0d19be7acb3605c49f00af494be379864cb8c2a3299e751a0c4e39c7f45"
+}

@@ -4,7 +4,7 @@
 //! provider has applied it.
 use std::sync::Arc;
 
-use hotkey_engine::{AccountId, Engine, MessageId, MessageTarget};
+use hotkey_engine::{AccountId, Engine, MailboxId, MessageId, MessageTarget};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
@@ -18,14 +18,23 @@ pub enum Folder {
     Trash,
 }
 
-#[derive(Clone, Copy, Serialize, Deserialize, Type)]
+#[derive(Clone, Serialize, Deserialize, Type)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Change {
-    Move { folder: Folder },
-    SetUnread { unread: bool },
+    Move {
+        folder: Folder,
+    },
+    SetUnread {
+        unread: bool,
+    },
+    /// Only produced by the engine as an undo; the frontend sends it back unchanged.
+    #[serde(rename_all = "camelCase")]
+    RestoreMailboxes {
+        mailbox_ids: Vec<u32>,
+    },
 }
 
-#[derive(Clone, Copy, Serialize, Deserialize, Type)]
+#[derive(Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct OrganizeRequest {
     account_id: u32,
@@ -67,6 +76,9 @@ impl From<Change> for hotkey_engine::Change {
         match change {
             Change::Move { folder } => Self::Move(folder.into()),
             Change::SetUnread { unread } => Self::SetUnread(unread),
+            Change::RestoreMailboxes { mailbox_ids } => {
+                Self::RestoreMailboxes(mailbox_ids.into_iter().map(MailboxId).collect())
+            }
         }
     }
 }
@@ -78,6 +90,9 @@ impl From<hotkey_engine::Change> for Change {
                 folder: folder.into(),
             },
             hotkey_engine::Change::SetUnread(unread) => Self::SetUnread { unread },
+            hotkey_engine::Change::RestoreMailboxes(mailboxes) => Self::RestoreMailboxes {
+                mailbox_ids: mailboxes.into_iter().map(|mailbox| mailbox.0).collect(),
+            },
         }
     }
 }
@@ -142,19 +157,17 @@ mod tests {
     -> Result<(), Box<dyn std::error::Error>> {
         let mail = crate::test_mail::engine_with_mail(&[(1, 2)]).await?;
         let engine = &mail.engine;
-        let outcome = engine.execute(archive(1, 0).into()).await?.into();
+        let outcome = engine.execute(archive(1, 1).into()).await?.into();
         let OrganizeOutcome::Recorded { undo } = outcome else {
             panic!("archiving an inbox message must record a change");
         };
-        assert_eq!((undo.account_id, undo.message_id), (1, 0));
-        assert!(matches!(
-            undo.change,
-            Change::Move {
-                folder: Folder::Inbox
-            }
-        ));
+        assert_eq!((undo.account_id, undo.message_id), (1, 1));
+        let Change::RestoreMailboxes { mailbox_ids } = &undo.change else {
+            panic!("undoing a move restores the previous mailboxes");
+        };
+        assert_eq!(*mailbox_ids, [crate::test_mail::INBOX.0]);
 
-        let repeated = engine.execute(archive(1, 0).into()).await?.into();
+        let repeated = engine.execute(archive(1, 1).into()).await?.into();
         assert!(matches!(repeated, OrganizeOutcome::Unchanged));
         Ok(())
     }
@@ -172,6 +185,13 @@ mod tests {
             r#"{"accountId":2,"messageId":5,"change":{"kind":"move","folder":"trash","x":1}}"#,
         );
         assert!(unknown_field.is_err());
+        let undo: OrganizeRequest = serde_json::from_str(
+            r#"{"accountId":2,"messageId":5,"change":{"kind":"restoreMailboxes","mailboxIds":[1,4]}}"#,
+        )?;
+        assert!(matches!(
+            undo.change,
+            Change::RestoreMailboxes { ref mailbox_ids } if *mailbox_ids == [1, 4]
+        ));
         Ok(())
     }
 }

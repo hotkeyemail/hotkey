@@ -15,8 +15,8 @@ async fn two_accounts() -> Result<TestEngine, Box<dyn std::error::Error>> {
 async fn temporary_stars_are_account_scoped_and_validate_targets() -> TestResult {
     let test = two_accounts().await?;
     let engine = &test.engine;
-    let first = target(1, 0);
-    let second = target(2, 0);
+    let first = target(1, 1);
+    let second = target(2, 1);
     assert_eq!(engine.toggle_star(first).await?.stars, [first]);
     assert_eq!(engine.toggle_star(second).await?.stars, [first, second]);
     assert_eq!(engine.toggle_star(first).await?.stars, [second]);
@@ -37,7 +37,7 @@ async fn temporary_stars_are_account_scoped_and_validate_targets() -> TestResult
 async fn reply_preview_never_invents_addresses_or_overwrites_a_draft() -> TestResult {
     let test = two_accounts().await?;
     let engine = &test.engine;
-    let preview = engine.prepare_reply(target(1, 0), ReplyMode::Reply).await?;
+    let preview = engine.prepare_reply(target(1, 1), ReplyMode::Reply).await?;
     assert!(preview.draft.to.is_empty());
     assert!(preview.draft.subject.starts_with("Re: "));
     assert_eq!(preview.draft.account_id, Some(AccountId(1)));
@@ -49,7 +49,7 @@ async fn reply_preview_never_invents_addresses_or_overwrites_a_draft() -> TestRe
     };
     engine.update_draft(draft.clone())?;
     let preserved = engine
-        .prepare_reply(target(2, 0), ReplyMode::Forward)
+        .prepare_reply(target(2, 1), ReplyMode::Forward)
         .await?;
     assert!(preserved.draft == draft);
     assert!(matches!(
@@ -60,7 +60,7 @@ async fn reply_preview_never_invents_addresses_or_overwrites_a_draft() -> TestRe
     let discarded = engine.discard_draft()?;
     assert!(discarded.draft == DraftPreview::default());
     let forward = engine
-        .prepare_reply(target(2, 0), ReplyMode::Forward)
+        .prepare_reply(target(2, 1), ReplyMode::Forward)
         .await?;
     assert!(forward.draft.subject.starts_with("Fwd: "));
     assert!(TestEngine::new().engine.session()?.draft == DraftPreview::default());
@@ -108,14 +108,14 @@ async fn rejected_draft_updates_preserve_the_previous_preview() -> TestResult {
 async fn temporary_star_storage_has_a_fixed_bound() -> TestResult {
     let test = TestEngine::new().with_account(1, "Bounded", 4097).await?;
     let engine = &test.engine;
-    for message_id in 0..4096 {
+    for message_id in 1..=4096 {
         engine.toggle_star(target(1, message_id)).await?;
     }
     assert!(matches!(
-        engine.toggle_star(target(1, 4096)).await,
+        engine.toggle_star(target(1, 4097)).await,
         Err(Error::PreviewTooLarge)
     ));
-    engine.toggle_star(target(1, 0)).await?;
-    assert_eq!(engine.toggle_star(target(1, 4096)).await?.stars.len(), 4096);
+    engine.toggle_star(target(1, 1)).await?;
+    assert_eq!(engine.toggle_star(target(1, 4097)).await?.stars.len(), 4096);
     Ok(())
 }

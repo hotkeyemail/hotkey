@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO pending_deltas (operation_id, kind, mailbox_id)\n                     VALUES (?, 'remove_mailbox', ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "891ae7261fcfa6ea215454eb528fdca2baba8118ba9b4b32d61213440c4dbcd3"
+}

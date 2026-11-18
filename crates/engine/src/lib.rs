@@ -7,11 +7,13 @@
 //! than putting network I/O in these methods.
 
 pub mod account;
+mod mailbox;
 mod organize;
 mod registry;
 mod session;
 mod store;
 
+pub use mailbox::{Mailbox, MailboxId, NewMailbox, Role};
 pub use organize::{Change, Command, Folder, MessageState, Outcome};
 pub use registry::{AccountProfile, UnsentWork};
 pub use session::{DraftPreview, ReplyMode, SessionPreview};
@@ -39,12 +41,19 @@ pub struct MessageTarget {
     pub message_id: MessageId,
 }
 
-/// Only capabilities exercised by this slice; extend alongside real workflows.
+/// An application-owned thread identity, scoped to an account.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ThreadId(pub u32);
+
+/// Only capabilities exercised so far; extend alongside real workflows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Capabilities {
     pub read_inbox: bool,
-    /// Moving messages between folders and changing their read state.
+    /// Moving messages between mailboxes and changing their read state.
     pub organize: bool,
+    /// A message can be in several mailboxes at once (Gmail labels). Without it,
+    /// each message is in exactly one mailbox (IMAP folders).
+    pub multi_membership: bool,
 }
 
 /// Display metadata; provider labels do not select behavior or encode IDs.
@@ -56,14 +65,45 @@ pub struct Account {
     pub capabilities: Capabilities,
 }
 
+/// A logical message: one per account, however many server copies it has.
 /// Plain text only. Do not log or debug-serialize message content.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Message {
     pub id: MessageId,
+    pub thread_id: ThreadId,
+    /// When the message arrived, in milliseconds since the Unix epoch.
+    pub received_at: i64,
     pub sender: String,
     pub subject: String,
     pub body: String,
+    /// Every mailbox the message is in, in ID order.
+    pub mailboxes: Vec<MailboxId>,
     pub state: MessageState,
+}
+
+/// Where a message lives on the server: the sync scope (the account for Gmail, a
+/// folder for IMAP) and the copy within it. Both are opaque provider references.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteLocation {
+    pub scope: String,
+    pub reference: String,
+}
+
+/// A message to store, as synchronization (or a test) describes it. The engine
+/// assigns its ID. Plain text only; never logged.
+#[derive(Clone, PartialEq, Eq)]
+pub struct NewMessage {
+    pub received_at: i64,
+    pub sender: String,
+    pub subject: String,
+    pub body: String,
+    pub unread: bool,
+    pub mailboxes: Vec<MailboxId>,
+    /// The provider's thread identity. Without one the message starts its own
+    /// thread; header-based threading arrives with MIME parsing.
+    pub provider_thread: Option<String>,
+    /// A message whose location is already stored is not stored again.
+    pub location: Option<RemoteLocation>,
 }
 
 /// A bounded range, validated before it reaches storage.
@@ -107,6 +147,7 @@ pub enum Error {
     UnknownAccount,
     ReadUnavailable,
     MessageNotFound,
+    MailboxNotFound,
     /// The account's local mail storage could not be opened, read or written.
     SourceUnavailable,
     PreviewTooLarge,
@@ -121,6 +162,7 @@ impl fmt::Display for Error {
             Self::UnknownAccount => "account not found",
             Self::ReadUnavailable => "inbox reading is unavailable for this account",
             Self::MessageNotFound => "message not found",
+            Self::MailboxNotFound => "mailbox not found",
             Self::SourceUnavailable => "local mailbox is unavailable",
             Self::PreviewTooLarge => "temporary preview exceeds its size limit",
             Self::SessionUnavailable => "temporary preview is unavailable",
@@ -192,19 +234,45 @@ impl Engine {
         store.message(message).await?.ok_or(Error::MessageNotFound)
     }
 
-    /// Stores messages the account does not know yet; known messages keep their
-    /// content and state. This is synchronization's way in, and how tests seed
-    /// mail.
+    /// The account's mailboxes, in ID order.
+    ///
+    /// # Errors
+    /// Returns `UnknownAccount` or `SourceUnavailable`.
+    pub async fn mailboxes(&self, account: AccountId) -> Result<Vec<Mailbox>, Error> {
+        let store = self.find_account(account)?.store_or_unavailable()?;
+        Ok(store.mailboxes().await?)
+    }
+
+    /// Stores mailboxes, returning their IDs in input order. A mailbox with the
+    /// same provider reference or role as a stored one is that mailbox; its name is
+    /// updated. This is synchronization's way in, and how tests seed mailboxes.
     ///
     /// # Errors
     /// Returns `UnknownAccount` or `SourceUnavailable`; then nothing was stored.
+    pub async fn add_mailboxes(
+        &self,
+        account: AccountId,
+        mailboxes: &[NewMailbox],
+    ) -> Result<Vec<MailboxId>, Error> {
+        let store = self.find_account(account)?.store_or_unavailable()?;
+        Ok(store.add_mailboxes(mailboxes).await?)
+    }
+
+    /// Stores messages, returning their IDs in input order. A message whose server
+    /// location is already stored is not stored again; its existing ID is
+    /// returned and its content and state are kept. This is synchronization's way
+    /// in, and how tests seed mail.
+    ///
+    /// # Errors
+    /// Returns `UnknownAccount`, `MailboxNotFound` or `SourceUnavailable`; then
+    /// nothing was stored.
     pub async fn add_messages(
         &self,
         account: AccountId,
-        messages: &[Message],
-    ) -> Result<(), Error> {
+        messages: &[NewMessage],
+    ) -> Result<Vec<MessageId>, Error> {
         let store = self.find_account(account)?.store_or_unavailable()?;
-        Ok(store.add_messages(messages).await?)
+        store.add_messages(messages).await
     }
 
     fn find_account(&self, id: AccountId) -> Result<Arc<OpenAccount>, Error> {

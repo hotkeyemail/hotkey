@@ -396,6 +396,8 @@ fn mail_profile(record: &AccountRecord) -> AccountProfile {
         capabilities: Capabilities {
             read_inbox: true,
             organize: true,
+            // Gmail labels: a message can carry several.
+            multi_membership: true,
         },
     }
 }

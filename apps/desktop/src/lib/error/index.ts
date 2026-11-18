@@ -10,6 +10,7 @@ const commandMessages = {
   unknownAccount: "This account is unavailable.",
   readUnavailable: "This account does not support inbox reading.",
   messageNotFound: "This message is unavailable.",
+  mailboxNotFound: "That mailbox no longer exists in this account.",
   organizeUnavailable: "This account does not support organizing messages.",
   previewTooLarge: "This session preview exceeds its size limit.",
   sessionUnavailable: "Session previews are busy. Try again shortly.",

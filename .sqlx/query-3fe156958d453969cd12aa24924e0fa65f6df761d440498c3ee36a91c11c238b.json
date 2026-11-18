@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM message_mailboxes WHERE message_id = ? AND mailbox_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "3fe156958d453969cd12aa24924e0fa65f6df761d440498c3ee36a91c11c238b"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO pending_deltas (operation_id, kind, unread)\n                     VALUES (?, 'set_unread', ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "a7d0b54095d1b9e467e163898e38738df8d86ac69dfc566efae1667c111a50fa"
+}

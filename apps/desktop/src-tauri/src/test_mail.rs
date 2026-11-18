@@ -4,8 +4,11 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use hotkey_engine::{
-    AccountId, AccountProfile, Capabilities, Engine, Folder, Message, MessageId, MessageState,
+    AccountId, AccountProfile, Capabilities, Engine, MailboxId, NewMailbox, NewMessage, Role,
 };
+
+/// The Inbox of every seeded account: the first mailbox stored.
+pub const INBOX: MailboxId = MailboxId(1);
 
 /// An engine whose accounts directory is deleted when this is dropped.
 pub struct TestMail {
@@ -19,7 +22,8 @@ impl Drop for TestMail {
     }
 }
 
-/// Opens each `(account id, message count)` with synthetic unread inbox messages.
+/// Opens each `(account id, message count)` as a Gmail-like account with Inbox and
+/// Trash, holding that many synthetic unread Inbox messages with IDs from 1.
 pub async fn engine_with_mail(
     accounts: &[(u32, u32)],
 ) -> Result<TestMail, Box<dyn std::error::Error>> {
@@ -35,32 +39,45 @@ pub async fn engine_with_mail(
         directory,
     };
     for &(account_id, message_count) in accounts {
+        let account = AccountId(account_id);
         let profile = AccountProfile {
             label: format!("Account {account_id}"),
             provider_label: "Test".into(),
             capabilities: Capabilities {
                 read_inbox: true,
                 organize: true,
+                multi_membership: true,
             },
         };
+        test.engine.open_account(account, profile).await?;
+        let role_mailbox = |name: &str, role| NewMailbox {
+            name: name.into(),
+            role: Some(role),
+            provider_ref: None,
+        };
         test.engine
-            .open_account(AccountId(account_id), profile)
+            .add_mailboxes(
+                account,
+                &[
+                    role_mailbox("Inbox", Role::Inbox),
+                    role_mailbox("Trash", Role::Trash),
+                ],
+            )
             .await?;
-        let messages: Vec<Message> = (0..message_count)
-            .map(|id| Message {
-                id: MessageId(id),
-                sender: format!("Sender {id}"),
-                subject: format!("Subject {id}"),
+        // Later messages arrived earlier, so newest-first pages list them in ID order.
+        let messages: Vec<NewMessage> = (1..=message_count)
+            .map(|index| NewMessage {
+                received_at: -i64::from(index),
+                sender: format!("Sender {index}"),
+                subject: format!("Subject {index}"),
                 body: "Synthetic body".into(),
-                state: MessageState {
-                    folder: Folder::Inbox,
-                    unread: true,
-                },
+                unread: true,
+                mailboxes: vec![INBOX],
+                provider_thread: None,
+                location: None,
             })
             .collect();
-        test.engine
-            .add_messages(AccountId(account_id), &messages)
-            .await?;
+        test.engine.add_messages(account, &messages).await?;
     }
     Ok(test)
 }

@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT COUNT(*) AS \"count!: i64\" FROM pending_changes",
+  "query": "SELECT COUNT(*) AS \"count!: i64\" FROM pending_operations",
   "describe": {
     "columns": [
       {
@@ -17,5 +17,5 @@
       false
     ]
   },
-  "hash": "6ec45792c9aefc0f202812f230fbed53799d11466279ea85df3ee1e066736d8e"
+  "hash": "588308bc0ef7a4e6ff6cdfd0dfc413d69eefc8ecdef3aead1c11ace47134a26f"
 }

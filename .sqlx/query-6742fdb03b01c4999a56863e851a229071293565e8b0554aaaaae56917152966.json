@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT message_id AS \"message_id!\", sender, subject, body, folder, unread\n               FROM messages WHERE message_id = ?",
+  "query": "SELECT message_id AS \"message_id!\", thread_id, received_at, sender, subject,\n                      body, unread,\n                      (SELECT group_concat(mailbox_id) FROM message_mailboxes AS membership\n                       WHERE membership.message_id = messages.message_id) AS \"mailbox_ids?: String\"\n               FROM messages WHERE message_id = ?",
   "describe": {
     "columns": [
       {
@@ -15,8 +15,30 @@
         }
       },
       {
-        "name": "sender",
+        "name": "thread_id",
         "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "thread_id"
+          }
+        }
+      },
+      {
+        "name": "received_at",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "received_at"
+          }
+        }
+      },
+      {
+        "name": "sender",
+        "ordinal": 3,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -27,7 +49,7 @@
       },
       {
         "name": "subject",
-        "ordinal": 2,
+        "ordinal": 4,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -38,7 +60,7 @@
       },
       {
         "name": "body",
-        "ordinal": 3,
+        "ordinal": 5,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -48,19 +70,8 @@
         }
       },
       {
-        "name": "folder",
-        "ordinal": 4,
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "messages",
-            "name": "folder"
-          }
-        }
-      },
-      {
         "name": "unread",
-        "ordinal": 5,
+        "ordinal": 6,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -68,6 +79,12 @@
             "name": "unread"
           }
         }
+      },
+      {
+        "name": "mailbox_ids?: String",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -79,8 +96,10 @@
       false,
       false,
       false,
-      false
+      false,
+      false,
+      true
     ]
   },
-  "hash": "a2e9d2221637baa1d80ca36c42a68ef9ad0d80864bed511103b19c3c5b9ff35f"
+  "hash": "6742fdb03b01c4999a56863e851a229071293565e8b0554aaaaae56917152966"
 }

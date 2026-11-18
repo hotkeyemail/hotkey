@@ -1,38 +1,38 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT message_id, folder, unread FROM pending_changes ORDER BY id",
+  "query": "SELECT mailbox_id, name, role FROM mailboxes ORDER BY mailbox_id",
   "describe": {
     "columns": [
       {
-        "name": "message_id",
+        "name": "mailbox_id",
         "ordinal": 0,
         "type_info": "Integer",
         "origin": {
           "Table": {
-            "table": "pending_changes",
-            "name": "message_id"
+            "table": "mailboxes",
+            "name": "mailbox_id"
           }
         }
       },
       {
-        "name": "folder",
+        "name": "name",
         "ordinal": 1,
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "pending_changes",
-            "name": "folder"
+            "table": "mailboxes",
+            "name": "name"
           }
         }
       },
       {
-        "name": "unread",
+        "name": "role",
         "ordinal": 2,
-        "type_info": "Integer",
+        "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "pending_changes",
-            "name": "unread"
+            "table": "mailboxes",
+            "name": "role"
           }
         }
       }
@@ -42,9 +42,9 @@
     },
     "nullable": [
       false,
-      true,
+      false,
       true
     ]
   },
-  "hash": "c896582d71028c546fddf01d3ae6d8bd9c747dce3ae4799d5c197abf3f4dc648"
+  "hash": "14f89bd6c60f0c87e5cb9452316ef6cfccaccc02d6981fde4f40ea64d37cbedb"
 }

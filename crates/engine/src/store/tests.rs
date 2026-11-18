@@ -1,0 +1,336 @@
+use std::path::PathBuf;
+
+use sqlx::Connection;
+
+use super::*;
+use crate::{Folder, RemoteLocation};
+
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+/// A uniquely named directory removed on drop, so failed assertions still clean up.
+struct DisposableDirectory(PathBuf);
+
+impl DisposableDirectory {
+    fn new(label: &str) -> std::io::Result<Self> {
+        let path =
+            std::env::temp_dir().join(format!("hotkey-store-{label}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir(&path)?;
+        Ok(Self(path))
+    }
+}
+
+impl Drop for DisposableDirectory {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct DeltaRow {
+    operation_id: i64,
+    kind: String,
+    mailbox_id: Option<i64>,
+    unread: Option<i64>,
+}
+
+impl AccountStore {
+    async fn pending_deltas(&self) -> Result<Vec<DeltaRow>, StoreError> {
+        Ok(sqlx::query_as!(
+            DeltaRow,
+            "SELECT operation_id, kind, mailbox_id, unread FROM pending_deltas ORDER BY delta_id"
+        )
+        .fetch_all(&self.readers)
+        .await?)
+    }
+}
+
+fn mailbox(name: &str, role: Option<Role>, provider_ref: &str) -> NewMailbox {
+    NewMailbox {
+        name: name.into(),
+        role,
+        provider_ref: Some(provider_ref.into()),
+    }
+}
+
+fn message(received_at: i64, mailboxes: &[MailboxId]) -> NewMessage {
+    NewMessage {
+        received_at,
+        sender: format!("Sender {received_at}"),
+        subject: format!("Subject {received_at}"),
+        body: "Synthetic body".into(),
+        unread: true,
+        mailboxes: mailboxes.to_vec(),
+        provider_thread: None,
+        location: None,
+    }
+}
+
+fn located(received_at: i64, mailboxes: &[MailboxId], reference: &str) -> NewMessage {
+    NewMessage {
+        location: Some(RemoteLocation {
+            scope: "account".into(),
+            reference: reference.into(),
+        }),
+        ..message(received_at, mailboxes)
+    }
+}
+
+fn first_page() -> Result<PageRequest, Error> {
+    PageRequest::new(0, 10)
+}
+
+/// Inbox, Trash and a custom label, as a Gmail account has them.
+async fn labelled_store(directory: &Path) -> Result<(AccountStore, [MailboxId; 3]), StoreError> {
+    let store = AccountStore::open(directory).await?;
+    let ids = store
+        .add_mailboxes(&[
+            mailbox("Inbox", Some(Role::Inbox), "INBOX"),
+            mailbox("Trash", Some(Role::Trash), "TRASH"),
+            mailbox("Projects", None, "Label_1"),
+        ])
+        .await?;
+    Ok((store, [ids[0], ids[1], ids[2]]))
+}
+
+#[tokio::test]
+async fn mailboxes_are_matched_by_provider_reference_or_role() -> TestResult {
+    let directory = DisposableDirectory::new("mailboxes")?;
+    let (store, [inbox, _, projects]) = labelled_store(&directory.0).await?;
+
+    let again = store
+        .add_mailboxes(&[
+            mailbox("Renamed project", None, "Label_1"),
+            NewMailbox {
+                name: "Inbox".into(),
+                role: Some(Role::Inbox),
+                provider_ref: None,
+            },
+        ])
+        .await?;
+
+    assert_eq!(again, [projects, inbox]);
+    let stored = store.mailboxes().await?;
+    assert_eq!(stored.len(), 3);
+    assert_eq!(stored[2].name, "Renamed project");
+    assert_eq!(stored[0].role, Some(Role::Inbox));
+    Ok(())
+}
+
+#[tokio::test]
+async fn messages_are_stored_once_per_server_location_and_threaded_by_provider() -> TestResult {
+    let directory = DisposableDirectory::new("messages")?;
+    let (store, [inbox, _, projects]) = labelled_store(&directory.0).await?;
+    let first = NewMessage {
+        provider_thread: Some("thread-a".into()),
+        ..located(1, &[inbox, projects], "m-1")
+    };
+    let reply = NewMessage {
+        provider_thread: Some("thread-a".into()),
+        ..located(2, &[inbox], "m-2")
+    };
+
+    let ids = store.add_messages(&[first.clone(), reply]).await?;
+    let repeated = store.add_messages(&[first]).await?;
+
+    assert_eq!(repeated, [ids[0]], "a known location is not stored again");
+    let first_stored = store.message(ids[0]).await?.ok_or("first message")?;
+    let reply_stored = store.message(ids[1]).await?.ok_or("reply")?;
+    assert_eq!(first_stored.thread_id, reply_stored.thread_id);
+    assert_eq!(first_stored.mailboxes, [inbox, projects]);
+    assert_eq!(first_stored.state.folder, Folder::Inbox);
+
+    let unthreaded = store.add_messages(&[message(3, &[inbox])]).await?;
+    let unthreaded = store.message(unthreaded[0]).await?.ok_or("message")?;
+    assert_ne!(unthreaded.thread_id, first_stored.thread_id);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_message_in_an_unknown_mailbox_stores_nothing() -> TestResult {
+    let directory = DisposableDirectory::new("unknown-mailbox")?;
+    let (store, [inbox, ..]) = labelled_store(&directory.0).await?;
+
+    let result = store
+        .add_messages(&[message(1, &[inbox]), message(2, &[MailboxId(99)])])
+        .await;
+
+    assert!(matches!(result, Err(Error::MailboxNotFound)));
+    assert_eq!(store.inbox_page(first_page()?).await?.total, 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_inbox_lists_newest_first() -> TestResult {
+    let directory = DisposableDirectory::new("inbox-order")?;
+    let (store, [inbox, trash, _]) = labelled_store(&directory.0).await?;
+    store
+        .add_messages(&[
+            message(10, &[inbox]),
+            message(30, &[inbox]),
+            message(20, &[trash]),
+        ])
+        .await?;
+
+    let page = store.inbox_page(first_page()?).await?;
+
+    let arrivals: Vec<i64> = page
+        .messages
+        .iter()
+        .map(|message| message.received_at)
+        .collect();
+    assert_eq!((arrivals, page.total), (vec![30, 10], 2));
+    Ok(())
+}
+
+#[tokio::test]
+async fn recording_writes_the_change_and_its_deltas_together() -> TestResult {
+    let directory = DisposableDirectory::new("record")?;
+    let (store, [inbox, trash, projects]) = labelled_store(&directory.0).await?;
+    let ids = store
+        .add_messages(&[message(1, &[inbox, projects])])
+        .await?;
+
+    let before = store
+        .record(
+            ids[0],
+            &Change::Move(Folder::Trash),
+            MembershipModel::Labels,
+        )
+        .await?;
+    let repeated = store
+        .record(
+            ids[0],
+            &Change::Move(Folder::Trash),
+            MembershipModel::Labels,
+        )
+        .await?;
+
+    assert_eq!(
+        before.map(|state| state.membership),
+        Some(BTreeSet::from([inbox, projects]))
+    );
+    assert!(repeated.is_none(), "a repeated move records nothing");
+    let trashed = store.message(ids[0]).await?.ok_or("message")?;
+    assert_eq!(trashed.mailboxes, [trash, projects]);
+    assert_eq!(trashed.state.folder, Folder::Trash);
+
+    let deltas = store.pending_deltas().await?;
+    let summary: Vec<(&str, Option<i64>)> = deltas
+        .iter()
+        .map(|delta| (delta.kind.as_str(), delta.mailbox_id))
+        .collect();
+    assert_eq!(
+        summary,
+        [
+            ("remove_mailbox", Some(i64::from(inbox.0))),
+            ("add_mailbox", Some(i64::from(trash.0))),
+        ]
+    );
+    assert_eq!(store.pending_operation_count().await?, 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn restoring_unknown_mailboxes_records_nothing() -> TestResult {
+    let directory = DisposableDirectory::new("restore-unknown")?;
+    let (store, [inbox, ..]) = labelled_store(&directory.0).await?;
+    let ids = store.add_messages(&[message(1, &[inbox])]).await?;
+
+    let result = store
+        .record(
+            ids[0],
+            &Change::RestoreMailboxes(vec![MailboxId(42)]),
+            MembershipModel::Labels,
+        )
+        .await;
+
+    assert!(matches!(result, Err(Error::MailboxNotFound)));
+    assert_eq!(store.pending_operation_count().await?, 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn unknown_messages_record_nothing() -> TestResult {
+    let directory = DisposableDirectory::new("unknown")?;
+    let (store, _) = labelled_store(&directory.0).await?;
+    let result = store
+        .record(
+            MessageId(7),
+            &Change::SetUnread(false),
+            MembershipModel::Labels,
+        )
+        .await;
+    assert!(matches!(result, Err(Error::MessageNotFound)));
+    assert!(store.message(MessageId(7)).await?.is_none());
+    assert_eq!(store.pending_operation_count().await?, 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_closed_store_refuses_writes() -> TestResult {
+    let directory = DisposableDirectory::new("closed")?;
+    let (store, [inbox, ..]) = labelled_store(&directory.0).await?;
+    let ids = store.add_messages(&[message(1, &[inbox])]).await?;
+    store.close().await;
+    let result = store
+        .record(ids[0], &Change::SetUnread(false), MembershipModel::Labels)
+        .await;
+    assert!(matches!(result, Err(Error::SourceUnavailable)));
+    Ok(())
+}
+
+#[tokio::test]
+async fn mail_from_the_single_folder_schema_carries_over() -> TestResult {
+    let directory = DisposableDirectory::new("legacy")?;
+    let legacy_path = directory.0.join(DATABASE_FILE);
+    {
+        // A database as the first schema left it: folders, read state and two
+        // pending changes.
+        let options = sqlx::sqlite::SqliteConnectOptions::new()
+            .filename(&legacy_path)
+            .create_if_missing(true);
+        let mut connection = SqliteConnection::connect_with(&options).await?;
+        let first_schema_only = Some(1);
+        MIGRATOR
+            .run_direct(first_schema_only, &mut connection, false)
+            .await?;
+        sqlx::query(
+            "INSERT INTO messages (message_id, sender, subject, body, folder, unread) VALUES
+                 (1, 'Ana', 'Kept in the inbox', 'Body', 'inbox', 1),
+                 (2, 'Ben', 'Archived', 'Body', 'archive', 0);
+             INSERT INTO pending_changes (message_id, folder, unread) VALUES (2, 'archive', NULL);",
+        )
+        .execute(&mut connection)
+        .await?;
+        connection.close().await?;
+    }
+
+    let store = AccountStore::open(&directory.0).await?;
+
+    let roles: Vec<Option<Role>> = store.mailboxes().await?.iter().map(|m| m.role).collect();
+    assert_eq!(
+        roles,
+        [Some(Role::Inbox), Some(Role::Archive), Some(Role::Trash)]
+    );
+    let inbox = store.inbox_page(first_page()?).await?;
+    assert_eq!(inbox.total, 1);
+    assert_eq!(inbox.messages[0].subject, "Kept in the inbox");
+    assert!(inbox.messages[0].state.unread);
+    let archived = store
+        .message(MessageId(2))
+        .await?
+        .ok_or("archived message")?;
+    assert_eq!(archived.state.folder, Folder::Archive);
+    assert_eq!(store.pending_operation_count().await?, 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_empty_account_gets_no_invented_mailboxes() -> TestResult {
+    let directory = DisposableDirectory::new("empty")?;
+    let store = AccountStore::open(&directory.0).await?;
+    assert!(store.mailboxes().await?.is_empty());
+    assert_eq!(store.inbox_page(first_page()?).await?.total, 0);
+    Ok(())
+}

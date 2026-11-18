@@ -22,8 +22,8 @@ pub struct AccountProfile {
 /// Local work that removing an account would destroy, for the confirmation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UnsentWork {
-    /// Organizing changes the provider has not confirmed.
-    pub pending_changes: u32,
+    /// Organizing operations the provider has not confirmed.
+    pub pending_operations: u32,
 }
 
 impl Engine {
@@ -74,7 +74,7 @@ impl Engine {
     pub async fn unsent_work(&self, id: AccountId) -> Result<UnsentWork, Error> {
         let store = self.find_account(id)?.store_or_unavailable()?;
         Ok(UnsentWork {
-            pending_changes: store.pending_change_count().await?,
+            pending_operations: store.pending_operation_count().await?,
         })
     }
 

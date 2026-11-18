@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT unread FROM messages WHERE message_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "unread",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "unread"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "5f5e29768985823b06c9f1b8433df8e6d9773554b94c54a121afbd6451f298ab"
+}

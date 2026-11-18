@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT COUNT(*) AS \"total!: i64\" FROM messages WHERE folder = 'inbox'",
+  "query": "SELECT COUNT(*) AS \"total!: i64\" FROM message_mailboxes WHERE mailbox_id = ?",
   "describe": {
     "columns": [
       {
@@ -11,11 +11,11 @@
       }
     ],
     "parameters": {
-      "Right": 0
+      "Right": 1
     },
     "nullable": [
       false
     ]
   },
-  "hash": "0578b7b90267a743ba17455e3929c90c72816511efda2af922c2b28040980dec"
+  "hash": "73f85ebe16b8e2ed22de9e26318ca7f70f54efe19a335f2fb0ea0b4731b08cbf"
 }
