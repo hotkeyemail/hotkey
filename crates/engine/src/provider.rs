@@ -129,6 +129,33 @@ pub enum ApplyResult {
     Rejected,
 }
 
+/// A finished message handed to the provider for delivery.
+#[derive(Debug, Clone, Copy)]
+pub struct Outgoing<'a> {
+    /// The complete RFC 5322 message, including a `Bcc` header when there are
+    /// blind recipients: providers that deliver from the raw message (Gmail) read
+    /// and strip it.
+    pub raw: &'a [u8],
+    /// The provider's thread to file a reply in, when the replied-to message has one.
+    pub thread: Option<&'a str>,
+}
+
+/// What became of a delivery attempt. An `Err` from [`MailProvider::send`] means
+/// the outcome is unknown: the message may or may not have been sent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SendOutcome {
+    /// The provider accepted the message for delivery. `reference` is its stored
+    /// copy in the scope's sent mail, when the provider reports one.
+    Accepted { reference: Option<String> },
+    /// The provider refused the message and did not send it, for example for an
+    /// invalid recipient or a size limit. Sending it again unchanged will fail again.
+    Refused,
+    /// The request certainly never reached delivery, for example because no access
+    /// token was available or the provider rejected the credentials up front. Safe
+    /// to try again later.
+    NotSent,
+}
+
 /// A provider adapter for one account.
 pub trait MailProvider: Send + Sync {
     fn capabilities(&self) -> Capabilities;
@@ -143,6 +170,24 @@ pub trait MailProvider: Send + Sync {
     /// replay after interruption, including when the first attempt succeeded.
     fn apply<'a>(&'a self, _operation: &'a RemoteOperation) -> ProviderFuture<'a, ApplyResult> {
         Box::pin(async { Ok(ApplyResult::Rejected) })
+    }
+
+    /// Whether the adapter can deliver outgoing mail.
+    fn supports_sending(&self) -> bool {
+        false
+    }
+
+    /// Delivers one message. Must not retry internally after the request may have
+    /// reached the provider: the engine decides, using [`MailProvider::find_sent`],
+    /// because sending twice cannot be undone.
+    fn send<'a>(&'a self, _message: Outgoing<'a>) -> ProviderFuture<'a, SendOutcome> {
+        Box::pin(async { Ok(SendOutcome::NotSent) })
+    }
+
+    /// Whether the account's sent mail holds a message with this `Message-ID`
+    /// (without angle brackets). Used after an attempt with an unknown outcome.
+    fn find_sent<'a>(&'a self, _rfc_message_id: &'a str) -> ProviderFuture<'a, bool> {
+        Box::pin(async { Err(ProviderError::Failed) })
     }
 
     /// Every mailbox, with the fixed roles mapped.

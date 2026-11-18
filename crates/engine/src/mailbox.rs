@@ -20,6 +20,9 @@ pub enum Role {
     Archive,
     /// Every message (Gmail's "All Mail").
     All,
+    /// Starred (Gmail's STARRED label, IMAP's \\Flagged flag). On providers with
+    /// labels, starring adds the message to this mailbox.
+    Starred,
 }
 
 impl Role {
@@ -33,6 +36,7 @@ impl Role {
             Self::Spam => "spam",
             Self::Archive => "archive",
             Self::All => "all",
+            Self::Starred => "starred",
         }
     }
 
@@ -45,6 +49,7 @@ impl Role {
             "spam" => Self::Spam,
             "archive" => Self::Archive,
             "all" => Self::All,
+            "starred" => Self::Starred,
             _ => return None,
         })
     }
