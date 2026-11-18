@@ -1,0 +1,21 @@
+//! Reading and writing RFC 5322 / MIME messages.
+//!
+//! Every provider can deliver and accept raw messages (Gmail as `format=RAW`,
+//! IMAP as the message body, SMTP as the DATA payload), so the engine parses
+//! incoming mail and composes outgoing mail itself instead of in each adapter.
+//!
+//! - [`parse`] reads a raw message. It never fails: malformed input yields
+//!   whatever fields could be read, and empty values otherwise.
+//! - [`parse_address_list`] reads what a person typed into To, Cc or Bcc.
+//! - [`compose`] writes a plain-text message ready to hand to a provider.
+//!
+//! Parsed and composed values are message content. Never log them: types that hold
+//! content do not implement `Debug`, or implement it without the content.
+
+mod address;
+mod compose;
+mod parse;
+
+pub use address::{Address, AddressError, MAX_RECIPIENTS, parse_address_list};
+pub use compose::{Composition, compose, forward_subject, new_message_id, reply_subject};
+pub use parse::{ParsedMessage, parse};
