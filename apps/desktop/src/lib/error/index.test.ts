@@ -1,0 +1,40 @@
+import { describe, expect, test } from "bun:test";
+import {
+  describeAccountError,
+  describeCommandError,
+  describeDeveloperError,
+  describeError,
+  describeShortcutError,
+  describeTransportError,
+} from "./index";
+
+describe("desktop error presentation", () => {
+  test("reports actionable mail failures", () => {
+    expect(describeCommandError({ kind: "unknownAccount" })).toBe("This account is unavailable.");
+    expect(describeCommandError({ kind: "readUnavailable" })).toContain("does not support");
+    expect(describeCommandError({ kind: "messageNotFound" })).toContain("message is unavailable");
+  });
+
+  test("distinguishes an uncertain save from a confirmed failure", () => {
+    expect(describeShortcutError({ kind: "commitUncertain" })).toContain("Restart Hotkey");
+    expect(describeShortcutError({ kind: "writeFailed" })).toContain("have not changed");
+  });
+
+  test("account failures separate provider rejection from local credential-store failure", () => {
+    expect(describeAccountError({ kind: "identityMismatch" })).toContain("original account");
+    expect(describeAccountError({ kind: "credentialStoreUnavailable" })).toContain(
+      "credential store",
+    );
+    expect(describeAccountError({ kind: "providerFailed" })).not.toContain("credential store");
+    expect(describeError({ kind: "authorizationTimedOut" })).toContain("too long");
+  });
+
+  test("unknown transport failures expose no raw diagnostics", () => {
+    expect(describeError(new Error("secret@example.test token=private"))).not.toContain("secret");
+    expect(describeError({ kind: "unknownAccount", token: "private" })).toBe(
+      "This account is unavailable.",
+    );
+    expect(describeTransportError()).toBe("The desktop request failed. Retry to reconnect.");
+    expect(describeDeveloperError({ kind: "debugBuildRequired" })).toContain("debug build");
+  });
+});

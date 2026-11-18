@@ -1,0 +1,386 @@
+import { useQuery } from "@tanstack/react-query";
+import { getRouteApi, useLocation, useNavigate } from "@tanstack/react-router";
+import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import { useDeveloperToolsUnavailableReason } from "../../lib/developer-tools";
+import {
+  DesktopTransportError,
+  describeDeveloperError,
+  describeError,
+  describeTransportError,
+} from "../../lib/error";
+import { useAccounts } from "../../lib/mail";
+import {
+  type ActionId,
+  actionCatalog,
+  applicable,
+  type CommandId,
+  type Config,
+  type Context,
+  configurationIssues,
+  defaults,
+  effectiveBindings,
+  eventStroke,
+  formatBinding,
+  Resolver,
+} from "../../lib/shortcuts/core";
+import { shortcutConfigQuery, useSaveShortcuts } from "../../lib/shortcuts/storage";
+import { commands } from "../../lib/tauri/generated/bindings";
+import { useUiPreferences } from "../ui-preferences";
+
+const appRoute = getRouteApi("/_app");
+
+type Action = { run: () => void; unavailable?: string };
+type Shortcuts = {
+  config: Config;
+  issues: string[];
+  pending: string[];
+  save: (config: Config) => Promise<boolean>;
+  label: (id: CommandId) => string;
+  execute: (id: ActionId) => void;
+  context: Context;
+  notice: string;
+  unavailable: (id: ActionId) => string | undefined;
+  register: (id: CommandId, action: Action) => () => void;
+};
+const ShortcutContext = createContext<Shortcuts | null>(null);
+export const isMac = () => /Mac|iPhone|iPad/.test(navigator.platform);
+export function ShortcutsProvider({ children }: { children: ReactNode }) {
+  const ui = useUiPreferences();
+  const { accounts } = useAccounts();
+  const storedShortcuts = useQuery(shortcutConfigQuery);
+  const search = appRoute.useSearch();
+  const accountId = search.account ?? accounts[0]?.id ?? null;
+  const starredOnly = search.starred === true;
+  const navigate = useNavigate();
+  const location = useLocation();
+  // The active configuration is what Rust has acknowledged; editors keep their own buffer.
+  const config: Config = storedShortcuts.data ?? defaults;
+  const [issues, setIssues] = useState<string[]>(() => {
+    if (storedShortcuts.error) {
+      const loadError = describeError(storedShortcuts.error);
+      return [`${loadError} Defaults are active; saving will replace the stored configuration.`];
+    }
+    return configurationIssues(config);
+  });
+  const [pending, setPending] = useState<string[]>([]);
+  const [notice, setNotice] = useState("");
+  const actions = useRef(new Map<CommandId, Action>());
+  const resolver = useRef(new Resolver());
+  const saving = useRef(false);
+  const saveShortcuts = useSaveShortcuts();
+  const openingDeveloperTools = useRef(false);
+  const cancelSequence = useRef<() => void>(() => {});
+  const [paletteContext, setPaletteContext] = useState<Context>("inbox");
+  const developerToolsReason = useDeveloperToolsUnavailableReason();
+  useEffect(() => {
+    const rememberContext = (event: FocusEvent) => {
+      const target = event.target instanceof HTMLElement ? event.target : null;
+      if (target?.closest("dialog")) {
+        return;
+      }
+      const nextContext = keyboardContext(target, null, location.pathname);
+      // Toolbar/sidebar focus must not erase the mail surface the palette acts on.
+      if (nextContext === "list" || nextContext === "reader") {
+        setPaletteContext(nextContext);
+      }
+    };
+    window.addEventListener("focusin", rememberContext);
+    return () => window.removeEventListener("focusin", rememberContext);
+  }, [location.pathname]);
+  let context: Context = paletteContext;
+  if (location.pathname === "/settings") {
+    context = "settings";
+  }
+  const unavailable = (id: ActionId) => {
+    const entry = actionCatalog.find((command) => command.id === id) ?? missingValue();
+    const executionContext = ui.overlay === "compose" ? "compose" : context;
+    if (!applicable(entry, executionContext)) {
+      return "This command is not available in the current context.";
+    }
+    if (id === "openDeveloperTools") {
+      return developerToolsReason;
+    }
+    if (entry.unavailable) {
+      return entry.unavailable;
+    }
+    if (["exitSettings", "commands", "compose", "settings", "shortcuts", "inbox"].includes(id)) {
+      return undefined;
+    }
+    return (
+      actions.current.get(entry.shortcut ?? missingValue())?.unavailable ??
+      (actions.current.has(entry.shortcut ?? missingValue())
+        ? undefined
+        : "Open an inbox with a message to use this command.")
+    );
+  };
+  const execute = (id: ActionId) => {
+    const reason = unavailable(id);
+    if (reason) {
+      setNotice(reason);
+      return;
+    }
+    setNotice("");
+    if (id === "openDeveloperTools") {
+      if (openingDeveloperTools.current) {
+        return;
+      }
+      openingDeveloperTools.current = true;
+      void commands
+        .openDeveloperTools()
+        .then((result) => {
+          if (result.status === "error") {
+            setNotice(describeDeveloperError(result.error));
+            return;
+          }
+          ui.setOverlay(null);
+        })
+        .catch(() => setNotice(describeTransportError()))
+        .finally(() => {
+          openingDeveloperTools.current = false;
+        });
+      return;
+    }
+    if (id === "checkForUpdates") {
+      return;
+    }
+    if (ui.overlay === "commands") {
+      ui.setOverlay(null);
+    }
+    switch (id) {
+      case "exitSettings":
+        void navigate({
+          to: "/",
+          search: { account: accountId ?? undefined, starred: starredOnly || undefined },
+        });
+        break;
+      case "commands":
+        ui.setOverlay("commands");
+        break;
+      case "compose":
+        ui.setOverlay("compose");
+        break;
+      case "settings":
+        ui.setOverlay(null);
+        void navigate({
+          to: "/settings",
+          search: { account: accountId ?? undefined, starred: starredOnly || undefined },
+        });
+        break;
+      case "shortcuts":
+        ui.setOverlay("shortcuts");
+        break;
+      case "inbox":
+        ui.setOverlay(null);
+        void navigate({ to: "/", search: { account: accountId ?? undefined } });
+        break;
+      default:
+        actions.current.get(id)?.run();
+    }
+  };
+  const current = useRef({
+    config,
+    execute,
+    overlay: ui.overlay,
+    pathname: location.pathname,
+  });
+  current.current = { config, execute, overlay: ui.overlay, pathname: location.pathname };
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const reset = () => {
+      resolver.current.reset();
+      setPending((previous) => nextPending(previous, []));
+      clearTimeout(timer);
+      timer = undefined;
+    };
+    cancelSequence.current = reset;
+    const handler = (event: KeyboardEvent) => {
+      if (
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.keyCode === 229 ||
+        document.querySelector('[data-shortcut-recording="true"]')
+      ) {
+        reset();
+        return;
+      }
+      if (event.repeat && timer !== undefined) {
+        event.preventDefault();
+        return;
+      }
+      const target = event.target instanceof HTMLElement ? event.target : null;
+      // Select owns typeahead, arrows and dismissal while its trigger/popup has focus.
+      if (target?.closest("[data-slot=select-trigger],[data-slot=select-content]")) {
+        reset();
+        return;
+      }
+      const editing = !!target?.closest(
+        'input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"]',
+      );
+      const context = keyboardContext(target, current.current.overlay, current.current.pathname);
+      if (
+        event.key === "Enter" &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.altKey &&
+        !event.shiftKey &&
+        target?.closest('button,a,select,input,textarea,[role="button"]')
+      ) {
+        reset();
+        return;
+      }
+      const stroke = eventStroke(event, isMac());
+      if (!stroke) {
+        if (!["Shift", "Control", "Meta", "Alt"].includes(event.key)) {
+          reset();
+        }
+        return;
+      }
+      const result = resolver.current.handle(
+        stroke,
+        { context, editing, repeat: event.repeat, singleKeys: current.current.config.singleKeys },
+        current.current.config,
+      );
+      clearTimeout(timer);
+      timer = undefined;
+      setPending((previous) => nextPending(previous, result.pending ?? []));
+      if (result.consumed) {
+        event.preventDefault();
+      }
+      if (result.command) {
+        current.current.execute(result.command);
+      }
+      if (result.pending?.length) {
+        timer = setTimeout(reset, 1000);
+      }
+    };
+    window.addEventListener("keydown", handler);
+    window.addEventListener("focusin", reset);
+    window.addEventListener("blur", reset);
+    window.addEventListener("compositionstart", reset);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("keydown", handler);
+      window.removeEventListener("focusin", reset);
+      window.removeEventListener("blur", reset);
+      window.removeEventListener("compositionstart", reset);
+    };
+  }, []);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: This dependency intentionally triggers a reset or reload when the owning UI context changes.
+  useEffect(() => {
+    cancelSequence.current();
+    setNotice("");
+  }, [location.pathname, ui.overlay, config, accountId]);
+  const save = async (next: Config) => {
+    if (saving.current) {
+      return false;
+    }
+    const errors = configurationIssues(next);
+    if (errors.length) {
+      setIssues(errors);
+      return false;
+    }
+    saving.current = true;
+    try {
+      // On success the cached configuration, and so `config`, becomes `next`.
+      await saveShortcuts.mutateAsync(next);
+      setIssues([]);
+      return true;
+    } catch (error) {
+      if (error instanceof DesktopTransportError) {
+        setIssues([`${error.message} Your active shortcuts have not changed.`]);
+      } else {
+        setIssues([describeError(error)]);
+      }
+      return false;
+    } finally {
+      saving.current = false;
+    }
+  };
+  return (
+    <ShortcutContext.Provider
+      value={{
+        config,
+        context,
+        notice,
+        issues,
+        pending,
+        save,
+        execute,
+        unavailable,
+        register: (id, action) => {
+          actions.current.set(id, action);
+          return () => {
+            if (actions.current.get(id) === action) {
+              actions.current.delete(id);
+            }
+          };
+        },
+        label: (id) =>
+          effectiveBindings(config, id)
+            .map((binding) => formatBinding(binding, isMac()))
+            .join(" / "),
+      }}
+    >
+      {children}
+      {pending.length > 0 && (
+        <div className="shortcut-status" role="status">
+          Continue: {pending.map((binding) => formatBinding(binding, isMac())).join(" · ")}{" "}
+          <span>Esc cancels</span>
+        </div>
+      )}
+      {notice && (
+        <div className="shortcut-status" role="status">
+          {notice}
+          <button type="button" onClick={() => setNotice("")} aria-label="Dismiss shortcut notice">
+            ×
+          </button>
+        </div>
+      )}
+    </ShortcutContext.Provider>
+  );
+}
+export function useShortcuts() {
+  const value = useContext(ShortcutContext);
+  if (!value) {
+    throw new Error("Shortcut context is missing");
+  }
+  return value;
+}
+
+function missingValue(): never {
+  throw new Error("Required value is missing; internal invariant violated.");
+}
+
+/**
+ * Returns the previous array when the continuation list is unchanged. Ordinary
+ * navigation keys leave no pending sequence, so keeping the same reference lets
+ * React skip re-rendering the whole shortcut context on every keypress.
+ */
+function nextPending(previous: string[], next: string[]): string[] {
+  const unchanged =
+    previous.length === next.length && previous.every((binding, index) => binding === next[index]);
+  return unchanged ? previous : next;
+}
+
+function keyboardContext(
+  target: HTMLElement | null,
+  overlay: "compose" | "commands" | "shortcuts" | "connect" | null,
+  pathname: string,
+): Context {
+  if (overlay === "compose") {
+    return "compose";
+  }
+  if (overlay || target?.closest("dialog[open]")) {
+    return "modal";
+  }
+  if (pathname === "/settings") {
+    return "settings";
+  }
+  if (target?.closest(".inbox-list")) {
+    return "list";
+  }
+  if (target?.closest(".reader")) {
+    return "reader";
+  }
+  return "inbox";
+}

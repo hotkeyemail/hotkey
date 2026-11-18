@@ -1,0 +1,173 @@
+import { beforeEach, expect, mock, test } from "bun:test";
+import { createMemoryHistory } from "@tanstack/react-router";
+
+let requests: { accountId: number; offset: number; limit: number }[] = [];
+let commandCalls: string[] = [];
+let unavailable = false;
+let sessionUnavailable = false;
+let inboxGate: Promise<void> | null = null;
+let inboxStarted: (() => void) | null = null;
+mock.module("@tauri-apps/api/core", () => ({
+  invoke: async (command: string, args?: { request: (typeof requests)[number] }) => {
+    commandCalls.push(command);
+    if (command === "accounts") {
+      return [{ id: 1, label: "Fixture", providerLabel: "Synthetic", canReadInbox: true }];
+    }
+    if (command === "session") {
+      if (sessionUnavailable) {
+        throw { kind: "sessionUnavailable" };
+      }
+      return { stars: [], draft: { accountId: null, to: "", subject: "", body: "" } };
+    }
+    if (command === "load_shortcuts") {
+      return null;
+    }
+    if (command === "inbox" && args) {
+      requests.push(args.request);
+      inboxStarted?.();
+      if (inboxGate) {
+        await inboxGate;
+      }
+      if (unavailable) {
+        throw { kind: "sourceUnavailable" };
+      }
+      return { messages: [], total: 100 };
+    }
+    throw new Error("Unexpected fixture command");
+  },
+}));
+const { createAppRouter } = await import("./index");
+const { createQueryClient } = await import("../query");
+const { completeOnboarding, resetOnboarding } = await import("../onboarding");
+
+beforeEach(() => {
+  // Existing route tests exercise the mail shell, which is reachable after setup.
+  completeOnboarding();
+  requests = [];
+  commandCalls = [];
+  unavailable = false;
+  sessionUnavailable = false;
+  inboxGate = null;
+  inboxStarted = null;
+});
+
+function routerAt(path: string) {
+  return createAppRouter(
+    createMemoryHistory({ initialEntries: [path] }),
+    createQueryClient(),
+    "http://localhost",
+  );
+}
+
+test("inbox loader validates URL state and uses the first Rust account by default", async () => {
+  const router = routerAt("/?account=invalid&offset=-1");
+  await router.load();
+  expect(router.state.matches.at(-1)?.status).toBe("success");
+  expect(requests).toEqual([{ accountId: 1, offset: 0, limit: 25 }]);
+});
+
+test("account and page search state select the IPC request and survive history navigation", async () => {
+  const router = routerAt("/");
+  await router.load();
+  await router.navigate({ to: "/", search: { account: 2, offset: 25, starred: true } });
+  expect(requests.at(-1)).toEqual({ accountId: 2, offset: 25, limit: 25 });
+  expect(router.state.location.search.starred).toBe(true);
+  await router.navigate({ to: "/settings", search: { account: 2, section: "shortcuts" } });
+  expect(router.state.location.search.section).toBe("shortcuts");
+  router.history.back();
+  await router.load();
+  expect(router.state.location.pathname).toBe("/");
+  expect(router.state.location.search.offset).toBe(25);
+});
+
+test("a failed mailbox leaves the mail layout available and invalidation retries the query", async () => {
+  unavailable = true;
+  const router = routerAt("/");
+  await router.load();
+  const mailLayout = router.state.matches.find((match) => match.routeId === "/_app");
+  expect(mailLayout?.status).toBe("success");
+  expect(router.state.matches.at(-1)?.status).toBe("error");
+  unavailable = false;
+  await router.invalidate();
+  expect(router.state.matches.at(-1)?.status).toBe("success");
+});
+
+test("a failed shell snapshot keeps the inbox open and route retry refetches only that snapshot", async () => {
+  sessionUnavailable = true;
+  const router = routerAt("/");
+  await router.load();
+  expect(router.state.matches.at(-1)?.status).toBe("success");
+  commandCalls = [];
+  sessionUnavailable = false;
+  await router.invalidate();
+  expect(commandCalls).toContain("session");
+  expect(commandCalls).not.toContain("accounts");
+  expect(commandCalls).not.toContain("load_shortcuts");
+});
+
+test("returning to a recently loaded page reuses its cached snapshot", async () => {
+  const router = routerAt("/");
+  await router.load();
+  await router.navigate({ to: "/", search: { offset: 25 } });
+  await router.navigate({ to: "/", search: { offset: 0 } });
+  expect(requests).toEqual([
+    { accountId: 1, offset: 0, limit: 25 },
+    { accountId: 1, offset: 25, limit: 25 },
+  ]);
+});
+
+test("unknown addresses use not-found handling and can return to the inbox", async () => {
+  const router = routerAt("/missing-view");
+  await router.load();
+  expect(router.state.matches.map((match) => match.routeId)).toEqual(["__root__"]);
+  expect(requests).toHaveLength(0);
+  await router.navigate({ to: "/", search: {}, replace: true });
+  expect(router.state.matches.at(-1)?.status).toBe("success");
+  expect(requests.at(-1)?.accountId).toBe(1);
+});
+
+test("a delayed inbox remains pending until data arrives", async () => {
+  const gate = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  inboxGate = gate.promise;
+  inboxStarted = started.resolve;
+  const router = routerAt("/");
+  const load = router.load();
+  await started.promise;
+  expect(router.state.isLoading).toBe(true);
+  gate.resolve();
+  await load;
+  expect(router.state.matches.at(-1)?.status).toBe("success");
+});
+
+test("first launch redirects every mail route to the welcome step until setup finishes", async () => {
+  resetOnboarding();
+  for (const path of ["/", "/settings", "/?starred=true"]) {
+    const router = routerAt(path);
+    await router.load();
+    expect(router.state.location.pathname).toBe("/onboarding");
+  }
+  expect(requests).toEqual([]);
+});
+
+test("setup steps are reachable before completion and do not request mail", async () => {
+  resetOnboarding();
+  const router = routerAt("/onboarding");
+  await router.load();
+  for (const path of ["/onboarding/account", "/onboarding/appearance", "/onboarding/shortcuts"]) {
+    await router.navigate({ to: path });
+    expect(router.state.location.pathname).toBe(path);
+    expect(router.state.matches.at(-1)?.status).toBe("success");
+  }
+  expect(requests).toEqual([]);
+});
+
+test("after setup completes the inbox opens without another redirect", async () => {
+  resetOnboarding();
+  const router = routerAt("/onboarding/shortcuts");
+  await router.load();
+  completeOnboarding();
+  await router.navigate({ to: "/" });
+  expect(router.state.location.pathname).toBe("/");
+  expect(requests).toEqual([{ accountId: 1, offset: 0, limit: 25 }]);
+});

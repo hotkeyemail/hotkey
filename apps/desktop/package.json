@@ -1,0 +1,40 @@
+{
+  "name": "@hotkey/desktop",
+  "private": true,
+  "version": "0.0.0",
+  "scripts": {
+    "frontend": "tsc --noEmit && vite build",
+    "dev:frontend": "vite",
+    "dev": "tauri dev",
+    "build": "tauri build --bundles app",
+    "bindings": "cargo run --manifest-path src-tauri/Cargo.toml --locked --bin export-bindings --",
+    "bindings:check": "bun run bindings --check",
+    "check": "bun run bindings:check && cargo check --workspace --all-targets --locked && tsc --noEmit",
+    "fmt": "cargo fmt --all",
+    "fmt:check": "cargo fmt --all -- --check",
+    "lint": "cargo clippy --workspace --all-targets --locked -- -D warnings",
+    "test": "cargo test --workspace --locked",
+    "verify": "bun run fmt:check && bun run lint && bun run test && bun run test:frontend && bun run check",
+    "test:frontend": "bun test ./src"
+  },
+  "dependencies": {
+    "@hotkey/ui": "workspace:*",
+    "@tanstack/react-query": "5.108.0",
+    "@tanstack/react-router": "1.170.46",
+    "@tauri-apps/api": "2.12.5",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.12.5",
+    "typescript": "7.0.2",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "tailwindcss": "4.3.5",
+    "vite": "8.3.8",
+    "@vitejs/plugin-react": "6.3.0",
+    "@tanstack/router-plugin": "1.169.0",
+    "@tailwindcss/vite": "4.3.5"
+  },
+  "type": "module"
+}

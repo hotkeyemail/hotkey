@@ -1,0 +1,197 @@
+@layer components {
+  .shortcut-toggle {
+    border: 0;
+    padding: 0;
+    margin: 0;
+  }
+  .shortcut-editor {
+    font-size: 10px;
+    line-height: 1.7;
+  }
+  .shortcut-editor select {
+    max-width: 190px;
+  }
+  .shortcut-editor-toolbar {
+    display: flex;
+    align-items: flex-end;
+    gap: 16px;
+    justify-content: space-between;
+    margin-bottom: 18px;
+  }
+  .shortcut-search {
+    display: grid;
+    gap: 6px;
+    flex: 1;
+    max-width: 340px;
+    color: var(--muted-text);
+  }
+  .shortcut-search input {
+    width: 100%;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    padding: 8px;
+    color: var(--text);
+    font: inherit;
+  }
+  .shortcut-command {
+    padding: 14px 0;
+    border-top: 1px solid var(--line);
+  }
+  .shortcut-command-heading {
+    display: flex;
+    gap: 12px;
+    justify-content: space-between;
+    align-items: flex-start;
+  }
+  .shortcut-command strong,
+  .shortcut-recorder strong {
+    font-weight: 500;
+  }
+  .shortcut-command p {
+    color: var(--muted-text);
+    margin-top: 3px;
+  }
+  .shortcut-editor-actions {
+    display: flex;
+    gap: 5px;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .shortcut-bindings {
+    display: flex;
+    gap: 7px;
+    flex-wrap: wrap;
+    margin-top: 8px;
+  }
+  .shortcut-binding {
+    display: inline-flex;
+    align-items: center;
+    border: 1px solid var(--line);
+    background: var(--panel);
+  }
+  .shortcut-binding kbd {
+    border: 0;
+    background: none;
+    padding: 3px 7px;
+  }
+  .shortcut-binding button {
+    border: 0;
+    border-left: 1px solid var(--line);
+    background: none;
+    color: var(--muted-text);
+    padding: 3px 7px;
+    font-size: 12px;
+  }
+  .shortcut-binding button:hover {
+    color: var(--text);
+    background: var(--hover);
+  }
+  .shortcut-recorder {
+    border: 1px solid var(--text);
+    background: var(--panel);
+    padding: 16px;
+    margin-bottom: 18px;
+    outline-offset: 3px;
+  }
+  .shortcut-recorder p {
+    color: var(--muted-text);
+    margin: 6px 0 12px;
+  }
+  .shortcut-recorder output {
+    display: block;
+    min-height: 30px;
+    margin-bottom: 12px;
+    color: var(--text);
+    font-size: 13px;
+  }
+  .shortcut-editor-errors {
+    border: 1px solid var(--line);
+    padding: 12px;
+    margin-top: 14px;
+  }
+  .shortcut-editor-errors p + p {
+    margin-top: 6px;
+  }
+  .shortcut-save {
+    border-top: 1px solid var(--line);
+    margin-top: 18px;
+    padding-top: 16px;
+    display: flex;
+    gap: 16px;
+    align-items: center;
+    justify-content: space-between;
+  }
+  /* biome-ignore lint/style/noDescendingSpecificity: These selectors target separate component structures; source order does not change their cascade. */
+  .shortcut-save > p {
+    color: var(--muted-text);
+  }
+  .shortcut-editor button:disabled {
+    opacity: 0.4;
+  }
+  .shortcut-editor button:focus-visible,
+  .shortcut-editor input:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  @media (max-width: 1000px) {
+    .shortcut-editor-toolbar,
+    .shortcut-save {
+      align-items: stretch;
+      flex-direction: column;
+    }
+    .shortcut-search {
+      max-width: none;
+    }
+    .shortcut-command-heading {
+      flex-wrap: wrap;
+    }
+  }
+}
+@layer components {
+  .shortcut-editor .shortcut-recorder p[role="alert"],
+  .shortcut-editor-errors,
+  .shortcut-error,
+  .shortcut-leave-content [role="alert"] {
+    color: var(--destructive);
+  }
+  .shortcut-save.has-changes {
+    position: sticky;
+    bottom: 0;
+    z-index: 10;
+    background: var(--bg);
+    padding: 16px;
+    border: 1px solid var(--line);
+    box-shadow: 0 -4px 12px #0000000a;
+  }
+  .shortcut-leave-content {
+    padding: 22px;
+    font-size: 12px;
+    line-height: 1.8;
+  }
+  .shortcut-leave-content .shortcut-editor-actions {
+    margin-top: 20px;
+    justify-content: flex-end;
+  }
+  .shortcut-leave-content [role="alert"] {
+    margin-top: 12px;
+  }
+}
+@layer components {
+  .shortcut-save > p.shortcut-error {
+    color: var(--destructive);
+  }
+}
+@layer components {
+  .shortcut-leave-dialog[open] {
+    position: fixed;
+    inset: 0;
+    display: block;
+    height: fit-content;
+    margin: auto;
+    animation: none;
+    transform: none;
+    opacity: 1;
+    background: var(--bg);
+    backdrop-filter: none;
+  }
+}

@@ -1,0 +1,171 @@
+import {
+  type MutationOptions,
+  type Query,
+  type QueryClient,
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { DesktopTransportError, describeCommandError, describeError } from "../error";
+import {
+  type Account,
+  commands,
+  type DraftPreview_Deserialize,
+  type MessageTarget,
+  type ReplyPreviewRequest,
+  type SessionPreview_Serialize,
+} from "../tauri/generated/bindings";
+import { readCommand } from "../tauri/result";
+
+/**
+ * Frontend snapshots of Rust-owned mail data.
+ *
+ * Rust stays authoritative: these queries cache what the last command returned,
+ * and mutations only replace a snapshot with Rust's own response. Keys contain
+ * every input Rust consumes, so accounts and pages never share cache entries.
+ */
+
+export const INBOX_PAGE_SIZE = 25;
+
+const mailKeys = {
+  accounts: ["accounts"],
+  // The session preview is global, not per account, and its key says so.
+  session: ["session"],
+  account: (accountId: number) => ["mail", accountId],
+  inbox: (accountId: number, offset: number) => [
+    "mail",
+    accountId,
+    "inbox",
+    { offset, limit: INBOX_PAGE_SIZE },
+  ],
+} as const;
+
+export const accountsQuery = queryOptions({
+  queryKey: mailKeys.accounts,
+  queryFn: () => readCommand(commands.accounts(), describeCommandError),
+  // Accounts only change through commands in this app; a failed read is retried
+  // explicitly by route recovery or the inbox reload.
+  staleTime: Number.POSITIVE_INFINITY,
+});
+
+export const sessionQuery = queryOptions({
+  queryKey: mailKeys.session,
+  queryFn: () => readCommand(commands.session(), describeCommandError),
+  // Every session command below replaces this snapshot with Rust's response.
+  staleTime: Number.POSITIVE_INFINITY,
+});
+
+export function inboxQuery(accountId: number, offset: number) {
+  return queryOptions({
+    queryKey: mailKeys.inbox(accountId, offset),
+    queryFn: () =>
+      readCommand(
+        commands.inbox({ accountId, offset, limit: INBOX_PAGE_SIZE }),
+        describeCommandError,
+      ),
+    // Rust does not announce mail changes yet, so time bounds how stale a page
+    // can be when revisited. Replace with event-driven invalidation once it does.
+    staleTime: 30_000,
+    // Pages carry full message bodies; drop pages nobody shows so mail does not
+    // accumulate in webview memory.
+    gcTime: 60_000,
+  });
+}
+
+const noAccounts: Account[] = [];
+
+/** Registered accounts, or none with a safe explanation when Rust could not list them. */
+export function useAccounts(): { accounts: Account[]; error: string | null } {
+  const query = useQuery(accountsQuery);
+  return {
+    accounts: query.data ?? noAccounts,
+    error: query.error ? describeError(query.error) : null,
+  };
+}
+
+/** The session preview (stars and draft), or null with a safe explanation when unavailable. */
+export function useSession(): { session: SessionPreview_Serialize | null; error: string | null } {
+  const query = useQuery(sessionQuery);
+  return {
+    session: query.data ?? null,
+    error: query.error ? describeError(query.error) : null,
+  };
+}
+
+/**
+ * Refreshes the account's mail and retries shell snapshots that failed to load.
+ * Only the page on screen is re-read now; other cached pages of the account are
+ * marked stale and re-read when shown again. Snapshots that loaded successfully
+ * stay cached; their commands keep them current.
+ */
+export async function reloadMail(queryClient: QueryClient, accountId: number): Promise<void> {
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: mailKeys.account(accountId) }),
+    queryClient.refetchQueries({ queryKey: mailKeys.accounts, predicate: hasFailed }),
+    queryClient.refetchQueries({ queryKey: mailKeys.session, predicate: hasFailed }),
+  ]);
+}
+
+function hasFailed(query: Query): boolean {
+  return query.state.status === "error";
+}
+
+export function useReloadMail(): (accountId: number) => Promise<void> {
+  const queryClient = useQueryClient();
+  return (accountId) => reloadMail(queryClient, accountId);
+}
+
+type SessionCommand<Variables> = (variables: Variables) => ReturnType<typeof commands.session>;
+
+/** Every session command shares one scope, so Rust's snapshots are applied in order. */
+const sessionMutationScope = { id: "session-preview" };
+
+function sessionCommandMutation<Variables>(
+  queryClient: QueryClient,
+  command: SessionCommand<Variables>,
+): MutationOptions<SessionPreview_Serialize, Error, Variables> {
+  return {
+    mutationFn: (variables) => readCommand(command(variables), describeCommandError),
+    scope: sessionMutationScope,
+    onSuccess: async (session) => {
+      // A read that started before this command must not overwrite its newer snapshot.
+      await queryClient.cancelQueries({ queryKey: mailKeys.session });
+      queryClient.setQueryData(mailKeys.session, session);
+    },
+    onError: async (error) => {
+      // The command may have committed before the transport failed. Show what Rust
+      // actually holds so the user does not repeat an already applied change.
+      if (error instanceof DesktopTransportError) {
+        await queryClient.invalidateQueries({ queryKey: mailKeys.session, refetchType: "all" });
+      }
+    },
+  };
+}
+
+export function toggleStarMutation(queryClient: QueryClient) {
+  return sessionCommandMutation<MessageTarget>(queryClient, commands.toggleStar);
+}
+
+export function prepareReplyMutation(queryClient: QueryClient) {
+  return sessionCommandMutation<ReplyPreviewRequest>(queryClient, commands.prepareReply);
+}
+
+export function updateDraftMutation(queryClient: QueryClient) {
+  return sessionCommandMutation<DraftPreview_Deserialize>(queryClient, commands.updateDraft);
+}
+
+export function useToggleStar() {
+  const queryClient = useQueryClient();
+  return useMutation(toggleStarMutation(queryClient));
+}
+
+export function usePrepareReply() {
+  const queryClient = useQueryClient();
+  return useMutation(prepareReplyMutation(queryClient));
+}
+
+export function useUpdateDraft() {
+  const queryClient = useQueryClient();
+  return useMutation(updateDraftMutation(queryClient));
+}

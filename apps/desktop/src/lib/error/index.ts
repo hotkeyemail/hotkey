@@ -1,0 +1,98 @@
+import type {
+  AccountError,
+  CommandError,
+  DeveloperError,
+  ShortcutStorageError,
+} from "../tauri/generated/bindings";
+
+const commandMessages = {
+  invalidPage: "The requested page is invalid.",
+  unknownAccount: "This account is unavailable.",
+  duplicateAccount: "This account is already registered.",
+  readUnavailable: "This account does not support inbox reading.",
+  messageNotFound: "This message is unavailable.",
+  previewTooLarge: "This session preview exceeds its size limit.",
+  sessionUnavailable: "Session previews are busy. Try again shortly.",
+  sourceUnavailable: "The local mailbox is unavailable.",
+} satisfies Record<CommandError["kind"], string>;
+
+const shortcutMessages = {
+  busy: "Shortcut storage is busy. Try again shortly.",
+  unavailable: "Shortcut storage is unavailable. Your active shortcuts have not changed.",
+  tooLarge: "Shortcut settings exceed the storage limit.",
+  invalidConfig: "Shortcut settings are invalid or use an unsupported version.",
+  invalidEncoding: "Stored shortcut settings are unreadable.",
+  writeFailed: "Shortcut settings could not be saved. Your active shortcuts have not changed.",
+  commitUncertain: "Storage could not confirm this save. Restart Hotkey before trying again.",
+} satisfies Record<ShortcutStorageError["kind"], string>;
+
+const accountMessages = {
+  accountNotFound: "This account is no longer available.",
+  identityMismatch:
+    "That Google account is not the one being reconnected. Sign in with the original account.",
+  authorizationDenied: "Sign-in was declined. The account was not changed.",
+  authorizationTimedOut: "Sign-in took too long and was stopped. Try again.",
+  authorizationCancelled: "Sign-in was cancelled.",
+  providerUnavailable:
+    "Google sign-in is not set up. Set the Google client in your environment and restart Hotkey.",
+  providerFailed: "The account provider could not be reached. Check your connection and retry.",
+  credentialStoreUnavailable:
+    "The system credential store is unavailable. Your saved sign-in could not be read or changed.",
+  storageUnavailable: "Local account storage is unavailable. Nothing was changed.",
+} satisfies Record<AccountError["kind"], string>;
+
+const developerMessages = {
+  debugBuildRequired: "Developer tools require a debug build. Run the app with bun run dev.",
+} satisfies Record<DeveloperError["kind"], string>;
+
+export function describeCommandError(error: CommandError): string {
+  return commandMessages[error.kind];
+}
+
+export function describeShortcutError(error: ShortcutStorageError): string {
+  return shortcutMessages[error.kind];
+}
+
+export function describeAccountError(error: AccountError): string {
+  return accountMessages[error.kind];
+}
+
+export function describeDeveloperError(error: DeveloperError): string {
+  return developerMessages[error.kind];
+}
+
+/** Transport rejections may contain untrusted diagnostics; never display them. */
+export function describeTransportError(): string {
+  return "The desktop request failed. Retry to reconnect.";
+}
+
+/** Route error values are unknown even when application results are generated. */
+export function describeError(error: unknown): string {
+  if (error instanceof DesktopRequestError) {
+    return error.message;
+  }
+  if (error && typeof error === "object" && "kind" in error) {
+    const messages = {
+      ...commandMessages,
+      ...shortcutMessages,
+      ...accountMessages,
+      ...developerMessages,
+    };
+    for (const [kind, message] of Object.entries(messages)) {
+      if (error.kind === kind) {
+        return message;
+      }
+    }
+  }
+  return describeTransportError();
+}
+
+/** Carries only a sanitized presentation message, never raw IPC diagnostics. */
+export class DesktopRequestError extends Error {}
+
+/**
+ * The transport rejected before Rust returned a typed result. The command may
+ * still have completed, so callers must reconcile with Rust rather than assume
+ * nothing changed or repeat the command.
+ */
+export class DesktopTransportError extends DesktopRequestError {}

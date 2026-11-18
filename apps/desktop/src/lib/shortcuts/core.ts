@@ -1,0 +1,559 @@
+import type {
+  ShortcutCommandId,
+  ShortcutConfig,
+  ShortcutPreset,
+} from "../tauri/generated/bindings";
+
+/** UI commands and keyboard policy. This catalog is not an engine IPC registry. */
+export type CommandId = ShortcutCommandId;
+export type Preset = ShortcutPreset;
+export type Config = ShortcutConfig;
+export type { ShortcutConfig };
+export type Context = "global" | "inbox" | "list" | "reader" | "compose" | "modal" | "settings";
+export type Command = {
+  id: CommandId;
+  title: string;
+  aliases?: string[];
+  contexts: Context[];
+  repeat: boolean;
+  allowInInput?: boolean;
+  unavailable?: string;
+};
+export const catalog: Command[] = [
+  { id: "toggleSidebar", title: "Toggle sidebar", contexts: ["global"], repeat: false },
+  {
+    id: "exitSettings",
+    title: "Exit settings",
+    contexts: ["settings"],
+    repeat: false,
+    allowInInput: true,
+  },
+  { id: "listTop", title: "Go to top of current mail list", contexts: ["inbox"], repeat: false },
+  {
+    id: "commands",
+    title: "Command menu",
+    contexts: ["global"],
+    repeat: false,
+    allowInInput: true,
+  },
+  { id: "compose", title: "New message preview", contexts: ["global"], repeat: false },
+  {
+    id: "settings",
+    title: "Open settings",
+    contexts: ["global"],
+    repeat: false,
+    allowInInput: true,
+  },
+  {
+    id: "shortcuts",
+    title: "Show shortcuts",
+    aliases: ["keyboard", "help"],
+    contexts: ["global"],
+    repeat: false,
+  },
+  { id: "inbox", title: "Go to inbox", contexts: ["global"], repeat: false },
+  {
+    id: "filter",
+    title: "Filter this page",
+    aliases: ["search", "find"],
+    contexts: ["inbox"],
+    repeat: false,
+  },
+  { id: "next", title: "Next message", contexts: ["inbox"], repeat: true },
+  { id: "previous", title: "Previous message", contexts: ["inbox"], repeat: true },
+  { id: "first", title: "First message", contexts: ["list"], repeat: true },
+  { id: "last", title: "Last message", contexts: ["list"], repeat: true },
+  { id: "reply", title: "Reply preview", contexts: ["inbox"], repeat: false },
+  { id: "replyAll", title: "Reply all preview", contexts: ["reader"], repeat: false },
+  { id: "forward", title: "Forward preview", contexts: ["inbox"], repeat: false },
+  { id: "star", title: "Toggle star for this session", contexts: ["inbox"], repeat: false },
+  {
+    id: "archive",
+    title: "Archive",
+    contexts: ["inbox"],
+    repeat: false,
+    unavailable: "Archive is not connected in this build.",
+  },
+  {
+    id: "trash",
+    title: "Move to trash",
+    contexts: ["inbox"],
+    repeat: false,
+    unavailable: "Trash is not connected in this build.",
+  },
+  {
+    id: "send",
+    title: "Send message",
+    contexts: ["compose"],
+    repeat: false,
+    allowInInput: true,
+    unavailable: "Sending is disabled in the composer preview.",
+  },
+];
+/** Desktop actions may be discoverable without entering the persisted shortcut schema. */
+export type ActionId = CommandId | "openDeveloperTools" | "checkForUpdates";
+export type PaletteAction = Omit<Command, "id"> & {
+  id: ActionId;
+  shortcut?: CommandId;
+};
+export const actionCatalog: PaletteAction[] = [
+  ...catalog.map((command) => ({ ...command, shortcut: command.id })),
+  {
+    id: "openDeveloperTools",
+    title: "Open developer tools",
+    aliases: ["devtools", "inspector", "console"],
+    contexts: ["global"],
+    repeat: false,
+  },
+  {
+    id: "checkForUpdates",
+    title: "Check for updates",
+    aliases: ["update", "version", "upgrade"],
+    contexts: ["global"],
+    repeat: false,
+    unavailable: "Update checking is not available yet.",
+  },
+];
+
+/** Shared context eligibility; search ranking is stable and never records usage. */
+export function paletteActions(context: Context, query: string): PaletteAction[] {
+  const search = query.trim().toLowerCase();
+  const words = search.split(/\s+/);
+  function rank(action: PaletteAction): number {
+    const title = action.title.toLowerCase();
+    if (title === search) {
+      return 0;
+    }
+    if (title.startsWith(search)) {
+      return 1;
+    }
+    if (title.includes(search)) {
+      return 2;
+    }
+    return 3;
+  }
+  return actionCatalog
+    .filter((action) => {
+      if (action.id === "commands" || !applicable(action, context)) {
+        return false;
+      }
+      const text = [action.title, ...(action.aliases ?? [])].join(" ").toLowerCase();
+      return words.every((word) => text.includes(word));
+    })
+    .sort((left, right) => {
+      if (search) {
+        return rank(left) - rank(right);
+      }
+      return Number(left.contexts.includes("global")) - Number(right.contexts.includes("global"));
+    });
+}
+
+export const presets: Preset[] = ["superhuman", "gmail", "outlook"];
+const common: Partial<Record<CommandId, string[]>> = {
+  exitSettings: ["Escape"],
+  commands: ["Mod+k"],
+  toggleSidebar: ["Mod+s"],
+  settings: ["Mod+,"],
+  shortcuts: ["?"],
+  first: ["Home"],
+  last: ["End"],
+  send: ["Mod+Enter"],
+};
+// Sources and deliberate Hotkey adaptations are recorded in docs/shortcut-system.md.
+export const presetBindings: Record<Preset, Partial<Record<CommandId, string[]>>> = {
+  superhuman: {
+    ...common,
+    listTop: ["g g"],
+    compose: ["c"],
+    inbox: ["g i"],
+    filter: ["/"],
+    next: ["j", "ArrowDown"],
+    previous: ["k", "ArrowUp"],
+    reply: ["r"],
+    replyAll: ["Enter"],
+    forward: ["f"],
+    star: ["s"],
+    archive: ["e"],
+    trash: ["#"],
+  },
+  gmail: {
+    ...common,
+    compose: ["c"],
+    inbox: ["g i"],
+    filter: ["/"],
+    next: ["j", "ArrowDown"],
+    previous: ["k", "ArrowUp"],
+    reply: ["r"],
+    replyAll: ["a"],
+    forward: ["f"],
+    star: ["s"],
+    archive: ["e"],
+    trash: ["#"],
+  },
+  outlook: {
+    ...common,
+    compose: ["Mod+n"],
+    inbox: [],
+    filter: [],
+    next: ["Ctrl+]", "ArrowDown"],
+    previous: ["Ctrl+[", "ArrowUp"],
+    reply: ["Mod+r"],
+    replyAll: ["Mod+Shift+r"],
+    forward: ["Mod+j"],
+    star: [],
+    archive: ["Ctrl+e"],
+    trash: ["Backspace", "Delete"],
+  },
+};
+export const defaults: ShortcutConfig = {
+  version: 1,
+  preset: "superhuman",
+  singleKeys: true,
+  overrides: { superhuman: {}, gmail: {}, outlook: {} },
+};
+export function effectiveBindings(config: ShortcutConfig, id: CommandId): string[] {
+  return config.overrides[config.preset][id] ?? presetBindings[config.preset][id] ?? [];
+}
+
+const namedKeys = new Set([
+  "ArrowDown",
+  "ArrowUp",
+  "ArrowLeft",
+  "ArrowRight",
+  "Home",
+  "End",
+  "PageUp",
+  "PageDown",
+  "Enter",
+  "Delete",
+  "Backspace",
+  "Tab",
+  "Escape",
+  "Space",
+]);
+// Native navigation stays local even when a command also has workspace-wide bindings.
+const listNavigationKeys = new Set([
+  "ArrowDown",
+  "ArrowUp",
+  "ArrowLeft",
+  "ArrowRight",
+  "Home",
+  "End",
+  "PageDown",
+  "PageUp",
+]);
+function isMessageNavigation(command: Command): boolean {
+  return command.id === "next" || command.id === "previous";
+}
+const modifiers = ["Mod", "Ctrl", "Alt", "Shift"];
+export function validStroke(stroke: string): boolean {
+  const parts = stroke.split("+");
+  const key = parts.pop() ?? "";
+  return (
+    (namedKeys.has(key) ||
+      /^F(?:[1-9]|1[0-2])$/.test(key) ||
+      (Array.from(key).length === 1 && !/[\s+]/.test(key) && key === key.toLowerCase())) &&
+    parts.every(
+      (part, index) =>
+        modifiers.includes(part) &&
+        (index === 0 || modifiers.indexOf(parts[index - 1]) < modifiers.indexOf(part)),
+    ) &&
+    !(parts.includes("Mod") && parts.includes("Ctrl"))
+  );
+}
+export function validBinding(binding: string): boolean {
+  const strokes = binding.split(" ");
+  return (
+    binding.length <= 100 &&
+    strokes.length >= 1 &&
+    strokes.length <= 4 &&
+    strokes.every(validStroke)
+  );
+}
+function contextsOverlap(left: Context[], right: Context[]): boolean {
+  return left.some((a) =>
+    right.some(
+      (b) =>
+        a === b ||
+        a === "global" ||
+        b === "global" ||
+        (a === "inbox" && (b === "reader" || b === "list")) ||
+        (b === "inbox" && (a === "reader" || a === "list")),
+    ),
+  );
+}
+export function conflictsFor(
+  config: ShortcutConfig,
+  commandId: CommandId,
+  binding: string,
+): CommandId[] {
+  const command = catalog.find((item) => item.id === commandId);
+  if (!command) {
+    return [];
+  }
+  return catalog
+    .filter(
+      (other) =>
+        other.id !== commandId &&
+        contextsOverlap(command.contexts, other.contexts) &&
+        effectiveBindings(config, other.id).some(
+          (existing) =>
+            existing === binding ||
+            existing.startsWith(`${binding} `) ||
+            binding.startsWith(`${existing} `),
+        ),
+    )
+    .map((other) => other.id);
+}
+export function bindingProblem(binding: string, command: Command): string | null {
+  if (!validBinding(binding)) {
+    return "Use a valid key combination or sequence (up to four steps).";
+  }
+  if (binding === "Escape" && command.id === "exitSettings") {
+    return null;
+  }
+  // Sidebar toggle never resolves in editable fields, preserving native editor actions.
+  if (binding === "Mod+s" && command.id === "toggleSidebar") {
+    return null;
+  }
+  if (binding === "Mod+n" && command.id === "compose") {
+    return null;
+  }
+  if (binding === "Backspace" && command.id === "trash") {
+    return null;
+  }
+  if (binding === "Ctrl+e" && command.id === "archive") {
+    return null;
+  }
+  for (const stroke of binding.split(" ")) {
+    const key = stroke.split("+").at(-1) ?? missingValue();
+    if (["Tab", "Escape", "Space", "Backspace"].includes(key)) {
+      return "This key is reserved for native editing or focus navigation.";
+    }
+    if (
+      listNavigationKeys.has(key) &&
+      (stroke.includes("+") ||
+        (!isMessageNavigation(command) &&
+          (command.contexts.length !== 1 || command.contexts[0] !== "list")))
+    ) {
+      return "Navigation keys are reserved outside the message list.";
+    }
+    if (key === "Enter" && !stroke.includes("+") && !command.contexts.includes("reader")) {
+      return "Enter is reserved for native control activation outside the reader.";
+    }
+    if (
+      /^(?:Mod|Ctrl)(?:\+Shift)?\+[acvxyzbiu]$/.test(stroke) ||
+      /^(?:Mod|Ctrl)\+[qwhmntlp]$/.test(stroke) ||
+      /^Ctrl\+[aebfnpkudhtvwy]$/.test(stroke) ||
+      /^(?:Mod|Ctrl)\+Space$/.test(stroke) ||
+      stroke === "Alt+F4"
+    ) {
+      return "This combination is reserved for native editing or the operating system.";
+    }
+    if (stroke.startsWith("Alt+")) {
+      return "Option/Alt combinations are reserved for text input in this version.";
+    }
+  }
+  return null;
+}
+export function validateBindings(config: ShortcutConfig): string[] {
+  const issues: string[] = [];
+  const bindings = catalog.flatMap((command) =>
+    effectiveBindings(config, command.id).map((binding) => ({ command, binding })),
+  );
+  for (const { command, binding } of bindings) {
+    const issue = bindingProblem(binding, command);
+    if (issue) {
+      issues.push(`${command.title}: ${issue}`);
+    }
+  }
+  for (let firstIndex = 0; firstIndex < bindings.length; firstIndex++) {
+    for (let secondIndex = firstIndex + 1; secondIndex < bindings.length; secondIndex++) {
+      const first = bindings[firstIndex];
+      const second = bindings[secondIndex];
+      const shareContext = contextsOverlap(first.command.contexts, second.command.contexts);
+      const shareSequence =
+        first.binding === second.binding ||
+        first.binding.startsWith(`${second.binding} `) ||
+        second.binding.startsWith(`${first.binding} `);
+      if (shareContext && shareSequence) {
+        issues.push(
+          `${first.command.title} conflicts with ${second.command.title}: ${first.binding} / ${second.binding}`,
+        );
+      }
+    }
+  }
+  return issues;
+}
+/** Browser policy and conflicts are evaluated for every stored preset. */
+export function configurationIssues(config: Config): string[] {
+  return presets.flatMap((preset) =>
+    validateBindings({ ...config, preset }).map((issue) => `${preset}: ${issue}`),
+  );
+}
+
+type KeyEvent = Pick<
+  KeyboardEvent,
+  "key" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey" | "isComposing"
+> & { getModifierState?: (key: string) => boolean };
+/** Character identity follows the active layout. Shift punctuation is represented by its produced character. */
+export function eventStroke(event: KeyEvent, mac: boolean): string | null {
+  if (
+    event.isComposing ||
+    event.getModifierState?.("AltGraph") ||
+    ["Dead", "Unidentified", "Process", "Meta", "Control", "Alt", "Shift"].includes(event.key)
+  ) {
+    return null;
+  }
+  let key = event.key;
+  if (key === " ") {
+    key = "Space";
+  } else if (key.length === 1) {
+    key = key.toLowerCase();
+  }
+  const parts: string[] = [];
+  if (mac ? event.metaKey : event.ctrlKey) {
+    parts.push("Mod");
+  }
+  if (mac && event.ctrlKey) {
+    parts.push("Ctrl");
+  }
+  if (!mac && event.metaKey) {
+    return null;
+  }
+  if (event.altKey) {
+    return null;
+  }
+  if (event.shiftKey && (event.key.length !== 1 || /\p{L}/u.test(event.key))) {
+    parts.push("Shift");
+  }
+  parts.push(key);
+  const stroke = parts.join("+");
+  return validStroke(stroke) ? stroke : null;
+}
+export function formatBinding(binding: string, mac = true): string {
+  const labels: Record<string, string> = {
+    Mod: mac ? "⌘" : "Ctrl",
+    Ctrl: "Ctrl",
+    Shift: "Shift",
+    Alt: mac ? "Option" : "Alt",
+    ArrowDown: "↓",
+    ArrowUp: "↑",
+    ArrowLeft: "←",
+    ArrowRight: "→",
+  };
+  return binding
+    .split(" ")
+    .map((stroke) =>
+      stroke
+        .split("+")
+        .map((part) => labels[part] ?? (part.length === 1 ? part.toUpperCase() : part))
+        .join(" + "),
+    )
+    .join(" then ");
+}
+export type ResolveState = {
+  context: Context;
+  editing: boolean;
+  repeat: boolean;
+  singleKeys: boolean;
+};
+export type Resolution = { command?: CommandId; pending?: string[]; consumed: boolean };
+export function applicable(command: Pick<Command, "contexts">, context: Context): boolean {
+  if (context === "modal" || context === "compose") {
+    return command.contexts.includes(context);
+  }
+  return (
+    command.contexts.includes("global") ||
+    command.contexts.includes(context) ||
+    ((context === "list" || context === "reader") && command.contexts.includes("inbox"))
+  );
+}
+export class Resolver {
+  private prefix = "";
+  reset(): void {
+    this.prefix = "";
+  }
+  handle(stroke: string, state: ResolveState, config: ShortcutConfig): Resolution {
+    if (stroke === "Escape" && this.prefix) {
+      this.reset();
+      return { consumed: true };
+    }
+    if (!validStroke(stroke)) {
+      this.reset();
+      return { consumed: false };
+    }
+    const candidates = catalog
+      .filter(
+        (command) => applicable(command, state.context) && (!state.editing || command.allowInInput),
+      )
+      .flatMap((command) =>
+        effectiveBindings(config, command.id)
+          .filter((binding) => {
+            const strokes = binding.split(" ");
+            const own = effectiveBindings(config, command.id);
+            const conflict =
+              conflictsFor(config, command.id, binding).length > 0 ||
+              own.filter((other) => other === binding).length > 1 ||
+              own.some(
+                (other) =>
+                  other !== binding &&
+                  (other.startsWith(`${binding} `) || binding.startsWith(`${other} `)),
+              );
+            return (
+              // Arrows/Home/End retain native behavior outside list focus, including
+              // when used in a custom message-navigation sequence.
+              (state.context === "list" ||
+                !strokes.some((step) => listNavigationKeys.has(step.split("+").at(-1) ?? ""))) &&
+              !conflict &&
+              !bindingProblem(binding, command) &&
+              (!state.editing ||
+                (command.id === "exitSettings" && binding === "Escape") ||
+                strokes.every((step) => step.includes("Mod+") || step.includes("Ctrl+"))) &&
+              (state.singleKeys ||
+                strokes.every(
+                  (step) =>
+                    step.includes("Mod+") ||
+                    step.includes("Ctrl+") ||
+                    (step.split("+").at(-1) ?? missingValue()).length > 1,
+                ))
+            );
+          })
+          .map((binding) => ({ command, binding })),
+      );
+    const resolve = (binding: string): Resolution | null => {
+      const exact = candidates.find((item) => item.binding === binding);
+      if (exact) {
+        this.reset();
+        return {
+          consumed: true,
+          command: !state.repeat || exact.command.repeat ? exact.command.id : undefined,
+        };
+      }
+      const pending = candidates
+        .filter((item) => item.binding.startsWith(`${binding} `))
+        .map((item) => item.binding);
+      if (pending.length && !state.repeat) {
+        this.prefix = binding;
+        return { consumed: true, pending };
+      }
+      return null;
+    };
+    if (this.prefix) {
+      // A repeated prefix key must not advance a sequence (e.g. held g in g g).
+      if (state.repeat) {
+        return { consumed: true };
+      }
+      const continued = resolve(`${this.prefix} ${stroke}`);
+      if (continued) {
+        return continued;
+      }
+      this.reset();
+    }
+    return resolve(stroke) ?? { consumed: false };
+  }
+}
+
+function missingValue(): never {
+  throw new Error("Required value is missing; internal invariant violated.");
+}

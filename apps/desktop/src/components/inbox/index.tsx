@@ -1,0 +1,194 @@
+import { useSuspenseQuery } from "@tanstack/react-query";
+import { getRouteApi } from "@tanstack/react-router";
+import { useEffect, useRef, useState } from "react";
+import { describeError } from "../../lib/error";
+import {
+  inboxQuery,
+  useAccounts,
+  usePrepareReply,
+  useReloadMail,
+  useSession,
+  useToggleStar,
+} from "../../lib/mail";
+import type { CommandId } from "../../lib/shortcuts/core";
+import { useShortcuts } from "../shortcuts/provider";
+import { useUiPreferences } from "../ui-preferences";
+import { Mailbox } from "./mailbox";
+import { MessageReader } from "./reader";
+import { scrollRowIntoView } from "./scroll";
+
+const AppRoute = getRouteApi("/_app");
+const Route = getRouteApi("/_app/");
+export function InboxRoute() {
+  const { accountId } = Route.useLoaderData();
+  return <Inbox key={accountId} />;
+}
+
+function Inbox() {
+  const ui = useUiPreferences();
+  const { accounts } = useAccounts();
+  const { session } = useSession();
+  const { accountId, offset } = Route.useLoaderData();
+  const inbox = useSuspenseQuery(inboxQuery(accountId, offset));
+  const page = inbox.data;
+  const search = AppRoute.useSearch();
+  const starredOnly = search.starred === true;
+  const stars = new Set(
+    (session?.stars ?? [])
+      .filter((target) => target.accountId === accountId)
+      .map((target) => target.messageId),
+  );
+  const [actionError, setActionError] = useState("");
+  const starMutation = useToggleStar();
+  const replyMutation = usePrepareReply();
+  async function toggleStar() {
+    if (!message) {
+      return;
+    }
+    setActionError("");
+    try {
+      await starMutation.mutateAsync({ accountId, messageId: message.id });
+    } catch (error) {
+      setActionError(describeError(error));
+    }
+  }
+  const shortcuts = useShortcuts();
+  const navigate = Route.useNavigate();
+  const setOffset = (update: (offset: number) => number) => {
+    void navigate({ search: (previous) => ({ ...previous, offset: update(offset) }) });
+  };
+  const reloadMail = useReloadMail();
+  const reload = () => {
+    void reloadMail(accountId);
+  };
+  // A failed refresh keeps the last page visible and explains why it is not newer.
+  const refreshError = inbox.isRefetchError ? describeError(inbox.error) : "";
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [filter, setFilter] = useState("");
+  const [unreadOnly, setUnreadOnly] = useState(false);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const messages = page.messages.filter(
+    (item) =>
+      (!unreadOnly || item.unread) &&
+      (!starredOnly || stars.has(item.id)) &&
+      `${item.sender} ${item.subject} ${item.body}`.toLowerCase().includes(filter.toLowerCase()),
+  );
+  const message = messages.find((item) => item.id === selectedId) ?? messages[0];
+  const account = accounts.find((item) => item.id === accountId);
+  const starred = message ? stars.has(message.id) : false;
+  const reply = async (mode: "reply" | "all" | "forward") => {
+    if (!message) {
+      return;
+    }
+    setActionError("");
+    try {
+      await replyMutation.mutateAsync({ accountId, messageId: message.id, mode });
+      ui.setOverlay("compose");
+    } catch (error) {
+      setActionError(describeError(error));
+    }
+  };
+  useEffect(() => {
+    // Focusing a row would scroll it into view with an instant jump, so focus without scrolling
+    // and animate the scroll ourselves.
+    const revealMessageRow = (messageId: number) => {
+      const row = document.querySelector<HTMLElement>(`[data-message="${messageId}"]`);
+      const list = row?.closest<HTMLElement>(".inbox-list");
+      if (!row || !list) {
+        return;
+      }
+      row.focus({ preventScroll: true });
+      scrollRowIntoView(list, row, ui.motion);
+    };
+    const move = (id: CommandId) => {
+      const index = Math.max(
+        0,
+        messages.findIndex((item) => item.id === message?.id),
+      );
+      let next = index;
+      if (id === "first") {
+        next = 0;
+      } else if (id === "last") {
+        next = messages.length - 1;
+      } else {
+        next = Math.max(0, Math.min(messages.length - 1, index + (id === "next" ? 1 : -1)));
+      }
+      const target = messages[next];
+      if (!target) {
+        return;
+      }
+      setSelectedId(target.id);
+      revealMessageRow(target.id);
+    };
+    const entries: [CommandId, () => void][] = [
+      [
+        "listTop",
+        () => {
+          move("first");
+          const list = document.querySelector<HTMLElement>(".inbox-list");
+          if (list) {
+            list.scrollTop = 0;
+          }
+        },
+      ],
+      ["filter", () => searchRef.current?.focus()],
+      ["next", () => move("next")],
+      ["previous", () => move("previous")],
+      ["first", () => move("first")],
+      ["last", () => move("last")],
+      ["reply", () => reply("reply")],
+      ["replyAll", () => reply("all")],
+      ["forward", () => reply("forward")],
+      [
+        "star",
+        () => {
+          if (message) {
+            void toggleStar();
+          }
+        },
+      ],
+    ];
+    const cleanups = entries.map(([id, run]) =>
+      shortcuts.register(id, {
+        run,
+        unavailable: id !== "filter" && !message ? "No message is selected." : undefined,
+      }),
+    );
+    return () =>
+      cleanups.forEach((cleanup) => {
+        cleanup();
+      });
+  });
+  return (
+    <main className="workspace">
+      {actionError && <p role="alert">{actionError}</p>}
+      {refreshError && <p role="alert">{refreshError}</p>}
+      <Mailbox
+        page={page}
+        account={account}
+        starredOnly={starredOnly}
+        messages={messages}
+        message={message}
+        stars={stars}
+        unreadOnly={unreadOnly}
+        setUnreadOnly={setUnreadOnly}
+        filter={filter}
+        setFilter={setFilter}
+        offset={offset}
+        setOffset={setOffset}
+        reload={reload}
+        setSelectedId={setSelectedId}
+        searchRef={searchRef}
+      />
+      <MessageReader
+        message={message}
+        accountId={accountId}
+        starred={starred}
+        developerMetrics={ui.developerMetrics}
+        toggleStar={() => void toggleStar()}
+        reply={(mode) => void reply(mode)}
+        openCommands={() => ui.setOverlay("commands")}
+      />
+    </main>
+  );
+}

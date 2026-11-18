@@ -1,0 +1,326 @@
+import { describe, expect, test } from "bun:test";
+import {
+  actionCatalog,
+  applicable,
+  bindingProblem,
+  catalog,
+  configurationIssues,
+  conflictsFor,
+  defaults,
+  effectiveBindings,
+  eventStroke,
+  formatBinding,
+  paletteActions,
+  presets,
+  Resolver,
+  type ResolveState,
+  validateBindings,
+} from "./core";
+
+const config = () => structuredClone(defaults);
+const list: ResolveState = { context: "list", editing: false, repeat: false, singleKeys: true };
+const event = (key: string, extra = {}) => ({
+  key,
+  metaKey: false,
+  ctrlKey: false,
+  altKey: false,
+  shiftKey: false,
+  isComposing: false,
+  ...extra,
+});
+describe("preset configuration", () => {
+  test("every shipped preset is unambiguous and passes policy", () => {
+    for (const preset of presets) {
+      expect(validateBindings({ ...config(), preset })).toEqual([]);
+    }
+  });
+  test("switching presets retains isolated overrides and explicit removals", () => {
+    const value = config();
+    value.overrides.superhuman.compose = ["v"];
+    value.overrides.gmail.compose = [];
+    expect(effectiveBindings(value, "compose")).toEqual(["v"]);
+    value.preset = "gmail";
+    expect(effectiveBindings(value, "compose")).toEqual([]);
+    value.preset = "outlook";
+    expect(effectiveBindings(value, "compose")).toEqual(["Mod+n"]);
+    value.preset = "superhuman";
+    expect(effectiveBindings(value, "compose")).toEqual(["v"]);
+  });
+  test("rejects duplicate, prefix and overlapping-context bindings", () => {
+    const value = config();
+    value.overrides.superhuman.compose = ["g"];
+    expect(validateBindings(value).some((issue) => issue.includes("conflicts"))).toBe(true);
+    expect(conflictsFor(value, "compose", "g")).toContain("inbox");
+    expect(conflictsFor(value, "filter", "s")).toContain("star");
+    expect(conflictsFor(value, "send", "r")).toEqual([]);
+  });
+  test("permits shared keys in mutually exclusive contexts", () => {
+    const value = config();
+    value.overrides.superhuman.send = ["Mod+r"];
+    value.overrides.superhuman.reply = ["Mod+r"];
+    expect(validateBindings(value)).toEqual([]);
+  });
+  test("load preserves conflicting customizations while disabling ambiguous resolution", () => {
+    const value = config();
+    value.overrides.superhuman.compose = ["g"];
+    value.overrides.superhuman.star = [];
+    const original = structuredClone(value);
+    expect(configurationIssues(value).length).toBeGreaterThan(0);
+    expect(new Resolver().handle("g", list, value).consumed).toBe(false);
+    expect(new Resolver().handle("r", list, value).command).toBe("reply");
+    expect(value).toEqual(original);
+  });
+  test("protects editing, focus and OS combinations", () => {
+    const compose = catalog.find((command) => command.id === "compose") ?? missingValue();
+    for (const binding of [
+      "Tab",
+      "Escape",
+      "Mod+c",
+      "Mod+Shift+z",
+      "Mod+q",
+      "Alt+q",
+      "ArrowDown",
+      "g  i",
+      "mod+k",
+    ]) {
+      expect(bindingProblem(binding, compose)).not.toBeNull();
+    }
+    expect(bindingProblem("Mod+Shift+v", compose)).not.toBeNull();
+    expect(bindingProblem("Mod+Enter", compose)).toBeNull();
+  });
+});
+describe("keyboard resolution", () => {
+  test("sequences report continuation and then resolve", () => {
+    const resolver = new Resolver();
+    expect(resolver.handle("g", list, config())).toEqual({
+      consumed: true,
+      pending: ["g g", "g i"],
+    });
+    expect(resolver.handle("i", list, config()).command).toBe("inbox");
+    expect(resolver.handle("i", list, config()).consumed).toBe(false);
+  });
+  test("mismatch is processed normally; Escape and reset cancel", () => {
+    const resolver = new Resolver();
+    resolver.handle("g", list, config());
+    expect(resolver.handle("c", list, config()).command).toBe("compose");
+    resolver.handle("g", list, config());
+    expect(resolver.handle("Escape", list, config()).consumed).toBe(true);
+    expect(resolver.handle("i", list, config()).consumed).toBe(false);
+    resolver.handle("g", list, config());
+    resolver.reset();
+    expect(resolver.handle("i", list, config()).consumed).toBe(false);
+  });
+  test("typing and modal boundaries protect user input", () => {
+    const resolver = new Resolver();
+    expect(resolver.handle("c", { ...list, editing: true }, config()).consumed).toBe(false);
+    expect(resolver.handle("Mod+k", { ...list, editing: true }, config()).command).toBe("commands");
+    expect(resolver.handle("Mod+k", { ...list, context: "modal" }, config()).consumed).toBe(false);
+    expect(
+      resolver.handle("Mod+Enter", { ...list, context: "compose", editing: true }, config())
+        .command,
+    ).toBe("send");
+  });
+  test("plain overrides cannot opt into editable text fields", () => {
+    const value = config();
+    value.overrides.superhuman.commands = ["v"];
+    expect(new Resolver().handle("v", { ...list, editing: true }, value).consumed).toBe(false);
+  });
+  test("single character opt out retains modified and list navigation", () => {
+    const resolver = new Resolver();
+    const state = { ...list, singleKeys: false };
+    expect(resolver.handle("g", state, config()).consumed).toBe(false);
+    expect(resolver.handle("c", state, config()).consumed).toBe(false);
+    expect(resolver.handle("Mod+k", state, config()).command).toBe("commands");
+    expect(resolver.handle("ArrowDown", state, config()).command).toBe("next");
+  });
+  test("repeat invokes navigation only and does not advance sequences", () => {
+    const resolver = new Resolver();
+    const repeat = { ...list, repeat: true };
+    expect(resolver.handle("j", repeat, config()).command).toBe("next");
+    expect(resolver.handle("c", repeat, config())).toEqual({ consumed: true, command: undefined });
+    resolver.handle("g", list, config());
+    expect(resolver.handle("i", repeat, config()).command).toBeUndefined();
+    expect(resolver.handle("i", list, config()).command).toBe("inbox");
+  });
+  test("j and k move messages from the whole inbox workspace, including reader and toolbar", () => {
+    for (const context of ["inbox", "list", "reader"] as const) {
+      expect(new Resolver().handle("j", { ...list, context }, config()).command).toBe("next");
+      expect(new Resolver().handle("k", { ...list, context }, config()).command).toBe("previous");
+    }
+  });
+  test("arrow navigation stays local to the focused message list", () => {
+    expect(new Resolver().handle("ArrowDown", list, config()).command).toBe("next");
+    expect(new Resolver().handle("ArrowUp", list, config()).command).toBe("previous");
+    for (const context of ["inbox", "reader"] as const) {
+      expect(new Resolver().handle("ArrowDown", { ...list, context }, config()).consumed).toBe(
+        false,
+      );
+      expect(new Resolver().handle("ArrowUp", { ...list, context }, config()).consumed).toBe(false);
+    }
+  });
+  test("j and k never run in text fields, settings, composer or dialogs", () => {
+    const states: ResolveState[] = [
+      { ...list, editing: true },
+      { ...list, context: "settings" },
+      { ...list, context: "compose" },
+      { ...list, context: "modal" },
+    ];
+    for (const state of states) {
+      expect(new Resolver().handle("j", state, config()).consumed).toBe(false);
+      expect(new Resolver().handle("k", state, config()).consumed).toBe(false);
+    }
+  });
+  test("list-only navigation keys cannot be assigned to other commands", () => {
+    const reply = catalog.find((command) => command.id === "reply") ?? missingValue();
+    const next = catalog.find((command) => command.id === "next") ?? missingValue();
+    expect(bindingProblem("ArrowDown", reply)).not.toBeNull();
+    expect(bindingProblem("ArrowDown", next)).toBeNull();
+    expect(
+      bindingProblem("Home", catalog.find((command) => command.id === "first") ?? missingValue()),
+    ).toBeNull();
+  });
+  test("unavailable commands still resolve for the runtime to consume and explain", () => {
+    expect(new Resolver().handle("e", list, config()).command).toBe("archive");
+    expect(catalog.find((command) => command.id === "archive")?.unavailable).toBeTruthy();
+  });
+});
+describe("layout-aware normalization", () => {
+  test("produced punctuation ignores physical Shift position", () => {
+    expect(eventStroke(event("?", { shiftKey: true }), true)).toBe("?");
+    expect(eventStroke(event("#", { shiftKey: true }), true)).toBe("#");
+    expect(eventStroke(event("R", { shiftKey: true }), true)).toBe("Shift+r");
+  });
+  test("platform modifier is explicit and composition/Option/AltGraph never resolves", () => {
+    expect(eventStroke(event("k", { metaKey: true }), true)).toBe("Mod+k");
+    expect(eventStroke(event("k", { ctrlKey: true }), false)).toBe("Mod+k");
+    expect(eventStroke(event("k", { ctrlKey: true }), true)).toBe("Ctrl+k");
+    expect(eventStroke(event("c", { isComposing: true }), true)).toBeNull();
+    expect(eventStroke(event("Dead"), true)).toBeNull();
+    expect(eventStroke(event("œ", { altKey: true }), true)).toBeNull();
+    expect(eventStroke({ ...event("@"), getModifierState: () => true }, false)).toBeNull();
+  });
+  test("labels distinguish combinations and sequences", () => {
+    expect(formatBinding("g i")).toBe("G then I");
+    expect(formatBinding("Mod+k", false)).toBe("Ctrl + K");
+  });
+});
+
+describe("shortcut refinements", () => {
+  test("Superhuman g g targets the current list from inbox and reader without changing mailbox", () => {
+    for (const context of ["list", "inbox", "reader"] as const) {
+      const resolver = new Resolver();
+      resolver.handle("g", { ...list, context }, config());
+      expect(resolver.handle("g", { ...list, context }, config()).command).toBe("listTop");
+    }
+    expect(new Resolver().handle("g", { ...list, editing: true }, config()).consumed).toBe(false);
+  });
+  test("Escape exits settings even from an input but never a dialog or composer", () => {
+    const resolver = new Resolver();
+    expect(
+      resolver.handle("Escape", { ...list, context: "settings", editing: true }, config()).command,
+    ).toBe("exitSettings");
+    for (const context of ["modal", "compose", "inbox"] as const) {
+      expect(resolver.handle("Escape", { ...list, context }, config()).consumed).toBe(false);
+    }
+  });
+  test("Outlook desktop Mac bindings resolve and retain native text editing", () => {
+    const value = { ...config(), preset: "outlook" as const };
+    for (const [stroke, id] of [
+      ["Mod+n", "compose"],
+      ["Mod+r", "reply"],
+      ["Mod+j", "forward"],
+      ["Ctrl+e", "archive"],
+      ["Backspace", "trash"],
+      ["Ctrl+]", "next"],
+    ] as const) {
+      expect(new Resolver().handle(stroke, list, value).command).toBe(id);
+      expect(new Resolver().handle(stroke, { ...list, editing: true }, value).consumed).toBe(false);
+    }
+    expect(
+      new Resolver().handle("Mod+Shift+r", { ...list, context: "reader" }, value).command,
+    ).toBe("replyAll");
+    expect(
+      bindingProblem("Mod+n", catalog.find((command) => command.id === "star") ?? missingValue()),
+    ).not.toBeNull();
+  });
+});
+
+function missingValue(): never {
+  throw new Error("Required value is missing; internal invariant violated.");
+}
+
+test("sidebar toggle works in all presets while preserving editing and modal shortcuts", () => {
+  for (const preset of presets) {
+    const settings = { ...config(), preset };
+    const resolver = new Resolver();
+    expect(resolver.handle("Mod+s", list, settings).command).toBe("toggleSidebar");
+    expect(resolver.handle("Mod+s", { ...list, context: "settings" }, settings).command).toBe(
+      "toggleSidebar",
+    );
+    expect(resolver.handle("Mod+s", { ...list, editing: true }, settings).consumed).toBe(false);
+    expect(resolver.handle("Mod+s", { ...list, context: "modal" }, settings).consumed).toBe(false);
+    expect(resolver.handle("Mod+s", { ...list, repeat: true }, settings).command).toBeUndefined();
+  }
+});
+
+describe("command palette context and discovery", () => {
+  test("settings exit is visible only in settings", () => {
+    for (const context of ["inbox", "list", "reader", "compose", "modal"] as const) {
+      expect(paletteActions(context, "").some((action) => action.id === "exitSettings")).toBe(
+        false,
+      );
+    }
+    expect(paletteActions("settings", "").some((action) => action.id === "exitSettings")).toBe(
+      true,
+    );
+    expect(paletteActions("settings", "").some((action) => action.id === "reply")).toBe(false);
+  });
+  test("global desktop actions are available on inbox and settings screens without bindings", () => {
+    for (const context of ["inbox", "list", "reader", "settings"] as const) {
+      const actions = paletteActions(context, "");
+      expect(actions.some((action) => action.id === "openDeveloperTools")).toBe(true);
+      expect(actions.find((action) => action.id === "checkForUpdates")?.unavailable).toBe(
+        "Update checking is not available yet.",
+      );
+      expect(actions.some((action) => action.id === "commands")).toBe(false);
+    }
+    expect(paletteActions("inbox", "devtools")[0]?.shortcut).toBeUndefined();
+  });
+  test("search matches aliases and multiple words regardless of case", () => {
+    expect(paletteActions("settings", "  DEVTOOLS ").map((action) => action.id)).toEqual([
+      "openDeveloperTools",
+    ]);
+    expect(paletteActions("inbox", "tools developer").map((action) => action.id)).toEqual([
+      "openDeveloperTools",
+    ]);
+    expect(paletteActions("inbox", "not-a-command")).toEqual([]);
+    expect(paletteActions("settings", "reply")).toEqual([]);
+  });
+  test("message navigation is discoverable wherever the inbox workspace is focused", () => {
+    for (const context of ["inbox", "list", "reader"] as const) {
+      expect(paletteActions(context, "next message").map((action) => action.id)).toEqual(["next"]);
+    }
+    expect(paletteActions("settings", "next message")).toEqual([]);
+  });
+  test("context actions precede global actions with stable ordering", () => {
+    expect(paletteActions("settings", "")[0]?.id).toBe("exitSettings");
+    const actions = paletteActions("reader", "");
+    const firstGlobal = actions.findIndex((action) => action.contexts.includes("global"));
+    expect(actions.slice(firstGlobal).every((action) => action.contexts.includes("global"))).toBe(
+      true,
+    );
+  });
+  test("palette and keyboard share eligibility and isolate composer/modal contexts", () => {
+    for (const context of ["inbox", "list", "reader", "settings", "compose", "modal"] as const) {
+      const expected = actionCatalog
+        .filter((action) => action.id !== "commands" && applicable(action, context))
+        .map((action) => action.id)
+        .sort();
+      expect(
+        paletteActions(context, "")
+          .map((action) => action.id)
+          .sort(),
+      ).toEqual(expected);
+    }
+  });
+});
