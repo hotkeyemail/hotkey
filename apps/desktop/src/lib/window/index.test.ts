@@ -11,10 +11,22 @@ mock.module("@tauri-apps/api/core", () => ({
     return null;
   },
 }));
-const { announceWindowReady, enterAppWindow } = await import("./index");
+let appliedThemes: (string | null)[] = [];
+mock.module("@tauri-apps/api/window", () => ({
+  getCurrentWindow: () => ({
+    setTheme: async (theme: string | null) => {
+      if (transportFails) {
+        throw new Error("no desktop shell");
+      }
+      appliedThemes.push(theme);
+    },
+  }),
+}));
+const { announceWindowReady, enterAppWindow, syncWindowTheme } = await import("./index");
 
 beforeEach(() => {
   invocations = [];
+  appliedThemes = [];
   transportFails = false;
 });
 
@@ -37,4 +49,16 @@ test("announcing readiness asks Rust to show the window after painting", async (
 test("announcing readiness never throws when the transport fails", async () => {
   transportFails = true;
   await expect(announceWindowReady()).resolves.toBeUndefined();
+});
+
+test("the native window follows an explicit theme and returns to the system one", async () => {
+  await syncWindowTheme("dark");
+  await syncWindowTheme("light");
+  await syncWindowTheme("system");
+  expect(appliedThemes).toEqual(["dark", "light", null]);
+});
+
+test("syncing the window theme never throws when the transport fails", async () => {
+  transportFails = true;
+  await expect(syncWindowTheme("dark")).resolves.toBeUndefined();
 });

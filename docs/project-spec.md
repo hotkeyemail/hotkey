@@ -61,11 +61,11 @@ These are responsibilities, not a fixed crate layout or finalized API.
 
 Use the second adapter to validate the shared engine rather than designing speculative abstractions for every protocol up front.
 
-Evaluate a command-driven engine in M1: keyboard shortcuts, menus and other UI
-controls would invoke the same typed application commands for actions such as
-archive, move and save draft. This is a design candidate, independent of the UI
-framework, not an adopted command registry or wire protocol. See the
-[evaluation scope](decisions.md#command-driven-engine-candidate).
+The engine is command-driven: keyboard shortcuts, menus and other UI controls
+invoke the same typed application commands, applied locally and queued durably for
+the provider. Synchronization uses opaque per-scope cursors; change notifications
+are hints with fallback to polling, including an optional open-source Gmail relay.
+See the [email engine design](email-engine-design.md).
 
 ## Privacy and security defaults
 

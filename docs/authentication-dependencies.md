@@ -151,8 +151,11 @@ zeroize 1.9.2, sha2 0.11.1, getrandom 0.4.3, base64 0.23.1, url 2.5.8) and Tokio
   server and fake browser (no Google account). Mutation checks confirmed the loopback
   `state` and `Host` checks, the ID-token audience check and the PKCE verifier
   exchange are each guarded by a failing test. Keychain tests ran against the real
-  macOS Keychain with a throwaway service and left nothing behind. The live Google
-  flow has **not** been run: it needs an OAuth client from you (see development.md).
+  macOS Keychain with a throwaway service and left nothing behind. The first live
+  Google run (2026-11-18) failed: `ureq` defaulted to Rustls and panicked on the first
+  HTTPS request, which fake-HTTP tests could not reveal. The adapter now selects native
+  TLS explicitly, with a regression test. After the fix the user reported that all
+  tests, including the opt-in live flow, run fine; the transcript was not captured here.
 - **Not done:** the API calls in flight when an attempt is cancelled finish on their
   blocking thread (bounded by a 15-second timeout) and their results are discarded.
 

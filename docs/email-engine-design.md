@@ -1,0 +1,510 @@
+# Email engine design
+
+Status: agreed design, 2026-11-18, from a structured review with the user. No
+code, manifest or dependency change is authorized by this document. Each new
+crate still needs its own [approval proposal](dependency-approvals.md). See the
+[decision record](decisions.md#email-engine-design--2026-11-18) and the
+[roadmap](roadmap.md) for sequencing.
+
+The engine is the provider-agnostic core of Hotkey: it owns mail data, every
+user action, synchronization with providers and the state the interface reads.
+Gmail is the first provider; IMAP/SMTP is treated as a first-class shape from the
+start so the shared design is not Gmail-shaped.
+
+## Contents
+
+1. [Responsibilities and boundaries](#responsibilities-and-boundaries)
+2. [Local-first model](#local-first-model)
+3. [Domain model](#domain-model)
+4. [Commands, receipts and undo](#commands-receipts-and-undo)
+5. [Provider adapter contract](#provider-adapter-contract)
+6. [Synchronization](#synchronization)
+7. [Change notifications and the Gmail relay](#change-notifications-and-the-gmail-relay)
+8. [Conflict rules](#conflict-rules)
+9. [Sending](#sending)
+10. [Drafts](#drafts)
+11. [Storage](#storage)
+12. [Scheduling, retries and failure states](#scheduling-retries-and-failure-states)
+13. [Interface integration](#interface-integration)
+14. [Content safety](#content-safety)
+15. [Runtime and lifecycle](#runtime-and-lifecycle)
+16. [Testing](#testing)
+17. [Build order](#build-order)
+18. [Dependency candidates](#dependency-candidates)
+19. [Relationship to existing code](#relationship-to-existing-code)
+
+## Responsibilities and boundaries
+
+| Owner | Responsibilities |
+| --- | --- |
+| `crates/engine` | Domain model, per-account mail storage (SQLite + FTS5), attachment file store, synchronization loops, outbox, scheduler, commands, undo, conflict rules, change events, content parsing and sanitization. |
+| Provider adapter crates (`crates/gmail`, later `crates/imap`) | Translate between the engine's adapter contract and one provider: authentication use, identifiers, wire formats, capability declaration. Created when each adapter is implemented, not as placeholders. |
+| `apps/desktop` (Rust) | Tauri, IPC and generated bindings, OS credential store (Keychain), shared `app.sqlite` account metadata, preferences, OS network/focus signals, build configuration. |
+| `apps/desktop` (frontend) | Presentation, keyboard workflow, query snapshots and unacknowledged editing buffers. Never an authoritative mail store. |
+| `apps/relay` | Optional Gmail change-notification relay (see [below](#change-notifications-and-the-gmail-relay)). Built after Gmail works with polling. |
+
+The engine takes Tokio and SQLx as dependencies. Both are already approved for
+desktop Rust; moving them into the engine is a recorded scope change, not a new
+dependency. The engine stays independent of Tauri and of provider identifiers.
+
+Inside the engine, conflict resolution, reconciliation and outbox state
+transitions are **pure functions** over plain data, tested without I/O. The
+async loops around them are thin.
+
+## Local-first model
+
+The local database is the only source the interface reads. Every user command,
+in **one transaction**:
+
+1. applies its effect to local state (optimistic), and
+2. records a durable pending operation in the account's **outbox**.
+
+Only after that commit does the engine acknowledge the command. Synchronization
+has two halves:
+
+- **Pull** applies remote changes to local state.
+- **Push** drains the outbox to the provider.
+
+While an operation is pending, its effect stays layered over incoming remote
+state until it succeeds or fails, so a pull never visibly reverts a user's action.
+
+Every operation is in exactly one state, visible to the interface:
+
+| State | Meaning |
+| --- | --- |
+| `queued` | Durable locally; not yet confirmed by the provider. |
+| `synced` | Provider confirmed; retained briefly for undo, then pruned. |
+| `failed` | Permanent provider rejection; user can retry or discard. |
+| `uncertain` | Outcome unknown and not safely retryable (sends only). |
+| `obsolete` | Target no longer exists remotely; no longer meaningful. Not an error. |
+
+## Domain model
+
+### Identity
+
+- Accounts, mailboxes, messages, threads, drafts and attachments have stable
+  **internal IDs**. Email addresses are display data.
+- Each account stores a mapping from internal IDs to opaque provider references.
+  Provider identifiers never leave the adapter or the mapping tables.
+
+### Mailboxes and membership
+
+- A logical message belongs to a **set of mailboxes**. Gmail labels map naturally;
+  folder providers are the special case of a set with one member, signalled by
+  the `multi_membership` capability.
+- Fixed **roles** — Inbox, Sent, Drafts, Trash, Spam, Archive, All — are mapped by
+  each adapter onto its provider mailboxes. Custom labels/folders are ordinary
+  mailboxes without a role.
+- Actions are defined per role and capability. *Archive* removes Inbox membership
+  on Gmail and moves to the Archive folder on IMAP.
+
+### Logical messages and remote locations
+
+On IMAP the "same" message in two folders is two server copies. The engine keeps
+**one logical message with a set of remote locations**, each a `(sync scope,
+provider reference)` pair, for IMAP `(folder, UIDVALIDITY, UID)`.
+
+- Copies within one account are matched by `Message-ID` **plus a content
+  fingerprint**. Same `Message-ID` with different content stays separate.
+- Membership derives from locations on folder providers. Gmail always has exactly
+  one location, with labels as membership.
+- Commands target logical messages; the adapter expands them to concrete
+  per-location operations (for example `UID MOVE`, or `COPY` + `STORE \Deleted` +
+  `UID EXPUNGE`).
+
+### Threads
+
+- Use provider thread IDs when available (`provider_threads`; Gmail `threadId`).
+- Otherwise the engine threads by `References` / `In-Reply-To`.
+- The conversation is the primary interface unit; actions apply to the whole
+  conversation by default.
+
+### Message representation
+
+- Parsed fields (headers, addresses, dates, flags, text parts) live in SQLite.
+- Raw MIME is preserved for reparsing and export, compressed, for messages under
+  a size threshold (default about 2 MB, set from measurement).
+- Larger messages store headers, MIME structure and text/HTML parts and are marked
+  `raw_partial`; attachments are fetched on demand. *Keep offline* or export
+  completes the raw copy. On IMAP this uses `BODYSTRUCTURE` plus partial
+  `BODY.PEEK`; on Gmail, `format=FULL` structure plus attachment fetches.
+
+## Commands, receipts and undo
+
+The [command-driven candidate](decisions.md#command-driven-engine-candidate) is
+adopted. User actions are variants of a typed Rust `Command` enum (archive, move,
+add/remove mailbox, read/unread, star, trash, delete permanently, empty trash,
+send, save draft, discard draft, …). Keyboard shortcuts, menus and controls all
+send the same generated IPC command. Reads and synchronization stay outside the
+command path.
+
+`execute(command)` returns either:
+
+- `LocallyApplied { operation_id, undo }` — durable locally, nothing claimed about
+  the provider; provider completion arrives later as an event; or
+- a typed rejection (unsupported capability, missing target, storage failure, …).
+
+The engine checks capabilities itself; a hidden button is never the only guard.
+
+### Undo
+
+- **Before push:** undo removes the operation from the outbox and restores local
+  state. Pending operations on the same target coalesce (archive then unarchive
+  cancels out).
+- **After push:** undo enqueues the compensating operation recorded in the receipt.
+- **Send:** a configurable undo-send window (default 10 s; 0 disables) holds the
+  message in the outbox. Once delivery begins, undo is no longer offered; a
+  delivered message is never presented as recallable.
+- Undo is available for the last N operations, not an unbounded history.
+- Permanent delete and empty trash require confirmation and are not undoable.
+
+## Provider adapter contract
+
+The engine owns loops, cursor-expiry resyncs, retries and progress. Adapters only
+translate. The intentionally small contract, revised once the IMAP adapter exists:
+
+| Operation | Purpose |
+| --- | --- |
+| `capabilities()` | Declare provider behavior (table below). |
+| `sync_scopes()` | List scopes: one per account (Gmail) or one per folder (IMAP/JMAP mailboxes), plus the mailbox list and role mapping. |
+| `changes_since(scope, cursor)` | Return changes and a new opaque cursor, or `CursorExpired`. |
+| `list_page(scope, window)` | Page through messages for initial sync and backfill. |
+| `fetch(message refs, parts)` | Fetch headers, structure, text parts, raw MIME or attachments. |
+| `apply(operation)` | Perform one pending operation; report success, permanent failure, transient failure or uncertain outcome. |
+| `send(mime)` / draft operations | Deliver locally built MIME; create, replace and delete remote drafts. |
+| `find_by_message_id(id)` | Locate a message after an uncertain send or a vanished source location. |
+| `notification_channels()` | Describe available change-notification channels for the account. |
+
+Cursors are opaque to the engine and stored per sync scope.
+
+### Capabilities (first set)
+
+| Capability | Meaning |
+| --- | --- |
+| `multi_membership` | A message may be in several mailboxes at once. |
+| `provider_threads` | Provider supplies thread identity. |
+| `sync_scope` | Change tracking is per account or per folder. |
+| `incremental_flags` | Flag changes are reported incrementally (CONDSTORE); otherwise flags are rescanned. |
+| `native_move` | Server supports an atomic move. |
+| `server_saves_sent` | Server files sent mail itself; otherwise the engine appends to Sent. |
+| `push_hints` | Which notification channels are supported. |
+| `draft_sync` | Drafts can be stored remotely. |
+| `max_message_size` | Largest accepted outgoing message. |
+| `custom_keywords` | Server accepts custom flags. |
+
+Add capabilities only when a workflow needs them. The interface disables
+unsupported commands; the engine rejects them with a typed `Unsupported` error.
+
+## Synchronization
+
+### Scopes and cursors
+
+The engine stores one opaque cursor per sync scope and schedules scopes by
+priority (Inbox, then other roles, then the rest). `CursorExpired` resynchronizes
+only that scope: an expired Gmail `historyId` resyncs the account; an IMAP
+`UIDVALIDITY` change resyncs one folder.
+
+### First connection and backfill
+
+1. Fetch the mailbox list and role mapping.
+2. Fetch the **most recent ~200 Inbox conversations** fully — usable immediately.
+3. Fetch the last 30 days across mailboxes, headers first, then bodies.
+4. Backfill older history newest to oldest, headers before bodies, in background
+   batches. Backfill is lowest priority, pausable, resumable across restarts and
+   reports progress and search coverage.
+
+All windows are settings; the default is to backfill the full history.
+
+### Incremental sync
+
+Triggered by change notifications, polling, application focus, network
+restoration and after an operation is pushed. Each trigger runs
+`changes_since` for the affected scopes and applies results through the pure
+reconciliation rules.
+
+## Change notifications and the Gmail relay
+
+Notification channels carry **hints only** ("scope X changed"), never mail data.
+A hint triggers `changes_since`; a hint's payload is never trusted as state.
+
+### Channel selection and fallback
+
+Each account uses the best healthy channel:
+
+| Provider | Preferred | Fallbacks |
+| --- | --- | --- |
+| Gmail | Relay (Pub/Sub) when enabled | `history.list` polling |
+| IMAP | `NOTIFY` (RFC 5465) | `IDLE` on INBOX + `STATUS` polling for other folders, then plain polling |
+
+A health monitor demotes to the next channel when a watch call fails, the stream
+disconnects, heartbeats stop, no hint arrives within the expected window or the
+setting is turned off. It retries promotion with backoff. A long-interval safety
+poll always runs because providers may drop notifications. The current channel
+is part of account synchronization status.
+
+Polling defaults: about 30 s while focused, 2–5 min in the background; all
+intervals are settings. IMAP connections per account are bounded (about 3).
+
+### Why a relay
+
+Google recommends polling for installed applications. Gmail push requires a
+Cloud Pub/Sub topic **in the same Google Cloud project as the OAuth client that
+calls `users.watch`** ([reference](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users/watch)).
+Consuming a subscription requires `pubsub.subscriber` on that project, which an
+end user's Gmail sign-in does not grant, and embedding a service-account key in
+a distributed app would leak it. A small relay holds the subscriber credentials
+instead. Google also documents a limit of one notification per second per user
+and occasional delayed or dropped notifications, so polling remains necessary
+([push guide](https://developers.google.com/workspace/gmail/api/guides/push)).
+
+### Relay design
+
+- **The desktop calls `users.watch`** with the user's own token, pointing at the
+  relay project's topic, and renews it daily (Google requires at least every 7
+  days). The relay never holds Gmail tokens and never reads mail.
+- The relay pulls `{emailAddress, historyId}` from Pub/Sub and forwards a
+  "mailbox changed" hint.
+- **Client authentication:** the desktop presents a Google ID token from the same
+  OAuth client; the relay checks its audience and that the email matches before
+  routing hints for that mailbox. No client can subscribe to another account.
+- **Transport:** a long-lived WebSocket with heartbeats; missing heartbeats demote
+  the account to polling.
+- **Delivery:** at most once. The relay acknowledges Pub/Sub messages immediately;
+  polling covers loss. When no client is connected, hints are dropped.
+- **Statelessness and privacy:** in-memory routing only, no persistence, no logging
+  of addresses or history IDs. The operator can still observe which accounts
+  receive mail and when; this is documented, not hidden.
+- Open source in this repository (`apps/relay`, Rust) and runnable locally.
+
+### Build configurations
+
+Each build carries the OAuth client ID, the relay URL and whether the relay is
+enabled by default.
+
+| Build | OAuth client | Relay |
+| --- | --- | --- |
+| Official (downloaded from hotkey.email) | Official client | `relay.hotkey.email`, a free service in the same Google Cloud project as the official client; enabled by default and can be turned off in settings. |
+| Self-hosted | Builder-supplied client | Disabled by default; Gmail uses polling. The user may configure their own relay URL, which only works in the same Google Cloud project as their OAuth client. |
+
+The relay is never required. Losing it only slows how quickly new mail appears.
+
+## Conflict rules
+
+- **Flags and membership** are recorded as **deltas** ("add Inbox", "remove
+  Inbox", "set read") rather than full state. They merge with remote changes;
+  the last writer wins per field.
+- **Move/archive on IMAP whose source location vanished:** locate the message by
+  `Message-ID`. Already in the destination: `synced`. Gone: `obsolete`.
+- **Remote deletion:** pending operations on the message become `obsolete`.
+  Local drafts are never deleted by remote changes.
+- **Ordering:** operations on the same target push strictly in order; different
+  targets may push concurrently up to a bound.
+
+## Sending
+
+1. The engine generates the `Message-ID` and builds the final MIME, persisting it
+   before any attempt.
+2. The message waits out the undo-send window in the outbox.
+3. Delivery: Gmail `messages.send`; SMTP for IMAP accounts, then `APPEND` to Sent
+   unless `server_saves_sent`.
+4. **Ambiguous outcome** (timeout, connection reset, SMTP drop after `DATA`):
+   search Sent for the `Message-ID` (Gmail `rfc822msgid:`). Found → `synced`.
+   Not found → `uncertain`.
+5. An `uncertain` message is **never resent automatically**. The user chooses
+   *Send again* or *Mark as sent*; the original is preserved either way.
+
+Sending from a draft always uses this path; Gmail `drafts.send` is not used, so
+every provider shares one send and uncertainty model. The remote draft copy is
+deleted after a successful send.
+
+## Drafts
+
+- Saved locally first; acknowledgment means durable locally.
+- Pushed to the provider (`draft_sync`) after about 5 s without edits and when the
+  composer closes. Gmail uses `drafts.create`/`drafts.update`; IMAP appends a new
+  copy and deletes the old UID, since IMAP cannot edit in place. The engine
+  tracks the current remote location.
+- **Conflict:** if the remote copy changed since the last push while the draft was
+  edited locally, keep both; the remote version becomes a separate draft.
+- Drafts created in other clients are imported and editable.
+- Draft attachments are copied into the attachment store and pinned before the
+  attachment is acknowledged.
+
+## Storage
+
+### Databases
+
+- One SQLite database (WAL, FTS5) per account, owned by the engine, with checked
+  SQLx queries and committed offline metadata.
+- The shared `app.sqlite` keeps account metadata, owned by desktop Rust.
+- Durability settings follow [storage-design.md](storage-design.md)
+  (`synchronous=FULL`, macOS full fsync).
+- Search index updates commit in the same transactions as message data initially.
+
+### Attachments and raw files
+
+- **Content-addressed files** per account, named by a content hash; duplicate
+  attachments share one file.
+- SQLite records hash, size, MIME type, referencing message parts, pin state
+  (keep-offline, draft) and last access.
+- Publication order: write to a temporary file → fsync → rename into place →
+  commit the database row. A startup sweep removes files with no row.
+- Unpinned downloads are evicted least-recently-used under a size budget. Pinned
+  files (keep-offline, drafts, unsent mail) are never evicted.
+- `sled` was evaluated and rejected; see the
+  [decision](decisions.md#email-engine-design--2026-11-18).
+
+### Migrations and recovery
+
+- Forward-only, checked SQLx migrations. Each account database is copied as a
+  backup immediately before migrating.
+- Disposable data (FTS index, parsed caches) can be dropped and rebuilt with
+  visible progress.
+- User-authored state (drafts, outbox, unsent mail, pinned attachments) is never
+  dropped or reset.
+- Failed migration: stop, keep the backup, show the error, and accept no saves
+  for that account.
+
+### Storage gate
+
+The [measurement gate](storage-design.md#experiment-and-decision-gate) is carried
+out as **automated tests on the real schema**, driven by fake-provider backfill:
+sustained mixed load, checkpoint/FTS maintenance, crash and restart, and multiple
+accounts. It must pass before Gmail dogfooding, not before implementation starts.
+
+## Scheduling, retries and failure states
+
+### Per-account worker priorities
+
+1. Outbox pushes and sending.
+2. On-demand fetches (opening a message, attachments).
+3. Incremental synchronization.
+4. Initial synchronization window.
+5. Backfill.
+
+Global limits across accounts bound network concurrency and CPU-heavy work
+(parsing, indexing). Backfill writes in **time-bounded batches** (for example
+≤ 20 ms per transaction) so a draft save is not queued behind a large import;
+the first storage probe saw about 109 ms waits with 100-message batches.
+
+### Retries
+
+- **Transient** (network, 429, 5xx, IMAP `BYE`): per-account exponential backoff
+  with jitter and a cap, visible as connection/synchronization status.
+- **Permanent** (invalid request, too large, recipient rejected): operation
+  becomes `failed` with retry/discard.
+- **Credentials rejected:** the existing reconnect-required state pauses push and
+  pull and preserves the outbox.
+
+## Interface integration
+
+- The engine emits **typed change events** for threads, mailboxes, counts and
+  drafts, plus synchronization progress and operation-state snapshots. It never
+  pushes whole datasets.
+- The frontend invalidates the affected TanStack Query keys and refetches paged
+  queries (thread lists, thread detail, search) over generated IPC. This replaces
+  time-based inbox freshness.
+- **Pagination is keyset-based**: each page returns a cursor over `(date,
+  account, id)`, stable while synchronization inserts mail.
+
+### Unified and per-account views
+
+A view is an **account scope** (all, a chosen set, or one account) combined with a
+**mailbox selector** (a role or a specific mailbox).
+
+- Role views work in both layouts; *Unified Inbox* is the Inbox role across all
+  accounts.
+- Custom labels and folders are per-account, shown grouped by account even in the
+  unified layout.
+- Cross-account pages merge each account's sorted keyset results; unread counts
+  sum; cross-account search merges the same way. No cross-account tables.
+- Commands always target a concrete `(account, message)`, so actions behave
+  identically in either layout.
+- Composing: replies send from the receiving account; new messages use the viewed
+  account, or a default-account setting in unified views.
+- The sidebar layout (unified or separate) is a display preference; unified is the
+  default for multiple accounts. The command palette switches views in both.
+
+### Search
+
+Local only: word-based FTS5 with sender, recipient, date, mailbox and
+attachment filters, showing coverage while backfill runs. Provider-side search
+for not-yet-downloaded history is deferred and not designed.
+
+## Content safety
+
+- The engine parses MIME, extracts plain text for indexing and produces
+  **sanitized HTML**: scripts and event handlers removed, remote resources
+  (images, CSS `url()`) replaced with placeholders that the explicit
+  load-remote-content action can restore.
+- The desktop renders sanitized HTML in an isolated, sandboxed frame with a strict
+  content security policy as a second, independent layer.
+- Message content has no `Debug` output and is never logged.
+
+## Runtime and lifecycle
+
+- Desktop Rust passes the engine a Tokio runtime handle and its collaborators: a
+  small credential-provider trait (Keychain), provider adapters and settings. The
+  engine never stores secrets.
+- Adapters refresh access tokens through the credential provider.
+- The engine runs one worker per account.
+- **Shutdown:** stop accepting commands, let in-flight transactions commit, cancel
+  network requests, with a time bound. Unfinished work resumes safely on the next
+  launch because the outbox is durable and per-target ordered.
+
+## Testing
+
+- In-memory, scriptable **fake providers** ship with the engine's test support
+  from the start:
+  - *Gmail-like:* labels, one account-wide cursor, provider threads.
+  - *IMAP-like:* folders, per-folder cursors, `UIDVALIDITY` resets, no CONDSTORE,
+    duplicate copies across folders, no provider threads.
+- Fault injection: connection drops at any step, expired cursors, ambiguous sends,
+  429 responses, remote deletions and concurrent remote edits.
+- Shared behavior tests run against both fakes, so IMAP's shape is exercised
+  before an IMAP adapter exists.
+- Pure conflict and outbox rules have direct unit tests; persistence tests use real
+  disposable SQLite databases.
+- Live-provider tests remain opt-in and separate.
+
+## Build order
+
+1. Domain model, per-account schema and store in the engine; engine-owned reads
+   replace the synthetic source and the desktop `persistence/mail.rs` store.
+2. Fake providers (Gmail-like, IMAP-like), synchronization loops, outbox and
+   scheduler.
+3. Commands, receipts, undo and change events wired into the desktop.
+4. Storage gate as automated tests.
+5. Gmail adapter: reading, incremental sync, backfill.
+6. Gmail actions, sending and uncertain-send recovery; begin dogfooding.
+7. Draft synchronization.
+8. Relay (`apps/relay`) and the Gmail relay channel.
+9. IMAP/SMTP adapter (M4), validating the shared contract.
+
+## Dependency candidates
+
+Candidates only; each needs a full proposal and explicit approval before any
+manifest change:
+
+- MIME parsing (for example `mail-parser`) and building (for example `mail-builder`).
+- HTML sanitization (for example `ammonia`).
+- Compression for raw MIME (for example `zstd`).
+- Content hashing for attachments (for example `blake3` or `sha2`).
+- Gmail REST transport, reusing the approved HTTP stack where possible.
+- Later: IMAP and SMTP clients, WebSocket client/server and a Pub/Sub client or
+  plain REST calls for the relay.
+
+Tokio and SQLx moving into the engine is a recorded scope change of approved
+dependencies, not a new adoption.
+
+## Relationship to existing code
+
+- `crates/engine` today has pure account rules, an async `Mailbox` seam, an
+  organizing `Command`/`Change` model with a single `Folder`, a session preview and
+  synthetic fixtures. The single-folder model becomes set membership with roles;
+  `PageRequest { offset, limit }` becomes keyset pagination.
+- `apps/desktop/src-tauri/src/persistence/mail.rs` stores message state and
+  pending changes per account. Its content moves into the engine store in build
+  step 1. Its rule that pending changes record the value they set carries over.
+- The `organize_message` IPC command and the frontend re-read-after-command flow
+  remain; change events later replace time-based freshness.

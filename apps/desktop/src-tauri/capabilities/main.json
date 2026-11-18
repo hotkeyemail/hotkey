@@ -23,6 +23,7 @@
     "allow-save-shortcuts",
     "allow-set-window-chrome",
     "allow-window-ready",
+    "core:window:allow-set-theme",
     "core:window:allow-start-dragging",
     "core:window:allow-internal-toggle-maximize"
   ]

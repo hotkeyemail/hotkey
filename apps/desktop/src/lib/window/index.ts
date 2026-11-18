@@ -1,3 +1,4 @@
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { commands } from "../tauri/generated/bindings";
 
 /**
@@ -48,4 +49,18 @@ export async function enterAppWindow(): Promise<void> {
     return applied;
   });
   await pendingAppChrome;
+}
+
+/**
+ * Makes the native window material follow the app theme. The frosted glass behind
+ * the page is drawn by macOS in the system appearance, so choosing Dark on a light
+ * system would otherwise leave a light panel behind dark content. "system" hands
+ * control back to the operating system. Cosmetic, so failures are ignored.
+ */
+export async function syncWindowTheme(theme: "system" | "light" | "dark"): Promise<void> {
+  try {
+    await getCurrentWindow().setTheme(theme === "system" ? null : theme);
+  } catch {
+    // Not running in the desktop shell, or the transport failed; keep going.
+  }
 }

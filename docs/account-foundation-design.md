@@ -3,8 +3,8 @@
 Status: consolidated design confirmed by the user, 2026-11-17. Implemented
 2026-11-17 for persistence, lifecycle, recovery and status observation with
 the macOS Keychain and Google OAuth adapters (identity scopes); see
-[the decision record](decisions.md). Frontend subscription/UI and the live Google
-run remain. The user asked to start implementation. New dependencies retain their separate approval gate;
+[the decision record](decisions.md). Frontend subscription/UI remains; the live Google
+run passed per the user's report on 2026-11-18. The user asked to start implementation. New dependencies retain their separate approval gate;
 production storage adoption retains its measurement gate. Existing M0 acceptance
 gaps remain open.
 

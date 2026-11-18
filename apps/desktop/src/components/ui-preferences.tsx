@@ -1,4 +1,5 @@
 import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
+import { syncWindowTheme } from "../lib/window";
 
 type Theme = "system" | "light" | "dark";
 type UiPreferences = {
@@ -26,6 +27,9 @@ export function UiPreferencesProvider({ children }: { children: ReactNode }) {
     document.documentElement.dataset.density = compact ? "compact" : "comfortable";
     document.documentElement.dataset.motion = motion ? "on" : "off";
   }, [theme, compact, motion]);
+  useEffect(() => {
+    void syncWindowTheme(theme);
+  }, [theme]);
   return (
     <Context.Provider
       value={{

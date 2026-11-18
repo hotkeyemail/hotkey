@@ -63,8 +63,8 @@ as proposed and chose identity-only scopes (`openid email`) for the first milest
 - Google's 7-day refresh-token expiry for apps in "Testing" applies to apps that
   request more than basic identity scopes; whether it applies here has not been
   observed. Verify during the live check.
-- The live Google flow, an OAuth client for distribution, and non-macOS builds are
-  unverified.
+- The live Google flow passed on a development client per the user's report on
+  2026-11-18. An OAuth client for distribution and non-macOS builds are unverified.
 
 Agreed during project planning on 2026-11-16.
 
@@ -116,7 +116,7 @@ The bare scaffold uses Node 24.6.0, Bun 1.2.20, Rust 1.100.0, and Turbo 2.11.11.
 - HTML integration: production isolation and interaction validation.
 - Persistence/search adoption and concurrency implementation: validate the
   [provisional storage direction](storage-design.md) and approve concrete
-  dependencies before implementation. Provider API/protocol approach remains open.
+  dependencies before implementation. Gmail uses the REST API and IMAP shapes the adapter contract; see the [email engine design](email-engine-design.md).
 - Gmail authentication and distribution constraints: current official documentation research in M2.
 - Exact license: dependency review before public distribution.
 - Memory/CPU budgets: production measurements.
@@ -129,6 +129,8 @@ The bare scaffold uses Node 24.6.0, Bun 1.2.20, Rust 1.100.0, and Turbo 2.11.11.
 - Timeline: maintainer capacity and milestone evidence; no date currently promised.
 
 ## Command-driven engine candidate
+
+*Adopted on 2026-11-18 by the [email engine design](#email-engine-design--2026-11-18); the evaluation text below is kept for history.*
 
 The user requested recording a command-driven engine as an interesting option
 for Hotkey. The supplied Photocraft summary motivates evaluating shared command
@@ -536,6 +538,13 @@ verified: the smoothness of the per-frame resize and fade (the recording samples
 takes to render in a release build (3.5 s to first window in the debug build was the
 fallback timeout, not rendering).
 
+Fourth follow-up: choosing Dark on a light system left a light frosted panel behind
+dark onboarding content, because the native material is drawn in the system
+appearance, not the app theme. `UiPreferencesProvider` now calls `syncWindowTheme`,
+which sets the native window theme to the chosen one (or back to the system's for
+"system"), using Tauri's window API and the `core:window:allow-set-theme` permission.
+Checked: typecheck, frontend tests and a debug Rust build. Not checked visually.
+
 ## TanStack Query for Rust snapshots — 2026-11-18
 
 The user approved adopting TanStack Query (see
@@ -607,3 +616,49 @@ The user asked to wire the organizing commands into the desktop.
   references recorded in [shortcut-system.md](shortcut-system.md); Outlook's
   Command+T and Command+Z are narrow exceptions to reserved-key validation.
 - Not done: manual keyboard, VoiceOver and native checks of the new controls.
+
+## Email engine design — 2026-11-18
+
+The user confirmed the [email engine design](email-engine-design.md) after a
+structured review. Decisions:
+
+- **Boundary:** the engine owns per-account mail storage, synchronization, the
+  outbox, scheduling and commands. Tokio and SQLx move from desktop-only to the
+  engine (scope change of approved dependencies). Provider adapters are separate
+  crates created when implemented. Desktop Rust keeps Tauri, IPC, Keychain,
+  `app.sqlite` and preferences. This supersedes the earlier rule that the engine
+  carries no runtime and that mail persistence lives in desktop Rust.
+- **Local-first:** commands apply locally and record a durable outbox operation in
+  one transaction; operations are queued, synced, failed, uncertain or obsolete.
+- **Model:** logical messages belong to a set of mailboxes with fixed roles, have
+  one or more remote locations, internal IDs and provider or engine threading.
+- **Commands adopted:** the command-driven candidate is adopted with
+  `LocallyApplied` receipts and typed rejections; undo cancels unpushed work or
+  queues a compensating operation; undo-send defaults to 10 s.
+- **Gmail uses the REST API.** The adapter contract uses opaque cursors per sync
+  scope (account for Gmail, folder for IMAP), with IMAP shaping it from the start.
+- **Notifications:** hints only, adaptive channel selection with fallback to
+  polling and a constant safety poll. Gmail push uses an open-source relay
+  (`apps/relay`), because `users.watch` needs a topic in the OAuth client's own
+  Cloud project and end-user tokens cannot consume Pub/Sub. Official builds
+  enable `relay.hotkey.email` by default as a free optional service; self-hosted
+  builds disable the relay and poll. The relay never holds Gmail tokens.
+- **Drafts sync to the provider**; conflicts keep both versions. All sends use the
+  engine path with a pre-generated `Message-ID` and are never resent automatically
+  after an ambiguous outcome.
+- **Storage:** SQLite + FTS5 per account remains the store. Attachments use
+  content-addressed files with SQLite metadata. `sled` was evaluated and rejected:
+  stable 0.34.7 with only alpha 1.0 releases (last published 2024-10-11), a README
+  stating "if reliability is your primary constraint, use SQLite. sled is beta",
+  a planned on-disk format change, space amplification and 500 ms default
+  flushing, which conflicts with durable acknowledgment.
+- **Storage gate:** carried out as automated tests on the real schema with
+  fake-provider backfill; it must pass before Gmail dogfooding.
+- **Views:** unified and per-account layouts share the same queries (account scope
+  × role or mailbox); unified is the default for multiple accounts. Keyset
+  pagination replaces offset pagination.
+- **Content:** the engine sanitizes HTML; the desktop isolates rendering.
+- **Search** stays local; provider search is deferred.
+
+New crates listed in the design are candidates only and require separate
+proposals. No code, manifest or dependency changed with this decision.
