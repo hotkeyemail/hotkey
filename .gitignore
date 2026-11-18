@@ -6,3 +6,6 @@ target/
 .env.*
 !.env.example
 *.log
+__pycache__/
+apps/desktop/dist/
+apps/desktop/src-tauri/gen/schemas/

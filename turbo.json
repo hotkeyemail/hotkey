@@ -1,13 +1,34 @@
 {
   "$schema": "https://turbo.build/schema.json",
   "globalDependencies": ["rust-toolchain.toml"],
-  "globalPassThroughEnv": ["CARGO_HOME", "RUSTUP_HOME", "RUSTUP_TOOLCHAIN", "RUSTFLAGS", "SDKROOT", "MACOSX_DEPLOYMENT_TARGET", "DEVELOPER_DIR"],
+  "globalPassThroughEnv": [
+    "CARGO_HOME",
+    "RUSTUP_HOME",
+    "RUSTUP_TOOLCHAIN",
+    "RUSTFLAGS",
+    "SDKROOT",
+    "MACOSX_DEPLOYMENT_TARGET",
+    "DEVELOPER_DIR"
+  ],
   "tasks": {
-    "build": { "cache": false },
-    "check": { "cache": false },
-    "fmt": { "cache": false },
-    "fmt:check": { "cache": false },
-    "lint": { "cache": false },
-    "test": { "cache": false }
+    "build": {
+      "cache": false
+    },
+    "check": {
+      "cache": false,
+      "dependsOn": ["^check"]
+    },
+    "fmt": {
+      "cache": false
+    },
+    "fmt:check": {
+      "cache": false
+    },
+    "lint": {
+      "cache": false
+    },
+    "test": {
+      "cache": false
+    }
   }
 }

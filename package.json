@@ -9,18 +9,21 @@
   "scripts": {
     "build": "turbo run build --cache=local:rw",
     "check": "turbo run check --cache=local:rw",
-    "fmt": "turbo run fmt --cache=local:rw",
-    "fmt:check": "turbo run fmt:check --cache=local:rw",
-    "lint": "turbo run lint --cache=local:rw",
+    "fmt": "biome format --write . && turbo run fmt --cache=local:rw",
+    "fmt:check": "biome format . && turbo run fmt:check --cache=local:rw",
+    "lint": "biome check --error-on-warnings . && turbo run lint --cache=local:rw",
     "test": "turbo run test --cache=local:rw",
-    "verify": "bun run fmt:check && bun run lint && bun run test",
-    "dev": "bun run --filter @hotkey/gpui-prototype dev"
+    "verify": "bun run fmt:check && bun run lint && bun run test && bun run test:frontend && bun run check",
+    "dev": "bun run --filter @hotkey/desktop dev",
+    "lint:fix": "biome check --write --error-on-warnings .",
+    "test:frontend": "bun run --cwd apps/desktop test:frontend"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.8",
     "turbo": "2.11.11"
   },
   "workspaces": [
     "apps/*",
-    "prototypes/*"
+    "packages/*"
   ]
 }
