@@ -376,6 +376,27 @@ out as **automated tests on the real schema**, driven by fake-provider backfill:
 sustained mixed load, checkpoint/FTS maintenance, crash and restart, and multiple
 accounts. It must pass before Gmail dogfooding, not before implementation starts.
 
+Implemented in `crates/engine/tests/storage_gate.rs` (killed-process,
+interrupted-sync and multi-account tests in the ordinary suite; the 100,000-message
+measurement is opt-in), with the disk-full case in the store's unit tests. Results
+are recorded in
+[storage-design.md](storage-design.md#storage-gate-results--2026-11-18).
+
+### Robustness behavior
+
+- **Shutdown:** `Engine::shutdown(grace)` stops workers, aborting any still
+  running at the deadline, then checkpoints and closes each database. Aborting is
+  safe: writes are transactions, queued changes are in the durable outbox, and sync
+  resumes from saved checkpoints.
+- **Worker failure:** a panic in a worker is reported as a failure event, not
+  silently swallowed.
+- **Migrations:** an existing database is copied aside (`VACUUM INTO`) before a
+  migration changes it; a failed migration leaves it at its previous version.
+- **Write-ahead log:** a pass ends with a best-effort checkpoint so the log can be
+  restarted while a person is reading (see the gate results).
+- **Page queries** walk `messages` in arrival order and check membership per row,
+  so a page costs the page rather than the mailbox.
+
 ## Scheduling, retries and failure states
 
 ### Per-account worker priorities

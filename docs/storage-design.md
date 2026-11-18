@@ -174,3 +174,115 @@ Reproduce from the repository root:
 SQLX_OFFLINE=true cargo build --release -p hotkey-desktop --example storage_probe --locked
 target/release/examples/storage_probe <new-empty-directory-path>
 ```
+
+## Storage gate results — 2026-11-18
+
+Scope: `crates/engine/tests/storage_gate.rs` and the store's unit tests, on the
+**real per-account schema** (migrations 0001–0007), driven through the engine
+(sync worker, commands, search). Synthetic data only. This supersedes the first
+probe above as the gate evidence; the probe remains evaluation-only.
+
+**Verdict: the gate passes for the engine at 100,000 messages, with the limits
+below.** It does not validate the desktop UI, power-loss durability or attachments.
+
+### What is tested, and passes
+
+| Case | How | Result |
+| --- | --- | --- |
+| Crash and restart, writes | A child process organizes messages and prints each acknowledged one; the parent `SIGKILL`s it after 60, reopens, and checks every acknowledged change and `PRAGMA integrity_check` | No acknowledged change lost; database sound |
+| Crash and restart, sync | A child syncs 3,000 messages pass after pass and is `SIGKILL`ed after four passes; the parent resumes | Completes with exactly 3,000 messages, none lost or duplicated |
+| Disk exhaustion | `PRAGMA max_page_count` fixed at the current size, then a 2 MB message | Refused whole: no row, search entry, thread or membership half-saved; stored mail intact; the same write succeeds once space returns; FTS integrity check passes |
+| Migration | Real migrators: backup contents, failed migration, retry, backup pruning | A failed migration leaves the database at its old version with its backup; the next open retries |
+| Multiple accounts | Three accounts sync concurrently, one with a permanently failing provider, then one is removed mid-sync | Each stores only its own mail; the failure is reported for its account only; removal leaves the others syncing |
+| Search maintenance | FTS entries follow insert, delete and text updates; rebuild restores an emptied index | Index never lags stored mail; operators and quotes in input cannot fail a query |
+
+### Mixed-load measurement
+
+`measure_mixed_load` imports a full history through the real sync worker (200 recent
+messages, then 10 pages of 100 per pass) while a foreground loop runs every ~20 ms:
+a 50-message Inbox page, a search for a common word, and a durable organize command
+on the newest message. 50 messages arrive mid-import. This is a deliberately
+adversarial load: a person reads in bursts, and the loop never pauses.
+
+Setup: Apple M2, macOS 27.0.1, **release build**, SQLite 3.51.3 (bundled through SQLx
+0.9.0), WAL, `synchronous=FULL`, `fullfsync=ON`, one writer and two readers per
+account. Bodies are 1–5 KB, every 97th is 64 KB, from a 24-word vocabulary; every
+50th contains an address and `account_id`. 100,050 messages, 523.5 MiB
+(5,486 bytes per message including the index).
+
+| Measurement (final run, 100,050 messages) | p50 | p95 | p99 | max |
+| --- | --- | --- | --- | --- |
+| Inbox page (50 messages), during import | 1.3 ms | 2.3 ms | 3.2 ms | 14.5 ms |
+| Search "report" (25 results, common word), during import | 23 ms | 73 ms | 138 ms | 607 ms |
+| Durable organize write (queue wait plus commit), during import | 3.5 ms | 10.8 ms | 15.4 ms | 49 ms |
+
+- Import: 347 s, 288 messages/s. This is bounded by one fsynced transaction per
+  message, not by parsing; a real Gmail account will be bounded by the network.
+- Write-ahead log: peak 11.5 MiB, 0 bytes after `shutdown`.
+- Memory: peak 33 MiB resident for the whole process.
+- Cold start (new engine over the stored 100,050 messages): open 2.7 ms, first Inbox
+  page 2.0 ms, first search 61 ms (repeat 59 ms).
+- Against the provisional targets (cached inbox under 2 s, keyboard feedback under
+  50 ms, search under 200 ms): all met at p95 and for cold start. Search's worst
+  single query was 607 ms. **No latency budget is adopted from this**; the data
+  would support a 50 ms keyboard-feedback target for durable writes with about 3×
+  margin at p99 on this hardware.
+
+A 20,000-message run met every target as well (Inbox p95 15 ms, write p95 11.5 ms,
+peak log 5.1 MiB).
+
+### What the gate found, and what fixed it
+
+The first 100,000-message run did **not** meet the targets. Each cause was found by
+measurement and fixed, and the same harness re-run:
+
+| Run (100,050 messages) | Inbox p50 / p95 / max | Search p95 / max | First search after restart | Peak log |
+| --- | --- | --- | --- | --- |
+| Before any fix | 22 ms / 97 ms / **5.0 s** | 74 ms / 2.3 s | 96 ms, then **2.6 s** on repeat | 103 MiB |
+| + checkpoint between sync passes | 25 ms / 122 ms / 1.6 s | 92 ms / 885 ms | 85 ms, repeat 62 ms | 53 MiB |
+| + Inbox query walks arrival order | 1.3 ms / 2.4 ms / 11.6 ms | 83 ms / 658 ms | 329 ms | 20 MiB |
+| + search selects IDs before bodies | 1.3 ms / 2.3 ms / 14.5 ms | 73 ms / 607 ms | 61 ms | 11.5 MiB |
+
+1. **Write-ahead log never restarted.** SQLite can only restart the log while no
+   reader holds an older snapshot. With a reader always active during a long import,
+   the log grew to 103 MiB and reads stalled for seconds. The worker now requests a
+   `wal_checkpoint(TRUNCATE)` at the end of each pass, waiting only 100 ms for
+   readers because the writer is held meanwhile. Best effort: if readers never
+   pause, the log still grows until they do.
+2. **Every Inbox page was O(mailbox).** The planner drove from the mailbox's
+   membership rows, looked up each message and sorted all of them: 20 ms at 100,000
+   messages and growing linearly. Pages now walk `messages_by_arrival` and check
+   membership per row: 0.06 ms in isolation. A rarely used mailbox (3 of 100,000
+   messages) still scans, about 32 ms, which is acceptable while only the Inbox is
+   paged. `COUNT(*)` for the total remains O(mailbox), about 2 ms at 100,000.
+3. **Search sorted whole rows.** Every match's body went through the sorter before
+   the limit applied. It now picks the newest matching IDs first and reads full
+   messages for those only.
+
+### Not measured, and known limits
+
+- Native desktop feedback: nothing here measures the webview, IPC or rendering.
+  The 50 ms keyboard target is for the interface, not the database.
+- CPU use, disk I/O and idle CPU; only resident memory was sampled.
+- Power loss: `SIGKILL` tests prove process termination, not that the hardware
+  honored `fullfsync`.
+- Datasets above 100,000 messages and per-mailbox stress beyond the Inbox; multiple
+  accounts are tested for correctness under concurrency, not timed.
+- Attachments, raw MIME storage and backup/restore (the pre-migration backup is
+  tested; restoring from it is a manual operation).
+- Bodies are synthetic with a small vocabulary. Real mail has a heavier-tailed word
+  distribution, which changes FTS size and the number of matches per word.
+- Search without a limit on matches is O(matches) before the limit, so a word in
+  half of all mail is slower than a rare one ("report" above is the common case).
+- The Gmail adapter is not in the loop: provider latency, rate limits and sender
+  variety are untested here.
+
+Reproduce from the repository root (about 6 minutes at 100,000, release build):
+
+```sh
+HOTKEY_GATE_MESSAGES=100000 cargo test --release -p hotkey-engine \
+  --test storage_gate measure_mixed_load -- --ignored --nocapture
+```
+
+The ordinary suite (`cargo test --workspace`) runs the crash, resume, isolation and
+disk-full cases without the large dataset.

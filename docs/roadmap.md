@@ -9,25 +9,23 @@ Roadmap restructured on 2026-11-18 to follow that design.
 
 - **Desktop shell (Tauri):** mail shell, routes, shared UI package, shortcut
   system with three presets, command palette, settings and theme preferences,
-  first-run onboarding (sign-in still simulated) and window chrome.
+  first-run onboarding with real Gmail sign-in, window chrome, a Markdown composer
+  preview (session-only), a sync inspector and sender icons.
 - **Accounts:** durable lifecycle, recovery and status in Rust; macOS Keychain
-  credential store; Google OAuth with identity scopes. The live Google flow
-  passed on a development client (2026-11-18). Sign-in now requests full Gmail
-  access and runs from the onboarding account step.
-- **Engine:** pure account rules, per-account SQLite mail storage opened and
-  removed by the account lifecycle, and a first organizing command slice (archive,
-  trash, read state, undo). Demo accounts are gone; connected Gmail accounts start
-  with empty local mail until synchronization exists
-  ([decision](decisions.md#accounts-drive-the-engine-providers-first--2026-11-18)).
-- **Storage:** each account's `accounts/<id>/mail.sqlite` is engine-owned and
-  holds plain-text messages, their state and pending changes, ahead of the storage
-  gate. No raw MIME, attachments or search are stored yet.
-- **Composer:** a Markdown source editor (CodeMirror 6) replaces the preview's
-  textarea, with a live rendered result and rebindable formatting commands
-  ([decision](decisions.md#markdown-composer-editor--2026-11-18)). The preview is
-  still session-only; IME, VoiceOver, undo, clipboard and focus are not yet checked.
-- **Not started:** engine-owned storage, synchronization, provider mail access,
-  sending, drafts, search, attachment storage and the relay.
+  credential store (debug builds use an owner-only file store); Google OAuth with
+  full Gmail access. The live Google flow passed on a development client.
+- **Engine:** per-account SQLite storage opened and removed by the account
+  lifecycle; mailboxes with roles, labels or folders, threads and server
+  locations; Gmail read synchronization (recent headers, bodies, resumable
+  history backfill, incremental changes, cursor-expiry recovery); a durable
+  organizing outbox with undo; keyset paging; FTS5 search; MIME parsing;
+  pre-migration backups; supervised workers and a bounded shutdown.
+- **Storage gate:** passed at 100,000 messages with recorded limits; see
+  [storage-design.md](storage-design.md#storage-gate-results--2026-11-18).
+- **Not started:** pushing organizing changes to Gmail (the queue is durable and
+  waits locally), sending, drafts, attachments, search filters and the search UI,
+  HTML sanitization, the relay (`apps/relay` has in-memory routing only) and
+  IMAP/SMTP.
 
 ## M0 — Production interface acceptance
 
@@ -88,14 +86,17 @@ for automated tests. Follows build steps 1–5 of the
 - [ ] Engine threading from `References`/`In-Reply-To` (needs MIME parsing),
   conversation-level lists and actions, and Message-ID/fingerprint matching of
   copies across IMAP folders.
-- [ ] Rest of the per-account schema: parsed fields, compressed raw MIME with
-  `raw_partial`, sync scopes and cursors, outbox states, drafts, attachment
-  metadata, FTS5 index. (Messages, mailboxes, membership, threads, locations and
-  pending deltas exist: migration 0002.)
+- [x] Per-account schema: messages, mailboxes, membership, threads, locations,
+  sync scopes and cursors, outbox, and the FTS5 index (migrations 0001–0007).
+- [ ] Rest of the schema: compressed raw MIME with `raw_partial`, drafts and
+  attachment metadata.
 - [ ] Content-addressed attachment file store: temp → fsync → rename → commit,
   orphan sweep, pinning and LRU eviction.
-- [ ] Forward-only migrations with pre-migration backup, rebuildable disposable data
-  and failure handling that never resets user-authored state.
+- [x] Forward-only migrations with a pre-migration backup (newest two kept),
+  failure that leaves the database at its previous version, and a rebuildable
+  search index.
+- [ ] Show index-rebuild progress and surface a failed migration to the user
+  (the account is listed as unavailable today).
 
 ### Commands and interface integration
 
@@ -136,24 +137,29 @@ for automated tests. Follows build steps 1–5 of the
   requires reconnect after refresh credentials are rejected.
 - [ ] Notification channel health monitor with fallback to polling and a safety
   poll (exercised with fakes).
-- [ ] Bounded shutdown and safe resumption after restart.
+- [x] Bounded shutdown (workers aborted at a deadline, logs checkpointed) and
+  safe resumption after restart; worker panics are reported as failures.
 
 ### Reading, composing and search
 
 - [ ] Synthetic test fixtures for the fake providers, including malformed MIME,
   large threads and large attachments.
-- [ ] MIME parsing, text extraction and HTML sanitization in the engine
-  (dependencies need approval).
+- [x] MIME parsing and text extraction in the engine.
+- [ ] HTML sanitization in the engine (dependency needs approval).
 - [ ] Navigation, reading and threading from engine storage.
-- [ ] Local FTS5 search with sender, recipient, date, mailbox and attachment
-  filters, and visible coverage.
+- [x] Local FTS5 word search with newest-first results and sync coverage,
+  including addresses and code-like identifiers.
+- [ ] Search filters (sender, recipient, date, mailbox, attachment) and the
+  desktop search interface.
 - [ ] Composing, draft attachments and crash-recoverable local drafts.
 
 ### Storage gate
 
-- [ ] Automated tests on the real schema with fake-provider backfill: sustained
-  mixed load, checkpoint and FTS maintenance, crash and restart, multiple
-  accounts. Record results in [storage-design.md](storage-design.md).
+- [x] Automated tests on the real schema: a killed writer process loses no
+  acknowledged change, an interrupted sync resumes without loss or duplicates,
+  accounts stay independent under concurrent load and failure, a full disk is
+  refused whole, and an opt-in 100,000-message mixed-load measurement.
+  Results and limits: [storage-design.md](storage-design.md#storage-gate-results--2026-11-18).
 
 Exit: a connected Gmail account syncs recent mail and backfills history, reading
 and search work offline afterwards, local drafts and pending operations survive
@@ -183,13 +189,17 @@ polling. Record remaining limitations before inviting testers.
 
 ### Reliability
 
-- [ ] Test crashes and network loss during synchronization, draft saves and operations.
+- [ ] Test crashes and network loss during synchronization, draft saves and
+  operations. (Killed-process tests for acknowledged changes and sync exist;
+  network loss during sends and draft saves come with those features.)
 - [ ] Verify uncertain-send recovery without blind duplicate sends.
 - [ ] Test revoked or expired credentials, conflicting remote changes and recovery
   after long offline periods.
-- [ ] Verify migrations, interrupted migrations and index reconstruction without
-  losing user-authored state.
-- [ ] Measure performance against 100,000 locally indexed messages during sync.
+- [x] Verify migrations, failed migrations and index reconstruction without losing
+  stored mail. Re-check with drafts once they exist.
+- [ ] Measure performance against 100,000 locally indexed messages during sync
+  in the real application. Engine-level numbers exist (storage gate); native UI
+  feedback, memory and idle CPU in the app do not.
 
 ### Content safety
 

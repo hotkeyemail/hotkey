@@ -1,0 +1,609 @@
+//! The storage gate (docs/storage-design.md, "Experiment and decision gate"), run
+//! against the real schema with synthetic mail.
+//!
+//! Ordinary tests here check what must always hold: acknowledged work survives a
+//! killed process, an interrupted sync resumes without losing or duplicating
+//! mail, and accounts stay independent under concurrent load. The disk-full case
+//! is in `src/store/tests.rs`, which can reach a store's connection.
+//!
+//! `measure_mixed_load` is the opt-in measurement run. It records latency
+//! distributions, import rate, write-ahead log growth and cold start while a
+//! full history imports, and prints them; nothing in it asserts a speed.
+//!
+//! ```sh
+//! HOTKEY_GATE_MESSAGES=100000 cargo test --release -p hotkey-engine \
+//!     --test storage_gate measure_mixed_load -- --ignored --nocapture
+//! ```
+mod common;
+
+use std::io::{BufRead, BufReader};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::{Duration, Instant};
+
+use common::bulk_provider::BulkProvider;
+use common::{FULL_ACCESS, TestResult, label_mailboxes, profile, synthetic_message};
+use hotkey_engine::provider::{
+    Changes, ListedPage, MailProvider, ProviderError, ProviderFuture, RemoteMailbox, RemoteState,
+};
+use hotkey_engine::{
+    AccountId, Change, Command as MailCommand, Engine, MessageId, MessageTarget, Outcome,
+    PageRequest, SyncCoverage, SyncEvent, SyncSettings,
+};
+use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
+
+const ACCOUNT: AccountId = AccountId(1);
+
+fn unique_directory(label: &str) -> PathBuf {
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let path = std::env::temp_dir().join(format!(
+        "hotkey-gate-{label}-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let _ = std::fs::remove_dir_all(&path);
+    path
+}
+
+struct RemoveOnDrop(PathBuf);
+
+impl Drop for RemoveOnDrop {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn gate_settings() -> SyncSettings {
+    SyncSettings {
+        recent_messages: 200,
+        page_size: 100,
+        backfill_pages_per_pass: 1,
+        poll_interval: Duration::from_secs(3600),
+        ..SyncSettings::default()
+    }
+}
+
+fn mail_database(accounts_directory: &Path, account: AccountId) -> PathBuf {
+    accounts_directory
+        .join(account.0.to_string())
+        .join("mail.sqlite")
+}
+
+/// SQLite's own consistency check, plus the full-text index's.
+async fn assert_database_is_sound(path: &Path) -> TestResult {
+    let options = SqliteConnectOptions::new().filename(path);
+    let mut connection = SqliteConnection::connect_with(&options).await?;
+    let verdict: String = sqlx::query_scalar("PRAGMA integrity_check")
+        .fetch_one(&mut connection)
+        .await?;
+    assert_eq!(verdict, "ok", "SQLite integrity check");
+    // Raises an error if the index disagrees with the messages it covers.
+    sqlx::query("INSERT INTO mail_search (mail_search, rank) VALUES ('integrity-check', 1)")
+        .execute(&mut connection)
+        .await?;
+    Ok(())
+}
+
+// ------------------------------------------------------------ killed processes
+
+/// Starts this test binary again, running only the named ignored test as a child
+/// that works on `directory` and reports progress on stdout.
+fn spawn_child(test: &str, directory: &Path) -> std::io::Result<Child> {
+    Command::new(std::env::current_exe()?)
+        .args([
+            "--ignored",
+            "--exact",
+            test,
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env("HOTKEY_GATE_DIR", directory)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+}
+
+/// Reads the child's output until `wanted` lines starting with `prefix` have been
+/// seen, then kills it with SIGKILL: no shutdown code runs. Returns the numbers
+/// after the prefix, in order.
+fn kill_after(child: &mut Child, prefix: &str, wanted: usize) -> Result<Vec<u64>, String> {
+    let stdout = child.stdout.take().ok_or("the child has no stdout")?;
+    let mut seen = Vec::new();
+    for line in BufReader::new(stdout).lines() {
+        let line = line.map_err(|error| error.to_string())?;
+        if let Some(number) = line.strip_prefix(prefix) {
+            seen.push(
+                number
+                    .trim()
+                    .parse()
+                    .map_err(|_| format!("bad line {line:?}"))?,
+            );
+            if seen.len() == wanted {
+                break;
+            }
+        }
+    }
+    child.kill().map_err(|error| error.to_string())?;
+    child.wait().map_err(|error| error.to_string())?;
+    if seen.len() < wanted {
+        return Err(format!(
+            "the child stopped after {} of {wanted} reports",
+            seen.len()
+        ));
+    }
+    Ok(seen)
+}
+
+/// Child: organize one message after another, reporting each acknowledged one.
+#[tokio::test]
+#[ignore = "runs as the child of acknowledged_changes_survive_a_killed_process"]
+async fn gate_child_organize() -> TestResult {
+    let Ok(directory) = std::env::var("HOTKEY_GATE_DIR") else {
+        return Ok(());
+    };
+    let engine = Engine::new(PathBuf::from(directory));
+    engine
+        .open_account(ACCOUNT, profile("Gate", FULL_ACCESS))
+        .await?;
+    let mailboxes = engine.add_mailboxes(ACCOUNT, &label_mailboxes()).await?;
+    let messages: Vec<_> = (1..=2000)
+        .map(|index| synthetic_message(index, "Gate", &[mailboxes[0]]))
+        .collect();
+    engine.add_messages(ACCOUNT, &messages).await?;
+    println!("READY");
+    for number in 1..=2000_u32 {
+        let target = MessageTarget {
+            account_id: ACCOUNT,
+            message_id: MessageId(number),
+        };
+        let command = MailCommand {
+            target,
+            change: Change::SetUnread(false),
+        };
+        // Acknowledged means durable: only now is it reported.
+        let outcome = engine.execute(command).await?;
+        assert!(matches!(outcome, Outcome::Recorded { .. }));
+        println!("ACK {number}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn acknowledged_changes_survive_a_killed_process() -> TestResult {
+    let directory = unique_directory("organize");
+    let _cleanup = RemoveOnDrop(directory.clone());
+    let mut child = spawn_child("gate_child_organize", &directory)?;
+    let acknowledged = kill_after(&mut child, "ACK ", 60)?;
+
+    let engine = Engine::new(directory.clone());
+    engine
+        .open_account(ACCOUNT, profile("Gate", FULL_ACCESS))
+        .await?;
+    for number in acknowledged.iter().copied() {
+        let id = u32::try_from(number)?;
+        let message = engine.message(ACCOUNT, MessageId(id)).await?;
+        assert!(
+            !message.state.unread,
+            "acknowledged change {number} was lost"
+        );
+    }
+    // At least the acknowledged operations are queued for the provider. One more
+    // may exist if the kill landed between its commit and its report.
+    let queued = engine.unsent_work(ACCOUNT).await?.pending_operations;
+    assert!(
+        u64::from(queued) >= acknowledged.len() as u64,
+        "{queued} queued but {} were acknowledged",
+        acknowledged.len()
+    );
+    engine.shutdown(Duration::from_secs(1)).await;
+    assert_database_is_sound(&mail_database(&directory, ACCOUNT)).await
+}
+
+/// Child: synchronize a large mailbox pass after pass, reporting each pass.
+#[tokio::test]
+#[ignore = "runs as the child of an_interrupted_sync_resumes_without_losing_or_duplicating_mail"]
+async fn gate_child_sync() -> TestResult {
+    let Ok(directory) = std::env::var("HOTKEY_GATE_DIR") else {
+        return Ok(());
+    };
+    let engine = Engine::new(PathBuf::from(directory));
+    engine
+        .open_account(ACCOUNT, profile("Gate", FULL_ACCESS))
+        .await?;
+    let provider = BulkProvider::new(SYNC_MESSAGES);
+    println!("READY");
+    for pass in 1_u64.. {
+        engine
+            .synchronize_once(ACCOUNT, &provider, gate_settings())
+            .await?;
+        println!("PASS {pass}");
+    }
+    Ok(())
+}
+
+const SYNC_MESSAGES: u64 = 3000;
+
+#[tokio::test]
+async fn an_interrupted_sync_resumes_without_losing_or_duplicating_mail() -> TestResult {
+    let directory = unique_directory("sync");
+    let _cleanup = RemoveOnDrop(directory.clone());
+    let mut child = spawn_child("gate_child_sync", &directory)?;
+    kill_after(&mut child, "PASS ", 4)?;
+
+    assert_database_is_sound(&mail_database(&directory, ACCOUNT)).await?;
+    let engine = Engine::new(directory.clone());
+    engine
+        .open_account(ACCOUNT, profile("Gate", FULL_ACCESS))
+        .await?;
+    let provider = BulkProvider::new(SYNC_MESSAGES);
+    for _ in 0..100 {
+        engine
+            .synchronize_once(ACCOUNT, &provider, gate_settings())
+            .await?;
+        if engine.sync_coverage(ACCOUNT).await? == SyncCoverage::Complete {
+            break;
+        }
+    }
+
+    assert_eq!(engine.sync_coverage(ACCOUNT).await?, SyncCoverage::Complete);
+    let page = engine.inbox(ACCOUNT, PageRequest::newest(1)?).await?;
+    assert_eq!(
+        u64::from(page.total),
+        SYNC_MESSAGES,
+        "no mail lost or duplicated"
+    );
+    engine.shutdown(Duration::from_secs(1)).await;
+    assert_database_is_sound(&mail_database(&directory, ACCOUNT)).await
+}
+
+// ------------------------------------------------------------- several accounts
+
+/// A provider that always fails permanently.
+struct RejectingProvider;
+
+impl MailProvider for RejectingProvider {
+    fn capabilities(&self) -> hotkey_engine::Capabilities {
+        FULL_ACCESS
+    }
+    fn mailboxes(&self) -> ProviderFuture<'_, Vec<RemoteMailbox>> {
+        Box::pin(async { Err(ProviderError::Failed) })
+    }
+    fn scopes(&self) -> ProviderFuture<'_, Vec<String>> {
+        Box::pin(async { Err(ProviderError::Failed) })
+    }
+    fn current_cursor<'a>(&'a self, _: &'a str) -> ProviderFuture<'a, String> {
+        Box::pin(async { Err(ProviderError::Failed) })
+    }
+    fn changes_since<'a>(&'a self, _: &'a str, _: &'a str) -> ProviderFuture<'a, Changes> {
+        Box::pin(async { Err(ProviderError::Failed) })
+    }
+    fn list<'a>(
+        &'a self,
+        _: &'a str,
+        _: Option<&'a str>,
+        _: u32,
+    ) -> ProviderFuture<'a, ListedPage> {
+        Box::pin(async { Err(ProviderError::Failed) })
+    }
+    fn states<'a>(&'a self, _: &'a str, _: &'a [String]) -> ProviderFuture<'a, Vec<RemoteState>> {
+        Box::pin(async { Err(ProviderError::Failed) })
+    }
+    fn raw<'a>(&'a self, _: &'a str, _: &'a str) -> ProviderFuture<'a, Vec<u8>> {
+        Box::pin(async { Err(ProviderError::Failed) })
+    }
+}
+
+async fn wait_until_complete(engine: &Engine, account: AccountId) -> TestResult {
+    let deadline = Instant::now() + Duration::from_secs(120);
+    while engine.sync_coverage(account).await? != SyncCoverage::Complete {
+        if Instant::now() > deadline {
+            return Err(format!("account {} did not finish syncing", account.0).into());
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    Ok(())
+}
+
+async fn total(engine: &Engine, account: AccountId) -> Result<u32, Box<dyn std::error::Error>> {
+    Ok(engine.inbox(account, PageRequest::newest(1)?).await?.total)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn accounts_syncing_together_stay_independent_even_when_one_fails() -> TestResult {
+    let directory = unique_directory("accounts");
+    let _cleanup = RemoveOnDrop(directory.clone());
+    let engine = Engine::new(directory.clone());
+    let (a, b, failing) = (AccountId(1), AccountId(2), AccountId(3));
+    for account in [a, b, failing] {
+        engine
+            .open_account(account, profile("Gate", FULL_ACCESS))
+            .await?;
+    }
+    let provider_a = Arc::new(BulkProvider::new(600));
+    let provider_b = Arc::new(BulkProvider::new(400));
+    let (events, mut received) = tokio::sync::mpsc::unbounded_channel();
+    let observer = Arc::new(move |account: AccountId, event: SyncEvent| {
+        let _ = events.send((account, event));
+    });
+    let settings = SyncSettings {
+        backfill_pages_per_pass: 4,
+        ..gate_settings()
+    };
+    engine
+        .start_sync(a, provider_a, settings, observer.clone())
+        .await?;
+    engine
+        .start_sync(
+            b,
+            Arc::clone(&provider_b) as Arc<dyn MailProvider>,
+            settings,
+            observer.clone(),
+        )
+        .await?;
+    engine
+        .start_sync(failing, Arc::new(RejectingProvider), settings, observer)
+        .await?;
+
+    wait_until_complete(&engine, a).await?;
+    wait_until_complete(&engine, b).await?;
+
+    assert_eq!(total(&engine, a).await?, 600);
+    assert_eq!(total(&engine, b).await?, 400);
+    assert_eq!(
+        total(&engine, failing).await?,
+        0,
+        "the failing account stored nothing"
+    );
+    let failed = std::iter::from_fn(|| received.try_recv().ok())
+        .any(|event| event == (failing, SyncEvent::Failed));
+    assert!(failed, "the failure was reported for its own account");
+    // Content never crosses accounts: message 600 exists only in the larger one.
+    assert_eq!(engine.search(a, "600", 5).await?.messages.len(), 1);
+    assert!(engine.search(b, "600", 5).await?.messages.is_empty());
+
+    // Removing one account mid-flight leaves the others syncing normally.
+    engine.remove_account(a).await?;
+    provider_b.deliver(10);
+    engine.sync_now(b).await;
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while total(&engine, b).await? != 410 {
+        assert!(
+            Instant::now() < deadline,
+            "account b never received the new mail"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(
+        !directory.join("1").exists(),
+        "the removed account's mail is gone"
+    );
+    assert_eq!(total(&engine, failing).await?, 0);
+    engine.shutdown(Duration::from_secs(5)).await;
+    Ok(())
+}
+
+// ---------------------------------------------------------------- measurements
+
+/// Sorted latencies in microseconds.
+#[derive(Default)]
+struct Samples(Vec<u64>);
+
+impl Samples {
+    fn record(&mut self, started: Instant) {
+        self.0
+            .push(u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX));
+    }
+
+    fn percentile(&self, percent: usize) -> u64 {
+        let mut sorted = self.0.clone();
+        sorted.sort_unstable();
+        match sorted.len() {
+            0 => 0,
+            length => sorted[(length * percent / 100).min(length - 1)],
+        }
+    }
+
+    fn summary(&self, name: &str) -> String {
+        format!(
+            "{name:<22} n={:<6} p50={:>7}us p95={:>7}us p99={:>7}us max={:>8}us",
+            self.0.len(),
+            self.percentile(50),
+            self.percentile(95),
+            self.percentile(99),
+            self.0.iter().copied().max().unwrap_or(0)
+        )
+    }
+}
+
+fn file_size(path: &Path) -> u64 {
+    std::fs::metadata(path).map_or(0, |metadata| metadata.len())
+}
+
+fn shell(program: &str, args: &[&str]) -> String {
+    Command::new(program)
+        .args(args)
+        .output()
+        .ok()
+        .and_then(|output| String::from_utf8(output.stdout).ok())
+        .map_or_else(|| "unknown".to_owned(), |text| text.trim().to_owned())
+}
+
+/// This process's resident memory in kilobytes.
+fn resident_kilobytes() -> u64 {
+    shell("ps", &["-o", "rss=", "-p", &std::process::id().to_string()])
+        .parse()
+        .unwrap_or(0)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "opt-in measurement; see the module documentation"]
+async fn measure_mixed_load() -> TestResult {
+    let messages: u64 = std::env::var("HOTKEY_GATE_MESSAGES")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(20_000);
+    let directory = unique_directory("measure");
+    let _cleanup = RemoveOnDrop(directory.clone());
+    let database = mail_database(&directory, ACCOUNT);
+    let write_ahead_log = database.with_extension("sqlite-wal");
+    let settings = SyncSettings {
+        backfill_pages_per_pass: 10,
+        ..gate_settings()
+    };
+
+    let engine = Arc::new(Engine::new(directory.clone()));
+    engine
+        .open_account(ACCOUNT, profile("Gate", FULL_ACCESS))
+        .await?;
+    let provider = Arc::new(BulkProvider::new(messages));
+    let observer = Arc::new(|_: AccountId, _: SyncEvent| {});
+    let started = Instant::now();
+    engine
+        .start_sync(
+            ACCOUNT,
+            Arc::clone(&provider) as Arc<dyn MailProvider>,
+            settings,
+            observer,
+        )
+        .await?;
+
+    // The foreground: a person reading, searching and organizing while it imports.
+    let (mut inbox, mut search, mut write) =
+        (Samples::default(), Samples::default(), Samples::default());
+    let (mut peak_log, mut peak_rss, mut iterations) = (0_u64, 0_u64, 0_u32);
+    let mut organized_unread = false;
+    loop {
+        let timer = Instant::now();
+        let page = engine.inbox(ACCOUNT, PageRequest::newest(50)?).await?;
+        inbox.record(timer);
+
+        let timer = Instant::now();
+        engine.search(ACCOUNT, "report", 25).await?;
+        search.record(timer);
+
+        if let Some(newest) = page.messages.first() {
+            organized_unread = !organized_unread;
+            let command = MailCommand {
+                target: MessageTarget {
+                    account_id: ACCOUNT,
+                    message_id: newest.id,
+                },
+                change: Change::SetUnread(organized_unread),
+            };
+            let timer = Instant::now();
+            // A durable save: acknowledged only once committed and queued.
+            if matches!(engine.execute(command).await?, Outcome::Recorded { .. }) {
+                write.record(timer);
+            }
+        }
+        peak_log = peak_log.max(file_size(&write_ahead_log));
+        if iterations % 50 == 0 {
+            peak_rss = peak_rss.max(resident_kilobytes());
+        }
+        if iterations == 200 {
+            provider.deliver(50);
+        }
+        iterations += 1;
+        let finished = engine.sync_coverage(ACCOUNT).await? == SyncCoverage::Complete
+            && u64::from(page.total) >= messages + 50;
+        if finished || started.elapsed() > Duration::from_secs(3 * 60 * 60) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let import_seconds = started.elapsed().as_secs_f64();
+    let imported = provider.count();
+
+    let before_shutdown = file_size(&database) + file_size(&write_ahead_log);
+    engine.shutdown(Duration::from_secs(10)).await;
+    let database_bytes = file_size(&database);
+    let log_after_close = file_size(&write_ahead_log);
+
+    // Cold start: a new process's first look at the stored mail.
+    let relaunched = Engine::new(directory.clone());
+    let timer = Instant::now();
+    relaunched
+        .open_account(ACCOUNT, profile("Gate", FULL_ACCESS))
+        .await?;
+    let opened = timer.elapsed();
+    let timer = Instant::now();
+    let first_page = relaunched.inbox(ACCOUNT, PageRequest::newest(50)?).await?;
+    let cold_inbox = timer.elapsed();
+    let timer = Instant::now();
+    let found = relaunched.search(ACCOUNT, "account_id", 25).await?;
+    let cold_search = timer.elapsed();
+    let timer = Instant::now();
+    relaunched.search(ACCOUNT, "account_id", 25).await?;
+    let warm_search = timer.elapsed();
+
+    println!("\n=== storage gate: mixed load ===");
+    println!(
+        "hardware: {} | {} {} | {} build",
+        shell("sysctl", &["-n", "machdep.cpu.brand_string"]),
+        shell("sw_vers", &["-productName"]),
+        shell("sw_vers", &["-productVersion"]),
+        if cfg!(debug_assertions) {
+            "debug"
+        } else {
+            "release"
+        }
+    );
+    println!(
+        "sqlite: {}",
+        sqlx::query_scalar::<_, String>("SELECT sqlite_version()")
+            .fetch_one(&mut SqliteConnection::connect("sqlite::memory:").await?)
+            .await?
+    );
+    println!("settings: {settings:?}");
+    println!("messages: {imported} (50 arrived mid-import), foreground iterations: {iterations}");
+    println!(
+        "import: {import_seconds:.1}s = {:.0} messages/s",
+        imported as f64 / import_seconds
+    );
+    println!("{}", inbox.summary("inbox page (50)"));
+    println!("{}", search.summary("search 'report' (25)"));
+    println!("{}", write.summary("durable organize write"));
+    println!(
+        "storage: database {:.1} MiB ({:.0} bytes/message), peak log {:.1} MiB, log before close {:.1} MiB, after close {} bytes",
+        database_bytes as f64 / 1_048_576.0,
+        database_bytes as f64 / imported as f64,
+        peak_log as f64 / 1_048_576.0,
+        before_shutdown.saturating_sub(database_bytes) as f64 / 1_048_576.0,
+        log_after_close
+    );
+    println!("peak resident memory: {:.0} MiB", peak_rss as f64 / 1024.0);
+    println!(
+        "cold start: open {:?}, first inbox page {:?}, first search {:?}, repeat search {:?} ({} found)",
+        opened,
+        cold_inbox,
+        cold_search,
+        warm_search,
+        found.messages.len()
+    );
+    println!("targets (provisional): inbox usable < 2000ms, key feedback < 50ms, search < 200ms");
+    let misses = [
+        ("cold inbox", cold_inbox.as_micros() > 2_000_000),
+        ("inbox p95", inbox.percentile(95) > 50_000),
+        ("write p95", write.percentile(95) > 50_000),
+        ("search p95", search.percentile(95) > 200_000),
+    ];
+    for (name, missed) in misses {
+        println!("  {name}: {}", if missed { "MISSED" } else { "met" });
+    }
+
+    assert_eq!(
+        first_page.total as u64, imported,
+        "every message was stored once"
+    );
+    assert_eq!(
+        log_after_close, 0,
+        "closing folds the log into the database"
+    );
+    assert!(
+        !found.messages.is_empty(),
+        "code-like identifiers are searchable"
+    );
+    assert_database_is_sound(&database).await
+}

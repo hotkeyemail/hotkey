@@ -334,3 +334,28 @@ lint, types, and binding drift), SQLx metadata drift, and the production fronten
 build. The outbox integration tests exercise restart, lost replies, coalescing,
 rejection, retry, discard, undo, and worker wakeup. Live Gmail and native desktop
 interaction were outside this verification.
+
+## Storage gate and engine robustness
+
+The ordinary suite includes the gate's deterministic cases: a killed writer process
+loses no acknowledged change, an interrupted sync resumes without loss or
+duplicates, accounts stay independent under concurrent load and failure, and a full
+disk is refused whole. They start this test binary again as a child, so they take
+about 15 seconds because every commit is fsynced.
+
+The 100,000-message measurement is opt-in. It prints latency distributions, import
+rate, write-ahead log growth, memory and cold start, and asserts correctness only:
+
+```sh
+HOTKEY_GATE_MESSAGES=100000 cargo test --release -p hotkey-engine \
+  --test storage_gate measure_mixed_load -- --ignored --nocapture
+```
+
+Use a release build, close other heavy work while it runs (about 6 minutes), and
+record the result in [storage-design.md](storage-design.md) when it changes.
+
+Before a migration changes an existing database, a copy is kept beside it as
+`<file>.backup-v<version>` (the newest two). To undo a bad migration, quit the app
+and replace `mail.sqlite` with the backup; delete the `-wal` and `-shm` files next
+to it first.
+

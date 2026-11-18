@@ -4,6 +4,7 @@
     reason = "each test binary uses a different part of this helper"
 )]
 
+pub mod bulk_provider;
 pub mod fake_provider;
 
 use std::error::Error as StdError;
