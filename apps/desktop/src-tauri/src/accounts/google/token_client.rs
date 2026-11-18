@@ -27,6 +27,8 @@ pub struct ClientCredentials {
 pub struct TokenResponse {
     pub refresh_token: Option<String>,
     pub id_token: Option<String>,
+    /// The scopes actually granted, space-separated. The user may untick some.
+    pub scope: Option<String>,
 }
 
 #[derive(Deserialize)]

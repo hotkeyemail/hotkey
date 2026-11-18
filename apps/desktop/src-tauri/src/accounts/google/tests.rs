@@ -41,6 +41,8 @@ enum TokenReply {
         audience: String,
         omit_refresh_token: bool,
         omit_id_token: bool,
+        /// The `scope` Google reports granting; `None` omits the field.
+        granted_scope: Option<String>,
     },
     Raw(u16, String),
 }
@@ -51,9 +53,13 @@ impl TokenReply {
             audience: CLIENT_ID.to_owned(),
             omit_refresh_token: false,
             omit_id_token: false,
+            granted_scope: Some(GRANTED_SCOPES.to_owned()),
         }
     }
 }
+
+const GRANTED_SCOPES: &str =
+    "openid https://www.googleapis.com/auth/userinfo.email https://mail.google.com/";
 
 struct FakeGoogleState {
     token_reply: TokenReply,
@@ -159,6 +165,7 @@ fn token_response(state: &FakeGoogleState) -> (u16, String) {
             audience,
             omit_refresh_token,
             omit_id_token,
+            granted_scope,
         } => {
             let mut body = serde_json::Map::new();
             if !omit_refresh_token {
@@ -174,6 +181,9 @@ fn token_response(state: &FakeGoogleState) -> (u16, String) {
                     "email": "person@example.invalid",
                 });
                 body.insert("id_token".into(), json!(id_token(&claims)));
+            }
+            if let Some(scope) = granted_scope {
+                body.insert("scope".into(), json!(scope));
             }
             (200, serde_json::Value::Object(body).to_string())
         }
@@ -353,7 +363,7 @@ async fn a_successful_sign_in_returns_the_verified_identity_and_refresh_token() 
 }
 
 #[tokio::test]
-async fn the_authorization_request_uses_pkce_state_nonce_and_identity_only_scopes() -> TestResult {
+async fn the_authorization_request_uses_pkce_state_nonce_and_gmail_scopes() -> TestResult {
     let google = FakeGoogle::start().await?;
     let browser = FakeBrowser::new(Browser::Approves, &google);
 
@@ -363,7 +373,7 @@ async fn the_authorization_request_uses_pkce_state_nonce_and_identity_only_scope
     let query: HashMap<String, String> = url.query_pairs().into_owned().collect();
     assert_eq!(query["client_id"], CLIENT_ID);
     assert_eq!(query["response_type"], "code");
-    assert_eq!(query["scope"], "openid email");
+    assert_eq!(query["scope"], "openid email https://mail.google.com/");
     assert_eq!(query["code_challenge_method"], "S256");
     assert_eq!(query["access_type"], "offline");
     assert_eq!(query["prompt"], "consent");
@@ -466,11 +476,13 @@ async fn token_endpoint_failures_and_incomplete_responses_fail_the_attempt() -> 
             audience: CLIENT_ID.to_owned(),
             omit_refresh_token: true,
             omit_id_token: false,
+            granted_scope: Some(GRANTED_SCOPES.to_owned()),
         },
         TokenReply::Success {
             audience: CLIENT_ID.to_owned(),
             omit_refresh_token: false,
             omit_id_token: true,
+            granted_scope: Some(GRANTED_SCOPES.to_owned()),
         },
     ];
     for reply in replies {
@@ -486,12 +498,41 @@ async fn token_endpoint_failures_and_incomplete_responses_fail_the_attempt() -> 
 }
 
 #[tokio::test]
+async fn a_sign_in_without_gmail_access_is_declined_and_its_token_revoked() -> TestResult {
+    let ungranted_scopes = [
+        None,
+        Some("openid https://www.googleapis.com/auth/userinfo.email".to_owned()),
+        // A different Gmail scope is not full access.
+        Some("openid https://www.googleapis.com/auth/gmail.readonly".to_owned()),
+    ];
+    for granted_scope in ungranted_scopes {
+        let google = FakeGoogle::start().await?;
+        google.reply_to_token_requests_with(TokenReply::Success {
+            audience: CLIENT_ID.to_owned(),
+            omit_refresh_token: false,
+            omit_id_token: false,
+            granted_scope,
+        });
+        let browser = FakeBrowser::new(Browser::Approves, &google);
+
+        let result = authorize(&provider(&google, &browser), None).await.err();
+
+        assert_eq!(result, Some(ProviderError::Denied));
+        let revocations = google.revoke_requests();
+        assert_eq!(revocations.len(), 1);
+        assert_eq!(revocations[0]["token"], REFRESH_TOKEN);
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn an_id_token_for_another_client_is_rejected() -> TestResult {
     let google = FakeGoogle::start().await?;
     google.reply_to_token_requests_with(TokenReply::Success {
         audience: "someone-elses-client".to_owned(),
         omit_refresh_token: false,
         omit_id_token: false,
+        granted_scope: Some(GRANTED_SCOPES.to_owned()),
     });
     let browser = FakeBrowser::new(Browser::Approves, &google);
 

@@ -5,8 +5,10 @@
 //! the account identity is the `iss`/`sub` of the returned ID token. The stored
 //! credential is the refresh token, which only ever lives in the OS credential store.
 //!
-//! The first milestone requests identity only (`openid email`). Gmail scopes are
-//! restricted and unused until synchronization exists, so they are added with it.
+//! Sign-in requests identity plus full Gmail access (`https://mail.google.com/`)
+//! in one consent, so a connected account can synchronize without asking again.
+//! Google lets the user untick Gmail access; such a sign-in is declined and its
+//! token revoked rather than stored as a half-usable account.
 mod development_file;
 mod identity;
 mod loopback;
@@ -37,7 +39,10 @@ use super::{
 const AUTHORIZATION_ENDPOINT: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_ENDPOINT: &str = "https://oauth2.googleapis.com/token";
 const REVOCATION_ENDPOINT: &str = "https://oauth2.googleapis.com/revoke";
-const SCOPES: &str = "openid email";
+/// Full Gmail access, including permanent deletion. A restricted scope: official
+/// distribution needs Google's verification (see docs/decisions.md).
+const GMAIL_SCOPE: &str = "https://mail.google.com/";
+const SCOPES: &str = "openid email https://mail.google.com/";
 
 const CLIENT_ID_VARIABLE: &str = "HOTKEY_GOOGLE_CLIENT_ID";
 const CLIENT_SECRET_VARIABLE: &str = "HOTKEY_GOOGLE_CLIENT_SECRET";
@@ -145,6 +150,12 @@ impl GoogleProvider {
         // `prompt=consent` makes Google return a refresh token; without one the
         // account could not stay connected.
         let refresh_token = tokens.refresh_token.ok_or(ProviderError::Failed)?;
+        if !grants_gmail_access(tokens.scope.as_deref()) {
+            // Best effort: the token was never stored, and the attempt is reported
+            // as declined either way.
+            let _ = self.http.revoke(refresh_token).await;
+            return Err(ProviderError::Denied);
+        }
         let account = verify_id_token(&id_token, self.http.client_id(), &nonce, unix_time()?)
             .map_err(|_| ProviderError::Failed)?;
         Ok(AuthorizedAccount {
@@ -204,6 +215,11 @@ impl IdentityProvider for GoogleProvider {
             self.http.revoke(token).await
         })
     }
+}
+
+/// Whether the space-separated `scope` Google reports granting includes Gmail.
+fn grants_gmail_access(granted: Option<&str>) -> bool {
+    granted.is_some_and(|scopes| scopes.split(' ').any(|scope| scope == GMAIL_SCOPE))
 }
 
 /// Seconds since the Unix epoch. A clock before the epoch is a failure, not zero,

@@ -30,7 +30,8 @@ const accountMessages = {
   accountNotFound: "This account is no longer available.",
   identityMismatch:
     "That Google account is not the one being reconnected. Sign in with the original account.",
-  authorizationDenied: "Sign-in was declined. The account was not changed.",
+  authorizationDenied:
+    "Sign-in was declined, or Gmail access was not granted. Hotkey needs Gmail access to work with your mail. The account was not changed.",
   authorizationTimedOut: "Sign-in took too long and was stopped. Try again.",
   authorizationCancelled: "Sign-in was cancelled.",
   providerUnavailable:
