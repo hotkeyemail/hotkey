@@ -105,6 +105,32 @@ impl Engine {
         delete_directory(self.account_directory(id)).await
     }
 
+    /// Stops every worker and closes every account, for application exit.
+    ///
+    /// Workers get until `grace` to finish; any still running then are aborted.
+    /// That is safe: writes are transactions, queued changes stay in the durable
+    /// outbox, and synchronization resumes from its saved checkpoints next
+    /// launch. Closing folds each write-ahead log into its database. The engine
+    /// has no open accounts afterwards.
+    pub async fn shutdown(&self, grace: std::time::Duration) {
+        let deadline = tokio::time::Instant::now() + grace;
+        let _membership = self.membership.lock().await;
+        let workers = std::mem::take(&mut *self.workers.lock().await);
+        for worker in workers.into_values() {
+            worker.stop_by(deadline).await;
+        }
+        let accounts = match self.accounts_mut() {
+            Ok(mut open) => std::mem::take(&mut *open),
+            Err(_) => return,
+        };
+        for open in accounts.values() {
+            if let Some(store) = &open.store {
+                let _synchronization = store.synchronization.lock().await;
+                store.close().await;
+            }
+        }
+    }
+
     /// Deletes the mail of every account not in `known`: what an interrupted
     /// removal left behind. Directories the engine did not name are left alone.
     ///

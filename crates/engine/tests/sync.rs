@@ -675,3 +675,137 @@ async fn pausing_backfill_keeps_incremental_changes_running() -> TestResult {
     test.engine.stop_sync(ACCOUNT).await;
     Ok(())
 }
+
+/// A provider whose requests misbehave in a chosen way.
+enum Misbehavior {
+    Panic,
+    /// Never answers, as a stalled connection would.
+    Hang,
+}
+
+struct BrokenProvider(Misbehavior);
+
+impl BrokenProvider {
+    async fn misbehave<T>(&self) -> Result<T, ProviderError> {
+        match self.0 {
+            Misbehavior::Panic => panic!("a provider bug"),
+            Misbehavior::Hang => std::future::pending().await,
+        }
+    }
+}
+
+impl MailProvider for BrokenProvider {
+    fn capabilities(&self) -> hotkey_engine::Capabilities {
+        common::FULL_ACCESS
+    }
+    fn mailboxes(
+        &self,
+    ) -> hotkey_engine::provider::ProviderFuture<'_, Vec<hotkey_engine::provider::RemoteMailbox>>
+    {
+        Box::pin(self.misbehave())
+    }
+    fn scopes(&self) -> hotkey_engine::provider::ProviderFuture<'_, Vec<String>> {
+        Box::pin(self.misbehave())
+    }
+    fn current_cursor<'a>(
+        &'a self,
+        _: &'a str,
+    ) -> hotkey_engine::provider::ProviderFuture<'a, String> {
+        Box::pin(self.misbehave())
+    }
+    fn changes_since<'a>(
+        &'a self,
+        _: &'a str,
+        _: &'a str,
+    ) -> hotkey_engine::provider::ProviderFuture<'a, hotkey_engine::provider::Changes> {
+        Box::pin(self.misbehave())
+    }
+    fn list<'a>(
+        &'a self,
+        _: &'a str,
+        _: Option<&'a str>,
+        _: u32,
+    ) -> hotkey_engine::provider::ProviderFuture<'a, hotkey_engine::provider::ListedPage> {
+        Box::pin(self.misbehave())
+    }
+    fn states<'a>(
+        &'a self,
+        _: &'a str,
+        _: &'a [String],
+    ) -> hotkey_engine::provider::ProviderFuture<'a, Vec<hotkey_engine::provider::RemoteState>>
+    {
+        Box::pin(self.misbehave())
+    }
+    fn raw<'a>(
+        &'a self,
+        _: &'a str,
+        _: &'a str,
+    ) -> hotkey_engine::provider::ProviderFuture<'a, Vec<u8>> {
+        Box::pin(self.misbehave())
+    }
+}
+
+#[tokio::test]
+async fn a_panicking_worker_is_reported_as_failed_instead_of_silently_dying() -> TestResult {
+    let test = TestEngine::new();
+    test.engine
+        .open_account(ACCOUNT, profile("Broken", common::FULL_ACCESS))
+        .await?;
+    let (events, mut received) = mpsc::unbounded_channel();
+    let observer = Arc::new(move |account: AccountId, event: SyncEvent| {
+        let _ = events.send((account, event));
+    });
+
+    test.engine
+        .start_sync(
+            ACCOUNT,
+            Arc::new(BrokenProvider(Misbehavior::Panic)),
+            settings(),
+            observer,
+        )
+        .await?;
+
+    let mut last = None;
+    while let Ok(Some(event)) = tokio::time::timeout(Duration::from_secs(5), received.recv()).await
+    {
+        last = Some(event);
+        if event.1 == SyncEvent::Failed {
+            break;
+        }
+    }
+    assert_eq!(last, Some((ACCOUNT, SyncEvent::Failed)));
+    assert!(!test.engine.can_push_changes(ACCOUNT).await);
+    Ok(())
+}
+
+#[tokio::test]
+async fn shutdown_aborts_a_hung_worker_at_the_deadline_and_keeps_mail() -> TestResult {
+    let test = TestEngine::new().with_account(1, "Hung", 3).await?;
+    let observer = Arc::new(|_: AccountId, _: SyncEvent| {});
+    test.engine
+        .start_sync(
+            ACCOUNT,
+            Arc::new(BrokenProvider(Misbehavior::Hang)),
+            settings(),
+            observer,
+        )
+        .await?;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+
+    let started = std::time::Instant::now();
+    test.engine.shutdown(Duration::from_millis(200)).await;
+
+    assert!(
+        started.elapsed() < Duration::from_secs(3),
+        "shutdown is bounded"
+    );
+    assert!(test.engine.accounts().is_empty());
+    // The mail is in the closed database: a new engine over the directory sees it.
+    let relaunched = Engine::new(test.accounts_directory.clone());
+    relaunched
+        .open_account(ACCOUNT, profile("Hung", common::FULL_ACCESS))
+        .await?;
+    let page = relaunched.inbox(ACCOUNT, PageRequest::newest(10)?).await?;
+    assert_eq!(page.total, 3);
+    Ok(())
+}

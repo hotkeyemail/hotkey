@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
+use tokio::time::Instant;
 
 use super::pass::synchronize;
 use super::{SyncActivity, SyncEvent, SyncFailure, SyncObserver, SyncSettings};
@@ -58,6 +59,20 @@ impl Worker {
         let _ = self.task.await;
     }
 
+    /// Like [`Worker::stop`], but gives up at `deadline` and aborts the task. A
+    /// pass interrupted this way is safe: every write is a transaction and the
+    /// next start resumes from the saved checkpoints.
+    pub(crate) async fn stop_by(mut self, deadline: Instant) {
+        let _ = self.stop.send(true);
+        if tokio::time::timeout_at(deadline, &mut self.task)
+            .await
+            .is_err()
+        {
+            self.task.abort();
+            let _ = self.task.await;
+        }
+    }
+
     pub(crate) fn spawn(
         account: AccountId,
         store: Arc<AccountStore>,
@@ -81,7 +96,8 @@ fn spawn_worker(
     let (backfill_paused, paused) = watch::channel(false);
     let wake = Arc::new(Notify::new());
     let woken = Arc::clone(&wake);
-    let task = tokio::spawn(async move {
+    let supervisor_observer = Arc::clone(&observer);
+    let run = tokio::spawn(async move {
         let mut failures: u32 = 0;
         let report = |activity| observer(account, SyncEvent::Activity(activity));
         loop {
@@ -133,6 +149,15 @@ fn spawn_worker(
             if *stopped.borrow() {
                 return;
             }
+        }
+    });
+    // A panic ends the loop without a final event, which would leave the account
+    // looking healthy forever. The supervisor reports it as a failure instead.
+    let task = tokio::spawn(async move {
+        if let Err(error) = run.await
+            && error.is_panic()
+        {
+            supervisor_observer(account, SyncEvent::Failed);
         }
     });
     Worker {

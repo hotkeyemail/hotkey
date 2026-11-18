@@ -131,7 +131,13 @@ impl AccountStore {
     /// and writes fail with `Unavailable`.
     pub(crate) async fn close(&self) {
         let writer = self.writer.lock().await.take();
-        if let Some(writer) = writer {
+        if let Some(mut writer) = writer {
+            // Fold the write-ahead log into the database so a closed account is
+            // one self-contained file. Best effort: the log is replayed on the
+            // next open if this fails.
+            let _ = sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
+                .execute(&mut writer)
+                .await;
             // A failed close still drops the connection, releasing the file.
             let _ = writer.close().await;
         }

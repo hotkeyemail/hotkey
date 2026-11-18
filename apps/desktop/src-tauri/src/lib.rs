@@ -212,8 +212,27 @@ pub fn run() -> Result<(), &'static str> {
             Ok(())
         })
         .invoke_handler(invoke_handler)
-        .run(tauri::generate_context!())
-        .map_err(|_| "desktop startup failed")
+        .build(tauri::generate_context!())
+        .map_err(|_| "desktop startup failed")?
+        .run(|app, event| {
+            if matches!(event, tauri::RunEvent::Exit) {
+                shut_down_mail(app);
+            }
+        });
+    Ok(())
+}
+
+/// How long workers get to finish a request before exit aborts them.
+const SHUTDOWN_GRACE: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// Stops synchronization and closes every account's database on exit, so each
+/// closed database is one self-contained file. Unfinished work is safe to abort:
+/// see `Engine::shutdown`.
+fn shut_down_mail(app: &tauri::AppHandle) {
+    use tauri::Manager;
+    if let Some(engine) = app.try_state::<std::sync::Arc<hotkey_engine::Engine>>() {
+        tauri::async_runtime::block_on(engine.shutdown(SHUTDOWN_GRACE));
+    }
 }
 
 #[cfg(test)]
