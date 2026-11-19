@@ -15,6 +15,9 @@ pub struct Account {
     /// A message can carry several labels at once, and can be starred or labelled.
     /// Folder providers keep each message in exactly one folder.
     supports_labels: bool,
+    /// Why the account's mail cannot be read or saved, when its database could not
+    /// be opened (a failed migration above all). `null` when it works.
+    storage_issue: Option<crate::storage_events::StorageIssue>,
 }
 
 /// Which page to read. Cursors are opaque strings that Rust returned with an
@@ -187,6 +190,9 @@ pub enum CommandError {
     AttachmentUnavailable,
     /// The attachment could not be stored on this device (the disk may be full).
     AttachmentStorageUnavailable,
+    /// The file is a kind a system would run (an application or script), so Hotkey
+    /// will not open it. It can still be downloaded.
+    AttachmentNotOpenable,
 }
 
 impl From<hotkey_engine::Error> for CommandError {
@@ -230,6 +236,11 @@ pub async fn accounts(engine: tauri::State<'_, Arc<Engine>>) -> Result<Vec<Accou
             can_read_inbox: account.capabilities.read_inbox,
             can_organize: account.capabilities.organize,
             supports_labels: account.capabilities.multi_membership,
+            storage_issue: engine
+                .storage_problem(account.id)
+                .ok()
+                .flatten()
+                .map(Into::into),
         })
         .collect())
 }

@@ -6,7 +6,7 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 
 /** Commands */
 export const commands = {
-	accounts: (options?: InvokeOptions) => typedError<Account[], CommandError>(__TAURI_INVOKE("accounts", undefined, options)),
+	accounts: (options?: InvokeOptions) => typedError<Account_Serialize[], CommandError>(__TAURI_INVOKE("accounts", undefined, options)),
 	/**  The current status of every account. */
 	accountStatus: (options?: InvokeOptions) => typedError<StatusSnapshot_Serialize, AccountError>(__TAURI_INVOKE("account_status", undefined, options)),
 	/**
@@ -69,6 +69,32 @@ export const commands = {
 	 *  the reader sees the body when the mail-changed event arrives.
 	 */
 	requestMessageBody: (request: MessageRequest, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("request_message_body", { request }, options)),
+	/**  The attachments a message lists. Reads the local database only. */
+	messageAttachments: (accountId: number, messageId: number, options?: InvokeOptions) => typedError<AttachmentSummary[], CommandError>(__TAURI_INVOKE("message_attachments", { accountId, messageId }, options)),
+	/**
+	 *  Downloads the attachment onto this device if it is not there yet. Resolves once the
+	 *  file is stored.
+	 */
+	downloadAttachment: (accountId: number, attachmentId: string, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("download_attachment", { accountId, attachmentId }, options)),
+	/**
+	 *  Opens the attachment with the system's default application, after downloading it
+	 *  when needed. Files a system would run (applications, scripts) are refused.
+	 */
+	openAttachment: (accountId: number, attachmentId: string, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("open_attachment", { accountId, attachmentId }, options)),
+	/**
+	 *  Keeps the attachment on this device (downloading it first), or lets it be removed
+	 *  again when space is needed.
+	 */
+	keepAttachmentOffline: (accountId: number, attachmentId: string, keep: boolean, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("keep_attachment_offline", { accountId, attachmentId, keep }, options)),
+	/**  The files attached to a draft, in the order they were attached. */
+	listDraftAttachments: (accountId: number, draftId: string, options?: InvokeOptions) => typedError<DraftAttachmentSummary[], CommandError>(__TAURI_INVOKE("list_draft_attachments", { accountId, draftId }, options)),
+	/**
+	 *  Copies a file into the account's storage and attaches it to the draft. Resolves
+	 *  once the copy is durable, which is the only thing the composer may call attached.
+	 */
+	addDraftAttachment: (request: AddDraftAttachmentRequest, options?: InvokeOptions) => typedError<DraftAttachmentSummary, CommandError>(__TAURI_INVOKE("add_draft_attachment", { request }, options)),
+	/**  Removes a file from the draft. */
+	removeDraftAttachment: (accountId: number, draftId: string, attachmentId: string, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("remove_draft_attachment", { accountId, draftId, attachmentId }, options)),
 	mailboxes: (accountId: number, options?: InvokeOptions) => typedError<Mailbox_Serialize[], CommandError>(__TAURI_INVOKE("mailboxes", { accountId }, options)),
 	mailboxPage: (request: MailboxPageRequest, options?: InvokeOptions) => typedError<Page_Serialize, CommandError>(__TAURI_INVOKE("mailbox_page", { request }, options)),
 	/**  Creates a label and returns its mailbox ID. */
@@ -150,21 +176,11 @@ export const commands = {
 export const events = {
 	mailChanged: makeEvent<MailChanged, MailChanged>("mail-changed"),
 	quitRequested: makeEvent<QuitRequested, QuitRequested>("quit-requested"),
+	storageChanged: makeEvent<StorageChanged, StorageChanged>("storage-changed"),
 };
 
 /* Types */
-export type Account = {
-	id: number,
-	label: string,
-	providerLabel: string,
-	canReadInbox: boolean,
-	canOrganize: boolean,
-	/**
-	 *  A message can carry several labels at once, and can be starred or labelled.
-	 *  Folder providers keep each message in exactly one folder.
-	 */
-	supportsLabels: boolean,
-};
+export type Account = Account_Serialize | Account_Deserialize;
 
 /**  Work of one account that is stuck until the person decides. */
 export type AccountAttention = {
@@ -211,11 +227,74 @@ export type AccountStatus_Serialize = {
 	remoteRevocationPending: boolean,
 };
 
+export type Account_Deserialize = {
+	id: number,
+	label: string,
+	providerLabel: string,
+	canReadInbox: boolean,
+	canOrganize: boolean,
+	/**
+	 *  A message can carry several labels at once, and can be starred or labelled.
+	 *  Folder providers keep each message in exactly one folder.
+	 */
+	supportsLabels: boolean,
+	/**
+	 *  Why the account's mail cannot be read or saved, when its database could not
+	 *  be opened (a failed migration above all). `null` when it works.
+	 */
+	storageIssue?: StorageIssue | null,
+};
+
+export type Account_Serialize = {
+	id: number,
+	label: string,
+	providerLabel: string,
+	canReadInbox: boolean,
+	canOrganize: boolean,
+	/**
+	 *  A message can carry several labels at once, and can be starred or labelled.
+	 *  Folder providers keep each message in exactly one folder.
+	 */
+	supportsLabels: boolean,
+	/**
+	 *  Why the account's mail cannot be read or saved, when its database could not
+	 *  be opened (a failed migration above all). `null` when it works.
+	 */
+	storageIssue: StorageIssue | null,
+};
+
+export type AddDraftAttachmentRequest = {
+	accountId: number,
+	draftId: string,
+	fileName: string,
+	contentType: string,
+	/**  The file's bytes, base64 (standard alphabet). */
+	data: string,
+};
+
 export type AppInfo = {
 	/**  From the Cargo package version, the single source of the app version. */
 	version: string,
 	/**  Developer surfaces (metrics, sync inspector, devtools) exist only in debug builds. */
 	debugBuild: boolean,
+};
+
+/**  One attachment of a message. Names come from the sender: no `Debug`. */
+export type AttachmentSummary = {
+	/**  Opaque; send it back to name this attachment. */
+	id: string,
+	fileName: string,
+	contentType: string,
+	/**  Decoded size in bytes (at most 64 MiB). */
+	size: number,
+	/**  Shown inside the message rather than offered as a file. */
+	inline: boolean,
+	/**  The bytes are stored on this device. */
+	downloaded: boolean,
+	/**  The person asked to keep the bytes on this device. */
+	keepOffline: boolean,
+	/**  Opening needs no network. */
+	availableOffline: boolean,
 };
 
 export type Authentication = "disconnected" | "connecting" | "authenticated" | "reconnectRequired" | "credentialsUnavailable";
@@ -247,7 +326,12 @@ export type CommandError = { kind: "invalidPage" } |
 /**  The provider no longer has the message the attachment came with. */
 { kind: "attachmentUnavailable" } | 
 /**  The attachment could not be stored on this device (the disk may be full). */
-{ kind: "attachmentStorageUnavailable" };
+{ kind: "attachmentStorageUnavailable" } | 
+/**
+ *  The file is a kind a system would run (an application or script), so Hotkey
+ *  will not open it. It can still be downloaded.
+ */
+{ kind: "attachmentNotOpenable" };
 
 export type Connection = "checking" | "online" | "offline";
 
@@ -360,6 +444,15 @@ export type DeveloperError = { kind: "debugBuildRequired" };
  *  `Debug`.
  */
 export type Draft = Draft_Serialize | Draft_Deserialize;
+
+/**  A file attached to a draft. */
+export type DraftAttachmentSummary = {
+	/**  Opaque; send it back to name this attachment. */
+	id: string,
+	fileName: string,
+	contentType: string,
+	size: number,
+};
 
 /**  One stored draft for a list. Message content: no `Debug`. */
 export type DraftSummary = {
@@ -896,6 +989,28 @@ export type StatusSnapshot_Serialize = {
 	accounts: AccountStatus_Serialize[],
 	newAccountAttemptActive: boolean,
 };
+
+/**  A change in one account's storage. */
+export type StorageChange = 
+/**
+ *  `rebuilt` of `total` messages are in the new search index. Search keeps using
+ *  the old index until the rebuild finishes.
+ */
+{ kind: "searchIndexRebuilding"; rebuilt: number; total: number } | { kind: "searchIndexRebuilt" } | { kind: "searchIndexRebuildFailed" } | { kind: "accountUnavailable"; issue: StorageIssue };
+
+/**  An account's storage changed. */
+export type StorageChanged = {
+	accountId: number,
+	change: StorageChange,
+};
+
+/**  Why an account's mail database is not usable. */
+export type StorageIssue = 
+/**
+ *  A schema migration failed. Nothing was changed or lost, nothing is saved for
+ *  this account, and the next launch tries again.
+ */
+{ kind: "migrationFailed"; backupKept: boolean } | { kind: "unavailable" };
 
 export type SyncActivity = "checkingMailboxes" | "checkingForChanges" | "downloadingInbox" | "reconcilingMailbox" | "downloadingRecentHeaders" | "downloadingBodies" | "downloadingOlderMail" | "waitingForNextCheck" | "downloadsPaused";
 

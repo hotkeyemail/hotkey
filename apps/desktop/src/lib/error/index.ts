@@ -27,7 +27,10 @@ const commandMessages = {
   rawCopyUnavailable: "The original message is not stored on this device.",
   attachmentNotFound: "That attachment no longer exists.",
   attachmentTooLarge: "That attachment is too large.",
-  attachmentUnavailable: "Gmail no longer has this message, so the attachment cannot be downloaded.",
+  attachmentUnavailable:
+    "Gmail no longer has this message, so the attachment cannot be downloaded.",
+  attachmentNotOpenable:
+    "This kind of file can run programs, so Hotkey will not open it. Download it to review it yourself.",
   attachmentStorageUnavailable:
     "The attachment could not be stored on this device. Check that the disk has free space.",
 } satisfies Record<CommandError["kind"], string>;

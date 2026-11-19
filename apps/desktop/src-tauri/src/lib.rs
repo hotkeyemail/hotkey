@@ -2,6 +2,7 @@
 mod account_management;
 mod accounts;
 mod app_info;
+mod attachments;
 mod attention;
 mod commands;
 mod conversations;
@@ -21,6 +22,7 @@ mod reply;
 mod search;
 mod shortcut_config;
 mod shortcuts;
+mod storage_events;
 mod sync_control;
 #[cfg(test)]
 mod test_mail;
@@ -55,6 +57,13 @@ pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             conversations::unread_counts,
             message::message,
             message::request_message_body,
+            attachments::message_attachments,
+            attachments::download_attachment,
+            attachments::open_attachment,
+            attachments::keep_attachment_offline,
+            attachments::list_draft_attachments,
+            attachments::add_draft_attachment,
+            attachments::remove_draft_attachment,
             mailboxes::mailboxes,
             mailboxes::mailbox_page,
             labels::create_label,
@@ -87,6 +96,7 @@ pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
         ])
         .events(tauri_specta::collect_events![
             MailChanged,
+            storage_events::StorageChanged,
             quit_flush::QuitRequested
         ])
         .error_handling(tauri_specta::ErrorHandlingMode::Result)
@@ -250,6 +260,7 @@ pub fn run() -> Result<(), &'static str> {
             let preferences = std::sync::Arc::new(preference_storage::PreferencesStore::open(
                 app.path().app_config_dir()?.join("preferences.json"),
             ));
+            attachments::remove_opened_copies(&app.path().app_cache_dir()?);
             let credentials = credential_store(&data_directory, &app.config().identifier);
             // Startup is the one place that waits for storage: the window needs the
             // account and mailbox snapshots, and opening plus migrating takes
@@ -263,6 +274,7 @@ pub fn run() -> Result<(), &'static str> {
                 preferences.current().sync_settings(),
             ))?;
             forward_mail_changes(app.handle().clone(), &engine);
+            storage_events::forward_storage_events(app.handle().clone(), &engine);
             app.manage(preferences);
             app.manage(engine);
             app.manage(lifecycle);

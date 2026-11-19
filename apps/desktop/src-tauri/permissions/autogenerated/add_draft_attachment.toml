@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-add-draft-attachment"
+description = "Enables the add_draft_attachment command without any pre-configured scope."
+commands.allow = ["add_draft_attachment"]
+
+[[permission]]
+identifier = "deny-add-draft-attachment"
+description = "Denies the add_draft_attachment command without any pre-configured scope."
+commands.deny = ["add_draft_attachment"]
