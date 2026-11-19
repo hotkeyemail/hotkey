@@ -1,8 +1,8 @@
 //! Durable organizing operations and the worker's provider boundary.
 use crate::{
-    AccountId, Engine, Error, MessageId,
+    AccountId, Engine, Error, MessageId, conflict,
     organize::MembershipModel,
-    provider::{ApplyResult, MailProvider, ProviderError},
+    provider::{ApplyResult, MailProvider},
     store::AccountStore,
     sync::SyncFailure,
 };
@@ -123,9 +123,7 @@ pub(crate) async fn push_outbox(
                 outcome.pushed = true;
                 match provider.apply(operation).await {
                     Ok(result) => result,
-                    Err(ProviderError::MessageMissing) => ApplyResult::Obsolete,
-                    Err(ProviderError::Failed) => ApplyResult::Rejected,
-                    Err(error) => return Err(error.into()),
+                    Err(error) => conflict::apply_error_outcome(error)?,
                 }
             }
         };

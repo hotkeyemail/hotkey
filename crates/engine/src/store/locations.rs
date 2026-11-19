@@ -6,6 +6,7 @@ use sqlx::Connection;
 
 use super::{AccountStore, StoreError, WriteTransaction, open_writer, outbox};
 use crate::MailboxId;
+use crate::conflict::{self, CopyDisposition};
 use crate::organize::{MembershipModel, Organizable};
 
 impl AccountStore {
@@ -80,22 +81,22 @@ impl AccountStore {
         )
         .fetch_one(&mut *transaction)
         .await?;
-        let is_last_copy = remaining == 1;
-        if is_last_copy {
-            let has_history = sqlx::query_scalar!(
-                r#"SELECT EXISTS(SELECT 1 FROM pending_operations WHERE message_id = ?)
+        let has_history = sqlx::query_scalar!(
+            r#"SELECT EXISTS(SELECT 1 FROM pending_operations WHERE message_id = ?)
                        AS "has_history!: bool""#,
-                message_id
-            )
-            .fetch_one(&mut *transaction)
-            .await?;
-            if has_history {
-                outbox::mark_obsolete(&mut transaction, message_id).await?;
-                transaction.commit().await?;
-                self.notify_change();
-                return Ok(());
-            }
+            message_id
+        )
+        .fetch_one(&mut *transaction)
+        .await?;
+        let disposition =
+            conflict::last_copy_vanished(u32::try_from(remaining).unwrap_or(u32::MAX), has_history);
+        if disposition == CopyDisposition::ObsoleteMessage {
+            outbox::mark_obsolete(&mut transaction, message_id).await?;
+            transaction.commit().await?;
+            self.notify_change();
+            return Ok(());
         }
+        let is_last_copy = disposition == CopyDisposition::DeleteMessage;
         sqlx::query!(
             "DELETE FROM message_locations WHERE scope = ? AND reference = ?",
             scope,

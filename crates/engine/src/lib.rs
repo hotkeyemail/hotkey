@@ -8,6 +8,7 @@
 
 pub mod account;
 pub mod budget;
+pub mod conflict;
 mod conversations;
 mod drafts;
 mod labels;
