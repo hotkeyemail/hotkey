@@ -1721,3 +1721,89 @@ extend the existing crash/disk-full, draft and outbox recovery tests. The behavi
 [provider contract](provider-adapter-contract.md) maps these obligations to evidence.
 Daily use, real-token recovery, native HTML isolation and performance acceptance are
 separate gates and remain open.
+
+## Next desktop features and remote-content defaults — 2026-11-19
+
+The user requested HTML in the message preview, sender logos / BIMI in the header,
+a fix for archive/send toasts that never disappear, push notifications, open on
+start, unified Labs tooling with graphical UI and IPC performance monitors,
+remote-content controls and updated About branding/copy. These are recorded as
+unchecked work in the [next desktop backlog](roadmap.md#next-desktop-work--requested-2026-11-19).
+The request does not establish implementation or production acceptance.
+
+**Remote content policy changes:** the user explicitly requested remote images
+and styles to load by default, with settings to enable or disable them. This
+supersedes the older block-by-default product policy and the corresponding default
+in the repository working rules for this feature. Separate persisted controls
+belong in Privacy & Security. Remote loading can expose network metadata and
+trigger tracking requests; the settings must explain that effect. Disabling a
+resource class must govern actual requests, including resources referenced by CSS.
+Email scripting remains disabled and message content remains isolated from app
+commands. This policy does not authorize relaxing those boundaries.
+
+The existing sanitizer and deny-network frame remain the implementation until
+the rendering and preference work is complete. Native network/isolation checks
+are still required; changing the product default does not prove safe rendering.
+
+**Scope still to resolve:** "open on start" is interpreted as launch at OS login;
+foreground versus background launch remains open. Push notifications are native
+mail alerts, separate from provider change hints and the optional Gmail relay;
+delivery while the app is quit needs an explicit scope decision. Logo sourcing
+and BIMI validation/trust remain undecided, with a monogram fallback. Reintroducing
+the removed Google favicon service is not implied. Labs unification keeps the
+current debug-only boundary unless a later decision changes it. External
+dependencies and services still require explicit approval with the normal proposal.
+
+## Desktop reading, feedback and diagnostics implementation — 2026-11-19
+
+First implementation batch from the next desktop backlog:
+
+- **HTML:** the existing ammonia 4.2.5 boundary now preserves embedded/inline CSS,
+  classes and absolute HTTPS image and stylesheet references. Script/event/form/
+  frame/SVG/MathML content stays removed; anchors remain inert, and relative and
+  non-HTTPS HTML resource attributes are removed. CSS is confined by the opaque
+  frame and its CSP, not certified as safe CSS for the application's DOM. Do not
+  reuse this output outside that renderer. Inline CID images remain unfinished.
+- **Remote content:** independent Rust-owned `remoteImages` / `remoteStyles`
+  preferences default to true, including when reading an older preference file.
+  Disabling images blocks image requests including CSS backgrounds; disabling
+  remote styles blocks external stylesheets/imports while keeping embedded CSS.
+  The frame remounts when either policy changes. Parent CSP permits HTTPS images
+  and styles because `srcdoc` inherits it; the frame applies the tighter policy.
+  Scripts, connections, nested frames, forms, media and fonts remain denied in the
+  frame. No script, origin, popup or navigation sandbox grants were added.
+  Privacy copy describes tracking exposure and settings show sanitized save errors.
+  There is a per-message plain-text switch as well as the existing fallback.
+- **Notices:** organizing reminders expire after eight seconds, including across
+  mailbox remounts. Replacement cancels the older timer and a generation guard
+  prevents stale timers clearing a repeated identical action. Archive and send
+  reminders always offer Dismiss. Send reminders poll the local outgoing snapshot
+  every second while mounted, retain their undo countdown and expire at the undo
+  deadline plus eight seconds (bounded to 68 seconds). Confirmed sent feedback
+  still lasts four seconds. Dismissal never changes the durable queue; Mail changes
+  and the shell's attention indicator continue to surface failures/uncertainty.
+- **Developer:** the persisted performance toggle now enables one shell-wide UI
+  and IPC monitor, with bounded graphs and a per-command table. Frame timing is
+  animation-frame FPS and p95 interval, not GPU utilization. IPC measures actual
+  generated command round trips, including scheduling and Rust work, with active,
+  completed and failed counts and p50/p95 for the latest 120 completions. No args,
+  results or error details are retained. Stopping clears collection and ignores
+  late completions from the old session. The exporter and its drift check generate
+  the measured invoke boundary together. The separate empty-request benchmark UI
+  was removed; devtools and the sync inspector remain. Debug-only gating stays.
+- **About:** use the same existing application logo as onboarding, the product
+  tagline, current Gmail/offline workflow and explicit alpha limits. The version
+  remains Rust-owned. Header avatars still use monograms pending source/trust selection.
+- **Notifications and login:** the user approved the
+  [native plugins](desktop-integration-dependencies.md). The engine records alert
+  candidates only for mail imported by incremental change pages, never initial sync,
+  history or body upgrades, and claims them durably before delivery so a restart
+  cannot replay them. Desktop Rust rechecks that mail is unread in the Inbox,
+  excludes Sent, drafts, Spam and Trash, and coalesces bursts into one generic alert
+  with no sender, subject or body. Alerts are opt-in (`mailNotifications`, default
+  off). Launch at login reads the OS registration directly, reports a stale app path
+  for repair and re-reads it after an unconfirmed change; the UI shows a toggle only
+  as the OS acknowledges it.
+
+Verification and native evidence are recorded in [development](development.md#desktop-reading-feedback-and-diagnostics-checks--2026-11-19).
+This batch does not close the complete feature backlog or production acceptance.

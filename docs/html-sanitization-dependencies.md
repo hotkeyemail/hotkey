@@ -10,6 +10,12 @@ Registry and advisory facts were read on 2026-11-19 from crates.io, docs.rs, Git
 and RustSec. Where a page did not say, this document says "not found". Statements
 that are inferences are marked.
 
+> Policy update, 2026-11-19: the original policy below is historical. The user
+> requested remote images/styles on by default. The renderer now retains CSS and
+> HTTPS resource references inside the opaque sandbox, with independent resource
+> CSP controls. See the [implementation decision](decisions.md#desktop-reading-feedback-and-diagnostics-implementation--2026-11-19).
+> The sanitizer version and approved dependency graph are unchanged.
+
 ## Need
 
 Mail HTML is hostile input: scripts, event handlers, `javascript:` URLs, tracking

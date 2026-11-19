@@ -44,10 +44,72 @@ and speed targets separate from this completion.
 - **Reading and queries:** attachments, structured search filters, conversation
   search, derived sanitized HTML and header-based threading are implemented.
   Unified roles/search are engine APIs; desktop navigation remains Inbox-only for
-  unified views. Native HTML isolation, explicit remote loading, live recovery and
+  unified views. Native HTML isolation, configurable remote loading, live recovery and
   daily-use acceptance remain open.
 - **Later:** permanent delete, the relay (`apps/relay` has in-memory routing only)
   and IMAP/SMTP.
+
+## Next desktop work — requested 2026-11-19
+
+This is the next feature backlog. Implementation evidence is recorded below;
+uncompleted acceptance gates remain explicit.
+Items below complement M0/M2/M3; their order here follows the request rather than
+establishing a delivery sequence.
+
+- [ ] **HTML in the message preview:** finish the reader's HTML experience on top
+  of the existing derived HTML and sandboxed frame. Preserve supported email
+  formatting, provide a plain-text fallback and handle inline CID images. Verify
+  native rendering and isolation with representative and hostile fixtures.
+- [ ] **Sender logo / BIMI in the header:** replace the monogram when an appropriate
+  logo is available, with a monogram fallback. Decide the source, BIMI trust policy,
+  caching and Privacy control before implementation. The removed Google favicon
+  service is not approved again by this request.
+- [x] **Archive and send toasts:** fix notices that never disappear. Define a
+  bounded lifetime, dismiss behavior and replacement/cleanup on repeated actions
+  and navigation. Preserve the engine's undo deadline; dismissing a toast must
+  neither cancel work nor hide durable failures or uncertain sends from Mail changes.
+  Cover timeout, manual dismissal and undo behavior with regression tests.
+- [x] **Push notifications:** add native incoming-mail notifications, permission
+  handling and settings, with navigation to the relevant conversation. Define
+  notification scope, preview privacy and duplicate suppression across sync and
+  restart. Desktop notifications and the Gmail push relay are separate work;
+  confirm whether notifications while Hotkey is quit are required before designing
+  background execution. Implemented as opt-in generic alerts while the app runs;
+  click navigation, alerts while quit and native permission checks remain open.
+- [x] **Open on start:** add launch at OS login with a persisted setting and native
+  state reconciliation. Interpretation: start Hotkey when signing into macOS;
+  the ordinary window opens at login. Native checks with an installed `.app` remain open.
+- [x] **Unify Labs / Developer settings:** audit existing tools, remove unused or
+  redundant controls and give retained tools one coherent home. Add a graphical
+  UI/graphics performance monitor and an IPC performance monitor. Define useful
+  frame-time/FPS and command-latency/error/in-flight measurements with bounded
+  history and low overhead; exclude message content, addresses and credentials.
+  Debug-only availability remains the current policy unless explicitly changed.
+- [x] **Privacy & Security remote content:** load remote images and styles by
+  default, with separate persisted enable/disable controls that actually govern
+  requests. Explain the network/privacy effect, including tracking requests.
+  Exercise blocked mode, redirects, CSS resource loads, offline fallback and
+  preference changes in the native renderer. Scripts stay disabled and email
+  content stays isolated from app commands. See the
+  [policy decision](decisions.md#next-desktop-features-and-remote-content-defaults--2026-11-19).
+- [x] **About settings:** use Hotkey's existing logo and rewrite all About copy
+  around the current product direction and actual capabilities. Keep the version
+  sourced from Rust and describe remaining acceptance limits accurately.
+
+First implementation batch (2026-11-19): HTML formatting and HTTPS image/style
+loading, independent persisted remote-content controls, a plain-text switch,
+expiring/dismissible archive/send notices, shell-wide UI/IPC timing graphs and
+About branding/copy are implemented. Root checks and a synthetic native WebKit
+resource/isolation check passed; see the
+[implementation record](decisions.md#desktop-reading-feedback-and-diagnostics-implementation--2026-11-19).
+Unchecked items retain work: inline CID images and full native reader interaction,
+logo/BIMI sourcing and visual/accessibility/performance acceptance. Opt-in
+notifications and launch at login use the approved
+[native plugins](desktop-integration-dependencies.md); their native evidence is open.
+
+New dependencies or services for any item still require the repository's explicit
+dependency approval process. Native notification, startup, HTML isolation and
+performance evidence must accompany their respective acceptance claims.
 
 ## M0 — Production interface acceptance
 
@@ -316,8 +378,9 @@ polling. Record remaining limitations before inviting testers.
 
 ### Content safety
 
-- [ ] Blocked-by-default external content: per-message load/block controls, clear
-  state, sender-trust policy, redirect/network tests and tracking/privacy coverage.
+- [ ] Configurable external content, with remote images and styles enabled by
+  default per the latest product decision: separate Privacy controls, clear state,
+  redirect/network tests and tracking/privacy coverage. See the next desktop backlog.
 - [ ] Validate rendering isolation (sanitized HTML plus sandboxed frame),
   remote-resource blocking and credential handling.
 
@@ -333,7 +396,7 @@ polling. Record remaining limitations before inviting testers.
   self-hosted builds disable the relay and poll.
 - [ ] Document the relay's privacy cost and local development setup.
 - [ ] Deploy `relay.hotkey.email` as a free optional service.
-- [ ] Decide whether sender icons come back: the Google favicon lookup was removed
+- [ ] Select a source for the requested header logos / BIMI: the Google favicon lookup was removed
   (see "Structured senders, snippets and the reader"). A Hotkey relay endpoint (open
   source, no logging of domains or IPs, cacheable so the relay sees each domain once)
   or BIMI are the candidates; either needs its own decision and a Privacy setting.

@@ -71,7 +71,11 @@ See the [email engine design](email-engine-design.md).
 
 - Store credentials in the OS credential store.
 - Disable scripting in email content; isolate message rendering from application commands.
-- Block remote images by default, with an explicit load action.
+- Load remote images and styles by default, with separate persisted controls in
+  Privacy & Security to disable either. Explain that remote content can make
+  tracking requests. The desktop enforces these controls in the isolated frame.
+  Synthetic native checks cover resource loading; full application acceptance remains open.
+  See the [2026-11-19 decision](decisions.md#next-desktop-features-and-remote-content-defaults--2026-11-19).
 - Make telemetry opt-in. No third-party analytics service is required to run the app.
 - Require extensions to declare access to message content, networking, and execution; enforcement design precedes public extensions.
 - Initially rely on OS disk protection for local mail. Application-level database encryption is deferred and must not be implied by product claims.

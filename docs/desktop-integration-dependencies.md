@@ -1,7 +1,15 @@
 # Desktop notifications and launch-at-login proposal
 
-Status: proposed 2026-11-19; **not approved or installed**. This is the remaining
-native integration scope from the next desktop feature request.
+Status: approved by the user and installed 2026-11-19. This is the native integration
+scope from the next desktop feature request.
+
+Resolved lockfile delta: 19 packages were added and none upgraded or removed
+(auto-launch 0.6.0, cfg_aliases 0.2.2, dirs 6.0.0, mac-notification-sys 0.6.15,
+nix 0.31.4, notify-rust 4.19.0, objc2-security 0.3.2, objc2-service-management
+0.3.2, os_info 3.15.0, smappservice-rs 0.1.3, tauri-plugin 2.7.3, the two
+plugins, tauri-winrt-notification 0.8.1, windows-registry 0.6.1, zbus 6.3.0 with
+its macros and utils, zruntime 0.2.3). Every added license is MIT, Apache-2.0,
+Zlib or a dual of these.
 
 ## Exact additions and ownership
 

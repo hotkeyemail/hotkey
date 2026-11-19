@@ -528,3 +528,45 @@ sync suite and the subsequent full run.
 Not run: live Gmail, the opt-in 100,000-message measurement, native WebKit network
 and command-isolation checks, keyboard/IME/VoiceOver acceptance or daily dogfooding.
 The frame-policy test inspects generated markup; it is not native isolation proof.
+
+## Desktop reading, feedback and diagnostics checks — 2026-11-19
+
+Passed root `bun run verify` (formatting, strict Biome/Clippy, locked Rust tests,
+frontend behavior tests, generated binding drift and TypeScript), production
+frontend build and `git diff --check`. Verification used a shell descriptor limit
+of 10,240 (`ulimit -n 10240`) after Bun initially hit `EMFILE` at the lower limit. Notice regressions cover expiry, repeated
+identical actions, stale timers and send deadlines including offline waiting.
+Preference tests cover older-file defaults and persistence of disabled controls.
+Diagnostics tests cover bounded samples, concurrency, failure counts, duplicate
+completion and late completion after reset.
+
+Native HTML check, separate from the ordinary suite:
+
+```sh
+bun run --cwd apps/desktop test:html-isolation
+```
+
+Requires macOS, existing Xcode/Swift, Python 3, OpenSSL and the pinned Bun. It uses
+synthetic content only, an ephemeral localhost TLS server and a temporary test
+certificate trusted only by the harness for localhost. It does not change the
+system trust store or access mail. It renders the actual `EmailHtml` component
+under the production parent CSP in a native WKWebView. Malicious script is
+intentionally passed directly to the frame to test the sandbox independently of
+sanitization. The engine tests cover sanitization separately.
+
+Passed on Mac14,2 / arm64, macOS 27.0.1 (26A434), system WebKit version 22625,
+Xcode's macOS 15.5 SDK and Swift 6.1.2. All four image/style combinations enforced
+image loads, image redirects, embedded CSS backgrounds, external stylesheets,
+CSS imports and external CSS backgrounds independently. Scripts and fonts were
+blocked, the frame had an opaque origin, and no observed request sent a referrer.
+Both disabled produced no resource requests. The initial harness compiler/SDK
+mismatch was resolved by selecting the matching Xcode compiler and SDK explicitly.
+
+Limits: this is a synthetic WKWebView policy check, not native Tauri command/ACL
+acceptance, visual proof for real newsletters, keyboard/IME/clipboard/VoiceOver
+acceptance or a GPU/IPC performance benchmark. Real Gmail and full native app
+interaction were not exercised. CID rendering and sender logos/BIMI remain open.
+OS notifications and launch at login are implemented behind fake-adapter tests; native
+permission, delivery and installed-app registration checks are still open. Performance collection is local to a debug
+monitoring session and stops/clears when disabled. The old Labs copy claiming that
+persisted toggles reset on quit has been corrected.

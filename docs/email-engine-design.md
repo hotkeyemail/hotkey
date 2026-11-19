@@ -459,9 +459,10 @@ for not-yet-downloaded history is deferred and not designed.
 ## Content safety
 
 - The engine parses MIME, extracts plain text for indexing and produces
-  **sanitized HTML**: scripts and event handlers removed, remote resources
-  (images, CSS `url()`) replaced with placeholders that the explicit
-  load-remote-content action can restore.
+  **sanitized HTML**: scripts, event handlers and active elements removed. The
+  desktop reader retains formatting and HTTPS image/stylesheet references under
+  the [latest remote-content policy](decisions.md#desktop-reading-feedback-and-diagnostics-implementation--2026-11-19).
+  CSS is confined to the frame rather than treated as safe for the application DOM.
 - The desktop renders sanitized HTML in an isolated, sandboxed frame with a strict
   content security policy as a second, independent layer.
 - Message content has no `Debug` output and is never logged.
