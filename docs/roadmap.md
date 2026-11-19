@@ -3,14 +3,25 @@
 Milestones are ordered by dependency, without delivery dates. Unchecked work is
 planned, not implemented. Product scope is defined in [the specification](project-spec.md);
 the engine architecture is defined in the [email engine design](email-engine-design.md).
-Roadmap restructured on 2026-11-18 to follow that design.
+Roadmap restructured on 2026-11-18 to follow that design. The remaining engine work
+and a plan to make synchronization fast within Gmail's quota are in the accepted
+[engine completion plan](engine-completion-plan.md). Phase 1 implementation and
+verification are tracked in [the evidence record](engine-phase1-evidence.md).
 
 ## Where things stand
+
+Phase 1 of the engine completion plan is **closed as stable** on 2026-11-19.
+The user accepted the missing pre-change live comparison; no before/after speedup
+is claimed. [Evidence and scope](engine-phase1-evidence.md) keep Phase 2 scheduling
+and speed targets separate from this completion.
 
 - **Desktop shell (Tauri):** mail shell, routes, shared UI package, shortcut
   system with three presets, command palette, settings and theme preferences,
   first-run onboarding with real Gmail sign-in, window chrome, a Markdown composer
-  that sends through the engine with undo, mailbox and label navigation, stars,
+  that sends through the engine with undo (with a sending-account choice and a
+  flush of unsaved text on close or quit), mailbox and label navigation, stars,
+  Spam, label management in Settings, conversation lists with a thread reader and
+  per-mailbox unread counts, an All inboxes view for two or more accounts,
   outgoing states in Mail changes and a sync inspector.
 - **Accounts:** durable lifecycle, recovery and status in Rust; macOS Keychain
   credential store (debug builds use an owner-only file store); Google OAuth with
@@ -20,7 +31,10 @@ Roadmap restructured on 2026-11-18 to follow that design.
   locations; Gmail read synchronization (recent headers, bodies, resumable
   history backfill, incremental changes, cursor-expiry recovery); a durable
   organizing outbox with undo; keyset paging; FTS5 search; MIME parsing;
-  pre-migration backups; supervised workers and a bounded shutdown.
+  pre-migration backups; supervised workers and a bounded shutdown; conversation
+  lists (one row per thread, per mailbox or every account's Inbox merged) with
+  thread reads and per-message thread actions; Spam as a folder; label
+  create, rename and delete through the provider.
 - **Storage gate:** passed at 100,000 messages with recorded limits; see
   [storage-design.md](storage-design.md#storage-gate-results--2026-11-18).
 - **Gmail actions, sending and drafts:** organizing changes (archive, move, labels,
@@ -87,13 +101,19 @@ for automated tests. Follows build steps 1–5 of the
   (labels or folders by the `multi_membership` capability), logical messages with
   server locations, provider thread identity, arrival time, and pending changes
   as replayable add/remove/set deltas. Undo restores the exact previous mailboxes.
-- [ ] Engine threading from `References`/`In-Reply-To` (needs MIME parsing),
-  conversation-level lists and actions, and Message-ID/fingerprint matching of
-  copies across IMAP folders.
+- [x] Conversation-level lists and actions: `conversation_page` (newest message in
+  the listed mailbox, total and unread counts), `thread` reads, `execute_thread`
+  as ordinary per-message undoable operations, and per-mailbox unread counts.
+- [ ] Engine threading from `References`/`In-Reply-To` (MIME parsing exists; threads
+  still follow the provider's thread identity) and Message-ID/fingerprint
+  matching of copies across IMAP folders.
+- [ ] Grouped operation in the outbox, so a thread change has one atomic undo
+  instead of one undo request per message.
 - [x] Per-account schema: messages, mailboxes, membership, threads, locations,
-  sync scopes and cursors, outbox, and the FTS5 index (migrations 0001–0007).
-- [ ] Rest of the schema: compressed raw MIME with `raw_partial`, drafts and
-  attachment metadata.
+  sync scopes and cursors, outbox, the FTS5 index, outgoing messages and reply
+  headers, drafts, and structured senders with snippets (migrations 0001–0012).
+- [ ] Rest of the schema: compressed raw MIME with `raw_partial` and attachment
+  metadata.
 - [ ] Content-addressed attachment file store: temp → fsync → rename → commit,
   orphan sweep, pinning and LRU eviction.
 - [x] Forward-only migrations with a pre-migration backup (newest two kept),
@@ -110,13 +130,24 @@ for automated tests. Follows build steps 1–5 of the
   coalescing, retry and discard, and undo by cancellation or compensation.
 - [x] Desktop Mail changes shows operation state and uses typed account change
   events to invalidate the affected inbox and outbox snapshots.
-- [ ] Extend commands and receipts to the rest of the core Gmail actions.
-  Uncertain delivery handling is part of sending in M2.
+- [x] Spam commands: move to Spam, and moving to the Inbox as not-spam, as a
+  folder change on both label and folder providers.
+- [ ] Extend commands and receipts to the rest of the core Gmail actions (permanent
+  delete remains). Uncertain delivery handling is part of sending in M2.
 - [x] Keyset pagination replacing offset pages: newest first by arrival, cursors
   of (arrival, account, message), stable while mail arrives, through IPC and the
   inbox route.
-- [ ] Account scope × role/mailbox queries supporting unified and per-account
-  layouts; unified as the multi-account default; sidebar layout preference.
+- [x] Per-account mailbox queries and a unified Inbox across accounts, shown as
+  "All inboxes" from the second account on.
+- [ ] Unified queries beyond the Inbox (other roles, unified search, which
+  stays per account in the engine), unified as the multi-account default,
+  a sidebar layout preference and persisting the last viewed account (held in the
+  query cache for the session today).
+- [ ] Delete a label locally when it is deleted in another client (sync only adds
+  and updates mailboxes today), and manage nested labels and label colors.
+- [x] Measure conversation lists against the 100,000-message storage-gate database;
+  fixed the thread lookup plan and recorded conversation, unread and search timings
+  in [storage design](storage-design.md#phase-1-conversation-query-measurement--2026-11-19).
 
 ### Gmail reading and synchronization core
 
@@ -130,8 +161,31 @@ for automated tests. Follows build steps 1–5 of the
   notification channels.
 - [x] Gmail-like and IMAP-like fake providers with fault injection and shared
   sync behavior tests.
-- [ ] Per-account worker with priority scheduling, global concurrency limits and
-  time-bounded backfill batches.
+- [x] Per-account worker with foreground, incremental and history lanes on their own
+  schedules and backoff, history in interruptible steps, and the person's own work
+  never waiting for it. See [Phase 2 evidence](engine-phase2-evidence.md).
+- [x] Sync measurement: counters for requests, quota units, rate-limit responses and
+  backoff in the inspector, plus a recorded fresh-sign-in live baseline. An isolated
+  read probe throttled near 6,000 estimated units; retain that budget. Aggregate
+  counters precede Phase 2 lane attribution. The missing pre-change timing is an
+  explicit deviation in [Phase 1 evidence](engine-phase1-evidence.md).
+- [x] First-run phases: the newest 1,000 Inbox messages listed with snippets, the newest
+  500 fully downloaded, then the rest of the history fetched once as raw in the
+  provider's order (Inbox, Sent, the rest, Spam and Trash last).
+- [ ] Phase 2 live acceptance: time a first synchronization of a real account against
+  the 5 and 10 minute targets and record the request counters. The timing is proven on
+  the budget and the request mix, not yet on Gmail.
+- [x] Fetch a message once: one metadata call instead of two, and one raw call for
+  new mail.
+- [x] Per-account quota budget (80%, 90% for the first batch) with Foreground,
+  Incremental and Backfill lanes, slowing on any 429, concurrent fetching within a
+  page, and a free in-flight place kept for the person's own requests.
+- [x] Foreground fetch of a body requested by opening a message, ahead of backfill.
+- [x] Provider-reported conversation counts for the Inbox and sidebar mailboxes while
+  a mailbox downloads, adjusted by pending operations, with local counts once
+  complete and as the offline fallback.
+- [x] Cheaper recovery after a cursor expiry: list references and diff locally
+  instead of fetching state for every stored message.
 - [x] Initial Inbox conversation sync, recent headers and bodies, resumable
   backfill with local coverage reporting, incremental sync and per-scope
   cursor-expiry resync.
@@ -146,17 +200,22 @@ for automated tests. Follows build steps 1–5 of the
 
 ### Reading, composing and search
 
-- [ ] Synthetic test fixtures for the fake providers, including malformed MIME,
+- [x] Synthetic test fixtures for the fake providers, including malformed MIME,
   large threads and large attachments.
 - [x] MIME parsing and text extraction in the engine.
 - [ ] HTML sanitization in the engine (dependency needs approval).
-- [ ] Navigation, reading and threading from engine storage.
+- [x] Navigation and reading from engine storage: conversation lists, the whole
+  thread in the reader, and mailbox, Spam and label navigation.
+- [ ] Conversation-level search: search still returns messages, and a result acts
+  on its message's whole thread.
 - [x] Local FTS5 word search with newest-first results and sync coverage,
   including addresses and code-like identifiers.
 - [x] Desktop search: a search box in the mail list, results from the engine with a
   coverage warning, and an engine-backed Unread filter.
 - [ ] Search filters (sender, recipient, date, mailbox, attachment) and result paging.
-- [ ] Composing, draft attachments and crash-recoverable local drafts.
+- [x] Composing and crash-recoverable local drafts, including a flush of unsaved
+  composer text on close or quit.
+- [ ] Draft attachments.
 
 ### Storage gate
 
@@ -177,6 +236,10 @@ before dogfooding.
 
 - [ ] Research restricted-scope verification and the security assessment for
   `https://mail.google.com/` on the official OAuth client.
+- [ ] Release gate: confirm Google's billing terms for the daily quota threshold
+  (80,000,000 units per project) and request a quota increase if needed. Which
+  per-user quota the development project enforces (6,000 or an earlier 15,000) is
+  unconfirmed until the live baseline.
 - [x] Actions: archive, move, label, read state, star, trash. Permanent delete is
   deferred: it is not reversible, so it needs its own confirmed command path
   (see decisions).

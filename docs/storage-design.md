@@ -283,3 +283,60 @@ HOTKEY_GATE_MESSAGES=100000 cargo test --release -p hotkey-engine \
 
 The ordinary suite (`cargo test --workspace`) runs the crash, resume, isolation and
 disk-full cases without the large dataset.
+
+
+## Phase 1 conversation query measurement — 2026-11-19
+
+The Phase 1 run imported all 100,050 synthetic BulkProvider messages (33,351
+threads), then exposed a slow conversation query plan. SQLite chose to scan all
+mailbox members inside the per-candidate newer-message test. Rewriting that join
+as a thread lookup with a nested membership `EXISTS` uses the existing
+`messages_by_thread` index. The unread sibling test uses the same shape. No new
+index or dependency was added; SQLx metadata was regenerated and the conversation
+behavior tests pass.
+
+The slow sampling run was stopped after preserving its completed synthetic
+database under `target/phase1-gate`. The final query measurement reuses that
+unchanged dataset, with no sync worker and no verification builds running beside
+it. The original mixed-load run therefore supplies no completed new import-rate
+receipt; the earlier mixed-load results above remain historical evidence.
+
+Setup: Apple M2, macOS 27.0.1, release build, bundled SQLite 3.51.3, same generated
+bodies and schema as the gate. Fresh test process and engine, **warm OS page cache**.
+100 sequential samples per operation, interleaved conversation pages, unread pages,
+unread counts and common-word search. This measures the engine, not native UI.
+
+| Measurement | p50 | p95 | p99 / max |
+| --- | --- | --- | --- |
+| Conversation page (50) | 69.3 ms | 86.1 ms | 172.5 ms |
+| Unread conversation page (50) | 66.1 ms | 90.5 ms | 353.5 ms |
+| Unread conversation counts | 64.5 ms | 110.1 ms | 360.0 ms |
+| Search `report` (25) | 114.2 ms | 173.1 ms | 233.1 ms |
+
+Engine open: 3.7 ms; first conversation page: 75.9 ms. Exact message/thread totals,
+coverage, database integrity and FTS integrity passed. Search meets the provisional
+200 ms target at p95, with a 233 ms worst sample. No latency budget is adopted from
+this run. Sparse labels, unread-heavy/very large threads, concurrent native
+interaction, truly cold OS cache and real-provider timing still need measurement.
+
+To repeat against the retained synthetic dataset (absolute root required):
+
+```sh
+HOTKEY_GATE_ROOT="$PWD/target/phase1-gate" cargo test --release -p hotkey-engine \
+  --test storage_gate measure_completed_gate_queries --locked -- --ignored --nocapture
+```
+
+The ordinary full gate can regenerate a synthetic database, but deletes its
+throwaway directory after completion; preserve a consistent SQLite backup before
+cleanup when investigating queries independently. Do not use personal mail.
+
+
+Closure recheck after the user accepted the missing pre-change live comparison:
+`measure_completed_gate_queries` passed again on the same retained 100,050-message /
+33,351-thread fixture, with database and FTS integrity intact. First page 73.6 ms;
+p95 conversation page 114.6 ms, unread page 83.0 ms, unread counts 102.5 ms, search
+221.5 ms. The search sample exceeds the provisional 200 ms target, so the earlier
+173.1 ms p95 does not establish that target reliably. The code was unchanged;
+these are distinct measurement receipts, not evidence of a code regression. No
+latency budget or native performance acceptance is adopted. Final receipt:
+`target/phase1-final-query.log`.

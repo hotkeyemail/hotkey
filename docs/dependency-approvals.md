@@ -429,3 +429,25 @@ Approved by the user on 2026-11-18 for build step 3 of the
 
 Verification: lockfile review, registry license check, and synthetic MIME tests
 (plain, encoded headers, multipart, HTML-only, ISO-2022-JP, malformed input).
+
+## Engine storage and HTML sanitization proposals
+
+Status: **proposed 2026-11-19, awaiting approval; nothing is added to any manifest.**
+Each can be approved on its own. They serve the
+[engine completion plan](engine-completion-plan.md).
+
+- `sha2 =0.11.1` and `flate2 =1.1.11` (pure-Rust backend) in `crates/engine`, both
+  scope changes of crates the desktop already compiles:
+  [engine-storage-dependencies.md](engine-storage-dependencies.md).
+- `ammonia =4.2.5` in `crates/engine`, with about twelve new compiled crates and a
+  stated sanitization policy:
+  [html-sanitization-dependencies.md](html-sanitization-dependencies.md).
+
+## Phase 2 test feature (tokio `test-util`)
+
+Status: **used 2026-11-19, flagged for acknowledgement.** The dev-dependencies of
+`crates/engine` and `crates/gmail` enable `test-util` on the already approved
+`tokio =1.54.1`. It adds no package and no entry to `Cargo.lock`; it gives tests the
+paused clock used for the request budget and the adapter's retry pauses. It is never
+compiled into the application. If you prefer not to enable it, the budget tests would
+need an injected clock instead.

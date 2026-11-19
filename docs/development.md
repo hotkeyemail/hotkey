@@ -267,9 +267,13 @@ Authenticated accounts start a read worker. Disconnect stops it before credentia
 are deleted. Refresh tokens stay in the credential store, and access tokens are
 cached in memory. Rejected refresh credentials require reconnect.
 
-The worker starts with Inbox conversations, then scans the last 30 days across
-mailboxes for headers before fetching their bodies. Older mail backfills in
-pages, with headers committed before bodies. SQLite keeps independent history
+The Gmail worker starts with the first 20 complete Inbox conversations, then lists
+up to 1,000 newest Inbox messages with headers and provider snippets, one metadata
+request each. This batch has its own persistent page/count checkpoint (migration
+0013). Bodies and older history follow; prioritizing only 500 bodies and role-ordered
+single-raw history are Phase 2 work. Adapters without the optional Inbox listing
+retain the recent-window fallback. Older mail backfills in pages, with headers
+committed before bodies. SQLite keeps independent history
 and listing checkpoints, the recent cutoff, and pending body downloads. An
 expired listing token restarts that listing. An expired history cursor triggers
 scope reconciliation. Committed message locations make replay idempotent.
@@ -293,8 +297,12 @@ the work. Updates contain phase names without message data.
 Enable **Settings → Labs → Sync inspector** to see the live Rust snapshot
 revision and each account’s internal ID, authentication, connection, worker
 activity, and failure flag. The toggle resets on quit. **Sync now** in the
-inspector requests an early poll for all running workers. The Inbox count
-represents messages already listed locally. Opening a header-only message
+inspector requests an early poll for all running workers. During incomplete coverage, conversation totals and sidebar unread counts use
+provider conversation counts with queued local edits projected at thread level.
+Counts refresh near the beginning of a pass, after pushes, to avoid counting an
+acknowledged edit twice. Unreachable or unsupported provider counts and complete
+coverage use local counts. Counts are cached in memory, so offline restart starts
+with local counts. Opening a header-only message
 asks the engine to download its body first and shows a waiting state with **Retry
 download** until it arrives. **Settings → Accounts** offers
 Gmail sign-in, reconnect and disconnect. Disconnect keeps local mail available.
@@ -402,3 +410,99 @@ palette's "Open developer tools" exist only in debug builds (`bun run dev`). Rus
 release build cannot reach them even from a saved preference or a URL
 (`/settings?section=labs` opens General). The app version shown in the sidebar and in
 About is the Cargo package version.
+
+
+## Engine Phase 1 measurements — 2026-11-19
+
+The debug sync inspector polls numeric per-account request measurements every two
+seconds: requests, estimated quota units, rate-limit responses, elapsed completed
+backoff waits, and fixed-histogram latency p50/p95 upper bounds. Counters reset with
+the account adapter; no message identifiers, content, addresses or tokens are stored
+in them. Latency includes the HTTP call, response download and JSON decode, excludes
+token/semaphore wait, and remains accounted if the async caller is cancelled.
+Quota costs use [Google’s method table](https://developers.google.com/workspace/gmail/api/reference/quota),
+checked 2026-11-19 (including draft raw reads at 60 and trash at 20 units). Metadata
+uses the base read cost; actual provider billing is not observed. Phase 2 will add
+scheduler lanes and per-lane attribution. Counters saturate at u32::MAX.
+
+The ordinary Gmail HTTP fake can impose latency and a per-minute unit budget around
+its fault script. The sync suite includes failed reconciliation after a successful
+first page, first-Inbox restart/failure/limit checks and pending count projection.
+The storage gate also measures 100 warm conversation pages and unread-count reads
+after reopening its synthetic 100,000-message database.
+
+To measure the first header batch with a fresh Google sign-in, without changing
+normal Hotkey accounts:
+
+```sh
+cargo test -p hotkey-desktop live_google_sync_baseline --locked -- --ignored --nocapture
+```
+
+It reads the configured development OAuth client, opens Google sign-in, keeps tokens
+in memory and downloads into a disposable database. It prints only aggregate
+counts, coverage and timings every 15 seconds, stops when the initial header batch
+finishes (or after ten minutes), shuts down the worker and deletes the temporary
+mail. It does not send mail or queue provider edits. This is a post-change baseline;
+no timed pre-change live baseline was captured. See [Phase 1 evidence](engine-phase1-evidence.md).
+
+
+An adapter-only synthetic benchmark isolates the old state-plus-header sequence
+from the combined metadata call. It uses identical synthetic responses on both
+paths, a local HTTP server and configurable latency; no credentials or real mail:
+
+```sh
+HOTKEY_FAKE_MESSAGES=100 HOTKEY_FAKE_LATENCY_MS=2 cargo test -p hotkey-gmail \
+  measure_metadata_round_trips --locked -- --ignored --nocapture
+```
+
+It reports completed messages, elapsed milliseconds and aggregate counters. The
+per-minute fake quota ceiling is disabled for this timed comparison; ordinary
+emulator tests separately enforce the ceiling, window reset and throttling faults.
+
+
+Phase 1 measurement found and fixed a mailbox-first correlated conversation lookup.
+Conversation and unread pages now use the existing thread index before checking
+membership; both query directions and SQLx metadata changed together. The retained
+synthetic 100,050-message dataset and final read/integrity measurements are documented
+in [storage design](storage-design.md#phase-1-conversation-query-measurement--2026-11-19).
+
+
+For an isolated quota observation, close other Hotkey instances and run:
+
+```sh
+cargo test -p hotkey-desktop live_google_quota_observation --locked -- --ignored --nocapture
+```
+
+This opens fresh Google sign-in, keeps credentials in memory, lists one message,
+waits 61 seconds, then reads metadata at a target of one request per 100 ms with
+at most four in flight. It stops issuance on the first read failure, at 240 seconds,
+or at 2,400 attempts, and drains issued reads before the final receipt. No engine,
+mail database, body download, send, modification or internal read retry is involved.
+A non-rate-limit failure makes the result inconclusive. Aggregate counts and latency
+bounds are printed; message IDs, headers, addresses and tokens are not.
+
+The maintainer’s recorded observation throttled after 304 reads / 6,080 estimated
+units. Use the documented 6,000-unit budget; do not depend on the console’s earlier
+15,000 value. See [Phase 1 evidence](engine-phase1-evidence.md) for the baseline,
+competing-process limitation and the missing pre-change comparison.
+
+## Engine Phase 2 tests — 2026-11-19
+
+- `crates/engine/src/budget.rs` unit tests drive the request budget on tokio's paused
+  clock (rates, lanes, reserve, throttling, recovery, and a ten-minute saturation check
+  that no sliding minute exceeds the allowance).
+- `crates/engine/tests/phase2.rs` holds the acceptance tests. The first-run timing test
+  runs the exact request mix of phases A and B through the real budget on the paused
+  clock. The others run the real worker and store in real time against
+  `tests/common/sim_gmail.rs`, a quota-emulating provider whose allowance is scaled up
+  (`FAST`), and cover: the share asked for in each phase, one body download per message,
+  history order, overlap limits, a queued change reaching the provider within a second
+  during history, throttled history not announcing a lost connection, and an opened
+  message's body arriving as foreground work. They take about twelve seconds.
+- Do not use the paused clock in a test that opens a store: SQLite runs on its own
+  threads, so the clock jumps ahead whenever the runtime waits for them (a pool connect
+  times out at once, and elapsed times mean nothing).
+- Gmail's retry pauses are tested on the paused clock with real sockets; they pass
+  instantly.
+- Explicit passes (`Engine::synchronize_once`) take `&Arc<provider>` and run one
+  history step per `backfill_pages_per_pass`.
