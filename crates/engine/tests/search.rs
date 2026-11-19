@@ -16,8 +16,19 @@ const ACCOUNT: AccountId = AccountId(1);
 const INBOX: MailboxId = MailboxId(1);
 
 fn message(arrival: u32, sender: &str, subject: &str, body: &str) -> NewMessage {
+    // `sender` is written as `Name · address`, or just a name.
+    let sender = match sender.split_once(" · ") {
+        Some((name, address)) => hotkey_engine::mime::Address {
+            name: Some(name.to_owned()),
+            address: address.to_owned(),
+        },
+        None => hotkey_engine::mime::Address {
+            name: Some(sender.to_owned()),
+            address: String::new(),
+        },
+    };
     NewMessage {
-        sender: sender.into(),
+        sender,
         subject: subject.into(),
         body: body.into(),
         ..synthetic_message(arrival, "Search", &[INBOX])
@@ -254,5 +265,28 @@ async fn a_lost_index_is_rebuilt_from_the_stored_messages() -> TestResult {
 
     assert_eq!(subjects(engine, "quarterly").await?, ["Quarterly report"]);
     assert_eq!(subjects(engine, "account_id").await?, ["Build failed"]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_unread_search_leaves_out_messages_already_read() -> TestResult {
+    let test = searchable().await?;
+    let engine = &test.engine;
+    let read = NewMessage {
+        unread: false,
+        ..message(5, "Fay · fay@example.test", "Read receipt", "Already read.")
+    };
+    engine.add_messages(ACCOUNT, &[read]).await?;
+
+    let unread = engine
+        .search_filtered(ACCOUNT, "example", 50, true)
+        .await?
+        .messages;
+    let everything = engine.search(ACCOUNT, "example", 50).await?.messages;
+
+    assert_eq!(everything.len(), 5);
+    assert_eq!(unread.len(), 4);
+    assert!(unread.iter().all(|found| found.state.unread));
+    assert!(unread.iter().all(|found| found.subject != "Read receipt"));
     Ok(())
 }

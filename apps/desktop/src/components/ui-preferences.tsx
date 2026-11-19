@@ -1,57 +1,79 @@
-import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
+import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { createContext, type ReactNode, useContext, useLayoutEffect, useState } from "react";
+import {
+  appInfoQuery,
+  applyPreferencesToDocument,
+  type Preferences,
+  preferencesQuery,
+  type Theme,
+  updatePreferences,
+  useSavePreferences,
+} from "../lib/preferences";
+import type { PreferencesState } from "../lib/tauri/generated/bindings";
 import { syncWindowTheme } from "../lib/window";
 
-type Theme = "system" | "light" | "dark";
+type Overlay = "compose" | "commands" | "shortcuts" | "connect" | null;
 type UiPreferences = {
+  /** The preferences Rust has stored, and the limits it enforces on them. */
+  stored: PreferencesState;
+  /** Saves a change; the interface shows it at once and Rust confirms or rolls it back. */
+  update: (change: Partial<Preferences>) => void;
   theme: Theme;
   setTheme: (theme: Theme) => void;
   compact: boolean;
   setCompact: (value: boolean) => void;
+  /** Whether the performance readout shows. Debug builds only. */
   developerMetrics: boolean;
+  setDeveloperMetrics: (value: boolean) => void;
+  /** Whether the sync inspector shows. Debug builds only. */
   syncInspector: boolean;
   setSyncInspector: (value: boolean) => void;
-  setDeveloperMetrics: (value: boolean) => void;
   motion: boolean;
   setMotion: (value: boolean) => void;
-  /** Whether to fetch and display sender brand icons in the reader avatar. Enabled by default. */
-  showSenderIcons: boolean;
-  setShowSenderIcons: (value: boolean) => void;
-  overlay: "compose" | "commands" | "shortcuts" | "connect" | null;
-  setOverlay: (overlay: UiPreferences["overlay"]) => void;
+  overlay: Overlay;
+  setOverlay: (overlay: Overlay) => void;
 };
 const Context = createContext<UiPreferences | null>(null);
+
+/**
+ * Preferences live in Rust. The root route loads them before this renders, so the
+ * first paint already has the saved theme; changes are saved through IPC.
+ */
 export function UiPreferencesProvider({ children }: { children: ReactNode }) {
-  const [theme, setTheme] = useState<Theme>("system");
-  const [compact, setCompact] = useState(false);
-  const [developerMetrics, setDeveloperMetrics] = useState(false);
-  const [syncInspector, setSyncInspector] = useState(false);
-  const [motion, setMotion] = useState(true);
-  const [showSenderIcons, setShowSenderIcons] = useState(true);
-  const [overlay, setOverlay] = useState<UiPreferences["overlay"]>(null);
-  useEffect(() => {
-    document.documentElement.classList.toggle("dark", theme === "dark");
-    document.documentElement.classList.toggle("light", theme === "light");
-    document.documentElement.dataset.density = compact ? "compact" : "comfortable";
-    document.documentElement.dataset.motion = motion ? "on" : "off";
-  }, [theme, compact, motion]);
-  useEffect(() => {
-    void syncWindowTheme(theme);
-  }, [theme]);
+  const queryClient = useQueryClient();
+  const { data: stored } = useSuspenseQuery(preferencesQuery);
+  const { data: appInfo } = useSuspenseQuery(appInfoQuery);
+  const savePreferences = useSavePreferences();
+  const [overlay, setOverlay] = useState<Overlay>(null);
+  const preferences = stored.values;
+
+  useLayoutEffect(() => {
+    applyPreferencesToDocument(preferences, document.documentElement);
+  }, [preferences]);
+  useLayoutEffect(() => {
+    void syncWindowTheme(preferences.theme);
+  }, [preferences.theme]);
+
+  const update = (change: Partial<Preferences>) => {
+    updatePreferences(queryClient, (next) => savePreferences.mutate(next), change);
+  };
+  // Developer surfaces exist only in debug builds, whatever an old file says.
+  const debugBuild = appInfo.debugBuild;
   return (
     <Context.Provider
       value={{
-        theme,
-        setTheme,
-        compact,
-        setCompact,
-        developerMetrics,
-        setDeveloperMetrics,
-        syncInspector,
-        setSyncInspector,
-        motion,
-        setMotion,
-        showSenderIcons,
-        setShowSenderIcons,
+        stored,
+        update,
+        theme: preferences.theme,
+        setTheme: (theme) => update({ theme }),
+        compact: preferences.compact,
+        setCompact: (compact) => update({ compact }),
+        developerMetrics: debugBuild && preferences.performanceMetrics,
+        setDeveloperMetrics: (performanceMetrics) => update({ performanceMetrics }),
+        syncInspector: debugBuild && preferences.syncInspector,
+        setSyncInspector: (syncInspector) => update({ syncInspector }),
+        motion: preferences.animations,
+        setMotion: (animations) => update({ animations }),
         overlay,
         setOverlay,
       }}

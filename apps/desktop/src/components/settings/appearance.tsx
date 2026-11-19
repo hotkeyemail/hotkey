@@ -51,14 +51,7 @@ export function AppearanceSettings() {
         </div>
       </div>
       <div className="settings-group">
-        <h3>Reading & density</h3>
-        <div className="setting-row">
-          <div>
-            <strong>Typeface</strong>
-            <p>A quiet, consistent rhythm across the app.</p>
-          </div>
-          <span className="value-tag">CommitMono / monospace</span>
-        </div>
+        <h3>Density and motion</h3>
         <div className="setting-row">
           <div>
             <strong>Compact message list</strong>
@@ -69,7 +62,7 @@ export function AppearanceSettings() {
         <div className="setting-row">
           <div>
             <strong>Interface animations</strong>
-            <p>Turn off optional movement.</p>
+            <p>Subtle transitions. The system's reduced motion setting always applies.</p>
           </div>
           <Toggle checked={app.motion} onChange={app.setMotion} label="Interface animations" />
         </div>

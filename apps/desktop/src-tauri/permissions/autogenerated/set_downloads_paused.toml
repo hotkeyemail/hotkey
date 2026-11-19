@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-downloads-paused"
+description = "Enables the set_downloads_paused command without any pre-configured scope."
+commands.allow = ["set_downloads_paused"]
+
+[[permission]]
+identifier = "deny-set-downloads-paused"
+description = "Denies the set_downloads_paused command without any pre-configured scope."
+commands.deny = ["set_downloads_paused"]

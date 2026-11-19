@@ -1,0 +1,126 @@
+//! What a reader sees of one message: structured sender, recipients, the bounded
+//! snippet list rows carry in place of a body, and asking for a missing body.
+mod common;
+
+use std::time::Duration;
+
+use common::fake_provider::{FakeProvider, Shape};
+use common::{TestEngine, TestResult, profile, synthetic_message};
+use hotkey_engine::provider::MailProvider;
+use hotkey_engine::{
+    AccountId, Engine, Error, MailboxId, MessageId, NewMessage, PageRequest, ReplyHeaders,
+    SyncSettings, mime::Address,
+};
+
+const ACCOUNT: AccountId = AccountId(1);
+const INBOX: MailboxId = MailboxId(1);
+
+fn person(name: &str, address: &str) -> Address {
+    Address {
+        name: Some(name.into()),
+        address: address.into(),
+    }
+}
+
+#[tokio::test]
+async fn list_rows_carry_a_bounded_snippet_and_the_single_message_carries_the_rest() -> TestResult {
+    let test = TestEngine::new().with_account(1, "Reading", 0).await?;
+    let long_body = format!("Hello Ana.\n\n> quoted\n{}", "word ".repeat(200));
+    let ids = test
+        .engine
+        .add_messages(
+            ACCOUNT,
+            &[NewMessage {
+                sender: person("Ana Silva", "ana@example.test"),
+                body: long_body.clone(),
+                reply_headers: ReplyHeaders {
+                    to: vec![person("Ben", "ben@example.test")],
+                    cc: vec![Address {
+                        name: None,
+                        address: "carla@example.test".into(),
+                    }],
+                    ..ReplyHeaders::default()
+                },
+                ..synthetic_message(1, "Reading", &[INBOX])
+            }],
+        )
+        .await?;
+
+    let page = test.engine.inbox(ACCOUNT, PageRequest::newest(10)?).await?;
+    let row = &page.messages[0];
+    assert_eq!(row.sender, person("Ana Silva", "ana@example.test"));
+    assert!(row.snippet.starts_with("Hello Ana. word word"));
+    assert!(!row.snippet.contains("quoted"));
+    assert!(row.snippet.chars().count() <= 200);
+
+    let message = test.engine.message(ACCOUNT, ids[0]).await?;
+    assert_eq!(message.body, long_body);
+    assert!(message.body_complete);
+    assert_eq!(message.to, [person("Ben", "ben@example.test")]);
+    assert_eq!(message.cc.len(), 1);
+    assert_eq!(message.cc[0].address, "carla@example.test");
+    Ok(())
+}
+
+fn staged_settings() -> SyncSettings {
+    SyncSettings {
+        recent_messages: 0,
+        recent_window: Duration::MAX,
+        page_size: 1,
+        ..SyncSettings::default()
+    }
+}
+
+#[tokio::test]
+async fn a_requested_body_is_downloaded_before_the_rest_of_the_backlog() -> TestResult {
+    let provider = FakeProvider::new(Shape::Labels);
+    provider.enable_staged_fetch();
+    provider.deliver("old", "Older", 10);
+    provider.deliver("new", "Newer", 20);
+    let test = TestEngine::new();
+    test.engine
+        .open_account(ACCOUNT, profile("Staged", provider.capabilities()))
+        .await?;
+    // Two passes list both headers (one per page); no body is downloaded yet.
+    for _ in 0..2 {
+        test.engine
+            .synchronize_once(ACCOUNT, &provider, staged_settings())
+            .await?;
+    }
+    let page = test.engine.inbox(ACCOUNT, PageRequest::newest(10)?).await?;
+    assert!(page.messages.iter().all(|message| !message.body_complete));
+    let older = page.messages[1].id;
+    let newer = page.messages[0].id;
+
+    let incomplete = test.engine.message(ACCOUNT, older).await?;
+    assert!(!incomplete.body_complete);
+    assert!(incomplete.body.is_empty());
+
+    test.engine.request_body(ACCOUNT, older).await?;
+    test.engine
+        .synchronize_once(ACCOUNT, &provider, staged_settings())
+        .await?;
+
+    assert!(test.engine.message(ACCOUNT, older).await?.body_complete);
+    assert!(
+        !test.engine.message(ACCOUNT, newer).await?.body_complete,
+        "the newer message waits its turn"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn requesting_a_body_that_exists_is_harmless_and_unknown_messages_fail() -> TestResult {
+    let test = TestEngine::new().with_account(1, "Reading", 1).await?;
+    let engine: &Engine = &test.engine;
+    engine.request_body(ACCOUNT, MessageId(1)).await?;
+    assert_eq!(
+        engine.request_body(ACCOUNT, MessageId(99)).await,
+        Err(Error::MessageNotFound)
+    );
+    assert_eq!(
+        engine.request_body(AccountId(9), MessageId(1)).await,
+        Err(Error::UnknownAccount)
+    );
+    Ok(())
+}

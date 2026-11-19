@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE messages SET body_requested = 1\n             WHERE message_id = ? AND body_complete = 0",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "32e619a0ed9b40aae95e574f7f76e2b06798fff38d7ebba9f516989f50a7d748"
+}

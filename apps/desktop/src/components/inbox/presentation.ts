@@ -1,16 +1,42 @@
-export const senderName = (sender: string) => sender.split(" · ")[0];
+import type { EmailAddress } from "../../lib/tauri/generated/bindings";
 
-/** The address shown under the name, or null when the sender has no separate address. */
-export function senderAddress(sender: string): string | null {
-  const address = sender.split(" · ")[1]?.trim();
-  return address ? address : null;
+/** Shown for a message whose sender has neither a name nor an address. */
+const UNKNOWN_SENDER = "Unknown sender";
+
+/** The name a person goes by, else their address, as Rust stored them. */
+export function senderName(sender: EmailAddress): string {
+  return sender.name ?? (sender.address === "" ? UNKNOWN_SENDER : sender.address);
 }
-export const initials = (sender: string) =>
-  senderName(sender)
-    .split(" ")
-    .map((part) => part[0])
-    .slice(0, 2)
-    .join("");
+
+/** The address shown under the name, or null when it would only repeat the name. */
+export function senderAddress(sender: EmailAddress): string | null {
+  if (sender.name === null || sender.address === "") {
+    return null;
+  }
+  return sender.address;
+}
+
+/** One recipient as a reader lists them: "Name <address>" or just the address. */
+export function recipientLabel(recipient: EmailAddress): string {
+  if (recipient.name === null) {
+    return recipient.address;
+  }
+  return `${recipient.name} <${recipient.address}>`;
+}
+
+/**
+ * One or two letters standing in for the sender: the first letters of the first two
+ * words of their name, or the first letter of their address. Uses whole characters,
+ * so an emoji or accented capital is never split.
+ */
+export function initials(sender: EmailAddress): string {
+  const source = sender.name ?? sender.address;
+  const words = source.split(/\s+/).filter((word) => word !== "");
+  const letters = words.slice(0, 2).map((word) => Array.from(word)[0] ?? "");
+  const text = letters.join("");
+  return text === "" ? "?" : text.toLocaleUpperCase();
+}
+
 const shortDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
 const fullDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 

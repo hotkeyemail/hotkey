@@ -26,7 +26,8 @@ pub use mailbox::{Mailbox, MailboxId, NewMailbox, Role};
 pub use organize::{Change, Command, Folder, MessageState, Outcome};
 pub use outbox::{OperationId, OperationKind, OperationState, OutboxEntry, OutboxPage};
 pub use outgoing::{
-    DEFAULT_UNDO_WINDOW, Draft, OutgoingEntry, OutgoingId, OutgoingState, RestoredDraft,
+    DEFAULT_UNDO_WINDOW, Draft, MAX_UNDO_WINDOW, OutgoingEntry, OutgoingId, OutgoingState,
+    RestoredDraft,
 };
 pub use page::{Page, PageCursor, PagePosition, PageRequest};
 pub use registry::{AccountProfile, NeedsAttention, UnsentWork};
@@ -83,17 +84,43 @@ pub struct Account {
     pub address: Option<String>,
 }
 
-/// A logical message: one per account, however many server copies it has.
-/// Plain text only. Do not log or debug-serialize message content.
+/// A logical message as a reader shows it: one per account, however many server
+/// copies it has. Plain text only. Do not log or debug-serialize message content.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Message {
     pub id: MessageId,
     pub thread_id: ThreadId,
     /// When the message arrived, in milliseconds since the Unix epoch.
     pub received_at: i64,
-    pub sender: String,
+    /// The `From` mailbox. The address is empty only for messages with no readable
+    /// sender, and the name is `None` when the sender gave none.
+    pub sender: mime::Address,
     pub subject: String,
     pub body: String,
+    /// False while only headers have been downloaded.
+    pub body_complete: bool,
+    /// The `To` and `Cc` mailboxes. Empty until the body is downloaded, and for
+    /// messages stored before recipients were kept.
+    pub to: Vec<mime::Address>,
+    pub cc: Vec<mime::Address>,
+    /// Every mailbox the message is in, in ID order.
+    pub mailboxes: Vec<MailboxId>,
+    pub state: MessageState,
+}
+
+/// A message as a list row shows it: everything but the body, which a list never
+/// needs. Do not log or debug-serialize message content.
+#[derive(Clone, PartialEq, Eq)]
+pub struct MessageSummary {
+    pub id: MessageId,
+    pub thread_id: ThreadId,
+    /// When the message arrived, in milliseconds since the Unix epoch.
+    pub received_at: i64,
+    pub sender: mime::Address,
+    pub subject: String,
+    /// A plain-text preview of the body, at most 200 characters; empty until the
+    /// body is downloaded.
+    pub snippet: String,
     /// False while only headers have been downloaded.
     pub body_complete: bool,
     /// Every mailbox the message is in, in ID order.
@@ -114,7 +141,7 @@ pub struct RemoteLocation {
 #[derive(Clone, PartialEq, Eq)]
 pub struct NewMessage {
     pub received_at: i64,
-    pub sender: String,
+    pub sender: mime::Address,
     pub subject: String,
     pub body: String,
     pub unread: bool,
@@ -137,6 +164,9 @@ pub struct ReplyHeaders {
     pub reply_to: Vec<mime::Address>,
     /// The `To` then `Cc` addresses, for "reply all".
     pub recipients: Vec<mime::Address>,
+    /// The `To` and `Cc` lists on their own, for the reader.
+    pub to: Vec<mime::Address>,
+    pub cc: Vec<mime::Address>,
     /// The thread's earlier Message-IDs, oldest first, without angle brackets.
     pub references: Vec<String>,
 }
@@ -146,6 +176,8 @@ impl ReplyHeaders {
         Self {
             reply_to: parsed.reply_to.clone(),
             recipients: parsed.recipients.clone(),
+            to: parsed.to.clone(),
+            cc: parsed.cc.clone(),
             references: parsed.references.clone(),
         }
     }
@@ -296,6 +328,29 @@ impl Engine {
     pub async fn message(&self, account: AccountId, message: MessageId) -> Result<Message, Error> {
         let store = self.readable(account)?;
         store.message(message).await?.ok_or(Error::MessageNotFound)
+    }
+
+    /// Asks for a message's missing body now: the message goes to the front of the
+    /// download queue and the account's worker wakes up (which also ends any
+    /// back-off after a failed download). A message whose body is already stored is
+    /// left alone. The download is not finished when this returns; the body shows up
+    /// like any synchronized change.
+    ///
+    /// # Errors
+    /// Returns `UnknownAccount`, `ReadUnavailable`, `MessageNotFound` when the
+    /// message does not exist, or `SourceUnavailable`.
+    pub async fn request_body(&self, account: AccountId, message: MessageId) -> Result<(), Error> {
+        let store = self.readable(account)?;
+        if store.request_body(message).await? {
+            self.sync_now(account).await;
+            return Ok(());
+        }
+        // Either the body is stored already, or there is no such message.
+        store
+            .message(message)
+            .await?
+            .map(|_| ())
+            .ok_or(Error::MessageNotFound)
     }
 
     /// The account's mailboxes, in ID order.

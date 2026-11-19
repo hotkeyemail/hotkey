@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-needs-attention"
+description = "Enables the needs_attention command without any pre-configured scope."
+commands.allow = ["needs_attention"]
+
+[[permission]]
+identifier = "deny-needs-attention"
+description = "Denies the needs_attention command without any pre-configured scope."
+commands.deny = ["needs_attention"]

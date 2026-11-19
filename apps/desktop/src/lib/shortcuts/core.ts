@@ -67,9 +67,9 @@ export const catalog: Command[] = [
   },
   { id: "inbox", title: "Go to inbox", contexts: ["global"], repeat: false },
   {
-    id: "filter",
-    title: "Filter this page",
-    aliases: ["search", "find"],
+    id: "search",
+    title: "Search mail",
+    aliases: ["find", "filter"],
     contexts: ["inbox"],
     repeat: false,
   },
@@ -118,7 +118,7 @@ export const catalog: Command[] = [
   composerFormatting("outdentListItem", "Outdent list item"),
 ];
 /** Desktop actions may be discoverable without entering the persisted shortcut schema. */
-export type ActionId = CommandId | "openDeveloperTools" | "checkForUpdates";
+export type ActionId = CommandId | "openDeveloperTools";
 export type PaletteAction = Omit<Command, "id"> & {
   id: ActionId;
   shortcut?: CommandId;
@@ -131,14 +131,6 @@ export const actionCatalog: PaletteAction[] = [
     aliases: ["devtools", "inspector", "console"],
     contexts: ["global"],
     repeat: false,
-  },
-  {
-    id: "checkForUpdates",
-    title: "Check for updates",
-    aliases: ["update", "version", "upgrade"],
-    contexts: ["global"],
-    repeat: false,
-    unavailable: "Update checking is not available yet.",
   },
 ];
 
@@ -203,7 +195,7 @@ export const presetBindings: Record<Preset, Partial<Record<CommandId, string[]>>
     listTop: ["g g"],
     compose: ["c"],
     inbox: ["g i"],
-    filter: ["/"],
+    search: ["/"],
     next: ["j", "ArrowDown"],
     previous: ["k", "ArrowUp"],
     reply: ["r"],
@@ -219,7 +211,7 @@ export const presetBindings: Record<Preset, Partial<Record<CommandId, string[]>>
     ...common,
     compose: ["c"],
     inbox: ["g i"],
-    filter: ["/"],
+    search: ["/"],
     next: ["j", "ArrowDown"],
     previous: ["k", "ArrowUp"],
     reply: ["r"],
@@ -236,7 +228,7 @@ export const presetBindings: Record<Preset, Partial<Record<CommandId, string[]>>
     ...common,
     compose: ["Mod+n"],
     inbox: [],
-    filter: [],
+    search: [],
     next: ["Ctrl+]", "ArrowDown"],
     previous: ["Ctrl+[", "ArrowUp"],
     reply: ["Mod+r"],

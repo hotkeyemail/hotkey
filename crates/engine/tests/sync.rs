@@ -83,10 +83,16 @@ async fn the_first_sync_shows_recent_mail_and_backfill_fills_in_history() -> Tes
             .messages
             .remove(0);
         assert_eq!(
-            newest.sender, "Fixture Sender · sender@example.test",
+            newest.sender,
+            hotkey_engine::mime::Address {
+                name: Some("Fixture Sender".into()),
+                address: "sender@example.test".into(),
+            },
             "parsed from raw MIME"
         );
-        assert!(newest.body.contains("Synthetic body for Message 5"));
+        assert!(newest.snippet.contains("Synthetic body for Message 5"));
+        let message = test.engine.message(ACCOUNT, newest.id).await?;
+        assert!(message.body.contains("Synthetic body for Message 5"));
         assert!(newest.state.unread);
     }
     Ok(())
@@ -544,7 +550,11 @@ async fn recent_headers_resume_after_restart_and_failed_bodies_are_retried() -> 
             .await?;
         let page = reopened.inbox(ACCOUNT, PageRequest::newest(10)?).await?;
         assert!(page.messages.iter().all(|message| message.body_complete));
-        assert!(page.messages[0].body.contains("Synthetic body for Second"));
+        assert!(
+            page.messages[0]
+                .snippet
+                .contains("Synthetic body for Second")
+        );
         assert_eq!(
             reopened.sync_coverage(ACCOUNT).await?,
             hotkey_engine::SyncCoverage::History

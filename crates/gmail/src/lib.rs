@@ -761,7 +761,14 @@ mod tests {
 
         engine.synchronize_once(account, gmail, settings).await?;
         let inbox = engine.inbox(account, PageRequest::newest(5)?).await?;
-        assert_eq!(inbox.messages[1].body.trim(), "Older body");
+        assert_eq!(
+            engine
+                .message(account, inbox.messages[1].id)
+                .await?
+                .body
+                .trim(),
+            "Older body"
+        );
         assert_eq!(engine.sync_coverage(account).await?, SyncCoverage::History);
 
         engine.synchronize_once(account, gmail, settings).await?;

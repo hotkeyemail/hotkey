@@ -39,15 +39,39 @@ pub struct InboxRequest {
     account_id: u32,
     position: PagePosition,
     limit: u32,
+    /// List only unread messages; the page's total then counts only those.
+    unread_only: bool,
 }
 
+/// One mailbox of a message: who sent it, or who it went to. Personal data: no
+/// `Debug`.
+#[derive(Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct EmailAddress {
+    /// The display name, when the sender gave one.
+    name: Option<String>,
+    /// Empty only for a message with no readable sender.
+    address: String,
+}
+
+impl From<hotkey_engine::mime::Address> for EmailAddress {
+    fn from(address: hotkey_engine::mime::Address) -> Self {
+        Self {
+            name: address.name,
+            address: address.address,
+        }
+    }
+}
+
+/// A list row. It never carries the body: the reader asks for one message by ID.
 #[derive(Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Message {
     pub(crate) id: u32,
-    sender: String,
+    sender: EmailAddress,
     subject: String,
-    body: String,
+    /// A short plain-text preview of the body; empty until the body downloads.
+    snippet: String,
     body_complete: bool,
     /// Unix milliseconds, carried as a string to preserve the engine's integer.
     received_at: String,
@@ -135,6 +159,8 @@ impl PagePosition {
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum CommandError {
     InvalidPage,
+    /// A search request outside the accepted limits.
+    InvalidSearch,
     UnknownAccount,
     ReadUnavailable,
     MessageNotFound,
@@ -207,7 +233,10 @@ async fn query_inbox(engine: &Engine, request: InboxRequest) -> Result<Page, Com
     let account = AccountId(request.account_id);
     let position = request.position.into_engine(account)?;
     let page = engine
-        .inbox(account, PageRequest::new(position, request.limit)?)
+        .inbox(
+            account,
+            PageRequest::new(position, request.limit)?.unread_only(request.unread_only),
+        )
         .await?;
     page_response(engine, account, page).await
 }
@@ -227,13 +256,13 @@ pub(crate) async fn page_response(
     })
 }
 
-impl From<hotkey_engine::Message> for Message {
-    fn from(message: hotkey_engine::Message) -> Self {
+impl From<hotkey_engine::MessageSummary> for Message {
+    fn from(message: hotkey_engine::MessageSummary) -> Self {
         Self {
             id: message.id.0,
-            sender: message.sender,
+            sender: message.sender.into(),
             subject: message.subject,
-            body: message.body,
+            snippet: message.snippet,
             body_complete: message.body_complete,
             received_at: message.received_at.to_string(),
             unread: message.state.unread,
@@ -252,6 +281,7 @@ mod tests {
             account_id,
             position,
             limit,
+            unread_only: false,
         }
     }
 
@@ -280,6 +310,40 @@ mod tests {
             .map_err(|_| "the second page")?;
         assert_eq!(second.messages.len(), 25);
         assert_eq!(second.older, None);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn the_unread_filter_changes_the_pages_total_not_just_its_rows()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mail = crate::test_mail::engine_with_mail(&[(1, 5)]).await?;
+        let engine = &mail.engine;
+        let mark_read = hotkey_engine::Command {
+            target: hotkey_engine::MessageTarget {
+                account_id: AccountId(1),
+                message_id: MessageId(1),
+            },
+            change: hotkey_engine::Change::SetUnread(false),
+        };
+        assert!(matches!(
+            engine.execute(mark_read).await?,
+            hotkey_engine::Outcome::Recorded { .. }
+        ));
+
+        let unread = query_inbox(
+            engine,
+            InboxRequest {
+                unread_only: true,
+                ..request(1, PagePosition::Newest, 3)
+            },
+        )
+        .await
+        .map_err(|_| "the unread page")?;
+
+        assert_eq!(unread.total, 4);
+        assert_eq!(unread.messages.len(), 3);
+        assert!(unread.messages.iter().all(|message| message.unread));
+        assert!(unread.older.is_some());
         Ok(())
     }
 

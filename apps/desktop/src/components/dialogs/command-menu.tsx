@@ -31,6 +31,7 @@ import {
   TrashIcon,
 } from "@hotkey/ui/icons";
 import { type ComponentType, useState } from "react";
+import { useDebugBuild } from "../../lib/preferences";
 import { type ActionId, paletteActions } from "../../lib/shortcuts/core";
 import { useShortcuts } from "../shortcuts/provider";
 
@@ -44,7 +45,7 @@ const actionIcons: Record<ActionId, ComponentType<IconProps>> = {
   settings: SettingsIcon,
   shortcuts: KeyboardIcon,
   inbox: InboxIcon,
-  filter: SearchIcon,
+  search: SearchIcon,
   next: ChevronDownIcon,
   previous: ChevronUpIcon,
   first: ChevronUpIcon,
@@ -62,7 +63,6 @@ const actionIcons: Record<ActionId, ComponentType<IconProps>> = {
   send: SentIcon,
   syncNow: RefreshCwIcon,
   openDeveloperTools: TerminalIcon,
-  checkForUpdates: RefreshCwIcon,
   // Composer formatting commands are hidden from the palette (`hideFromPalette`), so
   // these icons are never rendered; they only satisfy the exhaustive record.
   toggleBold: PencilIcon,
@@ -79,7 +79,11 @@ const actionIcons: Record<ActionId, ComponentType<IconProps>> = {
 export function CommandMenu() {
   const shortcuts = useShortcuts();
   const [query, setQuery] = useState("");
-  const actions = paletteActions(shortcuts.context, query);
+  const debugBuild = useDebugBuild();
+  // Developer tools exist only in debug builds, so release builds do not offer them.
+  const actions = paletteActions(shortcuts.context, query).filter(
+    (action) => debugBuild || action.id !== "openDeveloperTools",
+  );
   return (
     <Command label="Find a command" loop shouldFilter={false}>
       <div className="palette-search">

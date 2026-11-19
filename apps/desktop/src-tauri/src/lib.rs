@@ -1,16 +1,21 @@
 //! Thin Tauri transport adapter. Application behavior belongs to hotkey-engine.
 mod account_management;
 mod accounts;
+mod app_info;
 mod attention;
 mod commands;
 mod developer;
 mod drafts;
 mod mailboxes;
+mod message;
 mod organize;
 mod outbox;
 mod outgoing;
 mod persistence;
+mod preference_storage;
+mod preferences;
 mod reply;
+mod search;
 mod shortcut_config;
 mod shortcuts;
 mod sync_control;
@@ -37,10 +42,12 @@ pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             account_management::disconnect_account,
             account_management::remove_account,
             developer::bridge_ping,
-            developer::developer_tools_available,
+            app_info::app_info,
             developer::open_developer_tools,
             commands::inbox,
             commands::request_mail_sync,
+            message::message,
+            message::request_message_body,
             mailboxes::mailboxes,
             mailboxes::mailbox_page,
             organize::organize_message,
@@ -57,6 +64,10 @@ pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             outgoing::mark_sent,
             outgoing::discard_outgoing,
             reply::draft_reply,
+            preference_storage::load_preferences,
+            preference_storage::save_preferences,
+            search::search_mail,
+            search::rebuild_search_index,
             shortcuts::load_shortcuts,
             shortcuts::save_shortcuts,
             window_chrome::set_window_chrome,
@@ -116,6 +127,7 @@ async fn start_accounts(
     data_directory: std::path::PathBuf,
     credentials: std::sync::Arc<dyn accounts::CredentialStore>,
     provider: std::sync::Arc<dyn accounts::IdentityProvider>,
+    sync_settings: hotkey_engine::SyncSettings,
 ) -> Result<
     (
         std::sync::Arc<hotkey_engine::Engine>,
@@ -133,7 +145,10 @@ async fn start_accounts(
         std::sync::Arc::clone(&engine),
         accounts::Credentials::new(credentials),
         provider,
-        accounts::LifecycleConfig::default(),
+        accounts::LifecycleConfig {
+            sync_settings,
+            ..accounts::LifecycleConfig::default()
+        },
     )
     .await?;
     Ok((engine, lifecycle))
@@ -216,6 +231,9 @@ pub fn run() -> Result<(), &'static str> {
             use tauri::Manager;
             event_bindings.mount_events(app);
             let data_directory = app.path().app_data_dir()?;
+            let preferences = std::sync::Arc::new(preference_storage::PreferencesStore::open(
+                app.path().app_config_dir()?.join("preferences.json"),
+            ));
             let credentials = credential_store(&data_directory, &app.config().identifier);
             // Startup is the one place that waits for storage: the window needs the
             // account and mailbox snapshots, and opening plus migrating takes
@@ -224,8 +242,12 @@ pub fn run() -> Result<(), &'static str> {
                 data_directory,
                 credentials,
                 provider_from_environment(),
+                // Sync workers read their settings when they start, so changed
+                // intervals apply from the next launch.
+                preferences.current().sync_settings(),
             ))?;
             forward_mail_changes(app.handle().clone(), &engine);
+            app.manage(preferences);
             app.manage(engine);
             app.manage(lifecycle);
             prepare_setup_window(app);
@@ -271,6 +293,7 @@ mod tests {
             directory.clone(),
             credential_store(&directory, "dev.hotkey.desktop.test-startup"),
             std::sync::Arc::new(accounts::UnavailableProvider),
+            hotkey_engine::SyncSettings::default(),
         )
         .await?;
 

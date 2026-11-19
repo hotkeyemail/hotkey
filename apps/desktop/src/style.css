@@ -384,6 +384,12 @@
     color: var(--muted-text);
     display: flex;
   }
+  .search-notice {
+    margin: 0 16px 10px;
+    font-size: 10px;
+    line-height: 1.4;
+    color: var(--muted-text);
+  }
   .inbox-list {
     overflow: auto;
     flex: 1;
@@ -541,10 +547,32 @@
     background: var(--line);
     margin: 0 5px;
   }
-  .reader-demo-label {
-    font-size: 10px;
-    color: var(--subtle);
+  .reader-menu-button {
     margin-left: auto;
+  }
+  .reader-note {
+    margin: 0;
+    padding: 8px 20px;
+    font-size: 10px;
+    color: var(--muted-text);
+    border-bottom: 1px solid var(--line);
+  }
+  .message-recipients {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 4px 10px;
+    margin: 0;
+    padding: 12px 0;
+    font-size: 10px;
+    color: var(--muted-text);
+    border-bottom: 1px solid var(--line);
+  }
+  .message-recipients dt {
+    font-weight: 600;
+  }
+  .message-recipients dd {
+    margin: 0;
+    overflow-wrap: anywhere;
   }
   .reader-toolbar button svg {
     width: 16px;
@@ -591,8 +619,7 @@
     padding-bottom: 25px;
     border-bottom: 1px solid var(--line);
   }
-  .sender-avatar,
-  .your-avatar {
+  .sender-avatar {
     display: grid;
     place-items: center;
     width: 32px;
@@ -602,12 +629,6 @@
     font-size: 10px;
     color: var(--muted-text);
     flex-shrink: 0;
-  }
-  .sender-avatar img {
-    width: 18px;
-    height: 18px;
-    object-fit: contain;
-    display: block;
   }
   .sender-identity {
     display: flex;
@@ -654,31 +675,6 @@
   .email-body p {
     white-space: pre-line;
     margin-bottom: 21px;
-  }
-  .reply-preview {
-    border: 1px solid var(--line);
-    display: flex;
-    align-items: center;
-    padding: 12px;
-    gap: 10px;
-    margin: 5px 0 14px;
-  }
-  .reply-preview button {
-    background: none;
-    border: 0;
-    color: var(--muted-text);
-    font-size: 10px;
-    text-align: left;
-    flex: 1;
-  }
-  .reply-preview kbd {
-    font-size: 10px;
-    border: 0;
-  }
-  .your-avatar {
-    width: 25px;
-    height: 25px;
-    font-size: 10px;
   }
   .reader-footer {
     border-top: 1px solid var(--line);
@@ -1512,9 +1508,6 @@
       padding: 30px 25px;
     }
     .sender-details p span {
-      display: none;
-    }
-    .reply-preview kbd {
       display: none;
     }
     .theme-options {

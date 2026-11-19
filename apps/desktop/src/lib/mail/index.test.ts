@@ -19,12 +19,15 @@ const { createQueryClient } = await import("../query");
 const {
   accountsQuery,
   inboxQuery,
+  mailKeys,
   mailOutboxQuery,
+  messageQuery,
   observeAccountStatus,
   NEWEST_PAGE,
   pagePositionFromSearch,
   organizeMessageMutation,
   reloadMail,
+  requestMessageBodyMutation,
 } = await import("./index");
 
 beforeEach(() => {
@@ -160,6 +163,50 @@ test("reload re-reads the page on screen, marks the account's other pages stale 
   expect(queryClient.getQueryData(accountsQuery.queryKey)).toEqual([]);
   expect(queryClient.getQueryState(inboxQuery(1, OLDER_PAGE).queryKey)?.isInvalidated).toBe(true);
   expect(queryClient.getQueryState(inboxQuery(2, NEWEST_PAGE).queryKey)?.isInvalidated).toBe(false);
+});
+
+test("the reader reads one message by ID and a native change refetches it", async () => {
+  handle = async (command) =>
+    command === "message" ? { id: 7, body: "Hello", bodyComplete: true } : null;
+  const queryClient = createQueryClient();
+
+  const message = await queryClient.fetchQuery(messageQuery(1, 7));
+  await queryClient.ensureQueryData(messageQuery(2, 7));
+  expect(message).toMatchObject({ id: 7, bodyComplete: true });
+  expect(calls).toEqual(["message", "message"]);
+
+  // It lives under the account's key, so one invalidation reaches it with the pages.
+  await queryClient.invalidateQueries({ queryKey: mailKeys.account(1) });
+  expect(queryClient.getQueryState(messageQuery(1, 7).queryKey)?.isInvalidated).toBe(true);
+  expect(queryClient.getQueryState(messageQuery(2, 7).queryKey)?.isInvalidated).toBe(false);
+});
+
+test("a failed message read is a safe error, not cached content", async () => {
+  handle = async () => {
+    throw { kind: "messageNotFound" };
+  };
+  const queryClient = createQueryClient();
+
+  await expect(queryClient.fetchQuery(messageQuery(1, 7))).rejects.toThrow();
+  expect(queryClient.getQueryData(messageQuery(1, 7).queryKey)).toBeUndefined();
+});
+
+test("asking for a missing body sends only the account and message", async () => {
+  let sent: Record<string, unknown> | undefined;
+  handle = async (command, args) => {
+    if (command === "request_message_body") {
+      sent = args;
+    }
+    return null;
+  };
+  const queryClient = createQueryClient();
+
+  await new MutationObserver(queryClient, requestMessageBodyMutation).mutate({
+    accountId: 1,
+    messageId: 7,
+  });
+
+  expect(sent).toEqual({ request: { accountId: 1, messageId: 7 } });
 });
 
 function archiveMessage(queryClient: ReturnType<typeof createQueryClient>) {

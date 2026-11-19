@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT messages.message_id AS \"message_id!\", messages.thread_id,\n                      messages.received_at, messages.sender, messages.subject,\n                      messages.body, messages.body_complete, messages.unread,\n                      (SELECT group_concat(mailbox_id) FROM message_mailboxes AS membership\n                       WHERE membership.message_id = messages.message_id)\n                          AS \"mailbox_ids?: String\"\n               FROM messages\n               WHERE messages.message_id IN (\n                   SELECT found.message_id\n                   FROM mail_search\n                   JOIN messages AS found ON found.message_id = mail_search.rowid\n                   WHERE mail_search MATCH ?1\n                     AND EXISTS (SELECT 1 FROM message_mailboxes AS member\n                                 WHERE member.message_id = found.message_id)\n                     AND NOT EXISTS (SELECT 1 FROM message_mailboxes AS trashed\n                                     WHERE trashed.message_id = found.message_id\n                                       AND trashed.mailbox_id = ?2)\n                   ORDER BY found.received_at DESC, found.message_id DESC\n                   LIMIT ?3)\n               ORDER BY messages.received_at DESC, messages.message_id DESC",
+  "query": "SELECT messages.message_id AS \"message_id!\", thread_id, received_at,\n                                  sender_name, sender_address, subject, snippet, body_complete,\n                                  unread,\n                                  (SELECT group_concat(mailbox_id) FROM message_mailboxes AS membership\n                                   WHERE membership.message_id = messages.message_id)\n                                      AS \"mailbox_ids?: String\"\n                           FROM messages\n                           WHERE EXISTS (SELECT 1 FROM message_mailboxes AS member\n                                         WHERE member.message_id = messages.message_id\n                                           AND member.mailbox_id = ?)\n                             AND (received_at, messages.message_id) < (?, ?)\n                             AND (? = 0 OR messages.unread)\n                           ORDER BY received_at DESC, messages.message_id DESC\n                           LIMIT ?",
   "describe": {
     "columns": [
       {
@@ -37,19 +37,30 @@
         }
       },
       {
-        "name": "sender",
+        "name": "sender_name",
         "ordinal": 3,
         "type_info": "Text",
         "origin": {
           "Table": {
             "table": "messages",
-            "name": "sender"
+            "name": "sender_name"
+          }
+        }
+      },
+      {
+        "name": "sender_address",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "sender_address"
           }
         }
       },
       {
         "name": "subject",
-        "ordinal": 4,
+        "ordinal": 5,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -59,19 +70,19 @@
         }
       },
       {
-        "name": "body",
-        "ordinal": 5,
+        "name": "snippet",
+        "ordinal": 6,
         "type_info": "Text",
         "origin": {
           "Table": {
             "table": "messages",
-            "name": "body"
+            "name": "snippet"
           }
         }
       },
       {
         "name": "body_complete",
-        "ordinal": 6,
+        "ordinal": 7,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -82,7 +93,7 @@
       },
       {
         "name": "unread",
-        "ordinal": 7,
+        "ordinal": 8,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -93,15 +104,16 @@
       },
       {
         "name": "mailbox_ids?: String",
-        "ordinal": 8,
+        "ordinal": 9,
         "type_info": "Integer",
         "origin": "Expression"
       }
     ],
     "parameters": {
-      "Right": 3
+      "Right": 5
     },
     "nullable": [
+      false,
       false,
       false,
       false,
@@ -113,5 +125,5 @@
       true
     ]
   },
-  "hash": "1e138baa80c41dcd86b290afd1f81feb5bcde60f1e4895abb438836c9fe3ba5d"
+  "hash": "529e7a659b4f796d7a1ec92a0e559d10713be841adfcb460ac48f6110a3a29c4"
 }

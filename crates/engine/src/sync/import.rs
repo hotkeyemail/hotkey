@@ -126,6 +126,8 @@ fn new_message(
         reply_headers: crate::ReplyHeaders {
             reply_to: parsed.reply_to,
             recipients: parsed.recipients,
+            to: parsed.to,
+            cc: parsed.cc,
             references: parsed.references,
         },
         rfc_message_id: parsed.message_id,

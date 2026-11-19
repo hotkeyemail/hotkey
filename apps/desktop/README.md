@@ -75,9 +75,9 @@ in THIRD_PARTY.md; the application license is still undecided.
 
 ## UI preview workflows
 
-The polished shell includes current-page filtering, unread views, temporary
+The polished shell includes mail search, an unread filter, temporary
 stars and labels, a Cmd+K command menu, keyboard help and a composer.
-C opens compose, slash focuses page filtering, Cmd+, opens settings, and G then I
+C opens compose, slash focuses search, Cmd+, opens settings, and G then I
 returns to the inbox outside editing fields. Composer text survives closing and
 reopening for this process, but is not saved on quit. Reply, reply all and forward
 never overwrite a message being written.
@@ -100,7 +100,7 @@ the native dialog shell is shared. Root check follows package dependencies.
 
 TanStack Router owns account/page/settings navigation and read loaders. Loader
 results are snapshots of Rust state. React owns theme/density/motion, dialogs,
-focus, page filtering and unsaved editing buffers; it is not an authoritative
+focus, the search box draft and unsaved editing buffers; it is not an authoritative
 mail store. Composer text is an unacknowledged React buffer until Rust confirms a
 save; the composer says "Saved on this device" only after `save_draft` succeeds and
 keeps the text visible when saving or sending fails. Drafts, stars, labels and

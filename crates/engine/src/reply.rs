@@ -90,9 +90,18 @@ fn reply_draft(
 
 /// A forward starts a new conversation with the original quoted in the body.
 fn forward_draft(original: &ReplyContext) -> Draft {
+    // A message stored with only a display name has no address to put in brackets.
+    let sender = if original.sender_address.is_empty() {
+        original.sender_name.clone()
+    } else {
+        mime::format_address_list(&[Address {
+            name: Some(original.sender_name.clone()).filter(|name| !name.is_empty()),
+            address: original.sender_address.clone(),
+        }])
+    };
     let body = format!(
         "\n\n---------- Forwarded message ----------\nFrom: {}\nSubject: {}\n\n{}",
-        original.sender, original.subject, original.body
+        sender, original.subject, original.body
     );
     Draft {
         subject: mime::forward_subject(&original.subject),

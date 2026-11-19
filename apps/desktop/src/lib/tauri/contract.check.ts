@@ -10,7 +10,22 @@ export function verifyCommandContract() {
   // @ts-expect-error Settings must cross IPC as a generated structured value.
   commands.saveShortcuts("{}");
   // @ts-expect-error A stored draft is sent by the opaque ID Rust returned, not a number.
-  commands.sendDraft(1, 5, null);
+  commands.sendDraft(1, 5);
+  // @ts-expect-error The undo window is a stored preference Rust applies, not a per-send argument.
+  commands.sendDraft(1, "5", 30);
+  commands.savePreferences({
+    version: 1,
+    // @ts-expect-error Invalid themes are rejected before invocation.
+    theme: "sepia",
+    compact: false,
+    animations: true,
+    performanceMetrics: false,
+    syncInspector: false,
+    undoWindowSeconds: 10,
+    pollIntervalSeconds: 60,
+    uncertainRecheckSeconds: 60,
+    draftPushDelaySeconds: 5,
+  });
   // @ts-expect-error A draft is saved for an account, with its stored ID or null to create it.
   commands.saveDraft({ to: "", cc: "", bcc: "", subject: "", body: "", inReplyTo: null });
   // @ts-expect-error Drafts are named by the opaque ID Rust returned, not a number.

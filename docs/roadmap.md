@@ -11,7 +11,7 @@ Roadmap restructured on 2026-11-18 to follow that design.
   system with three presets, command palette, settings and theme preferences,
   first-run onboarding with real Gmail sign-in, window chrome, a Markdown composer
   that sends through the engine with undo, mailbox and label navigation, stars,
-  outgoing states in Mail changes, a sync inspector and sender icons.
+  outgoing states in Mail changes and a sync inspector.
 - **Accounts:** durable lifecycle, recovery and status in Rust; macOS Keychain
   credential store (debug builds use an owner-only file store); Google OAuth with
   full Gmail access. The live Google flow passed on a development client.
@@ -27,7 +27,7 @@ Roadmap restructured on 2026-11-18 to follow that design.
   read state, stars, trash) are pushed to Gmail; mail is sent with an undo window and
   recovered if the outcome is unknown; drafts are durable locally and synchronized
   with Gmail. Not yet exercised against a live Gmail account.
-- **Not started:** permanent delete, attachments, search filters and the search UI,
+- **Not started:** permanent delete, attachments, structured search filters,
   HTML sanitization, the relay (`apps/relay` has in-memory routing only) and
   IMAP/SMTP.
 
@@ -153,8 +153,9 @@ for automated tests. Follows build steps 1–5 of the
 - [ ] Navigation, reading and threading from engine storage.
 - [x] Local FTS5 word search with newest-first results and sync coverage,
   including addresses and code-like identifiers.
-- [ ] Search filters (sender, recipient, date, mailbox, attachment) and the
-  desktop search interface.
+- [x] Desktop search: a search box in the mail list, results from the engine with a
+  coverage warning, and an engine-backed Unread filter.
+- [ ] Search filters (sender, recipient, date, mailbox, attachment) and result paging.
 - [ ] Composing, draft attachments and crash-recoverable local drafts.
 
 ### Storage gate
@@ -228,11 +229,10 @@ polling. Record remaining limitations before inviting testers.
   self-hosted builds disable the relay and poll.
 - [ ] Document the relay's privacy cost and local development setup.
 - [ ] Deploy `relay.hotkey.email` as a free optional service.
-- [ ] Review sender-icon privacy: icons currently come from Google's favicon service
-  directly, which reveals the user's sender domains to Google. Decide whether to serve
-  them through a Hotkey relay endpoint (open source, no logging of domains or IPs,
-  cacheable so the relay sees each domain once) or keep the direct service, and make
-  the Privacy settings text match. See the "Sender icons" decision.
+- [ ] Decide whether sender icons come back: the Google favicon lookup was removed
+  (see "Structured senders, snippets and the reader"). A Hotkey relay endpoint (open
+  source, no logging of domains or IPs, cacheable so the relay sees each domain once)
+  or BIMI are the candidates; either needs its own decision and a Privacy setting.
 
 ### Release preparation
 

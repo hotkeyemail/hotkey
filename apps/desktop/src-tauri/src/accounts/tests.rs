@@ -278,6 +278,7 @@ impl Harness {
         let config = LifecycleConfig {
             attempt_timeout: Duration::from_millis(250),
             revocation_timeout: Duration::from_millis(250),
+            ..LifecycleConfig::default()
         };
         let lifecycle = AccountLifecycle::start(
             Arc::clone(&persistence),

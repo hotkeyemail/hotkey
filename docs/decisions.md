@@ -824,6 +824,10 @@ completion flag still covers the handoff from the final setup step.
 
 ## Sender icons — 2026-11-18
 
+> Superseded on 2026-11-19: the Google favicon lookup, its preloading, the Privacy
+> toggle and the CSP allowance were removed. See "Structured senders, snippets and the
+> reader".
+
 The reader avatar shows a brand icon for the sender's domain, with initials as the
 fallback and while loading. The user approved Google's favicon service
 (`t1.gstatic.com/faviconV2`) as the source, plus preloading icons for the visible
@@ -1025,6 +1029,146 @@ provider) in place of the session draft preview.
   drafts in an account-removal confirmation (the desktop has no removal confirmation
   that shows `unsent_work`), and manual keyboard, VoiceOver, IME and real Gmail checks.
 
+## Structured senders, snippets and the reader — 2026-11-19
+
+Wires message data from the engine to the reader without the frontend guessing.
+
+- **Sender is structured.** The engine stores the sender's name and address as separate
+  columns (`sender_name`, `sender_address`) and exposes them as `mime::Address` on
+  `Message` and `MessageSummary`. The old `sender` column stays as the one `Name ·
+  address` line the full-text index covers, so search needs no rebuild. The migration
+  splits stored lines: text before ` · ` is the name, after it the address; a line with
+  `@` and no separator is an address; anything else is a name. A message with no
+  address shows its name only.
+- **List rows never carry a body.** `Page` and `SearchResults` hold `MessageSummary`
+  with a `snippet`: at most 200 characters of the body with quoted lines (`> ...`) left
+  out and whitespace collapsed, computed when the body is stored. The migration
+  backfills existing rows with the first 200 characters, turning line breaks into spaces
+  (runs of spaces are left; the interface collapses them). Header-only messages have an
+  empty snippet until their body arrives.
+- **One message for the reader.** `Engine::message` returns the body and the `To` and
+  `Cc` recipients; the desktop exposes it as `message`. Recipients are stored from the
+  body's headers (`to_recipients`, `cc_recipients`), so messages stored earlier have
+  none until their body is downloaded again; there is no way to re-download a complete
+  body yet.
+- **On-demand body.** `Engine::request_body` marks the message (`body_requested`), puts
+  it ahead of the newest-first backlog in the download queue and wakes the account's
+  worker, which also ends a back-off. It does not download inline: the engine does not
+  hold the provider. Opening a message with a missing body requests it once
+  automatically, and the reader offers **Retry download**. The body arrives through the
+  existing mail-changed event.
+- **Reading marks a message read, quietly.** A message that stays selected for one
+  second is marked read through the ordinary `organize_message` read-state change
+  (recorded locally, synchronized later), at most once per message while the list is
+  mounted so marking it unread by hand sticks. It shows no undo notice because reading is
+  not an action the person took; the change is still an ordinary operation and can fail
+  and appear under Mail changes. The delay keeps a held J/K from marking everything it
+  passes. It is off while the Unread tab is shown, because a message leaving that list
+  would hand the selection to the next one and read the page away. No new command was
+  added. Trade-off: the first message of a list is selected by default and is therefore
+  marked read a second after the list appears; revisit when the reader has focus
+  semantics distinct from selection.
+- **Sender icons removed.** The lookup guessed a domain (`<first word>.com`) from the
+  display name and asked Google about it. The real address domain would be better, but
+  any lookup still tells a third party which domains the person receives mail from, so
+  the avatar is a monogram only: the first letters of the first two words of the name,
+  else the first letter of the address, else `?`. The webview CSP no longer allows
+  `https://t1.gstatic.com`. Revisit with a relay or BIMI (roadmap M3) as its own
+  decision with its own setting.
+- **Reader copy and accessibility.** The "Reading view" label, the fake inline reply
+  box and the marketing empty state are gone; the footer's Reply, Reply all and
+  Forward are the reply affordance. The empty reader says why nothing is open (nothing
+  chosen, still downloading, or an empty mailbox). The message list is a listbox of
+  `div` options with Enter and Space handling, unread and starred states are spoken as
+  text, and the reasons for disabled reader actions are shown as a visible note and
+  referenced with `aria-describedby`, not only in `title`. None of this was checked with
+  VoiceOver.
+
+## Rust-owned preferences and honest Settings — 2026-11-19
+
+Implements items 2, 7 (settings part), 16 (preferences part) and 20 of
+`docs/ui-wiring-plan.md`.
+
+- **Preference store:** `preferences.rs` (schema, limits, validation) and
+  `preference_storage.rs` (file and IPC), modeled on the shortcut settings. One
+  `preferences.json` in the app config directory, replaced atomically through the same
+  routine as `shortcuts.json`. Theme, density, animations, sender icons, the two
+  developer toggles and four engine settings are in it. IPC: `load_preferences`
+  (values plus the accepted range of each engine setting) and `save_preferences`.
+- **Invalid or unreadable file:** the app starts with the defaults rather than failing
+  to open, and the next save replaces the file. This differs from shortcuts, where a bad
+  file is an error, because nothing here is worth blocking the window for.
+- **Engine settings and their limits:** undo window 0 to the engine's `MAX_UNDO_WINDOW`
+  (now exported; 60 s), poll interval and uncertain re-check 15 s to 1 h, draft upload
+  delay 1 to 300 s. Rust validates every value; the interface offers presets inside the
+  reported limits. `send_draft` lost its `undo_window_seconds` argument and reads the
+  saved preference, so the window applies to the next send. Sync workers read their
+  settings when they start, so interval changes apply from the next launch (the Settings
+  footnote says so); restarting running workers on every change was not worth the risk
+  of interrupting a pass.
+- **Theme without a flash:** the root route loads the preferences and app info before
+  rendering, and the provider applies them in a layout effect, so the first paint has
+  the saved theme. The window is also hidden until the first screen reports ready.
+  Edits are shown at once and a failed save re-reads Rust's value.
+- **One place for each toggle:** Compact and Animations live in Appearance (and in the
+  onboarding appearance step, which shares the store); they were removed from General.
+  The static "Typeface" tag is gone.
+- **Sender icons:** the toggle stays, because the Google favicon lookup still exists
+  and the setting still turns it off. It should be removed together with that lookup.
+- **Debug-only developer surfaces:** a new `app_info` command reports the build profile
+  (`cfg!(debug_assertions)`) and the version. The Developer section (renamed from Labs),
+  the performance readout, the sync inspector and the palette's "Open developer tools"
+  are available only when `debug_build` is true; a saved developer toggle has no effect
+  in a release build. `developer_tools_available` was removed in favor of `app_info`.
+- **Version:** the one source is the Cargo package version. `tauri.conf.json` no longer
+  sets `version`, and the interface reads it from `app_info`.
+- **Copy:** marketing taglines, the "Local preferences" and "Not connected" or "Coming
+  soon" placeholders (notifications, launch at login), the synthetic-data statement and
+  the literal "Safe defaults" rows were removed or rewritten to describe the current
+  build. The credentials text now says the OS credential store in release builds and
+  unencrypted development files in debug builds. "Check for updates" was removed until
+  an updater exists.
+- Not done: a manual run of the Settings screens. The sender-icon flag was removed
+  with the lookup (see "Structured senders, snippets and the reader"); a stored
+  preferences file that still has it no longer parses and falls back to the defaults.
+
+## Search in the desktop — 2026-11-19
+
+Engine search (FTS5, coverage-aware) now has an IPC and an interface, and the Unread
+tab is engine-backed instead of filtering the loaded page.
+
+- **Engine:** `PageRequest::unread_only` lists and counts only unread messages in
+  `inbox` and `mailbox_page` (cursors are positions, so paging still works), and
+  `Engine::search_filtered` adds the same filter to search. `search` is unchanged.
+  The walk choice (arrival order or membership) follows the mailbox's size, not the
+  filtered count. A mostly read, large mailbox with the Unread filter walks past the
+  read messages; no unread index was added because it was not measured. Measure
+  before adding one.
+- **IPC:** `search_mail(accountId, query, limit 1-99, unreadOnly)` returns the newest
+  matches, the sync coverage, `complete` (every message downloaded) and
+  `moreAvailable` (an extra row beyond the limit was found). Queries over 256
+  characters or limits outside 1-99 fail with `invalidSearch`. Query text is never
+  logged or placed in an error. `rebuild_search_index(accountId)` exists for repairing
+  a damaged index; no interface calls it yet. The engine has no paging for search, so
+  results are the newest 50 and the interface asks for narrower words.
+- **Route:** the inbox route takes `q` (trimmed, at most 256 characters) and
+  `unread` (`true`) in its validated search. While `q` is present the list shows
+  search results from the whole account, not the chosen mailbox. The search box
+  applies about 250 ms after typing stops, on Enter at once, and Escape clears it. It
+  replaces the history entry instead of adding one per pause. A failed search does
+  not replace the screen with the route error page: the box and the failure stay on
+  screen with Try again, and the previous results stay visible while the next ones load.
+- **Coverage:** results carry a warning unless coverage is `complete`: nothing
+  downloaded, only recent senders and subjects (message text cannot be searched yet),
+  or older mail still downloading. This reads the engine's coverage. It does not say
+  how many messages are missing; the engine has no such count.
+- **Shortcut:** the `filter` command (page filter, `/`) is now `search` ("Search
+  mail"), focusing the search box. Saved settings that used `filter` are read as
+  `search` when loaded (`ShortcutConfig::from_stored_json`).
+- **Not done:** result paging, search filters (sender, date, label), searching only
+  within the chosen mailbox, a button for the index rebuild, and manual keyboard,
+  VoiceOver and real Gmail checks of search.
+
 ## Sync visibility, stuck work and account removal in the desktop — 2026-11-19
 
 Accepted. Wires plan items 3, 4 and 5 and the undo, inline-unavailable and watcher
@@ -1068,6 +1212,7 @@ items (9, 11, 14) of `docs/ui-wiring-plan.md`.
   session. It now returns a listener ID, `unwatch_account_status` aborts the task, and
   the layout cleanup calls it (also when cleanup runs before the ID arrives).
 - Not done: the engine has no "active channel", so sync-now wakes the account's worker
-  rather than prioritizing a visible mailbox; search-coverage warnings wait for the search
-  UI; sync detail is not persisted across launches; no manual keyboard, VoiceOver or
+  rather than prioritizing a visible mailbox; sync detail is not persisted across
+  launches; the new commands are listed in `build.rs` and the capability (the search,
+  preference and app-info commands from other branches are not, as merged); no manual keyboard, VoiceOver or
   live Gmail checks were run.

@@ -51,7 +51,7 @@ describe("preset configuration", () => {
     value.overrides.superhuman.compose = ["g"];
     expect(validateBindings(value).some((issue) => issue.includes("conflicts"))).toBe(true);
     expect(conflictsFor(value, "compose", "g")).toContain("inbox");
-    expect(conflictsFor(value, "filter", "s")).toContain("star");
+    expect(conflictsFor(value, "search", "s")).toContain("star");
     expect(conflictsFor(value, "send", "r")).toEqual([]);
   });
   test("permits shared keys in mutually exclusive contexts", () => {
@@ -293,9 +293,7 @@ describe("command palette context and discovery", () => {
     for (const context of ["inbox", "list", "reader", "settings"] as const) {
       const actions = paletteActions(context, "");
       expect(actions.some((action) => action.id === "openDeveloperTools")).toBe(true);
-      expect(actions.find((action) => action.id === "checkForUpdates")?.unavailable).toBe(
-        "Update checking is not available yet.",
-      );
+      expect(actions.some((action) => action.id === "checkForUpdates")).toBe(false);
       expect(actions.some((action) => action.id === "commands")).toBe(false);
     }
     expect(paletteActions("inbox", "devtools")[0]?.shortcut).toBeUndefined();

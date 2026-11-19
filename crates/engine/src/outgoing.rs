@@ -15,7 +15,7 @@ use crate::{AccountId, DraftId, Engine, Error, MessageId};
 /// How long a sent message waits by default, so the person can undo it.
 pub const DEFAULT_UNDO_WINDOW: Duration = Duration::from_secs(10);
 /// The longest undo window: a longer one is a scheduled send, which this is not.
-const MAX_UNDO_WINDOW: Duration = Duration::from_secs(60);
+pub const MAX_UNDO_WINDOW: Duration = Duration::from_secs(60);
 const MAX_HEADER_BYTES: usize = 16 * 1024;
 /// Plain text only for now; attachments are not supported yet.
 const MAX_BODY_BYTES: usize = 1024 * 1024;

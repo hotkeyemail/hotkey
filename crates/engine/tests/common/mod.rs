@@ -46,7 +46,13 @@ pub fn profile(label: &str, capabilities: Capabilities) -> AccountProfile {
 pub fn synthetic_message(index: u32, account_label: &str, mailboxes: &[MailboxId]) -> NewMessage {
     NewMessage {
         received_at: -i64::from(index),
-        sender: format!("Sender {index} · {account_label}"),
+        sender: hotkey_engine::mime::Address {
+            name: Some(format!("Sender {index}")),
+            address: format!(
+                "sender{index}@{}.example.test",
+                account_label.to_lowercase()
+            ),
+        },
         subject: format!("Subject {index}"),
         body: "Synthetic body, never real mail.".into(),
         unread: true,
