@@ -17,6 +17,7 @@ mod outbox;
 mod outgoing;
 mod paging;
 mod provider_counts;
+mod raw;
 mod search;
 mod snippet;
 mod sync_state;
@@ -29,6 +30,7 @@ pub(crate) use messages::ReplyContext;
 pub(crate) use outgoing::{
     DraftRestore, DraftVersion, QueuedMessage, RestoredDraft, SendResolution, StoredDraft,
 };
+pub(crate) use raw::{AttachmentRow, Download, RawRead};
 pub(crate) use sync_state::SyncState;
 
 use std::collections::BTreeSet;

@@ -239,7 +239,15 @@ export type CommandError = { kind: "invalidPage" } |
 /**  The provider could not be reached for a change that cannot wait in the queue. */
 { kind: "providerUnreachable" } | 
 /**  A label name or label the provider or the engine will not accept. */
-{ kind: "labelRejected" };
+{ kind: "labelRejected" } | 
+/**  The message has no complete raw copy to export. */
+{ kind: "rawCopyUnavailable" } | { kind: "attachmentNotFound" } | 
+/**  The attachment is larger than the limit for one file. */
+{ kind: "attachmentTooLarge" } | 
+/**  The provider no longer has the message the attachment came with. */
+{ kind: "attachmentUnavailable" } | 
+/**  The attachment could not be stored on this device (the disk may be full). */
+{ kind: "attachmentStorageUnavailable" };
 
 export type Connection = "checking" | "online" | "offline";
 

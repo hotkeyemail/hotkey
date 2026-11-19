@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO message_raw (message_id, encoding, raw_size, data)\n                 VALUES (?, ?, ?, ?)\n                 ON CONFLICT (message_id) DO UPDATE SET\n                     encoding = excluded.encoding, raw_size = excluded.raw_size,\n                     data = excluded.data",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "9aedf257aaa2ba117f10d47be5b3652d3e557a1d93dc21098f2e5b384a8ff723"
+}

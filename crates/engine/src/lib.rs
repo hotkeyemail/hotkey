@@ -7,6 +7,7 @@
 //! than putting network I/O in these methods.
 
 pub mod account;
+mod attachments;
 pub mod budget;
 mod conversations;
 mod drafts;
@@ -18,6 +19,8 @@ mod outbox;
 mod outgoing;
 mod page;
 pub mod provider;
+mod raw_message;
+mod raw_mime;
 mod registry;
 mod reply;
 mod search;
@@ -25,6 +28,7 @@ mod store;
 mod sync;
 mod threads;
 
+pub use attachments::{Attachment, AttachmentId};
 pub use conversations::{Conversation, ConversationPage, ConversationScope, MailboxUnreadCount};
 pub use drafts::{DraftEntry, DraftId};
 pub use mailbox::{Mailbox, MailboxId, NewMailbox, Role};
@@ -214,6 +218,18 @@ pub enum Error {
     /// The label name is empty, too long, already used, or refused by the provider,
     /// or the label is not one the person can change.
     LabelRejected,
+    /// The message has no complete raw copy stored (or it is damaged).
+    RawCopyUnavailable,
+    /// The attachment is not one of the message's.
+    AttachmentNotFound,
+    /// The attachment is larger than the engine will hold in memory or store.
+    AttachmentTooLarge,
+    /// The provider no longer has the message the attachment belongs to, so its
+    /// bytes cannot be fetched.
+    AttachmentUnavailable,
+    /// The attachment file store could not be written (for example the disk is
+    /// full). Nothing was acknowledged.
+    AttachmentStorageUnavailable,
 }
 
 impl fmt::Display for Error {
@@ -233,6 +249,11 @@ impl fmt::Display for Error {
             Self::MessageTooLarge => "the message is too large to send",
             Self::ProviderUnavailable => "the provider could not be reached",
             Self::LabelRejected => "that label name or label cannot be used",
+            Self::RawCopyUnavailable => "the message has no complete raw copy stored",
+            Self::AttachmentNotFound => "attachment not found",
+            Self::AttachmentTooLarge => "the attachment is too large",
+            Self::AttachmentUnavailable => "the attachment is no longer available",
+            Self::AttachmentStorageUnavailable => "attachment storage is unavailable",
         })
     }
 }

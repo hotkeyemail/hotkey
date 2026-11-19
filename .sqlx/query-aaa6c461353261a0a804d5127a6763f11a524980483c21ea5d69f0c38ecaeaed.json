@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO message_attachments\n                 (message_id, part, file_name, content_type, size, content_id, inline)\n             VALUES (?, ?, ?, ?, ?, ?, ?)\n             ON CONFLICT (message_id, part) DO UPDATE SET\n                 file_name = excluded.file_name, content_type = excluded.content_type,\n                 size = excluded.size, content_id = excluded.content_id,\n                 inline = excluded.inline",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": []
+  },
+  "hash": "aaa6c461353261a0a804d5127a6763f11a524980483c21ea5d69f0c38ecaeaed"
+}

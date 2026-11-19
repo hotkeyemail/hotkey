@@ -24,6 +24,12 @@ const commandMessages = {
     "Gmail could not be reached, so nothing was changed. Check your connection and try again.",
   labelRejected: "That label name cannot be used. It may be empty, too long, or already taken.",
   sourceUnavailable: "The local mailbox is unavailable.",
+  rawCopyUnavailable: "The original message is not stored on this device.",
+  attachmentNotFound: "That attachment no longer exists.",
+  attachmentTooLarge: "That attachment is too large.",
+  attachmentUnavailable: "Gmail no longer has this message, so the attachment cannot be downloaded.",
+  attachmentStorageUnavailable:
+    "The attachment could not be stored on this device. Check that the disk has free space.",
 } satisfies Record<CommandError["kind"], string>;
 
 const shortcutMessages = {

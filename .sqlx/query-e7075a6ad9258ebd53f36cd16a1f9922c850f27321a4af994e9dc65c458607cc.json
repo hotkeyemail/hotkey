@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT raw_size, data FROM message_raw WHERE message_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "raw_size",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "message_raw",
+            "name": "raw_size"
+          }
+        }
+      },
+      {
+        "name": "data",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "message_raw",
+            "name": "data"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "e7075a6ad9258ebd53f36cd16a1f9922c850f27321a4af994e9dc65c458607cc"
+}

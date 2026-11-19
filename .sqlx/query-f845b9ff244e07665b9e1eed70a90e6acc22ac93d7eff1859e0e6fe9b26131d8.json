@@ -1,0 +1,98 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT attachment_id AS \"attachment_id!\", message_id, file_name,\n                      content_type, size, content_id, inline\n               FROM message_attachments WHERE message_id = ? ORDER BY part",
+  "describe": {
+    "columns": [
+      {
+        "name": "attachment_id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "message_attachments",
+            "name": "attachment_id"
+          }
+        }
+      },
+      {
+        "name": "message_id",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "message_attachments",
+            "name": "message_id"
+          }
+        }
+      },
+      {
+        "name": "file_name",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "message_attachments",
+            "name": "file_name"
+          }
+        }
+      },
+      {
+        "name": "content_type",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "message_attachments",
+            "name": "content_type"
+          }
+        }
+      },
+      {
+        "name": "size",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "message_attachments",
+            "name": "size"
+          }
+        }
+      },
+      {
+        "name": "content_id",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "message_attachments",
+            "name": "content_id"
+          }
+        }
+      },
+      {
+        "name": "inline",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "message_attachments",
+            "name": "inline"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "f845b9ff244e07665b9e1eed70a90e6acc22ac93d7eff1859e0e6fe9b26131d8"
+}

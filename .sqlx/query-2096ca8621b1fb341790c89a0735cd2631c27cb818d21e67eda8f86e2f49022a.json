@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE messages SET raw_partial = 0 WHERE message_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "2096ca8621b1fb341790c89a0735cd2631c27cb818d21e67eda8f86e2f49022a"
+}

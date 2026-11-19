@@ -713,8 +713,16 @@ async fn a_body_downloaded_later_becomes_searchable_and_the_old_text_is_forgotte
         cc: Vec::new(),
         bcc: Vec::new(),
         references: Vec::new(),
+        attachments: Vec::new(),
     };
-    store.complete_body("account", "m1", &downloaded).await?;
+    store
+        .complete_body(
+            "account",
+            "m1",
+            &downloaded,
+            &crate::raw_mime::RawCopy::Partial,
+        )
+        .await?;
 
     assert_eq!(
         store.search("\"warranty\"*", 10, false).await?.len(),

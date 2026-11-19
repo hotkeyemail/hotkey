@@ -17,7 +17,8 @@ use tokio::task::JoinSet;
 
 use super::SyncFailure;
 use crate::provider::{MailProvider, ProviderError, RemoteState};
-use crate::store::AccountStore;
+use crate::raw_mime::RawCopy;
+use crate::store::{AccountStore, Download};
 use crate::{MailboxId, NewMessage, RemoteLocation, mime, organize::MembershipModel};
 
 /// How much of each message to download first.
@@ -43,8 +44,16 @@ pub(super) struct Importer<'a> {
 struct Downloaded {
     state: RemoteState,
     parsed: mime::ParsedMessage,
+    /// What is kept of the raw message: nothing for a download of headers only.
+    raw: RawCopy,
     snippet: Option<String>,
     body_complete: bool,
+}
+
+/// A message read from its raw bytes, and the copy of those bytes to keep.
+struct Parsed {
+    message: mime::ParsedMessage,
+    raw: RawCopy,
 }
 
 impl Importer<'_> {
@@ -115,7 +124,7 @@ impl Importer<'_> {
             match parsed {
                 Some(parsed) => {
                     self.store
-                        .complete_body(self.scope, &reference, &parsed)
+                        .complete_body(self.scope, &reference, &parsed.message, &parsed.raw)
                         .await?;
                 }
                 None => self.store.remove_location(self.scope, &reference).await?,
@@ -182,7 +191,7 @@ impl Importer<'_> {
                 let mailboxes = mailboxes_of(&downloaded.state, &mailbox_ids);
                 let reference = downloaded.state.reference.clone();
                 self.store
-                    .complete_body(self.scope, &reference, &downloaded.parsed)
+                    .complete_body(self.scope, &reference, &downloaded.parsed, &downloaded.raw)
                     .await?;
                 self.store
                     .apply_remote_state(
@@ -196,6 +205,8 @@ impl Importer<'_> {
                 continue;
             }
             let snippet = downloaded.snippet;
+            let raw = downloaded.raw;
+            let attachments = downloaded.parsed.attachments.clone();
             let message = new_message(
                 self.scope,
                 downloaded.state,
@@ -203,7 +214,15 @@ impl Importer<'_> {
                 &mailbox_ids,
             );
             if downloaded.body_complete {
-                self.store.add_messages(&[message]).await?;
+                self.store
+                    .add_downloaded(
+                        &message,
+                        &Download {
+                            raw: &raw,
+                            attachments: &attachments,
+                        },
+                    )
+                    .await?;
             } else {
                 self.store.add_header(&message, snippet.as_deref()).await?;
             }
@@ -288,10 +307,11 @@ async fn fetch_head(
         return Ok(None);
     };
     if let Some(headers) = head.headers {
-        let parsed = parse_message(headers).await?;
+        let parsed = parse_message(headers, false).await?;
         return Ok(Some(Downloaded {
             state: head.state,
-            parsed,
+            parsed: parsed.message,
+            raw: parsed.raw,
             snippet: head.snippet,
             body_complete: false,
         }));
@@ -302,9 +322,11 @@ async fn fetch_head(
         Err(ProviderError::MessageMissing) => return Ok(None),
         Err(error) => return Err(error.into()),
     };
+    let parsed = parse_message(raw, true).await?;
     Ok(Some(Downloaded {
         state: head.state,
-        parsed: parse_message(raw).await?,
+        parsed: parsed.message,
+        raw: parsed.raw,
         snippet: None,
         body_complete: true,
     }))
@@ -320,9 +342,11 @@ async fn fetch_full(
         Err(ProviderError::MessageMissing) => return Ok(None),
         Err(error) => return Err(error.into()),
     };
+    let parsed = parse_message(full.raw, true).await?;
     Ok(Some(Downloaded {
         state: full.state,
-        parsed: parse_message(full.raw).await?,
+        parsed: parsed.message,
+        raw: parsed.raw,
         snippet: None,
         body_complete: true,
     }))
@@ -333,21 +357,29 @@ async fn fetch_body(
     provider: Arc<dyn MailProvider>,
     scope: Arc<str>,
     reference: String,
-) -> Result<(String, Option<mime::ParsedMessage>), SyncFailure> {
+) -> Result<(String, Option<Parsed>), SyncFailure> {
     match provider.raw(&scope, &reference).await {
-        Ok(raw) => Ok((reference, Some(parse_message(raw).await?))),
+        Ok(raw) => Ok((reference, Some(parse_message(raw, true).await?))),
         Err(ProviderError::MessageMissing) => Ok((reference, None)),
         Err(error) => Err(error.into()),
     }
 }
 
-pub(super) async fn parse_message(raw: Vec<u8>) -> Result<mime::ParsedMessage, SyncFailure> {
+/// Parses `raw` and, when `keep_raw`, compresses it for storage. Both are CPU work
+/// proportional to the message, so they share the bounded blocking pool.
+async fn parse_message(raw: Vec<u8>, keep_raw: bool) -> Result<Parsed, SyncFailure> {
     static PARSERS: Semaphore = Semaphore::const_new(2);
     let permit = PARSERS.acquire().await.map_err(|_| SyncFailure::Storage)?;
     tokio::task::spawn_blocking(move || {
         // Keep the permit until the parse ends, even when the worker stops.
         let _permit = permit;
-        mime::parse(&raw)
+        let message = mime::parse(&raw);
+        let raw = if keep_raw {
+            RawCopy::of(&raw)
+        } else {
+            RawCopy::Partial
+        };
+        Parsed { message, raw }
     })
     .await
     .map_err(|_| SyncFailure::Storage)

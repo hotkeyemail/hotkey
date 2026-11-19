@@ -293,26 +293,39 @@ impl AccountStore {
         Ok(())
     }
 
+    /// Fills in the body of a header-only message with a download of the whole
+    /// message, and keeps the raw copy and attachments with it, in one transaction.
     pub(crate) async fn complete_body(
         &self,
         scope: &str,
         reference: &str,
         parsed: &crate::mime::ParsedMessage,
+        raw: &crate::raw_mime::RawCopy,
     ) -> Result<(), StoreError> {
         let reply = StoredReplyHeaders::of(&crate::ReplyHeaders::of(parsed));
         let search_line = sender_search_line(&parsed.sender);
         let sender_name = parsed.sender.name.as_deref().unwrap_or_default();
         let snippet = snippet_of(&parsed.body);
         let mut guard = self.writer.lock().await;
-        let writer = open_writer(&mut guard)?;
-        let completed = sqlx::query!(
+        let mut transaction = open_writer(&mut guard)?.begin().await?;
+        let message_id = sqlx::query_scalar!(
+            "SELECT message_id FROM message_locations WHERE scope = ? AND reference = ?",
+            scope,
+            reference
+        )
+        .fetch_optional(&mut *transaction)
+        .await?;
+        // The copy may have been removed while its body was downloading.
+        let Some(message_id) = message_id else {
+            return Ok(());
+        };
+        sqlx::query!(
             "UPDATE messages
              SET sender = ?, sender_name = ?, sender_address = ?, subject = ?, body = ?,
                  snippet = ?, rfc_message_id = ?, body_complete = 1, body_requested = 0,
                  reply_to = ?, reply_recipients = ?, thread_references = ?,
                  to_recipients = ?, cc_recipients = ?
-             WHERE message_id = (SELECT message_id FROM message_locations
-                                 WHERE scope = ? AND reference = ?)",
+             WHERE message_id = ?",
             search_line,
             sender_name,
             parsed.sender.address,
@@ -325,15 +338,21 @@ impl AccountStore {
             reply.references,
             reply.to,
             reply.cc,
-            scope,
-            reference
+            message_id
         )
-        .execute(writer)
+        .execute(&mut *transaction)
         .await?;
-        // The copy may have been removed while its body was downloading.
-        if completed.rows_affected() > 0 {
-            self.notify_change();
-        }
+        super::raw::save_download(
+            &mut transaction,
+            message_id,
+            &super::raw::Download {
+                raw,
+                attachments: &parsed.attachments,
+            },
+        )
+        .await?;
+        transaction.commit().await?;
+        self.notify_change();
         Ok(())
     }
 }

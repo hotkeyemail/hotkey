@@ -1808,6 +1808,7 @@ dependencies = [
 name = "hotkey-engine"
 version = "0.0.0"
 dependencies = [
+ "flate2",
  "mail-parser",
  "sqlx",
  "tokio",

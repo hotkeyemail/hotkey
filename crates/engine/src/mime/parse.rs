@@ -40,6 +40,9 @@ pub struct ParsedMessage {
     /// brackets: the `References` header, then any `In-Reply-To` identifier it
     /// does not already contain (older mail sometimes sends only `In-Reply-To`).
     pub references: Vec<String>,
+    /// The attachments, in document order. Metadata only: the bytes are cut out of
+    /// the raw message when wanted ([`super::extract_attachment`]).
+    pub attachments: Vec<super::AttachmentInfo>,
 }
 
 impl ParsedMessage {
@@ -59,6 +62,7 @@ impl ParsedMessage {
             cc: Vec::new(),
             bcc: Vec::new(),
             references: Vec::new(),
+            attachments: Vec::new(),
         }
     }
 }
@@ -99,6 +103,7 @@ pub fn parse(raw: &[u8]) -> ParsedMessage {
         cc: unique_addresses(&message.cc().into_iter().collect::<Vec<_>>()),
         bcc: unique_addresses(&message.bcc().into_iter().collect::<Vec<_>>()),
         references: unique_identifiers(&thread_identifiers),
+        attachments: super::attachments::attachments_of(&message),
     }
 }
 

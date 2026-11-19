@@ -178,6 +178,15 @@ pub enum CommandError {
     ProviderUnreachable,
     /// A label name or label the provider or the engine will not accept.
     LabelRejected,
+    /// The message has no complete raw copy to export.
+    RawCopyUnavailable,
+    AttachmentNotFound,
+    /// The attachment is larger than the limit for one file.
+    AttachmentTooLarge,
+    /// The provider no longer has the message the attachment came with.
+    AttachmentUnavailable,
+    /// The attachment could not be stored on this device (the disk may be full).
+    AttachmentStorageUnavailable,
 }
 
 impl From<hotkey_engine::Error> for CommandError {
@@ -197,6 +206,13 @@ impl From<hotkey_engine::Error> for CommandError {
             hotkey_engine::Error::MessageTooLarge => Self::MessageTooLarge,
             hotkey_engine::Error::ProviderUnavailable => Self::ProviderUnreachable,
             hotkey_engine::Error::LabelRejected => Self::LabelRejected,
+            hotkey_engine::Error::RawCopyUnavailable => Self::RawCopyUnavailable,
+            hotkey_engine::Error::AttachmentNotFound => Self::AttachmentNotFound,
+            hotkey_engine::Error::AttachmentTooLarge => Self::AttachmentTooLarge,
+            hotkey_engine::Error::AttachmentUnavailable => Self::AttachmentUnavailable,
+            hotkey_engine::Error::AttachmentStorageUnavailable => {
+                Self::AttachmentStorageUnavailable
+            }
         }
     }
 }

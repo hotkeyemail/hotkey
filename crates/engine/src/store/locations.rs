@@ -130,6 +130,7 @@ async fn delete_message(
     )
     .execute(&mut **transaction)
     .await?;
+    super::raw::delete_for_message(transaction, message_id).await?;
     sqlx::query!("DELETE FROM messages WHERE message_id = ?", message_id)
         .execute(&mut **transaction)
         .await?;
