@@ -154,9 +154,12 @@ async fn store_mailboxes(
     store: &AccountStore,
     provider: &dyn MailProvider,
 ) -> Result<(), SyncFailure> {
-    let mailboxes: Vec<NewMailbox> = provider
-        .mailboxes()
-        .await?
+    let listed = provider.mailboxes().await?;
+    let present: Vec<String> = listed
+        .iter()
+        .map(|mailbox| mailbox.reference.clone())
+        .collect();
+    let mailboxes: Vec<NewMailbox> = listed
         .into_iter()
         .map(|mailbox| NewMailbox {
             name: mailbox.name,
@@ -165,6 +168,11 @@ async fn store_mailboxes(
         })
         .collect();
     store.add_mailboxes(&mailboxes).await?;
+    // A label deleted in another client disappears here too. Its messages keep
+    // everything else. An empty list is a provider glitch, never "all deleted".
+    if !present.is_empty() {
+        store.remove_labels_missing_from(&present).await?;
+    }
     Ok(())
 }
 

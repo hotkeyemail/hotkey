@@ -291,3 +291,43 @@ async fn spam_moves_and_restores_through_the_provider() -> TestResult {
     assert_eq!(restored.state.folder, Folder::Inbox);
     Ok(())
 }
+
+#[tokio::test]
+async fn a_label_deleted_elsewhere_leaves_the_account_and_messages_keep_other_mailboxes()
+-> TestResult {
+    let (test, provider, target) = connected(Shape::Labels, true).await?;
+    let engine = &test.engine;
+    let receipts = engine.create_label(ACCOUNT, "Receipts").await?;
+    let applied = engine
+        .execute(Command {
+            target,
+            change: Change::AddLabel(receipts),
+        })
+        .await?;
+    assert!(matches!(applied, Outcome::Recorded { .. }));
+    let inbox = engine.mailboxes(ACCOUNT).await?[0].id;
+    let before = engine.message(ACCOUNT, target.message_id).await?;
+    assert!(before.mailboxes.contains(&receipts) && before.mailboxes.contains(&inbox));
+
+    // Another client deletes the label; this one only learns of it by syncing.
+    provider.delete_label("Label_1").await?;
+    engine
+        .synchronize_once(ACCOUNT, &provider, SyncSettings::default())
+        .await?;
+
+    assert!(label_named(engine, "Receipts").await?.is_none());
+    assert!(label_named(engine, "Projects").await?.is_some());
+    let after = engine.message(ACCOUNT, target.message_id).await?;
+    assert!(!after.mailboxes.contains(&receipts));
+    assert!(after.mailboxes.contains(&inbox), "the Inbox is kept");
+
+    // A repeated pass changes nothing further.
+    engine
+        .synchronize_once(ACCOUNT, &provider, SyncSettings::default())
+        .await?;
+    assert_eq!(
+        engine.message(ACCOUNT, target.message_id).await?.mailboxes,
+        after.mailboxes
+    );
+    Ok(())
+}

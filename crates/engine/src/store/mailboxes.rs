@@ -221,6 +221,31 @@ impl AccountStore {
         Ok(())
     }
 
+    /// Removes the labels the provider no longer lists: those with a provider
+    /// reference that is not in `present`. Labels made here and not yet given a
+    /// reference, and every mailbox with a role, stay. Returns how many were removed.
+    pub(crate) async fn remove_labels_missing_from(
+        &self,
+        present: &[String],
+    ) -> Result<u32, StoreError> {
+        let labels = sqlx::query!(
+            r#"SELECT mailbox_id, provider_ref AS "provider_ref!"
+               FROM mailboxes WHERE role IS NULL AND provider_ref IS NOT NULL"#
+        )
+        .fetch_all(&self.readers)
+        .await?;
+        let mut removed = 0;
+        for label in labels {
+            if present.contains(&label.provider_ref) {
+                continue;
+            }
+            self.delete_label(MailboxId(id_from_column(label.mailbox_id)?))
+                .await?;
+            removed += 1;
+        }
+        Ok(removed)
+    }
+
     /// Removes a label and every use of it. Messages are untouched except that they
     /// no longer carry the label; queued changes that mention it are dropped,
     /// because the provider no longer has it.
