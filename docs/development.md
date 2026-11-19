@@ -86,8 +86,8 @@ The framework-independent engine owns mailbox/session behavior. Desktop Rust
 owns transport, OS integration and preference persistence. Routes compose screens
 and own navigation/loading. Components present query snapshots and editing buffers.
 See the [organization plan and implementation record](code-organization-plan.md).
-Session mail/composer previews are not durable. The Gmail read adapter and sync
-worker are described below.
+The composer's text is an unacknowledged React buffer and is not durable. The Gmail
+read adapter and sync worker are described below.
 
 Regenerate Specta bindings with `bun run --cwd apps/desktop bindings`; the drift
 checker verifies `src/lib/tauri/generated/bindings.ts` without rewriting it.
@@ -359,3 +359,14 @@ Before a migration changes an existing database, a copy is kept beside it as
 and replace `mail.sqlite` with the backup; delete the `-wal` and `-shm` files next
 to it first.
 
+
+## Sending and mailbox navigation — 2026-11-19
+
+Send queues a message in the engine behind a 10 second undo window; the undo notice
+and Settings → Accounts → Mail changes show queued, sending, sent, failed and
+uncertain messages from Rust's outgoing queue. Stars and labels are engine changes
+with undo receipts. The sidebar lists the account's mailboxes by role and its labels,
+and every mailbox pages like the Inbox. See the
+[decision record](decisions.md#sending-real-stars-and-mailbox-navigation-in-the-desktop--2026-11-19)
+for what moved and what is deferred. Ordinary tests use fake engines only. Sending to
+a real Gmail account, native keyboard, VoiceOver and IME checks were not performed.

@@ -8,8 +8,9 @@ Connect a Gmail account from the onboarding account step (needs a Google OAuth
 client; see `docs/development.md`). Each account's mail is stored locally by the
 engine, but synchronization does not exist yet, so a connected inbox is empty.
 Plain text is rendered as text; no email HTML or external resources are loaded.
-Sending does not exist yet. Composer and stars are explicit temporary previews
-owned by the Rust engine.
+Send queues a message in the engine behind an undo window; stars, labels and
+mailbox navigation are engine-backed. The composer's text is an unacknowledged
+buffer held in React and is not saved on quit.
 
 From the repository root:
 
@@ -48,7 +49,9 @@ checks are not duplicated in a second JavaScript package.
 - `src/lib/shortcuts`: pure keyboard policy, presets, resolver and tests; wire types
   come from the generated Rust contract.
 - `src/lib/error/index.ts`: exhaustive generated-error messages and sanitized transport fallback.
-- `src-tauri/src/session.rs`: typed adapter for temporary engine-owned previews.
+- `src-tauri/src/{mailboxes,outgoing,reply,organize,outbox}.rs`: typed adapters for
+  mailbox listing and pages, sending and its recovery, replies, and organizing.
+- `src-tauri/src/session.rs`: temporary engine draft preview, unused by the frontend.
 - `src-tauri/src/shortcut_config.rs`: authoritative persisted shortcut schema/validation.
 - `../../packages/ui`: shared Button, Dialog, Toggle and theme styles, consumed through `@hotkey/ui` exports.
 - `src/style.css`: desktop layouts and feature-specific styling; imports the shared Tailwind entry.
@@ -73,11 +76,11 @@ in THIRD_PARTY.md; the application license is still undecided.
 ## UI preview workflows
 
 The polished shell includes current-page filtering, unread views, temporary
-account-scoped stars, a Cmd+K command menu, keyboard help and a composer preview.
+stars and labels, a Cmd+K command menu, keyboard help and a composer.
 C opens compose, slash focuses page filtering, Cmd+, opens settings, and G then I
 returns to the inbox outside editing fields. Composer text survives closing and
-reopening for this process, but is not saved on quit; sending remains disabled.
-Reply preserves an existing preview instead of overwriting its text.
+reopening for this process, but is not saved on quit. Reply, reply all and forward
+never overwrite a message being written.
 
 Settings contains General, Accounts, Appearance, Shortcuts, Privacy & security
 and About. Theme, density and motion are working session preferences. Provider
@@ -98,9 +101,9 @@ the native dialog shell is shared. Root check follows package dependencies.
 TanStack Router owns account/page/settings navigation and read loaders. Loader
 results are snapshots of Rust state. React owns theme/density/motion, dialogs,
 focus, page filtering and unsaved editing buffers; it is not an authoritative
-mail store. Stars and composer text are temporary engine session state. Closing
-the composer transfers its buffer to Rust before dismissal and keeps text visible
-on failure; it does not acknowledge a durable save. Sending is disabled.
+mail store. Composer text is an unacknowledged React buffer until Rust confirms a
+send; it is cleared only when the engine has queued the message, and kept visible
+when sending fails. Stars, labels and delivery state are Rust's.
 
 Run `bun run test:frontend` for deterministic error, routing/IPC and keyboard tests.
 Root `bun run verify` includes these as well as locked Cargo tests, Clippy, binding

@@ -10,7 +10,8 @@ Roadmap restructured on 2026-11-18 to follow that design.
 - **Desktop shell (Tauri):** mail shell, routes, shared UI package, shortcut
   system with three presets, command palette, settings and theme preferences,
   first-run onboarding with real Gmail sign-in, window chrome, a Markdown composer
-  preview (session-only), a sync inspector and sender icons.
+  that sends through the engine with undo, mailbox and label navigation, stars,
+  outgoing states in Mail changes, a sync inspector and sender icons.
 - **Accounts:** durable lifecycle, recovery and status in Rust; macOS Keychain
   credential store (debug builds use an owner-only file store); Google OAuth with
   full Gmail access. The live Google flow passed on a development client.

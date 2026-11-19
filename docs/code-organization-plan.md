@@ -303,3 +303,11 @@ The root `bun run dev` lifecycle was launched: Vite became available on localhos
 1420 and Tauri compiled/launched `target/debug/hotkey-desktop`. HTTP checks
 confirmed the Vite client and transformed app/style modules. This confirms startup,
 not a complete native HMR acceptance test. No provider/backend was contacted.
+
+## Update — 2026-11-19
+
+Stars are now engine organizing changes and the composer buffer is a React editing
+buffer, so the "Rust-owned temporary stars/composer state" rows above no longer
+describe the desktop. Mailbox navigation uses a `mailbox` search parameter instead of
+`starred`. See the
+[decision record](decisions.md#sending-real-stars-and-mailbox-navigation-in-the-desktop--2026-11-19).
