@@ -13,6 +13,7 @@ import {
   InboxIcon,
   MailIcon,
   SentIcon,
+  SpamIcon,
   StarIcon,
   TrashIcon,
 } from "@hotkey/ui/icons";
@@ -22,8 +23,8 @@ import type { ComponentType } from "react";
 import { mailboxesQuery, mailboxNavigation, mailboxTitle } from "../lib/mailboxes";
 import type { Account, MailboxRole } from "../lib/tauri/generated/bindings";
 
-// Exhaustive so a new role must choose its icon. Inbox and Spam have no entry of their
-// own in this list, but the record keeps the choice in one place.
+// Exhaustive so a new role must choose its icon. The Inbox has no entry of its own in
+// this list, but the record keeps the choice in one place.
 const roleIcons: Record<MailboxRole, ComponentType<IconProps>> = {
   inbox: InboxIcon,
   starred: StarIcon,
@@ -32,7 +33,7 @@ const roleIcons: Record<MailboxRole, ComponentType<IconProps>> = {
   archive: ArchiveIcon,
   all: MailIcon,
   trash: TrashIcon,
-  spam: TrashIcon,
+  spam: SpamIcon,
 };
 
 type SidebarMailboxesProps = {

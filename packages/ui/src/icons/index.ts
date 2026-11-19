@@ -34,6 +34,7 @@ export * from "./settings";
 export * from "./shield-check";
 export * from "./side-bar";
 export * from "./sidebar-unfold";
+export * from "./spam";
 export * from "./star";
 export * from "./sun";
 export * from "./terminal";
