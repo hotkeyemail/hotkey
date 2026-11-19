@@ -1244,6 +1244,13 @@
     margin: 5px 0 30px;
   }
 
+  .about-facts {
+    border-bottom: 1px solid var(--line);
+  }
+  .about-facts .setting-row {
+    min-height: 44px;
+    padding: 10px 0;
+  }
   .about-identity h3 {
     font-size: 26px;
     letter-spacing: -1px;

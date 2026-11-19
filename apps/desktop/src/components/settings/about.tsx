@@ -11,12 +11,12 @@ export function AboutSettings() {
   return (
     <>
       <div className="about-identity">
-        <img src={appIcon} alt="" width={80} height={80} />
+        <img src={appIcon} alt="" width={64} height={64} />
         <h3>Hotkey</h3>
         {info.data && <span className="version-pill">{info.data.version} · alpha</span>}
         <p>The email client for what's next.</p>
       </div>
-      <div className="settings-group">
+      <div className="settings-group about-facts">
         <div className="setting-row">
           <strong>Desktop framework</strong>
           <span className="value-tag">Tauri</span>
