@@ -180,7 +180,9 @@ Scope: `crates/engine/tests/storage_gate.rs` and the store's unit tests, on the
 probe above as the gate evidence; the probe remains evaluation-only.
 
 **Verdict: the gate passes for the engine at 100,000 messages, with the limits
-below.** It does not validate the desktop UI, power-loss durability or attachments.
+below.** It does not validate the desktop UI or power-loss durability. Attachments and raw
+MIME were added 2026-11-19 and are covered in
+[their own section](#raw-mime-and-attachment-files--2026-11-19).
 
 ### What is tested, and passes
 
@@ -265,8 +267,8 @@ measurement and fixed, and the same harness re-run:
   honored `fullfsync`.
 - Datasets above 100,000 messages and per-mailbox stress beyond the Inbox; multiple
   accounts are tested for correctness under concurrency, not timed.
-- Attachments, raw MIME storage and backup/restore (the pre-migration backup is
-  tested; restoring from it is a manual operation).
+- Backup/restore (the pre-migration backup is tested; restoring from it is a manual
+  operation). Attachments and raw MIME came later; see the section at the end.
 - Bodies are synthetic with a small vocabulary. Real mail has a heavier-tailed word
   distribution, which changes FTS size and the number of matches per word.
 - Search without a limit on matches is O(matches) before the limit, so a word in
@@ -340,3 +342,87 @@ p95 conversation page 114.6 ms, unread page 83.0 ms, unread counts 102.5 ms, sea
 these are distinct measurement receipts, not evidence of a code regression. No
 latency budget or native performance acceptance is adopted. Final receipt:
 `target/phase1-final-query.log`.
+
+
+## Raw MIME and attachment files — 2026-11-19
+
+Scope: `crates/engine` migrations 0015 and 0016, `raw_mime.rs`, `file_store.rs`,
+`store/files.rs` and `store/raw.rs`, with the tests named below. Synthetic data only.
+This closes the "attachments and raw MIME" gap the gate above listed, for correctness
+and failure behavior; it measures nothing about attachment speed on a real account.
+
+### Raw MIME
+
+A downloaded message keeps its raw bytes, zlib-compressed, in `message_raw` beside the
+parsed fields; `messages.raw_partial` is 1 when no complete copy is stored (over 2 MiB,
+headers only, or stored before the migration). Compression is `flate2 =1.1.11` with the
+pure-Rust backend at level 6, on the same bounded blocking pool as parsing.
+
+Measured with `cargo test --release -p hotkey-engine --lib measure_compression --
+--ignored --nocapture` on an Apple M2, release build. The corpus is deterministic
+pseudo-random data cut at the 2 MiB threshold: prose from a 3,000-word vocabulary with
+skewed word choice (random letters, so it compresses worse than real language), HTML
+rows with varied attributes and links, and base64 of random bytes (an attachment).
+
+| Content (size at 2 MiB cap) | Level | Stored | Compress | Expand |
+| --- | --- | --- | --- | --- |
+| Prose, 2,097,152 B | 1 | 59.9% | 14.4 ms | 8.6 ms |
+| Prose, 2,097,152 B | 6 | 38.9% | 26.1 ms | 6.9 ms |
+| HTML, 1,327,747 B | 1 | 22.9% | 2.9 ms | 2.1 ms |
+| HTML, 1,327,747 B | 6 | 20.0% | 19.4 ms | 2.1 ms |
+| Base64 attachment, 1,539,472 B | 1 | 76.0% | 5.1 ms | 3.9 ms |
+| Base64 attachment, 1,539,472 B | 6 | 76.0% | 33.5 ms | 4.2 ms |
+
+Level 6 is kept: it stores 10 to 20 points less on text for a few extra milliseconds
+that run off the UI thread, and level 1 saves nothing on attachments. Base64 of
+incompressible data keeps 76% (the base64 overhead is recovered, nothing more), which is
+why a message with a large attachment is the one that goes `raw_partial`. The 2 MiB
+threshold is unchanged from the design. Real mail will compress differently; re-measure
+on a real mailbox before treating these ratios as a storage forecast.
+
+Checks (all in the ordinary suite): round trips of plain text, HTML, binary and empty
+input; corrupt, truncated and wrongly sized copies return an error and never panic; a
+4 MiB copy of zeros cannot expand past a recorded 1 KiB; a message stored through sync
+reads back byte for byte and reparses to its stored fields; a 3 MiB message is
+`raw_partial` with its parsed fields intact; a headers-only message gets its copy when
+the body arrives.
+
+### Attachment files
+
+Files live in `<account>/attachments/objects/<2 hex>/<sha256>`. Publication is temp
+file, `fsync`, rename, directory `fsync`, then the row; the file and its first reference
+are recorded in one transaction under a per-account gate that eviction and the startup
+sweep also take. Memory per attachment is bounded: at most two downloads at once, each
+at most 64 MiB, files copied and hashed in 64 KiB chunks.
+
+| Case | How | Result |
+| --- | --- | --- |
+| Crash and restart, attachments | A child attaches distinct 150 KB files to drafts (a new draft every ten) and prints each acknowledged one; the parent `SIGKILL`s it after 30 | Every acknowledged file listed with its name and size; every visible file hashes to its own name; `tmp/` empty after reopening; no orphan file and no row without a file; every draft queues for sending, which reads every file; `PRAGMA integrity_check` ok |
+| Interrupted write | A source that fails halfway; a leftover in `tmp/` | No visible file; the leftover is removed when the account opens |
+| Orphan and missing files | A file with no row; a stored file deleted from disk | The orphan is swept; the download is forgotten and fetched again, from the raw copy when there is one |
+| Full disk, file store | A read-only `tmp/` stands in for a disk with no room (skipped when the user is not bound by permissions) | The attachment is refused with `AttachmentStorageUnavailable`; no row, no file, draft untouched; the same attachment is accepted once there is room |
+| Full disk, database | `PRAGMA max_page_count` at the current size, then a download with a 600 KB incompressible raw copy and an attachment row | Refused whole: no message, raw copy or attachment row; the same write succeeds once space returns |
+| Eviction | Three downloads, one kept offline | The least recently used goes first, the kept file stays at any budget; a draft's file and an unsent message's file are never removed; a discarded draft's file goes at once |
+| Undo | A draft with a file is queued with a long undo window, then undone | The file is protected meanwhile and comes back on the restored draft |
+
+The disk-full cases use a simulated limit. They show the engine's behavior when a write
+fails, not that a real full disk fails the same way.
+
+### Search index rebuild
+
+The rebuild runs as one transaction in 2,000-message chunks and reports progress after
+each. Readers keep the old index until commit, and nothing writes while it is half
+built (an update would otherwise delete index entries that are not there yet). Tested at
+4,500 messages: several progress steps, monotonic, final event, searches correct
+afterwards. Not tested: a rebuild that fails midway (the database-full technique above
+frees pages the rebuild reuses, so it does not make it fail reliably).
+
+### Not measured
+
+- The 100,000-message gate with raw copies and attachments: database size, import rate
+  and read latency with `message_raw` in the file.
+- Attachment download or hashing speed on real files, and the memory peak of a 64 MiB
+  attachment through the Gmail adapter (base64 text plus decoded bytes).
+- Power loss; directory `fsync` behavior across platforms.
+- Gmail's handling of large attachments through the JSON endpoints (see
+  [decisions](decisions.md#storage-completion-and-attachments-w4-w7-engine-side--2026-11-19)).

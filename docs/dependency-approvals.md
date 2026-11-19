@@ -433,6 +433,18 @@ Verification: lockfile review, registry license check, and synthetic MIME tests
 ## Engine storage and HTML sanitization proposals
 
 Status: **approved by the user on 2026-11-19: `sha2 =0.11.1`, `flate2 =1.1.11` (pure-Rust backend) and `ammonia =4.2.5`, all in `crates/engine`.** Adoption happens with the work that uses them (storage and attachments, then HTML reading); transitive licenses and advisories are checked with `cargo` before each is committed.
+
+**Adopted 2026-11-19:** `sha2` and `flate2` (attachment store and raw MIME). `Cargo.lock`
+gained two lines, the dependency edges of `hotkey-engine`; no package was added, because
+`sha2 0.11.1`, `flate2 1.1.11` and the crates they need (`digest`, `block-buffer`,
+`crypto-common`, `hybrid-array`, `const-oid`, `cpufeatures`, `crc32fast`, `miniz_oxide`,
+`adler2`, `simd-adler32`) were already locked for the desktop. Licenses, read from each
+manifest: MIT OR Apache-2.0 for all but `adler2` (0BSD OR MIT OR Apache-2.0),
+`miniz_oxide` (MIT OR Zlib OR Apache-2.0) and `simd-adler32` (MIT). flate2 is built with
+`default-features = false` and `rust_backend` (`cargo tree -e features` shows only
+`miniz_oxide`). **Advisories were not checked:** neither `cargo-audit` nor `cargo-deny`
+is installed here and installing one needs its own approval; check the RustSec pages for
+the crates above or run `cargo audit` before release. `ammonia` is not adopted yet.
 Each can be approved on its own. They serve the
 [engine completion plan](engine-completion-plan.md).
 

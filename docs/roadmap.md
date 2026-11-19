@@ -112,15 +112,20 @@ for automated tests. Follows build steps 1–5 of the
 - [x] Per-account schema: messages, mailboxes, membership, threads, locations,
   sync scopes and cursors, outbox, the FTS5 index, outgoing messages and reply
   headers, drafts, and structured senders with snippets (migrations 0001–0012).
-- [ ] Rest of the schema: compressed raw MIME with `raw_partial` and attachment
-  metadata.
-- [ ] Content-addressed attachment file store: temp → fsync → rename → commit,
-  orphan sweep, pinning and LRU eviction.
+- [x] Rest of the schema: compressed raw MIME with `raw_partial` and attachment
+  metadata (migration 0015, flate2; measured in
+  [storage-design.md](storage-design.md#raw-mime-and-attachment-files--2026-11-19)).
+- [x] Content-addressed attachment file store: temp → fsync → rename → commit,
+  orphan sweep, pinning and LRU eviction (migration 0016, sha2). The killed-process
+  and full-disk gate tests cover attachments; the 100,000-message gate was not re-run
+  with them.
 - [x] Forward-only migrations with a pre-migration backup (newest two kept),
   failure that leaves the database at its previous version, and a rebuildable
   search index.
-- [ ] Show index-rebuild progress and surface a failed migration to the user
-  (the account is listed as unavailable today).
+- [x] Report index-rebuild progress and a failed migration as engine events
+  (`StorageEvent`, `Engine::storage_problem`), forwarded to the desktop as
+  `storage-changed` and in the account list. **Interface:** the rebuild has no button
+  yet and a failed migration has no screen of its own; both reach the webview.
 
 ### Commands and interface integration
 
@@ -153,7 +158,8 @@ for automated tests. Follows build steps 1–5 of the
 
 - [x] `crates/gmail` mailbox and role mapping, labels, `threadId`, message
   metadata and raw MIME, and paged `history.list` with cursor-expiry handling.
-- [ ] On-demand attachment fetch and keep-offline support, tracked under M2.
+- [x] On-demand attachment fetch and keep-offline support (engine, IPC and a minimal
+  reader list), tracked under M2 above.
 - [x] Polling with desktop focus and network-restoration triggers.
 - [x] Wake a write-capable worker for queued changes and pull after pushing.
 - [ ] Provider adapter contract: capabilities, sync scopes, `changes_since`,
@@ -215,7 +221,9 @@ for automated tests. Follows build steps 1–5 of the
 - [ ] Search filters (sender, recipient, date, mailbox, attachment) and result paging.
 - [x] Composing and crash-recoverable local drafts, including a flush of unsaved
   composer text on close or quit.
-- [ ] Draft attachments.
+- [x] Draft attachments: copied into the account's storage before the draft is
+  acknowledged, protected from eviction, synced to Gmail drafts and sent. The composer
+  uses an HTML file input (10 MiB over IPC) because no native picker plugin is approved.
 
 ### Storage gate
 
@@ -245,9 +253,12 @@ before dogfooding.
   (see decisions).
 - [x] Sending through `messages.send`, undo-send window and uncertain-send
   recovery through `rfc822msgid:` lookup.
-- [ ] Attachment fetching, keep-offline and raw MIME completion.
-- [x] Draft synchronization with keep-both conflicts and import of remote drafts
-  (attachments excluded).
+- [x] Attachment fetching, keep-offline and raw MIME completion: foreground-lane
+  fetch, Gmail `format=full` plus `attachments.get`, raw copy served offline. Unmeasured
+  against a live account; large attachments may be refused by Gmail's JSON endpoints
+  (see [decisions](decisions.md#storage-completion-and-attachments-w4-w7-engine-side--2026-11-19)).
+- [x] Draft synchronization with keep-both conflicts and import of remote drafts,
+  now with attachments.
 - [x] Interface states for queued, synced, failed, uncertain and obsolete
   operations. Synchronization progress was already shown; the engine has no "active channel"
   concept yet, so none is shown.
