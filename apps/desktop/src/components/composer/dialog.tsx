@@ -1,10 +1,12 @@
 import { Button, Dialog, Input, Label } from "@hotkey/ui";
 import { ArrowUpRightIcon as ArrowUpRight } from "@hotkey/ui/icons";
-import { lazy, Suspense, useEffect, useState } from "react";
-import type { ComposerBuffer } from "../../lib/composer";
+import { useQuery } from "@tanstack/react-query";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { type ComposerSnapshot, saveStatusLabel } from "../../lib/composer";
+import { draftsQuery, isOnProvider } from "../../lib/drafts";
 import { useAccounts } from "../../lib/mail";
 import { MarkdownPreview } from "../../lib/markdown-editor/preview";
-import { describeOutgoingError, useSendMessage } from "../../lib/outgoing";
+import { describeOutgoingError, useSendDraft } from "../../lib/outgoing";
 import { type CommandId, catalog } from "../../lib/shortcuts/core";
 import { useShortcuts } from "../shortcuts/provider";
 import { useUiPreferences } from "../ui-preferences";
@@ -25,51 +27,95 @@ const hintedCommands: CommandId[] = [
 ];
 
 export function ComposerDialog() {
-  const { buffer } = useComposerState();
+  const { composer } = useComposerState();
   const { setOverlay } = useUiPreferences();
-  if (!buffer) {
+  if (!composer) {
     return (
       <Dialog open title="New message" onClose={() => setOverlay(null)}>
         <p role="alert">There is no message to write. Close this and start a new one.</p>
       </Dialog>
     );
   }
-  return <Composer buffer={buffer} />;
+  // A different message starts the editor over from its own text.
+  return <Composer key={composer.key} composer={composer} />;
 }
 
-function Composer({ buffer }: { buffer: ComposerBuffer }) {
-  const { draft } = buffer;
+function Composer({ composer }: { composer: ComposerSnapshot }) {
+  const { draft } = composer;
   const { accounts } = useAccounts();
   const controls = useComposerControls();
   const shortcuts = useShortcuts();
-  const { setOverlay } = useUiPreferences();
-  const sendMessage = useSendMessage();
-  const sending = sendMessage.isPending;
+  const sendDraft = useSendDraft();
+  // Saving the text and queueing it are one step for the person.
+  const [sending, setSending] = useState(false);
+  const [discarding, setDiscarding] = useState(false);
+  const busy = sending || discarding;
   const [error, setError] = useState("");
   // Cc and Bcc stay out of the way until the message uses them or the person asks.
   const [showCopies, setShowCopies] = useState(draft.cc !== "" || draft.bcc !== "");
   // The editor starts from the text at the time the dialog opens and owns it from then on.
   const [initialBody] = useState(draft.body);
-  const sender = accounts.find((account) => account.id === buffer.accountId);
+  const sender = accounts.find((account) => account.id === composer.accountId);
 
   async function send() {
-    if (sending) {
+    if (busy) {
       return;
     }
+    setSending(true);
     setError("");
     try {
-      const queued = await sendMessage.mutateAsync({ accountId: buffer.accountId, draft });
-      controls.completeSend(buffer.accountId, queued);
+      // Sending names a stored draft, so the latest text is stored first.
+      const draftId = await controls.prepareToSend();
+      if (draftId === null) {
+        setError("Nothing was sent: the message could not be saved first.");
+        return;
+      }
+      const queued = await sendDraft.mutateAsync({ accountId: composer.accountId, draftId });
+      controls.completeSend(queued);
     } catch (failure) {
-      // The text stays in the buffer, so nothing is lost by a refusal.
+      // The draft stays stored and in the composer, so nothing is lost by a refusal.
       setError(describeOutgoingError(failure));
+    } finally {
+      setSending(false);
     }
   }
+
+  async function discard() {
+    if (busy) {
+      return;
+    }
+    setDiscarding(true);
+    setError("");
+    const failure = await controls.discard();
+    setDiscarding(false);
+    if (failure) {
+      setError(failure);
+    }
+  }
+
+  // Leaving any field saves right away instead of waiting for the pause in typing. A native
+  // listener on the container sees every field, including the editor's own. While sending
+  // or discarding, the fields are disabled and losing focus must not start another save:
+  // saving a draft that is being discarded would bring it back.
+  const fieldsRef = useRef<HTMLDivElement>(null);
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
+  const { saveNow } = controls;
+  useEffect(() => {
+    const fields = fieldsRef.current;
+    const saveOnLeave = () => {
+      if (!busyRef.current) {
+        void saveNow();
+      }
+    };
+    fields?.addEventListener("focusout", saveOnLeave);
+    return () => fields?.removeEventListener("focusout", saveOnLeave);
+  }, [saveNow]);
 
   useEffect(() =>
     shortcuts.register("send", {
       run: () => void send(),
-      unavailable: sending ? "This message is already being sent." : undefined,
+      unavailable: busy ? "This message is already being handled." : undefined,
     }),
   );
 
@@ -78,13 +124,13 @@ function Composer({ buffer }: { buffer: ComposerBuffer }) {
       open
       title="New message"
       onClose={() => {
-        if (!sending) {
-          setOverlay(null);
+        if (!busy) {
+          void controls.close();
         }
       }}
       className="compose-dialog"
     >
-      <div className="compose-fields">
+      <div className="compose-fields" ref={fieldsRef}>
         <p className="compose-sender">
           From <span className="compose-sender-name">{sender?.label ?? "this account"}</span>
         </p>
@@ -92,7 +138,7 @@ function Composer({ buffer }: { buffer: ComposerBuffer }) {
           To
           <Input
             autoFocus
-            disabled={sending}
+            disabled={busy}
             type="text"
             inputMode="email"
             autoComplete="off"
@@ -106,7 +152,7 @@ function Composer({ buffer }: { buffer: ComposerBuffer }) {
             className="compose-copies-toggle"
             variant="ghost"
             size="sm"
-            disabled={sending}
+            disabled={busy}
             onClick={() => setShowCopies(true)}
           >
             Add Cc or Bcc
@@ -117,7 +163,7 @@ function Composer({ buffer }: { buffer: ComposerBuffer }) {
             <Label>
               Cc
               <Input
-                disabled={sending}
+                disabled={busy}
                 type="text"
                 inputMode="email"
                 autoComplete="off"
@@ -128,7 +174,7 @@ function Composer({ buffer }: { buffer: ComposerBuffer }) {
             <Label>
               Bcc
               <Input
-                disabled={sending}
+                disabled={busy}
                 type="text"
                 inputMode="email"
                 autoComplete="off"
@@ -141,7 +187,7 @@ function Composer({ buffer }: { buffer: ComposerBuffer }) {
         <Label>
           Subject
           <Input
-            disabled={sending}
+            disabled={busy}
             placeholder="A good place to start"
             value={draft.subject}
             onChange={(event) => controls.edit({ subject: event.target.value })}
@@ -150,7 +196,7 @@ function Composer({ buffer }: { buffer: ComposerBuffer }) {
         <Suspense fallback={<div className="compose-editor compose-editor-loading">Loading…</div>}>
           <MarkdownEditor
             initialSource={initialBody}
-            disabled={sending}
+            disabled={busy}
             onChange={(body) => controls.edit({ body })}
           />
         </Suspense>
@@ -160,12 +206,12 @@ function Composer({ buffer }: { buffer: ComposerBuffer }) {
       {error && <p role="alert">{error} Your text is still here.</p>}
       <footer className="compose-footer">
         <div>
-          <Button variant="ghost" size="sm" disabled={sending} onClick={controls.discard}>
+          <Button variant="ghost" size="sm" disabled={busy} onClick={() => void discard()}>
             Discard
           </Button>
-          <p>Kept while Hotkey is open. Not saved on quit.</p>
+          <SaveStatus composer={composer} />
         </div>
-        <Button disabled={sending} title={shortcuts.label("send")} onClick={() => void send()}>
+        <Button disabled={busy} title={shortcuts.label("send")} onClick={() => void send()}>
           {sending ? "Sending…" : "Send"} <ArrowUpRight />
         </Button>
       </footer>
@@ -181,4 +227,30 @@ function FormattingHint() {
     return title && keys ? [`${title} ${keys}`] : [];
   });
   return <p className="compose-hint">{["Markdown", ...hints].join(" · ")}</p>;
+}
+
+/**
+ * What is true of the text in front of the person: saving, kept on this device, or kept
+ * on the provider too. A failure keeps the text and offers a retry. Only failures are
+ * announced, because every pause in typing would otherwise announce a save.
+ */
+function SaveStatus({ composer }: { composer: ComposerSnapshot }) {
+  const controls = useComposerControls();
+  const drafts = useQuery(draftsQuery(composer.accountId));
+  // The list may still describe the draft as it was before the latest save.
+  const onProvider = !drafts.isFetching && isOnProvider(drafts.data, composer.draftId);
+  if (composer.status === "failed") {
+    return (
+      <div className="compose-save-failure" role="alert">
+        <p>Not saved. {composer.failure} Your text is still here.</p>
+        <Button variant="ghost" size="sm" onClick={() => void controls.saveNow()}>
+          Try again
+        </Button>
+        <Button variant="ghost" size="sm" onClick={controls.closeWithoutSaving}>
+          Close without saving
+        </Button>
+      </div>
+    );
+  }
+  return <p className="compose-save-status">{saveStatusLabel(composer.status, onProvider)}</p>;
 }

@@ -1,13 +1,14 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { createContext, type ReactNode, useContext, useMemo, useRef, useState } from "react";
 import {
-  bufferFromReply,
-  bufferFromTakenBackDraft,
-  COMPOSER_BUSY_MESSAGE,
-  type ComposerBuffer,
-  isDisposable,
-  newMessageBuffer,
+  COMPOSER_UNSAVED_MESSAGE,
+  type ComposerSnapshot,
+  DraftSaver,
+  EMPTY_DRAFT,
 } from "../../lib/composer";
+import { getDraft, reloadDrafts, saveDraft, useDiscardDraft } from "../../lib/drafts";
+import { describeError } from "../../lib/error";
 import { useAccounts } from "../../lib/mail";
 import {
   describeOutgoingError,
@@ -28,9 +29,13 @@ const appRoute = getRouteApi("/_app");
 type TrackedMessage = { accountId: number; queued: OutgoingMessage };
 
 type ComposerState = {
-  buffer: ComposerBuffer | null;
+  /** The message being written, or `null` when the composer has nothing open. */
+  composer: ComposerSnapshot | null;
   tracked: TrackedMessage | null;
 };
+
+/** A message the composer can open: a new one, a reply, or a stored draft. */
+type Start = { accountId: number; draftId: string | null; draft: Draft_Serialize };
 
 /**
  * Operations that start, change or finish a message. They are stable between renders so
@@ -43,17 +48,27 @@ type ComposerControls = {
   /** Opens the composer on the message being written, or a blank one for the viewed account. */
   startNewMessage: () => void;
   startReply: (accountId: number, messageId: number, mode: ReplyMode) => Promise<string | null>;
-  /** Gives a message back from the outgoing queue and opens it in the composer. */
+  /** Opens a stored draft in the composer. */
+  openDraft: (accountId: number, draftId: string) => Promise<string | null>;
+  /** Takes a message back from the outgoing queue and opens its restored draft. */
   takeBack: (
     accountId: number,
     outgoingId: string,
     action: TakeBackAction,
   ) => Promise<string | null>;
   edit: (changes: Partial<Draft_Serialize>) => void;
-  /** Throws away the message being written. */
-  discard: () => void;
+  /** Saves any pending edit now. Resolves `true` once nothing is left unsaved. */
+  saveNow: () => Promise<boolean>;
+  /** Stores the latest text and resolves with the draft to send, or `null` if it was not stored. */
+  prepareToSend: () => Promise<string | null>;
+  /** Saves, then closes the composer. It stays open, showing why, if the save failed. */
+  close: () => Promise<void>;
+  /** Closes the composer and forgets the text, which could not be saved. */
+  closeWithoutSaving: () => void;
+  /** Throws the message away, including its stored draft. Resolves with a failure explanation. */
+  discard: () => Promise<string | null>;
   /** The message was queued: forget its text and follow its delivery. */
-  completeSend: (accountId: number, queued: OutgoingMessage) => void;
+  completeSend: (queued: OutgoingMessage) => void;
   stopTracking: () => void;
 };
 
@@ -61,36 +76,96 @@ const ControlsContext = createContext<ComposerControls | null>(null);
 const StateContext = createContext<ComposerState | null>(null);
 
 /**
- * Holds the composer's unacknowledged editing buffer for the mail shell.
+ * Holds the composer's editing buffer for the mail shell and keeps it saved.
  *
- * Rust owns every outcome of sending; the buffer is only what the person is typing. It
- * survives closing the dialog, so Escape never loses text, but not quitting the app.
+ * Rust owns the stored draft and everything that happens once a message is sent. The
+ * buffer is what the person is typing: a `DraftSaver` saves it shortly after each edit
+ * and reports honestly whether Rust has acknowledged it. Closing the composer saves
+ * first, so closing never loses text.
  */
 export function ComposerProvider({ children }: { children: ReactNode }) {
   const ui = useUiPreferences();
+  const queryClient = useQueryClient();
   const { accounts } = useAccounts();
   const takeBackMessage = useTakeBack();
+  const discardStoredDraft = useDiscardDraft();
   const viewedAccountId = appRoute.useSearch().account ?? accounts[0]?.id ?? null;
-  const [state, setState] = useState<ComposerState>({ buffer: null, tracked: null });
+  const [composer, setComposer] = useState<ComposerSnapshot | null>(null);
+  const [tracked, setTracked] = useState<TrackedMessage | null>(null);
 
-  // The controls are created once; these keep them reading the latest values.
-  const latestState = useRef(state);
-  latestState.current = state;
+  // The saver is the buffer's owner; `composer` is what React renders of it.
+  const saverRef = useRef<DraftSaver | null>(null);
+  // The controls are created once; this keeps them reading the latest viewed account.
   const latestViewedAccount = useRef(viewedAccountId);
   latestViewedAccount.current = viewedAccountId;
 
   const { setOverlay } = ui;
   const { mutateAsync: takeBack } = takeBackMessage;
+  const { mutateAsync: discardDraftById } = discardStoredDraft;
   const controls = useMemo<ComposerControls>(() => {
-    function replaceBuffer(buffer: ComposerBuffer) {
-      setState((current) => ({ ...current, buffer }));
+    /** Opens `start`, replacing the message on screen; the replaced saver stops saving. */
+    function install(start: Start) {
+      const saver = new DraftSaver({
+        accountId: start.accountId,
+        draftId: start.draftId,
+        draft: start.draft,
+        save: async (draftId, draft) => {
+          const savedId = await saveDraft(start.accountId, draftId, draft);
+          // The list reports whether the provider has the draft; it changed with this save.
+          void reloadDrafts(queryClient, start.accountId);
+          return savedId;
+        },
+        onChange: setComposer,
+      });
+      saverRef.current?.dispose();
+      saverRef.current = saver;
+      setComposer(saver.snapshot());
       setOverlay("compose");
+    }
+
+    function forget() {
+      saverRef.current?.dispose();
+      saverRef.current = null;
+      setComposer(null);
+      setOverlay(null);
+    }
+
+    /** Saves the message on screen. Resolves with an explanation if it could not be saved. */
+    async function saveCurrent(): Promise<string | null> {
+      const settled = (await saverRef.current?.flush()) ?? true;
+      return settled ? null : COMPOSER_UNSAVED_MESSAGE;
+    }
+
+    /**
+     * Replaces the message on screen with one `prepare` makes ready. The message being
+     * replaced is saved first, and left alone if that fails.
+     */
+    async function startFrom(
+      prepare: () => Promise<Start>,
+      describeFailure: (error: unknown) => string,
+    ): Promise<string | null> {
+      const unsaved = await saveCurrent();
+      if (unsaved !== null) {
+        return unsaved;
+      }
+      let start: Start;
+      try {
+        start = await prepare();
+      } catch (error) {
+        return describeFailure(error);
+      }
+      // The person may have kept typing while Rust prepared the message.
+      const unsavedNow = await saveCurrent();
+      if (unsavedNow !== null) {
+        return unsavedNow;
+      }
+      install(start);
+      return null;
     }
 
     return {
       startNewMessage() {
-        const { buffer } = latestState.current;
-        if (buffer !== null && !isDisposable(buffer)) {
+        if (saverRef.current !== null) {
           setOverlay("compose");
           return;
         }
@@ -100,68 +175,97 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
           setOverlay("connect");
           return;
         }
-        replaceBuffer(newMessageBuffer(accountId));
+        install({ accountId, draftId: null, draft: EMPTY_DRAFT });
       },
 
-      async startReply(accountId, messageId, mode) {
-        if (!isDisposable(latestState.current.buffer)) {
-          return COMPOSER_BUSY_MESSAGE;
-        }
-        try {
-          const draft = await draftReply(accountId, messageId, mode);
-          // The person may have started writing while Rust prepared the draft.
-          if (!isDisposable(latestState.current.buffer)) {
-            return COMPOSER_BUSY_MESSAGE;
-          }
-          replaceBuffer(bufferFromReply(accountId, draft));
-          return null;
-        } catch (error) {
-          return describeOutgoingError(error);
-        }
+      startReply(accountId, messageId, mode) {
+        return startFrom(
+          async () => ({
+            accountId,
+            draftId: null,
+            draft: await draftReply(accountId, messageId, mode),
+          }),
+          describeOutgoingError,
+        );
       },
 
-      async takeBack(accountId, outgoingId, action) {
-        // Check before asking Rust: once it has given the message back, only this buffer
-        // holds the text, so the buffer must be free to receive it.
-        if (!isDisposable(latestState.current.buffer)) {
-          return COMPOSER_BUSY_MESSAGE;
-        }
-        try {
-          const draft = await takeBack({ accountId, outgoingId, action });
-          setState((current) => ({ ...current, tracked: null }));
-          replaceBuffer(bufferFromTakenBackDraft(accountId, draft));
+      async openDraft(accountId, draftId) {
+        const open = saverRef.current?.snapshot();
+        if (open?.accountId === accountId && open.draftId === draftId) {
+          setOverlay("compose");
           return null;
-        } catch (error) {
-          return describeOutgoingError(error);
         }
+        return startFrom(
+          async () => ({ accountId, draftId, draft: await getDraft(accountId, draftId) }),
+          describeError,
+        );
+      },
+
+      takeBack(accountId, outgoingId, action) {
+        return startFrom(async () => {
+          const restored = await takeBack({ accountId, outgoingId, action });
+          setTracked(null);
+          // Rust put the message back among the drafts; the composer reopens that draft.
+          return { accountId, draftId: restored.id, draft: restored.draft };
+        }, describeOutgoingError);
       },
 
       edit(changes) {
-        setState((current) => {
-          if (current.buffer === null) {
-            return current;
+        const saver = saverRef.current;
+        if (saver) {
+          saver.edit({ ...saver.snapshot().draft, ...changes });
+        }
+      },
+
+      async saveNow() {
+        return (await saverRef.current?.flush()) ?? true;
+      },
+
+      async prepareToSend() {
+        return (await saverRef.current?.ensureStored()) ?? null;
+      },
+
+      async close() {
+        const unsaved = await saveCurrent();
+        if (unsaved === null) {
+          forget();
+        }
+      },
+
+      closeWithoutSaving: forget,
+
+      async discard() {
+        const saver = saverRef.current;
+        const draftId = (await saver?.settle()) ?? null;
+        if (saver && draftId !== null) {
+          try {
+            await discardDraftById({ accountId: saver.snapshot().accountId, draftId });
+          } catch (error) {
+            return describeError(error);
           }
-          const draft = { ...current.buffer.draft, ...changes };
-          return { ...current, buffer: { ...current.buffer, draft } };
-        });
+        }
+        forget();
+        return null;
       },
 
-      discard() {
-        setState((current) => ({ ...current, buffer: null }));
-        setOverlay(null);
-      },
-
-      completeSend(accountId, queued) {
-        setState({ buffer: null, tracked: { accountId, queued } });
+      completeSend(queued) {
+        const accountId = saverRef.current?.snapshot().accountId;
+        saverRef.current?.dispose();
+        saverRef.current = null;
+        setComposer(null);
+        if (accountId !== undefined) {
+          setTracked({ accountId, queued });
+        }
         setOverlay(null);
       },
 
       stopTracking() {
-        setState((current) => ({ ...current, tracked: null }));
+        setTracked(null);
       },
     };
-  }, [setOverlay, takeBack]);
+  }, [queryClient, setOverlay, takeBack, discardDraftById]);
 
+  const state = useMemo(() => ({ composer, tracked }), [composer, tracked]);
   return (
     <ControlsContext.Provider value={controls}>
       <StateContext.Provider value={state}>{children}</StateContext.Provider>
@@ -177,7 +281,7 @@ export function useComposerControls(): ComposerControls {
   return controls;
 }
 
-/** The buffer and the message being followed. Re-renders on every edit; use sparingly. */
+/** The message being written and the one being followed. Re-renders on every edit; use sparingly. */
 export function useComposerState(): ComposerState {
   const state = useContext(StateContext);
   if (!state) {
