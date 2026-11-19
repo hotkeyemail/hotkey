@@ -63,9 +63,6 @@ export const commands = {
 	/**  Removes a refused or uncertain message from the queue and returns its draft. */
 	discardOutgoing: (accountId: number, outgoingId: string, options?: InvokeOptions) => typedError<Draft_Serialize, CommandError>(__TAURI_INVOKE("discard_outgoing", { accountId, outgoingId }, options)),
 	draftReply: (accountId: number, messageId: number, mode: ReplyMode, options?: InvokeOptions) => typedError<Draft_Serialize, CommandError>(__TAURI_INVOKE("draft_reply", { accountId, messageId, mode }, options)),
-	session: (options?: InvokeOptions) => typedError<SessionPreview_Serialize, CommandError>(__TAURI_INVOKE("session", undefined, options)),
-	updateDraft: (draft: DraftPreview_Deserialize, options?: InvokeOptions) => typedError<SessionPreview_Serialize, CommandError>(__TAURI_INVOKE("update_draft", { draft }, options)),
-	discardDraft: (options?: InvokeOptions) => typedError<SessionPreview_Serialize, CommandError>(__TAURI_INVOKE("discard_draft", undefined, options)),
 	loadShortcuts: (options?: InvokeOptions) => typedError<ShortcutConfig | null, ShortcutStorageError>(__TAURI_INVOKE("load_shortcuts", undefined, options)),
 	saveShortcuts: (config: ShortcutConfig, options?: InvokeOptions) => typedError<null, ShortcutStorageError>(__TAURI_INVOKE("save_shortcuts", { config }, options)),
 	setWindowChrome: (chrome: WindowChrome, options?: InvokeOptions) => typedError<null, WindowChromeError>(__TAURI_INVOKE("set_window_chrome", { chrome }, options)),
@@ -134,7 +131,7 @@ export type Change = { kind: "move"; folder: Folder } | { kind: "setUnread"; unr
 /**  A receipt from an earlier command. The engine resolves the inverse. */
 { kind: "undo"; operationId: string };
 
-export type CommandError = { kind: "invalidPage" } | { kind: "unknownAccount" } | { kind: "readUnavailable" } | { kind: "messageNotFound" } | { kind: "mailboxNotFound" } | { kind: "sourceUnavailable" } | { kind: "previewTooLarge" } | { kind: "sessionUnavailable" } | { kind: "organizeUnavailable" } | { kind: "operationUnavailable" } | { kind: "operationInProgress" } | { kind: "invalidRecipients" } | { kind: "sendUnavailable" } | { kind: "messageTooLarge" };
+export type CommandError = { kind: "invalidPage" } | { kind: "unknownAccount" } | { kind: "readUnavailable" } | { kind: "messageNotFound" } | { kind: "mailboxNotFound" } | { kind: "sourceUnavailable" } | { kind: "organizeUnavailable" } | { kind: "operationUnavailable" } | { kind: "operationInProgress" } | { kind: "invalidRecipients" } | { kind: "sendUnavailable" } | { kind: "messageTooLarge" };
 
 export type Connection = "checking" | "online" | "offline";
 
@@ -145,22 +142,6 @@ export type DeveloperError = { kind: "debugBuildRequired" };
  *  engine reads and checks them when the message is sent. Message content: no `Debug`.
  */
 export type Draft = Draft_Serialize | Draft_Deserialize;
-
-export type DraftPreview = DraftPreview_Serialize | DraftPreview_Deserialize;
-
-export type DraftPreview_Deserialize = {
-	accountId?: number | null,
-	to: string,
-	subject: string,
-	body: string,
-};
-
-export type DraftPreview_Serialize = {
-	accountId: number | null,
-	to: string,
-	subject: string,
-	body: string,
-};
 
 /**
  *  What the person writes. Recipient fields are comma-separated text as typed; the
@@ -365,16 +346,6 @@ export type RemoteRevocation = "notNeeded" | "revoked" |
 "failed";
 
 export type ReplyMode = "reply" | "all" | "forward";
-
-export type SessionPreview = SessionPreview_Serialize | SessionPreview_Deserialize;
-
-export type SessionPreview_Deserialize = {
-	draft: DraftPreview_Deserialize,
-};
-
-export type SessionPreview_Serialize = {
-	draft: DraftPreview_Serialize,
-};
 
 export type ShortcutCommandId = "exitSettings" | "listTop" | "toggleSidebar" | "commands" | "compose" | "settings" | "shortcuts" | "inbox" | "filter" | "next" | "previous" | "first" | "last" | "reply" | "replyAll" | "forward" | "star" | "archive" | "trash" | "toggleRead" | "markRead" | "markUnread" | "undo" | "send" | "toggleBold" | "toggleItalic" | "insertLink" | "toggleInlineCode" | "toggleBulletedList" | "toggleNumberedList" | "toggleQuote" | "indentListItem" | "outdentListItem";
 

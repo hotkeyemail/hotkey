@@ -51,7 +51,6 @@ checks are not duplicated in a second JavaScript package.
 - `src/lib/error/index.ts`: exhaustive generated-error messages and sanitized transport fallback.
 - `src-tauri/src/{mailboxes,outgoing,reply,organize,outbox}.rs`: typed adapters for
   mailbox listing and pages, sending and its recovery, replies, and organizing.
-- `src-tauri/src/session.rs`: temporary engine draft preview, unused by the frontend.
 - `src-tauri/src/shortcut_config.rs`: authoritative persisted shortcut schema/validation.
 - `../../packages/ui`: shared Button, Dialog, Toggle and theme styles, consumed through `@hotkey/ui` exports.
 - `src/style.css`: desktop layouts and feature-specific styling; imports the shared Tailwind entry.

@@ -6,7 +6,15 @@
 //! answers the people it was sent to, as people expect.
 use crate::mime::{self, Address};
 use crate::store::ReplyContext;
-use crate::{Draft, Engine, Error, MessageTarget, ReplyMode};
+use crate::{Draft, Engine, Error, MessageTarget};
+
+/// What a reply draft answers: the sender, everyone, or nobody (a forward).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReplyMode {
+    Reply,
+    All,
+    Forward,
+}
 
 impl Engine {
     /// A draft answering or forwarding `target`. Nothing is stored: the draft is

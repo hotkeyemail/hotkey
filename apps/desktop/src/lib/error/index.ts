@@ -18,8 +18,6 @@ const commandMessages = {
     "Check the recipients. Every address must be valid, and the message needs at least one.",
   sendUnavailable: "This account cannot send mail.",
   messageTooLarge: "This message is too large to send. Shorten it and try again.",
-  previewTooLarge: "This session preview exceeds its size limit.",
-  sessionUnavailable: "Session previews are busy. Try again shortly.",
   sourceUnavailable: "The local mailbox is unavailable.",
 } satisfies Record<CommandError["kind"], string>;
 

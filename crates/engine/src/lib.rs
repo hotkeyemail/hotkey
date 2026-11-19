@@ -18,7 +18,6 @@ pub mod provider;
 mod registry;
 mod reply;
 mod search;
-mod session;
 mod store;
 mod sync;
 
@@ -32,14 +31,14 @@ pub use outgoing::{
 pub use page::{Page, PageCursor, PagePosition, PageRequest};
 pub use registry::{AccountProfile, UnsentWork};
 pub use search::{MAX_SEARCH_RESULTS, SearchResults};
-pub use session::{DraftPreview, ReplyMode, SessionPreview};
+pub use reply::ReplyMode;
 pub use store::database;
 pub use sync::{SyncActivity, SyncCoverage, SyncEvent, SyncFailure, SyncObserver, SyncSettings};
 
 use std::collections::BTreeMap;
 use std::fmt;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, RwLock};
 
 use store::{AccountStore, StoreError};
 
@@ -162,8 +161,6 @@ pub enum Error {
     MailboxNotFound,
     /// The account's local mail storage could not be opened, read or written.
     SourceUnavailable,
-    PreviewTooLarge,
-    SessionUnavailable,
     OrganizeUnavailable,
     OperationUnavailable,
     OperationInProgress,
@@ -184,8 +181,6 @@ impl fmt::Display for Error {
             Self::MessageNotFound => "message not found",
             Self::MailboxNotFound => "mailbox not found",
             Self::SourceUnavailable => "local mailbox is unavailable",
-            Self::PreviewTooLarge => "temporary preview exceeds its size limit",
-            Self::SessionUnavailable => "temporary preview is unavailable",
             Self::OrganizeUnavailable => "organizing messages is unavailable for this account",
             Self::OperationUnavailable => "this operation is no longer available",
             Self::OperationInProgress => "this operation is being confirmed by the provider",
@@ -223,7 +218,6 @@ pub struct Engine {
     /// Running synchronization workers, at most one per account.
     workers: tokio::sync::Mutex<BTreeMap<AccountId, sync::Worker>>,
     mail_revisions: tokio::sync::watch::Sender<BTreeMap<AccountId, u64>>,
-    session: Mutex<session::Session>,
 }
 
 impl Engine {
@@ -237,7 +231,6 @@ impl Engine {
             membership: tokio::sync::Mutex::default(),
             workers: tokio::sync::Mutex::default(),
             mail_revisions,
-            session: Mutex::default(),
         }
     }
 
