@@ -38,10 +38,10 @@ drafts with autosave and the Drafts view.
    `Engine::unsent_work` counts, with an acknowledgement and revocation result.
 5. **Stuck work indicator (done, 2026-11-19):** a persistent sidebar indicator counts
    refused organizing changes and refused or uncertain sends and opens Mail changes.
-6. **Reader:** plain text only; no attachments or conversation view. Recipients
+6. **Reader:** plain text only; no attachments. The conversation view is done (2026-11-19). Recipients
    are empty for messages stored before they were kept, until their body is
    downloaded again.
-7. **Per-account only:** no unified inbox, unread counts or default account.
+7. **Views (done, 2026-11-19):** the unified Inbox, per-mailbox unread counts and the last viewed account are wired. No default-account preference by design; the composer still has no sending-account choice (item 12 of the ordered work).
 8. **Keyboard catalog gaps:** no commands for go-to-mailbox, labels,
    switching accounts, sync, spam, or navigating the drafts list.
 9. **Undo state for organizing (done, 2026-11-19):** held in the query cache, so it
@@ -66,7 +66,7 @@ drafts with autosave and the Drafts view.
 Search index rebuild (command exists, no UI),
 sync detail and control, `unsent_work`, label create/rename/delete (also missing in
 the provider contract), attachments, sanitized HTML and remote-content controls,
-unread counts, thread queries, cross-account queries, permanent delete, Spam move.
+permanent delete, Spam move.
 
 ## Dead code and stale docs
 
@@ -106,11 +106,11 @@ unread counts, thread queries, cross-account queries, permanent delete, Spam mov
 
 **P1 — needed for the M2 exit**
 
-9. Conversation view. (L)
+9. ~~Conversation view.~~ Done. (L)
 10. Attachments: engine storage and fetch, IPC, reader and composer. (L)
 11. HTML rendering with sanitization and remote-content controls (dependency
     approval needed). (L)
-12. Unified and per-account views, unread counts, default account. (L)
+12. ~~Unified and per-account views, unread counts~~ done; the default account is replaced by the last viewed account (route state). (L)
 13. Keyboard commands (go to mailbox, switch account, labels, sync, spam, drafts
     list) and the static accessibility fixes. (M)
 14. Spam: navigation entry and a move to Spam. (M)
@@ -133,3 +133,7 @@ unread counts, thread queries, cross-account queries, permanent delete, Spam mov
   and 20 (debug-only developer surfaces) are done; see "Rust-owned preferences and
   honest Settings" in `decisions.md`. Still open from item 16: flush the composer on
   quit and a sending-account choice.
+- 2026-11-19: items 9 and 12 (unified and per-account views, unread counts) are done;
+  see "Conversations, unread counts and the unified Inbox" in `decisions.md`. Thread
+  actions are per-message operations with one Undo that sends all their undos; the
+  engine has no grouped operation. Search is still per account and message-level.
