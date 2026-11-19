@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE messages SET thread_id = ? WHERE thread_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "b6368af8f27312298b0e5d4fc7d0c95109f965326233460d5c7a3e9c3dc3761a"
+}

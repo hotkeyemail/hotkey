@@ -10,6 +10,7 @@ mod conversations;
 pub mod database;
 mod drafts;
 mod files;
+mod header_threads;
 mod initial_inbox;
 mod locations;
 mod mailboxes;

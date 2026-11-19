@@ -342,6 +342,29 @@ impl AccountStore {
         )
         .execute(&mut *transaction)
         .await?;
+        let thread = sqlx::query!(
+            "SELECT messages.thread_id, threads.provider_ref FROM messages
+             JOIN threads ON threads.thread_id = messages.thread_id WHERE message_id = ?",
+            message_id
+        )
+        .fetch_one(&mut *transaction)
+        .await?;
+        if thread.provider_ref.is_none() {
+            let resolved = super::header_threads::resolve(
+                &mut transaction,
+                thread.thread_id,
+                parsed.message_id.as_deref(),
+                &parsed.references,
+            )
+            .await?;
+            sqlx::query!(
+                "UPDATE messages SET thread_id = ? WHERE message_id = ?",
+                resolved,
+                message_id
+            )
+            .execute(&mut *transaction)
+            .await?;
+        }
         super::raw::save_download(
             &mut transaction,
             message_id,
@@ -445,7 +468,16 @@ pub(super) async fn add_message(
             return Err(Error::MailboxNotFound);
         }
     }
-    let thread_id = thread_for(transaction, message.provider_thread.as_deref()).await?;
+    let mut thread_id = thread_for(transaction, message.provider_thread.as_deref()).await?;
+    if message.provider_thread.is_none() {
+        thread_id = super::header_threads::resolve(
+            transaction,
+            thread_id,
+            message.rfc_message_id.as_deref(),
+            &message.reply_headers.references,
+        )
+        .await?;
+    }
     let unread = i64::from(message.unread);
     let body_complete = body.as_column();
     let reply = StoredReplyHeaders::of(&message.reply_headers);

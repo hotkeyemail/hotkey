@@ -481,3 +481,57 @@ async fn unread_counts_count_conversations_per_mailbox() -> TestResult {
     ));
     Ok(())
 }
+
+#[tokio::test]
+async fn header_threads_join_missing_parents_and_bridge_threads_durably() -> TestResult {
+    let test = TestEngine::new();
+    let [inbox, _] = open_account(&test, ACCOUNT).await?;
+    let mut child = message(20, None, &[inbox]);
+    child.rfc_message_id = Some("child@example.test".into());
+    child.reply_headers.references = vec!["parent@example.test".into()];
+    let mut parent = message(10, None, &[inbox]);
+    parent.rfc_message_id = Some("parent@example.test".into());
+    let mut other = message(30, None, &[inbox]);
+    other.rfc_message_id = Some("other@example.test".into());
+    let ids = test
+        .engine
+        .add_messages(ACCOUNT, &[child, other, parent])
+        .await?;
+    let first = test.engine.message(ACCOUNT, ids[0]).await?;
+    assert_eq!(
+        first.thread_id,
+        test.engine.message(ACCOUNT, ids[2]).await?.thread_id
+    );
+    let mut bridge = message(40, None, &[inbox]);
+    bridge.reply_headers.references =
+        vec!["parent@example.test".into(), "other@example.test".into()];
+    test.engine.add_messages(ACCOUNT, &[bridge]).await?;
+    let page = test
+        .engine
+        .conversation_page(inbox_of(ACCOUNT), newest(10)?)
+        .await?;
+    assert_eq!(page.conversations.len(), 1);
+    assert_eq!(page.conversations[0].message_count, 4);
+    let reopened = Engine::new(test.accounts_directory.clone());
+    reopened
+        .open_account(ACCOUNT, profile("Test", FULL_ACCESS))
+        .await?;
+    let mut after_restart = message(45, None, &[inbox]);
+    after_restart.reply_headers.references = vec!["other@example.test".into()];
+    reopened.add_messages(ACCOUNT, &[after_restart]).await?;
+    assert_eq!(reopened.thread(ACCOUNT, first.thread_id).await?.len(), 5);
+    // A provider's explicit grouping is authoritative even if RFC headers match.
+    let mut authoritative = message(50, Some("provider-thread"), &[inbox]);
+    authoritative.reply_headers.references = vec!["parent@example.test".into()];
+    test.engine.add_messages(ACCOUNT, &[authoritative]).await?;
+    assert_eq!(
+        test.engine
+            .conversation_page(inbox_of(ACCOUNT), newest(10)?)
+            .await?
+            .conversations
+            .len(),
+        2
+    );
+    Ok(())
+}
+

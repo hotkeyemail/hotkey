@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE header_threads SET thread_id = ? WHERE thread_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "09dd5a25b31582005e6cf63869aa657e8c20b761facdcbab6188b8408622ddf5"
+}

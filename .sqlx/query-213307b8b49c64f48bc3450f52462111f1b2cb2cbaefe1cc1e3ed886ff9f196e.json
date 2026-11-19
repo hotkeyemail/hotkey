@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO header_threads (identifier, thread_id) VALUES (?, ?)\n             ON CONFLICT(identifier) DO UPDATE SET thread_id = excluded.thread_id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "213307b8b49c64f48bc3450f52462111f1b2cb2cbaefe1cc1e3ed886ff9f196e"
+}
