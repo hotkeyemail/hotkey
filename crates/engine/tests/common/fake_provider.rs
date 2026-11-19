@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use hotkey_engine::notification::NotificationChannel;
 use hotkey_engine::provider::{
     ApplyResult, Changes, ChangesPage, ListedPage, MailProvider, PriorityPage, ProviderError,
     ProviderFuture, RemoteDelta, RemoteMailbox, RemoteOperation, RemoteState,
@@ -123,6 +124,9 @@ pub struct FakeProvider {
     pub shape: Shape,
     state: Mutex<State>,
     block_requests: AtomicBool,
+    /// Notification channels `open_notification_channel` hands out, in order. With
+    /// none left the provider has no channel.
+    channels: Mutex<Vec<Box<dyn NotificationChannel>>>,
 }
 
 /// The raw message the fake serves for `subject`.
@@ -179,7 +183,16 @@ impl FakeProvider {
             shape,
             state: Mutex::new(State::default()),
             block_requests: AtomicBool::new(false),
+            channels: Mutex::new(Vec::new()),
         }
+    }
+
+    /// Queues a channel for the next `open_notification_channel` call.
+    pub fn offer_channel(&self, channel: Box<dyn NotificationChannel>) {
+        self.channels
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(0, channel);
     }
 
     fn with_state<T>(&self, change: impl FnOnce(&mut State) -> T) -> T {
@@ -456,6 +469,17 @@ impl FakeProvider {
 }
 
 impl MailProvider for FakeProvider {
+    fn open_notification_channel(
+        &self,
+    ) -> ProviderFuture<'_, Option<Box<dyn NotificationChannel>>> {
+        let channel = self
+            .channels
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .pop();
+        Box::pin(async move { Ok(channel) })
+    }
+
     fn capabilities(&self) -> Capabilities {
         Capabilities {
             read_inbox: true,

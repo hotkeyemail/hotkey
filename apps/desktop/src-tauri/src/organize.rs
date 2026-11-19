@@ -45,6 +45,12 @@ pub enum Change {
     RemoveLabel {
         mailbox_id: u32,
     },
+    /// Moves into one of the account's own mailboxes: leaves the Inbox, Spam and
+    /// Trash and keeps other labels, or replaces the folder on folder providers.
+    #[serde(rename_all = "camelCase")]
+    MoveToMailbox {
+        mailbox_id: u32,
+    },
     /// A receipt from an earlier command. The engine resolves the inverse.
     #[serde(rename_all = "camelCase")]
     Undo {
@@ -95,6 +101,7 @@ impl TryFrom<Change> for hotkey_engine::Change {
             Change::SetStarred { starred } => Self::SetStarred(starred),
             Change::AddLabel { mailbox_id } => Self::AddLabel(MailboxId(mailbox_id)),
             Change::RemoveLabel { mailbox_id } => Self::RemoveLabel(MailboxId(mailbox_id)),
+            Change::MoveToMailbox { mailbox_id } => Self::MoveToMailbox(MailboxId(mailbox_id)),
             Change::Undo { operation_id } => Self::Undo(parse_operation_id(&operation_id)?),
         })
     }

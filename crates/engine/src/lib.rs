@@ -9,12 +9,14 @@
 pub mod account;
 mod attachments;
 pub mod budget;
+pub mod conflict;
 mod conversations;
 mod drafts;
 mod file_store;
 mod labels;
 mod mailbox;
 pub mod mime;
+pub mod notification;
 mod organize;
 mod outbox;
 mod outgoing;
@@ -38,6 +40,7 @@ pub use attachments::{
 pub use conversations::{Conversation, ConversationPage, ConversationScope, MailboxUnreadCount};
 pub use drafts::{DraftEntry, DraftId};
 pub use mailbox::{Mailbox, MailboxId, NewMailbox, Role};
+pub use notification::ChannelMode;
 pub use organize::{Change, Command, Folder, MessageState, Outcome};
 pub use outbox::{OperationId, OperationKind, OperationState, OutboxEntry, OutboxPage};
 pub use outgoing::{
@@ -47,7 +50,7 @@ pub use outgoing::{
 pub use page::{Page, PageCursor, PagePosition, PageRequest};
 pub use registry::{AccountProfile, NeedsAttention, UnsentWork};
 pub use reply::ReplyMode;
-pub use search::{MAX_SEARCH_RESULTS, SearchResults};
+pub use search::{MAX_SEARCH_RESULTS, SearchCursor, SearchResults};
 pub use storage_events::{StorageEvent, StorageProblem};
 pub use store::database;
 pub use sync::{SyncActivity, SyncCoverage, SyncEvent, SyncFailure, SyncObserver, SyncSettings};
@@ -293,6 +296,9 @@ pub struct Engine {
     membership: tokio::sync::Mutex<()>,
     /// Running synchronization workers, at most one per account.
     workers: tokio::sync::Mutex<BTreeMap<AccountId, sync::Worker>>,
+    /// The settings last given to [`Engine::update_sync_settings`]; workers started
+    /// afterwards use them instead of the ones their caller read at launch.
+    updated_sync_settings: std::sync::Mutex<Option<SyncSettings>>,
     mail_revisions: tokio::sync::watch::Sender<BTreeMap<AccountId, u64>>,
     /// The size budget, in bytes, for downloaded attachments that may be evicted.
     attachment_cache_limit: std::sync::atomic::AtomicU64,
@@ -309,6 +315,7 @@ impl Engine {
             accounts: RwLock::default(),
             membership: tokio::sync::Mutex::default(),
             workers: tokio::sync::Mutex::default(),
+            updated_sync_settings: std::sync::Mutex::default(),
             mail_revisions,
             attachment_cache_limit: std::sync::atomic::AtomicU64::new(
                 DEFAULT_ATTACHMENT_CACHE_BYTES,

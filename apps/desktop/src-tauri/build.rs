@@ -20,6 +20,7 @@ fn main() {
             "app_info",
             "load_preferences",
             "save_preferences",
+            "set_last_viewed_account",
             "search_mail",
             "rebuild_search_index",
             "open_developer_tools",

@@ -6,6 +6,7 @@ use std::{
     sync::{Arc, Mutex, PoisonError},
 };
 
+use hotkey_engine::{AccountId, Engine};
 use serde::Serialize;
 use specta::Type;
 use tokio::sync::Mutex as AsyncMutex;
@@ -18,6 +19,8 @@ use crate::shortcuts::ShortcutStorageError;
 pub enum PreferencesError {
     Unavailable,
     InvalidPreferences,
+    /// The account to remember is not one the engine has open.
+    AccountUnavailable,
     WriteFailed,
     /// Rename succeeded but directory synchronization failed: restart to reconcile.
     CommitUncertain,
@@ -62,14 +65,37 @@ impl PreferencesStore {
     }
 
     /// Validates and stores `preferences`; the in-memory value changes only once the
-    /// file is replaced.
+    /// file is replaced. The last viewed account is not a setting: it stays as it was.
     pub async fn replace(&self, preferences: Preferences) -> Result<(), PreferencesError> {
+        let _writing = self.writing.lock().await;
+        let preferences = Preferences {
+            last_viewed_account_id: self.current().last_viewed_account_id,
+            ..preferences
+        };
+        self.write(preferences).await
+    }
+
+    /// Remembers the account to open next time. Nothing else changes.
+    pub async fn remember_account(&self, account_id: Option<u32>) -> Result<(), PreferencesError> {
+        let _writing = self.writing.lock().await;
+        let current = self.current();
+        if current.last_viewed_account_id == account_id {
+            return Ok(());
+        }
+        self.write(Preferences {
+            last_viewed_account_id: account_id,
+            ..current
+        })
+        .await
+    }
+
+    /// Writes the file, then the in-memory value. The caller holds `writing`.
+    async fn write(&self, preferences: Preferences) -> Result<(), PreferencesError> {
         preferences
             .validate()
             .map_err(|_| PreferencesError::InvalidPreferences)?;
         let json = serde_json::to_string(&preferences)
             .map_err(|_| PreferencesError::InvalidPreferences)?;
-        let _writing = self.writing.lock().await;
         let path = self.path.clone();
         tauri::async_runtime::spawn_blocking(move || crate::shortcuts::save(&path, &json))
             .await
@@ -108,8 +134,39 @@ pub fn load_preferences(store: tauri::State<'_, Arc<PreferencesStore>>) -> Prefe
 pub async fn save_preferences(
     preferences: Preferences,
     store: tauri::State<'_, Arc<PreferencesStore>>,
+    engine: tauri::State<'_, Arc<Engine>>,
 ) -> Result<(), PreferencesError> {
-    store.replace(preferences).await
+    store.replace(preferences).await?;
+    apply_sync_settings(&store, &engine).await;
+    Ok(())
+}
+
+/// Gives the running sync workers the saved intervals, so a saved change applies
+/// without a restart. The saved value was validated, so the engine accepts it.
+async fn apply_sync_settings(store: &PreferencesStore, engine: &Engine) {
+    let _ = engine
+        .update_sync_settings(store.current().sync_settings())
+        .await;
+}
+
+/// Records the account the person is viewing, so the next launch starts there. An
+/// account the engine does not know is refused.
+#[tauri::command]
+#[specta::specta]
+pub async fn set_last_viewed_account(
+    account_id: Option<u32>,
+    store: tauri::State<'_, Arc<PreferencesStore>>,
+    engine: tauri::State<'_, Arc<Engine>>,
+) -> Result<(), PreferencesError> {
+    if let Some(id) = account_id
+        && !engine
+            .accounts()
+            .iter()
+            .any(|account| account.id == AccountId(id))
+    {
+        return Err(PreferencesError::AccountUnavailable);
+    }
+    store.remember_account(account_id).await
 }
 
 #[cfg(test)]
@@ -153,6 +210,51 @@ mod tests {
         store.replace(changed).await.expect("save preferences");
         assert_eq!(store.current(), changed);
         assert_eq!(PreferencesStore::open(path.clone()).current(), changed);
+        remove(&path);
+    }
+
+    #[tokio::test]
+    async fn the_last_viewed_account_survives_restarts_and_settings_saves() {
+        let path = temporary_path("last-account");
+        let store = PreferencesStore::open(path.clone());
+        store.remember_account(Some(7)).await.expect("remember");
+        assert_eq!(
+            PreferencesStore::open(path.clone())
+                .current()
+                .last_viewed_account_id,
+            Some(7)
+        );
+
+        // The settings screen sends what it loaded earlier, which may be stale.
+        let changed = Preferences {
+            compact: true,
+            last_viewed_account_id: None,
+            ..Preferences::default()
+        };
+        store.replace(changed).await.expect("save preferences");
+        let saved = store.current();
+        assert!(saved.compact);
+        assert_eq!(saved.last_viewed_account_id, Some(7));
+
+        store.remember_account(None).await.expect("forget");
+        assert_eq!(store.current().last_viewed_account_id, None);
+        remove(&path);
+    }
+
+    #[test]
+    fn preferences_saved_before_the_last_account_existed_still_load() {
+        let path = temporary_path("older-file");
+        std::fs::create_dir_all(path.parent().expect("directory")).expect("create directory");
+        let mut value = serde_json::to_value(Preferences::default()).expect("serialize");
+        value
+            .as_object_mut()
+            .expect("object")
+            .remove("lastViewedAccountId");
+        std::fs::write(&path, value.to_string()).expect("write file");
+        assert_eq!(
+            PreferencesStore::open(path.clone()).current(),
+            Preferences::default()
+        );
         remove(&path);
     }
 

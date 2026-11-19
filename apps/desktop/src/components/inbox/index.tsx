@@ -121,8 +121,12 @@ function Inbox({
   });
   // Typing changes the search many times a second; the previous results stay visible
   // until the next ones arrive instead of flashing an empty list.
+  const [searchPages, setSearchPages] = useState({ key: "", pages: 1 });
+  const searchKey = `${accountId}/${searchText ?? ""}/${unreadOnly}`;
+  // Every new search starts with its first page; "Show more" adds one.
+  const shownSearchPages = searchPages.key === searchKey ? searchPages.pages : 1;
   const searchResults = useQuery({
-    ...searchQuery(accountId, searchText ?? "", unreadOnly),
+    ...searchQuery(accountId, searchText ?? "", unreadOnly, shownSearchPages),
     enabled: searching,
     placeholderData: keepPreviousData,
   });
@@ -451,6 +455,7 @@ function Inbox({
         unreadOnly={unreadOnly}
         setUnreadOnly={showUnreadOnly}
         showPage={showPage}
+        showMoreResults={() => setSearchPages({ key: searchKey, pages: shownSearchPages + 1 })}
         setSelectedKey={setSelectedKey}
         searchRef={searchRef}
       />

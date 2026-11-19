@@ -29,6 +29,7 @@ beforeEach(() => {
     coverage: "complete",
     complete: true,
     moreAvailable: false,
+    next: null,
   });
 });
 
@@ -53,6 +54,7 @@ test("a search asks Rust for that account's text and presents results as one unp
     coverage: "history",
     complete: false,
     moreAvailable: true,
+    next: "-5.2",
   });
   const queryClient = createQueryClient();
 
@@ -61,7 +63,9 @@ test("a search asks Rust for that account's text and presents results as one unp
   expect(requests).toEqual([
     {
       command: "search_mail",
-      args: { request: { accountId: 7, query: "invoice", limit: 50, unreadOnly: true } },
+      args: {
+        request: { accountId: 7, query: "invoice", limit: 50, unreadOnly: true, after: null },
+      },
     },
   ]);
   expect(listing).toMatchObject({
@@ -71,6 +75,37 @@ test("a search asks Rust for that account's text and presents results as one unp
     coverage: "history",
     search: { complete: false, moreAvailable: true, coverage: "history" },
   });
+});
+
+test("showing more reads the next page after the last result and appends it", async () => {
+  const responses = [
+    { messages: [{ id: 3 }, { id: 2 }], next: "-3.2", moreAvailable: true },
+    { messages: [{ id: 1 }], next: null, moreAvailable: false },
+  ];
+  handle = async () => ({
+    coverage: "complete",
+    complete: true,
+    ...responses.shift(),
+  });
+  const queryClient = createQueryClient();
+
+  const listing = await queryClient.fetchQuery(searchQuery(7, "invoice", false, 2));
+
+  expect(listing.messages.map((message) => message.id)).toEqual([3, 2, 1]);
+  expect(listing.total).toBe(3);
+  expect(listing.search?.moreAvailable).toBe(false);
+  expect(requests).toMatchObject([
+    { args: { request: { after: null } } },
+    { args: { request: { after: "-3.2" } } },
+  ]);
+});
+
+test("asking for more pages than exist stops at the last one", async () => {
+  const queryClient = createQueryClient();
+
+  await queryClient.fetchQuery(searchQuery(7, "invoice", false, 4));
+
+  expect(requests).toHaveLength(1);
 });
 
 test("searches are cached per account, text and filter, and refresh with the account's mail", async () => {

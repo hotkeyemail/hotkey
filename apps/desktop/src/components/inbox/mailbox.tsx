@@ -8,12 +8,7 @@ import {
   CloseIcon as X,
 } from "@hotkey/ui/icons";
 import type { ListEntry, Listing } from "../../lib/conversations";
-import {
-  describeSearchCoverage,
-  MAX_SEARCH_TEXT_LENGTH,
-  SEARCH_RESULT_LIMIT,
-  useSearchDraft,
-} from "../../lib/search";
+import { describeSearchCoverage, MAX_SEARCH_TEXT_LENGTH, useSearchDraft } from "../../lib/search";
 import type { PagePosition } from "../../lib/tauri/generated/bindings";
 import { useShortcuts } from "../shortcuts/provider";
 import { messageTime, senderName } from "./presentation";
@@ -49,6 +44,8 @@ type MailboxProps = {
   setUnreadOnly: (value: boolean) => void;
   /** Shows another page, by a position Rust returned with this one. */
   showPage: (position: PagePosition) => void;
+  /** Adds the next page of older search results to the list. */
+  showMoreResults: () => void;
   setSelectedKey: (key: string) => void;
   searchRef: React.RefObject<HTMLInputElement | null>;
 };
@@ -69,6 +66,7 @@ export function Mailbox({
   unreadOnly,
   setUnreadOnly,
   showPage,
+  showMoreResults,
   setSelectedKey,
   searchRef,
 }: MailboxProps) {
@@ -157,7 +155,10 @@ export function Mailbox({
       )}
       {searchActive && page.search?.moreAvailable && (
         <p role="status" className="search-notice">
-          {`Showing the newest ${SEARCH_RESULT_LIMIT} matches. Add words to narrow the search.`}
+          {`Showing the newest ${page.total} matches. `}
+          <Button variant="outline" disabled={searching} onClick={showMoreResults}>
+            Show more
+          </Button>
         </p>
       )}
       {searching && (

@@ -4,7 +4,7 @@ use super::messages::{SummaryRow, summary_from_row};
 use sqlx::Connection;
 
 use super::{AccountStore, StoreError, open_writer};
-use crate::MessageSummary;
+use crate::{MessageSummary, SearchCursor};
 
 /// Messages indexed per step of a rebuild.
 const REBUILD_CHUNK: i64 = 2_000;
@@ -12,11 +12,23 @@ const REBUILD_CHUNK: i64 = 2_000;
 impl AccountStore {
     /// Messages matching the FTS5 `expression`, newest first, leaving out Trash
     /// and messages with no mailbox (copies the provider no longer has).
+    #[cfg(test)]
     pub(crate) async fn search(
         &self,
         expression: &str,
         limit: u32,
         unread_only: bool,
+    ) -> Result<Vec<MessageSummary>, StoreError> {
+        self.search_page(expression, limit, unread_only, None).await
+    }
+
+    /// Like [`AccountStore::search`], continuing with the matches older than `after`.
+    pub(crate) async fn search_page(
+        &self,
+        expression: &str,
+        limit: u32,
+        unread_only: bool,
+        after: Option<SearchCursor>,
     ) -> Result<Vec<MessageSummary>, StoreError> {
         let mut reader = self.readers.acquire().await?;
         let roles = role_mailboxes(&mut reader).await?;
@@ -24,6 +36,10 @@ impl AccountStore {
         let trash = roles.trash.map_or(0, |trash| i64::from(trash.0));
         let limit = i64::from(limit);
         let unread_only = i64::from(unread_only);
+        // The first page has no position; otherwise only older matches qualify.
+        let from_start = i64::from(after.is_none());
+        let after_received_at = after.map_or(0, |cursor| cursor.received_at);
+        let after_message_id = after.map_or(0, |cursor| i64::from(cursor.message_id.0));
         // Two steps: pick the newest matches by ID alone, then read whole messages
         // for just those. Sorting full rows would drag every match's body, up to
         // tens of kilobytes each, through the sorter before the limit applies:
@@ -49,13 +65,18 @@ impl AccountStore {
                                      WHERE trashed.message_id = found.message_id
                                        AND trashed.mailbox_id = ?2)
                      AND (?4 = 0 OR found.unread)
+                     AND (?5 = 1 OR found.received_at < ?6
+                          OR (found.received_at = ?6 AND found.message_id < ?7))
                    ORDER BY found.received_at DESC, found.message_id DESC
                    LIMIT ?3)
                ORDER BY messages.received_at DESC, messages.message_id DESC"#,
             expression,
             trash,
             limit,
-            unread_only
+            unread_only,
+            from_start,
+            after_received_at,
+            after_message_id
         )
         .fetch_all(&mut *reader)
         .await?;

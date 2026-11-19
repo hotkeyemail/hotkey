@@ -5,14 +5,14 @@ use super::{
 };
 use crate::{
     Change, Error, MailboxId, MessageId, OperationId, OperationKind, OperationState, OutboxEntry,
-    OutboxPage, RemoteLocation,
-    organize::{Delta, MembershipModel, Organizable, deltas_between, plan},
+    OutboxPage, RemoteLocation, conflict,
+    organize::{Delta, MembershipModel, Organizable, plan},
     provider::{ApplyResult, RemoteDelta, RemoteOperation},
 };
 use sqlx::Connection;
 
 const PAGE_SIZE: i64 = 50;
-const MAX_BATCH_SIZE: i64 = 32;
+const MAX_BATCH_SIZE: usize = 32;
 
 #[derive(sqlx::FromRow)]
 struct OperationRow {
@@ -181,30 +181,22 @@ pub(super) async fn record_deltas(
 async fn project(
     tx: &mut WriteTransaction<'_>,
     message_id: i64,
-    mut base: Organizable,
+    base: Organizable,
     model: MembershipModel,
 ) -> Result<bool, StoreError> {
-    // Folder providers have a single destination field. Ignore their old-folder
-    // removals and use the latest queued destination, even if the remote moved.
-    let folders = model == MembershipModel::Folders;
-    let deltas = sqlx::query_as::<_, DeltaRow>(
-        "SELECT kind, mailbox_id, unread FROM (
-             SELECT d.kind, d.mailbox_id, d.unread, ROW_NUMBER() OVER (
-                 PARTITION BY CASE WHEN ?2 AND d.mailbox_id IS NOT NULL THEN -1 ELSE d.mailbox_id END
-                 ORDER BY o.operation_id DESC, d.delta_id DESC
-             ) AS newest
-             FROM pending_deltas d JOIN pending_operations o USING (operation_id)
-             WHERE o.message_id = ?1 AND o.status IN ('queued', 'uncertain')
-               AND (NOT ?2 OR d.kind <> 'remove_mailbox')
-         ) WHERE newest = 1",
+    let pending = sqlx::query_as::<_, DeltaRow>(
+        "SELECT d.kind, d.mailbox_id, d.unread
+         FROM pending_deltas d JOIN pending_operations o USING (operation_id)
+         WHERE o.message_id = ? AND o.status IN ('queued', 'uncertain')
+         ORDER BY o.operation_id, d.delta_id",
     )
     .bind(message_id)
-    .bind(folders)
     .fetch_all(&mut **tx)
-    .await?;
-    for delta in deltas {
-        delta_from_row(delta)?.apply(&mut base, model);
-    }
+    .await?
+    .into_iter()
+    .map(delta_from_row)
+    .collect::<Result<Vec<_>, _>>()?;
+    let base = conflict::project_pending(base, &pending, model);
     write_projection(tx, message_id, &base).await
 }
 
@@ -403,43 +395,47 @@ impl AccountStore {
     ) -> Result<Option<PushBatch>, StoreError> {
         let mut guard = self.writer.lock().await;
         let mut tx = open_writer(&mut guard)?.begin().await?;
-        let first = sqlx::query_as::<_, OperationRow>(
-            "SELECT o.operation_id, o.message_id, o.status, o.attempted, o.undoable
-             FROM pending_operations o WHERE o.status = 'queued'
-             AND EXISTS (SELECT 1 FROM message_locations l WHERE l.message_id = o.message_id AND l.remote_missing = 0)
-             AND NOT EXISTS (SELECT 1 FROM pending_operations prior WHERE prior.message_id = o.message_id
-                 AND prior.operation_id < o.operation_id AND prior.status IN ('queued', 'failed', 'uncertain'))
-             ORDER BY o.attempted DESC, o.operation_id LIMIT 1",
-        ).fetch_optional(&mut *tx).await?;
-        let Some(first) = first else {
+        let candidates = sqlx::query_as::<_, (i64, i64, String, bool, bool)>(
+            "SELECT o.operation_id, o.message_id, o.status, o.attempted,
+                EXISTS (SELECT 1 FROM message_locations l
+                        WHERE l.message_id = o.message_id AND l.remote_missing = 0)
+             FROM pending_operations o WHERE o.status IN ('queued', 'failed', 'uncertain')
+             ORDER BY o.operation_id",
+        )
+        .fetch_all(&mut *tx)
+        .await?
+        .into_iter()
+        .map(|(operation, target, status, attempted, reachable)| {
+            Ok(conflict::Candidate {
+                operation,
+                target,
+                state: OperationState::from_column(&status)?,
+                attempted,
+                reachable,
+            })
+        })
+        .collect::<Result<Vec<_>, StoreError>>()?;
+        let Some(first) = conflict::select_batch(&candidates, MAX_BATCH_SIZE) else {
             return Ok(None);
         };
-        let ids: Vec<i64> = sqlx::query_scalar(
-            "SELECT o.operation_id FROM pending_operations o
-             WHERE o.message_id = ? AND o.status = 'queued' AND o.attempted = ?
-             AND NOT EXISTS (SELECT 1 FROM pending_operations prior WHERE prior.message_id = o.message_id
-                 AND prior.operation_id < o.operation_id AND prior.status IN ('failed', 'uncertain'))
-             ORDER BY o.operation_id LIMIT ?",
-        ).bind(first.message_id).bind(first.attempted).bind(MAX_BATCH_SIZE).fetch_all(&mut *tx).await?;
-        let base = confirmed(&mut tx, first.message_id).await?;
-        let mut desired = base.clone();
+        let ids = first.operations.clone();
+        let base = confirmed(&mut tx, first.target).await?;
+        let mut operations = Vec::with_capacity(ids.len());
         for id in &ids {
-            for delta in operation_deltas(&mut tx, *id).await? {
-                delta.apply(&mut desired, model);
-            }
+            operations.push(operation_deltas(&mut tx, *id).await?);
             sqlx::query("UPDATE pending_operations SET attempted = 1 WHERE operation_id = ?")
                 .bind(id)
                 .execute(&mut *tx)
                 .await?;
         }
-        let deltas = deltas_between(&base, &desired);
-        let remote = remote_operation(&mut tx, first.message_id, &deltas).await?;
+        let deltas = conflict::batch_deltas(&base, &operations, model);
+        let remote = remote_operation(&mut tx, first.target, &deltas).await?;
         tx.commit().await?;
         if !first.attempted {
             self.notify_change();
         }
         Ok(Some(PushBatch {
-            message_id: first.message_id,
+            message_id: first.target,
             ids,
             deltas,
             remote,
@@ -496,20 +492,12 @@ async fn compensate(
          JOIN pending_operations o USING (operation_id)
          WHERE o.message_id = ? AND o.operation_id > ? AND o.status IN ('queued', 'synced', 'uncertain')",
     ).bind(row.message_id).bind(row.operation_id).fetch_all(&mut **tx).await?;
-    let later_fields = later
+    let later = later
         .into_iter()
-        .map(|row| delta_from_row(row).map(Delta::field))
-        .collect::<Result<std::collections::BTreeSet<_>, _>>()?;
-    let later_move = model == MembershipModel::Folders && later_fields.iter().any(Option::is_some);
-    let inverse: Vec<_> = operation_deltas(tx, row.operation_id)
-        .await?
-        .into_iter()
-        .filter(|delta| {
-            let field = delta.field();
-            !later_fields.contains(&field) && !(later_move && field.is_some())
-        })
-        .map(Delta::inverse)
-        .collect();
+        .map(delta_from_row)
+        .collect::<Result<Vec<_>, _>>()?;
+    let own = operation_deltas(tx, row.operation_id).await?;
+    let inverse = conflict::compensation(&own, &later, model);
     if !inverse.is_empty() {
         record_deltas(tx, row.message_id, &inverse, false).await?;
     }
@@ -637,9 +625,9 @@ impl AccountStore {
         };
         let named_mailboxes: &[MailboxId] = match change {
             Change::RestoreMailboxes(mailboxes) => mailboxes,
-            Change::AddLabel(mailbox) | Change::RemoveLabel(mailbox) => {
-                std::slice::from_ref(mailbox)
-            }
+            Change::AddLabel(mailbox)
+            | Change::RemoveLabel(mailbox)
+            | Change::MoveToMailbox(mailbox) => std::slice::from_ref(mailbox),
             _ => &[],
         };
         for &mailbox in named_mailboxes {

@@ -9,7 +9,8 @@ use common::fake_provider::{FakeProvider, Shape};
 use common::{TestEngine, TestResult, profile, synthetic_message, target};
 use hotkey_engine::provider::MailProvider;
 use hotkey_engine::{
-    AccountId, Change, Command, Engine, Folder, MailboxId, NewMessage, SyncCoverage, SyncSettings,
+    AccountId, Change, Command, Engine, Folder, MailboxId, NewMessage, SearchCursor, SyncCoverage,
+    SyncSettings,
 };
 use sqlx::Connection;
 
@@ -289,5 +290,66 @@ async fn an_unread_search_leaves_out_messages_already_read() -> TestResult {
     assert_eq!(unread.len(), 4);
     assert!(unread.iter().all(|found| found.state.unread));
     assert!(unread.iter().all(|found| found.subject != "Read receipt"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn pages_continue_after_the_last_result_without_gaps_or_repeats() -> TestResult {
+    let test = searchable().await?;
+    let engine = &test.engine;
+    let mut seen = Vec::new();
+    let mut after = None;
+    loop {
+        let page = engine
+            .search_page(ACCOUNT, "example", 3, false, after)
+            .await?;
+        let Some(last) = page.messages.last() else {
+            break;
+        };
+        after = Some(SearchCursor::after(last));
+        seen.extend(page.messages.into_iter().map(|message| message.subject));
+    }
+    assert_eq!(
+        seen,
+        [
+            "Quarterly report",
+            "Café on Thursday",
+            "Build failed",
+            "Unrelated"
+        ]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn messages_that_arrived_together_are_split_by_id_across_pages() -> TestResult {
+    let test = TestEngine::new();
+    let engine = &test.engine;
+    engine
+        .open_account(ACCOUNT, profile("Search", common::FULL_ACCESS))
+        .await?;
+    engine
+        .add_mailboxes(ACCOUNT, &common::label_mailboxes())
+        .await?;
+    let same_moment: Vec<NewMessage> = (0..5)
+        .map(|index| NewMessage {
+            received_at: 1_000,
+            subject: format!("Twin {index}"),
+            ..message(1, "Twin · twin@example.test", "", "same moment")
+        })
+        .collect();
+    engine.add_messages(ACCOUNT, &same_moment).await?;
+
+    let mut ids = Vec::new();
+    let mut after = None;
+    for _ in 0..10 {
+        let page = engine.search_page(ACCOUNT, "twin", 2, false, after).await?;
+        let Some(last) = page.messages.last() else {
+            break;
+        };
+        after = Some(SearchCursor::after(last));
+        ids.extend(page.messages.iter().map(|message| message.id.0));
+    }
+    assert_eq!(ids, [5, 4, 3, 2, 1], "newest first, each exactly once");
     Ok(())
 }

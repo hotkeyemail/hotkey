@@ -350,7 +350,7 @@ test("search text in the address asks Rust to search and replaces the mailbox pa
   expect(router.state.matches.at(-1)?.status).toBe("success");
   expect(router.state.matches.at(-1)?.search.q).toBe("invoice");
   expect(searchRequests).toEqual([
-    { accountId: 1, query: "invoice", limit: 50, unreadOnly: false },
+    { accountId: 1, query: "invoice", limit: 50, unreadOnly: false, after: null },
   ]);
   expect(requests).toHaveLength(0);
 });

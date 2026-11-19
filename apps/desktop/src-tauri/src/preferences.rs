@@ -73,6 +73,10 @@ pub struct Preferences {
     pub poll_interval_seconds: u32,
     pub uncertain_recheck_seconds: u32,
     pub draft_push_delay_seconds: u32,
+    /// The account the person last had open, so the next launch starts there. Set by
+    /// `set_last_viewed_account`; saving the settings never changes it.
+    #[serde(default)]
+    pub last_viewed_account_id: Option<u32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -92,6 +96,7 @@ impl Default for Preferences {
             poll_interval_seconds: whole_seconds(sync.poll_interval),
             uncertain_recheck_seconds: whole_seconds(sync.uncertain_recheck_interval),
             draft_push_delay_seconds: whole_seconds(sync.draft_push_delay),
+            last_viewed_account_id: None,
         }
     }
 }

@@ -172,6 +172,22 @@ struct ProviderCopy {
 }
 
 impl Engine {
+    /// Refuses mail for a connected provider that cannot deliver it, so it is not
+    /// queued for ever. With no provider connected (offline, signed out) the
+    /// message is queued: the capability is checked again when one connects.
+    async fn ensure_can_send(&self, account: AccountId) -> Result<(), Error> {
+        let provider = self
+            .workers
+            .lock()
+            .await
+            .get(&account)
+            .map(|worker| worker.provider());
+        match provider {
+            Some(provider) if !provider.supports_sending() => Err(Error::SendUnavailable),
+            _ => Ok(()),
+        }
+    }
+
     /// Queues a message to be sent once `undo_window` has passed, and returns it.
     /// Until then [`Engine::cancel_send`] takes it back. The finished message is
     /// stored before this returns, so it is sent even if the app quits meanwhile.
@@ -182,7 +198,7 @@ impl Engine {
     /// # Errors
     /// `InvalidRecipients` when a recipient list cannot be read or names nobody;
     /// `MessageTooLarge`; `SendUnavailable` when the account has no address to
-    /// send from; `UnknownAccount`; `SourceUnavailable`.
+    /// send from or whose connected provider cannot send; `UnknownAccount`; `SourceUnavailable`.
     pub async fn send(
         &self,
         account: AccountId,
@@ -192,6 +208,7 @@ impl Engine {
         let open = self.find_account(account)?;
         let store = open.store_or_unavailable()?;
         let from = sender_address(open.account.address.as_deref())?;
+        self.ensure_can_send(account).await?;
         let origin = Origin {
             draft_message_id: mime::new_message_id(domain_of(&from)),
             provider_copy: None,
@@ -218,6 +235,7 @@ impl Engine {
         let open = self.find_account(account)?;
         let store = open.store_or_unavailable()?;
         let from = sender_address(open.account.address.as_deref())?;
+        self.ensure_can_send(account).await?;
         let record = store
             .draft_record(id.0)
             .await?

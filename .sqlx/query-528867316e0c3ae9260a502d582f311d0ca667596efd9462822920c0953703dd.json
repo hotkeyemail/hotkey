@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT messages.message_id AS \"message_id!\", messages.thread_id,\n                      messages.received_at, messages.sender_name,\n                      messages.sender_address, messages.subject, messages.snippet,\n                      messages.body_complete, messages.unread,\n                      (SELECT group_concat(mailbox_id) FROM message_mailboxes AS membership\n                       WHERE membership.message_id = messages.message_id)\n                          AS \"mailbox_ids?: String\"\n               FROM messages\n               WHERE messages.message_id IN (\n                   SELECT found.message_id\n                   FROM mail_search\n                   JOIN messages AS found ON found.message_id = mail_search.rowid\n                   WHERE mail_search MATCH ?1\n                     AND EXISTS (SELECT 1 FROM message_mailboxes AS member\n                                 WHERE member.message_id = found.message_id)\n                     AND NOT EXISTS (SELECT 1 FROM message_mailboxes AS trashed\n                                     WHERE trashed.message_id = found.message_id\n                                       AND trashed.mailbox_id = ?2)\n                     AND (?4 = 0 OR found.unread)\n                   ORDER BY found.received_at DESC, found.message_id DESC\n                   LIMIT ?3)\n               ORDER BY messages.received_at DESC, messages.message_id DESC",
+  "query": "SELECT messages.message_id AS \"message_id!\", messages.thread_id,\n                      messages.received_at, messages.sender_name,\n                      messages.sender_address, messages.subject, messages.snippet,\n                      messages.body_complete, messages.unread,\n                      (SELECT group_concat(mailbox_id) FROM message_mailboxes AS membership\n                       WHERE membership.message_id = messages.message_id)\n                          AS \"mailbox_ids?: String\"\n               FROM messages\n               WHERE messages.message_id IN (\n                   SELECT found.message_id\n                   FROM mail_search\n                   JOIN messages AS found ON found.message_id = mail_search.rowid\n                   WHERE mail_search MATCH ?1\n                     AND EXISTS (SELECT 1 FROM message_mailboxes AS member\n                                 WHERE member.message_id = found.message_id)\n                     AND NOT EXISTS (SELECT 1 FROM message_mailboxes AS trashed\n                                     WHERE trashed.message_id = found.message_id\n                                       AND trashed.mailbox_id = ?2)\n                     AND (?4 = 0 OR found.unread)\n                     AND (?5 = 1 OR found.received_at < ?6\n                          OR (found.received_at = ?6 AND found.message_id < ?7))\n                   ORDER BY found.received_at DESC, found.message_id DESC\n                   LIMIT ?3)\n               ORDER BY messages.received_at DESC, messages.message_id DESC",
   "describe": {
     "columns": [
       {
@@ -110,7 +110,7 @@
       }
     ],
     "parameters": {
-      "Right": 4
+      "Right": 7
     },
     "nullable": [
       false,
@@ -125,5 +125,5 @@
       true
     ]
   },
-  "hash": "1e32d243a3f77aa1d9a9351c56da7ba56ba09640a743f1eed8dca1b3e09c68a2"
+  "hash": "528867316e0c3ae9260a502d582f311d0ca667596efd9462822920c0953703dd"
 }

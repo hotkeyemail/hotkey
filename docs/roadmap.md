@@ -77,8 +77,10 @@ for automated tests. Follows build steps 1–5 of the
 - [x] Lifecycle events open and remove engine accounts under `accounts/<id>/`,
   with an interrupted-removal sweep at startup; `Engine::unsent_work` counts what
   a removal would destroy.
-- [ ] Start and pause per-account sync workers from lifecycle events (with the
-  sync core in build step 3).
+- [x] Start, stop and suspend per-account sync workers from lifecycle events
+  (W3; verified with fakes, see
+  [decisions](decisions.md#w3-conflict-rules-notification-channels-and-suspension--2026-11-19)).
+  Wiring system sleep or network loss to suspension waits for those events.
 - [ ] Show the removal disclosure in an account-removal UI (none exists yet).
 - [x] Access-token interface backed by the stored refresh token, with the Gmail
   read adapter as its first consumer.
@@ -137,19 +139,20 @@ for automated tests. Follows build steps 1–5 of the
   events to invalidate the affected inbox and outbox snapshots.
 - [x] Spam commands: move to Spam, and moving to the Inbox as not-spam, as a
   folder change on both label and folder providers.
-- [ ] Extend commands and receipts to the rest of the core Gmail actions (permanent
-  delete remains). Uncertain delivery handling is part of sending in M2.
+- [x] Extend commands and receipts to the core Gmail actions (move to an own
+  mailbox, sending refused when the provider cannot send; permanent delete stays
+  deferred). Uncertain delivery handling is part of sending in M2.
 - [x] Keyset pagination replacing offset pages: newest first by arrival, cursors
   of (arrival, account, message), stable while mail arrives, through IPC and the
   inbox route.
 - [x] Per-account mailbox queries and a unified Inbox across accounts, shown as
   "All inboxes" from the second account on.
+- [x] Persisting the last viewed account (a preference field, 2026-11-19).
 - [ ] Unified queries beyond the Inbox (other roles, unified search, which
-  stays per account in the engine), unified as the multi-account default,
-  a sidebar layout preference and persisting the last viewed account (held in the
-  query cache for the session today).
-- [ ] Delete a label locally when it is deleted in another client (sync only adds
-  and updates mailboxes today), and manage nested labels and label colors.
+  stays per account in the engine), unified as the multi-account default and
+  a sidebar layout preference.
+- [x] Delete a label locally when it is deleted in another client.
+- [ ] Manage nested labels and label colors.
 - [x] Measure conversation lists against the 100,000-message storage-gate database;
   fixed the thread lookup plan and recorded conversation, unread and search timings
   in [storage design](storage-design.md#phase-1-conversation-query-measurement--2026-11-19).
@@ -178,6 +181,12 @@ for automated tests. Follows build steps 1–5 of the
 - [x] First-run phases: the newest 1,000 Inbox messages listed with snippets, the newest
   500 fully downloaded, then the rest of the history fetched once as raw in the
   provider's order (Inbox, Sent, the rest, Spam and Trash last).
+- [x] Phase 2 inspector items: per-lane requests, units and budget wait are in the
+  debug-only sync inspector, shared backoff is counted once, and changed poll,
+  re-check and draft-delay settings reach running workers without a restart.
+- [x] Engine gaps: a label deleted elsewhere is removed locally on the next sync (its
+  messages keep their other mailboxes), the last viewed account is stored in the
+  preference file, and search pages with "Show more".
 - [ ] Phase 2 live acceptance: time a first synchronization of a real account against
   the 5 and 10 minute targets and record the request counters. The timing is proven on
   the budget and the request mix, not yet on Gmail.
@@ -195,12 +204,18 @@ for automated tests. Follows build steps 1–5 of the
 - [x] Initial Inbox conversation sync, recent headers and bodies, resumable
   backfill with local coverage reporting, incremental sync and per-scope
   cursor-expiry resync.
-- [ ] Pure conflict rules: deltas for flags and membership, vanished-source
-  resolution, remote deletion to `obsolete`, per-target ordering.
+- [x] Pure conflict rules (`conflict/`): deltas for flags and membership, vanished-source
+  resolution, remote deletion to `obsolete`, per-target ordering, with table-driven
+  tests; storage and the push loop call them instead of deciding inline.
 - [x] Read worker retries with capped jitter, stops on permanent errors, and
   requires reconnect after refresh credentials are rejected.
-- [ ] Notification channel health monitor with fallback to polling and a safety
-  poll (exercised with fakes).
+- [x] Notification channel contract and health monitor with fallback to polling and a
+  safety poll, exercised with fakes (a channel that fails silently is detected with a
+  paused clock). No real channel exists yet: the relay (W9) is the first.
+- [x] Workers suspend and resume from lifecycle events without losing the outbox
+  (`Engine::set_sync_suspended`). The desktop does not call it yet: there is no
+  system-sleep or network event wired; start, stop and reconnect already go through
+  `start_sync` and `stop_sync`.
 - [x] Bounded shutdown (workers aborted at a deadline, logs checkpointed) and
   safe resumption after restart; worker panics are reported as failures.
 
@@ -218,7 +233,8 @@ for automated tests. Follows build steps 1–5 of the
   including addresses and code-like identifiers.
 - [x] Desktop search: a search box in the mail list, results from the engine with a
   coverage warning, and an engine-backed Unread filter.
-- [ ] Search filters (sender, recipient, date, mailbox, attachment) and result paging.
+- [x] Search result paging by position (2026-11-19).
+- [ ] Search filters (sender, recipient, date, mailbox, attachment).
 - [x] Composing and crash-recoverable local drafts, including a flush of unsaved
   composer text on close or quit.
 - [x] Draft attachments: copied into the account's storage before the draft is
@@ -248,9 +264,12 @@ before dogfooding.
   (80,000,000 units per project) and request a quota increase if needed. Which
   per-user quota the development project enforces (6,000 or an earlier 15,000) is
   unconfirmed until the live baseline.
-- [x] Actions: archive, move, label, read state, star, trash. Permanent delete is
-  deferred: it is not reversible, so it needs its own confirmed command path
-  (see decisions).
+- [x] Actions: archive, move (to Inbox, Archive, Trash, Spam or one of the account's own
+  mailboxes), label, read state, star, trash, each a typed command with a receipt and an
+  engine-side capability check (audit in
+  [engine-remaining-plan](engine-remaining-plan.md#w6-audit-of-the-core-actions)).
+  Permanent delete is deferred: it is not reversible, so it needs its own confirmed
+  command path (see decisions).
 - [x] Sending through `messages.send`, undo-send window and uncertain-send
   recovery through `rfc822msgid:` lookup.
 - [x] Attachment fetching, keep-offline and raw MIME completion: foreground-lane

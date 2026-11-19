@@ -48,6 +48,7 @@ const shortcutMessages = {
 const preferenceMessages = {
   unavailable: "Preferences are unavailable. Your active preferences have not changed.",
   invalidPreferences: "Those preferences are not valid, so they were not saved.",
+  accountUnavailable: "That account is no longer available.",
   writeFailed: "Preferences could not be saved. Your active preferences have not changed.",
   commitUncertain: "Storage could not confirm this save. Restart Hotkey before trying again.",
 } satisfies Record<PreferencesError["kind"], string>;

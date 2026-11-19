@@ -12,6 +12,7 @@ const storedValues = {
   pollIntervalSeconds: 60,
   uncertainRecheckSeconds: 60,
   draftPushDelaySeconds: 5,
+  lastViewedAccountId: null,
 };
 const state = {
   values: storedValues,

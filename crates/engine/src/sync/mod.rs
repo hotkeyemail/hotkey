@@ -15,6 +15,7 @@ mod drafts;
 mod events;
 mod import;
 mod lanes;
+mod monitor;
 mod page_walk;
 mod pass;
 mod sending;
@@ -43,7 +44,8 @@ impl Engine {
     }
 
     /// Starts synchronizing an open account with `provider`, replacing any
-    /// worker already running for it. Events go to `observer`.
+    /// worker already running for it. Settings given to
+    /// [`Engine::update_sync_settings`] win over `settings`. Events go to `observer`.
     ///
     /// # Errors
     /// Returns `UnknownAccount` or `SourceUnavailable`.
@@ -57,6 +59,7 @@ impl Engine {
         let _membership = self.membership.lock().await;
         let store = self.find_account(account)?.store_or_unavailable()?;
         self.stop_sync(account).await;
+        let settings = self.latest_sync_settings().unwrap_or(settings);
         let worker = Worker::spawn(account, store, provider, settings, observer);
         self.workers.lock().await.insert(account, worker);
         Ok(())
@@ -123,6 +126,60 @@ impl Engine {
         if let Some(worker) = self.workers.lock().await.get(&account) {
             worker.set_backfill_paused(paused);
         }
+    }
+
+    fn latest_sync_settings(&self) -> Option<SyncSettings> {
+        *self
+            .updated_sync_settings
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Gives every running worker new settings without restarting it. Poll interval,
+    /// uncertain-send re-check and draft push delay apply from the worker's next step.
+    ///
+    /// # Errors
+    /// `InvalidSettings` for a zero page size or a share outside 1 to 100; no worker
+    /// changes.
+    pub async fn update_sync_settings(&self, settings: SyncSettings) -> Result<(), SyncFailure> {
+        pass::validate(settings)?;
+        *self
+            .updated_sync_settings
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(settings);
+        for worker in self.workers.lock().await.values() {
+            worker.update_settings(settings);
+        }
+        Ok(())
+    }
+
+    /// Suspends or resumes the account's worker for a lifecycle event, such as the
+    /// system going to sleep. A suspended worker starts no pass and drops running
+    /// incremental or history work, which resumes from its checkpoints. The
+    /// person's changes keep being saved and wait in the durable outbox; resuming
+    /// pushes them. Does nothing without a worker.
+    pub async fn set_sync_suspended(&self, account: AccountId, suspended: bool) {
+        if let Some(worker) = self.workers.lock().await.get(&account) {
+            worker.set_suspended(suspended);
+        }
+    }
+
+    /// Whether the account's worker is suspended. `false` without a worker.
+    pub async fn sync_suspended(&self, account: AccountId) -> bool {
+        self.workers
+            .lock()
+            .await
+            .get(&account)
+            .is_some_and(|worker| worker.is_suspended())
+    }
+
+    /// How the account learns about new mail, or `None` without a worker.
+    pub async fn notification_mode(&self, account: AccountId) -> Option<crate::ChannelMode> {
+        self.workers
+            .lock()
+            .await
+            .get(&account)
+            .map(|worker| worker.channel_mode())
     }
 
     /// Wakes running workers when the desktop regains focus or connectivity.

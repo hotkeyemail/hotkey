@@ -38,6 +38,20 @@ export function SyncInspector() {
   );
 }
 
+const LANES = [
+  ["foreground", "Foreground"],
+  ["incremental", "Incremental"],
+  ["backfill", "Backfill"],
+] as const;
+
+function describeLane(lane: {
+  requests: number;
+  estimatedQuotaUnits: number;
+  budgetWaitMs: number;
+}): string {
+  return `${lane.requests} / ${lane.estimatedQuotaUnits} / ${lane.budgetWaitMs}`;
+}
+
 function AccountSyncSnapshot({ account }: { account: AccountStatus }) {
   const snapshot = useQuery({ ...syncSnapshotQuery(account.id), refetchInterval: 2_000 });
   const metrics = snapshot.data?.requestMetrics;
@@ -52,6 +66,11 @@ function AccountSyncSnapshot({ account }: { account: AccountStatus }) {
           ["Estimated quota units", String(metrics.estimatedQuotaUnits)],
           ["Rate-limit responses", String(metrics.throttled)],
           ["Backoff elapsed (ms)", String(metrics.backoffMs)],
+          ["Budget wait (ms)", String(metrics.budgetWaitMs)],
+          ...LANES.map(([lane, label]): [string, string] => [
+            `${label} lane: requests / units / budget wait (ms)`,
+            describeLane(metrics.lanes[lane]),
+          ]),
           [
             "Latency p50 / p95 upper bounds (ms)",
             `${metrics.latencyP50Ms} / ${metrics.latencyP95Ms}`,

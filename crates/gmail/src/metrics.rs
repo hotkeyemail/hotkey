@@ -1,4 +1,5 @@
 //! Bounded per-account counters. No identifiers, URLs, bodies or token text.
+use hotkey_engine::budget::Lane;
 use hotkey_engine::provider::RequestMetrics;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -13,17 +14,21 @@ struct Counters {
 #[derive(Default)]
 pub(crate) struct Metrics(Mutex<Counters>);
 impl Metrics {
-    pub(crate) fn measure(&self, units: u32) -> Measurement<'_> {
+    pub(crate) fn measure(&self, lane: Lane, units: u32) -> Measurement<'_> {
         Measurement {
             metrics: self,
+            lane,
             units,
             started: std::time::Instant::now(),
             throttled: false,
         }
     }
 
-    pub(crate) fn request(&self, units: u32, elapsed: Duration, throttled: bool) {
+    pub(crate) fn request(&self, lane: Lane, units: u32, elapsed: Duration, throttled: bool) {
         let mut counters = self.0.lock().unwrap_or_else(|error| error.into_inner());
+        let by_lane = &mut counters.snapshot.lanes[lane.index()];
+        by_lane.requests = by_lane.requests.saturating_add(1);
+        by_lane.quota_units = by_lane.quota_units.saturating_add(units);
         counters.snapshot.requests = counters.snapshot.requests.saturating_add(1);
         counters.snapshot.quota_units = counters.snapshot.quota_units.saturating_add(units);
         counters.snapshot.throttled = counters
@@ -118,14 +123,19 @@ pub(crate) fn quota_cost(path: &str, format: Option<&str>, verb: &str) -> u32 {
 /// completed request, including response download and JSON decoding.
 pub(crate) struct Measurement<'a> {
     metrics: &'a Metrics,
+    lane: Lane,
     units: u32,
     started: std::time::Instant,
     pub(crate) throttled: bool,
 }
 impl Drop for Measurement<'_> {
     fn drop(&mut self) {
-        self.metrics
-            .request(self.units, self.started.elapsed(), self.throttled);
+        self.metrics.request(
+            self.lane,
+            self.units,
+            self.started.elapsed(),
+            self.throttled,
+        );
     }
 }
 
@@ -151,7 +161,7 @@ mod tests {
     fn histogram_is_bounded_and_accounts_are_independent() {
         let first = Metrics::default();
         let second = Metrics::default();
-        first.request(60, Duration::from_millis(80), true);
+        first.request(Lane::Backfill, 60, Duration::from_millis(80), true);
         first.backoff(Duration::from_millis(7));
         let snapshot = first.snapshot();
         assert_eq!(
@@ -164,6 +174,9 @@ mod tests {
             (1, 60, 1, 7)
         );
         assert_eq!(snapshot.latency_p95_ms, 100);
+        assert_eq!(snapshot.lanes[Lane::Backfill.index()].requests, 1);
+        assert_eq!(snapshot.lanes[Lane::Backfill.index()].quota_units, 60);
+        assert_eq!(snapshot.lanes[Lane::Foreground.index()].requests, 0);
         assert_eq!(second.snapshot().requests, 0);
     }
 }

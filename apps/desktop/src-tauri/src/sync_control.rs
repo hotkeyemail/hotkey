@@ -2,6 +2,7 @@
 //! the state; this only reports it and forwards the person's requests.
 use std::sync::Arc;
 
+use hotkey_engine::budget::Lane;
 use hotkey_engine::{AccountId, Engine, Error};
 use serde::Serialize;
 use specta::Type;
@@ -31,8 +32,40 @@ pub struct RequestMetrics {
     estimated_quota_units: u32,
     throttled: u32,
     backoff_ms: u32,
+    /// Time requests spent waiting for the account's request budget.
+    budget_wait_ms: u32,
     latency_p50_ms: u32,
     latency_p95_ms: u32,
+    /// The requests and budget wait of each lane of work.
+    lanes: LaneBreakdown,
+}
+
+/// What the three lanes of the request budget have done: the person's own work,
+/// keeping up with the provider, and downloading history.
+#[derive(Debug, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct LaneBreakdown {
+    foreground: LaneMetrics,
+    incremental: LaneMetrics,
+    backfill: LaneMetrics,
+}
+
+#[derive(Debug, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct LaneMetrics {
+    requests: u32,
+    estimated_quota_units: u32,
+    budget_wait_ms: u32,
+}
+
+impl From<hotkey_engine::provider::LaneMetrics> for LaneMetrics {
+    fn from(lane: hotkey_engine::provider::LaneMetrics) -> Self {
+        Self {
+            requests: lane.requests,
+            estimated_quota_units: lane.quota_units,
+            budget_wait_ms: lane.budget_wait_ms,
+        }
+    }
 }
 
 async fn snapshot(engine: &Engine, account: AccountId) -> Result<SyncSnapshot, Error> {
@@ -46,8 +79,14 @@ async fn snapshot(engine: &Engine, account: AccountId) -> Result<SyncSnapshot, E
             estimated_quota_units: metrics.quota_units,
             throttled: metrics.throttled,
             backoff_ms: metrics.backoff_ms,
+            budget_wait_ms: metrics.budget_wait_ms,
             latency_p50_ms: metrics.latency_p50_ms,
             latency_p95_ms: metrics.latency_p95_ms,
+            lanes: LaneBreakdown {
+                foreground: metrics.lanes[Lane::Foreground.index()].into(),
+                incremental: metrics.lanes[Lane::Incremental.index()].into(),
+                backfill: metrics.lanes[Lane::Backfill.index()].into(),
+            },
         },
     })
 }
@@ -112,6 +151,9 @@ mod tests {
 
         assert_eq!(snapshot.stored_messages, 3);
         assert!(!snapshot.downloads_paused, "no worker holds anything back");
+        // No adapter is connected, so nothing has been counted in any lane.
+        assert_eq!(snapshot.request_metrics.budget_wait_ms, 0);
+        assert_eq!(snapshot.request_metrics.lanes.backfill.requests, 0);
         Ok(())
     }
 

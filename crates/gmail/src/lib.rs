@@ -249,8 +249,13 @@ fn role(id: &str) -> Option<Role> {
 impl MailProvider for Gmail {
     fn request_metrics(&self) -> hotkey_engine::provider::RequestMetrics {
         let mut snapshot = self.metrics.snapshot();
-        snapshot.budget_wait_ms =
-            u32::try_from(self.limits.budget.snapshot().waited.as_millis()).unwrap_or(u32::MAX);
+        let waited = self.limits.budget.snapshot();
+        let millis = |waited: Duration| u32::try_from(waited.as_millis()).unwrap_or(u32::MAX);
+        snapshot.budget_wait_ms = millis(waited.waited);
+        for lane in Lane::ALL {
+            snapshot.lanes[lane.index()].budget_wait_ms =
+                millis(waited.waited_by_lane[lane.index()]);
+        }
         snapshot
     }
     fn record_backoff(&self, elapsed: Duration) {

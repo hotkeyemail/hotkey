@@ -239,6 +239,16 @@ pub struct RemoteDraftContent {
     pub thread: Option<String>,
 }
 
+/// What one lane of the request budget has done since the adapter was created.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct LaneMetrics {
+    pub requests: u32,
+    /// Estimated from the documented method costs, not a billing receipt.
+    pub quota_units: u32,
+    /// Time this lane's requests spent waiting for the account's request budget.
+    pub budget_wait_ms: u32,
+}
+
 /// Aggregate request measurements since this adapter was created. No provider data.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct RequestMetrics {
@@ -249,6 +259,9 @@ pub struct RequestMetrics {
     pub backoff_ms: u32,
     /// Time requests spent waiting for the account's request budget.
     pub budget_wait_ms: u32,
+    /// The requests and budget wait of each lane, indexed by
+    /// [`Lane::index`](crate::budget::Lane::index). Adapters without lanes leave zeros.
+    pub lanes: [LaneMetrics; 3],
     /// Upper bounds from a fixed latency histogram.
     pub latency_p50_ms: u32,
     pub latency_p95_ms: u32,
@@ -279,6 +292,15 @@ pub trait MailProvider: Send + Sync {
     /// allowance. The engine raises it while the first mail downloads and lowers it
     /// afterwards. Providers that do not meter requests ignore it.
     fn set_request_budget(&self, _percent: u8) {}
+
+    /// Opens a change-notification channel for the account, or `None` when the
+    /// provider has none (the worker then only polls). Called again, with
+    /// backoff, after a channel fails.
+    fn open_notification_channel(
+        &self,
+    ) -> ProviderFuture<'_, Option<Box<dyn crate::notification::NotificationChannel>>> {
+        Box::pin(async { Ok(None) })
+    }
 
     /// Whether the adapter can push organizing changes. Read-only adapters
     /// keep the queue locally until a write adapter is available.
