@@ -2,10 +2,14 @@
 //! with labels, sending and drafts. HTTP and OAuth credentials stay outside the
 //! framework-independent engine.
 mod drafts;
+mod fetch;
+mod history;
 mod http;
 mod labels;
+mod limits;
 #[cfg(test)]
 mod live_tests;
+mod metrics;
 mod organize;
 mod send;
 #[cfg(test)]
@@ -23,10 +27,11 @@ use base64::{
 };
 use hotkey_engine::{
     Capabilities, Role,
+    budget::Lane,
     provider::{
         ApplyResult, Changes, ChangesPage, DraftSave, DraftSaveOutcome, ListedPage, MailProvider,
         Outgoing, PriorityPage, ProviderError, ProviderFuture, RemoteDraft, RemoteDraftContent,
-        RemoteMailbox, RemoteOperation, RemoteState, SendOutcome,
+        RemoteFull, RemoteHead, RemoteMailbox, RemoteOperation, RemoteState, SendOutcome,
     },
 };
 use serde::Deserialize;
@@ -49,18 +54,30 @@ pub trait AccessToken: Send + Sync {
 }
 
 /// One Gmail account. Requests are bounded and blocking HTTP runs off async workers.
+///
+/// Cloning is cheap and shares the account's budget, connections and counters; a
+/// clone made by [`MailProvider::with_lane`] differs only in the lane its reads use.
+#[derive(Clone)]
 pub struct Gmail {
     token: Arc<dyn AccessToken>,
     agent: ureq::Agent,
     root: String,
+    metrics: Arc<metrics::Metrics>,
+    limits: Arc<limits::Limits>,
+    lane: Lane,
 }
 
 impl Gmail {
     pub fn new(token: Arc<dyn AccessToken>) -> Self {
-        Self::with_endpoint(token, API_ROOT.to_owned(), true)
+        Self::with_limits(token, API_ROOT.to_owned(), true, limits::Limits::gmail())
     }
 
-    fn with_endpoint(token: Arc<dyn AccessToken>, root: String, https_only: bool) -> Self {
+    fn with_limits(
+        token: Arc<dyn AccessToken>,
+        root: String,
+        https_only: bool,
+        limits: limits::Limits,
+    ) -> Self {
         let agent = ureq::Agent::config_builder()
             .https_only(https_only)
             .timeout_global(Some(Duration::from_secs(30)))
@@ -73,7 +90,16 @@ impl Gmail {
             )
             .build()
             .into();
-        Self { token, agent, root }
+        Self {
+            token,
+            agent,
+            root,
+            metrics: Arc::default(),
+            limits: Arc::new(limits),
+            // A handle the engine did not tag keeps up with the account; the engine
+            // tags its own with `with_lane`.
+            lane: Lane::Incremental,
+        }
     }
 }
 
@@ -129,7 +155,6 @@ struct MessageList {
 struct ThreadList {
     #[serde(default)]
     threads: Vec<MessageRef>,
-    next_page_token: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -149,6 +174,7 @@ struct Message {
     internal_date: Option<String>,
     raw: Option<String>,
     payload: Option<Payload>,
+    snippet: Option<String>,
 }
 #[derive(Deserialize)]
 struct Payload {
@@ -200,6 +226,27 @@ fn role(id: &str) -> Option<Role> {
 }
 
 impl MailProvider for Gmail {
+    fn request_metrics(&self) -> hotkey_engine::provider::RequestMetrics {
+        let mut snapshot = self.metrics.snapshot();
+        snapshot.budget_wait_ms =
+            u32::try_from(self.limits.budget.snapshot().waited.as_millis()).unwrap_or(u32::MAX);
+        snapshot
+    }
+    fn record_backoff(&self, elapsed: Duration) {
+        self.metrics.backoff(elapsed);
+    }
+
+    fn with_lane(&self, lane: Lane) -> Option<Arc<dyn MailProvider>> {
+        Some(Arc::new(Self {
+            lane,
+            ..self.clone()
+        }))
+    }
+
+    fn set_request_budget(&self, percent: u8) {
+        self.limits.budget.set_share(percent);
+    }
+
     fn capabilities(&self) -> Capabilities {
         Capabilities {
             read_inbox: true,
@@ -395,24 +442,7 @@ impl MailProvider for Gmail {
             if limit == 0 {
                 return Err(ProviderError::Failed);
             }
-            let mut query = vec![
-                ("maxResults", limit.min(500).to_string()),
-                ("includeSpamTrash", "true".into()),
-            ];
-            if let Some(page) = page {
-                query.push(("pageToken", page.to_owned()));
-            }
-            let list: MessageList = self
-                .get("/messages".into(), query, ProviderError::Failed)
-                .await?;
-            Ok(ListedPage {
-                references: list
-                    .messages
-                    .into_iter()
-                    .map(|message| message.id)
-                    .collect(),
-                next_page: list.next_page_token,
-            })
+            self.list_history(page, limit).await
         })
     }
 
@@ -466,6 +496,80 @@ impl MailProvider for Gmail {
             Ok(Some(PriorityPage {
                 references,
                 conversations,
+                // Only the first screen expands threads; Inbox headers use messages.list.
+                next_page: None,
+            }))
+        })
+    }
+
+    fn mailbox_counts<'a>(
+        &'a self,
+        reference: &'a str,
+    ) -> ProviderFuture<'a, Option<hotkey_engine::provider::RemoteMailboxCounts>> {
+        Box::pin(async move {
+            if reference.is_empty()
+                || reference.len() > 128
+                || !reference
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+            {
+                return Err(ProviderError::Failed);
+            }
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Counts {
+                id: String,
+                messages_total: u32,
+                messages_unread: u32,
+                threads_total: u32,
+                threads_unread: u32,
+            }
+            let counts: Counts = self
+                .get(
+                    format!("/labels/{reference}"),
+                    vec![],
+                    ProviderError::MessageMissing,
+                )
+                .await?;
+            if counts.id != reference {
+                return Err(ProviderError::Failed);
+            }
+            Ok(Some(hotkey_engine::provider::RemoteMailboxCounts {
+                messages: counts.messages_total,
+                messages_unread: counts.messages_unread,
+                conversations: Some(counts.threads_total),
+                conversations_unread: Some(counts.threads_unread),
+            }))
+        })
+    }
+
+    fn inbox_list<'a>(
+        &'a self,
+        scope: &'a str,
+        page: Option<&'a str>,
+        limit: u32,
+    ) -> ProviderFuture<'a, Option<ListedPage>> {
+        Box::pin(async move {
+            check_scope(scope)?;
+            if limit == 0 {
+                return Err(ProviderError::Failed);
+            }
+            let mut query = vec![
+                ("maxResults", limit.min(500).to_string()),
+                ("labelIds", "INBOX".into()),
+            ];
+            if let Some(page) = page {
+                query.push(("pageToken", page.to_owned()));
+            }
+            let list: MessageList = self
+                .get("/messages".into(), query, ProviderError::Failed)
+                .await?;
+            Ok(Some(ListedPage {
+                references: list
+                    .messages
+                    .into_iter()
+                    .map(|message| message.id)
+                    .collect(),
                 next_page: list.next_page_token,
             }))
         })
@@ -503,6 +607,18 @@ impl MailProvider for Gmail {
                 next_page: list.next_page_token,
             }))
         })
+    }
+
+    fn heads<'a>(
+        &'a self,
+        scope: &'a str,
+        references: &'a [String],
+    ) -> ProviderFuture<'a, Vec<RemoteHead>> {
+        Box::pin(self.fetch_heads(scope, references))
+    }
+
+    fn full<'a>(&'a self, scope: &'a str, reference: &'a str) -> ProviderFuture<'a, RemoteFull> {
+        Box::pin(self.fetch_full(scope, reference))
     }
 
     fn headers<'a>(
@@ -638,7 +754,8 @@ mod tests {
         assert_eq!(roles, [Some(Role::Inbox), Some(Role::Starred), None]);
         let page = gmail.list(SCOPE, None, 10).await.expect("list");
         assert_eq!(page.references, ["abc"]);
-        assert_eq!(page.next_page.as_deref(), Some("next+page"));
+        // History is listed in segments; the token says which one and keeps Gmail's own.
+        assert_eq!(page.next_page.as_deref(), Some("0:next+page"));
         let states = gmail.states(SCOPE, &["abc".into()]).await.expect("states");
         assert_eq!(states[0].received_at, 123);
         assert!(states[0].unread);
@@ -649,7 +766,9 @@ mod tests {
             requests[0].header("authorization"),
             Some("Bearer synthetic-token")
         );
-        assert_eq!(requests[1].query_value("includeSpamTrash"), Some("true"));
+        // The first history segment is the Inbox, without Spam and Trash.
+        assert_eq!(requests[1].query_value("labelIds"), Some("INBOX"));
+        assert_eq!(requests[1].query_value("includeSpamTrash"), Some("false"));
         assert_eq!(requests[2].query_value("format"), Some("metadata"));
         assert_eq!(requests[3].query_value("format"), Some("raw"));
     }
@@ -720,39 +839,49 @@ mod tests {
         };
 
         const LABELS: &str = r#"{"labels":[{"id":"INBOX","name":"Inbox"}]}"#;
-        const FIRST: &str =
-            r#"{"id":"aa","threadId":"ab","internalDate":"100","labelIds":["INBOX","UNREAD"]}"#;
         const SECOND: &str = r#"{"id":"bb","threadId":"bc","internalDate":"90","labelIds":["INBOX"],"payload":{"headers":[{"name":"Subject","value":"Older"}]}}"#;
-        const RAW_FIRST: &str = r#"{"id":"aa","raw":"U3ViamVjdDogUmVjZW50DQpGcm9tOiBUZXN0IDx0ZXN0QGV4YW1wbGUudGVzdD4NCg0KUmVjZW50IGJvZHkNCg"}"#;
+        const RAW_FIRST: &str = r#"{"id":"aa","threadId":"ab","internalDate":"100","labelIds":["INBOX","UNREAD"],"raw":"U3ViamVjdDogUmVjZW50DQpGcm9tOiBUZXN0IDx0ZXN0QGV4YW1wbGUudGVzdD4NCg0KUmVjZW50IGJvZHkNCg"}"#;
         const RAW_SECOND: &str = r#"{"id":"bb","raw":"U3ViamVjdDogT2xkZXINCkZyb206IFRlc3QgPHRlc3RAZXhhbXBsZS50ZXN0Pg0KDQpPbGRlciBib2R5DQo"}"#;
+        // One pass is: labels and counts, then the cursor and the first conversation,
+        // then one step of backfill. The counts request is answered with a failure,
+        // which only means counts stay local.
         let fake = FakeGmail::start(vec![
+            // Pass 1: the first conversation, then the Inbox's headers.
             ("200 OK", LABELS),
+            ("503 Service Unavailable", "{}"),
             ("200 OK", r#"{"historyId":"10"}"#),
             ("200 OK", r#"{"threads":[{"id":"ab"}]}"#),
             ("200 OK", r#"{"id":"ab","messages":[{"id":"aa"}]}"#),
-            ("200 OK", FIRST),
             ("200 OK", RAW_FIRST),
             ("200 OK", r#"{"messages":[{"id":"bb"}]}"#),
             ("200 OK", SECOND),
-            ("200 OK", SECOND),
+            // Pass 2: no changes, then the body of the newest header-only message.
             ("200 OK", LABELS),
+            ("503 Service Unavailable", "{}"),
             ("200 OK", r#"{"historyId":"11"}"#),
             ("200 OK", RAW_SECOND),
+            // Pass 3: a deletion, then all five segments of history.
             ("200 OK", LABELS),
+            ("503 Service Unavailable", "{}"),
             (
                 "200 OK",
                 r#"{"history":[{"messagesDeleted":[{"message":{"id":"aa"}}]}],"historyId":"12"}"#,
             ),
             ("200 OK", r#"{"messages":[{"id":"bb"}]}"#),
-            ("200 OK", SECOND),
+            ("200 OK", "{}"),
+            ("200 OK", r#"{"messages":[{"id":"bb"}]}"#),
+            ("200 OK", "{}"),
+            ("200 OK", "{}"),
         ]);
-        let gmail = &fake.gmail;
+        let gmail = Arc::new(fake.gmail.clone());
         let directory =
             std::env::temp_dir().join(format!("hotkey-gmail-sync-test-{}", std::process::id()));
         let engine = Engine::new(directory.clone());
         let account = AccountId(1);
+        // One download at a time keeps the scripted answers in request order.
         let settings = SyncSettings {
             recent_messages: 1,
+            fetch_concurrency: 1,
             ..SyncSettings::default()
         };
         engine
@@ -768,7 +897,7 @@ mod tests {
             .await?;
         let updates = engine.subscribe_mail_changes();
 
-        engine.synchronize_once(account, gmail, settings).await?;
+        engine.synchronize_once(account, &gmail, settings).await?;
         let inbox = engine.inbox(account, PageRequest::newest(5)?).await?;
         assert_eq!(inbox.messages[0].subject, "Recent");
         assert!(inbox.messages[0].body_complete);
@@ -776,7 +905,7 @@ mod tests {
         assert!(!inbox.messages[1].body_complete);
         assert!(updates.has_changed()?);
 
-        engine.synchronize_once(account, gmail, settings).await?;
+        engine.synchronize_once(account, &gmail, settings).await?;
         let inbox = engine.inbox(account, PageRequest::newest(5)?).await?;
         assert_eq!(
             engine
@@ -788,7 +917,13 @@ mod tests {
         );
         assert_eq!(engine.sync_coverage(account).await?, SyncCoverage::History);
 
-        engine.synchronize_once(account, gmail, settings).await?;
+        // History has five segments, so this pass takes six steps: five of listing
+        // and one that finds nothing left.
+        let history = SyncSettings {
+            backfill_pages_per_pass: 6,
+            ..settings
+        };
+        engine.synchronize_once(account, &gmail, history).await?;
         assert_eq!(
             engine.inbox(account, PageRequest::newest(5)?).await?.total,
             1
@@ -826,16 +961,23 @@ mod tests {
         assert_eq!(requests[1].query_value("pageToken"), Some("next"));
     }
 
-    #[tokio::test]
+    /// Reads are repeated when Gmail throttles them; a rate limit that persists ends
+    /// as a temporary failure only after every attempt. The pauses between attempts
+    /// pass instantly on the paused clock.
+    #[tokio::test(start_paused = true)]
     async fn missing_messages_are_omitted_and_transport_errors_are_typed() {
+        const RATE_LIMITED: (&str, &str) = (
+            "403 Forbidden",
+            r#"{"error":{"errors":[{"reason":"userRateLimitExceeded"}]}}"#,
+        );
         let fake = FakeGmail::start(vec![
             ("404 Not Found", "{}"),
             ("401 Unauthorized", "{}"),
             ("503 Service Unavailable", "{}"),
-            (
-                "403 Forbidden",
-                r#"{"error":{"errors":[{"reason":"userRateLimitExceeded"}]}}"#,
-            ),
+            RATE_LIMITED,
+            RATE_LIMITED,
+            RATE_LIMITED,
+            RATE_LIMITED,
             (
                 "403 Forbidden",
                 r#"{"error":{"errors":[{"reason":"insufficientPermissions"}]}}"#,
@@ -870,7 +1012,10 @@ mod tests {
             Err(ProviderError::Failed)
         );
         let token = Arc::clone(&fake.token);
-        assert_eq!(fake.finish().len(), 5);
+        let throttled = gmail.request_metrics().throttled;
+        // One 404, one 401, one 503, four attempts at the throttled read, one 403.
+        assert_eq!(fake.finish().len(), 8);
         assert_eq!(token.invalidations(), 1);
+        assert_eq!(throttled, 4);
     }
 }

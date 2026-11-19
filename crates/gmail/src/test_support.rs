@@ -15,7 +15,7 @@ use std::{
 
 use hotkey_engine::provider::{ProviderError, ProviderFuture};
 
-use crate::{AccessToken, Gmail};
+use crate::{AccessToken, Gmail, limits::Limits};
 
 /// How long the server keeps listening after its script, to catch extra requests
 /// such as a retry the adapter must not make.
@@ -121,14 +121,51 @@ impl FakeGmail {
         Self::start_with(false, Vec::new())
     }
 
+    /// Latency and a per-minute quota ceiling around the ordinary fault script.
+    pub(crate) fn start_emulated(
+        responses: Vec<(&'static str, &'static str)>,
+        budget: u32,
+        latency: Duration,
+    ) -> Self {
+        let replies = responses
+            .into_iter()
+            .map(|(status, body)| Reply::Respond { status, body })
+            .collect();
+        Self::start_config(
+            true,
+            replies,
+            Some(QuotaEmulator {
+                budget,
+                spent: 0,
+                window: Duration::ZERO,
+                latency,
+            }),
+        )
+    }
+
     fn start_with(token_available: bool, replies: Vec<Reply>) -> Self {
+        Self::start_config(token_available, replies, None)
+    }
+    fn start_config(
+        token_available: bool,
+        replies: Vec<Reply>,
+        mut emulator: Option<QuotaEmulator>,
+    ) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").expect("test listener");
         let address = listener.local_addr().expect("test address");
         let (sender, requests) = mpsc::channel();
         let server = thread::spawn(move || {
+            let started = Instant::now();
             for reply in replies {
                 let (stream, _) = listener.accept().expect("test connection");
-                answer(stream, &reply, &sender);
+                answer(
+                    stream,
+                    &reply,
+                    &sender,
+                    emulator
+                        .as_mut()
+                        .map(|emulator| (emulator, started.elapsed())),
+                );
             }
             record_extra_requests(&listener, &sender);
         });
@@ -138,7 +175,12 @@ impl FakeGmail {
         });
         let token_source: Arc<dyn AccessToken> = token.clone();
         Self {
-            gmail: Gmail::with_endpoint(token_source, format!("http://{address}"), false),
+            gmail: Gmail::with_limits(
+                token_source,
+                format!("http://{address}"),
+                false,
+                Limits::unmetered(),
+            ),
             token,
             requests,
             server,
@@ -153,13 +195,37 @@ impl FakeGmail {
     }
 }
 
-fn answer(mut stream: TcpStream, reply: &Reply, sender: &mpsc::Sender<RecordedRequest>) {
+fn answer(
+    mut stream: TcpStream,
+    reply: &Reply,
+    sender: &mpsc::Sender<RecordedRequest>,
+    emulator: Option<(&mut QuotaEmulator, Duration)>,
+) {
     stream
         .set_read_timeout(Some(Duration::from_secs(5)))
         .expect("test timeout");
-    sender
-        .send(read_request(&mut stream))
-        .expect("receiver is open");
+    let request = read_request(&mut stream);
+    let limited = emulator.is_some_and(|(emulator, elapsed)| {
+        thread::sleep(emulator.latency);
+        let units = match request.path.as_str() {
+            "/messages" => 5,
+            path if path.starts_with("/messages/") => {
+                if request.query_value("format") == Some("raw") {
+                    60
+                } else {
+                    20
+                }
+            }
+            _ => 1,
+        };
+        !emulator.admit(elapsed, units)
+    });
+    let limited_reply = Reply::Respond {
+        status: "429 Too Many Requests",
+        body: "{}",
+    };
+    let reply = if limited { &limited_reply } else { reply };
+    sender.send(request).expect("receiver is open");
     if let Reply::Respond { status, body } = reply {
         write!(
             stream,
@@ -180,7 +246,7 @@ fn record_extra_requests(listener: &TcpListener, sender: &mpsc::Sender<RecordedR
         match listener.accept() {
             Ok((stream, _)) => {
                 stream.set_nonblocking(false).expect("blocking stream");
-                answer(stream, &Reply::Disconnect, sender);
+                answer(stream, &Reply::Disconnect, sender, None);
             }
             Err(_) => thread::sleep(Duration::from_millis(5)),
         }
@@ -253,4 +319,74 @@ fn percent_decode(encoded: &str) -> String {
         }
     }
     String::from_utf8(decoded).expect("decoded query is UTF-8")
+}
+
+/// The clock is supplied so window reset tests require no minute-long sleeps.
+struct QuotaEmulator {
+    budget: u32,
+    spent: u32,
+    window: Duration,
+    latency: Duration,
+}
+impl QuotaEmulator {
+    fn admit(&mut self, now: Duration, units: u32) -> bool {
+        if now.saturating_sub(self.window) >= Duration::from_secs(60) {
+            self.window = now;
+            self.spent = 0;
+        }
+        if units > self.budget.saturating_sub(self.spent) {
+            return false;
+        }
+        self.spent += units;
+        true
+    }
+}
+#[cfg(test)]
+mod emulator_tests {
+    use super::*;
+    use hotkey_engine::provider::MailProvider;
+    #[test]
+    fn quota_resets_at_the_window_boundary() {
+        let mut quota = QuotaEmulator {
+            budget: 20,
+            spent: 0,
+            window: Duration::ZERO,
+            latency: Duration::ZERO,
+        };
+        assert!(quota.admit(Duration::ZERO, 20));
+        assert!(!quota.admit(Duration::from_secs(59), 1));
+        assert!(quota.admit(Duration::from_secs(60), 20));
+    }
+    /// The emulated quota answers 429 once it is spent, and a throttled read is
+    /// attempted four times in all, so the counters see every attempt.
+    #[tokio::test(start_paused = true)]
+    async fn http_quota_latency_and_scripted_failures_reach_account_counters() {
+        let fake = FakeGmail::start_emulated(
+            vec![
+                ("200 OK", r#"{"historyId":"1"}"#),
+                ("503 Service Unavailable", "{}"),
+                ("200 OK", "{}"),
+                ("200 OK", "{}"),
+                ("200 OK", "{}"),
+                ("200 OK", "{}"),
+            ],
+            2,
+            Duration::from_millis(2),
+        );
+        assert!(fake.gmail.current_cursor("account").await.is_ok());
+        assert_eq!(
+            fake.gmail.current_cursor("account").await,
+            Err(ProviderError::Temporary)
+        );
+        assert_eq!(
+            fake.gmail.current_cursor("account").await,
+            Err(ProviderError::Temporary)
+        );
+        let metrics = fake.gmail.request_metrics();
+        assert_eq!(
+            (metrics.requests, metrics.quota_units, metrics.throttled),
+            (6, 6, 4)
+        );
+        assert_eq!(fake.finish().len(), 6);
+    }
 }

@@ -4,8 +4,16 @@
 //! [`RequestFailure`] for their purpose, because the same status means different
 //! things when reading, organizing and sending: a 401 is retried later when
 //! reading, but proves a send was never delivered.
+//!
+//! Every request is also spent from the account's budget (see [`crate::limits`]).
+//! Reads take the lane of the handle they are made through; anything that changes
+//! state is work the person asked for and is always foreground. Only reads are ever
+//! repeated here: a throttled read waits and tries again, a throttled write is
+//! reported to the caller, which knows whether repeating it is safe.
 use std::sync::Arc;
+use std::time::Duration;
 
+use hotkey_engine::budget::Lane;
 use hotkey_engine::provider::ProviderError;
 use serde::Deserialize;
 
@@ -18,9 +26,11 @@ const RESPONSE_LIMIT: u64 = 64 * 1024 * 1024;
 /// Error bodies are only read to find the reason for a 403.
 const ERROR_BODY_LIMIT: u64 = 64 * 1024;
 
-/// Bounds Gmail requests in flight across every account in the process, so a
-/// large backfill cannot exhaust Gmail's per-user concurrency quota.
-static REQUESTS_IN_FLIGHT: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
+/// How many times in all a throttled read is tried before it fails as temporary.
+const READ_ATTEMPTS: u32 = 4;
+
+/// The longest pause between attempts, whatever Gmail asked for.
+const MAX_RETRY_DELAY: Duration = Duration::from_secs(30);
 
 /// Why a request did not produce a usable successful response.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,6 +76,38 @@ impl RequestFailure {
     }
 }
 
+/// What one request came to: its result, and whether Gmail throttled it. The
+/// throttle has already been reported to the account's budget.
+struct Completed<T> {
+    result: Result<T, RequestFailure>,
+    throttle: Option<Throttled>,
+}
+
+impl<T> Completed<T> {
+    fn failed(failure: RequestFailure) -> Self {
+        Self {
+            result: Err(failure),
+            throttle: None,
+        }
+    }
+}
+
+/// Gmail answered 429, or 403 with a rate-limit reason.
+struct Throttled {
+    /// The delay Gmail asked for in `Retry-After`, if it asked.
+    retry_after: Option<Duration>,
+}
+
+impl Throttled {
+    /// How long to pause before attempt number `attempt` (counting from 0) is
+    /// repeated: what Gmail asked for, or one second doubling each time.
+    fn delay_before_retry(&self, attempt: u32) -> Duration {
+        self.retry_after
+            .unwrap_or_else(|| Duration::from_secs(1_u64 << attempt.min(4)))
+            .min(MAX_RETRY_DELAY)
+    }
+}
+
 /// The HTTP method, with the body only where the method has one.
 enum Method {
     Get,
@@ -85,7 +127,8 @@ enum Method {
 }
 
 impl Gmail {
-    /// Reads and decodes a JSON resource. `missing` is the error for a 404.
+    /// Reads and decodes a JSON resource. `missing` is the error for a 404. A
+    /// throttled read is repeated after a pause, up to [`READ_ATTEMPTS`] in all.
     pub(crate) async fn get<T: serde::de::DeserializeOwned + Send + 'static>(
         &self,
         path: String,
@@ -100,11 +143,21 @@ impl Gmail {
         } else {
             ProviderError::PageExpired
         };
-        let decoded = self
-            .execute(Method::Get, path, query, |body| {
-                serde_json::from_slice::<T>(body)
-            })
-            .await;
+        let mut attempt = 0;
+        let decoded = loop {
+            let completed = self
+                .execute(Method::Get, path.clone(), query.clone(), |body| {
+                    serde_json::from_slice::<T>(body)
+                })
+                .await;
+            match completed.throttle {
+                Some(throttled) if attempt + 1 < READ_ATTEMPTS => {
+                    tokio::time::sleep(throttled.delay_before_retry(attempt)).await;
+                    attempt += 1;
+                }
+                _ => break completed.result,
+            }
+        };
         match decoded {
             Ok(Ok(value)) => Ok(value),
             Ok(Err(_)) => Err(ProviderError::Failed),
@@ -131,6 +184,7 @@ impl Gmail {
     {
         self.execute(Method::Post { json_body }, path, Vec::new(), read_success)
             .await
+            .result
     }
 
     /// Replaces a resource with a serialized JSON body. Shares the request path and
@@ -147,6 +201,7 @@ impl Gmail {
     {
         self.execute(Method::Put { json_body }, path, Vec::new(), read_success)
             .await
+            .result
     }
 
     /// Changes some fields of a resource. Shares the request path and status
@@ -163,6 +218,7 @@ impl Gmail {
     {
         self.execute(Method::Patch { json_body }, path, Vec::new(), read_success)
             .await
+            .result
     }
 
     /// Deletes a resource. Gmail answers with an empty body, which `read_success`
@@ -178,38 +234,65 @@ impl Gmail {
     {
         self.execute(Method::Delete, path, Vec::new(), read_success)
             .await
+            .result
     }
 
-    /// Sends one request with the account's token, bounded by the shared limiter,
-    /// the agent's 30 second global timeout and the response size limit.
+    /// Sends one request with the account's token, after the budget and an
+    /// in-flight place allow it, bounded by the agent's 30 second global timeout and
+    /// the response size limit.
     async fn execute<T, ReadSuccess>(
         &self,
         method: Method,
         path: String,
         query: Vec<(&'static str, String)>,
         read_success: ReadSuccess,
-    ) -> Result<T, RequestFailure>
+    ) -> Completed<T>
     where
         T: Send + 'static,
         ReadSuccess: FnOnce(&[u8]) -> T + Send + 'static,
     {
-        let token = self
-            .token
-            .access_token()
-            .await
-            .map_err(RequestFailure::NotSent)?;
+        // Only reads take their lane from the handle: whatever changes state is work
+        // the person asked for.
+        let lane = if matches!(method, Method::Get) {
+            self.lane
+        } else {
+            Lane::Foreground
+        };
+        let verb = match &method {
+            Method::Get => "get",
+            Method::Post { .. } => "post",
+            Method::Put { .. } => "put",
+            Method::Patch { .. } => "patch",
+            Method::Delete => "delete",
+        };
+        let units = crate::metrics::quota_cost(
+            &path,
+            query
+                .iter()
+                .find(|(name, _)| *name == "format")
+                .map(|(_, value)| value.as_str()),
+            verb,
+        );
+        // Wait for the budget before holding any place, so a waiting request blocks
+        // nobody; a cancelled caller leaves nothing behind.
+        self.limits.budget.acquire(lane, units).await;
+        let Some(slots) = self.limits.slots(lane).await else {
+            return Completed::failed(RequestFailure::NotSent(ProviderError::Temporary));
+        };
+        let token = match self.token.access_token().await {
+            Ok(token) => token,
+            Err(error) => return Completed::failed(RequestFailure::NotSent(error)),
+        };
         let token_source = Arc::clone(&self.token);
         let agent = self.agent.clone();
         let url = format!("{}{path}", self.root);
-        let permit = REQUESTS_IN_FLIGHT
-            .acquire()
-            .await
-            .map_err(|_| RequestFailure::NotSent(ProviderError::Temporary))?;
+        let metrics = Arc::clone(&self.metrics);
         // Blocking HTTP stays off the async workers.
-        tokio::task::spawn_blocking(move || {
+        let completed = tokio::task::spawn_blocking(move || {
             // A cancelled caller can drop its future while this call finishes, so the
-            // permit lives with the HTTP call rather than with the caller.
-            let _permit = permit;
+            // places live with the HTTP call rather than with the caller.
+            let _slots = slots;
+            let mut measurement = metrics.measure(units);
             let authorization = format!("Bearer {token}");
             let sent = match method {
                 Method::Get => {
@@ -237,19 +320,60 @@ impl Gmail {
                     with_query(request, &query).call()
                 }
             };
-            let mut response = sent.map_err(|_| RequestFailure::NoResponse)?;
-            classify_status(&mut response, token_source.as_ref())?;
-            let body = response
+            let mut response = match sent {
+                Ok(response) => response,
+                Err(_) => return Completed::failed(RequestFailure::NoResponse),
+            };
+            let status = response.status().as_u16();
+            let retry_after = retry_after(&response);
+            let classified = classify_status(&mut response, token_source.as_ref());
+            let throttled = status == 429
+                || (status == 403
+                    && matches!(
+                        classified,
+                        Err(RequestFailure::Forbidden(ProviderError::Temporary))
+                    ));
+            measurement.throttled = throttled;
+            if let Err(failure) = classified {
+                return Completed {
+                    result: Err(failure),
+                    throttle: throttled.then_some(Throttled { retry_after }),
+                };
+            }
+            let Ok(body) = response
                 .body_mut()
                 .with_config()
                 .limit(RESPONSE_LIMIT)
                 .read_to_vec()
-                .map_err(|_| RequestFailure::UnreadableSuccess)?;
-            Ok(read_success(&body))
+            else {
+                return Completed::failed(RequestFailure::UnreadableSuccess);
+            };
+            Completed {
+                result: Ok(read_success(&body)),
+                throttle: None,
+            }
         })
         .await
-        .map_err(|_| RequestFailure::NoResponse)?
+        .unwrap_or_else(|_| Completed::failed(RequestFailure::NoResponse));
+        if let Some(throttled) = &completed.throttle {
+            self.limits.budget.report_throttled(throttled.retry_after);
+        }
+        completed
     }
+}
+
+/// The delay in a `Retry-After` header given in seconds. The HTTP-date form is not
+/// parsed: the budget's own growing pause applies instead.
+fn retry_after(response: &ureq::http::Response<ureq::Body>) -> Option<Duration> {
+    let seconds = response
+        .headers()
+        .get("retry-after")?
+        .to_str()
+        .ok()?
+        .trim()
+        .parse::<u64>()
+        .ok()?;
+    Some(Duration::from_secs(seconds))
 }
 
 fn send_json(
