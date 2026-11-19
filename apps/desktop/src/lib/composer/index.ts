@@ -1,22 +1,15 @@
+import { DraftGoneError } from "../drafts";
+import { describeError } from "../error";
 import type { Draft_Serialize } from "../tauri/generated/bindings";
 
 /**
- * The composer's editing buffer.
+ * The composer's editing buffer and its autosave.
  *
- * Rust owns what happens to a message once it is sent. Until then the text lives only
- * here, so it is unacknowledged: it is lost if the app quits (durable drafts are a
- * separate milestone). Nothing in this module talks to Rust.
+ * Rust owns the stored draft. Until a save is acknowledged, what the person typed lives
+ * only in a `DraftSaver`, so it is unacknowledged: the saver keeps it, shows an honest
+ * state, and never calls a draft saved merely because it accepted an edit. This module
+ * does not talk to Rust itself; the caller supplies the save command.
  */
-export type ComposerBuffer = {
-  /** The account the message is written for and will be sent from. */
-  accountId: number;
-  draft: Draft_Serialize;
-  /**
-   * What the buffer started as when Rust can produce it again (a reply's recipients and
-   * subject). A buffer still equal to its baseline holds nothing worth protecting.
-   */
-  baseline: Draft_Serialize;
-};
 
 export const EMPTY_DRAFT: Draft_Serialize = {
   to: "",
@@ -27,30 +20,12 @@ export const EMPTY_DRAFT: Draft_Serialize = {
   inReplyTo: null,
 };
 
-/** Shown instead of starting something that would overwrite the message being written. */
-export const COMPOSER_BUSY_MESSAGE =
-  "Finish or discard the message you are writing first. Nothing was changed.";
+/** How long after the last keystroke an edit is saved. */
+export const AUTOSAVE_DELAY_MS = 600;
 
-/** A blank message for `accountId`. */
-export function newMessageBuffer(accountId: number): ComposerBuffer {
-  return { accountId, draft: EMPTY_DRAFT, baseline: EMPTY_DRAFT };
-}
-
-/** A reply or forward Rust prefilled. Rust can prefill it again, so it is disposable until edited. */
-export function bufferFromReply(accountId: number, draft: Draft_Serialize): ComposerBuffer {
-  return { accountId, draft, baseline: draft };
-}
-
-/**
- * A message the person already wrote and took back (undo send, discard from the outbox).
- * It is never disposable: Rust no longer holds it.
- */
-export function bufferFromTakenBackDraft(
-  accountId: number,
-  draft: Draft_Serialize,
-): ComposerBuffer {
-  return { accountId, draft, baseline: EMPTY_DRAFT };
-}
+/** Shown instead of replacing a message that could not be saved: nothing is thrown away. */
+export const COMPOSER_UNSAVED_MESSAGE =
+  "The message you are writing could not be saved yet, so Hotkey kept it open. Nothing was changed.";
 
 export function sameDraft(first: Draft_Serialize, second: Draft_Serialize): boolean {
   return (
@@ -63,7 +38,248 @@ export function sameDraft(first: Draft_Serialize, second: Draft_Serialize): bool
   );
 }
 
-/** Whether starting another message may replace this buffer without losing anyone's work. */
-export function isDisposable(buffer: ComposerBuffer | null): boolean {
-  return buffer === null || sameDraft(buffer.draft, buffer.baseline);
+/**
+ * What the composer can honestly say about the message in front of the person.
+ *
+ * - `idle`: nothing is stored and there is nothing to store yet (a blank message, or a
+ *   reply nobody has edited).
+ * - `saving`: changes are waiting for a save, or a save is in flight.
+ * - `stored`: Rust acknowledged the latest text on this device.
+ * - `failed`: the last save failed; the text is still in the composer.
+ */
+export type SaveStatus = "idle" | "saving" | "stored" | "failed";
+
+/** The label for a save status. `onProvider` is Rust's report that the provider has it too. */
+export function saveStatusLabel(status: SaveStatus, onProvider: boolean): string {
+  switch (status) {
+    case "idle":
+      return "";
+    case "saving":
+      return "Saving…";
+    case "stored":
+      return onProvider ? "Saved" : "Saved on this device";
+    case "failed":
+      return "Not saved";
+  }
+}
+
+/** What the composer renders: the buffer and where it stands. */
+export type ComposerSnapshot = {
+  /** Changes when a different message is opened, so the editor starts from its text. */
+  key: number;
+  accountId: number;
+  /** Rust's ID for the stored draft; `null` until the first save is acknowledged. */
+  draftId: string | null;
+  draft: Draft_Serialize;
+  status: SaveStatus;
+  /** A safe explanation of the last failed save; empty unless `status` is `failed`. */
+  failure: string;
+};
+
+/** Stores the draft (creating it when `draftId` is `null`) and resolves with its ID. */
+export type SaveDraft = (draftId: string | null, draft: Draft_Serialize) => Promise<string>;
+
+/** Runs `callback` after `delayMs` and returns a function that cancels it. */
+export type Schedule = (callback: () => void, delayMs: number) => () => void;
+
+const scheduleWithTimeout: Schedule = (callback, delayMs) => {
+  const timer = setTimeout(callback, delayMs);
+  return () => clearTimeout(timer);
+};
+
+export type DraftSaverOptions = {
+  accountId: number;
+  /** The stored draft being reopened, or `null` for a message that is not stored yet. */
+  draftId: string | null;
+  /**
+   * The text as it is known to Rust (a reopened draft), or as Rust prefilled it (a reply).
+   * Nothing is saved until the person changes it.
+   */
+  draft: Draft_Serialize;
+  save: SaveDraft;
+  onChange: (snapshot: ComposerSnapshot) => void;
+  delayMs?: number;
+  schedule?: Schedule;
+};
+
+let nextKey = 0;
+
+/**
+ * Keeps one composer's text and saves it a moment after the last edit.
+ *
+ * Saves run one at a time, so a second save never races the first one that is creating
+ * the draft. Each save writes whatever the text is when its turn comes, so edits made
+ * during a save are never lost and queued saves collapse into one.
+ */
+export class DraftSaver {
+  private readonly key = nextKey++;
+  private readonly accountId: number;
+  private readonly save: SaveDraft;
+  private readonly onChange: (snapshot: ComposerSnapshot) => void;
+  private readonly delayMs: number;
+  private readonly schedule: Schedule;
+
+  private draftId: string | null;
+  private latest: Draft_Serialize;
+  /** The text that needs no save: what Rust has, or what Rust prefilled. */
+  private acknowledged: Draft_Serialize;
+  private failure = "";
+  private saving = false;
+  private disposed = false;
+  private cancelTimer: (() => void) | null = null;
+  private queue: Promise<void> = Promise.resolve();
+
+  constructor(options: DraftSaverOptions) {
+    this.accountId = options.accountId;
+    this.draftId = options.draftId;
+    this.latest = options.draft;
+    this.acknowledged = options.draft;
+    this.save = options.save;
+    this.onChange = options.onChange;
+    this.delayMs = options.delayMs ?? AUTOSAVE_DELAY_MS;
+    this.schedule = options.schedule ?? scheduleWithTimeout;
+  }
+
+  /** Where the composer stands now. */
+  snapshot(): ComposerSnapshot {
+    return {
+      key: this.key,
+      accountId: this.accountId,
+      draftId: this.draftId,
+      draft: this.latest,
+      status: this.status(),
+      failure: this.failure,
+    };
+  }
+
+  /** Takes the person's latest text and saves it after a pause in typing. */
+  edit(draft: Draft_Serialize): void {
+    if (this.disposed) {
+      return;
+    }
+    this.latest = draft;
+    this.stopTimer();
+    if (this.needsSave(false)) {
+      this.cancelTimer = this.schedule(() => {
+        this.cancelTimer = null;
+        void this.enqueue(false);
+      }, this.delayMs);
+    }
+    this.publish();
+  }
+
+  /**
+   * Saves any pending edit now, for closing or leaving a field. Resolves `true` once
+   * nothing is waiting to be saved; `false` when the save failed and the text is not stored.
+   */
+  async flush(): Promise<boolean> {
+    this.stopTimer();
+    await this.enqueue(false);
+    return this.isSettled();
+  }
+
+  /**
+   * Makes sure a stored draft holds the latest text, even if the person never edited a
+   * reply, and returns its ID. Resolves `null` when the save failed.
+   */
+  async ensureStored(): Promise<string | null> {
+    this.stopTimer();
+    await this.enqueue(true);
+    return this.isSettled() ? this.draftId : null;
+  }
+
+  /** Waits for any save in flight without starting another, and returns the draft's ID. */
+  async settle(): Promise<string | null> {
+    this.stopTimer();
+    await this.queue;
+    return this.draftId;
+  }
+
+  /** Stops saving. Called once the message was sent, discarded or replaced. */
+  dispose(): void {
+    this.disposed = true;
+    this.stopTimer();
+  }
+
+  private status(): SaveStatus {
+    if (this.saving || this.cancelTimer !== null) {
+      return "saving";
+    }
+    if (this.failure !== "") {
+      return "failed";
+    }
+    return this.draftId === null ? "idle" : "stored";
+  }
+
+  /** `force` stores a message that was never edited, as sending needs a stored draft. */
+  private needsSave(force: boolean): boolean {
+    if (force && this.draftId === null) {
+      return true;
+    }
+    return !sameDraft(this.latest, this.acknowledged);
+  }
+
+  private isSettled(): boolean {
+    return !this.needsSave(false) && this.failure === "";
+  }
+
+  private stopTimer(): void {
+    this.cancelTimer?.();
+    this.cancelTimer = null;
+  }
+
+  private publish(): void {
+    if (!this.disposed) {
+      this.onChange(this.snapshot());
+    }
+  }
+
+  private enqueue(force: boolean): Promise<void> {
+    const turn = this.queue.then(() => this.saveOnce(force));
+    this.queue = turn;
+    return turn;
+  }
+
+  private async saveOnce(force: boolean): Promise<void> {
+    if (this.disposed) {
+      return;
+    }
+    if (!this.needsSave(force)) {
+      // A failure no longer matters if the text went back to what is already stored.
+      this.failure = "";
+      this.publish();
+      return;
+    }
+    const gone = await this.saveLatest();
+    // Once is enough: a new draft cannot be gone. A blank message needs no new draft.
+    if (gone && this.needsSave(false)) {
+      await this.saveLatest();
+    }
+    this.publish();
+  }
+
+  /** Saves the current text. Resolves `true` when Rust no longer has the draft. */
+  private async saveLatest(): Promise<boolean> {
+    const text = this.latest;
+    this.saving = true;
+    this.failure = "";
+    this.publish();
+    try {
+      this.draftId = await this.save(this.draftId, text);
+      this.acknowledged = text;
+      return false;
+    } catch (error) {
+      if (error instanceof DraftGoneError) {
+        // Sent or discarded in the meantime. The text is still here, so it is stored
+        // again as a new draft rather than lost.
+        this.draftId = null;
+        this.acknowledged = EMPTY_DRAFT;
+        return true;
+      }
+      this.failure = describeError(error);
+      return false;
+    } finally {
+      this.saving = false;
+    }
+  }
 }

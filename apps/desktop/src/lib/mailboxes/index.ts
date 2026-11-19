@@ -77,21 +77,31 @@ const roleTitles: Record<MailboxRole, string> = {
 /** The roles listed under the Inbox entry, in the order the sidebar shows them. */
 const navigationRoles: MailboxRole[] = ["starred", "sent", "drafts", "archive", "all", "trash"];
 
+/**
+ * One sidebar entry below the Inbox. Drafts is not a mailbox page: Rust keeps the drafts
+ * itself, and the Drafts mailbox only holds the provider's copies of the same messages.
+ */
+export type NavigationPlace = { kind: "mailbox"; mailbox: Mailbox_Serialize } | { kind: "drafts" };
+
 export type MailboxNavigation = {
-  /** Mailboxes with a fixed role that have a sidebar entry, in display order. */
-  places: Mailbox_Serialize[];
+  /** The entries below the Inbox, in display order. */
+  places: NavigationPlace[];
   /** The account's own labels (or folders), by name. */
   labels: Mailbox_Serialize[];
 };
 
 /**
  * The sidebar's view of an account's mailboxes. The Inbox has its own entry that does
- * not depend on the list, so it is left out; Spam is not a navigation entry yet.
+ * not depend on the list, so it is left out; Spam is not a navigation entry yet. Drafts
+ * is always present because every account keeps drafts, whatever its provider lists.
  */
 export function mailboxNavigation(mailboxes: Mailbox_Serialize[]): MailboxNavigation {
-  const places = navigationRoles.flatMap((role) => {
+  const places = navigationRoles.flatMap((role): NavigationPlace[] => {
+    if (role === "drafts") {
+      return [{ kind: "drafts" }];
+    }
     const mailbox = mailboxes.find((candidate) => candidate.role === role);
-    return mailbox ? [mailbox] : [];
+    return mailbox ? [{ kind: "mailbox", mailbox }] : [];
   });
   const labels = mailboxes
     .filter((mailbox) => mailbox.role === null)

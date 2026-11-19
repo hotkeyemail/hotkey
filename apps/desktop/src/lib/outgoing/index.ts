@@ -5,15 +5,16 @@ import {
   useMutation,
   useQueryClient,
 } from "@tanstack/react-query";
+import { reloadDrafts } from "../drafts";
 import { DesktopTransportError, describeCommandError, describeError } from "../error";
 import { mailKeys } from "../mail";
 import {
   commands,
-  type Draft_Deserialize,
   type Draft_Serialize,
   type OutgoingMessage,
   type OutgoingStatus,
   type ReplyMode,
+  type RestoredDraft_Serialize,
 } from "../tauri/generated/bindings";
 import { readCommand } from "../tauri/result";
 
@@ -40,36 +41,40 @@ export function outgoingQuery(accountId: number) {
 const outgoingMutationScope = { id: "outgoing-message" };
 
 /**
- * Re-reads the queue after every outgoing command, also after a failure: a transport
- * failure may follow a command Rust already recorded.
+ * Re-reads the queue and the drafts after every outgoing command, also after a failure:
+ * a transport failure may follow a command Rust already recorded. A message moves
+ * between the drafts and the queue, so both lists can change.
  */
-function reloadOutgoing(queryClient: QueryClient, accountId: number): Promise<void> {
-  return queryClient.invalidateQueries({ queryKey: outgoingKey(accountId) });
+async function reloadOutgoing(queryClient: QueryClient, accountId: number): Promise<void> {
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: outgoingKey(accountId) }),
+    reloadDrafts(queryClient, accountId),
+  ]);
 }
 
-type SendRequest = { accountId: number; draft: Draft_Deserialize };
+type SendRequest = { accountId: number; draftId: string };
 
-/** Queues a message behind Rust's default undo window. */
-export function sendMessageMutation(
+/** Queues a stored draft behind Rust's default undo window; it leaves the drafts. */
+export function sendDraftMutation(
   queryClient: QueryClient,
 ): MutationOptions<OutgoingMessage, Error, SendRequest> {
   return {
-    mutationFn: ({ accountId, draft }) =>
+    mutationFn: ({ accountId, draftId }) =>
       // `null` asks for the engine's default undo window.
-      readCommand(commands.sendMessage(accountId, draft, null), describeCommandError),
+      readCommand(commands.sendDraft(accountId, draftId, null), describeCommandError),
     scope: outgoingMutationScope,
     onSettled: (_queued, _error, { accountId }) => reloadOutgoing(queryClient, accountId),
   };
 }
 
-export function useSendMessage() {
+export function useSendDraft() {
   const queryClient = useQueryClient();
-  return useMutation(sendMessageMutation(queryClient));
+  return useMutation(sendDraftMutation(queryClient));
 }
 
 /**
  * Rust's starting draft for a reply, reply-all or forward: recipients, subject and
- * threading filled in. Nothing is stored; the composer starts from it. Not cached,
+ * threading filled in. Nothing is stored until the composer saves it. Not cached,
  * because it is only ever read to open the composer.
  */
 export function draftReply(
@@ -80,14 +85,14 @@ export function draftReply(
   return readCommand(commands.draftReply(accountId, messageId, mode), describeCommandError);
 }
 
-/** Both give the message back as a draft: Rust no longer holds it afterwards. */
+/** Both put the message back among the stored drafts, and name the draft to reopen. */
 export type TakeBackAction = "undo" | "discard";
 
 export type TakeBackRequest = { accountId: number; outgoingId: string; action: TakeBackAction };
 
 export function takeBackMutation(
   queryClient: QueryClient,
-): MutationOptions<Draft_Serialize, Error, TakeBackRequest> {
+): MutationOptions<RestoredDraft_Serialize, Error, TakeBackRequest> {
   return {
     mutationFn: ({ accountId, outgoingId, action }) => {
       const request =

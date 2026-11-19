@@ -16,6 +16,7 @@ mock.module("@tauri-apps/api/core", () => ({
   },
 }));
 const { DesktopTransportError } = await import("../error");
+const { draftsQuery } = await import("../drafts");
 const { createQueryClient } = await import("../query");
 const {
   describeOutgoingError,
@@ -24,7 +25,7 @@ const {
   outgoingStatusExplanations,
   outgoingStatusLabels,
   secondsUntilSend,
-  sendMessageMutation,
+  sendDraftMutation,
   settleMutation,
   takeBackMutation,
 } = await import("./index");
@@ -58,9 +59,9 @@ beforeEach(() => {
 });
 
 function send(queryClient: Client) {
-  return new MutationObserver(queryClient, sendMessageMutation(queryClient)).mutate({
+  return new MutationObserver(queryClient, sendDraftMutation(queryClient)).mutate({
     accountId: 1,
-    draft,
+    draftId: "3",
   });
 }
 
@@ -79,24 +80,29 @@ async function showQueue(queryClient: Client) {
 }
 
 test("sending asks Rust for its default undo window and returns the queued message", async () => {
-  handle = async (command) => (command === "send_message" ? queued : []);
+  handle = async (command) => (command === "send_draft" ? queued : []);
   const queryClient = createQueryClient();
 
   const result = await send(queryClient);
 
   expect(result).toEqual(queued);
-  expect(requests[0]).toEqual({ accountId: 1, draft, undoWindowSeconds: null });
+  expect(requests[0]).toEqual({ accountId: 1, draftId: "3", undoWindowSeconds: null });
 });
 
-test("a send re-reads the account's queue instead of predicting it", async () => {
+test("a send re-reads the account's queue and drafts instead of predicting them", async () => {
   const queryClient = createQueryClient();
   const unsubscribe = await showQueue(queryClient);
-  handle = async (command) => (command === "send_message" ? queued : [queued]);
+  const visibleDrafts = new QueryObserver(queryClient, draftsQuery(1));
+  const unsubscribeDrafts = visibleDrafts.subscribe(() => {});
+  await visibleDrafts.refetch();
+  calls = [];
+  handle = async (command) => (command === "send_draft" ? queued : [queued]);
 
   await send(queryClient);
   unsubscribe();
+  unsubscribeDrafts();
 
-  expect(calls).toEqual(["send_message", "outgoing_messages"]);
+  expect(calls.toSorted()).toEqual(["list_drafts", "outgoing_messages", "send_draft"]);
   expect(queryClient.getQueryData(outgoingQuery(1).queryKey)).toEqual([queued]);
 });
 
@@ -104,7 +110,7 @@ test("a typed refusal is reported safely and leaves the queue as Rust holds it",
   const queryClient = createQueryClient();
   const unsubscribe = await showQueue(queryClient);
   handle = async (command) => {
-    if (command === "send_message") {
+    if (command === "send_draft") {
       throw { kind: "invalidRecipients" };
     }
     return [];
@@ -118,7 +124,7 @@ test("a transport failure still re-reads the queue and never invites repeating t
   const queryClient = createQueryClient();
   const unsubscribe = await showQueue(queryClient);
   handle = async (command) => {
-    if (command === "send_message") {
+    if (command === "send_draft") {
       throw new Error("connection reset");
     }
     return [queued];
@@ -129,13 +135,14 @@ test("a transport failure still re-reads the queue and never invites repeating t
 
   expect(failure).toBeInstanceOf(DesktopTransportError);
   expect(describeOutgoingError(failure)).toContain("Check Mail changes");
-  expect(calls).toEqual(["send_message", "outgoing_messages"]);
+  expect(calls).toEqual(["send_draft", "outgoing_messages"]);
   expect(queryClient.getQueryData(outgoingQuery(1).queryKey)).toEqual([queued]);
 });
 
-test("undo and discard both give the message back as a draft through different commands", async () => {
+test("undo and discard both name the stored draft to reopen through different commands", async () => {
   const queryClient = createQueryClient();
-  handle = async (command) => (command === "outgoing_messages" ? [] : draft);
+  const restored = { id: "8", draft };
+  handle = async (command) => (command === "outgoing_messages" ? [] : restored);
 
   const undone = await new MutationObserver(queryClient, takeBackMutation(queryClient)).mutate({
     accountId: 1,
@@ -148,8 +155,8 @@ test("undo and discard both give the message back as a draft through different c
     action: "discard",
   });
 
-  expect(undone).toEqual(draft);
-  expect(discarded).toEqual(draft);
+  expect(undone).toEqual(restored);
+  expect(discarded).toEqual(restored);
   expect(calls.filter((call) => call !== "outgoing_messages")).toEqual([
     "undo_send",
     "discard_outgoing",

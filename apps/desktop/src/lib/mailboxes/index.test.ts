@@ -27,6 +27,7 @@ const {
 } = await import("./index");
 
 type Mailbox = Parameters<typeof mailboxTitle>[0];
+type NavigationPlace = ReturnType<typeof mailboxNavigation>["places"][number];
 
 beforeEach(() => {
   calls = [];
@@ -43,6 +44,10 @@ const spam: Mailbox = { id: 6, name: "Spam", role: "spam" };
 const receipts: Mailbox = { id: 7, name: "Receipts", role: null };
 const banking: Mailbox = { id: 8, name: "Banking", role: null };
 
+function placeName(place: NavigationPlace): string {
+  return place.kind === "drafts" ? "drafts" : (place.mailbox.role ?? place.mailbox.name);
+}
+
 test("navigation lists role mailboxes in a fixed order and labels by name", () => {
   const navigation = mailboxNavigation([
     inbox,
@@ -55,18 +60,22 @@ test("navigation lists role mailboxes in a fixed order and labels by name", () =
     banking,
   ]);
 
-  expect(navigation.places.map((mailbox) => mailbox.role)).toEqual([
-    "starred",
-    "sent",
-    "all",
-    "trash",
-  ]);
+  expect(navigation.places.map(placeName)).toEqual(["starred", "sent", "drafts", "all", "trash"]);
   expect(navigation.labels.map((mailbox) => mailbox.name)).toEqual(["Banking", "Receipts"]);
 });
 
-test("navigation omits roles an account does not have instead of inventing them", () => {
-  expect(mailboxNavigation([])).toEqual({ places: [], labels: [] });
-  expect(mailboxNavigation([inbox]).places).toEqual([]);
+test("navigation omits roles an account does not have, but always offers the stored drafts", () => {
+  expect(mailboxNavigation([])).toEqual({ places: [{ kind: "drafts" }], labels: [] });
+  expect(mailboxNavigation([inbox]).places).toEqual([{ kind: "drafts" }]);
+});
+
+test("the provider's Drafts mailbox is not a second entry beside the stored drafts", () => {
+  const providerDrafts: Mailbox = { id: 9, name: "Drafts", role: "drafts" };
+
+  const navigation = mailboxNavigation([inbox, providerDrafts]);
+
+  expect(navigation.places).toEqual([{ kind: "drafts" }]);
+  expect(navigation.labels).toEqual([]);
 });
 
 test("titles come from the role, except labels which use their own name", () => {

@@ -3,6 +3,7 @@ import { createMemoryHistory } from "@tanstack/react-router";
 
 let requests: { accountId: number; position: unknown; limit: number }[] = [];
 let mailboxRequests: unknown[] = [];
+let draftRequests: unknown[] = [];
 let commandCalls: string[] = [];
 let unavailable = false;
 let noAccounts = false;
@@ -28,6 +29,10 @@ mock.module("@tauri-apps/api/core", () => ({
     }
     if (command === "mailboxes") {
       return [{ id: 1, name: "INBOX", role: "inbox" }];
+    }
+    if (command === "list_drafts" && args) {
+      draftRequests.push(args);
+      return [];
     }
     if (command === "mailbox_page" && args) {
       mailboxRequests.push(args.request);
@@ -56,6 +61,7 @@ beforeEach(() => {
   completeOnboarding();
   requests = [];
   mailboxRequests = [];
+  draftRequests = [];
   commandCalls = [];
   unavailable = false;
   noAccounts = false;
@@ -170,6 +176,30 @@ test("returning to a recently loaded page reuses its cached snapshot", async () 
     { accountId: 1, position: { kind: "newest" }, limit: 25 },
     { accountId: 1, position: olderPage, limit: 25 },
   ]);
+});
+
+test("the drafts view lists the stored drafts of the chosen account, not a mailbox page", async () => {
+  const router = routerAt("/drafts?account=2");
+  await router.load();
+
+  expect(router.state.matches.at(-1)?.status).toBe("success");
+  expect(router.state.matches.at(-1)?.loaderData).toEqual({ accountId: 2 });
+  expect(draftRequests).toEqual([{ accountId: 2 }]);
+  expect(mailboxRequests).toEqual([]);
+  expect(requests).toEqual([]);
+});
+
+test("the drafts view uses the first Rust account by default and tolerates having none", async () => {
+  const router = routerAt("/drafts?account=invalid");
+  await router.load();
+  expect(draftRequests).toEqual([{ accountId: 1 }]);
+
+  noAccounts = true;
+  const empty = routerAt("/drafts");
+  await empty.load();
+  expect(empty.state.matches.at(-1)?.status).toBe("success");
+  expect(empty.state.matches.at(-1)?.loaderData).toBeNull();
+  expect(draftRequests).toHaveLength(1);
 });
 
 test("unknown addresses use not-found handling and can return to the inbox", async () => {
