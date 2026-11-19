@@ -118,6 +118,7 @@ export function Mailbox({
           type="search"
           aria-label="Search mail"
           placeholder="Search mail…"
+          title="Filters: from:address, to:address, after:YYYY-MM-DD, before:YYYY-MM-DD, in:Inbox, has:attachment"
           maxLength={MAX_SEARCH_TEXT_LENGTH}
           disabled={searchUnavailable !== undefined}
           aria-describedby={searchUnavailable ? SEARCH_NOTE_ID : undefined}

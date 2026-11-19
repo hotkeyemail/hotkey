@@ -353,3 +353,135 @@ async fn messages_that_arrived_together_are_split_by_id_across_pages() -> TestRe
     assert_eq!(ids, [5, 4, 3, 2, 1], "newest first, each exactly once");
     Ok(())
 }
+
+#[tokio::test]
+async fn filters_work_without_text_and_conversation_pages_do_not_repeat() -> TestResult {
+    use hotkey_engine::SearchFilters;
+    let test = searchable().await?;
+    let found = test
+        .engine
+        .search(ACCOUNT, "from:ANA@example.test", 20)
+        .await?;
+    assert_eq!(found.messages.len(), 1);
+    assert_eq!(found.messages[0].subject, "Quarterly report");
+    assert!(
+        test.engine
+            .search(ACCOUNT, "in:Missing", 20)
+            .await?
+            .messages
+            .is_empty()
+    );
+    assert!(
+        test.engine
+            .search(ACCOUNT, "has:attachment", 20)
+            .await?
+            .messages
+            .is_empty()
+    );
+    let mut first = message(10, "Thread", "Shared", "matching");
+    first.provider_thread = Some("shared-thread".into());
+    first.received_at = 10;
+    first.reply_headers.to = vec![hotkey_engine::mime::Address {
+        name: None,
+        address: "reader@example.test".into(),
+    }];
+    let mut second = first.clone();
+    second.received_at = 20;
+    test.engine.add_messages(ACCOUNT, &[first, second]).await?;
+    let filters = SearchFilters {
+        recipient: Some("READER@example.test".into()),
+        conversations: true,
+        ..Default::default()
+    };
+    let page = test
+        .engine
+        .search_with_filters(ACCOUNT, "matching", &filters, 1, false, None)
+        .await?;
+    assert_eq!(page.messages.len(), 1);
+    assert_eq!(page.messages[0].received_at, 20);
+    let next = test
+        .engine
+        .search_with_filters(
+            ACCOUNT,
+            "matching",
+            &filters,
+            1,
+            false,
+            Some(SearchCursor::after(&page.messages[0])),
+        )
+        .await?;
+    assert!(next.messages.is_empty());
+    let bounded = SearchFilters {
+        received_after: Some(10),
+        received_before: Some(20),
+        ..Default::default()
+    };
+    let page = test
+        .engine
+        .search_with_filters(ACCOUNT, "matching", &bounded, 20, false, None)
+        .await?;
+    assert_eq!(page.messages.len(), 1);
+    assert_eq!(page.messages[0].received_at, 10);
+    Ok(())
+}
+
+#[tokio::test]
+async fn unified_search_pages_equal_timestamps_across_accounts() -> TestResult {
+    use hotkey_engine::SearchFilters;
+    let test = searchable().await?;
+    let other = AccountId(2);
+    test.engine
+        .open_account(other, profile("Other", common::FULL_ACCESS))
+        .await?;
+    test.engine
+        .add_mailboxes(other, &common::label_mailboxes())
+        .await?;
+    test.engine
+        .add_messages(other, &[message(1, "Other", "Quarterly report", "Numbers")])
+        .await?;
+    let mut after = None;
+    let mut seen = Vec::new();
+    loop {
+        let page = test
+            .engine
+            .search_unified("Quarterly", &SearchFilters::default(), 1, false, after)
+            .await?;
+        assert_eq!(page.coverage.len(), 2);
+        seen.extend(page.hits.iter().map(|hit| (hit.account_id, hit.message.id)));
+        after = page.older;
+        if after.is_none() {
+            break;
+        }
+    }
+    assert_eq!(seen.len(), 2);
+    assert_eq!(seen[0].0, other);
+    assert_eq!(seen[1].0, ACCOUNT);
+    Ok(())
+}
+
+#[tokio::test]
+async fn attachment_and_mailbox_filters_use_stored_metadata() -> TestResult {
+    let test = TestEngine::new();
+    let provider = Arc::new(FakeProvider::new(Shape::Labels));
+    provider.deliver("attached", "Attachment", 10);
+    provider.set_raw("attached", b"From: sender@example.test\r\nSubject: Attachment\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=x\r\n\r\n--x\r\nContent-Type: text/plain\r\n\r\nBody\r\n--x\r\nContent-Type: application/octet-stream\r\nContent-Disposition: attachment; filename=test.txt\r\n\r\nfixture\r\n--x--\r\n".to_vec());
+    test.engine
+        .open_account(ACCOUNT, profile("Search", provider.capabilities()))
+        .await?;
+    test.engine
+        .synchronize_once(ACCOUNT, &provider, SyncSettings::default())
+        .await?;
+    let found = test
+        .engine
+        .search(ACCOUNT, "has:attachment in:Inbox", 20)
+        .await?;
+    assert_eq!(found.messages.len(), 1);
+    assert!(
+        test.engine
+            .search(ACCOUNT, "has:attachment in:Trash", 20)
+            .await?
+            .messages
+            .is_empty()
+    );
+    Ok(())
+}

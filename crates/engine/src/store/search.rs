@@ -4,7 +4,7 @@ use super::messages::{SummaryRow, summary_from_row};
 use sqlx::Connection;
 
 use super::{AccountStore, StoreError, open_writer};
-use crate::{MessageSummary, SearchCursor};
+use crate::{MessageSummary, SearchCursor, SearchFilters};
 
 /// Messages indexed per step of a rebuild.
 const REBUILD_CHUNK: i64 = 2_000;
@@ -23,6 +23,7 @@ impl AccountStore {
     }
 
     /// Like [`AccountStore::search`], continuing with the matches older than `after`.
+    #[cfg(test)]
     pub(crate) async fn search_page(
         &self,
         expression: &str,
@@ -30,6 +31,31 @@ impl AccountStore {
         unread_only: bool,
         after: Option<SearchCursor>,
     ) -> Result<Vec<MessageSummary>, StoreError> {
+        self.search_with_filters(
+            Some(expression),
+            &SearchFilters::default(),
+            limit,
+            unread_only,
+            after,
+        )
+        .await
+    }
+
+    pub(crate) async fn search_with_filters(
+        &self,
+        expression: Option<&str>,
+        filters: &SearchFilters,
+        limit: u32,
+        unread_only: bool,
+        after: Option<SearchCursor>,
+    ) -> Result<Vec<MessageSummary>, StoreError> {
+        let sender = filters.sender.as_deref();
+        let recipient = filters.recipient.as_deref();
+        let since = filters.received_after;
+        let before = filters.received_before;
+        let mailbox = filters.mailbox.map(|id| i64::from(id.0));
+        let attachment = i64::from(filters.has_attachment);
+        let conversations = i64::from(filters.conversations);
         let mut reader = self.readers.acquire().await?;
         let roles = role_mailboxes(&mut reader).await?;
         // No Trash mailbox yet: no message can be in it. IDs start at 1.
@@ -55,19 +81,33 @@ impl AccountStore {
                           AS "mailbox_ids?: String"
                FROM messages
                WHERE messages.message_id IN (
-                   SELECT found.message_id
-                   FROM mail_search
-                   JOIN messages AS found ON found.message_id = mail_search.rowid
-                   WHERE mail_search MATCH ?1
+                   SELECT message_id FROM (
+                   SELECT found.message_id, found.received_at,
+                          ROW_NUMBER() OVER (PARTITION BY found.thread_id
+                              ORDER BY found.received_at DESC, found.message_id DESC) AS rank
+                   FROM messages AS found
+                   WHERE (?1 IS NULL OR found.message_id IN
+                          (SELECT rowid FROM mail_search WHERE mail_search MATCH ?1))
                      AND EXISTS (SELECT 1 FROM message_mailboxes AS member
                                  WHERE member.message_id = found.message_id)
                      AND NOT EXISTS (SELECT 1 FROM message_mailboxes AS trashed
                                      WHERE trashed.message_id = found.message_id
                                        AND trashed.mailbox_id = ?2)
                      AND (?4 = 0 OR found.unread)
-                     AND (?5 = 1 OR found.received_at < ?6
-                          OR (found.received_at = ?6 AND found.message_id < ?7))
-                   ORDER BY found.received_at DESC, found.message_id DESC
+                     AND (?8 IS NULL OR instr(lower(found.sender), lower(?8)) > 0)
+                     AND (?9 IS NULL OR instr(lower(found.to_recipients), lower(?9)) > 0
+                          OR instr(lower(found.cc_recipients), lower(?9)) > 0)
+                     AND (?10 IS NULL OR found.received_at >= ?10)
+                     AND (?11 IS NULL OR found.received_at < ?11)
+                     AND (?12 IS NULL OR EXISTS (SELECT 1 FROM message_mailboxes AS filtered
+                          WHERE filtered.message_id = found.message_id AND filtered.mailbox_id = ?12))
+                     AND (?13 = 0 OR EXISTS (SELECT 1 FROM message_attachments AS attachment
+                          WHERE attachment.message_id = found.message_id AND attachment.inline = 0))
+                   )
+                   WHERE (?14 = 0 OR rank = 1)
+                     AND (?5 = 1 OR received_at < ?6
+                          OR (received_at = ?6 AND message_id < ?7))
+                   ORDER BY received_at DESC, message_id DESC
                    LIMIT ?3)
                ORDER BY messages.received_at DESC, messages.message_id DESC"#,
             expression,
@@ -76,7 +116,8 @@ impl AccountStore {
             unread_only,
             from_start,
             after_received_at,
-            after_message_id
+            after_message_id,
+            sender, recipient, since, before, mailbox, attachment, conversations
         )
         .fetch_all(&mut *reader)
         .await?;
