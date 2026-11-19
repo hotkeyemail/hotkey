@@ -432,7 +432,7 @@ Verification: lockfile review, registry license check, and synthetic MIME tests
 
 ## Engine storage and HTML sanitization proposals
 
-Status: **proposed 2026-11-19, awaiting approval; nothing is added to any manifest.**
+Status: **approved by the user on 2026-11-19: `sha2 =0.11.1`, `flate2 =1.1.11` (pure-Rust backend) and `ammonia =4.2.5`, all in `crates/engine`.** Adoption happens with the work that uses them (storage and attachments, then HTML reading); transitive licenses and advisories are checked with `cargo` before each is committed.
 Each can be approved on its own. They serve the
 [engine completion plan](engine-completion-plan.md).
 
@@ -445,7 +445,7 @@ Each can be approved on its own. They serve the
 
 ## Phase 2 test feature (tokio `test-util`)
 
-Status: **used 2026-11-19, flagged for acknowledgement.** The dev-dependencies of
+Status: **used 2026-11-19; acknowledged by the user on 2026-11-19.** The dev-dependencies of
 `crates/engine` and `crates/gmail` enable `test-util` on the already approved
 `tokio =1.54.1`. It adds no package and no entry to `Cargo.lock`; it gives tests the
 paused clock used for the request budget and the adapter's retry pauses. It is never
