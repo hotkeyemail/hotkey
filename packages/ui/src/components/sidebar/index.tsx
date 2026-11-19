@@ -146,6 +146,8 @@ function SidebarMenuButton({
     props: mergeProps<"button">(
       {
         className: cn(sidebarMenuButtonVariants({ variant, size }), className),
+        // Assistive technology otherwise learns the current entry only from styling.
+        "aria-current": isActive ? "true" : undefined,
       },
       props,
     ),
