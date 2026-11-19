@@ -28,6 +28,9 @@ pub struct SyncSettings {
     pub first_run_budget_percent: u8,
     /// The wait between passes.
     pub poll_interval: Duration,
+    /// The wait between passes while a healthy notification channel delivers hints.
+    /// Providers may drop hints, so this safety poll never stops.
+    pub safety_poll_interval: Duration,
     /// The longest wait after repeated temporary failures.
     pub max_backoff: Duration,
     /// How often a message with an unknown send outcome is looked for again in
@@ -50,6 +53,7 @@ impl Default for SyncSettings {
             budget_percent: 80,
             first_run_budget_percent: 90,
             poll_interval: Duration::from_secs(60),
+            safety_poll_interval: Duration::from_secs(10 * 60),
             max_backoff: Duration::from_secs(5 * 60),
             uncertain_recheck_interval: Duration::from_secs(60),
             draft_push_delay: Duration::from_secs(5),

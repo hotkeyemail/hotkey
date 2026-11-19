@@ -264,6 +264,15 @@ pub trait MailProvider: Send + Sync {
     /// afterwards. Providers that do not meter requests ignore it.
     fn set_request_budget(&self, _percent: u8) {}
 
+    /// Opens a change-notification channel for the account, or `None` when the
+    /// provider has none (the worker then only polls). Called again, with
+    /// backoff, after a channel fails.
+    fn open_notification_channel(
+        &self,
+    ) -> ProviderFuture<'_, Option<Box<dyn crate::notification::NotificationChannel>>> {
+        Box::pin(async { Ok(None) })
+    }
+
     /// Whether the adapter can push organizing changes. Read-only adapters
     /// keep the queue locally until a write adapter is available.
     fn supports_organizing_push(&self) -> bool {

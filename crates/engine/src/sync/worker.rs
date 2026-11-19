@@ -20,16 +20,17 @@ use tokio::time::{Instant, sleep_until};
 use super::backfill::{Backfill, Step};
 use super::lanes::Lanes;
 use super::pass::{self, ForegroundResult};
-use super::{SyncActivity, SyncEvent, SyncFailure, SyncObserver, SyncSettings};
-use crate::AccountId;
+use super::{SyncActivity, SyncEvent, SyncFailure, SyncObserver, SyncSettings, monitor};
 use crate::provider::{MailProvider, ProviderError};
 use crate::store::AccountStore;
+use crate::{AccountId, ChannelMode};
 
 /// A running worker and how to stop it.
 pub(crate) struct Worker {
     stop: watch::Sender<bool>,
     wakes: Arc<Wakes>,
     backfill_paused: watch::Sender<bool>,
+    channel_mode: watch::Receiver<ChannelMode>,
     pushes_edits: bool,
     /// The adapter the worker synchronizes with, for requests that need the
     /// provider immediately rather than through the outbox (label management).
@@ -42,6 +43,8 @@ pub(crate) struct Worker {
 struct Wakes {
     /// Check everything now: the window regained focus or the network came back.
     all: Notify,
+    /// The notification channel reported a change, or failed and polling takes over.
+    incremental: Notify,
     /// The person did something that needs the foreground lane now.
     foreground: Notify,
     /// A draft was saved or discarded, so the worker works out when to push it.
@@ -76,6 +79,11 @@ impl Worker {
             true
         });
         self.sync_now();
+    }
+
+    /// How the account learns about new mail: from a healthy channel or by polling.
+    pub(crate) fn channel_mode(&self) -> ChannelMode {
+        *self.channel_mode.borrow()
     }
 
     /// Whether downloads of recent and historical mail are paused.
@@ -135,6 +143,7 @@ impl Worker {
 enum Wake {
     Foreground,
     All,
+    Incremental,
     Draft,
     /// Something scheduled became due.
     Timer,
@@ -189,6 +198,9 @@ struct Clocks {
     /// History reported nothing left to download. Cleared when something may have
     /// changed that.
     history_idle: bool,
+    /// A hint arrived since incremental last started, so what it announced may not
+    /// be in that pass.
+    hinted: bool,
 }
 
 impl Clocks {
@@ -198,6 +210,7 @@ impl Clocks {
             incremental: LaneClock::due_now(now),
             history: LaneClock::due_now(now),
             history_idle: false,
+            hinted: false,
         }
     }
 
@@ -214,6 +227,11 @@ impl Clocks {
                 self.incremental.due = now;
                 self.history.due = now;
                 self.history_idle = false;
+                true
+            }
+            Wake::Incremental => {
+                self.incremental.due = now;
+                self.hinted = true;
                 true
             }
             Wake::Draft => {
@@ -249,6 +267,7 @@ async fn woken(wakes: &Wakes, deadline: Instant) -> Wake {
         biased;
         () = wakes.foreground.notified() => Wake::Foreground,
         () = wakes.all.notified() => Wake::All,
+        () = wakes.incremental.notified() => Wake::Incremental,
         () = wakes.draft.notified() => Wake::Draft,
         () = sleep_until(deadline) => Wake::Timer,
     }
@@ -270,7 +289,8 @@ enum Ended<T> {
 }
 
 /// Runs `work` until it finishes, the worker is stopped, or something more urgent
-/// is due or asked for. Draft edits only reschedule and never interrupt.
+/// is due or asked for,. Draft edits only reschedule and
+/// never interrupt, and a hint during incremental work only schedules another check.
 async fn interruptible<T>(
     stopped: &mut watch::Receiver<bool>,
     wakes: &Wakes,
@@ -286,7 +306,8 @@ async fn interruptible<T>(
             biased;
             _ = stopped.changed() => return Ended::Stopped,
             wake = woken(wakes, deadline) => {
-                if clocks.apply(wake, Instant::now(), settings) {
+                let interrupts = clocks.apply(wake, Instant::now(), settings);
+                if interrupts && !(running == Running::Incremental && wake == Wake::Incremental) {
                     return Ended::Interrupted;
                 }
             }
@@ -354,6 +375,9 @@ fn spawn_worker(
     let shared_provider = Arc::clone(&provider);
     let (stop, mut stopped) = watch::channel(false);
     let (backfill_paused, paused) = watch::channel(false);
+    let (mode, channel_mode) = watch::channel(ChannelMode::Polling);
+    let worker_mode = channel_mode.clone();
+    let monitored = Arc::clone(&provider);
     let wakes = Arc::new(Wakes::default());
     let worker_wakes = Arc::clone(&wakes);
     let supervisor_observer = Arc::clone(&observer);
@@ -371,6 +395,19 @@ fn spawn_worker(
         let lanes = Lanes::new(&provider);
         provider.set_request_budget(settings.budget_percent);
         let mut clocks = Clocks::new(Instant::now());
+        // The monitor ends with the worker, however the worker ends.
+        let _monitor = AbortOnDrop(tokio::spawn(monitor::run(
+            move || {
+                let provider = Arc::clone(&monitored);
+                async move { provider.open_notification_channel().await }
+            },
+            mode,
+            {
+                let wakes = Arc::clone(&wakes);
+                move || wakes.incremental.notify_one()
+            },
+            settings.max_backoff,
+        )));
         loop {
             // Whatever is due runs now, the person's own work first.
             let now = Instant::now();
@@ -406,6 +443,7 @@ fn spawn_worker(
                 continue;
             }
             if clocks.incremental.is_due(now) {
+                clocks.hinted = false;
                 clocks.incremental.begin(now, provider.as_ref());
                 let work = async {
                     let _synchronization = store.synchronization.lock().await;
@@ -432,9 +470,17 @@ fn spawn_worker(
                             ControlFlow::Break(()) => return,
                             ControlFlow::Continue(None) => {}
                             ControlFlow::Continue(Some(())) => {
-                                clocks
-                                    .incremental
-                                    .succeeded(Instant::now() + settings.poll_interval);
+                                let interval = match *worker_mode.borrow() {
+                                    ChannelMode::Polling => settings.poll_interval,
+                                    ChannelMode::Notified => {
+                                        settings.safety_poll_interval.max(settings.poll_interval)
+                                    }
+                                };
+                                clocks.incremental.succeeded(Instant::now() + interval);
+                                if clocks.hinted {
+                                    // A hint came in while this pass ran.
+                                    clocks.incremental.due = Instant::now();
+                                }
                                 // A new scope or an expired cursor may have left history
                                 // to download.
                                 clocks.history_idle = false;
@@ -513,9 +559,19 @@ fn spawn_worker(
         stop,
         wakes,
         backfill_paused,
+        channel_mode,
         pushes_edits,
         provider: shared_provider,
         task,
+    }
+}
+
+/// Aborts a task when dropped, so a helper never outlives the worker that owns it.
+struct AbortOnDrop(JoinHandle<()>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
     }
 }
 
@@ -568,7 +624,7 @@ fn until_due(due: Option<i64>) -> Option<Duration> {
 
 /// Exponential backoff from 5 seconds up to `max`, with up to 20% random jitter
 /// so many accounts do not retry in lockstep.
-fn backoff(failures: u32, max: Duration) -> Duration {
+pub(super) fn backoff(failures: u32, max: Duration) -> Duration {
     let exponent = failures.saturating_sub(1).min(16);
     let base = Duration::from_secs(5)
         .saturating_mul(1 << exponent)
@@ -606,6 +662,21 @@ mod tests {
         // A wake-up for everything forgets the backoff.
         assert!(clocks.apply(Wake::All, now, &settings));
         assert!(clocks.history.is_due(now));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_hint_makes_incremental_due_and_is_remembered() {
+        let now = Instant::now();
+        let settings = SyncSettings::default();
+        let mut clocks = Clocks::new(now);
+        clocks.incremental.succeeded(now + Duration::from_secs(600));
+        assert!(!clocks.incremental.is_due(now));
+        // It interrupts history; the worker decides not to interrupt a running check.
+        assert!(clocks.apply(Wake::Incremental, now, &settings));
+        assert!(clocks.incremental.is_due(now));
+        assert!(clocks.hinted);
+        // The person's own work and the other lanes are untouched.
+        assert!(clocks.foreground.is_due(now));
     }
 
     #[tokio::test(start_paused = true)]

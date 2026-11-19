@@ -15,6 +15,7 @@ mod drafts;
 mod events;
 mod import;
 mod lanes;
+mod monitor;
 mod page_walk;
 mod pass;
 mod sending;
@@ -123,6 +124,15 @@ impl Engine {
         if let Some(worker) = self.workers.lock().await.get(&account) {
             worker.set_backfill_paused(paused);
         }
+    }
+
+    /// How the account learns about new mail, or `None` without a worker.
+    pub async fn notification_mode(&self, account: AccountId) -> Option<crate::ChannelMode> {
+        self.workers
+            .lock()
+            .await
+            .get(&account)
+            .map(|worker| worker.channel_mode())
     }
 
     /// Wakes running workers when the desktop regains focus or connectivity.
