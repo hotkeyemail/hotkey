@@ -29,7 +29,18 @@ pub struct Database {
 /// The database could not be created, opened or migrated. Carries the cause for
 /// diagnostics; it never contains stored values.
 #[derive(Debug)]
-pub struct OpenError(Box<dyn Error + Send + Sync>);
+pub struct OpenError {
+    cause: Box<dyn Error + Send + Sync>,
+    migration: bool,
+}
+
+impl OpenError {
+    /// Whether a schema migration failed (as opposed to the database not opening at
+    /// all). A failed migration leaves the database at its previous version.
+    pub fn is_migration_failure(&self) -> bool {
+        self.migration
+    }
+}
 
 impl fmt::Display for OpenError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -39,12 +50,22 @@ impl fmt::Display for OpenError {
 
 impl Error for OpenError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
-        Some(self.0.as_ref())
+        Some(self.cause.as_ref())
     }
 }
 
 fn open_error(error: impl Error + Send + Sync + 'static) -> OpenError {
-    OpenError(Box::new(error))
+    OpenError {
+        cause: Box::new(error),
+        migration: false,
+    }
+}
+
+fn migration_error(error: impl Error + Send + Sync + 'static) -> OpenError {
+    OpenError {
+        cause: Box::new(error),
+        migration: true,
+    }
 }
 
 /// Applies every pending migration on `connection`.
@@ -206,7 +227,7 @@ pub async fn open(
     back_up_before_migrating(&mut writer, directory, file_name, migrator).await?;
     run_migrations(migrator, &mut writer)
         .await
-        .map_err(open_error)?;
+        .map_err(migration_error)?;
     let readers = SqlitePoolOptions::new()
         .max_connections(READER_LIMIT)
         .connect_with(options.create_if_missing(false).read_only(true))

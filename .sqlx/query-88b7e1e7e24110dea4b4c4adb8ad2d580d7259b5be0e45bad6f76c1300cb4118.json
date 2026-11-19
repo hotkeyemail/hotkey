@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO mail_search (mail_search) VALUES ('delete-all')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": []
+  },
+  "hash": "88b7e1e7e24110dea4b4c4adb8ad2d580d7259b5be0e45bad6f76c1300cb4118"
+}

@@ -25,6 +25,7 @@ mod raw_mime;
 mod registry;
 mod reply;
 mod search;
+mod storage_events;
 mod store;
 mod sync;
 mod threads;
@@ -47,6 +48,7 @@ pub use page::{Page, PageCursor, PagePosition, PageRequest};
 pub use registry::{AccountProfile, NeedsAttention, UnsentWork};
 pub use reply::ReplyMode;
 pub use search::{MAX_SEARCH_RESULTS, SearchResults};
+pub use storage_events::{StorageEvent, StorageProblem};
 pub use store::database;
 pub use sync::{SyncActivity, SyncCoverage, SyncEvent, SyncFailure, SyncObserver, SyncSettings};
 pub use threads::{RecordedChange, ThreadOutcome};
@@ -277,6 +279,8 @@ impl From<StoreError> for Error {
 struct OpenAccount {
     account: Account,
     store: Option<Arc<AccountStore>>,
+    /// Why `store` is `None`.
+    problem: Option<StorageProblem>,
 }
 
 /// Owns the open accounts and their mail. There is no global "current account".
@@ -292,6 +296,7 @@ pub struct Engine {
     mail_revisions: tokio::sync::watch::Sender<BTreeMap<AccountId, u64>>,
     /// The size budget, in bytes, for downloaded attachments that may be evicted.
     attachment_cache_limit: std::sync::atomic::AtomicU64,
+    storage_events: tokio::sync::broadcast::Sender<StorageEvent>,
 }
 
 impl Engine {
@@ -308,6 +313,7 @@ impl Engine {
             attachment_cache_limit: std::sync::atomic::AtomicU64::new(
                 DEFAULT_ATTACHMENT_CACHE_BYTES,
             ),
+            storage_events: tokio::sync::broadcast::channel(64).0,
         }
     }
 

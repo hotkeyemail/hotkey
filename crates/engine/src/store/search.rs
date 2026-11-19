@@ -1,8 +1,13 @@
 //! The full-text index over stored messages.
 use super::mailboxes::role_mailboxes;
 use super::messages::{SummaryRow, summary_from_row};
+use sqlx::Connection;
+
 use super::{AccountStore, StoreError, open_writer};
 use crate::MessageSummary;
+
+/// Messages indexed per step of a rebuild.
+const REBUILD_CHUNK: i64 = 2_000;
 
 impl AccountStore {
     /// Messages matching the FTS5 `expression`, newest first, leaving out Trash
@@ -59,12 +64,60 @@ impl AccountStore {
             .collect()
     }
 
-    pub(crate) async fn rebuild_search_index(&self) -> Result<(), StoreError> {
+    /// Recreates the index from the stored messages, a chunk at a time, reporting
+    /// `(messages indexed, total)` after each chunk.
+    ///
+    /// The whole rebuild is one transaction on the writer, so readers keep using the
+    /// old index until it commits, nothing writes while the index is half built (an
+    /// update would then delete index entries that are not there yet), and a failure
+    /// leaves the old index in place.
+    pub(crate) async fn rebuild_search_index(
+        &self,
+        progress: &(dyn Fn(u32, u32) + Send + Sync),
+    ) -> Result<(), StoreError> {
         let mut guard = self.writer.lock().await;
-        let writer = open_writer(&mut guard)?;
-        sqlx::query!("INSERT INTO mail_search (mail_search) VALUES ('rebuild')")
-            .execute(writer)
+        let mut transaction = open_writer(&mut guard)?.begin().await?;
+        let total = sqlx::query_scalar!(r#"SELECT COUNT(*) AS "total!: i64" FROM messages"#)
+            .fetch_one(&mut *transaction)
             .await?;
+        let total = u32::try_from(total).map_err(|_| StoreError::Corrupt)?;
+        sqlx::query!("INSERT INTO mail_search (mail_search) VALUES ('delete-all')")
+            .execute(&mut *transaction)
+            .await?;
+        progress(0, total);
+        let mut after = 0_i64;
+        let mut indexed = 0_u32;
+        loop {
+            let chunk_end = sqlx::query_scalar!(
+                r#"SELECT message_id AS "message_id!" FROM messages
+                   WHERE message_id > ? ORDER BY message_id LIMIT 1 OFFSET ?"#,
+                after,
+                REBUILD_CHUNK - 1
+            )
+            .fetch_optional(&mut *transaction)
+            .await?;
+            // The last, short chunk has no row at the offset: take everything left.
+            let upto = chunk_end.unwrap_or(i64::MAX);
+            let added = sqlx::query!(
+                "INSERT INTO mail_search (rowid, sender, subject, body)
+                 SELECT message_id, sender, subject, body FROM messages
+                 WHERE message_id > ? AND message_id <= ? ORDER BY message_id",
+                after,
+                upto
+            )
+            .execute(&mut *transaction)
+            .await?;
+            indexed =
+                indexed.saturating_add(u32::try_from(added.rows_affected()).unwrap_or(u32::MAX));
+            progress(indexed.min(total), total);
+            match chunk_end {
+                Some(end) => after = end,
+                None => break,
+            }
+            // Let other tasks run between chunks of a large mailbox.
+            tokio::task::yield_now().await;
+        }
+        transaction.commit().await?;
         self.notify_change();
         Ok(())
     }

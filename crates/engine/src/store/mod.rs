@@ -53,6 +53,8 @@ static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!();
 #[derive(Debug)]
 pub(crate) enum StoreError {
     Unavailable,
+    /// A schema migration failed; the database is as it was before.
+    MigrationFailed,
     /// The database holds a value this version does not understand.
     Corrupt,
 }
@@ -61,6 +63,7 @@ impl std::fmt::Display for StoreError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             Self::Unavailable => "local mail storage is unavailable",
+            Self::MigrationFailed => "local mail storage could not be upgraded",
             Self::Corrupt => "local mail storage holds an unrecognized value",
         })
     }
@@ -133,7 +136,13 @@ impl AccountStore {
     pub(crate) async fn open(directory: &Path) -> Result<Self, StoreError> {
         let database = database::open(directory, DATABASE_FILE, &MIGRATOR)
             .await
-            .map_err(|_| StoreError::Unavailable)?;
+            .map_err(|error| {
+                if error.is_migration_failure() {
+                    StoreError::MigrationFailed
+                } else {
+                    StoreError::Unavailable
+                }
+            })?;
         let files_directory = directory.join(ATTACHMENT_DIRECTORY);
         let files = tokio::task::spawn_blocking(move || {
             crate::file_store::FileStore::open(&files_directory)

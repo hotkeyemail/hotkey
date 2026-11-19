@@ -4,7 +4,7 @@
 //! same transactions as the messages, so it never lags behind stored mail. Mail
 //! not downloaded yet cannot be found: results carry the account's sync coverage
 //! so the interface can say the search is incomplete while history backfills.
-use crate::{AccountId, Engine, Error, MessageSummary, SyncCoverage};
+use crate::{AccountId, Engine, Error, MessageSummary, StorageEvent, SyncCoverage};
 
 /// The most results one search returns.
 pub const MAX_SEARCH_RESULTS: u32 = 100;
@@ -85,13 +85,29 @@ impl Engine {
     }
 
     /// Recreates the account's search index from its stored messages. The index is
-    /// disposable; this repairs one that was lost or damaged.
+    /// disposable; this repairs one that was lost or damaged. Progress is reported
+    /// as [`StorageEvent::SearchIndexRebuilding`] events; searches keep working from
+    /// the old index until the new one replaces it.
     ///
     /// # Errors
     /// Returns `UnknownAccount` or `SourceUnavailable`.
     pub async fn rebuild_search_index(&self, account: AccountId) -> Result<(), Error> {
         let store = self.find_account(account)?.store_or_unavailable()?;
-        Ok(store.rebuild_search_index().await?)
+        let events = self.storage_events.clone();
+        let outcome = store
+            .rebuild_search_index(&move |rebuilt, total| {
+                let _ = events.send(StorageEvent::SearchIndexRebuilding {
+                    account,
+                    rebuilt,
+                    total,
+                });
+            })
+            .await;
+        self.report_storage(match outcome {
+            Ok(()) => StorageEvent::SearchIndexRebuilt { account },
+            Err(_) => StorageEvent::SearchIndexRebuildFailed { account },
+        });
+        Ok(outcome?)
     }
 }
 

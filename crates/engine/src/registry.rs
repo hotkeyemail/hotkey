@@ -10,7 +10,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use crate::{Account, AccountId, Capabilities, Engine, Error, OpenAccount, store::AccountStore};
+use crate::store::{AccountStore, StoreError};
+use crate::{
+    Account, AccountId, Capabilities, Engine, Error, OpenAccount, StorageEvent, StorageProblem,
+};
 
 /// What the lifecycle knows about an account, shown alongside its mail.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -85,12 +88,16 @@ impl Engine {
             .ok()
             .and_then(|open| open.store.clone());
         let first_open = existing_store.is_none();
+        let mut problem = None;
         let store = match existing_store {
             Some(store) => Some(store),
-            None => AccountStore::open(&self.account_directory(id))
-                .await
-                .ok()
-                .map(Arc::new),
+            None => match AccountStore::open(&self.account_directory(id)).await {
+                Ok(store) => Some(Arc::new(store)),
+                Err(error) => {
+                    problem = Some(self.storage_problem_of(id, &error).await);
+                    None
+                }
+            },
         };
         let opened = store.is_some();
         if let (Some(store), true) = (&store, first_open) {
@@ -121,8 +128,15 @@ impl Engine {
                 address: profile.address,
             },
             store,
+            problem,
         };
         self.accounts_mut()?.insert(id, Arc::new(open));
+        if let Some(problem) = problem {
+            self.report_storage(StorageEvent::AccountUnavailable {
+                account: id,
+                problem,
+            });
+        }
         if opened {
             Ok(())
         } else {
@@ -215,6 +229,19 @@ impl Engine {
         Ok(())
     }
 
+    /// What the person is told about an account that did not open. A failed
+    /// migration keeps its pre-migration copy, so say whether one exists.
+    async fn storage_problem_of(&self, id: AccountId, error: &StoreError) -> StorageProblem {
+        if !matches!(error, StoreError::MigrationFailed) {
+            return StorageProblem::Unavailable;
+        }
+        let directory = self.account_directory(id);
+        let backup_kept = tokio::task::spawn_blocking(move || has_backup(&directory))
+            .await
+            .unwrap_or(false);
+        StorageProblem::MigrationFailed { backup_kept }
+    }
+
     fn account_directory(&self, id: AccountId) -> PathBuf {
         self.accounts_directory.join(id.0.to_string())
     }
@@ -224,6 +251,20 @@ impl Engine {
     ) -> Result<std::sync::RwLockWriteGuard<'_, BTreeMap<AccountId, Arc<OpenAccount>>>, Error> {
         self.accounts.write().map_err(|_| Error::SourceUnavailable)
     }
+}
+
+/// Whether a pre-migration copy of the account's database sits beside it.
+fn has_backup(directory: &Path) -> bool {
+    std::fs::read_dir(directory)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|entry| {
+            entry
+                .file_name()
+                .to_str()
+                .is_some_and(|name| name.contains(".backup-v"))
+        })
 }
 
 /// Account IDs with a directory under `accounts_directory`. Names that are not an

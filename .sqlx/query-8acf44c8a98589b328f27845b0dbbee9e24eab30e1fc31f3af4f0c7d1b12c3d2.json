@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO mail_search (rowid, sender, subject, body)\n                 SELECT message_id, sender, subject, body FROM messages\n                 WHERE message_id > ? AND message_id <= ? ORDER BY message_id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "8acf44c8a98589b328f27845b0dbbee9e24eab30e1fc31f3af4f0c7d1b12c3d2"
+}
