@@ -63,6 +63,11 @@ export const commands = {
 	requestMessageBody: (request: MessageRequest, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("request_message_body", { request }, options)),
 	mailboxes: (accountId: number, options?: InvokeOptions) => typedError<Mailbox_Serialize[], CommandError>(__TAURI_INVOKE("mailboxes", { accountId }, options)),
 	mailboxPage: (request: MailboxPageRequest, options?: InvokeOptions) => typedError<Page_Serialize, CommandError>(__TAURI_INVOKE("mailbox_page", { request }, options)),
+	/**  Creates a label and returns its mailbox ID. */
+	createLabel: (request: CreateLabelRequest, options?: InvokeOptions) => typedError<number, CommandError>(__TAURI_INVOKE("create_label", { request }, options)),
+	renameLabel: (request: RenameLabelRequest, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("rename_label", { request }, options)),
+	/**  Deletes a label. The messages that carried it are kept. */
+	deleteLabel: (accountId: number, mailboxId: number, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("delete_label", { accountId, mailboxId }, options)),
 	organizeMessage: (request: OrganizeRequest, options?: InvokeOptions) => typedError<OrganizeOutcome, CommandError>(__TAURI_INVOKE("organize_message", { request }, options)),
 	mailOutbox: (accountId: number, before: string | null, options?: InvokeOptions) => typedError<OutboxPage_Serialize, CommandError>(__TAURI_INVOKE("mail_outbox", { accountId, before }, options)),
 	resolveMailOperation: (accountId: number, operationId: string, resolution: OutboxResolution, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("resolve_mail_operation", { accountId, operationId, resolution }, options)),
@@ -211,9 +216,19 @@ export type Change = { kind: "move"; folder: Folder } | { kind: "setUnread"; unr
 
 export type CommandError = { kind: "invalidPage" } | 
 /**  A search request outside the accepted limits. */
-{ kind: "invalidSearch" } | { kind: "unknownAccount" } | { kind: "readUnavailable" } | { kind: "messageNotFound" } | { kind: "mailboxNotFound" } | { kind: "sourceUnavailable" } | { kind: "organizeUnavailable" } | { kind: "operationUnavailable" } | { kind: "operationInProgress" } | { kind: "invalidRecipients" } | { kind: "sendUnavailable" } | { kind: "messageTooLarge" };
+{ kind: "invalidSearch" } | { kind: "unknownAccount" } | { kind: "readUnavailable" } | { kind: "messageNotFound" } | { kind: "mailboxNotFound" } | { kind: "sourceUnavailable" } | { kind: "organizeUnavailable" } | { kind: "operationUnavailable" } | { kind: "operationInProgress" } | { kind: "invalidRecipients" } | { kind: "sendUnavailable" } | { kind: "messageTooLarge" } | 
+/**  The provider could not be reached for a change that cannot wait in the queue. */
+{ kind: "providerUnreachable" } | 
+/**  A label name or label the provider or the engine will not accept. */
+{ kind: "labelRejected" };
 
 export type Connection = "checking" | "online" | "offline";
+
+/**  A label name is the person's own text: no `Debug`. */
+export type CreateLabelRequest = {
+	accountId: number,
+	name: string,
+};
 
 export type DeveloperError = { kind: "debugBuildRequired" };
 
@@ -301,7 +316,9 @@ export type EmailAddress_Serialize = {
 	address: string,
 };
 
-export type Folder = "inbox" | "archive" | "trash";
+export type Folder = "inbox" | "archive" | "trash" | 
+/**  Moving to Spam; moving to the Inbox marks a message as not spam. */
+"spam";
 
 export type InboxRequest = {
 	accountId: number,
@@ -580,6 +597,12 @@ export type RemoteRevocation = "notNeeded" | "revoked" |
 /**  The provider could not be told; the grant may remain active there. */
 "failed";
 
+export type RenameLabelRequest = {
+	accountId: number,
+	mailboxId: number,
+	name: string,
+};
+
 export type ReplyMode = "reply" | "all" | "forward";
 
 /**
@@ -671,7 +694,9 @@ export type ShortcutCommandId = "exitSettings" | "listTop" | "toggleSidebar" | "
  *  Focuses the search box. Settings saved while this was the page filter name
  *  it `filter`; see [`ShortcutConfig::from_stored_json`].
  */
-"search" | "next" | "previous" | "first" | "last" | "reply" | "replyAll" | "forward" | "star" | "archive" | "trash" | "toggleRead" | "markRead" | "markUnread" | "undo" | "syncNow" | "send" | "toggleBold" | "toggleItalic" | "insertLink" | "toggleInlineCode" | "toggleBulletedList" | "toggleNumberedList" | "toggleQuote" | "indentListItem" | "outdentListItem";
+"search" | "next" | "previous" | "first" | "last" | "reply" | "replyAll" | "forward" | "star" | "archive" | "trash" | 
+/**  Reports the selected message as spam, or, in Spam, marks it as not spam. */
+"spam" | "toggleRead" | "markRead" | "markUnread" | "undo" | "syncNow" | "send" | "toggleBold" | "toggleItalic" | "insertLink" | "toggleInlineCode" | "toggleBulletedList" | "toggleNumberedList" | "toggleQuote" | "indentListItem" | "outdentListItem";
 
 export type ShortcutConfig = {
 	version: number,

@@ -30,6 +30,8 @@ pub enum ShortcutCommandId {
     Star,
     Archive,
     Trash,
+    /// Reports the selected message as spam, or, in Spam, marks it as not spam.
+    Spam,
     ToggleRead,
     MarkRead,
     MarkUnread,
