@@ -343,8 +343,7 @@ run recorded in the decision record.
 
 ## TanStack Query (@tanstack/react-query)
 
-2026-11-18. Approved by the user after the
-[TanStack Query research](tanstack-query-research.md) and migration plan.
+2026-11-18. See the [adoption decision](decisions.md#tanstack-query-for-rust-snapshots--2026-11-18).
 
 Problem: Rust-backed snapshots (accounts, session preview, inbox pages, stored
 shortcuts) were route loader data. Every successful mutation called

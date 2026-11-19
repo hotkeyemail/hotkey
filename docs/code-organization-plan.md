@@ -1,5 +1,8 @@
 # Code organization and state ownership plan
 
+Historical migration plan and verification record. Current ownership rules live in
+[AGENTS.md](../AGENTS.md). See the [decision record](decisions.md) for later changes.
+
 Status: approved by the user on 2026-11-17; implemented. The ownership and
 readability principles below were explicitly requested on 2026-11-17. The initial
 audit was documentation-only. Implementation and verification are recorded below; the dependency additions received separate explicit approval.

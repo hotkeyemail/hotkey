@@ -327,9 +327,9 @@ The worker coalesces queued edits on one message before pushing. In-flight
 organizing requests must be idempotent, so restart can replay a request whose
 response was lost without pushing newer changes ahead of it. A vanished message
 marks its pending work obsolete. Gmail-like and IMAP-like fakes cover both
-provider shapes. The production Gmail adapter still reads only, so those
-operations stay queued until the Gmail write path is implemented in step 6.
-Sending and its uncertain-delivery recovery are also part of that later work.
+provider shapes. The Gmail adapter pushes queued organizing changes. See
+[Sending and mailbox navigation](#sending-and-mailbox-navigation--2026-11-19)
+for the later sending work.
 
 Verified with `bun run verify` (199 Rust tests, 128 frontend tests, formatting,
 lint, types, and binding drift), SQLx metadata drift, and the production frontend
@@ -390,7 +390,7 @@ IME checks were not performed.
 
 ## Preferences and debug-only surfaces — 2026-11-19
 
-Preferences (theme, density, animations, sender icons, developer toggles, undo window,
+Preferences (theme, density, animations, developer toggles, undo window,
 poll interval, uncertain re-check and draft upload delay) are stored by Rust in
 `preferences.json` in the app config directory, next to `shortcuts.json`. Delete the
 file to return to the defaults. An unreadable file is ignored on launch. Sync interval

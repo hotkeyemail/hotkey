@@ -1086,9 +1086,6 @@ Wires message data from the engine to the reader without the frontend guessing.
 
 ## Rust-owned preferences and honest Settings — 2026-11-19
 
-Implements items 2, 7 (settings part), 16 (preferences part) and 20 of
-`docs/ui-wiring-plan.md`.
-
 - **Preference store:** `preferences.rs` (schema, limits, validation) and
   `preference_storage.rs` (file and IPC), modeled on the shortcut settings. One
   `preferences.json` in the app config directory, replaced atomically through the same
@@ -1171,8 +1168,7 @@ tab is engine-backed instead of filtering the loaded page.
 
 ## Sync visibility, stuck work and account removal in the desktop — 2026-11-19
 
-Accepted. Wires plan items 3, 4 and 5 and the undo, inline-unavailable and watcher
-items (9, 11, 14) of `docs/ui-wiring-plan.md`.
+Accepted.
 
 - **Sync snapshot and controls:** `sync_snapshot` (coverage, stored message count,
   downloads paused), `sync_account_now` and `set_downloads_paused` are thin commands
