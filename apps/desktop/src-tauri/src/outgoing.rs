@@ -175,7 +175,11 @@ pub async fn undo_send(
     engine: tauri::State<'_, Arc<Engine>>,
 ) -> Result<Draft, CommandError> {
     let id = parse_outgoing_id(&outgoing_id)?;
-    Ok(engine.cancel_send(AccountId(account_id), id).await?.into())
+    Ok(engine
+        .cancel_send(AccountId(account_id), id)
+        .await?
+        .draft
+        .into())
 }
 
 /// Sends a refused or uncertain message again. For an uncertain one this is the
@@ -213,7 +217,7 @@ pub async fn discard_outgoing(
 ) -> Result<Draft, CommandError> {
     let id = parse_outgoing_id(&outgoing_id)?;
     let draft = engine.discard_outgoing(AccountId(account_id), id).await?;
-    Ok(draft.into())
+    Ok(draft.draft.into())
 }
 
 #[cfg(test)]
@@ -261,7 +265,7 @@ mod tests {
         assert!(OutgoingMessage::from(listed_entry) == queued);
 
         let id = parse_outgoing_id(&queued.id).map_err(|_| "the outgoing id")?;
-        let restored = Draft::from(engine.cancel_send(AccountId(1), id).await?);
+        let restored = Draft::from(engine.cancel_send(AccountId(1), id).await?.draft);
         assert!(restored == draft("someone@example.test"));
         assert!(engine.outgoing(AccountId(1)).await?.is_empty());
         Ok(())
