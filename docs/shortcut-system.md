@@ -22,8 +22,9 @@ The command menu, help, editor and shortcut hints derive labels from the catalog
 and effective bindings. Unavailable actions explain their reason and never fall
 through to another action. Archive, trash, read state and undo are recorded by
 Rust (see [decisions](decisions.md#organizing-commands-in-the-desktop--2026-11-18));
-send remains unavailable, compose/reply/forward are session-only previews and
-stars are temporary.
+send, compose, reply and forward now use the engine's durable drafts and outgoing
+queue (see the [decision record](decisions.md#durable-drafts-in-the-desktop--2026-11-19)),
+and stars are engine organizing changes.
 
 ## Resolution and protection
 

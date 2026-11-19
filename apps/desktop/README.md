@@ -9,8 +9,9 @@ client; see `docs/development.md`). Each account's mail is stored locally by the
 engine, but synchronization does not exist yet, so a connected inbox is empty.
 Plain text is rendered as text; no email HTML or external resources are loaded.
 Send queues a message in the engine behind an undo window; stars, labels and
-mailbox navigation are engine-backed. The composer's text is an unacknowledged
-buffer held in React and is not saved on quit.
+mailbox navigation are engine-backed. The composer autosaves into the engine's
+durable drafts; its text is an unacknowledged buffer held in React until Rust
+confirms a save.
 
 From the repository root:
 
@@ -101,8 +102,9 @@ TanStack Router owns account/page/settings navigation and read loaders. Loader
 results are snapshots of Rust state. React owns theme/density/motion, dialogs,
 focus, page filtering and unsaved editing buffers; it is not an authoritative
 mail store. Composer text is an unacknowledged React buffer until Rust confirms a
-send; it is cleared only when the engine has queued the message, and kept visible
-when sending fails. Stars, labels and delivery state are Rust's.
+save; the composer says "Saved on this device" only after `save_draft` succeeds and
+keeps the text visible when saving or sending fails. Drafts, stars, labels and
+delivery state are Rust's.
 
 Run `bun run test:frontend` for deterministic error, routing/IPC and keyboard tests.
 Root `bun run verify` includes these as well as locked Cargo tests, Clippy, binding

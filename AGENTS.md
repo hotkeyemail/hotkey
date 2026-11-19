@@ -59,10 +59,11 @@ application behavior. Treat these as primary review criteria, not optional style
   IPC comparison, not blanket permission to copy its code, dependencies or flaws.
 
 The user approved the implemented [organization plan](docs/code-organization-plan.md).
-Keep this ownership model in future changes. Temporary stars/composer state is
-engine-owned; React editing buffers remain unacknowledged until a typed command
-succeeds. Session preview state is not durable. Rust owns the typed shortcut
-settings schema; browser key-event policy remains in `lib/shortcuts`.
+Keep this ownership model in future changes. Stars are engine organizing changes
+and drafts are durable engine state; React editing buffers (the composer's text)
+remain unacknowledged until `save_draft` succeeds, and only then may the interface
+say saved. Rust owns the typed shortcut settings schema; browser key-event policy
+remains in `lib/shortcuts`.
 
 Development uses Tauri → Vite with the official Tailwind Vite plugin. Do not add
 custom process supervisors or parallel CSS watchers. Root `bun run verify` includes

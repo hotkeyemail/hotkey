@@ -86,8 +86,9 @@ The framework-independent engine owns mailbox/session behavior. Desktop Rust
 owns transport, OS integration and preference persistence. Routes compose screens
 and own navigation/loading. Components present query snapshots and editing buffers.
 See the [organization plan and implementation record](code-organization-plan.md).
-The composer's text is an unacknowledged React buffer and is not durable. The Gmail
-read adapter and sync worker are described below.
+The composer's text is an unacknowledged React buffer until Rust acknowledges a
+`save_draft`; drafts are then durable engine state (see Drafts below). The Gmail read
+adapter and sync worker are described below.
 
 Regenerate Specta bindings with `bun run --cwd apps/desktop bindings`; the drift
 checker verifies `src/lib/tauri/generated/bindings.ts` without rewriting it.
@@ -163,7 +164,9 @@ screenshots and stale source-hash receipts were removed.
 
 Full VoiceOver, real IME, native HTML isolation, performance/resource measurements,
 clean-machine operation and remaining focus/shortcut acceptance work remain open.
-Builds and type checks do not establish these gates. Durable draft persistence and release readiness do not follow from local verification.
+Builds and type checks do not establish these gates. Release readiness does not
+follow from local verification, and neither do real-provider draft sync or crash
+recovery of drafts.
 
 ## Workspace housekeeping
 
@@ -370,3 +373,18 @@ and every mailbox pages like the Inbox. See the
 [decision record](decisions.md#sending-real-stars-and-mailbox-navigation-in-the-desktop--2026-11-19)
 for what moved and what is deferred. Ordinary tests use fake engines only. Sending to
 a real Gmail account, native keyboard, VoiceOver and IME checks were not performed.
+
+## Drafts in the desktop — 2026-11-19
+
+The composer autosaves into the engine's durable drafts about 600 ms after the last
+keystroke, when a field loses focus, on close and before sending. The composer reads
+"Saving…" while a save is waiting or in flight, "Saved on this device" once
+`save_draft` returned, and "Saved" once the drafts list reports the draft on the
+provider. A failed save keeps the text, says so through the shared error messages and
+offers Try again. The sidebar's Drafts entry opens `/drafts`, which lists the engine's
+stored drafts (not the Drafts mailbox's pages) with Discard and the provider status.
+Sending names a stored draft (`send_draft`); undo and discard from the outgoing queue
+reopen the restored draft by id. See the
+[decision record](decisions.md#durable-drafts-in-the-desktop--2026-11-19). Ordinary
+tests use fake engines only; real Gmail draft sync and native keyboard, VoiceOver and
+IME checks were not performed.

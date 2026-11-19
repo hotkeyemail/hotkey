@@ -307,7 +307,7 @@ not a complete native HMR acceptance test. No provider/backend was contacted.
 ## Update — 2026-11-19
 
 Stars are now engine organizing changes and the composer buffer is a React editing
-buffer, so the "Rust-owned temporary stars/composer state" rows above no longer
+buffer saved through durable engine drafts (the session preview is removed), so the "Rust-owned temporary stars/composer state" rows above no longer
 describe the desktop. Mailbox navigation uses a `mailbox` search parameter instead of
 `starred`. See the
 [decision record](decisions.md#sending-real-stars-and-mailbox-navigation-in-the-desktop--2026-11-19).
