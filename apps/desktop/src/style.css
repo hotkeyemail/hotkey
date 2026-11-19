@@ -797,8 +797,12 @@
     width: 100%;
     height: max(60vh, 360px);
     border: 1px solid var(--line);
-    border-radius: 8px;
     background: #fff;
+  }
+  .email-tools {
+    display: flex;
+    justify-content: flex-end;
+    margin-bottom: 8px;
   }
   .email-body p {
     white-space: pre-line;

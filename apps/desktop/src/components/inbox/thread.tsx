@@ -150,14 +150,16 @@ function MessageBody({ accountId, message }: { accountId: number; message: Messa
   return (
     <div className="email-body" data-selectable>
       {message.bodyComplete && message.html && (
-        <Button
-          variant="ghost"
-          size="sm"
-          aria-pressed={plainText}
-          onClick={() => setPlainText((value) => !value)}
-        >
-          {plainText ? "Show HTML" : "Show plain text"}
-        </Button>
+        <div className="email-tools">
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-pressed={plainText}
+            onClick={() => setPlainText((value) => !value)}
+          >
+            {plainText ? "Show formatted message" : "Show plain text"}
+          </Button>
+        </div>
       )}
       {message.bodyComplete && message.html && !plainText && (
         <EmailHtml
