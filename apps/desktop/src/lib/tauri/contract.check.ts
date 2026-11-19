@@ -9,8 +9,14 @@ export function verifyCommandContract() {
   commands.inbox({ accountId: 1, offset: 25, limit: 25 });
   // @ts-expect-error Settings must cross IPC as a generated structured value.
   commands.saveShortcuts("{}");
-  // @ts-expect-error A message must be sent from an account.
-  commands.sendMessage({ to: "", cc: "", bcc: "", subject: "", body: "" }, null);
+  // @ts-expect-error A stored draft is sent by the opaque ID Rust returned, not a number.
+  commands.sendDraft(1, 5, null);
+  // @ts-expect-error A draft is saved for an account, with its stored ID or null to create it.
+  commands.saveDraft({ to: "", cc: "", bcc: "", subject: "", body: "", inReplyTo: null });
+  // @ts-expect-error Drafts are named by the opaque ID Rust returned, not a number.
+  commands.discardDraft(1, 5);
+  // @ts-expect-error The session preview was replaced by stored drafts.
+  commands.updateDraft({ accountId: 1, to: "", subject: "", body: "" });
   // @ts-expect-error Outgoing messages are named by the opaque ID Rust returned, not a number.
   commands.undoSend(1, 5);
   // @ts-expect-error A mailbox page names its account and mailbox.

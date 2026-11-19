@@ -3,6 +3,7 @@ mod account_management;
 mod accounts;
 mod commands;
 mod developer;
+mod drafts;
 mod mailboxes;
 mod organize;
 mod outbox;
@@ -37,7 +38,11 @@ pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             organize::organize_message,
             outbox::mail_outbox,
             outbox::resolve_mail_operation,
-            outgoing::send_message,
+            drafts::save_draft,
+            drafts::list_drafts,
+            drafts::get_draft,
+            drafts::discard_draft,
+            outgoing::send_draft,
             outgoing::outgoing_messages,
             outgoing::undo_send,
             outgoing::send_again,

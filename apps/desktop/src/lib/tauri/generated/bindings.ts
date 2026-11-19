@@ -41,18 +41,31 @@ export const commands = {
 	mailOutbox: (accountId: number, before: string | null, options?: InvokeOptions) => typedError<OutboxPage_Serialize, CommandError>(__TAURI_INVOKE("mail_outbox", { accountId, before }, options)),
 	resolveMailOperation: (accountId: number, operationId: string, resolution: OutboxResolution, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("resolve_mail_operation", { accountId, operationId, resolution }, options)),
 	/**
-	 *  Queues `draft` to be sent after the undo window (the engine's default when
-	 *  `undo_window_seconds` is `null`). The finished message is stored before this
-	 *  returns, so it is sent even if the app quits meanwhile.
+	 *  Stores `draft`, creating it when `draft_id` is `null`, and returns its ID. The
+	 *  draft is on this device before this returns; it reaches the provider a few
+	 *  seconds after the last edit. Only the size is checked: a draft may be half written.
 	 */
-	sendMessage: (accountId: number, draft: Draft_Deserialize, undoWindowSeconds: number | null, options?: InvokeOptions) => typedError<OutgoingMessage, CommandError>(__TAURI_INVOKE("send_message", { accountId, draft, undoWindowSeconds }, options)),
+	saveDraft: (accountId: number, draftId: string | null, draft: Draft_Deserialize, options?: InvokeOptions) => typedError<string, CommandError>(__TAURI_INVOKE("save_draft", { accountId, draftId, draft }, options)),
+	/**  The account's stored drafts, most recently edited first. */
+	listDrafts: (accountId: number, options?: InvokeOptions) => typedError<DraftSummary[], CommandError>(__TAURI_INVOKE("list_drafts", { accountId }, options)),
+	/**  One stored draft, to open in the composer. */
+	getDraft: (accountId: number, draftId: string, options?: InvokeOptions) => typedError<Draft_Serialize, CommandError>(__TAURI_INVOKE("get_draft", { accountId, draftId }, options)),
+	/**  Throws a stored draft away, and has the provider's copy deleted. */
+	discardDraft: (accountId: number, draftId: string, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("discard_draft", { accountId, draftId }, options)),
+	/**
+	 *  Queues a stored draft to be sent after the undo window (the engine's default when
+	 *  `undo_window_seconds` is `null`). The draft leaves the drafts and the finished
+	 *  message is stored before this returns, so it is sent even if the app quits meanwhile.
+	 *  Recipients are checked here, not when the draft is saved.
+	 */
+	sendDraft: (accountId: number, draftId: string, undoWindowSeconds: number | null, options?: InvokeOptions) => typedError<OutgoingMessage, CommandError>(__TAURI_INVOKE("send_draft", { accountId, draftId, undoWindowSeconds }, options)),
 	/**  Everything unsent for the account, then recently sent mail, newest first. */
 	outgoingMessages: (accountId: number, options?: InvokeOptions) => typedError<OutgoingMessage[], CommandError>(__TAURI_INVOKE("outgoing_messages", { accountId }, options)),
 	/**
-	 *  Takes a message back while it still waits for its undo window to end, and returns
-	 *  its draft.
+	 *  Takes a message back while it still waits for its undo window to end. It returns to
+	 *  the stored drafts; the result names the draft to reopen.
 	 */
-	undoSend: (accountId: number, outgoingId: string, options?: InvokeOptions) => typedError<Draft_Serialize, CommandError>(__TAURI_INVOKE("undo_send", { accountId, outgoingId }, options)),
+	undoSend: (accountId: number, outgoingId: string, options?: InvokeOptions) => typedError<RestoredDraft_Serialize, CommandError>(__TAURI_INVOKE("undo_send", { accountId, outgoingId }, options)),
 	/**
 	 *  Sends a refused or uncertain message again. For an uncertain one this is the
 	 *  person's explicit choice to risk a duplicate.
@@ -60,8 +73,11 @@ export const commands = {
 	sendAgain: (accountId: number, outgoingId: string, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("send_again", { accountId, outgoingId }, options)),
 	/**  Records the person's word that an uncertain message did go out. */
 	markSent: (accountId: number, outgoingId: string, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("mark_sent", { accountId, outgoingId }, options)),
-	/**  Removes a refused or uncertain message from the queue and returns its draft. */
-	discardOutgoing: (accountId: number, outgoingId: string, options?: InvokeOptions) => typedError<Draft_Serialize, CommandError>(__TAURI_INVOKE("discard_outgoing", { accountId, outgoingId }, options)),
+	/**
+	 *  Removes a refused or uncertain message from the queue. It returns to the stored
+	 *  drafts; the result names the draft to reopen.
+	 */
+	discardOutgoing: (accountId: number, outgoingId: string, options?: InvokeOptions) => typedError<RestoredDraft_Serialize, CommandError>(__TAURI_INVOKE("discard_outgoing", { accountId, outgoingId }, options)),
 	draftReply: (accountId: number, messageId: number, mode: ReplyMode, options?: InvokeOptions) => typedError<Draft_Serialize, CommandError>(__TAURI_INVOKE("draft_reply", { accountId, messageId, mode }, options)),
 	loadShortcuts: (options?: InvokeOptions) => typedError<ShortcutConfig | null, ShortcutStorageError>(__TAURI_INVOKE("load_shortcuts", undefined, options)),
 	saveShortcuts: (config: ShortcutConfig, options?: InvokeOptions) => typedError<null, ShortcutStorageError>(__TAURI_INVOKE("save_shortcuts", { config }, options)),
@@ -139,13 +155,34 @@ export type DeveloperError = { kind: "debugBuildRequired" };
 
 /**
  *  What the person writes. Recipient fields are comma-separated text as typed; the
- *  engine reads and checks them when the message is sent. Message content: no `Debug`.
+ *  engine reads and checks them only when the message is sent. Message content: no
+ *  `Debug`.
  */
 export type Draft = Draft_Serialize | Draft_Deserialize;
 
+/**  One stored draft for a list. Message content: no `Debug`. */
+export type DraftSummary = {
+	/**  Opaque; send it back to name this draft. */
+	id: string,
+	subject: string,
+	/**  The To line as the person typed it. */
+	recipients: string,
+	/**
+	 *  When it was last edited, in Unix milliseconds, carried as a string to
+	 *  preserve the engine's integer.
+	 */
+	updatedAt: string,
+	/**
+	 *  Whether the provider holds the draft as last edited. A draft saved a moment ago
+	 *  is stored on this device only until the engine has pushed it.
+	 */
+	onProvider: boolean,
+};
+
 /**
  *  What the person writes. Recipient fields are comma-separated text as typed; the
- *  engine reads and checks them when the message is sent. Message content: no `Debug`.
+ *  engine reads and checks them only when the message is sent. Message content: no
+ *  `Debug`.
  */
 export type Draft_Deserialize = {
 	to: string,
@@ -159,7 +196,8 @@ export type Draft_Deserialize = {
 
 /**
  *  What the person writes. Recipient fields are comma-separated text as typed; the
- *  engine reads and checks them when the message is sent. Message content: no `Debug`.
+ *  engine reads and checks them only when the message is sent. Message content: no
+ *  `Debug`.
  */
 export type Draft_Serialize = {
 	to: string,
@@ -346,6 +384,35 @@ export type RemoteRevocation = "notNeeded" | "revoked" |
 "failed";
 
 export type ReplyMode = "reply" | "all" | "forward";
+
+/**
+ *  A stored draft put back among the drafts by an undo or a discard from the outgoing
+ *  queue. The composer reopens it by `id`, so the provider copy is not duplicated.
+ *  Message content: no `Debug`.
+ */
+export type RestoredDraft = RestoredDraft_Serialize | RestoredDraft_Deserialize;
+
+/**
+ *  A stored draft put back among the drafts by an undo or a discard from the outgoing
+ *  queue. The composer reopens it by `id`, so the provider copy is not duplicated.
+ *  Message content: no `Debug`.
+ */
+export type RestoredDraft_Deserialize = {
+	/**  Opaque; send it back to name this draft. */
+	id: string,
+	draft: Draft_Deserialize,
+};
+
+/**
+ *  A stored draft put back among the drafts by an undo or a discard from the outgoing
+ *  queue. The composer reopens it by `id`, so the provider copy is not duplicated.
+ *  Message content: no `Debug`.
+ */
+export type RestoredDraft_Serialize = {
+	/**  Opaque; send it back to name this draft. */
+	id: string,
+	draft: Draft_Serialize,
+};
 
 export type ShortcutCommandId = "exitSettings" | "listTop" | "toggleSidebar" | "commands" | "compose" | "settings" | "shortcuts" | "inbox" | "filter" | "next" | "previous" | "first" | "last" | "reply" | "replyAll" | "forward" | "star" | "archive" | "trash" | "toggleRead" | "markRead" | "markUnread" | "undo" | "send" | "toggleBold" | "toggleItalic" | "insertLink" | "toggleInlineCode" | "toggleBulletedList" | "toggleNumberedList" | "toggleQuote" | "indentListItem" | "outdentListItem";
 

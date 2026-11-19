@@ -1,7 +1,7 @@
 //! Transport for starting a reply, reply-all or forward from a stored message.
 //!
 //! The engine fills in the recipients, subject and threading; the composer starts
-//! from the returned draft. Nothing is stored until the draft is sent.
+//! from the returned draft. Nothing is stored until the composer saves it.
 use std::sync::Arc;
 
 use hotkey_engine::{AccountId, Engine, MessageId, MessageTarget};
@@ -9,7 +9,7 @@ use serde::Deserialize;
 use specta::Type;
 
 use crate::commands::CommandError;
-use crate::outgoing::Draft;
+use crate::drafts::Draft;
 
 #[derive(Clone, Copy, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]

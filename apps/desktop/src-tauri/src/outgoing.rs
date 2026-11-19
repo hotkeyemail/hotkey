@@ -1,4 +1,4 @@
-//! Transport for sending mail: queueing a message behind its undo window, listing
+//! Transport for sending mail: queueing a stored draft behind its undo window, listing
 //! what is outgoing, and the person's decisions about it (undo, send again, mark as
 //! sent, discard).
 //!
@@ -9,52 +9,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use hotkey_engine::{
-    AccountId, DEFAULT_UNDO_WINDOW, Engine, MessageId, OutgoingEntry, OutgoingId, OutgoingState,
+    AccountId, DEFAULT_UNDO_WINDOW, Engine, OutgoingEntry, OutgoingId, OutgoingState,
 };
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use specta::Type;
 
 use crate::commands::CommandError;
-
-/// What the person writes. Recipient fields are comma-separated text as typed; the
-/// engine reads and checks them when the message is sent. Message content: no `Debug`.
-#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct Draft {
-    pub to: String,
-    pub cc: String,
-    pub bcc: String,
-    pub subject: String,
-    pub body: String,
-    /// The message this one answers; it threads the reply.
-    pub in_reply_to: Option<u32>,
-}
-
-impl From<Draft> for hotkey_engine::Draft {
-    fn from(draft: Draft) -> Self {
-        Self {
-            to: draft.to,
-            cc: draft.cc,
-            bcc: draft.bcc,
-            subject: draft.subject,
-            body: draft.body,
-            in_reply_to: draft.in_reply_to.map(MessageId),
-        }
-    }
-}
-
-impl From<hotkey_engine::Draft> for Draft {
-    fn from(draft: hotkey_engine::Draft) -> Self {
-        Self {
-            to: draft.to,
-            cc: draft.cc,
-            bcc: draft.bcc,
-            subject: draft.subject,
-            body: draft.body,
-            in_reply_to: draft.in_reply_to.map(|message| message.0),
-        }
-    }
-}
+use crate::drafts::{RestoredDraft, parse_draft_id};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -137,20 +98,35 @@ fn parse_outgoing_id(value: &str) -> Result<OutgoingId, CommandError> {
     }
 }
 
-/// Queues `draft` to be sent after the undo window (the engine's default when
-/// `undo_window_seconds` is `null`). The finished message is stored before this
-/// returns, so it is sent even if the app quits meanwhile.
+/// Queues a stored draft to be sent after the undo window (the engine's default when
+/// `undo_window_seconds` is `null`). The draft leaves the drafts and the finished
+/// message is stored before this returns, so it is sent even if the app quits meanwhile.
+/// Recipients are checked here, not when the draft is saved.
 #[tauri::command]
 #[specta::specta]
-pub async fn send_message(
+pub async fn send_draft(
     account_id: u32,
-    draft: Draft,
+    draft_id: String,
     undo_window_seconds: Option<u32>,
     engine: tauri::State<'_, Arc<Engine>>,
 ) -> Result<OutgoingMessage, CommandError> {
-    let draft = hotkey_engine::Draft::from(draft);
-    let window = undo_window(undo_window_seconds);
-    let entry = engine.send(AccountId(account_id), &draft, window).await?;
+    queue_draft(
+        &engine,
+        account_id,
+        &draft_id,
+        undo_window(undo_window_seconds),
+    )
+    .await
+}
+
+async fn queue_draft(
+    engine: &Engine,
+    account_id: u32,
+    draft_id: &str,
+    window: Duration,
+) -> Result<OutgoingMessage, CommandError> {
+    let id = parse_draft_id(draft_id)?;
+    let entry = engine.send_draft(AccountId(account_id), id, window).await?;
     Ok(entry.into())
 }
 
@@ -165,21 +141,17 @@ pub async fn outgoing_messages(
     Ok(entries.into_iter().map(OutgoingMessage::from).collect())
 }
 
-/// Takes a message back while it still waits for its undo window to end, and returns
-/// its draft.
+/// Takes a message back while it still waits for its undo window to end. It returns to
+/// the stored drafts; the result names the draft to reopen.
 #[tauri::command]
 #[specta::specta]
 pub async fn undo_send(
     account_id: u32,
     outgoing_id: String,
     engine: tauri::State<'_, Arc<Engine>>,
-) -> Result<Draft, CommandError> {
+) -> Result<RestoredDraft, CommandError> {
     let id = parse_outgoing_id(&outgoing_id)?;
-    Ok(engine
-        .cancel_send(AccountId(account_id), id)
-        .await?
-        .draft
-        .into())
+    Ok(engine.cancel_send(AccountId(account_id), id).await?.into())
 }
 
 /// Sends a refused or uncertain message again. For an uncertain one this is the
@@ -207,22 +179,24 @@ pub async fn mark_sent(
     Ok(engine.mark_sent(AccountId(account_id), id).await?)
 }
 
-/// Removes a refused or uncertain message from the queue and returns its draft.
+/// Removes a refused or uncertain message from the queue. It returns to the stored
+/// drafts; the result names the draft to reopen.
 #[tauri::command]
 #[specta::specta]
 pub async fn discard_outgoing(
     account_id: u32,
     outgoing_id: String,
     engine: tauri::State<'_, Arc<Engine>>,
-) -> Result<Draft, CommandError> {
+) -> Result<RestoredDraft, CommandError> {
     let id = parse_outgoing_id(&outgoing_id)?;
-    let draft = engine.discard_outgoing(AccountId(account_id), id).await?;
-    Ok(draft.draft.into())
+    let restored = engine.discard_outgoing(AccountId(account_id), id).await?;
+    Ok(restored.into())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::drafts::Draft;
     use crate::test_mail::engine_with_mail;
 
     fn draft(to: &str) -> Draft {
@@ -234,20 +208,26 @@ mod tests {
         }
     }
 
+    /// Stores `draft` and queues it, as the composer does.
     async fn queue(
         engine: &Engine,
         account_id: u32,
         draft: Draft,
     ) -> Result<OutgoingMessage, CommandError> {
-        let draft = hotkey_engine::Draft::from(draft);
-        let entry = engine
-            .send(AccountId(account_id), &draft, undo_window(None))
+        let draft_id = engine
+            .save_draft(AccountId(account_id), None, &draft.into())
             .await?;
-        Ok(entry.into())
+        queue_draft(
+            engine,
+            account_id,
+            &draft_id.0.to_string(),
+            undo_window(None),
+        )
+        .await
     }
 
     #[tokio::test]
-    async fn a_queued_message_can_be_undone_and_returns_its_draft()
+    async fn a_queued_message_can_be_undone_and_returns_to_the_stored_drafts()
     -> Result<(), Box<dyn std::error::Error>> {
         let mail = engine_with_mail(&[(1, 0)]).await?;
         let engine = &mail.engine;
@@ -265,9 +245,17 @@ mod tests {
         assert!(OutgoingMessage::from(listed_entry) == queued);
 
         let id = parse_outgoing_id(&queued.id).map_err(|_| "the outgoing id")?;
-        let restored = Draft::from(engine.cancel_send(AccountId(1), id).await?.draft);
-        assert!(restored == draft("someone@example.test"));
+        assert!(
+            engine.drafts(AccountId(1)).await?.is_empty(),
+            "a queued message is no longer a draft"
+        );
+
+        let restored = RestoredDraft::from(engine.cancel_send(AccountId(1), id).await?);
+        assert!(restored.draft == draft("someone@example.test"));
         assert!(engine.outgoing(AccountId(1)).await?.is_empty());
+        let stored = engine.drafts(AccountId(1)).await?;
+        assert_eq!(stored.len(), 1);
+        assert_eq!(stored[0].id.0.to_string(), restored.id);
         Ok(())
     }
 
@@ -291,7 +279,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn sending_rejects_unreadable_or_missing_recipients_and_unknown_accounts()
+    async fn sending_rejects_unreadable_or_missing_recipients_and_unknown_drafts()
     -> Result<(), Box<dyn std::error::Error>> {
         let mail = engine_with_mail(&[(1, 0)]).await?;
         let engine = &mail.engine;
@@ -305,17 +293,17 @@ mod tests {
                 "{recipients:?} must be rejected"
             );
         }
+        // A refused send leaves the draft stored, so no text is lost.
+        assert_eq!(engine.drafts(AccountId(1)).await?.len(), 3);
+        for unknown in ["999", "not-an-id"] {
+            assert!(matches!(
+                queue_draft(engine, 1, unknown, undo_window(None)).await,
+                Err(CommandError::OperationUnavailable)
+            ));
+        }
         assert!(matches!(
-            queue(engine, 99, draft("someone@example.test")).await,
+            queue_draft(engine, 99, "1", undo_window(None)).await,
             Err(CommandError::UnknownAccount)
-        ));
-        let oversized = Draft {
-            body: "x".repeat(2 * 1024 * 1024),
-            ..draft("someone@example.test")
-        };
-        assert!(matches!(
-            queue(engine, 1, oversized).await,
-            Err(CommandError::MessageTooLarge)
         ));
         assert!(engine.outgoing(AccountId(1)).await?.is_empty());
         Ok(())
@@ -391,18 +379,5 @@ mod tests {
         assert_eq!(undo_window(None), DEFAULT_UNDO_WINDOW);
         assert_eq!(undo_window(Some(0)), Duration::ZERO);
         assert_eq!(undo_window(Some(30)), Duration::from_secs(30));
-    }
-
-    #[test]
-    fn drafts_use_the_documented_wire_format() -> Result<(), serde_json::Error> {
-        let draft: Draft = serde_json::from_str(
-            r#"{"to":"a@example.test","cc":"","bcc":"","subject":"S","body":"B","inReplyTo":4}"#,
-        )?;
-        assert_eq!(draft.in_reply_to, Some(4));
-        let unknown_field = serde_json::from_str::<Draft>(
-            r#"{"to":"","cc":"","bcc":"","subject":"","body":"","inReplyTo":null,"from":"x"}"#,
-        );
-        assert!(unknown_field.is_err());
-        Ok(())
     }
 }
