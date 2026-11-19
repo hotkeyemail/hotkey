@@ -43,6 +43,8 @@
     "allow-mark-sent",
     "allow-discard-outgoing",
     "allow-draft-reply",
+    "allow-set-quit-flush-ready",
+    "allow-finish-quit",
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "allow-load-shortcuts",

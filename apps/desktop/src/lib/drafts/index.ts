@@ -12,6 +12,7 @@ import {
   type Draft_Deserialize,
   type Draft_Serialize,
   type DraftSummary,
+  events,
 } from "../tauri/generated/bindings";
 import { readCommand, settleCommand } from "../tauri/result";
 
@@ -97,6 +98,42 @@ export function discardDraftMutation(
 export function useDiscardDraft() {
   const queryClient = useQueryClient();
   return useMutation(discardDraftMutation(queryClient));
+}
+
+/**
+ * Saves the composer's text when the window closes or the app quits.
+ *
+ * The text is an unacknowledged buffer in the page, so Rust cannot save it itself. While
+ * this is registered Rust holds a close or quit, tells the page, and exits only when the
+ * page reports `finishQuit`. If `saveUnsavedText` resolves `false` the text could not be
+ * stored: the app stays open so the composer can show why, instead of losing it. A page
+ * that never answers is abandoned by Rust after a few seconds. Returns the function that
+ * stops listening.
+ */
+export function observeQuitRequests(saveUnsavedText: () => Promise<boolean>): () => void {
+  let active = true;
+  const subscription = events.quitRequested.listen(async () => {
+    let saved = false;
+    try {
+      saved = await saveUnsavedText();
+    } catch {
+      saved = false;
+    }
+    await commands.finishQuit(saved).catch(() => undefined);
+  });
+  // Rust waits for the page only once it is certain to be listening.
+  void subscription
+    .then(() => {
+      if (active) {
+        void commands.setQuitFlushReady(true).catch(() => undefined);
+      }
+    })
+    .catch(() => undefined);
+  return () => {
+    active = false;
+    void commands.setQuitFlushReady(false).catch(() => undefined);
+    void subscription.then((unlisten) => unlisten()).catch(() => undefined);
+  };
 }
 
 /** Whether Rust reports the provider as holding the named draft as last edited. */

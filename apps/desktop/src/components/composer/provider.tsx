@@ -1,13 +1,27 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
-import { createContext, type ReactNode, useContext, useMemo, useRef, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   COMPOSER_UNSAVED_MESSAGE,
   type ComposerSnapshot,
   DraftSaver,
   EMPTY_DRAFT,
 } from "../../lib/composer";
-import { getDraft, reloadDrafts, saveDraft, useDiscardDraft } from "../../lib/drafts";
+import {
+  getDraft,
+  observeQuitRequests,
+  reloadDrafts,
+  saveDraft,
+  useDiscardDraft,
+} from "../../lib/drafts";
 import { describeError } from "../../lib/error";
 import { useAccounts } from "../../lib/mail";
 import {
@@ -98,6 +112,9 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
   // The controls are created once; this keeps them reading the latest viewed account.
   const latestViewedAccount = useRef(viewedAccountId);
   latestViewedAccount.current = viewedAccountId;
+
+  // Closing the window or quitting saves the text still waiting for its pause in typing.
+  useEffect(() => observeQuitRequests(async () => (await saverRef.current?.flush()) ?? true), []);
 
   const { setOverlay } = ui;
   const { mutateAsync: takeBack } = takeBackMessage;
