@@ -43,7 +43,8 @@ impl Engine {
     }
 
     /// Starts synchronizing an open account with `provider`, replacing any
-    /// worker already running for it. Events go to `observer`.
+    /// worker already running for it. Settings given to
+    /// [`Engine::update_sync_settings`] win over `settings`. Events go to `observer`.
     ///
     /// # Errors
     /// Returns `UnknownAccount` or `SourceUnavailable`.
@@ -57,6 +58,7 @@ impl Engine {
         let _membership = self.membership.lock().await;
         let store = self.find_account(account)?.store_or_unavailable()?;
         self.stop_sync(account).await;
+        let settings = self.latest_sync_settings().unwrap_or(settings);
         let worker = Worker::spawn(account, store, provider, settings, observer);
         self.workers.lock().await.insert(account, worker);
         Ok(())
@@ -125,6 +127,13 @@ impl Engine {
         }
     }
 
+    fn latest_sync_settings(&self) -> Option<SyncSettings> {
+        *self
+            .updated_sync_settings
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     /// Gives every running worker new settings without restarting it. Poll interval,
     /// uncertain-send re-check and draft push delay apply from the worker's next step.
     ///
@@ -133,6 +142,10 @@ impl Engine {
     /// changes.
     pub async fn update_sync_settings(&self, settings: SyncSettings) -> Result<(), SyncFailure> {
         pass::validate(settings)?;
+        *self
+            .updated_sync_settings
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(settings);
         for worker in self.workers.lock().await.values() {
             worker.update_settings(settings);
         }

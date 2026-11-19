@@ -263,6 +263,9 @@ pub struct Engine {
     membership: tokio::sync::Mutex<()>,
     /// Running synchronization workers, at most one per account.
     workers: tokio::sync::Mutex<BTreeMap<AccountId, sync::Worker>>,
+    /// The settings last given to [`Engine::update_sync_settings`]; workers started
+    /// afterwards use them instead of the ones their caller read at launch.
+    updated_sync_settings: std::sync::Mutex<Option<SyncSettings>>,
     mail_revisions: tokio::sync::watch::Sender<BTreeMap<AccountId, u64>>,
 }
 
@@ -276,6 +279,7 @@ impl Engine {
             accounts: RwLock::default(),
             membership: tokio::sync::Mutex::default(),
             workers: tokio::sync::Mutex::default(),
+            updated_sync_settings: std::sync::Mutex::default(),
             mail_revisions,
         }
     }
