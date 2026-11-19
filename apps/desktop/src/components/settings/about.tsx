@@ -1,6 +1,7 @@
 import { Button } from "@hotkey/ui";
 import { ArrowUpRightIcon as ArrowUpRight } from "@hotkey/ui/icons";
 import { useQuery } from "@tanstack/react-query";
+import appIcon from "../../../src-tauri/icons/icon.png";
 import { appInfoQuery } from "../../lib/preferences";
 import { useUiPreferences } from "../ui-preferences";
 
@@ -10,10 +11,10 @@ export function AboutSettings() {
   return (
     <>
       <div className="about-identity">
-        <span className="about-mark">H</span>
-        <h3>hotkey</h3>
+        <img src={appIcon} alt="" width={80} height={80} />
+        <h3>Hotkey</h3>
         {info.data && <span className="version-pill">{info.data.version} · alpha</span>}
-        <p>A fast, keyboard-driven home for your email.</p>
+        <p>The email client for what's next.</p>
       </div>
       <div className="settings-group">
         <div className="setting-row">
@@ -30,9 +31,15 @@ export function AboutSettings() {
         </div>
       </div>
       <p className="fine-print">
-        An early alpha. Hotkey connects to Gmail, syncs your mail to this device, sends with undo
-        and keeps drafts. It has not yet passed the production acceptance checks for accessibility,
-        message rendering and performance.
+        A keyboard-driven email client for technical people and developers. Hotkey connects directly
+        to Gmail and keeps downloaded mail, search and drafts available offline. Sending and queued
+        changes resume when connected. No Hotkey account is required.
+      </p>
+      <p className="fine-print">
+        Early alpha. Multiple accounts, conversations, attachments and HTML reading are available.
+        Undo send holds a message before delivery; it cannot recall delivered mail. AI and public
+        extensions are planned. Accessibility, native message isolation and performance acceptance
+        checks remain open.
       </p>
       <Button variant="outline" onClick={() => app.setOverlay("shortcuts")}>
         Explore keyboard shortcuts

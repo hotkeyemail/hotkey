@@ -1226,14 +1226,7 @@
     gap: 16px;
     margin: 5px 0 30px;
   }
-  .about-mark {
-    display: grid;
-    place-items: center;
-    width: 48px;
-    height: 48px;
-    font-size: 26px;
-    border: 1px solid var(--text);
-  }
+
   .about-identity h3 {
     font-size: 26px;
     letter-spacing: -1px;
