@@ -179,6 +179,51 @@ impl AccountStore {
         row.map(|row| message_from_row(row, &roles)).transpose()
     }
 
+    /// Every message of a thread, oldest first; none when the thread does not exist.
+    pub(crate) async fn thread_messages(
+        &self,
+        thread: ThreadId,
+    ) -> Result<Vec<Message>, StoreError> {
+        let thread_id = i64::from(thread.0);
+        let mut reader = self.readers.begin().await?;
+        let roles = role_mailboxes(&mut reader).await?;
+        let rows = sqlx::query_as!(
+            FullRow,
+            r#"SELECT message_id AS "message_id!", thread_id, received_at, sender_name,
+                      sender_address, subject, body, body_complete, to_recipients,
+                      cc_recipients, unread,
+                      (SELECT group_concat(mailbox_id) FROM message_mailboxes AS membership
+                       WHERE membership.message_id = messages.message_id) AS "mailbox_ids?: String"
+               FROM messages WHERE thread_id = ?
+               ORDER BY received_at, message_id"#,
+            thread_id
+        )
+        .fetch_all(&mut *reader)
+        .await?;
+        reader.commit().await?;
+        rows.into_iter()
+            .map(|row| message_from_row(row, &roles))
+            .collect()
+    }
+
+    /// The IDs of a thread's messages, oldest first.
+    pub(crate) async fn thread_message_ids(
+        &self,
+        thread: ThreadId,
+    ) -> Result<Vec<MessageId>, StoreError> {
+        let thread_id = i64::from(thread.0);
+        let rows = sqlx::query_scalar!(
+            r#"SELECT message_id AS "message_id!" FROM messages
+               WHERE thread_id = ? ORDER BY received_at, message_id"#,
+            thread_id
+        )
+        .fetch_all(&self.readers)
+        .await?;
+        rows.into_iter()
+            .map(|id| id_from_column(id).map(MessageId))
+            .collect()
+    }
+
     /// Puts a message whose body is missing at the front of the download queue.
     /// Returns whether the message exists and still lacks its body.
     pub(crate) async fn request_body(&self, id: MessageId) -> Result<bool, StoreError> {

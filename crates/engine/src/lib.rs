@@ -7,6 +7,7 @@
 //! than putting network I/O in these methods.
 
 pub mod account;
+mod conversations;
 mod drafts;
 mod mailbox;
 pub mod mime;
@@ -20,7 +21,9 @@ mod reply;
 mod search;
 mod store;
 mod sync;
+mod threads;
 
+pub use conversations::{Conversation, ConversationPage, ConversationScope, MailboxUnreadCount};
 pub use drafts::{DraftEntry, DraftId};
 pub use mailbox::{Mailbox, MailboxId, NewMailbox, Role};
 pub use organize::{Change, Command, Folder, MessageState, Outcome};
@@ -35,6 +38,7 @@ pub use reply::ReplyMode;
 pub use search::{MAX_SEARCH_RESULTS, SearchResults};
 pub use store::database;
 pub use sync::{SyncActivity, SyncCoverage, SyncEvent, SyncFailure, SyncObserver, SyncSettings};
+pub use threads::{RecordedChange, ThreadOutcome};
 
 use std::collections::BTreeMap;
 use std::fmt;

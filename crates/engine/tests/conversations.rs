@@ -1,0 +1,483 @@
+//! Conversation lists, thread reading, thread organizing and unread counts.
+mod common;
+
+use common::{FULL_ACCESS, TestEngine, TestResult, label_mailboxes, profile, synthetic_message};
+use hotkey_engine::{
+    AccountId, Change, ConversationPage, ConversationScope, Engine, Error, Folder, MailboxId,
+    MessageId, NewMessage, PageCursor, PagePosition, PageRequest, ThreadId,
+};
+
+const ACCOUNT: AccountId = AccountId(1);
+const OTHER_ACCOUNT: AccountId = AccountId(2);
+
+/// An account with an Inbox (mailbox 1) and Trash (mailbox 2), and no mail yet.
+async fn open_account(test: &TestEngine, account: AccountId) -> Result<[MailboxId; 2], Error> {
+    test.engine
+        .open_account(account, profile("Test", FULL_ACCESS))
+        .await?;
+    let mailboxes = test
+        .engine
+        .add_mailboxes(account, &label_mailboxes())
+        .await?;
+    Ok([mailboxes[0], mailboxes[1]])
+}
+
+fn message(received_at: i64, thread: Option<&str>, mailboxes: &[MailboxId]) -> NewMessage {
+    NewMessage {
+        received_at,
+        provider_thread: thread.map(str::to_owned),
+        subject: format!("Subject {received_at}"),
+        ..synthetic_message(1, "Test", mailboxes)
+    }
+}
+
+fn newest(limit: u32) -> Result<PageRequest, Error> {
+    PageRequest::newest(limit)
+}
+
+fn inbox_of(account: AccountId) -> ConversationScope {
+    ConversationScope::Mailbox {
+        account,
+        mailbox: None,
+    }
+}
+
+fn arrivals(page: &ConversationPage) -> Vec<i64> {
+    page.conversations
+        .iter()
+        .map(|conversation| conversation.latest.received_at)
+        .collect()
+}
+
+fn cursor_of(page: &ConversationPage, newer: bool) -> Result<PageCursor, &'static str> {
+    let cursor = if newer { page.newer } else { page.older };
+    cursor.ok_or("the page has a neighbor")
+}
+
+#[tokio::test]
+async fn a_thread_is_one_row_showing_its_newest_message_in_the_mailbox() -> TestResult {
+    let test = TestEngine::new();
+    let [inbox, trash] = open_account(&test, ACCOUNT).await?;
+    test.engine
+        .add_messages(
+            ACCOUNT,
+            &[
+                message(10, Some("thread-a"), &[inbox]),
+                message(20, Some("thread-a"), &[inbox]),
+                message(30, Some("thread-a"), &[inbox]),
+                message(25, Some("thread-b"), &[inbox]),
+                // Newer than anything in the Inbox, but not in the Inbox itself.
+                message(40, Some("thread-c"), &[inbox]),
+                message(50, Some("thread-c"), &[trash]),
+                message(5, None, &[inbox]),
+            ],
+        )
+        .await?;
+
+    let page = test
+        .engine
+        .conversation_page(inbox_of(ACCOUNT), newest(10)?)
+        .await?;
+
+    assert_eq!(arrivals(&page), [40, 30, 25, 5]);
+    assert_eq!(page.total, 4);
+    let counts: Vec<(u32, u32)> = page
+        .conversations
+        .iter()
+        .map(|conversation| (conversation.message_count, conversation.unread_count))
+        .collect();
+    // Thread C counts its Trash message too: the reader shows the whole thread.
+    assert_eq!(counts, [(2, 2), (3, 3), (1, 1), (1, 1)]);
+    assert!(page.conversations.iter().all(|c| c.account_id == ACCOUNT));
+    Ok(())
+}
+
+#[tokio::test]
+async fn conversation_pages_walk_older_and_back_without_gaps() -> TestResult {
+    let test = TestEngine::new();
+    let [inbox, _] = open_account(&test, ACCOUNT).await?;
+    let messages: Vec<NewMessage> = (1..=5)
+        .map(|index| message(index * 10, Some(&format!("thread-{index}")), &[inbox]))
+        .collect();
+    test.engine.add_messages(ACCOUNT, &messages).await?;
+
+    let first = test
+        .engine
+        .conversation_page(inbox_of(ACCOUNT), newest(2)?)
+        .await?;
+    assert_eq!(arrivals(&first), [50, 40]);
+    assert!(first.newer.is_none());
+    let second = test
+        .engine
+        .conversation_page(
+            inbox_of(ACCOUNT),
+            PageRequest::new(PagePosition::OlderThan(cursor_of(&first, false)?), 2)?,
+        )
+        .await?;
+    assert_eq!(arrivals(&second), [30, 20]);
+    let third = test
+        .engine
+        .conversation_page(
+            inbox_of(ACCOUNT),
+            PageRequest::new(PagePosition::OlderThan(cursor_of(&second, false)?), 2)?,
+        )
+        .await?;
+    assert_eq!(arrivals(&third), [10]);
+    assert!(third.older.is_none());
+
+    // Back from the last page: the nearest newer conversations, then the start.
+    let back = test
+        .engine
+        .conversation_page(
+            inbox_of(ACCOUNT),
+            PageRequest::new(PagePosition::NewerThan(cursor_of(&third, true)?), 2)?,
+        )
+        .await?;
+    assert_eq!(arrivals(&back), [30, 20]);
+    let start = test
+        .engine
+        .conversation_page(
+            inbox_of(ACCOUNT),
+            PageRequest::new(PagePosition::NewerThan(cursor_of(&back, true)?), 2)?,
+        )
+        .await?;
+    assert_eq!(arrivals(&start), [50, 40]);
+    assert!(start.newer.is_none());
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_unread_filter_keeps_conversations_with_unread_mail() -> TestResult {
+    let test = TestEngine::new();
+    let [inbox, _] = open_account(&test, ACCOUNT).await?;
+    let ids = test
+        .engine
+        .add_messages(
+            ACCOUNT,
+            &[
+                message(10, Some("thread-a"), &[inbox]),
+                message(20, Some("thread-a"), &[inbox]),
+                message(30, Some("thread-b"), &[inbox]),
+            ],
+        )
+        .await?;
+    // Thread A keeps one unread message, so it stays; thread B is fully read.
+    mark_read(&test.engine, ids[0]).await?;
+    mark_read(&test.engine, ids[2]).await?;
+
+    let unread = test
+        .engine
+        .conversation_page(inbox_of(ACCOUNT), newest(10)?.unread_only(true))
+        .await?;
+
+    assert_eq!(arrivals(&unread), [20]);
+    assert_eq!(unread.total, 1);
+    assert_eq!(unread.conversations[0].unread_count, 1);
+    Ok(())
+}
+
+async fn mark_read(engine: &Engine, message: MessageId) -> Result<(), Error> {
+    let command = hotkey_engine::Command {
+        target: common::target(ACCOUNT.0, message.0),
+        change: Change::SetUnread(false),
+    };
+    engine.execute(command).await.map(|_| ())
+}
+
+#[tokio::test]
+async fn a_single_account_list_reports_unknown_mailboxes_and_foreign_cursors() -> TestResult {
+    let test = TestEngine::new();
+    open_account(&test, ACCOUNT).await?;
+    open_account(&test, OTHER_ACCOUNT).await?;
+
+    let unknown_mailbox = ConversationScope::Mailbox {
+        account: ACCOUNT,
+        mailbox: Some(MailboxId(999)),
+    };
+    let result = test
+        .engine
+        .conversation_page(unknown_mailbox, newest(10)?)
+        .await;
+    assert!(matches!(result, Err(Error::MailboxNotFound)));
+
+    let foreign = PagePosition::OlderThan(PageCursor {
+        received_at: 0,
+        account_id: OTHER_ACCOUNT,
+        message_id: MessageId(1),
+    });
+    let result = test
+        .engine
+        .conversation_page(inbox_of(ACCOUNT), PageRequest::new(foreign, 10)?)
+        .await;
+    assert!(matches!(result, Err(Error::InvalidPage)));
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_unified_inbox_merges_accounts_and_pages_across_equal_arrival_times() -> TestResult {
+    let test = TestEngine::new();
+    let [first_inbox, _] = open_account(&test, ACCOUNT).await?;
+    let [second_inbox, _] = open_account(&test, OTHER_ACCOUNT).await?;
+    // Three conversations in each account arrive at the same instant, with a newer and
+    // an older one around them, so the page boundary falls inside the tie.
+    for (account, inbox) in [(ACCOUNT, first_inbox), (OTHER_ACCOUNT, second_inbox)] {
+        let messages: Vec<NewMessage> = [200, 100, 100, 100, 50]
+            .into_iter()
+            .enumerate()
+            .map(|(index, received_at)| {
+                message(received_at, Some(&format!("thread-{index}")), &[inbox])
+            })
+            .collect();
+        test.engine.add_messages(account, &messages).await?;
+    }
+
+    let mut seen = Vec::new();
+    let mut position = PagePosition::Newest;
+    for _ in 0..10 {
+        let page = test
+            .engine
+            .conversation_page(
+                ConversationScope::UnifiedInbox,
+                PageRequest::new(position, 3)?,
+            )
+            .await?;
+        assert_eq!(page.total, 10);
+        seen.extend(page.conversations.iter().map(|conversation| {
+            (
+                conversation.latest.received_at,
+                conversation.account_id,
+                conversation.latest.id,
+            )
+        }));
+        match page.older {
+            Some(cursor) => position = PagePosition::OlderThan(cursor),
+            None => break,
+        }
+    }
+
+    // Newest first; among equal arrival times the later account, then the later ID.
+    let mut expected = seen.clone();
+    expected.sort_by(|left, right| right.cmp(left));
+    assert_eq!(seen, expected);
+    assert_eq!(seen.len(), 10, "no conversation is skipped or repeated");
+    let accounts: Vec<AccountId> = seen.iter().map(|(_, account, _)| *account).collect();
+    assert!(accounts.contains(&ACCOUNT) && accounts.contains(&OTHER_ACCOUNT));
+
+    // And back again from the oldest page reaches the start in the same order.
+    let oldest_cursor = seen
+        .last()
+        .map(|&(received_at, account_id, message_id)| PageCursor {
+            received_at,
+            account_id,
+            message_id,
+        });
+    let oldest_cursor = oldest_cursor.ok_or("a last conversation")?;
+    let back = test
+        .engine
+        .conversation_page(
+            ConversationScope::UnifiedInbox,
+            PageRequest::new(PagePosition::NewerThan(oldest_cursor), 3)?,
+        )
+        .await?;
+    let back_keys: Vec<(i64, AccountId, MessageId)> = back
+        .conversations
+        .iter()
+        .map(|c| (c.latest.received_at, c.account_id, c.latest.id))
+        .collect();
+    assert_eq!(back_keys, seen[6..9]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn reading_a_thread_lists_its_messages_oldest_first() -> TestResult {
+    let test = TestEngine::new();
+    let [inbox, trash] = open_account(&test, ACCOUNT).await?;
+    test.engine
+        .add_messages(
+            ACCOUNT,
+            &[
+                message(30, Some("thread-a"), &[inbox]),
+                message(10, Some("thread-a"), &[inbox]),
+                message(20, Some("thread-a"), &[trash]),
+                message(15, Some("thread-b"), &[inbox]),
+            ],
+        )
+        .await?;
+    let page = test
+        .engine
+        .conversation_page(inbox_of(ACCOUNT), newest(10)?)
+        .await?;
+    let thread = page.conversations[0].thread_id;
+
+    let messages = test.engine.thread(ACCOUNT, thread).await?;
+
+    let arrivals: Vec<i64> = messages.iter().map(|message| message.received_at).collect();
+    assert_eq!(arrivals, [10, 20, 30]);
+    assert!(matches!(
+        test.engine.thread(ACCOUNT, ThreadId(999)).await,
+        Err(Error::MessageNotFound)
+    ));
+    assert!(matches!(
+        test.engine.thread(OTHER_ACCOUNT, thread).await,
+        Err(Error::UnknownAccount)
+    ));
+    Ok(())
+}
+
+#[tokio::test]
+async fn archiving_a_thread_moves_every_message_and_each_operation_can_be_undone() -> TestResult {
+    let test = TestEngine::new();
+    let [inbox, _] = open_account(&test, ACCOUNT).await?;
+    test.engine
+        .add_messages(
+            ACCOUNT,
+            &[
+                message(10, Some("thread-a"), &[inbox]),
+                message(20, Some("thread-a"), &[inbox]),
+                message(30, Some("thread-b"), &[inbox]),
+            ],
+        )
+        .await?;
+    let thread = thread_at_top(&test.engine, 20).await?;
+
+    let outcome = test
+        .engine
+        .execute_thread(ACCOUNT, thread, Change::Move(Folder::Archive))
+        .await?;
+
+    assert_eq!(outcome.recorded.len(), 2);
+    let remaining = test
+        .engine
+        .conversation_page(inbox_of(ACCOUNT), newest(10)?)
+        .await?;
+    assert_eq!(arrivals(&remaining), [30], "only the other thread is left");
+
+    // Repeating changes nothing; undoing every recorded operation restores the thread.
+    let repeated = test
+        .engine
+        .execute_thread(ACCOUNT, thread, Change::Move(Folder::Archive))
+        .await?;
+    assert!(repeated.recorded.is_empty());
+    for recorded in &outcome.recorded {
+        let undo = hotkey_engine::Command {
+            target: common::target(ACCOUNT.0, recorded.message_id.0),
+            change: Change::Undo(recorded.operation_id),
+        };
+        let _ = test.engine.execute(undo).await?;
+    }
+    let restored = test
+        .engine
+        .conversation_page(inbox_of(ACCOUNT), newest(10)?)
+        .await?;
+    assert_eq!(arrivals(&restored), [30, 20]);
+    Ok(())
+}
+
+async fn thread_at_top(engine: &Engine, received_at: i64) -> Result<ThreadId, Error> {
+    let page = engine
+        .conversation_page(
+            ConversationScope::Mailbox {
+                account: ACCOUNT,
+                mailbox: None,
+            },
+            PageRequest::newest(10)?,
+        )
+        .await?;
+    page.conversations
+        .iter()
+        .find(|conversation| conversation.latest.received_at == received_at)
+        .map(|conversation| conversation.thread_id)
+        .ok_or(Error::MessageNotFound)
+}
+
+#[tokio::test]
+async fn reading_a_thread_marks_all_of_it_and_marking_unread_touches_the_newest_only() -> TestResult
+{
+    let test = TestEngine::new();
+    let [inbox, _] = open_account(&test, ACCOUNT).await?;
+    test.engine
+        .add_messages(
+            ACCOUNT,
+            &[
+                message(10, Some("thread-a"), &[inbox]),
+                message(20, Some("thread-a"), &[inbox]),
+            ],
+        )
+        .await?;
+    let thread = thread_at_top(&test.engine, 20).await?;
+
+    let read = test
+        .engine
+        .execute_thread(ACCOUNT, thread, Change::SetUnread(false))
+        .await?;
+    assert_eq!(read.recorded.len(), 2);
+    let unread = test
+        .engine
+        .execute_thread(ACCOUNT, thread, Change::SetUnread(true))
+        .await?;
+
+    assert_eq!(unread.recorded.len(), 1);
+    assert_eq!(unread.recorded[0].message_id, MessageId(2));
+    let page = test
+        .engine
+        .conversation_page(inbox_of(ACCOUNT), newest(10)?)
+        .await?;
+    assert_eq!(page.conversations[0].unread_count, 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn thread_changes_refuse_undo_and_unknown_threads() -> TestResult {
+    let test = TestEngine::new();
+    open_account(&test, ACCOUNT).await?;
+
+    let unknown = test
+        .engine
+        .execute_thread(ACCOUNT, ThreadId(7), Change::SetUnread(false))
+        .await;
+    assert!(matches!(unknown, Err(Error::MessageNotFound)));
+    let undo = test
+        .engine
+        .execute_thread(
+            ACCOUNT,
+            ThreadId(7),
+            Change::Undo(hotkey_engine::OperationId(1)),
+        )
+        .await;
+    assert!(matches!(undo, Err(Error::OrganizeUnavailable)));
+    Ok(())
+}
+
+#[tokio::test]
+async fn unread_counts_count_conversations_per_mailbox() -> TestResult {
+    let test = TestEngine::new();
+    let [inbox, trash] = open_account(&test, ACCOUNT).await?;
+    let ids = test
+        .engine
+        .add_messages(
+            ACCOUNT,
+            &[
+                message(10, Some("thread-a"), &[inbox]),
+                message(20, Some("thread-a"), &[inbox]),
+                message(30, Some("thread-b"), &[inbox]),
+                message(40, Some("thread-c"), &[trash]),
+                message(50, Some("thread-d"), &[inbox]),
+            ],
+        )
+        .await?;
+    mark_read(&test.engine, ids[4]).await?;
+
+    let counts = test.engine.unread_counts(ACCOUNT).await?;
+
+    // Thread A counts once however many of its messages are unread; thread D is read.
+    let by_mailbox: Vec<(MailboxId, u32)> = counts
+        .iter()
+        .map(|count| (count.mailbox, count.conversations))
+        .collect();
+    assert_eq!(by_mailbox, [(inbox, 2), (trash, 1)]);
+    assert!(matches!(
+        test.engine.unread_counts(AccountId(99)).await,
+        Err(Error::UnknownAccount)
+    ));
+    Ok(())
+}

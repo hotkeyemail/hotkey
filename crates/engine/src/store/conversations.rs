@@ -1,0 +1,305 @@
+//! Conversations: a mailbox listed one row per thread, and unread counts.
+//!
+//! A conversation is a thread seen from one mailbox. Its row is the thread's newest
+//! message in that mailbox, so a thread whose newest message is in Sent still shows
+//! in the Inbox as long as an earlier message is there.
+//!
+//! Rows are found by walking `messages` through `messages_by_arrival`, newest first,
+//! like the arrival-order page walk in `paging`. That is quick for the Inbox and
+//! other large mailboxes; a sparse mailbox walks past most mail. It has not been
+//! measured against the storage gate's 100,000-message database.
+use sqlx::SqliteConnection;
+
+use super::mailboxes::role_mailboxes;
+use super::messages::{SummaryRow, summary_from_row};
+use super::{AccountStore, StoreError, id_from_column};
+use crate::organize::RoleMailboxes;
+use crate::{MailboxId, MessageSummary};
+
+/// Which mailbox a conversation list shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ListedMailbox {
+    /// The mailbox with the Inbox role; an account that has none lists nothing.
+    Inbox,
+    Specific(MailboxId),
+}
+
+/// Rows strictly beyond a position in `(arrival time, message ID)` order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ConversationWalk {
+    /// Older than the position, newest first.
+    OlderThan { received_at: i64, message_id: i64 },
+    /// Newer than the position, oldest first.
+    NewerThan { received_at: i64, message_id: i64 },
+}
+
+/// A conversation as the store reads it.
+pub(crate) struct ConversationRecord {
+    /// The thread's newest message in the listed mailbox.
+    pub latest: MessageSummary,
+    /// Every message of the thread, in any mailbox.
+    pub message_count: u32,
+    pub unread_count: u32,
+}
+
+/// The conversations of one read, and how many the mailbox holds in all.
+pub(crate) struct ConversationSlice {
+    pub records: Vec<ConversationRecord>,
+    pub total: u32,
+}
+
+/// One mailbox's number of conversations with unread mail.
+pub(crate) struct MailboxUnread {
+    pub mailbox: MailboxId,
+    pub conversations: u32,
+}
+
+struct ConversationRow {
+    message_id: i64,
+    thread_id: i64,
+    received_at: i64,
+    sender_name: String,
+    sender_address: String,
+    subject: String,
+    snippet: String,
+    body_complete: i64,
+    unread: i64,
+    mailbox_ids: Option<String>,
+    message_count: i64,
+    unread_count: i64,
+}
+
+impl AccountStore {
+    /// Up to `limit` conversations beyond `walk`, and the mailbox's conversation
+    /// count, from one snapshot. `None` when a specific mailbox does not exist.
+    pub(crate) async fn conversations(
+        &self,
+        listed: ListedMailbox,
+        walk: ConversationWalk,
+        unread_only: bool,
+        limit: i64,
+    ) -> Result<Option<ConversationSlice>, StoreError> {
+        let mut reader = self.readers.begin().await?;
+        let roles = role_mailboxes(&mut reader).await?;
+        let mailbox = match listed {
+            ListedMailbox::Inbox => roles.inbox,
+            ListedMailbox::Specific(mailbox) => {
+                if !mailbox_exists(&mut reader, mailbox).await? {
+                    return Ok(None);
+                }
+                Some(mailbox)
+            }
+        };
+        let Some(mailbox) = mailbox else {
+            return Ok(Some(ConversationSlice {
+                records: Vec::new(),
+                total: 0,
+            }));
+        };
+        let mailbox_id = i64::from(mailbox.0);
+        let rows = conversation_rows(&mut reader, mailbox_id, walk, unread_only, limit).await?;
+        let total = conversation_total(&mut reader, mailbox_id, unread_only).await?;
+        reader.commit().await?;
+
+        let records = rows
+            .into_iter()
+            .map(|row| record_from_row(row, &roles))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(Some(ConversationSlice { records, total }))
+    }
+
+    /// For each mailbox holding unread mail, the number of conversations with unread
+    /// mail in it. Mailboxes without any are left out.
+    pub(crate) async fn unread_conversations(&self) -> Result<Vec<MailboxUnread>, StoreError> {
+        let rows = sqlx::query!(
+            r#"SELECT member.mailbox_id AS "mailbox_id!",
+                      COUNT(DISTINCT messages.thread_id) AS "conversations!: i64"
+               FROM message_mailboxes AS member
+               JOIN messages ON messages.message_id = member.message_id
+               WHERE messages.unread
+               GROUP BY member.mailbox_id
+               ORDER BY member.mailbox_id"#
+        )
+        .fetch_all(&self.readers)
+        .await?;
+        rows.into_iter()
+            .map(|row| {
+                Ok(MailboxUnread {
+                    mailbox: MailboxId(id_from_column(row.mailbox_id)?),
+                    conversations: u32::try_from(row.conversations)
+                        .map_err(|_| StoreError::Corrupt)?,
+                })
+            })
+            .collect()
+    }
+}
+
+async fn mailbox_exists(
+    reader: &mut SqliteConnection,
+    mailbox: MailboxId,
+) -> Result<bool, StoreError> {
+    let mailbox_id = i64::from(mailbox.0);
+    Ok(sqlx::query_scalar!(
+        r#"SELECT EXISTS(SELECT 1 FROM mailboxes WHERE mailbox_id = ?) AS "exists!: bool""#,
+        mailbox_id
+    )
+    .fetch_one(reader)
+    .await?)
+}
+
+fn record_from_row(
+    row: ConversationRow,
+    roles: &RoleMailboxes,
+) -> Result<ConversationRecord, StoreError> {
+    let message_count = u32::try_from(row.message_count).map_err(|_| StoreError::Corrupt)?;
+    let unread_count = u32::try_from(row.unread_count).map_err(|_| StoreError::Corrupt)?;
+    let latest = summary_from_row(
+        SummaryRow {
+            message_id: row.message_id,
+            thread_id: row.thread_id,
+            received_at: row.received_at,
+            sender_name: row.sender_name,
+            sender_address: row.sender_address,
+            subject: row.subject,
+            snippet: row.snippet,
+            body_complete: row.body_complete,
+            unread: row.unread,
+            mailbox_ids: row.mailbox_ids,
+        },
+        roles,
+    )?;
+    Ok(ConversationRecord {
+        latest,
+        message_count,
+        unread_count,
+    })
+}
+
+async fn conversation_total(
+    reader: &mut SqliteConnection,
+    mailbox_id: i64,
+    unread_only: bool,
+) -> Result<u32, StoreError> {
+    let unread_only = i64::from(unread_only);
+    let total = sqlx::query_scalar!(
+        r#"SELECT COUNT(DISTINCT messages.thread_id) AS "total!: i64"
+           FROM message_mailboxes AS member
+           JOIN messages ON messages.message_id = member.message_id
+           WHERE member.mailbox_id = ? AND (? = 0 OR messages.unread)"#,
+        mailbox_id,
+        unread_only
+    )
+    .fetch_one(reader)
+    .await?;
+    u32::try_from(total).map_err(|_| StoreError::Corrupt)
+}
+
+// The two walks differ only in comparison and order, which a prepared statement cannot
+// parameterize. The "newest message in the mailbox" test and the unread filter are
+// the same text in both.
+async fn conversation_rows(
+    reader: &mut SqliteConnection,
+    mailbox_id: i64,
+    walk: ConversationWalk,
+    unread_only: bool,
+    limit: i64,
+) -> Result<Vec<ConversationRow>, StoreError> {
+    let unread_only = i64::from(unread_only);
+    let rows = match walk {
+        ConversationWalk::OlderThan {
+            received_at,
+            message_id,
+        } => {
+            sqlx::query_as!(
+                ConversationRow,
+                r#"SELECT messages.message_id AS "message_id!", messages.thread_id, received_at,
+                          sender_name, sender_address, subject, snippet, body_complete, unread,
+                          (SELECT group_concat(mailbox_id) FROM message_mailboxes AS membership
+                           WHERE membership.message_id = messages.message_id)
+                              AS "mailbox_ids?: String",
+                          (SELECT COUNT(*) FROM messages AS sibling
+                           WHERE sibling.thread_id = messages.thread_id)
+                              AS "message_count!: i64",
+                          (SELECT COUNT(*) FROM messages AS sibling
+                           WHERE sibling.thread_id = messages.thread_id AND sibling.unread)
+                              AS "unread_count!: i64"
+                   FROM messages
+                   WHERE EXISTS (SELECT 1 FROM message_mailboxes AS member
+                                 WHERE member.message_id = messages.message_id
+                                   AND member.mailbox_id = ?1)
+                     AND NOT EXISTS (
+                         SELECT 1 FROM messages AS newer
+                         JOIN message_mailboxes AS newer_member
+                           ON newer_member.message_id = newer.message_id
+                          AND newer_member.mailbox_id = ?1
+                         WHERE newer.thread_id = messages.thread_id
+                           AND (newer.received_at, newer.message_id)
+                               > (messages.received_at, messages.message_id))
+                     AND (messages.received_at, messages.message_id) < (?2, ?3)
+                     AND (?4 = 0 OR EXISTS (
+                         SELECT 1 FROM messages AS sibling
+                         JOIN message_mailboxes AS sibling_member
+                           ON sibling_member.message_id = sibling.message_id
+                          AND sibling_member.mailbox_id = ?1
+                         WHERE sibling.thread_id = messages.thread_id AND sibling.unread))
+                   ORDER BY messages.received_at DESC, messages.message_id DESC
+                   LIMIT ?5"#,
+                mailbox_id,
+                received_at,
+                message_id,
+                unread_only,
+                limit
+            )
+            .fetch_all(reader)
+            .await?
+        }
+        ConversationWalk::NewerThan {
+            received_at,
+            message_id,
+        } => {
+            sqlx::query_as!(
+                ConversationRow,
+                r#"SELECT messages.message_id AS "message_id!", messages.thread_id, received_at,
+                          sender_name, sender_address, subject, snippet, body_complete, unread,
+                          (SELECT group_concat(mailbox_id) FROM message_mailboxes AS membership
+                           WHERE membership.message_id = messages.message_id)
+                              AS "mailbox_ids?: String",
+                          (SELECT COUNT(*) FROM messages AS sibling
+                           WHERE sibling.thread_id = messages.thread_id)
+                              AS "message_count!: i64",
+                          (SELECT COUNT(*) FROM messages AS sibling
+                           WHERE sibling.thread_id = messages.thread_id AND sibling.unread)
+                              AS "unread_count!: i64"
+                   FROM messages
+                   WHERE EXISTS (SELECT 1 FROM message_mailboxes AS member
+                                 WHERE member.message_id = messages.message_id
+                                   AND member.mailbox_id = ?1)
+                     AND NOT EXISTS (
+                         SELECT 1 FROM messages AS newer
+                         JOIN message_mailboxes AS newer_member
+                           ON newer_member.message_id = newer.message_id
+                          AND newer_member.mailbox_id = ?1
+                         WHERE newer.thread_id = messages.thread_id
+                           AND (newer.received_at, newer.message_id)
+                               > (messages.received_at, messages.message_id))
+                     AND (messages.received_at, messages.message_id) > (?2, ?3)
+                     AND (?4 = 0 OR EXISTS (
+                         SELECT 1 FROM messages AS sibling
+                         JOIN message_mailboxes AS sibling_member
+                           ON sibling_member.message_id = sibling.message_id
+                          AND sibling_member.mailbox_id = ?1
+                         WHERE sibling.thread_id = messages.thread_id AND sibling.unread))
+                   ORDER BY messages.received_at ASC, messages.message_id ASC
+                   LIMIT ?5"#,
+                mailbox_id,
+                received_at,
+                message_id,
+                unread_only,
+                limit
+            )
+            .fetch_all(reader)
+            .await?
+        }
+    };
+    Ok(rows)
+}

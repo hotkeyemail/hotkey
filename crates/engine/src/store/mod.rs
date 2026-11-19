@@ -6,6 +6,7 @@
 //!
 //! Callers see typed reads and writes. SQLx types, SQL, migrations and connection
 //! handling stay inside this module.
+mod conversations;
 pub mod database;
 mod drafts;
 mod locations;
@@ -18,6 +19,9 @@ mod search;
 mod snippet;
 mod sync_state;
 
+pub(crate) use conversations::{
+    ConversationRecord, ConversationWalk, ListedMailbox, MailboxUnread,
+};
 pub(crate) use drafts::{DraftRecord, DraftThreading, ImportedDraft, LinkedDraft};
 pub(crate) use messages::ReplyContext;
 pub(crate) use outgoing::{
