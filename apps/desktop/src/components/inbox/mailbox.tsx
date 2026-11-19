@@ -7,11 +7,8 @@ import {
   StarIcon as Star,
   CloseIcon as X,
 } from "@hotkey/ui/icons";
-import { useEffect } from "react";
-import { preloadIcons } from "../../lib/sender-icon";
 import type { Message, Page, PagePosition } from "../../lib/tauri/generated/bindings";
 import { useShortcuts } from "../shortcuts/provider";
-import { useUiPreferences } from "../ui-preferences";
 import { messageTime, senderName } from "./presentation";
 
 type MailboxProps = {
@@ -45,20 +42,6 @@ export function Mailbox({
   searchRef,
 }: MailboxProps) {
   const shortcuts = useShortcuts();
-  const { showSenderIcons } = useUiPreferences();
-
-  // Warm the icon cache for this page so the reader's avatar is ready on open.
-  // A string key keeps the effect from restarting when `messages` is rebuilt
-  // with the same senders.
-  const sendersKey = messages.map((item) => item.sender).join("\n");
-  useEffect(() => {
-    if (!showSenderIcons || sendersKey === "") {
-      return;
-    }
-    const controller = new AbortController();
-    preloadIcons(sendersKey.split("\n"), controller.signal);
-    return () => controller.abort();
-  }, [sendersKey, showSenderIcons]);
 
   let emptyMessage = unreadOnly ? "No unread messages on this page." : `Nothing in ${title} yet.`;
   if (filter) {
@@ -126,28 +109,12 @@ export function Mailbox({
       ) : (
         <div className="inbox-list" role="listbox" aria-label="Messages">
           {messages.map((item) => (
-            <button
-              type="button"
-              role="option"
-              aria-selected={item.id === message?.id}
-              tabIndex={item.id === message?.id ? 0 : -1}
-              className={`message-row ${item.unread ? "unread" : ""}`}
+            <MessageRow
               key={item.id}
-              data-message={item.id}
-              onFocus={() => setSelectedId(item.id)}
-              onClick={() => setSelectedId(item.id)}
-            >
-              <div className="row-sender">
-                <span className={`unread-dot ${item.unread ? "visible" : ""}`} />
-                <strong>{senderName(item.sender)}</strong>
-                <MessageListTime receivedAt={item.receivedAt} />
-              </div>
-              <div className="row-subject">
-                {item.subject}
-                {item.starred && <Star size={12} fill="currentColor" />}
-              </div>
-              <p>{item.body.replace(/\n/g, " ")}</p>
-            </button>
+              item={item}
+              selected={item.id === message?.id}
+              select={setSelectedId}
+            />
           ))}
         </div>
       )}
@@ -186,6 +153,55 @@ export function Mailbox({
         </div>
       </footer>
     </section>
+  );
+}
+
+type MessageRowProps = {
+  item: Message;
+  selected: boolean;
+  select: (id: number) => void;
+};
+
+/**
+ * One option of the message listbox. Everything inside an option is read as its name,
+ * so the unread and starred states are spoken as words rather than shown only as a dot
+ * and an icon.
+ */
+function MessageRow({ item, selected, select }: MessageRowProps) {
+  function selectFromKeyboard(event: React.KeyboardEvent<HTMLDivElement>) {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      select(item.id);
+    }
+  }
+  return (
+    <div
+      role="option"
+      aria-selected={selected}
+      tabIndex={selected ? 0 : -1}
+      className={`message-row ${item.unread ? "unread" : ""}`}
+      data-message={item.id}
+      onFocus={() => select(item.id)}
+      onClick={() => select(item.id)}
+      onKeyDown={selectFromKeyboard}
+    >
+      <div className="row-sender">
+        <span className={`unread-dot ${item.unread ? "visible" : ""}`} aria-hidden="true" />
+        {item.unread && <span className="sr-only">Unread, </span>}
+        <strong>{senderName(item.sender)}</strong>
+        <MessageListTime receivedAt={item.receivedAt} />
+      </div>
+      <div className="row-subject">
+        {item.subject}
+        {item.starred && (
+          <>
+            <Star size={12} fill="currentColor" aria-hidden="true" />
+            <span className="sr-only">, starred</span>
+          </>
+        )}
+      </div>
+      <p>{item.snippet}</p>
+    </div>
   );
 }
 

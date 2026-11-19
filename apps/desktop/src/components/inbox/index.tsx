@@ -20,6 +20,7 @@ import { useUiPreferences } from "../ui-preferences";
 import { Mailbox } from "./mailbox";
 import { MessageReader } from "./reader";
 import { scrollRowIntoView } from "./scroll";
+import { useMarkReadOnOpen } from "./use-mark-read-on-open";
 
 const Route = getRouteApi("/_app/");
 const noMailboxes: Mailbox_Serialize[] = [];
@@ -71,15 +72,28 @@ function Inbox({ accountId, mailboxId, page: position }: InboxProps) {
   const messages = page.messages.filter(
     (item) =>
       (!unreadOnly || item.unread) &&
-      `${item.sender} ${item.subject} ${item.body}`.toLowerCase().includes(filter.toLowerCase()),
+      `${item.sender.name ?? ""} ${item.sender.address} ${item.subject} ${item.snippet}`
+        .toLowerCase()
+        .includes(filter.toLowerCase()),
   );
   const message = messages.find((item) => item.id === selectedId) ?? messages[0];
   const account = accounts.find((item) => item.id === accountId);
   const organizeMutation = useOrganizeMessage();
+  // Not while only unread mail is listed: a message that left the list when it was read
+  // would hand the selection to the next one, which would be read and vanish in turn.
+  useMarkReadOnOpen(accountId, message, Boolean(account?.canOrganize) && !unreadOnly);
   // Only the latest recorded change can be undone, and undoing it is not itself undoable.
   const [lastChange, setLastChange] = useState<{ summary: string; undo: OrganizeRequest } | null>(
     null,
   );
+  // What the reader says when nothing is open, from the state of the list and the sync.
+  let readerEmptyMessage = "Choose a message from the list to read it.";
+  if (messages.length === 0) {
+    readerEmptyMessage =
+      page.total === 0 && page.coverage !== "complete"
+        ? "Mail is still downloading. Messages appear here as they arrive."
+        : `There are no messages to read in ${title}.`;
+  }
   let organizeUnavailable: string | undefined;
   if (!message) {
     organizeUnavailable = "No message is selected.";
@@ -290,6 +304,7 @@ function Inbox({ accountId, mailboxId, page: position }: InboxProps) {
       <MessageReader
         message={message}
         accountId={accountId}
+        emptyMessage={readerEmptyMessage}
         organizeUnavailable={organizeUnavailable}
         labelsUnavailable={labelsUnavailable}
         labels={labels}

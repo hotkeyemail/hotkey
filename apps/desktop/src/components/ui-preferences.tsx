@@ -13,9 +13,6 @@ type UiPreferences = {
   setDeveloperMetrics: (value: boolean) => void;
   motion: boolean;
   setMotion: (value: boolean) => void;
-  /** Whether to fetch and display sender brand icons in the reader avatar. Enabled by default. */
-  showSenderIcons: boolean;
-  setShowSenderIcons: (value: boolean) => void;
   overlay: "compose" | "commands" | "shortcuts" | "connect" | null;
   setOverlay: (overlay: UiPreferences["overlay"]) => void;
 };
@@ -26,7 +23,6 @@ export function UiPreferencesProvider({ children }: { children: ReactNode }) {
   const [developerMetrics, setDeveloperMetrics] = useState(false);
   const [syncInspector, setSyncInspector] = useState(false);
   const [motion, setMotion] = useState(true);
-  const [showSenderIcons, setShowSenderIcons] = useState(true);
   const [overlay, setOverlay] = useState<UiPreferences["overlay"]>(null);
   useEffect(() => {
     document.documentElement.classList.toggle("dark", theme === "dark");
@@ -50,8 +46,6 @@ export function UiPreferencesProvider({ children }: { children: ReactNode }) {
         setSyncInspector,
         motion,
         setMotion,
-        showSenderIcons,
-        setShowSenderIcons,
         overlay,
         setOverlay,
       }}

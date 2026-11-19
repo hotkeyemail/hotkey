@@ -129,8 +129,8 @@ export function pagePositionFromSearch(value: unknown): PagePosition {
 /**
  * How long a page snapshot stays cached, shared by the inbox and every other mailbox.
  * Native change events invalidate the affected account; the freshness limit lets
- * returning to a page recover after a missed event. Pages carry full message bodies,
- * so pages nobody shows are dropped to keep mail from accumulating in webview memory.
+ * returning to a page recover after a missed event. Pages nobody shows are dropped
+ * to keep mail from accumulating in webview memory.
  */
 export const pageCachePolicy = { staleTime: 30_000, gcTime: 60_000 };
 
@@ -145,6 +145,38 @@ export function inboxQuery(accountId: number, position: PagePosition) {
       ),
     ...pageCachePolicy,
   });
+}
+
+/**
+ * One whole message for the reader: its body and recipients. List rows carry only a
+ * snippet, so the body is read here when a message is opened. It sits under the
+ * account's key, so a native change event (the body finished downloading, read state
+ * changed) refetches it.
+ */
+export function messageQuery(accountId: number, messageId: number) {
+  return queryOptions({
+    queryKey: [...mailKeys.account(accountId), "message", messageId],
+    queryFn: () => readCommand(commands.message({ accountId, messageId }), describeCommandError),
+    staleTime: pageCachePolicy.staleTime,
+    gcTime: pageCachePolicy.gcTime,
+  });
+}
+
+/**
+ * Asks Rust to download a message's missing body now. The body arrives later through
+ * the change event, so success only means the request was accepted.
+ */
+export const requestMessageBodyMutation: MutationOptions<
+  null,
+  Error,
+  { accountId: number; messageId: number }
+> = {
+  mutationFn: ({ accountId, messageId }) =>
+    readCommand(commands.requestMessageBody({ accountId, messageId }), describeCommandError),
+};
+
+export function useRequestMessageBody() {
+  return useMutation(requestMessageBodyMutation);
 }
 
 /** Keep cached mail in step with native sync while the mail shell is open. */

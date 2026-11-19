@@ -297,7 +297,8 @@ revision and each account’s internal ID, authentication, connection, worker
 activity, and failure flag. The toggle resets on quit. **Sync now** in the
 inspector requests an early poll for all running workers. The Inbox count
 represents messages already listed locally. Opening a header-only message
-shows a waiting state until its body arrives. **Settings → Accounts** offers
+asks the engine to download its body first and shows a waiting state with **Retry
+download** until it arrives. **Settings → Accounts** offers
 Gmail sign-in, reconnect and disconnect. Disconnect keeps local mail available.
 
 The ordinary tests use a synthetic Gmail HTTP server, disposable SQLite
