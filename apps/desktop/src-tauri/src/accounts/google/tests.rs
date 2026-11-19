@@ -1,5 +1,7 @@
 //! The Google adapter against a local fake of Google's endpoints and a fake browser.
 //! No Google account or network access is needed.
+mod live_quota;
+
 use std::{
     collections::{BTreeMap, HashMap},
     error::Error,
@@ -841,5 +843,80 @@ async fn access_tokens_are_cached_invalidated_and_rejected_credentials_are_repor
         tokens.access_token().await,
         Err(MailError::AuthorizationRejected)
     );
+    Ok(())
+}
+
+/// Read-only measurement of a fresh account download in a disposable database.
+/// Tokens stay in memory, and only aggregate counts/timings are printed.
+#[tokio::test]
+#[ignore = "opens Google sign-in and downloads real mail for up to ten minutes"]
+async fn live_google_sync_baseline() -> TestResult {
+    use hotkey_engine::SyncCoverage;
+    let provider: Arc<dyn IdentityProvider> = Arc::new(
+        GoogleProvider::from_environment()
+            .ok_or("set HOTKEY_GOOGLE_CLIENT_ID and HOTKEY_GOOGLE_CLIENT_SECRET")?,
+    );
+    struct Cleanup(std::path::PathBuf);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let directory =
+        std::env::temp_dir().join(format!("hotkey-sync-baseline-{}", std::process::id()));
+    // Never reuse an interrupted baseline's mail or checkpoints.
+    let directory = directory.join(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos()
+            .to_string(),
+    );
+    let _cleanup = Cleanup(directory.clone());
+    let persistence = Arc::new(Persistence::open(&directory).await?);
+    let engine = Arc::new(hotkey_engine::Engine::new(directory.join("accounts")));
+    let lifecycle = AccountLifecycle::start(
+        persistence,
+        Arc::clone(&engine),
+        Credentials::new(Arc::new(MemoryStore::default())),
+        provider,
+        LifecycleConfig::default(),
+    )
+    .await?;
+    println!("Sign in with your development Google account in the browser…");
+    let id = lifecycle.connect(None).await?;
+    let started = std::time::Instant::now();
+    let result = tokio::time::timeout(Duration::from_secs(600), async {
+        loop {
+            let coverage = engine.sync_coverage(id).await?;
+            let stored = engine.stored_message_count(id).await?;
+            let metrics = engine.request_metrics(id).await;
+            println!(
+                "elapsed_s={} stored={} coverage={:?} metrics={:?}",
+                started.elapsed().as_secs(),
+                stored,
+                coverage,
+                metrics
+            );
+            if matches!(coverage, SyncCoverage::History | SyncCoverage::Complete) {
+                return Ok::<_, Box<dyn Error>>(());
+            }
+            if lifecycle
+                .status()
+                .snapshot()
+                .accounts
+                .iter()
+                .any(|account| account.sync_failed)
+            {
+                return Err("sync worker stopped before the initial headers completed".into());
+            }
+            tokio::time::sleep(Duration::from_secs(15)).await;
+        }
+    })
+    .await;
+    engine.stop_sync(id).await;
+    engine.shutdown(Duration::from_secs(10)).await;
+    drop(lifecycle);
+    drop(engine);
+    result??;
     Ok(())
 }

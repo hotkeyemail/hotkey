@@ -20,13 +20,35 @@ pub struct SyncSnapshot {
     stored_messages: u32,
     /// The person paused downloading recent and older mail.
     downloads_paused: bool,
+    request_metrics: RequestMetrics,
+}
+
+/// Numeric, per-account adapter counters since the worker started.
+#[derive(Debug, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RequestMetrics {
+    requests: u32,
+    estimated_quota_units: u32,
+    throttled: u32,
+    backoff_ms: u32,
+    latency_p50_ms: u32,
+    latency_p95_ms: u32,
 }
 
 async fn snapshot(engine: &Engine, account: AccountId) -> Result<SyncSnapshot, Error> {
+    let metrics = engine.request_metrics(account).await;
     Ok(SyncSnapshot {
         coverage: engine.sync_coverage(account).await?.into(),
         stored_messages: engine.stored_message_count(account).await?,
         downloads_paused: engine.backfill_paused(account).await,
+        request_metrics: RequestMetrics {
+            requests: metrics.requests,
+            estimated_quota_units: metrics.quota_units,
+            throttled: metrics.throttled,
+            backoff_ms: metrics.backoff_ms,
+            latency_p50_ms: metrics.latency_p50_ms,
+            latency_p95_ms: metrics.latency_p95_ms,
+        },
     })
 }
 

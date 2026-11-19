@@ -19,7 +19,20 @@ function status(overrides: Partial<AccountStatus> = {}): AccountStatus {
 }
 
 function snapshot(overrides: Partial<SyncSnapshot> = {}): SyncSnapshot {
-  return { coverage: "complete", storedMessages: 10, downloadsPaused: false, ...overrides };
+  return {
+    coverage: "complete",
+    storedMessages: 10,
+    downloadsPaused: false,
+    requestMetrics: {
+      requests: 0,
+      estimatedQuotaUnits: 0,
+      throttled: 0,
+      backoffMs: 0,
+      latencyP50Ms: 0,
+      latencyP95Ms: 0,
+    },
+    ...overrides,
+  };
 }
 
 test("an idle account reports when it last finished", () => {
@@ -83,6 +96,6 @@ test("first-sync progress is a count and says when downloading is paused", () =>
   expect(describeFirstSync(snapshot({ storedMessages: 0 }))).toBe(
     "Looking for your most recent mail…",
   );
-  expect(describeFirstSync(snapshot({ storedMessages: 1240 }))).toContain("downloaded so far");
+  expect(describeFirstSync(snapshot({ storedMessages: 1240 }))).toContain("listed so far");
   expect(describeFirstSync(snapshot({ downloadsPaused: true }))).toContain("paused");
 });

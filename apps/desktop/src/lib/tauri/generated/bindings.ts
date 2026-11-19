@@ -747,6 +747,16 @@ export type RenameLabelRequest = {
 
 export type ReplyMode = "reply" | "all" | "forward";
 
+/**  Numeric, per-account adapter counters since the worker started. */
+export type RequestMetrics = {
+	requests: number,
+	estimatedQuotaUnits: number,
+	throttled: number,
+	backoffMs: number,
+	latencyP50Ms: number,
+	latencyP95Ms: number,
+};
+
 /**
  *  A stored draft put back among the drafts by an undo or a discard from the outgoing
  *  queue. The composer reopens it by `id`, so the provider copy is not duplicated.
@@ -894,6 +904,7 @@ export type SyncSnapshot = {
 	storedMessages: number,
 	/**  The person paused downloading recent and older mail. */
 	downloadsPaused: boolean,
+	requestMetrics: RequestMetrics,
 };
 
 export type Theme = "system" | "light" | "dark";

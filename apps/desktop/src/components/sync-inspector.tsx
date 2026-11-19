@@ -1,6 +1,8 @@
 import { Button } from "@hotkey/ui";
+import { useQuery } from "@tanstack/react-query";
 import { describeError } from "../lib/error";
 import { useAccountStatus, useRequestMailSync } from "../lib/mail";
+import { syncSnapshotQuery } from "../lib/sync";
 import type { AccountStatus } from "../lib/tauri/generated/bindings";
 
 export function SyncInspector() {
@@ -37,16 +39,31 @@ export function SyncInspector() {
 }
 
 function AccountSyncSnapshot({ account }: { account: AccountStatus }) {
+  const snapshot = useQuery({ ...syncSnapshotQuery(account.id), refetchInterval: 2_000 });
+  const metrics = snapshot.data?.requestMetrics;
   const fields = [
     ["Authentication", account.authentication],
     ["Connection", account.connection],
     ["Worker activity", account.syncActivity ?? "None reported"],
     ["Sync failed", String(account.syncFailed)],
+    ...(metrics
+      ? [
+          ["HTTP requests", String(metrics.requests)],
+          ["Estimated quota units", String(metrics.estimatedQuotaUnits)],
+          ["Rate-limit responses", String(metrics.throttled)],
+          ["Backoff elapsed (ms)", String(metrics.backoffMs)],
+          [
+            "Latency p50 / p95 upper bounds (ms)",
+            `${metrics.latencyP50Ms} / ${metrics.latencyP95Ms}`,
+          ],
+        ]
+      : []),
   ];
 
   return (
     <div className="sync-inspector-account">
       <h4>Account {account.id}</h4>
+      {snapshot.isError && <p role="alert">{describeError(snapshot.error)}</p>}
       <dl>
         {fields.map(([label, value]) => (
           <div className="sync-inspector-field" key={label}>

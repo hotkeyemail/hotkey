@@ -132,5 +132,5 @@ export function describeFirstSync(snapshot: SyncSnapshot): string {
   if (count === 0) {
     return "Looking for your most recent mail…";
   }
-  return `${count.toLocaleString()} messages downloaded so far`;
+  return `${count.toLocaleString()} messages listed so far`;
 }
