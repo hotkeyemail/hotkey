@@ -17,9 +17,31 @@ fn sanitize(html: &str) -> String {
     ammonia::Builder::default()
         .url_schemes(HashSet::from(["https", "cid"]))
         .url_relative(ammonia::UrlRelative::Deny)
-        .clean_content_tags(HashSet::from(["script"]))
-        .add_tags(["style", "link"])
-        .add_generic_attributes(["style", "class"])
+        // A document title would otherwise surface as stray text above the message.
+        .clean_content_tags(HashSet::from(["script", "title"]))
+        .add_tags([
+            "style", "link", "font", "tfoot", "section", "address", "main",
+        ])
+        // Layout attributes from the table-and-spacer era; mail clients all honor them,
+        // and without them widths, padding, spacing and backgrounds collapse.
+        .add_generic_attributes([
+            "style",
+            "class",
+            "id",
+            "width",
+            "height",
+            "align",
+            "valign",
+            "bgcolor",
+            "border",
+            "cellpadding",
+            "cellspacing",
+            "colspan",
+            "rowspan",
+            "dir",
+            "lang",
+        ])
+        .add_tag_attributes("font", ["color", "face", "size"])
         .add_tag_attributes("link", ["href", "rel", "type", "media"])
         .attribute_filter(|element, attribute, value| match (element, attribute) {
             ("img", "src") if value.starts_with("cid:") => Some(value.into()),
@@ -164,6 +186,27 @@ mod tests {
         assert!(cleaned.contains("rel=\"stylesheet\""));
         assert!(!cleaned.contains("preload"));
         assert_eq!(sanitize(&cleaned), cleaned);
+    }
+
+    #[test]
+    fn keeps_the_layout_attributes_mail_tables_rely_on() {
+        let cleaned = sanitize(
+            r##"<title>Weekly digest</title><table width="600" bgcolor="#eee" cellpadding="0" cellspacing="0" border="0" align="center">
+<tfoot><tr><td valign="top" height="20" colspan="2"><font color="#333" face="Arial" size="2">Note</font></td></tr></tfoot></table>"##,
+        );
+        for kept in [
+            "width=\"600\"",
+            "bgcolor=",
+            "cellpadding=\"0\"",
+            "cellspacing=\"0\"",
+            "valign=",
+            "<font",
+            "<tfoot",
+            "color=\"#333\"",
+        ] {
+            assert!(cleaned.contains(kept), "{kept}: {cleaned}");
+        }
+        assert!(!cleaned.contains("Weekly digest"), "{cleaned}");
     }
 
     #[test]
