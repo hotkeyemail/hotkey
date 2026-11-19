@@ -86,6 +86,27 @@ impl Engine {
         Ok(store.sync_coverage().await?)
     }
 
+    /// Whether downloads are paused for the account. `false` when no worker runs:
+    /// nothing is being held back by the user.
+    pub async fn backfill_paused(&self, account: AccountId) -> bool {
+        self.workers
+            .lock()
+            .await
+            .get(&account)
+            .is_some_and(|worker| worker.backfill_paused())
+    }
+
+    /// How many messages are stored for the account, whatever their coverage. It
+    /// shows first-synchronization progress: the provider does not say how many
+    /// messages remain, so there is no total to compare it with.
+    ///
+    /// # Errors
+    /// Returns an error if the account or local mail storage is unavailable.
+    pub async fn stored_message_count(&self, account: AccountId) -> Result<u32, Error> {
+        let store = self.find_account(account)?.store_or_unavailable()?;
+        Ok(store.stored_message_count().await?)
+    }
+
     /// Pauses recent and historical downloads between passes. Incremental
     /// synchronization keeps running and resuming uses the same checkpoints.
     pub async fn set_backfill_paused(&self, account: AccountId, paused: bool) {

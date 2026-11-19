@@ -651,6 +651,7 @@ async fn pausing_backfill_keeps_incremental_changes_running() -> TestResult {
         )
         .await?;
     test.engine.set_backfill_paused(ACCOUNT, true).await;
+    assert!(test.engine.backfill_paused(ACCOUNT).await);
     assert_eq!(
         tokio::time::timeout(Duration::from_secs(5), received.recv()).await?,
         Some(SyncEvent::Synchronized)
@@ -659,8 +660,10 @@ async fn pausing_backfill_keeps_incremental_changes_running() -> TestResult {
         inbox_subjects(&test.engine).await?,
         ["Just arrived", "Recent"]
     );
+    assert_eq!(test.engine.stored_message_count(ACCOUNT).await?, 2);
 
     test.engine.set_backfill_paused(ACCOUNT, false).await;
+    assert!(!test.engine.backfill_paused(ACCOUNT).await);
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
             assert_eq!(received.recv().await, Some(SyncEvent::Synchronized));

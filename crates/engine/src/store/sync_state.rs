@@ -73,6 +73,13 @@ impl AccountStore {
         Ok(())
     }
 
+    pub(crate) async fn stored_message_count(&self) -> Result<u32, StoreError> {
+        let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM messages")
+            .fetch_one(&self.readers)
+            .await?;
+        u32::try_from(count).map_err(|_| StoreError::Corrupt)
+    }
+
     pub(crate) async fn sync_coverage(&self) -> Result<SyncCoverage, StoreError> {
         let progress = sqlx::query!(
             r#"SELECT EXISTS(SELECT 1 FROM sync_scopes) AS "started!: bool",

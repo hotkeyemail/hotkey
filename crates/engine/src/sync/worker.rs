@@ -49,6 +49,11 @@ impl Worker {
         self.sync_now();
     }
 
+    /// Whether downloads of recent and historical mail are paused.
+    pub(crate) fn backfill_paused(&self) -> bool {
+        *self.backfill_paused.borrow()
+    }
+
     /// Whether the provider accepts the account's queued organizing changes.
     pub(crate) fn pushes_edits(&self) -> bool {
         self.pushes_edits
