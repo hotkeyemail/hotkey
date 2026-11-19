@@ -41,9 +41,13 @@ and speed targets separate from this completion.
   read state, stars, trash) are pushed to Gmail; mail is sent with an undo window and
   recovered if the outcome is unknown; drafts are durable locally and synchronized
   with Gmail. Not yet exercised against a live Gmail account.
-- **Not started:** permanent delete, attachments, structured search filters,
-  HTML sanitization, the relay (`apps/relay` has in-memory routing only) and
-  IMAP/SMTP.
+- **Reading and queries:** attachments, structured search filters, conversation
+  search, derived sanitized HTML and header-based threading are implemented.
+  Unified roles/search are engine APIs; desktop navigation remains Inbox-only for
+  unified views. Native HTML isolation, explicit remote loading, live recovery and
+  daily-use acceptance remain open.
+- **Later:** permanent delete, the relay (`apps/relay` has in-memory routing only)
+  and IMAP/SMTP.
 
 ## M0 — Production interface acceptance
 
@@ -106,9 +110,10 @@ for automated tests. Follows build steps 1–5 of the
 - [x] Conversation-level lists and actions: `conversation_page` (newest message in
   the listed mailbox, total and unread counts), `thread` reads, `execute_thread`
   as ordinary per-message undoable operations, and per-mailbox unread counts.
-- [ ] Engine threading from `References`/`In-Reply-To` (MIME parsing exists; threads
-  still follow the provider's thread identity) and Message-ID/fingerprint
-  matching of copies across IMAP folders.
+- [x] Engine threading from `References`/`In-Reply-To` for providers without thread
+  identities, including missing ancestors and later bridging messages. Provider
+  grouping remains authoritative. Placeholders persist across restart.
+- [ ] Message-ID/fingerprint matching of copies across IMAP folders (second adapter).
 - [ ] Grouped operation in the outbox, so a thread change has one atomic undo
   instead of one undo request per message.
 - [x] Per-account schema: messages, mailboxes, membership, threads, locations,
@@ -148,9 +153,10 @@ for automated tests. Follows build steps 1–5 of the
 - [x] Per-account mailbox queries and a unified Inbox across accounts, shown as
   "All inboxes" from the second account on.
 - [x] Persisting the last viewed account (a preference field, 2026-11-19).
-- [ ] Unified queries beyond the Inbox (other roles, unified search, which
-  stays per account in the engine), unified as the multi-account default and
-  a sidebar layout preference.
+- [x] Engine unified queries beyond the Inbox: `UnifiedRole` conversation pages and
+  `search_unified` with per-account coverage and stable cross-account paging.
+- [ ] Desktop navigation for other unified roles/search, unified as the multi-account
+  default and a sidebar layout preference.
 - [x] Delete a label locally when it is deleted in another client.
 - [ ] Manage nested labels and label colors.
 - [x] Measure conversation lists against the 100,000-message storage-gate database;
@@ -165,7 +171,7 @@ for automated tests. Follows build steps 1–5 of the
   reader list), tracked under M2 above.
 - [x] Polling with desktop focus and network-restoration triggers.
 - [x] Wake a write-capable worker for queued changes and pull after pushing.
-- [ ] Provider adapter contract: capabilities, sync scopes, `changes_since`,
+- [x] Provider adapter contract ([behavior and evidence](provider-adapter-contract.md)): capabilities, sync scopes, `changes_since`,
   paging, fetch, apply, send, draft operations, lookup by `Message-ID` and
   notification channels.
 - [x] Gmail-like and IMAP-like fake providers with fault injection and shared
@@ -224,17 +230,19 @@ for automated tests. Follows build steps 1–5 of the
 - [x] Synthetic test fixtures for the fake providers, including malformed MIME,
   large threads and large attachments.
 - [x] MIME parsing and text extraction in the engine.
-- [ ] HTML sanitization in the engine (dependency needs approval).
+- [x] HTML sanitization derived from raw MIME at read time, with the approved ammonia
+  4.2.5, bounded rendering work and plain-text fallback; opaque-origin sandboxed
+  desktop frame and deny-network CSP. Native isolation acceptance remains open.
 - [x] Navigation and reading from engine storage: conversation lists, the whole
   thread in the reader, and mailbox, Spam and label navigation.
-- [ ] Conversation-level search: search still returns messages, and a result acts
-  on its message's whole thread.
+- [x] Conversation-level search: newest matching message once per thread, with the
+  cursor applied after grouping to avoid duplicate conversations across pages.
 - [x] Local FTS5 word search with newest-first results and sync coverage,
   including addresses and code-like identifiers.
 - [x] Desktop search: a search box in the mail list, results from the engine with a
   coverage warning, and an engine-backed Unread filter.
 - [x] Search result paging by position (2026-11-19).
-- [ ] Search filters (sender, recipient, date, mailbox, attachment).
+- [x] Search filters (sender, recipient, UTC date, mailbox, attachment), typed in the search box.
 - [x] Composing and crash-recoverable local drafts, including a flush of unsaved
   composer text on close or quit.
 - [x] Draft attachments: copied into the account's storage before the draft is
@@ -292,12 +300,14 @@ polling. Record remaining limitations before inviting testers.
 
 ### Reliability
 
-- [ ] Test crashes and network loss during synchronization, draft saves and
-  operations. (Killed-process tests for acknowledged changes and sync exist;
-  network loss during sends and draft saves come with those features.)
-- [ ] Verify uncertain-send recovery without blind duplicate sends.
-- [ ] Test revoked or expired credentials, conflicting remote changes and recovery
-  after long offline periods.
+- [x] Synthetic crash/network recovery tests for sync, drafts, sends and operations:
+  killed-process durability, lost responses, persistent checkpoints and disk-full
+  atomicity. See [the test map](provider-adapter-contract.md#automated-evidence).
+- [x] Verify uncertain-send recovery without blind duplicate sends, including repeated
+  restarts while Sent visibility is delayed (fake provider).
+- [x] Synthetic authorization rejection followed by expired-history reconciliation
+  preserves queued intent for both label and folder providers; remote conflict tests.
+- [ ] Live revoked-token recovery and long-offline daily-use evidence.
 - [x] Verify migrations, failed migrations and index reconstruction without losing
   stored mail. Re-check with drafts once they exist.
 - [ ] Measure performance against 100,000 locally indexed messages during sync

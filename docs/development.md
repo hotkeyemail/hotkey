@@ -506,3 +506,25 @@ competing-process limitation and the missing pre-change comparison.
   instantly.
 - Explicit passes (`Engine::synchronize_once`) take `&Arc<provider>` and run one
   history step per `backfill_pages_per_pass`.
+
+## Reading/search/recovery continuation — 2026-11-19
+
+Passed root `bun run verify`: formatting, warnings-as-errors Clippy, locked Cargo
+tests (571 passed, 14 opt-in/helper tests ignored), 256 frontend tests, generated
+binding drift and strict TypeScript. Also passed the production frontend build,
+SQLx metadata drift with the pinned sqlx-cli 0.9.0, and `git diff --check`.
+The final recovery assertion was strengthened to require one synchronized receipt
+and one provider apply; its focused suite passed again.
+
+New evidence covers inert HTML derivation after restart, frame-policy markup,
+filter-only searches and attachment metadata, conversation grouping across pages,
+cross-account timestamp ties, missing header ancestors and bridges, parent deletion
+followed by a late reply, delayed Sent visibility across repeated restarts, and
+authorization rejection followed by expired-history reconciliation for both provider
+shapes. Full verification first caught thread deletion violating a retained
+ancestor-placeholder foreign key; the fix and late-reply regression passed the
+sync suite and the subsequent full run.
+
+Not run: live Gmail, the opt-in 100,000-message measurement, native WebKit network
+and command-isolation checks, keyboard/IME/VoiceOver acceptance or daily dogfooding.
+The frame-policy test inspects generated markup; it is not native isolation proof.

@@ -1,11 +1,33 @@
 # Engine: what is left
 
-Status: **proposed 2026-11-19, after Phase 2 was committed.** It refines the
+Status: **updated 2026-11-19 after the reading, search and recovery continuation.** It refines the
 [engine completion plan](engine-completion-plan.md), which stays the source for
 rationale, targets and decisions. The [roadmap](roadmap.md) stays the status index.
 Nothing here changes an accepted decision.
 
-## Where the engine stands
+## Continuation update — 2026-11-19
+
+Implemented after the storage merge:
+
+- Derived HTML sanitization and isolated desktop rendering, with remote content
+  denied. Explicit remote loading, inline CID images and native network/isolation
+  evidence remain open.
+- Sender/recipient, UTC date, mailbox and attachment search filters, conversation
+  grouping before paging, and typed cross-account search.
+- Durable RFC header-thread placeholders for providerless threads, missing parents
+  and thread bridges; provider threads remain authoritative. Cross-folder logical
+  deduplication stays with IMAP.
+- Unified conversation pages for any role in the engine. The desktop still exposes
+  unified Inbox and single-account search.
+- [Provider contract and synthetic recovery evidence](provider-adapter-contract.md),
+  including repeated restart/late Sent visibility and revoked-credential plus
+  expired-history recovery. Daily use is not established by automated tests.
+
+The historical order below remains rationale. The current checkbox index is the
+[roadmap](roadmap.md); live Gmail, native acceptance and the large performance gate
+are not claimed complete by this continuation.
+
+## Historical snapshot before this continuation
 
 Done and verified by automated checks (fake providers and a simulated Gmail), not by a
 live account:
@@ -107,6 +129,6 @@ identifiers in `crates/engine`. Relay and IMAP are later milestones.
 
 ## Decisions needed from you
 
-1. Approve, change or reject the `sha2`, `flate2` and `ammonia` proposals.
-2. Acknowledge or reject the tokio `test-util` dev feature.
-3. Provide a Gmail account and time for step 1.
+The dependency proposals and tokio `test-util` were approved on 2026-11-19.
+Live account checks still require an interactive development-account session.
+No new dependency approval is requested by this continuation.

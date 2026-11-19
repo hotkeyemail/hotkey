@@ -2,7 +2,8 @@
 
 The framework-independent core of Hotkey: each account's local mail storage,
 queries and organizing commands. No UI framework, provider identifiers,
-credentials or network access. The agreed direction is in the
+credentials or network access. The adapter obligations are in the
+[provider contract](../../docs/provider-adapter-contract.md). The agreed direction is in the
 [email engine design](../../docs/email-engine-design.md).
 
 ## Accounts and storage
@@ -42,9 +43,16 @@ rather than toggle, so a pending change can be replayed safely; undo is another
 recorded command restoring only the changed property. Desktop exposes it as the
 `organize_message` IPC command.
 
-`Engine::add_messages` is how synchronization will store mail, and how tests
-seed synthetic messages. Nothing synchronizes yet: connected accounts start
-empty.
+`Engine::add_messages` seeds local messages. Connected accounts synchronize through
+`MailProvider` and the engine worker; provider-specific behavior stays in adapters.
+Search supports `from:`, `to:`, `after:YYYY-MM-DD`, `before:YYYY-MM-DD`,
+`in:Mailbox` (one-word mailbox names) and `has:attachment`. Predicates combine
+with AND, date bounds use UTC (inclusive after, exclusive before), and unknown
+operators remain literal text. Search pages show one newest matching message per
+thread. Structured `SearchFilters` also support mailbox IDs and optional grouping.
+`search_unified` merges accounts with per-account coverage; `UnifiedRole` lists the
+same mailbox role across accounts. These unified extensions are engine APIs;
+desktop navigation currently exposes the unified Inbox only.
 
 The `account` module holds pure account rules: provider-verified identity, stored
 and displayed authentication state, and the recovery decision for interrupted

@@ -1,3 +1,5 @@
+//! Behavioral obligations and test evidence: docs/provider-adapter-contract.md.
+//!
 //! The contract every provider adapter implements (docs/email-engine-design.md,
 //! "Provider adapter contract"). Adapters only translate; the engine owns the
 //! synchronization loop, cursor-expiry recovery, retries and storage.
