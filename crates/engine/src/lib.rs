@@ -30,8 +30,8 @@ pub use outgoing::{
 };
 pub use page::{Page, PageCursor, PagePosition, PageRequest};
 pub use registry::{AccountProfile, UnsentWork};
-pub use search::{MAX_SEARCH_RESULTS, SearchResults};
 pub use reply::ReplyMode;
+pub use search::{MAX_SEARCH_RESULTS, SearchResults};
 pub use store::database;
 pub use sync::{SyncActivity, SyncCoverage, SyncEvent, SyncFailure, SyncObserver, SyncSettings};
 
