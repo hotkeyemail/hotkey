@@ -1,7 +1,6 @@
 # HTML sanitization dependency proposal
 
-Status: **proposed 2026-11-19, awaiting approval. Nothing in this document has been
-added to any manifest.** It serves [workstream W5](engine-completion-plan.md#w5-reading-search-and-organization)
+Status: **approved 2026-11-19 and adopted at exactly 4.2.5.** It serves [workstream W5](engine-completion-plan.md#w5-reading-search-and-organization)
 and the [content safety design](email-engine-design.md#content-safety): the engine
 produces sanitized HTML with remote resources replaced by placeholders, and the
 desktop renders it in a sandboxed frame with a strict content security policy as a

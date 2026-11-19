@@ -444,7 +444,7 @@ manifest: MIT OR Apache-2.0 for all but `adler2` (0BSD OR MIT OR Apache-2.0),
 `default-features = false` and `rust_backend` (`cargo tree -e features` shows only
 `miniz_oxide`). **Advisories were not checked:** neither `cargo-audit` nor `cargo-deny`
 is installed here and installing one needs its own approval; check the RustSec pages for
-the crates above or run `cargo audit` before release. `ammonia` is not adopted yet.
+the crates above or run `cargo audit` before release. `ammonia =4.2.5` is adopted for derived mail HTML. Registry manifests report MIT/Apache-2.0 for ammonia and MIT/Apache-2.0 or BSD-style licenses for its parser dependencies. The latest [RustSec advisory](https://rustsec.org/advisories/RUSTSEC-2026-0533) is fixed in 4.2.5. This is a targeted advisory check, not a full dependency audit.
 Each can be approved on its own. They serve the
 [engine completion plan](engine-completion-plan.md).
 

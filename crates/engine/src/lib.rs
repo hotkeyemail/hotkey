@@ -13,6 +13,7 @@ pub mod conflict;
 mod conversations;
 mod drafts;
 mod file_store;
+mod html;
 mod labels;
 mod mailbox;
 pub mod mime;

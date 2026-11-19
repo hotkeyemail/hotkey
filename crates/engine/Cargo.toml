@@ -22,5 +22,8 @@ mail-parser = { version = "=1.0.1", features = ["full_encoding"] }
 sha2 = "=0.11.1"
 flate2 = { version = "=1.1.11", default-features = false, features = ["rust_backend"] }
 
+# Approved HTML sanitizer; derive output from raw mail at read time.
+ammonia = "=4.2.5"
+
 [dev-dependencies]
 tokio = { version = "=1.54.1", default-features = false, features = ["macros", "rt-multi-thread", "test-util"] }

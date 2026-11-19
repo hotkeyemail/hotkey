@@ -116,7 +116,16 @@ pub async fn thread_messages(
     let messages = engine
         .thread(AccountId(request.account_id), ThreadId(request.thread_id))
         .await?;
-    Ok(messages.into_iter().map(MessageDetail::from).collect())
+    let mut details = Vec::with_capacity(messages.len());
+    for message in messages {
+        let html = engine
+            .message_html(AccountId(request.account_id), message.id)
+            .await?;
+        let mut detail = MessageDetail::from(message);
+        detail.html = html;
+        details.push(detail);
+    }
+    Ok(details)
 }
 
 /// Applies a change to a whole thread. Each message gets its own recorded operation.

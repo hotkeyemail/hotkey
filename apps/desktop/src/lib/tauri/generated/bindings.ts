@@ -633,6 +633,7 @@ export type MessageDetail_Deserialize = {
 	subject: string,
 	/**  Plain text. Empty while `body_complete` is false. */
 	body: string,
+	html?: string | null,
 	bodyComplete: boolean,
 	/**  Unix milliseconds, carried as a string to preserve the engine's integer. */
 	receivedAt: string,
@@ -650,6 +651,7 @@ export type MessageDetail_Serialize = {
 	subject: string,
 	/**  Plain text. Empty while `body_complete` is false. */
 	body: string,
+	html: string | null,
 	bodyComplete: boolean,
 	/**  Unix milliseconds, carried as a string to preserve the engine's integer. */
 	receivedAt: string,

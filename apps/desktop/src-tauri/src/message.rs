@@ -30,6 +30,7 @@ pub struct MessageDetail {
     subject: String,
     /// Plain text. Empty while `body_complete` is false.
     body: String,
+    pub(crate) html: Option<String>,
     body_complete: bool,
     /// Unix milliseconds, carried as a string to preserve the engine's integer.
     received_at: String,
@@ -47,6 +48,7 @@ impl From<hotkey_engine::Message> for MessageDetail {
             cc: message.cc.into_iter().map(EmailAddress::from).collect(),
             subject: message.subject,
             body: message.body,
+            html: None,
             body_complete: message.body_complete,
             received_at: message.received_at.to_string(),
             unread: message.state.unread,
@@ -73,7 +75,11 @@ async fn read_message(
     let message = engine
         .message(AccountId(request.account_id), MessageId(request.message_id))
         .await?;
-    Ok(message.into())
+    let mut detail = MessageDetail::from(message);
+    detail.html = engine
+        .message_html(AccountId(request.account_id), MessageId(request.message_id))
+        .await?;
+    Ok(detail)
 }
 
 /// Asks for a message's missing body now. The download runs in the background;

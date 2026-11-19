@@ -6,6 +6,7 @@ import { describeError } from "../../lib/error";
 import { useRequestMessageBody } from "../../lib/mail";
 import type { EmailAddress, MessageDetail } from "../../lib/tauri/generated/bindings";
 import { MessageAttachments } from "./attachments";
+import { EmailHtml } from "./email-html";
 import {
   bodyPreview,
   messageTime,
@@ -145,7 +146,9 @@ function MessageBody({ accountId, message }: { accountId: number; message: Messa
 
   return (
     <div className="email-body" data-selectable>
+      {message.bodyComplete && message.html && <EmailHtml html={message.html} />}
       {message.bodyComplete &&
+        !message.html &&
         message.body.split("\n\n").map((paragraph, index) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: These plain-text paragraphs have no per-item component state or editable controls.
           <p key={index}>{paragraph}</p>
