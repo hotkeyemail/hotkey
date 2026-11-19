@@ -59,11 +59,13 @@ export function Dialog({
       aria-label={hideHeader ? title : undefined}
       className={`app-dialog ${className}`}
       onCancel={(event) => {
-        // The controller may need to finish or reject an asynchronous close.
+        // The controller may need to finish or reject an asynchronous close, so the
+        // browser does not close the dialog itself. There is deliberately no native
+        // `close` listener: closing is driven by `open`, and the owner already knows
+        // when it flipped it, so a `close` handler would only report `onClose` twice.
         event.preventDefault();
         onClose();
       }}
-      onClose={onClose}
       onClick={(event) => {
         if (event.target === event.currentTarget) {
           onClose();

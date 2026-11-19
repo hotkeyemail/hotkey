@@ -5,13 +5,13 @@ Tailwind and file-based TanStack Router routes using hash history. Rust owns
 mailbox behavior through the independent `hotkey-engine` crate.
 
 Connect a Gmail account from the onboarding account step (needs a Google OAuth
-client; see `docs/development.md`). Each account's mail is stored locally by the
-engine, but synchronization does not exist yet, so a connected inbox is empty.
-Plain text is rendered as text; no email HTML or external resources are loaded.
-Send queues a message in the engine behind an undo window; stars, labels and
-mailbox navigation are engine-backed. The composer autosaves into the engine's
-durable drafts; its text is an unacknowledged buffer held in React until Rust
-confirms a save.
+client; see `docs/development.md`). Each account's mail is synchronized into a local
+engine store, searched locally and shown as plain text; no email HTML or external
+resources are loaded. Send queues a message in the engine behind an undo window;
+stars, labels, search and mailbox navigation are engine-backed. The composer
+autosaves into the engine's durable drafts; its text is an unacknowledged buffer
+held in React until Rust confirms a save, and it is flushed when the window closes
+or the app quits.
 
 From the repository root:
 
@@ -75,18 +75,19 @@ in THIRD_PARTY.md; the application license is still undecided.
 
 ## UI preview workflows
 
-The polished shell includes mail search, an unread filter, temporary
-stars and labels, a Cmd+K command menu, keyboard help and a composer.
+The shell includes local mail search, an unread filter, engine-backed stars and
+labels, a Cmd+K command menu, keyboard help and a composer with durable drafts.
 C opens compose, slash focuses search, Cmd+, opens settings, and G then I
-returns to the inbox outside editing fields. Composer text survives closing and
-reopening for this process, but is not saved on quit. Reply, reply all and forward
-never overwrite a message being written.
+returns to the inbox outside editing fields. Reply, reply all and forward never
+overwrite a message being written.
 
 Settings contains General, Accounts, Appearance, Shortcuts, Privacy & security
-and About. Theme, density and motion are working session preferences. Provider
-connection cards are mockups; no authentication runs. Privacy states describe the
-current build rather than exposing unimplemented controls. CSS motion honors the
-OS reduced-motion media query and the session switch.
+and About (plus a developer section in debug builds). Theme, density, motion, the
+undo window and sync intervals are stored by Rust in `preferences.json`. The
+onboarding provider list offers Gmail; IMAP and Outlook are listed as not available.
+Privacy states describe the current build rather than exposing unimplemented
+controls. CSS motion honors the OS reduced-motion media query and the motion
+preference.
 
 Native keyboard, account selection, settings and dialog checks are recorded in
 [UI evidence](../../docs/ui-evidence/README.md). Full VoiceOver/IME, motion video,

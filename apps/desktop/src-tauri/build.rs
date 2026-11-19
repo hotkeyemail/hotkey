@@ -46,6 +46,8 @@ fn main() {
             "mark_sent",
             "discard_outgoing",
             "draft_reply",
+            "set_quit_flush_ready",
+            "finish_quit",
             "load_shortcuts",
             "save_shortcuts",
             "set_window_chrome",

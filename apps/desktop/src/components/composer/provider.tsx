@@ -1,13 +1,27 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
-import { createContext, type ReactNode, useContext, useMemo, useRef, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   COMPOSER_UNSAVED_MESSAGE,
   type ComposerSnapshot,
   DraftSaver,
   EMPTY_DRAFT,
 } from "../../lib/composer";
-import { getDraft, reloadDrafts, saveDraft, useDiscardDraft } from "../../lib/drafts";
+import {
+  getDraft,
+  observeQuitRequests,
+  reloadDrafts,
+  saveDraft,
+  useDiscardDraft,
+} from "../../lib/drafts";
 import { describeError } from "../../lib/error";
 import { useAccounts } from "../../lib/mail";
 import {
@@ -57,6 +71,11 @@ type ComposerControls = {
     action: TakeBackAction,
   ) => Promise<string | null>;
   edit: (changes: Partial<Draft_Serialize>) => void;
+  /**
+   * Chooses the account that sends the message, moving its stored draft there. Resolves
+   * with a safe explanation when it could not, `null` when the account was changed.
+   */
+  changeSender: (accountId: number) => Promise<string | null>;
   /** Saves any pending edit now. Resolves `true` once nothing is left unsaved. */
   saveNow: () => Promise<boolean>;
   /** Stores the latest text and resolves with the draft to send, or `null` if it was not stored. */
@@ -99,6 +118,9 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
   const latestViewedAccount = useRef(viewedAccountId);
   latestViewedAccount.current = viewedAccountId;
 
+  // Closing the window or quitting saves the text still waiting for its pause in typing.
+  useEffect(() => observeQuitRequests(async () => (await saverRef.current?.flush()) ?? true), []);
+
   const { setOverlay } = ui;
   const { mutateAsync: takeBack } = takeBackMessage;
   const { mutateAsync: discardDraftById } = discardStoredDraft;
@@ -109,11 +131,14 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
         accountId: start.accountId,
         draftId: start.draftId,
         draft: start.draft,
-        save: async (draftId, draft) => {
-          const savedId = await saveDraft(start.accountId, draftId, draft);
+        save: async (draftId, draft, accountId) => {
+          const savedId = await saveDraft(accountId, draftId, draft);
           // The list reports whether the provider has the draft; it changed with this save.
-          void reloadDrafts(queryClient, start.accountId);
+          void reloadDrafts(queryClient, accountId);
           return savedId;
+        },
+        discard: async (accountId, draftId) => {
+          await discardDraftById({ accountId, draftId });
         },
         onChange: setComposer,
       });
@@ -215,6 +240,17 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
         if (saver) {
           saver.edit({ ...saver.snapshot().draft, ...changes });
         }
+      },
+
+      async changeSender(accountId) {
+        const saver = saverRef.current;
+        if (!saver) {
+          return null;
+        }
+        if (saver.snapshot().draft.inReplyTo !== null) {
+          return "A reply is sent from the account it answers.";
+        }
+        return saver.changeAccount(accountId);
       },
 
       async saveNow() {

@@ -129,10 +129,13 @@ generated calls where no extra policy is needed.
 | Accounts, messages, capabilities, mail mutations | Rust engine | Render generated query snapshots; issue typed commands |
 | Account being viewed, starred view, page offset, settings section | Router | Validate search state; pass references to Rust queries |
 | Persistent default account | Rust application preference, if implemented | Distinguish preference from the currently viewed account |
-| Sidebar, theme, density, motion, diagnostics visibility | React presentation state | Local state first; a narrowly scoped provider only for real shared consumers |
-| Dialog visibility, focused message, page text filter, recording state | React interaction state | Keep near the presentation that uses it |
-| Stars and composer preview contents | Proposed Rust-owned session state | Render snapshots; keep local input buffers while typing |
-| Production drafts, queued actions and durable mutation status | Rust engine and approved persistence | Acknowledge only confirmed durable results; not implemented by this reorganization |
+| Theme, density, motion, undo window, sync intervals | Rust preference store (`preferences.json`) | Edit through generated commands; apply the returned snapshot |
+| Sidebar open state | React presentation state | Local state first; a narrowly scoped provider only for real shared consumers |
+| Developer surfaces | Debug builds only | Hidden in release builds |
+| Dialog visibility, focused message, the search box draft, recording state | React interaction state | Keep near the presentation that uses it; search results come from the engine |
+| Stars | Engine organizing changes | Render snapshots; issue typed commands |
+| Composer text before a save | React editing buffer | Unacknowledged until `save_draft` succeeds; flushed on close and on quit |
+| Drafts, queued actions, outgoing messages and durable mutation status | Rust engine and its per-account store | Acknowledge only confirmed durable results |
 | Stored shortcut configuration | Desktop Rust preference module | Edit a local buffer; activate returned validated config only after save succeeds |
 | Key events, keyboard context, resolution and hints | Frontend keyboard module | Protect native inputs, composition and accessibility; no IPC per keypress |
 

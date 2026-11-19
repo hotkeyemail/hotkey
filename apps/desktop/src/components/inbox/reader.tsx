@@ -102,6 +102,12 @@ export function MessageReader({
     ? describeUnavailableActions(organizeUnavailable, spamUnavailable, labelPickerUnavailable)
     : "";
   const describedBy = (reason: string | undefined) => (reason ? ACTION_NOTE_ID : undefined);
+  useEffect(() =>
+    shortcuts.register("openLabels", {
+      run: () => setLabelsOpen(true),
+      unavailable: message ? labelPickerUnavailable : "No message is selected.",
+    }),
+  );
 
   return (
     // biome-ignore lint/a11y/noNoninteractiveTabindex: The reader is a programmatic keyboard focus destination for the reader shortcut.

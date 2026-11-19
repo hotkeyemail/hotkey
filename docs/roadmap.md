@@ -186,7 +186,8 @@ before dogfooding.
 - [x] Draft synchronization with keep-both conflicts and import of remote drafts
   (attachments excluded).
 - [x] Interface states for queued, synced, failed, uncertain and obsolete
-  operations. Synchronization progress and the active channel were already shown.
+  operations. Synchronization progress was already shown; the engine has no "active channel"
+  concept yet, so none is shown.
 - [x] Opt-in live-provider tests separate from ordinary tests (written, not yet run
   against a live account).
 - [ ] Dogfood the complete read, compose, send and organize workflow.
@@ -295,6 +296,6 @@ Exit: optional capabilities do not compromise core responsiveness, privacy or re
   VoiceOver, real IME and international-layout checks remain before claiming
   keyboard or accessibility release readiness.
 - The [onboarding flow](decisions.md#first-run-onboarding-mockup--2026-11-17) is a
-  presentation flow with simulated sign-in; it has no accessibility or performance
-  measurements yet.
+  first-run flow with real Gmail sign-in (IMAP and Outlook are listed as not
+  available); it has no accessibility or performance measurements yet.
 - UI evidence is recorded in [ui-evidence](ui-evidence/README.md).

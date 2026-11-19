@@ -8,8 +8,7 @@
     "./styles.css": "./src/styles/globals.css",
     "./icons": "./src/icons/index.ts",
     "./globals.css": "./src/styles/globals.css",
-    "./fonts.css": "./src/styles/fonts.css",
-    "./lib": "./src/lib/index.ts"
+    "./fonts.css": "./src/styles/fonts.css"
   },
   "sideEffects": [
     "**/*.css"

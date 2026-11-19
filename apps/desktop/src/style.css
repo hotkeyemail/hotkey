@@ -229,29 +229,9 @@
     background: var(--bg);
     font-size: 10px;
   }
-  .tiny-status {
-    width: 5px;
-    height: 5px;
-    background: var(--muted-text);
-    display: inline-block;
-    margin-left: auto;
-  }
   .sidebar-bottom {
     margin-top: auto;
     padding-top: 20px;
-  }
-  .workspace-note {
-    font-size: 10px;
-    line-height: 1.8;
-    color: var(--muted-text);
-    padding: 14px 5px 18px;
-  }
-  .workspace-note .tiny-status {
-    margin: 0 6px 1px 0;
-  }
-  .workspace-note p {
-    font-size: 10px;
-    color: var(--subtle);
   }
   .build-label {
     height: 43px;
@@ -644,22 +624,6 @@
     padding: 32px 32px 20px;
     animation: content-in 100ms ease-out;
   }
-  .message-category {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 10px;
-    color: var(--muted-text);
-    margin-bottom: 17px;
-  }
-  .category-dot {
-    width: 4px;
-    height: 4px;
-    border: 1px solid var(--muted-text);
-  }
-  .message-category .demo-pill {
-    margin-left: auto;
-  }
   .message-content h1 {
     font-size: 23px;
     line-height: 1.4;
@@ -791,8 +755,7 @@
     color: var(--muted-text);
     margin-bottom: 7px;
   }
-  /* biome-ignore lint/style/noDescendingSpecificity: These selectors target separate component structures; source order does not change their cascade. */
-  .demo-pill {
+  .version-pill {
     display: inline-flex;
     align-items: center;
     font-size: 10px;
@@ -815,28 +778,6 @@
     padding: 20px;
     color: var(--muted-text);
     font-size: 12px;
-  }
-  .skeleton-list {
-    flex: 1;
-    border-top: 1px solid var(--line);
-  }
-  .skeleton-row {
-    padding: 22px;
-    border-bottom: 1px solid var(--line);
-    display: grid;
-    gap: 10px;
-  }
-  .skeleton-row i {
-    height: 7px;
-    width: 65%;
-    background: var(--panel);
-    animation: pulse 1.5s ease-in-out infinite;
-  }
-  .skeleton-row i:nth-child(2) {
-    width: 85%;
-  }
-  .skeleton-row i:last-child {
-    width: 75%;
   }
   .settings-page {
     min-width: 0;
@@ -1008,15 +949,6 @@
     align-items: center;
     border-top: 1px solid var(--line);
     padding: 20px 0;
-  }
-  .large-monogram {
-    width: 36px;
-    height: 38px;
-    display: grid;
-    place-items: center;
-    background: var(--panel);
-    border: 1px solid var(--line);
-    font-size: 13px;
   }
   /* biome-ignore lint/style/noDescendingSpecificity: These selectors target separate component structures; source order does not change their cascade. */
   .account-card strong {
@@ -1300,6 +1232,15 @@
     color: var(--text);
     font-weight: 500;
   }
+  .compose-fields select {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 500;
+  }
   .compose-copies-toggle {
     margin-block: 4px;
   }
@@ -1473,15 +1414,6 @@
   .connect-content {
     padding: 28px;
   }
-  .dialog-symbol {
-    display: grid;
-    place-items: center;
-    width: 40px;
-    height: 40px;
-    border: 1px solid var(--line);
-    background: var(--panel);
-    margin-bottom: 20px;
-  }
   .connect-content h2 {
     font-size: 19px;
     font-weight: 500;
@@ -1492,46 +1424,6 @@
     font-size: 10px;
     line-height: 1.9;
     margin-bottom: 20px;
-  }
-  .provider-choice {
-    display: flex;
-    align-items: center;
-    gap: 11px;
-    padding: 16px 0;
-    border-top: 1px solid var(--line);
-  }
-  .provider-monogram {
-    width: 29px;
-    height: 30px;
-    display: grid;
-    place-items: center;
-    border: 1px solid var(--line);
-  }
-  /* biome-ignore lint/style/noDescendingSpecificity: These selectors target separate component structures; source order does not change their cascade. */
-  .provider-choice strong {
-    font-size: 12px;
-    font-weight: 500;
-  }
-  .provider-choice small {
-    display: block;
-    font-size: 10px;
-    color: var(--muted-text);
-    margin-top: 5px;
-  }
-  .provider-choice > .demo-pill {
-    margin-left: auto;
-  }
-  .privacy-note {
-    display: flex;
-    gap: 10px;
-    font-size: 10px;
-    line-height: 1.8;
-    color: var(--muted-text);
-    padding-top: 22px;
-  }
-  /* biome-ignore lint/style/noDescendingSpecificity: These selectors target separate component structures; source order does not change their cascade. */
-  .privacy-note svg {
-    width: 17px;
   }
   :root[data-density="compact"] .message-row {
     padding-top: 12px;
@@ -1622,14 +1514,6 @@
   }
 }
 @layer components {
-  .loading-caption {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 14px 22px;
-    font-size: 10px;
-    color: var(--muted-text);
-  }
   .compose-fields [data-slot="input"] {
     border: 0;
     box-shadow: none;

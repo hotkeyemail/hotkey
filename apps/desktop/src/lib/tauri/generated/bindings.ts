@@ -110,6 +110,16 @@ export const commands = {
 	 */
 	discardOutgoing: (accountId: number, outgoingId: string, options?: InvokeOptions) => typedError<RestoredDraft_Serialize, CommandError>(__TAURI_INVOKE("discard_outgoing", { accountId, outgoingId }, options)),
 	draftReply: (accountId: number, messageId: number, mode: ReplyMode, options?: InvokeOptions) => typedError<Draft_Serialize, CommandError>(__TAURI_INVOKE("draft_reply", { accountId, messageId, mode }, options)),
+	/**
+	 *  The page says whether it is listening for [`QuitRequested`]. Without a listener
+	 *  (during first-run setup, say) closing never waits.
+	 */
+	setQuitFlushReady: (ready: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_quit_flush_ready", { ready }, options),
+	/**
+	 *  The page finished saving. With `saved` the app exits; without it the text could not
+	 *  be stored, so the app stays open and the composer shows why.
+	 */
+	finishQuit: (saved: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("finish_quit", { saved }, options),
 	loadPreferences: (options?: InvokeOptions) => __TAURI_INVOKE<PreferencesState>("load_preferences", undefined, options),
 	savePreferences: (preferences: Preferences, options?: InvokeOptions) => typedError<null, PreferencesError>(__TAURI_INVOKE("save_preferences", { preferences }, options)),
 	searchMail: (request: SearchRequest, options?: InvokeOptions) => typedError<SearchResponse_Serialize, CommandError>(__TAURI_INVOKE("search_mail", { request }, options)),
@@ -131,6 +141,7 @@ export const commands = {
 /** Events */
 export const events = {
 	mailChanged: makeEvent<MailChanged, MailChanged>("mail-changed"),
+	quitRequested: makeEvent<QuitRequested, QuitRequested>("quit-requested"),
 };
 
 /* Types */
@@ -593,6 +604,12 @@ export type PreferencesState = {
 	limits: PreferenceLimits,
 };
 
+/**
+ *  The window is closing or the app is quitting. The page saves what it holds and then
+ *  calls `finish_quit`. It carries no message content.
+ */
+export type QuitRequested = null;
+
 export type RemoteRevocation = "notNeeded" | "revoked" | 
 /**  The provider could not be told; the grant may remain active there. */
 "failed";
@@ -689,7 +706,11 @@ export type SecondsRange = {
 	max: number,
 };
 
-export type ShortcutCommandId = "exitSettings" | "listTop" | "toggleSidebar" | "commands" | "compose" | "settings" | "shortcuts" | "inbox" | 
+export type ShortcutCommandId = "exitSettings" | "listTop" | "toggleSidebar" | "commands" | "compose" | "settings" | "shortcuts" | "inbox" | "goStarred" | "goSent" | "goDrafts" | "goTrash" | "goSpam" | 
+/**  Moves to the next connected account, wrapping after the last. */
+"switchAccount" | 
+/**  Opens the label picker for the open message. */
+"openLabels" | 
 /**
  *  Focuses the search box. Settings saved while this was the page filter name
  *  it `filter`; see [`ShortcutConfig::from_stored_json`].
