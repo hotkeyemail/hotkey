@@ -27,7 +27,7 @@ Roadmap restructured on 2026-11-18 to follow that design.
   read state, stars, trash) are pushed to Gmail; mail is sent with an undo window and
   recovered if the outcome is unknown; drafts are durable locally and synchronized
   with Gmail. Not yet exercised against a live Gmail account.
-- **Not started:** permanent delete, attachments, search filters and the search UI,
+- **Not started:** permanent delete, attachments, structured search filters,
   HTML sanitization, the relay (`apps/relay` has in-memory routing only) and
   IMAP/SMTP.
 
@@ -153,8 +153,9 @@ for automated tests. Follows build steps 1–5 of the
 - [ ] Navigation, reading and threading from engine storage.
 - [x] Local FTS5 word search with newest-first results and sync coverage,
   including addresses and code-like identifiers.
-- [ ] Search filters (sender, recipient, date, mailbox, attachment) and the
-  desktop search interface.
+- [x] Desktop search: a search box in the mail list, results from the engine with a
+  coverage warning, and an engine-backed Unread filter.
+- [ ] Search filters (sender, recipient, date, mailbox, attachment) and result paging.
 - [ ] Composing, draft attachments and crash-recoverable local drafts.
 
 ### Storage gate
