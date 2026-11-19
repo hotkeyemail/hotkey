@@ -1,4 +1,4 @@
-export { Button, buttonVariants } from "./button";
+export { Button } from "./button";
 export {
   Command,
   CommandEmpty,
@@ -13,6 +13,5 @@ export { Input } from "./input";
 export { Label } from "./label";
 export * from "./select";
 export * from "./sidebar";
-export { Spinner, spinnerVariants } from "./spinner";
-export { Text, textVariants } from "./text";
+export { Spinner } from "./spinner";
 export { Toggle, type ToggleProps } from "./toggle";

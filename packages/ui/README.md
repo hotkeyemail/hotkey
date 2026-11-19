@@ -5,7 +5,7 @@ SVG icons, CommitMono fonts and neutral light/dark theme styles. It does not own
 Tauri, routing, mailbox behavior, application state or provider integration.
 
 ```tsx
-import { Button, Dialog, Input, Label, Text, Toggle } from "@hotkey/ui";
+import { Button, Dialog, Input, Label, Toggle } from "@hotkey/ui";
 import { CloseIcon } from "@hotkey/ui/icons";
 ```
 

@@ -132,7 +132,8 @@ must pass the same durability and mixed-load checks to justify its extra cost.
 
 ## First probe result — 2026-11-17
 
-Scope: the synthetic probe in `apps/desktop/src-tauri/examples/storage_probe`.
+Scope: a synthetic probe (`apps/desktop/src-tauri/examples/storage_probe`, removed on
+2026-11-19 once the real-schema gate below superseded it; see git history).
 It is evaluation-only, opens no application data, and **does not pass the gate
 above**. It is a warm, single-account, short run.
 
@@ -168,12 +169,8 @@ Reading these results:
 - `measurements.json` is written by the probe into the directory given on the
   command line (which must not exist) and is not committed.
 
-Reproduce from the repository root:
-
-```sh
-SQLX_OFFLINE=true cargo build --release -p hotkey-desktop --example storage_probe --locked
-target/release/examples/storage_probe <new-empty-directory-path>
-```
+The probe was removed, so these numbers can no longer be reproduced from the
+repository; check out an earlier revision to rerun it.
 
 ## Storage gate results — 2026-11-18
 

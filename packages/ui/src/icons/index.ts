@@ -1,7 +1,6 @@
 export * from "./add";
 export * from "./archive";
 export * from "./arrow-up-right";
-export * from "./bell";
 export * from "./check";
 export * from "./chevron-down";
 export * from "./chevron-left";
@@ -17,7 +16,6 @@ export * from "./forward";
 export * from "./inbox";
 export * from "./info";
 export * from "./keyboard";
-export * from "./laptop";
 export * from "./lock";
 export * from "./mail";
 export * from "./monitor";
