@@ -11,12 +11,14 @@ impl AccountStore {
         &self,
         expression: &str,
         limit: u32,
+        unread_only: bool,
     ) -> Result<Vec<MessageSummary>, StoreError> {
         let mut reader = self.readers.acquire().await?;
         let roles = role_mailboxes(&mut reader).await?;
         // No Trash mailbox yet: no message can be in it. IDs start at 1.
         let trash = roles.trash.map_or(0, |trash| i64::from(trash.0));
         let limit = i64::from(limit);
+        let unread_only = i64::from(unread_only);
         // Two steps: pick the newest matches by ID alone, then read whole messages
         // for just those. Sorting full rows would drag every match's body, up to
         // tens of kilobytes each, through the sorter before the limit applies:
@@ -41,12 +43,14 @@ impl AccountStore {
                      AND NOT EXISTS (SELECT 1 FROM message_mailboxes AS trashed
                                      WHERE trashed.message_id = found.message_id
                                        AND trashed.mailbox_id = ?2)
+                     AND (?4 = 0 OR found.unread)
                    ORDER BY found.received_at DESC, found.message_id DESC
                    LIMIT ?3)
                ORDER BY messages.received_at DESC, messages.message_id DESC"#,
             expression,
             trash,
-            limit
+            limit,
+            unread_only
         )
         .fetch_all(&mut *reader)
         .await?;

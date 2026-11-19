@@ -18,7 +18,7 @@ drafts with autosave and the Drafts view.
 | Version literal `v0.0.0` in three places | `app-shell.tsx`, `settings/about.tsx`, `tauri.conf.json` | Read once from Tauri |
 | Marketing taglines and "Local preferences" pills | `settings/index.tsx`, `settings/sections.ts` | Plain descriptions |
 | Notifications ("Not connected") and Launch at login ("Coming soon") | `settings/general.tsx` | Remove, or build (needs plugin approvals) |
-| Theme, density, motion, sender-icon and dev toggles are React state that resets on launch | `ui-preferences.tsx`, `settings/*` | A Rust-owned preference store, like `shortcut_config.rs` |
+| Theme, density, motion and dev toggles are React state that resets on launch | `ui-preferences.tsx`, `settings/*` | A Rust-owned preference store, like `shortcut_config.rs` |
 | Duplicate Compact and Animations toggles; static "Typeface" tag | `settings/general.tsx`, `settings/appearance.tsx` | Keep one; drop the tag |
 | Privacy page says "This demo uses synthetic messages"; "Safe defaults" rows are literals; "future work" credentials text is stale | `settings/privacy.tsx` | Derive from real state; rewrite |
 | About and onboarding copy saying sync, drafts and sending are still ahead | `settings/about.tsx`, `onboarding/account.tsx` | Rewrite from actual state |
@@ -28,8 +28,8 @@ drafts with autosave and the Drafts view.
 
 ## Real but incomplete
 
-1. **"Search" and the Unread tab filter only the loaded page** (`inbox/mailbox.tsx`,
-   `inbox/index.tsx`). `Engine::search` (FTS5, coverage-aware) has no IPC or UI.
+1. ~~**"Search" and the Unread tab filter only the loaded page.**~~ Done: see
+   "Search in the desktop" in `decisions.md`.
 3. **Sync visibility:** only a coarse activity label. Coverage, first-sync
    progress and incomplete-search warnings are not shown; `set_backfill_paused`
    and per-account `sync_now` are not exposed; there is no visible "sync now". The
@@ -43,7 +43,7 @@ drafts with autosave and the Drafts view.
    are empty for messages stored before they were kept, until their body is
    downloaded again.
 7. **Per-account only:** no unified inbox, unread counts or default account.
-8. **Keyboard catalog gaps:** no commands for search, go-to-mailbox, labels,
+8. **Keyboard catalog gaps:** no commands for go-to-mailbox, labels,
    switching accounts, sync, spam, or navigating the drafts list.
 9. **Undo state for organizing is React-only** (`lastChange`) and is lost when the
    inbox remounts; the durable receipt remains in Mail changes.
@@ -63,7 +63,7 @@ drafts with autosave and the Drafts view.
 
 ## Engine capabilities without UI or IPC
 
-Search and rebuild,
+Search index rebuild (command exists, no UI),
 sync detail and control, `unsent_work`, label create/rename/delete (also missing in
 the provider contract), attachments, sanitized HTML and remote-content controls,
 unread counts, thread queries, cross-account queries, permanent delete, Spam move.
@@ -90,8 +90,8 @@ unread counts, thread queries, cross-account queries, permanent delete, Spam mov
 
 **P0 — blocks daily dogfooding of Gmail**
 
-1. Search: IPC for `Engine::search` with coverage, a real search route and UI,
-   replacing the page filters and the page-local Unread tab. (L)
+1. ~~Search: IPC for `Engine::search` with coverage, a real search route and UI,
+   replacing the page filters and the page-local Unread tab.~~ Done. (L)
 2. Persist UI preferences in Rust. (M)
 3. Sync visibility and control: per-account sync now, pause/resume, coverage and
    progress snapshot, first-sync banner, search-coverage warning, a command and
@@ -126,3 +126,10 @@ unread counts, thread queries, cross-account queries, permanent delete, Spam mov
 21. Decide whether sender icons return (relay or BIMI, M3).
 22. IMAP and Outlook onboarding (M4).
 23. Decide whether to keep `storage_probe`.
+
+## Progress
+
+- 2026-11-19: items 2, 7 (settings and copy part), 16 (undo window and sync intervals)
+  and 20 (debug-only developer surfaces) are done; see "Rust-owned preferences and
+  honest Settings" in `decisions.md`. Still open from item 16: flush the composer on
+  quit and a sending-account choice.

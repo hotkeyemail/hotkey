@@ -1,5 +1,6 @@
 import { ChevronRightIcon as ChevronRight } from "@hotkey/ui/icons";
 import { getRouteApi } from "@tanstack/react-router";
+import { useDebugBuild } from "../../lib/preferences";
 import { ShortcutEditor } from "../shortcuts/editor";
 import { AboutSettings } from "./about";
 import { AccountsSettings } from "./accounts";
@@ -7,13 +8,21 @@ import { AppearanceSettings } from "./appearance";
 import { GeneralSettings } from "./general";
 import { LabsSettings } from "./labs";
 import { PrivacySettings } from "./privacy";
-import { type Section, sections } from "./sections";
+import { debugOnlySections, type Section, sections } from "./sections";
 
 const Route = getRouteApi("/_app/settings");
 export function Settings() {
-  const { section = "general" } = Route.useSearch();
+  const { section: requestedSection = "general" } = Route.useSearch();
   const navigate = Route.useNavigate();
-  const currentSection = sections.find((item) => item.id === section);
+  const debugBuild = useDebugBuild();
+  // Developer diagnostics exist only in debug builds; a link to one opens General.
+  const visibleSections = sections.filter(
+    (item) => debugBuild || !debugOnlySections.includes(item.id),
+  );
+  const section = visibleSections.some((item) => item.id === requestedSection)
+    ? requestedSection
+    : "general";
+  const currentSection = visibleSections.find((item) => item.id === section);
   const setSection = (section: Section) => {
     void navigate({ search: (previous) => ({ ...previous, section }) });
   };
@@ -21,13 +30,11 @@ export function Settings() {
     <main className="settings-page">
       <header className="page-header" data-tauri-drag-region="deep">
         <span>Workspace / Settings</span>
-        <span className="demo-pill">Local preferences</span>
       </header>
       <div className="settings-layout">
         <nav aria-label="Settings sections" className="settings-nav">
           <h1>Settings</h1>
-          <p>Make yourself at home.</p>
-          {sections.map((item) => (
+          {visibleSections.map((item) => (
             <button
               type="button"
               key={item.id}
@@ -49,7 +56,7 @@ export function Settings() {
           {section === "accounts" && <AccountsSettings />}
           {section === "appearance" && <AppearanceSettings />}
           {section === "shortcuts" && <ShortcutEditor />}
-          {section === "labs" && <LabsSettings />}
+          {section === "labs" && debugBuild && <LabsSettings />}
           {section === "privacy" && <PrivacySettings />}
           {section === "about" && <AboutSettings />}
         </section>

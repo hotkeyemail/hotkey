@@ -13,13 +13,6 @@ pub enum DeveloperError {
 #[specta::specta]
 pub fn bridge_ping() {}
 
-/// Whether this native build permits opening the webview inspector.
-#[tauri::command]
-#[specta::specta]
-pub fn developer_tools_available() -> bool {
-    cfg!(debug_assertions)
-}
-
 #[tauri::command]
 #[specta::specta]
 pub fn open_developer_tools(window: tauri::WebviewWindow) -> Result<(), DeveloperError> {

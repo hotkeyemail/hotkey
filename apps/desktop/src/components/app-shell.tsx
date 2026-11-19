@@ -6,9 +6,11 @@ import {
   SettingsIcon as Settings,
   TerminalIcon as Terminal,
 } from "@hotkey/ui/icons";
+import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link, Outlet, useLocation } from "@tanstack/react-router";
 import { type CSSProperties, useEffect, useState } from "react";
 import { useAccounts } from "../lib/mail";
+import { appInfoQuery } from "../lib/preferences";
 import { useComposerControls } from "./composer/provider";
 import { SendStatus } from "./composer/send-status";
 import { Dialogs } from "./dialogs";
@@ -36,6 +38,7 @@ export function AppShell() {
   }, []);
   const toggleSidebar = () => setSidebarHidden((hidden) => !hidden);
   const { setOverlay } = useUiPreferences();
+  const appInfo = useQuery(appInfoQuery);
   const composer = useComposerControls();
   const { accounts } = useAccounts();
   const search = Route.useSearch();
@@ -99,7 +102,7 @@ export function AppShell() {
               <Circle size={7} fill="currentColor" />
               Hotkey
               <span>
-                v0.0.0 <ArrowUpRight size={10} />
+                {appInfo.data ? `v${appInfo.data.version}` : null} <ArrowUpRight size={10} />
               </span>
             </div>
           </SidebarFooter>

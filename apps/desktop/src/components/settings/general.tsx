@@ -1,14 +1,23 @@
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Toggle } from "@hotkey/ui";
-import { BellIcon as Bell, InfoIcon as Info, LaptopIcon as Laptop } from "@hotkey/ui/icons";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@hotkey/ui";
+import { InfoIcon as Info } from "@hotkey/ui/icons";
 import { getRouteApi } from "@tanstack/react-router";
 import { useAccounts } from "../../lib/mail";
+import {
+  draftDelayPresets,
+  pollIntervalPresets,
+  recheckIntervalPresets,
+  secondsOptions,
+  undoWindowPresets,
+} from "../../lib/preferences";
 import { useUiPreferences } from "../ui-preferences";
+import { SecondsSelect } from "./seconds-select";
 
 const AppRoute = getRouteApi("/_app");
 const Route = getRouteApi("/_app/settings");
 
 export function GeneralSettings() {
   const app = useUiPreferences();
+  const { values, limits } = app.stored;
   const { accounts } = useAccounts();
   const { account } = AppRoute.useSearch();
   const accountId = account ?? accounts[0]?.id ?? null;
@@ -46,45 +55,81 @@ export function GeneralSettings() {
             </SelectContent>
           </Select>
         </div>
+      </div>
+      <div className="settings-group">
+        <h3>Sending</h3>
         <div className="setting-row">
           <div>
-            <strong>Compact message list</strong>
-            <p>A little more mail, a little less space.</p>
+            <strong>Undo send</strong>
+            <p>
+              How long a sent message waits before it leaves, so you can take it back. Applies to
+              the next message you send.
+            </p>
           </div>
-          <Toggle checked={app.compact} onChange={app.setCompact} label="Compact message list" />
-        </div>
-        <div className="setting-row">
-          <div>
-            <strong>Interface animations</strong>
-            <p>Subtle transitions. Always respects reduced motion.</p>
-          </div>
-          <Toggle checked={app.motion} onChange={app.setMotion} label="Interface animations" />
+          <SecondsSelect
+            label="Undo send window"
+            options={secondsOptions(undoWindowPresets, limits.undoWindow, values.undoWindowSeconds)}
+            value={values.undoWindowSeconds}
+            onChange={(undoWindowSeconds) => app.update({ undoWindowSeconds })}
+          />
         </div>
       </div>
       <div className="settings-group">
-        <h3>Coming into focus</h3>
+        <h3>Sync</h3>
         <div className="setting-row">
           <div>
-            <strong>
-              <Bell size={14} /> Notifications
-            </strong>
-            <p>Notification preferences arrive with real accounts.</p>
+            <strong>Check for new mail</strong>
+            <p>How often Hotkey asks your provider for changes.</p>
           </div>
-          <span className="demo-pill">Not connected</span>
+          <SecondsSelect
+            label="Check for new mail every"
+            options={secondsOptions(
+              pollIntervalPresets,
+              limits.pollInterval,
+              values.pollIntervalSeconds,
+            )}
+            value={values.pollIntervalSeconds}
+            onChange={(pollIntervalSeconds) => app.update({ pollIntervalSeconds })}
+          />
         </div>
         <div className="setting-row">
           <div>
-            <strong>
-              <Laptop size={14} /> Launch at login
-            </strong>
-            <p>System integration is not enabled in this build.</p>
+            <strong>Re-check uncertain sends</strong>
+            <p>How often a message with an unknown outcome is looked for in sent mail.</p>
           </div>
-          <span className="demo-pill">Coming soon</span>
+          <SecondsSelect
+            label="Re-check uncertain sends every"
+            options={secondsOptions(
+              recheckIntervalPresets,
+              limits.uncertainRecheckInterval,
+              values.uncertainRecheckSeconds,
+            )}
+            value={values.uncertainRecheckSeconds}
+            onChange={(uncertainRecheckSeconds) => app.update({ uncertainRecheckSeconds })}
+          />
+        </div>
+        <div className="setting-row">
+          <div>
+            <strong>Upload drafts</strong>
+            <p>
+              How long a draft is left alone after an edit before it is uploaded to your provider.
+            </p>
+          </div>
+          <SecondsSelect
+            label="Upload drafts after"
+            options={secondsOptions(
+              draftDelayPresets,
+              limits.draftPushDelay,
+              values.draftPushDelaySeconds,
+            )}
+            value={values.draftPushDelaySeconds}
+            onChange={(draftPushDelaySeconds) => app.update({ draftPushDelaySeconds })}
+          />
         </div>
       </div>
       <div className="settings-footnote">
         <Info size={14} />
-        Preferences apply to this session and reset when you quit.
+        Preferences are saved on this device. Sync intervals apply the next time Hotkey starts.
       </div>
     </>
   );

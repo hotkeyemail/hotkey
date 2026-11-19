@@ -1,0 +1,129 @@
+import {
+  type MutationOptions,
+  type QueryClient,
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { describePreferencesError } from "../error";
+import {
+  commands,
+  type PreferencesState,
+  type SecondsRange,
+  type Preferences as StoredPreferences,
+} from "../tauri/generated/bindings";
+import { readCommand } from "../tauri/result";
+
+/**
+ * The preferences Rust has stored, with the limits it enforces on engine settings.
+ *
+ * Rust owns the values and decides what is valid. This cache holds the active
+ * snapshot: an edit is shown at once and then confirmed or rolled back by Rust.
+ */
+export type Preferences = StoredPreferences;
+export type Theme = Preferences["theme"];
+
+export const preferencesQuery = queryOptions({
+  queryKey: ["preferences"],
+  queryFn: () => commands.loadPreferences(),
+  // Only a save changes them, and a save updates the cache.
+  staleTime: Number.POSITIVE_INFINITY,
+});
+
+/** Facts about this build: its version, and whether it is a debug build. */
+export const appInfoQuery = queryOptions({
+  queryKey: ["app-info"],
+  queryFn: () => commands.appInfo(),
+  // A property of the installed build; it cannot change while the app runs.
+  staleTime: Number.POSITIVE_INFINITY,
+});
+
+/** Whether developer surfaces (metrics, sync inspector, devtools) may be shown. */
+export function useDebugBuild(): boolean {
+  const info = useQuery(appInfoQuery);
+  return info.data?.debugBuild ?? false;
+}
+
+export function savePreferencesMutation(
+  queryClient: QueryClient,
+): MutationOptions<void, Error, Preferences> {
+  return {
+    mutationFn: async (preferences) => {
+      await readCommand(commands.savePreferences(preferences), describePreferencesError);
+    },
+    onMutate: (preferences) => {
+      // Show the choice immediately; Rust confirms or the error handler restores its value.
+      queryClient.setQueryData(preferencesQuery.queryKey, (state?: PreferencesState) =>
+        state ? { ...state, values: preferences } : state,
+      );
+    },
+    // Re-read even with no component watching, so the cache returns to what Rust stored.
+    onError: () =>
+      queryClient.invalidateQueries({ queryKey: preferencesQuery.queryKey, refetchType: "all" }),
+  };
+}
+
+export function useSavePreferences() {
+  const queryClient = useQueryClient();
+  return useMutation(savePreferencesMutation(queryClient));
+}
+
+/** Applies a change on top of the latest cached preferences, so rapid edits compose. */
+export function updatePreferences(
+  queryClient: QueryClient,
+  save: (preferences: Preferences) => void,
+  change: Partial<Preferences>,
+): void {
+  const current = queryClient.getQueryData(preferencesQuery.queryKey);
+  if (current) {
+    save({ ...current.values, ...change });
+  }
+}
+
+/** The "Off", "30 seconds", "5 minutes" wording for a whole number of seconds. */
+export function describeSeconds(seconds: number): string {
+  if (seconds === 0) {
+    return "Off";
+  }
+  if (seconds % 60 === 0) {
+    const minutes = seconds / 60;
+    return minutes === 1 ? "1 minute" : `${minutes} minutes`;
+  }
+  return seconds === 1 ? "1 second" : `${seconds} seconds`;
+}
+
+export type SecondsOption = { value: number; label: string };
+
+/**
+ * The preset choices Rust accepts. The saved value is always listed, so a value saved
+ * by an earlier version is shown rather than silently replaced.
+ */
+export function secondsOptions(
+  presets: readonly number[],
+  limits: SecondsRange,
+  saved: number,
+): SecondsOption[] {
+  const values = new Set(presets.filter((value) => value >= limits.min && value <= limits.max));
+  values.add(saved);
+  return [...values]
+    .sort((first, second) => first - second)
+    .map((value) => ({ value, label: describeSeconds(value) }));
+}
+
+/** Preset choices offered in Settings; Rust's limits remove any it would refuse. */
+export const undoWindowPresets = [0, 5, 10, 20, 30, 60] as const;
+export const pollIntervalPresets = [15, 30, 60, 120, 300, 900] as const;
+export const recheckIntervalPresets = [15, 30, 60, 120, 300, 900] as const;
+export const draftDelayPresets = [1, 2, 5, 10, 30, 60] as const;
+
+/** Puts the stored choices on the document, where the stylesheet and motion helper read them. */
+export function applyPreferencesToDocument(
+  preferences: Pick<Preferences, "theme" | "compact" | "animations">,
+  root: Pick<HTMLElement, "classList" | "dataset">,
+): void {
+  root.classList.toggle("dark", preferences.theme === "dark");
+  root.classList.toggle("light", preferences.theme === "light");
+  root.dataset.density = preferences.compact ? "compact" : "comfortable";
+  root.dataset.motion = preferences.animations ? "on" : "off";
+}

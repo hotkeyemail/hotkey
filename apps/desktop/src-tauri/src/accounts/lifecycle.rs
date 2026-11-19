@@ -44,6 +44,8 @@ pub struct LifecycleConfig {
     pub attempt_timeout: Duration,
     /// How long to wait for the provider to confirm a revocation.
     pub revocation_timeout: Duration,
+    /// How synchronization workers behave; fixed for this run of the app.
+    pub sync_settings: SyncSettings,
 }
 
 impl Default for LifecycleConfig {
@@ -51,6 +53,7 @@ impl Default for LifecycleConfig {
         Self {
             attempt_timeout: Duration::from_secs(5 * 60),
             revocation_timeout: Duration::from_secs(10),
+            sync_settings: SyncSettings::default(),
         }
     }
 }
@@ -241,7 +244,7 @@ impl AccountLifecycle {
         });
         if self
             .engine
-            .start_sync(account, provider, SyncSettings::default(), observer)
+            .start_sync(account, provider, self.config.sync_settings, observer)
             .await
             .is_err()
         {

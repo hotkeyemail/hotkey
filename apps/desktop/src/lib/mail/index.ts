@@ -40,11 +40,11 @@ export const mailKeys = {
   accounts: ["accounts"],
   accountStatus: ["account-status"],
   account: (accountId: number) => ["mail", accountId],
-  inbox: (accountId: number, position: PagePosition) => [
+  inbox: (accountId: number, position: PagePosition, unreadOnly: boolean) => [
     "mail",
     accountId,
     "inbox",
-    { position, limit: INBOX_PAGE_SIZE },
+    { position, limit: INBOX_PAGE_SIZE, unreadOnly },
   ],
 } as const;
 
@@ -134,13 +134,16 @@ export function pagePositionFromSearch(value: unknown): PagePosition {
  */
 export const pageCachePolicy = { staleTime: 30_000, gcTime: 60_000 };
 
-/** One inbox page. Pages are found from a message position Rust returned, not counted. */
-export function inboxQuery(accountId: number, position: PagePosition) {
+/**
+ * One inbox page. Pages are found from a message position Rust returned, not counted.
+ * With `unreadOnly`, Rust lists and counts only unread messages.
+ */
+export function inboxQuery(accountId: number, position: PagePosition, unreadOnly = false) {
   return queryOptions({
-    queryKey: mailKeys.inbox(accountId, position),
+    queryKey: mailKeys.inbox(accountId, position, unreadOnly),
     queryFn: () =>
       readCommand(
-        commands.inbox({ accountId, position, limit: INBOX_PAGE_SIZE }),
+        commands.inbox({ accountId, position, limit: INBOX_PAGE_SIZE, unreadOnly }),
         describeCommandError,
       ),
     ...pageCachePolicy,

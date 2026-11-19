@@ -106,11 +106,30 @@ test("mailbox pages are cached per account, mailbox and position and ask Rust fo
 
   expect(calls).toEqual(["mailbox_page", "mailbox_page", "mailbox_page", "mailbox_page"]);
   expect(requests[0]).toEqual({
-    request: { accountId: 1, mailboxId: 4, position: { kind: "newest" }, limit: 25 },
+    request: {
+      accountId: 1,
+      mailboxId: 4,
+      position: { kind: "newest" },
+      limit: 25,
+      unreadOnly: false,
+    },
   });
   expect(requests[3]).toEqual({
-    request: { accountId: 1, mailboxId: 4, position: older, limit: 25 },
+    request: { accountId: 1, mailboxId: 4, position: older, limit: 25, unreadOnly: false },
   });
+});
+
+test("the unread filter is part of the cache key and the request, so Rust filters and counts", async () => {
+  const queryClient = createQueryClient();
+
+  await queryClient.ensureQueryData(mailPageQuery(1, 4, NEWEST_PAGE, true));
+  await queryClient.ensureQueryData(mailPageQuery(1, 4, NEWEST_PAGE, false));
+  await queryClient.ensureQueryData(mailPageQuery(1, undefined, NEWEST_PAGE, true));
+
+  expect(calls).toEqual(["mailbox_page", "mailbox_page", "inbox"]);
+  expect(requests[0]).toMatchObject({ request: { mailboxId: 4, unreadOnly: true } });
+  expect(requests[1]).toMatchObject({ request: { mailboxId: 4, unreadOnly: false } });
+  expect(requests[2]).toMatchObject({ request: { accountId: 1, unreadOnly: true } });
 });
 
 test("without a chosen mailbox the page is the Inbox", () => {

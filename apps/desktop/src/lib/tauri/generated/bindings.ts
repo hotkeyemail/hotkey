@@ -29,8 +29,7 @@ export const commands = {
 	removeAccount: (accountId: number, options?: InvokeOptions) => typedError<RemoteRevocation, AccountError>(__TAURI_INVOKE("remove_account", { accountId }, options)),
 	/**  Empty round trip: measures transport overhead without accessing mail. */
 	bridgePing: (options?: InvokeOptions) => __TAURI_INVOKE<void>("bridge_ping", undefined, options),
-	/**  Whether this native build permits opening the webview inspector. */
-	developerToolsAvailable: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("developer_tools_available", undefined, options),
+	appInfo: (options?: InvokeOptions) => __TAURI_INVOKE<AppInfo>("app_info", undefined, options),
 	openDeveloperTools: (options?: InvokeOptions) => typedError<null, DeveloperError>(__TAURI_INVOKE("open_developer_tools", undefined, options)),
 	inbox: (request: InboxRequest, options?: InvokeOptions) => typedError<Page_Serialize, CommandError>(__TAURI_INVOKE("inbox", { request }, options)),
 	/**  Requests an early poll from each running worker. */
@@ -60,12 +59,12 @@ export const commands = {
 	/**  Throws a stored draft away, and has the provider's copy deleted. */
 	discardDraft: (accountId: number, draftId: string, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("discard_draft", { accountId, draftId }, options)),
 	/**
-	 *  Queues a stored draft to be sent after the undo window (the engine's default when
-	 *  `undo_window_seconds` is `null`). The draft leaves the drafts and the finished
+	 *  Queues a stored draft to be sent after the undo window from the saved preferences
+	 *  (the engine caps it). The draft leaves the drafts and the finished
 	 *  message is stored before this returns, so it is sent even if the app quits meanwhile.
 	 *  Recipients are checked here, not when the draft is saved.
 	 */
-	sendDraft: (accountId: number, draftId: string, undoWindowSeconds: number | null, options?: InvokeOptions) => typedError<OutgoingMessage, CommandError>(__TAURI_INVOKE("send_draft", { accountId, draftId, undoWindowSeconds }, options)),
+	sendDraft: (accountId: number, draftId: string, options?: InvokeOptions) => typedError<OutgoingMessage, CommandError>(__TAURI_INVOKE("send_draft", { accountId, draftId }, options)),
 	/**  Everything unsent for the account, then recently sent mail, newest first. */
 	outgoingMessages: (accountId: number, options?: InvokeOptions) => typedError<OutgoingMessage[], CommandError>(__TAURI_INVOKE("outgoing_messages", { accountId }, options)),
 	/**
@@ -86,6 +85,14 @@ export const commands = {
 	 */
 	discardOutgoing: (accountId: number, outgoingId: string, options?: InvokeOptions) => typedError<RestoredDraft_Serialize, CommandError>(__TAURI_INVOKE("discard_outgoing", { accountId, outgoingId }, options)),
 	draftReply: (accountId: number, messageId: number, mode: ReplyMode, options?: InvokeOptions) => typedError<Draft_Serialize, CommandError>(__TAURI_INVOKE("draft_reply", { accountId, messageId, mode }, options)),
+	loadPreferences: (options?: InvokeOptions) => __TAURI_INVOKE<PreferencesState>("load_preferences", undefined, options),
+	savePreferences: (preferences: Preferences, options?: InvokeOptions) => typedError<null, PreferencesError>(__TAURI_INVOKE("save_preferences", { preferences }, options)),
+	searchMail: (request: SearchRequest, options?: InvokeOptions) => typedError<SearchResponse_Serialize, CommandError>(__TAURI_INVOKE("search_mail", { request }, options)),
+	/**
+	 *  Recreates the account's search index from its stored messages. The index is
+	 *  disposable; this repairs one that was lost or damaged.
+	 */
+	rebuildSearchIndex: (accountId: number, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("rebuild_search_index", { accountId }, options)),
 	loadShortcuts: (options?: InvokeOptions) => typedError<ShortcutConfig | null, ShortcutStorageError>(__TAURI_INVOKE("load_shortcuts", undefined, options)),
 	saveShortcuts: (config: ShortcutConfig, options?: InvokeOptions) => typedError<null, ShortcutStorageError>(__TAURI_INVOKE("save_shortcuts", { config }, options)),
 	setWindowChrome: (chrome: WindowChrome, options?: InvokeOptions) => typedError<null, WindowChromeError>(__TAURI_INVOKE("set_window_chrome", { chrome }, options)),
@@ -139,6 +146,13 @@ export type AccountStatus_Serialize = {
 	remoteRevocationPending: boolean,
 };
 
+export type AppInfo = {
+	/**  From the Cargo package version, the single source of the app version. */
+	version: string,
+	/**  Developer surfaces (metrics, sync inspector, devtools) exist only in debug builds. */
+	debugBuild: boolean,
+};
+
 export type Authentication = "disconnected" | "connecting" | "authenticated" | "reconnectRequired" | "credentialsUnavailable";
 
 export type Change = { kind: "move"; folder: Folder } | { kind: "setUnread"; unread: boolean } | 
@@ -154,7 +168,9 @@ export type Change = { kind: "move"; folder: Folder } | { kind: "setUnread"; unr
 /**  A receipt from an earlier command. The engine resolves the inverse. */
 { kind: "undo"; operationId: string };
 
-export type CommandError = { kind: "invalidPage" } | { kind: "unknownAccount" } | { kind: "readUnavailable" } | { kind: "messageNotFound" } | { kind: "mailboxNotFound" } | { kind: "sourceUnavailable" } | { kind: "organizeUnavailable" } | { kind: "operationUnavailable" } | { kind: "operationInProgress" } | { kind: "invalidRecipients" } | { kind: "sendUnavailable" } | { kind: "messageTooLarge" };
+export type CommandError = { kind: "invalidPage" } | 
+/**  A search request outside the accepted limits. */
+{ kind: "invalidSearch" } | { kind: "unknownAccount" } | { kind: "readUnavailable" } | { kind: "messageNotFound" } | { kind: "mailboxNotFound" } | { kind: "sourceUnavailable" } | { kind: "organizeUnavailable" } | { kind: "operationUnavailable" } | { kind: "operationInProgress" } | { kind: "invalidRecipients" } | { kind: "sendUnavailable" } | { kind: "messageTooLarge" };
 
 export type Connection = "checking" | "online" | "offline";
 
@@ -250,6 +266,8 @@ export type InboxRequest = {
 	accountId: number,
 	position: PagePosition,
 	limit: number,
+	/**  List only unread messages; the page's total then counts only those. */
+	unreadOnly: boolean,
 };
 
 /**  An account's mail snapshot changed. No message content crosses this event. */
@@ -271,6 +289,8 @@ export type MailboxPageRequest = {
 	mailboxId: number,
 	position: PagePosition,
 	limit: number,
+	/**  List only unread messages; the page's total then counts only those. */
+	unreadOnly: boolean,
 };
 
 export type MailboxRole = "inbox" | "sent" | "drafts" | "trash" | "spam" | "archive" | 
@@ -477,6 +497,44 @@ export type Page_Serialize = {
 	newer: string | null,
 };
 
+/**
+ *  The accepted range of every engine setting, sent to the interface so it only
+ *  offers values Rust will accept.
+ */
+export type PreferenceLimits = {
+	undoWindow: SecondsRange,
+	pollInterval: SecondsRange,
+	uncertainRecheckInterval: SecondsRange,
+	draftPushDelay: SecondsRange,
+};
+
+export type Preferences = {
+	version: number,
+	theme: Theme,
+	/**  A denser message list. */
+	compact: boolean,
+	/**  Optional interface movement. The system's reduced-motion setting still wins. */
+	animations: boolean,
+	/**  Debug builds only: frame rate readout in the reader. */
+	performanceMetrics: boolean,
+	/**  Debug builds only: live account and worker state. */
+	syncInspector: boolean,
+	undoWindowSeconds: number,
+	pollIntervalSeconds: number,
+	uncertainRecheckSeconds: number,
+	draftPushDelaySeconds: number,
+};
+
+export type PreferencesError = { kind: "unavailable" } | { kind: "invalidPreferences" } | { kind: "writeFailed" } | 
+/**  Rename succeeded but directory synchronization failed: restart to reconcile. */
+{ kind: "commitUncertain" };
+
+/**  The saved preferences with the limits the interface may offer. */
+export type PreferencesState = {
+	values: Preferences,
+	limits: PreferenceLimits,
+};
+
 export type RemoteRevocation = "notNeeded" | "revoked" | 
 /**  The provider could not be told; the grant may remain active there. */
 "failed";
@@ -512,7 +570,67 @@ export type RestoredDraft_Serialize = {
 	draft: Draft_Serialize,
 };
 
-export type ShortcutCommandId = "exitSettings" | "listTop" | "toggleSidebar" | "commands" | "compose" | "settings" | "shortcuts" | "inbox" | "filter" | "next" | "previous" | "first" | "last" | "reply" | "replyAll" | "forward" | "star" | "archive" | "trash" | "toggleRead" | "markRead" | "markUnread" | "undo" | "send" | "toggleBold" | "toggleItalic" | "insertLink" | "toggleInlineCode" | "toggleBulletedList" | "toggleNumberedList" | "toggleQuote" | "indentListItem" | "outdentListItem";
+export type SearchRequest = {
+	accountId: number,
+	query: string,
+	/**
+	 *  How many results to return, 1 to 99: the engine returns at most 100, and the
+	 *  one beyond the limit shows whether more matches exist.
+	 */
+	limit: number,
+	/**  Leave out messages that are already read. */
+	unreadOnly: boolean,
+};
+
+/**  The newest matches and how much of the account's mail they were found in. */
+export type SearchResponse = SearchResponse_Serialize | SearchResponse_Deserialize;
+
+/**  The newest matches and how much of the account's mail they were found in. */
+export type SearchResponse_Deserialize = {
+	messages: Message_Deserialize[],
+	/**
+	 *  How much of the account's history is downloaded. Mail that is not
+	 *  downloaded yet cannot be found.
+	 */
+	coverage: MailCoverage,
+	/**
+	 *  Whether every message of the account has been downloaded, so nothing the
+	 *  query matches can be missing.
+	 */
+	complete: boolean,
+	/**  Whether more matches exist than were returned: narrow the query to see them. */
+	moreAvailable: boolean,
+};
+
+/**  The newest matches and how much of the account's mail they were found in. */
+export type SearchResponse_Serialize = {
+	messages: Message_Serialize[],
+	/**
+	 *  How much of the account's history is downloaded. Mail that is not
+	 *  downloaded yet cannot be found.
+	 */
+	coverage: MailCoverage,
+	/**
+	 *  Whether every message of the account has been downloaded, so nothing the
+	 *  query matches can be missing.
+	 */
+	complete: boolean,
+	/**  Whether more matches exist than were returned: narrow the query to see them. */
+	moreAvailable: boolean,
+};
+
+/**  An inclusive range of whole seconds a setting may take. */
+export type SecondsRange = {
+	min: number,
+	max: number,
+};
+
+export type ShortcutCommandId = "exitSettings" | "listTop" | "toggleSidebar" | "commands" | "compose" | "settings" | "shortcuts" | "inbox" | 
+/**
+ *  Focuses the search box. Settings saved while this was the page filter name
+ *  it `filter`; see [`ShortcutConfig::from_stored_json`].
+ */
+"search" | "next" | "previous" | "first" | "last" | "reply" | "replyAll" | "forward" | "star" | "archive" | "trash" | "toggleRead" | "markRead" | "markUnread" | "undo" | "send" | "toggleBold" | "toggleItalic" | "insertLink" | "toggleInlineCode" | "toggleBulletedList" | "toggleNumberedList" | "toggleQuote" | "indentListItem" | "outdentListItem";
 
 export type ShortcutConfig = {
 	version: number,
@@ -550,6 +668,8 @@ export type StatusSnapshot_Serialize = {
 };
 
 export type SyncActivity = "checkingMailboxes" | "checkingForChanges" | "downloadingInbox" | "reconcilingMailbox" | "downloadingRecentHeaders" | "downloadingBodies" | "downloadingOlderMail" | "waitingForNextCheck" | "downloadsPaused";
+
+export type Theme = "system" | "light" | "dark";
 
 export type WindowChrome = 
 /**  Blurred glass behind the webview's panel, without window buttons. */

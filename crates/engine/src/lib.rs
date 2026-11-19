@@ -26,7 +26,8 @@ pub use mailbox::{Mailbox, MailboxId, NewMailbox, Role};
 pub use organize::{Change, Command, Folder, MessageState, Outcome};
 pub use outbox::{OperationId, OperationKind, OperationState, OutboxEntry, OutboxPage};
 pub use outgoing::{
-    DEFAULT_UNDO_WINDOW, Draft, OutgoingEntry, OutgoingId, OutgoingState, RestoredDraft,
+    DEFAULT_UNDO_WINDOW, Draft, MAX_UNDO_WINDOW, OutgoingEntry, OutgoingId, OutgoingState,
+    RestoredDraft,
 };
 pub use page::{Page, PageCursor, PagePosition, PageRequest};
 pub use registry::{AccountProfile, UnsentWork};

@@ -57,6 +57,20 @@ impl Engine {
         text: &str,
         limit: u32,
     ) -> Result<SearchResults, Error> {
+        self.search_filtered(account, text, limit, false).await
+    }
+
+    /// Like [`Engine::search`], optionally leaving out messages already read.
+    ///
+    /// # Errors
+    /// Returns `UnknownAccount`, `ReadUnavailable` or `SourceUnavailable`.
+    pub async fn search_filtered(
+        &self,
+        account: AccountId,
+        text: &str,
+        limit: u32,
+        unread_only: bool,
+    ) -> Result<SearchResults, Error> {
         let store = self.readable(account)?;
         let coverage = store.sync_coverage().await?;
         let Some(expression) = match_expression(text) else {
@@ -66,7 +80,7 @@ impl Engine {
             });
         };
         let limit = limit.clamp(1, MAX_SEARCH_RESULTS);
-        let messages = store.search(&expression, limit).await?;
+        let messages = store.search(&expression, limit, unread_only).await?;
         Ok(SearchResults { messages, coverage })
     }
 

@@ -1,15 +1,18 @@
 import { Button } from "@hotkey/ui";
 import { ArrowUpRightIcon as ArrowUpRight } from "@hotkey/ui/icons";
+import { useQuery } from "@tanstack/react-query";
+import { appInfoQuery } from "../../lib/preferences";
 import { useUiPreferences } from "../ui-preferences";
 
 export function AboutSettings() {
   const app = useUiPreferences();
+  const info = useQuery(appInfoQuery);
   return (
     <>
       <div className="about-identity">
         <span className="about-mark">H</span>
         <h3>hotkey</h3>
-        <span className="demo-pill">0.0.0 · alpha</span>
+        {info.data && <span className="demo-pill">{info.data.version} · alpha</span>}
         <p>A fast, keyboard-driven home for your email.</p>
       </div>
       <div className="settings-group">
@@ -27,8 +30,9 @@ export function AboutSettings() {
         </div>
       </div>
       <p className="fine-print">
-        An early local-first scaffold. Provider connections, durable drafts, sending, and production
-        acceptance checks are still ahead.
+        An early alpha. Hotkey connects to Gmail, syncs your mail to this device, sends with undo
+        and keeps drafts. It has not yet passed the production acceptance checks for accessibility,
+        message rendering and performance.
       </p>
       <Button variant="outline" onClick={() => app.setOverlay("shortcuts")}>
         Explore keyboard shortcuts

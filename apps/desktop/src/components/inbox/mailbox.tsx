@@ -7,21 +7,39 @@ import {
   StarIcon as Star,
   CloseIcon as X,
 } from "@hotkey/ui/icons";
-import type { Message, Page, PagePosition } from "../../lib/tauri/generated/bindings";
+import {
+  describeSearchCoverage,
+  MAX_SEARCH_TEXT_LENGTH,
+  type MailListing,
+  SEARCH_RESULT_LIMIT,
+  useSearchDraft,
+} from "../../lib/search";
+import type { Message, PagePosition } from "../../lib/tauri/generated/bindings";
 import { useShortcuts } from "../shortcuts/provider";
 import { messageTime, senderName } from "./presentation";
 
 type MailboxProps = {
-  page: Page;
+  /** A page of the mailbox, or search results when `searchText` is set. */
+  page: MailListing;
   /** The mailbox's name: "Inbox", "Starred", a label's own name. */
   title: string;
   account: { label: string } | undefined;
   messages: Message[];
   message: Message | undefined;
+  /** What the list is searching for, or `undefined` while it shows the mailbox. */
+  searchText: string | undefined;
+  /** Searches for the text; empty text ends the search. */
+  searchFor: (text: string) => void;
+  /** A search is running; the previous results stay visible meanwhile. */
+  searching: boolean;
+  /** The list has not loaded yet. */
+  loading: boolean;
+  /** Why the list could not load, when there is nothing older to show instead. */
+  loadError: string;
+  retry: () => void;
+  /** Rust lists and counts only unread messages. */
   unreadOnly: boolean;
   setUnreadOnly: (value: boolean) => void;
-  filter: string;
-  setFilter: (value: string) => void;
   /** Shows another page, by a position Rust returned with this one. */
   showPage: (position: PagePosition) => void;
   setSelectedId: (id: number) => void;
@@ -33,28 +51,36 @@ export function Mailbox({
   account,
   messages,
   message,
+  searchText,
+  searchFor,
+  searching,
+  loading,
+  loadError,
+  retry,
   unreadOnly,
   setUnreadOnly,
-  filter,
-  setFilter,
   showPage,
   setSelectedId,
   searchRef,
 }: MailboxProps) {
   const shortcuts = useShortcuts();
 
-  let emptyMessage = unreadOnly ? "No unread messages on this page." : `Nothing in ${title} yet.`;
-  if (filter) {
-    emptyMessage = "No messages match this page filter.";
-  } else if (page.total === 0 && page.coverage !== "complete") {
-    emptyMessage = "Downloaded messages will appear here.";
-  }
+  const [draft, setDraft, searchNow] = useSearchDraft(searchText ?? "", searchFor);
+  const searchNotice = page.search ? describeSearchCoverage(page.search) : null;
+  const searchActive = searchText !== undefined;
+  const countLabel = searchActive && page.search?.moreAvailable ? `${page.total}+` : page.total;
+  const emptyMessage = describeEmptyList({
+    searchText,
+    unreadOnly,
+    title,
+    downloadIncomplete: page.coverage !== "complete",
+  });
   return (
     <section className="mailbox" aria-label={title}>
       <header className="mailbox-heading" data-tauri-drag-region="deep">
         <div>
           <h1>{title}</h1>
-          <span className="mailbox-count">{page.total}</span>
+          <span className="mailbox-count">{countLabel}</span>
         </div>
         <p className="sr-only">{account?.label ?? "Your workspace"}</p>
       </header>
@@ -78,31 +104,71 @@ export function Mailbox({
           </button>
         </div>
       </div>
-      <div className="page-filter">
+      <search className="page-filter">
         <Search size={14} />
         <input
           ref={searchRef}
-          aria-label="Filter this page"
-          placeholder="Filter this page…"
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
+          type="search"
+          aria-label="Search mail"
+          placeholder="Search mail…"
+          maxLength={MAX_SEARCH_TEXT_LENGTH}
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              // Searches right away instead of waiting for the typing pause.
+              searchNow(draft);
+            } else if (event.key === "Escape") {
+              // Leaves the search and returns keys to the list.
+              searchNow("");
+              event.currentTarget.blur();
+            }
+          }}
         />
-        {filter ? (
-          <button type="button" aria-label="Clear filter" onClick={() => setFilter("")}>
+        {draft ? (
+          <button type="button" aria-label="Clear search" onClick={() => searchNow("")}>
             <X size={13} />
           </button>
         ) : (
-          <kbd>{shortcuts.label("filter")}</kbd>
+          <kbd>{shortcuts.label("search")}</kbd>
         )}
-      </div>
-      {!messages.length ? (
+      </search>
+      {searchNotice && (
+        <p role="status" className="search-notice">
+          {searchNotice}
+        </p>
+      )}
+      {searchActive && page.search?.moreAvailable && (
+        <p role="status" className="search-notice">
+          {`Showing the newest ${SEARCH_RESULT_LIMIT} matches. Add words to narrow the search.`}
+        </p>
+      )}
+      {searching && (
+        <p role="status" className="sr-only">
+          Searching…
+        </p>
+      )}
+      {loadError ? (
+        <div className="empty-state" role="alert">
+          <InboxIcon />
+          <h2>{searchActive ? "Search failed" : "Couldn't load this list"}</h2>
+          <p>{loadError}</p>
+          <Button variant="outline" onClick={retry}>
+            Try again
+          </Button>
+        </div>
+      ) : loading ? (
+        <div className="empty-state" role="status">
+          <p>{searchActive ? "Searching…" : "Loading…"}</p>
+        </div>
+      ) : !messages.length ? (
         <div className="empty-state">
           <InboxIcon />
-          <h2>No messages to show</h2>
+          <h2>{searchActive ? "No matches" : "No messages to show"}</h2>
           <p>{emptyMessage}</p>
-          {filter && (
-            <Button variant="outline" onClick={() => setFilter("")}>
-              Clear filter
+          {searchActive && (
+            <Button variant="outline" onClick={() => searchNow("")}>
+              Clear search
             </Button>
           )}
         </div>
@@ -120,8 +186,9 @@ export function Mailbox({
       )}
       <footer className="pagination">
         <span>
-          {`${page.messages.length} of ${page.total} in local ${title}`}
-          {filter ? " · filtered" : ""}
+          {searchActive
+            ? `${page.messages.length} found in downloaded mail`
+            : `${page.messages.length} of ${page.total} in local ${title}${unreadOnly ? " · unread" : ""}`}
         </span>
         <div>
           <Button
@@ -208,4 +275,32 @@ function MessageRow({ item, selected, select }: MessageRowProps) {
 function MessageListTime({ receivedAt }: { receivedAt: string }) {
   const time = messageTime(receivedAt, "short");
   return time ? <time dateTime={time.dateTime}>{time.label}</time> : null;
+}
+
+type EmptyListContext = {
+  searchText: string | undefined;
+  unreadOnly: boolean;
+  title: string;
+  /** Some of the account's mail is not downloaded yet. */
+  downloadIncomplete: boolean;
+};
+
+/** What to tell the person when the list holds nothing, and why that may be. */
+function describeEmptyList({
+  searchText,
+  unreadOnly,
+  title,
+  downloadIncomplete,
+}: EmptyListContext): string {
+  if (searchText !== undefined) {
+    const scope = unreadOnly ? "unread messages" : "downloaded messages";
+    return `Nothing in your ${scope} matches \u201c${searchText}\u201d.`;
+  }
+  if (unreadOnly) {
+    return `No unread messages in ${title}.`;
+  }
+  if (downloadIncomplete) {
+    return "Downloaded messages will appear here.";
+  }
+  return `Nothing in ${title} yet.`;
 }

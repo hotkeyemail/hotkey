@@ -70,8 +70,7 @@ pub async fn load_shortcuts(
         let Some(json) = load(&path)? else {
             return Ok(None);
         };
-        let config: ShortcutConfig =
-            serde_json::from_str(&json).map_err(|_| ShortcutStorageError::InvalidConfig)?;
+        let config = ShortcutConfig::from_stored_json(&json)?;
         config.validate()?;
         Ok(Some(config))
     })
@@ -108,7 +107,7 @@ fn regular_file_or_missing(path: &Path) -> Result<bool, ShortcutStorageError> {
     }
 }
 
-fn load(path: &Path) -> Result<Option<String>, ShortcutStorageError> {
+pub(crate) fn load(path: &Path) -> Result<Option<String>, ShortcutStorageError> {
     if !regular_file_or_missing(path)? {
         return Ok(None);
     }
@@ -134,7 +133,7 @@ impl Drop for TemporaryFile {
     }
 }
 
-fn save(path: &Path, config: &str) -> Result<(), ShortcutStorageError> {
+pub(crate) fn save(path: &Path, config: &str) -> Result<(), ShortcutStorageError> {
     if config.len() > MAX_BYTES {
         return Err(ShortcutStorageError::TooLarge);
     }
@@ -149,8 +148,7 @@ fn save(path: &Path, config: &str) -> Result<(), ShortcutStorageError> {
             .map_err(|_| ShortcutStorageError::WriteFailed)?;
     }
     let sequence = TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-    let temporary_path =
-        directory.join(format!(".shortcuts-{}-{sequence}.tmp", std::process::id()));
+    let temporary_path = directory.join(format!(".config-{}-{sequence}.tmp", std::process::id()));
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]

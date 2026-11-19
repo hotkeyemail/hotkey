@@ -1,10 +1,11 @@
 import { Button } from "@hotkey/ui";
-import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
+import { keepPreviousData, type UseQueryResult, useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { describeError } from "../../lib/error";
 import { useAccounts, useOrganizeMessage } from "../../lib/mail";
 import { mailboxesQuery, mailboxNavigation, mailPageQuery, viewTitle } from "../../lib/mailboxes";
+import { type MailListing, searchQuery } from "../../lib/search";
 import type { CommandId } from "../../lib/shortcuts/core";
 import type {
   Change,
@@ -37,7 +38,8 @@ export function InboxRoute() {
       </main>
     );
   }
-  // Switching account or mailbox starts a fresh list; paging within one keeps its filter.
+  // Switching account or mailbox starts a fresh list; paging, searching and the unread
+  // filter stay within one.
   return <Inbox key={`${page.accountId}:${page.mailboxId}`} {...page} />;
 }
 
@@ -46,17 +48,42 @@ type InboxProps = {
   /** The mailbox being shown, or `undefined` for the Inbox. */
   mailboxId: number | undefined;
   page: PagePosition;
+  /** Search text. While set, the list shows results from the whole account. */
+  searchText: string | undefined;
+  /** Rust lists only unread messages. */
+  unreadOnly: boolean;
 };
 
-function Inbox({ accountId, mailboxId, page: position }: InboxProps) {
+/** Shown while a view has no data: loading, or failed without anything older to keep. */
+const emptyListing: MailListing = {
+  messages: [],
+  total: 0,
+  coverage: "notStarted",
+  older: null,
+  newer: null,
+};
+
+function Inbox({ accountId, mailboxId, page: position, searchText, unreadOnly }: InboxProps) {
   const ui = useUiPreferences();
   const composer = useComposerControls();
   const { accounts } = useAccounts();
   const mailboxes = useQuery(mailboxesQuery(accountId)).data ?? noMailboxes;
-  const title = viewTitle(mailboxes, mailboxId);
+  const title = searchText === undefined ? viewTitle(mailboxes, mailboxId) : "Search";
   const { labels } = mailboxNavigation(mailboxes);
-  const inbox = useSuspenseQuery(mailPageQuery(accountId, mailboxId, position));
-  const page = inbox.data;
+  const searching = searchText !== undefined;
+  const mailboxPage = useQuery({
+    ...mailPageQuery(accountId, mailboxId, position, unreadOnly),
+    enabled: !searching,
+  });
+  // Typing changes the search many times a second; the previous results stay visible
+  // until the next ones arrive instead of flashing an empty list.
+  const searchResults = useQuery({
+    ...searchQuery(accountId, searchText ?? "", unreadOnly),
+    enabled: searching,
+    placeholderData: keepPreviousData,
+  });
+  const inbox: UseQueryResult<MailListing> = searching ? searchResults : mailboxPage;
+  const page = inbox.data ?? emptyListing;
   const [actionError, setActionError] = useState("");
   const shortcuts = useShortcuts();
   const navigate = Route.useNavigate();
@@ -64,18 +91,28 @@ function Inbox({ accountId, mailboxId, page: position }: InboxProps) {
     void navigate({ search: (previous) => ({ ...previous, page: nextPosition }) });
   };
   // A failed refresh keeps the last page visible and explains why it is not newer.
-  const refreshError = inbox.isRefetchError ? describeError(inbox.error) : "";
+  const refreshError = inbox.isError && inbox.data ? describeError(inbox.error) : "";
+  // With nothing to keep showing, the failure is explained where the list would be.
+  const loadError = inbox.isError && !inbox.data ? describeError(inbox.error) : "";
   const [selectedId, setSelectedId] = useState<number | null>(null);
-  const [filter, setFilter] = useState("");
-  const [unreadOnly, setUnreadOnly] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
-  const messages = page.messages.filter(
-    (item) =>
-      (!unreadOnly || item.unread) &&
-      `${item.sender.name ?? ""} ${item.sender.address} ${item.subject} ${item.snippet}`
-        .toLowerCase()
-        .includes(filter.toLowerCase()),
+  // Typing in the search box and the Unread tab change the address, so the view survives
+  // a reload and back/forward. Typing replaces the entry instead of adding one per pause.
+  const searchFor = useCallback(
+    (text: string) => {
+      void navigate({
+        search: (previous) => ({ ...previous, q: text === "" ? undefined : text, page: undefined }),
+        replace: true,
+      });
+    },
+    [navigate],
   );
+  const showUnreadOnly = (unread: boolean) => {
+    void navigate({
+      search: (previous) => ({ ...previous, unread: unread ? true : undefined, page: undefined }),
+    });
+  };
+  const messages = page.messages;
   const message = messages.find((item) => item.id === selectedId) ?? messages[0];
   const account = accounts.find((item) => item.id === accountId);
   const organizeMutation = useOrganizeMessage();
@@ -229,7 +266,7 @@ function Inbox({ accountId, mailboxId, page: position }: InboxProps) {
           }
         },
       ],
-      ["filter", () => searchRef.current?.focus()],
+      ["search", () => searchRef.current?.focus()],
       ["next", () => move("next")],
       ["previous", () => move("previous")],
       ["first", () => move("first")],
@@ -250,7 +287,7 @@ function Inbox({ accountId, mailboxId, page: position }: InboxProps) {
       ...entries.map(([id, run]) =>
         shortcuts.register(id, {
           run,
-          unavailable: id !== "filter" && !message ? "No message is selected." : undefined,
+          unavailable: id !== "search" && !message ? "No message is selected." : undefined,
         }),
       ),
       ...organizeEntries.map(([id, run]) =>
@@ -293,10 +330,14 @@ function Inbox({ accountId, mailboxId, page: position }: InboxProps) {
         account={account}
         messages={messages}
         message={message}
+        searchText={searchText}
+        searchFor={searchFor}
+        searching={searching && inbox.isFetching}
+        loading={inbox.isPending}
+        loadError={loadError}
+        retry={() => void inbox.refetch()}
         unreadOnly={unreadOnly}
-        setUnreadOnly={setUnreadOnly}
-        filter={filter}
-        setFilter={setFilter}
+        setUnreadOnly={showUnreadOnly}
         showPage={showPage}
         setSelectedId={setSelectedId}
         searchRef={searchRef}

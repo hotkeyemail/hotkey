@@ -2,11 +2,13 @@ import type {
   AccountError,
   CommandError,
   DeveloperError,
+  PreferencesError,
   ShortcutStorageError,
 } from "../tauri/generated/bindings";
 
 const commandMessages = {
   invalidPage: "The requested page is invalid.",
+  invalidSearch: "That search is too long. Shorten it and try again.",
   unknownAccount: "This account is unavailable.",
   readUnavailable: "This account does not support inbox reading.",
   messageNotFound: "This message is unavailable.",
@@ -30,6 +32,13 @@ const shortcutMessages = {
   writeFailed: "Shortcut settings could not be saved. Your active shortcuts have not changed.",
   commitUncertain: "Storage could not confirm this save. Restart Hotkey before trying again.",
 } satisfies Record<ShortcutStorageError["kind"], string>;
+
+const preferenceMessages = {
+  unavailable: "Preferences are unavailable. Your active preferences have not changed.",
+  invalidPreferences: "Those preferences are not valid, so they were not saved.",
+  writeFailed: "Preferences could not be saved. Your active preferences have not changed.",
+  commitUncertain: "Storage could not confirm this save. Restart Hotkey before trying again.",
+} satisfies Record<PreferencesError["kind"], string>;
 
 const accountMessages = {
   accountNotFound: "This account is no longer available.",
@@ -59,6 +68,10 @@ export function describeShortcutError(error: ShortcutStorageError): string {
   return shortcutMessages[error.kind];
 }
 
+export function describePreferencesError(error: PreferencesError): string {
+  return preferenceMessages[error.kind];
+}
+
 export function describeAccountError(error: AccountError): string {
   return accountMessages[error.kind];
 }
@@ -81,6 +94,7 @@ export function describeError(error: unknown): string {
     const messages = {
       ...commandMessages,
       ...shortcutMessages,
+      ...preferenceMessages,
       ...accountMessages,
       ...developerMessages,
     };

@@ -141,9 +141,6 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
         });
       return;
     }
-    if (id === "checkForUpdates") {
-      return;
-    }
     if (ui.overlay === "commands") {
       ui.setOverlay(null);
     }

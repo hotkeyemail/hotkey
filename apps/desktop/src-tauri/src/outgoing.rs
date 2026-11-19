@@ -8,14 +8,13 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use hotkey_engine::{
-    AccountId, DEFAULT_UNDO_WINDOW, Engine, OutgoingEntry, OutgoingId, OutgoingState,
-};
+use hotkey_engine::{AccountId, Engine, OutgoingEntry, OutgoingId, OutgoingState};
 use serde::Serialize;
 use specta::Type;
 
 use crate::commands::CommandError;
 use crate::drafts::{RestoredDraft, parse_draft_id};
+use crate::preference_storage::PreferencesStore;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -82,13 +81,6 @@ impl From<OutgoingEntry> for OutgoingMessage {
     }
 }
 
-/// The engine's delivery wait: its default, or a number of seconds the engine caps.
-fn undo_window(seconds: Option<u32>) -> Duration {
-    seconds.map_or(DEFAULT_UNDO_WINDOW, |seconds| {
-        Duration::from_secs(u64::from(seconds))
-    })
-}
-
 /// Parses an ID returned in [`OutgoingMessage::id`]. Anything else did not come from
 /// Rust, so it names no message.
 fn parse_outgoing_id(value: &str) -> Result<OutgoingId, CommandError> {
@@ -98,8 +90,8 @@ fn parse_outgoing_id(value: &str) -> Result<OutgoingId, CommandError> {
     }
 }
 
-/// Queues a stored draft to be sent after the undo window (the engine's default when
-/// `undo_window_seconds` is `null`). The draft leaves the drafts and the finished
+/// Queues a stored draft to be sent after the undo window from the saved preferences
+/// (the engine caps it). The draft leaves the drafts and the finished
 /// message is stored before this returns, so it is sent even if the app quits meanwhile.
 /// Recipients are checked here, not when the draft is saved.
 #[tauri::command]
@@ -107,14 +99,14 @@ fn parse_outgoing_id(value: &str) -> Result<OutgoingId, CommandError> {
 pub async fn send_draft(
     account_id: u32,
     draft_id: String,
-    undo_window_seconds: Option<u32>,
     engine: tauri::State<'_, Arc<Engine>>,
+    preferences: tauri::State<'_, Arc<PreferencesStore>>,
 ) -> Result<OutgoingMessage, CommandError> {
     queue_draft(
         &engine,
         account_id,
         &draft_id,
-        undo_window(undo_window_seconds),
+        preferences.current().undo_window(),
     )
     .await
 }
@@ -195,6 +187,8 @@ pub async fn discard_outgoing(
 
 #[cfg(test)]
 mod tests {
+    use hotkey_engine::DEFAULT_UNDO_WINDOW;
+
     use super::*;
     use crate::drafts::Draft;
     use crate::test_mail::engine_with_mail;
@@ -221,7 +215,7 @@ mod tests {
             engine,
             account_id,
             &draft_id.0.to_string(),
-            undo_window(None),
+            DEFAULT_UNDO_WINDOW,
         )
         .await
     }
@@ -297,12 +291,12 @@ mod tests {
         assert_eq!(engine.drafts(AccountId(1)).await?.len(), 3);
         for unknown in ["999", "not-an-id"] {
             assert!(matches!(
-                queue_draft(engine, 1, unknown, undo_window(None)).await,
+                queue_draft(engine, 1, unknown, DEFAULT_UNDO_WINDOW).await,
                 Err(CommandError::OperationUnavailable)
             ));
         }
         assert!(matches!(
-            queue_draft(engine, 99, "1", undo_window(None)).await,
+            queue_draft(engine, 99, "1", DEFAULT_UNDO_WINDOW).await,
             Err(CommandError::UnknownAccount)
         ));
         assert!(engine.outgoing(AccountId(1)).await?.is_empty());
@@ -372,12 +366,5 @@ mod tests {
                 "{invalid:?} must be rejected"
             );
         }
-    }
-
-    #[test]
-    fn the_undo_window_defaults_to_the_engines() {
-        assert_eq!(undo_window(None), DEFAULT_UNDO_WINDOW);
-        assert_eq!(undo_window(Some(0)), Duration::ZERO);
-        assert_eq!(undo_window(Some(30)), Duration::from_secs(30));
     }
 }

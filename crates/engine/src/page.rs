@@ -29,6 +29,7 @@ pub enum PagePosition {
 pub struct PageRequest {
     position: PagePosition,
     limit: u32,
+    unread_only: bool,
 }
 
 impl PageRequest {
@@ -40,7 +41,11 @@ impl PageRequest {
         if !(1..=Self::MAX_LIMIT).contains(&limit) {
             return Err(Error::InvalidPage);
         }
-        Ok(Self { position, limit })
+        Ok(Self {
+            position,
+            limit,
+            unread_only: false,
+        })
     }
 
     /// The newest `limit` messages.
@@ -51,12 +56,27 @@ impl PageRequest {
         Self::new(PagePosition::Newest, limit)
     }
 
+    /// Lists only unread messages. The page's `total` then counts only those, and
+    /// cursors keep working because they are positions, not counts.
+    #[must_use]
+    pub fn unread_only(self, unread_only: bool) -> Self {
+        Self {
+            unread_only,
+            ..self
+        }
+    }
+
     pub fn position(self) -> PagePosition {
         self.position
     }
 
     pub fn limit(self) -> u32 {
         self.limit
+    }
+
+    /// Whether only unread messages are listed.
+    pub fn is_unread_only(self) -> bool {
+        self.unread_only
     }
 
     /// The account a cursor belongs to, if the request has one.

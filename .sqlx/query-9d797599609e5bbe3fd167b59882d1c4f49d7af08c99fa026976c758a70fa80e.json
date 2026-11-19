@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT messages.message_id AS \"message_id!\", messages.thread_id,\n                      messages.received_at, messages.sender_name,\n                      messages.sender_address, messages.subject, messages.snippet,\n                      messages.body_complete, messages.unread,\n                      (SELECT group_concat(mailbox_id) FROM message_mailboxes AS membership\n                       WHERE membership.message_id = messages.message_id)\n                          AS \"mailbox_ids?: String\"\n               FROM messages\n               WHERE messages.message_id IN (\n                   SELECT found.message_id\n                   FROM mail_search\n                   JOIN messages AS found ON found.message_id = mail_search.rowid\n                   WHERE mail_search MATCH ?1\n                     AND EXISTS (SELECT 1 FROM message_mailboxes AS member\n                                 WHERE member.message_id = found.message_id)\n                     AND NOT EXISTS (SELECT 1 FROM message_mailboxes AS trashed\n                                     WHERE trashed.message_id = found.message_id\n                                       AND trashed.mailbox_id = ?2)\n                   ORDER BY found.received_at DESC, found.message_id DESC\n                   LIMIT ?3)\n               ORDER BY messages.received_at DESC, messages.message_id DESC",
+  "query": "SELECT messages.message_id AS \"message_id!\", thread_id, received_at,\n                              sender_name, sender_address, subject, snippet, body_complete,\n                                  unread,\n                              (SELECT group_concat(mailbox_id) FROM message_mailboxes AS membership\n                               WHERE membership.message_id = messages.message_id)\n                                  AS \"mailbox_ids?: String\"\n                       FROM message_mailboxes AS member\n                       JOIN messages ON messages.message_id = member.message_id\n                       WHERE member.mailbox_id = ?\n                         AND (received_at, messages.message_id) > (?, ?)\n                         AND (? = 0 OR messages.unread)\n                       ORDER BY received_at ASC, messages.message_id ASC\n                       LIMIT ?",
   "describe": {
     "columns": [
       {
@@ -110,7 +110,7 @@
       }
     ],
     "parameters": {
-      "Right": 3
+      "Right": 5
     },
     "nullable": [
       false,
@@ -125,5 +125,5 @@
       true
     ]
   },
-  "hash": "fad81068798cdd36677e09a5a962d6eb07f1bb6be3df8e63ad0ec3d014acdd7c"
+  "hash": "9d797599609e5bbe3fd167b59882d1c4f49d7af08c99fa026976c758a70fa80e"
 }

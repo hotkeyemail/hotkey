@@ -39,6 +39,8 @@ pub struct InboxRequest {
     account_id: u32,
     position: PagePosition,
     limit: u32,
+    /// List only unread messages; the page's total then counts only those.
+    unread_only: bool,
 }
 
 /// One mailbox of a message: who sent it, or who it went to. Personal data: no
@@ -81,7 +83,7 @@ pub struct Message {
 
 #[derive(Serialize, Type)]
 #[serde(rename_all = "camelCase")]
-enum MailCoverage {
+pub(crate) enum MailCoverage {
     NotStarted,
     RecentHeaders,
     History,
@@ -157,6 +159,8 @@ impl PagePosition {
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum CommandError {
     InvalidPage,
+    /// A search request outside the accepted limits.
+    InvalidSearch,
     UnknownAccount,
     ReadUnavailable,
     MessageNotFound,
@@ -229,7 +233,10 @@ async fn query_inbox(engine: &Engine, request: InboxRequest) -> Result<Page, Com
     let account = AccountId(request.account_id);
     let position = request.position.into_engine(account)?;
     let page = engine
-        .inbox(account, PageRequest::new(position, request.limit)?)
+        .inbox(
+            account,
+            PageRequest::new(position, request.limit)?.unread_only(request.unread_only),
+        )
         .await?;
     page_response(engine, account, page).await
 }
@@ -274,6 +281,7 @@ mod tests {
             account_id,
             position,
             limit,
+            unread_only: false,
         }
     }
 
@@ -302,6 +310,40 @@ mod tests {
             .map_err(|_| "the second page")?;
         assert_eq!(second.messages.len(), 25);
         assert_eq!(second.older, None);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn the_unread_filter_changes_the_pages_total_not_just_its_rows()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mail = crate::test_mail::engine_with_mail(&[(1, 5)]).await?;
+        let engine = &mail.engine;
+        let mark_read = hotkey_engine::Command {
+            target: hotkey_engine::MessageTarget {
+                account_id: AccountId(1),
+                message_id: MessageId(1),
+            },
+            change: hotkey_engine::Change::SetUnread(false),
+        };
+        assert!(matches!(
+            engine.execute(mark_read).await?,
+            hotkey_engine::Outcome::Recorded { .. }
+        ));
+
+        let unread = query_inbox(
+            engine,
+            InboxRequest {
+                unread_only: true,
+                ..request(1, PagePosition::Newest, 3)
+            },
+        )
+        .await
+        .map_err(|_| "the unread page")?;
+
+        assert_eq!(unread.total, 4);
+        assert_eq!(unread.messages.len(), 3);
+        assert!(unread.messages.iter().all(|message| message.unread));
+        assert!(unread.older.is_some());
         Ok(())
     }
 

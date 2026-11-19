@@ -1,0 +1,220 @@
+//! Desktop preferences: the interface choices and the engine settings a person can
+//! change, with the limits Rust enforces. The interface reads and writes them
+//! through IPC; it never decides what is acceptable.
+use std::time::Duration;
+
+use hotkey_engine::{DEFAULT_UNDO_WINDOW, MAX_UNDO_WINDOW, SyncSettings};
+use serde::{Deserialize, Serialize};
+use specta::Type;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum Theme {
+    System,
+    Light,
+    Dark,
+}
+
+/// An inclusive range of whole seconds a setting may take.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SecondsRange {
+    pub min: u32,
+    pub max: u32,
+}
+
+impl SecondsRange {
+    fn contains(self, seconds: u32) -> bool {
+        (self.min..=self.max).contains(&seconds)
+    }
+}
+
+/// The accepted range of every engine setting, sent to the interface so it only
+/// offers values Rust will accept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PreferenceLimits {
+    pub undo_window: SecondsRange,
+    pub poll_interval: SecondsRange,
+    pub uncertain_recheck_interval: SecondsRange,
+    pub draft_push_delay: SecondsRange,
+}
+
+impl PreferenceLimits {
+    pub fn current() -> Self {
+        Self {
+            // The engine caps the undo window; a longer wait would be a scheduled send.
+            undo_window: SecondsRange {
+                min: 0,
+                max: whole_seconds(MAX_UNDO_WINDOW),
+            },
+            // Polling a provider more often than every 15 seconds risks its rate limits.
+            poll_interval: SecondsRange { min: 15, max: 3600 },
+            uncertain_recheck_interval: SecondsRange { min: 15, max: 3600 },
+            draft_push_delay: SecondsRange { min: 1, max: 300 },
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Preferences {
+    pub version: u8,
+    pub theme: Theme,
+    /// A denser message list.
+    pub compact: bool,
+    /// Optional interface movement. The system's reduced-motion setting still wins.
+    pub animations: bool,
+    /// Debug builds only: frame rate readout in the reader.
+    pub performance_metrics: bool,
+    /// Debug builds only: live account and worker state.
+    pub sync_inspector: bool,
+    pub undo_window_seconds: u32,
+    pub poll_interval_seconds: u32,
+    pub uncertain_recheck_seconds: u32,
+    pub draft_push_delay_seconds: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InvalidPreferences;
+
+impl Default for Preferences {
+    fn default() -> Self {
+        let sync = SyncSettings::default();
+        Self {
+            version: 1,
+            theme: Theme::System,
+            compact: false,
+            animations: true,
+            performance_metrics: false,
+            sync_inspector: false,
+            undo_window_seconds: whole_seconds(DEFAULT_UNDO_WINDOW),
+            poll_interval_seconds: whole_seconds(sync.poll_interval),
+            uncertain_recheck_seconds: whole_seconds(sync.uncertain_recheck_interval),
+            draft_push_delay_seconds: whole_seconds(sync.draft_push_delay),
+        }
+    }
+}
+
+fn whole_seconds(duration: Duration) -> u32 {
+    u32::try_from(duration.as_secs()).unwrap_or(u32::MAX)
+}
+
+fn seconds(whole_seconds: u32) -> Duration {
+    Duration::from_secs(u64::from(whole_seconds))
+}
+
+impl Preferences {
+    /// Checks the schema version and every engine setting against its limits.
+    pub fn validate(&self) -> Result<(), InvalidPreferences> {
+        let limits = PreferenceLimits::current();
+        let in_range = limits.undo_window.contains(self.undo_window_seconds)
+            && limits.poll_interval.contains(self.poll_interval_seconds)
+            && limits
+                .uncertain_recheck_interval
+                .contains(self.uncertain_recheck_seconds)
+            && limits
+                .draft_push_delay
+                .contains(self.draft_push_delay_seconds);
+        if self.version == 1 && in_range {
+            Ok(())
+        } else {
+            Err(InvalidPreferences)
+        }
+    }
+
+    /// The undo window a newly sent message waits.
+    pub fn undo_window(&self) -> Duration {
+        seconds(self.undo_window_seconds)
+    }
+
+    /// The engine's synchronization settings with these preferences applied.
+    pub fn sync_settings(&self) -> SyncSettings {
+        SyncSettings {
+            poll_interval: seconds(self.poll_interval_seconds),
+            uncertain_recheck_interval: seconds(self.uncertain_recheck_seconds),
+            draft_push_delay: seconds(self.draft_push_delay_seconds),
+            ..SyncSettings::default()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_match_the_engine_and_are_valid() {
+        let preferences = Preferences::default();
+        assert_eq!(preferences.validate(), Ok(()));
+        assert_eq!(preferences.undo_window(), DEFAULT_UNDO_WINDOW);
+        assert_eq!(preferences.sync_settings(), SyncSettings::default());
+    }
+
+    #[test]
+    fn engine_settings_outside_their_limits_are_rejected() {
+        let limits = PreferenceLimits::current();
+        let invalid_edits: [fn(&mut Preferences, PreferenceLimits); 8] = [
+            |p, l| p.undo_window_seconds = l.undo_window.max + 1,
+            |p, l| p.poll_interval_seconds = l.poll_interval.min - 1,
+            |p, l| p.poll_interval_seconds = l.poll_interval.max + 1,
+            |p, l| p.uncertain_recheck_seconds = l.uncertain_recheck_interval.min - 1,
+            |p, _| p.draft_push_delay_seconds = 0,
+            |p, l| p.draft_push_delay_seconds = l.draft_push_delay.max + 1,
+            |p, _| p.poll_interval_seconds = 0,
+            |p, _| p.version = 2,
+        ];
+        for edit in invalid_edits {
+            let mut preferences = Preferences::default();
+            edit(&mut preferences, limits);
+            assert_eq!(preferences.validate(), Err(InvalidPreferences));
+        }
+    }
+
+    #[test]
+    fn the_undo_window_may_be_turned_off_and_never_exceeds_the_engine_cap() {
+        let with_undo_window = |undo_window_seconds| Preferences {
+            undo_window_seconds,
+            ..Preferences::default()
+        };
+        let cap = whole_seconds(MAX_UNDO_WINDOW);
+        assert_eq!(with_undo_window(0).validate(), Ok(()));
+        assert_eq!(with_undo_window(cap).validate(), Ok(()));
+        assert_eq!(
+            with_undo_window(cap + 1).validate(),
+            Err(InvalidPreferences)
+        );
+    }
+
+    #[test]
+    fn preferences_are_applied_to_the_engines_sync_settings() {
+        let preferences = Preferences {
+            poll_interval_seconds: 300,
+            uncertain_recheck_seconds: 120,
+            draft_push_delay_seconds: 20,
+            ..Preferences::default()
+        };
+        let settings = preferences.sync_settings();
+        assert_eq!(settings.poll_interval, Duration::from_secs(300));
+        assert_eq!(
+            settings.uncertain_recheck_interval,
+            Duration::from_secs(120)
+        );
+        assert_eq!(settings.draft_push_delay, Duration::from_secs(20));
+        // Settings the person cannot change keep the engine's values.
+        assert_eq!(settings.page_size, SyncSettings::default().page_size);
+    }
+
+    #[test]
+    fn unknown_fields_and_themes_are_rejected_when_reading() {
+        let valid = serde_json::to_value(Preferences::default()).expect("serialize");
+        let mut with_extra = valid.clone();
+        with_extra["unexpected"] = true.into();
+        assert!(serde_json::from_value::<Preferences>(with_extra).is_err());
+        let mut with_theme = valid.clone();
+        with_theme["theme"] = "sepia".into();
+        assert!(serde_json::from_value::<Preferences>(with_theme).is_err());
+        assert_eq!(valid["theme"], "system");
+        assert_eq!(valid["undoWindowSeconds"], 10);
+    }
+}

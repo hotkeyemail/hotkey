@@ -25,7 +25,7 @@ const accountNextStep = nextStep("account");
 
 /**
  * Connects an account through Rust's sign-in. Rust opens the browser, stores the
- * credentials in the Keychain and resolves only once the account is saved; this
+ * credentials in the OS credential store and resolves only once the account is saved; this
  * step shows that progress and its typed outcome.
  */
 export function AccountStep() {
@@ -70,7 +70,7 @@ export function AccountStep() {
     <StepFrame
       step="account"
       title="Connect your mail"
-      description="Hotkey talks to your provider directly. There is no Hotkey account, and credentials stay in your Mac's Keychain."
+      description="Hotkey talks to your provider directly. There is no Hotkey account, and credentials stay in your system's credential store."
       onBack={onBack}
       backLabel={backLabel}
       onContinue={state.phase === "connected" ? continueToNextStep : retry}
@@ -89,7 +89,7 @@ export function AccountStep() {
       <p className="onboarding-notice">
         <ShieldCheck size={14} />
         Hotkey asks Google for full Gmail access so it can read, organize and send your mail. Your
-        sign-in is stored only in the macOS Keychain.
+        sign-in is stored only in your system's credential store.
       </p>
     </StepFrame>
   );

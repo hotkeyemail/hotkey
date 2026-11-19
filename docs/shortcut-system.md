@@ -100,8 +100,9 @@ focused arrows/Home/End, Escape to exit settings and Command/Ctrl+Enter for the
 unavailable send command. Superhuman G then G selects and scrolls to the first
 message in the current loaded/filtered list without changing account, mailbox,
 filter or pagination. In current Superhuman, ? invokes AI; Hotkey intentionally
-uses it for help. Gmail/Superhuman / focuses Hotkey's current-page filter, not
-full-mail search.
+uses it for help. Gmail/Superhuman / focuses Hotkey's search box, which searches
+the account's downloaded mail (the command was the page filter before search existed
+and settings saved under `filter` still apply to it).
 
 Outlook now follows the Mac desktop reference: Command+N compose, Command+R
 reply, Shift+Command+R reply-all, Command+J forward, Control+E archive,
