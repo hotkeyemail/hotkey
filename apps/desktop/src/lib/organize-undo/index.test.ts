@@ -48,3 +48,35 @@ test("undoing clears it for every observer", () => {
   expect(readLastChange(queryClient)).toBeNull();
   expect(seen.at(-1)).toBeNull();
 });
+
+test("a notice expires, while an older timer cannot clear its replacement", () => {
+  const queryClient = createQueryClient();
+  const callbacks: (() => void)[] = [];
+  const schedule = (callback: () => void) => {
+    callbacks.push(callback);
+    return () => {};
+  };
+  rememberLastChange(queryClient, change, schedule);
+  const replacement = { ...change, summary: "Moved" };
+  rememberLastChange(queryClient, replacement, schedule);
+  expect(callbacks).toHaveLength(2);
+  callbacks[0]?.();
+  expect(readLastChange(queryClient)).toEqual(replacement);
+  callbacks[1]?.();
+  expect(readLastChange(queryClient)).toBeNull();
+});
+
+test("repeating an identical change restarts the notice lifetime", () => {
+  const queryClient = createQueryClient();
+  const callbacks: (() => void)[] = [];
+  const schedule = (callback: () => void) => {
+    callbacks.push(callback);
+    return () => {};
+  };
+  rememberLastChange(queryClient, change, schedule);
+  rememberLastChange(queryClient, change, schedule);
+  callbacks[0]?.();
+  expect(readLastChange(queryClient)).toEqual(change);
+  callbacks[1]?.();
+  expect(readLastChange(queryClient)).toBeNull();
+});

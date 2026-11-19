@@ -178,3 +178,8 @@ export function secondsUntilSend(sendAfter: string, now: number): number {
   }
   return Math.max(0, Math.ceil((deadline - now) / 1000));
 }
+
+/** Keep undo available, then allow eight seconds for delivery feedback, even offline. */
+export function sendNoticeMilliseconds(sendAfter: string, now: number): number {
+  return Math.min(secondsUntilSend(sendAfter, now) * 1000, 60000) + 8000;
+}

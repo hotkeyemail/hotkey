@@ -32,8 +32,35 @@ const lastChangeQuery = queryOptions<LastChange | null>({
   gcTime: Number.POSITIVE_INFINITY,
 });
 
-export function rememberLastChange(queryClient: QueryClient, change: LastChange | null): void {
+type ScheduleExpiry = (callback: () => void) => () => void;
+const cancellations = new WeakMap<QueryClient, () => void>();
+const generations = new WeakMap<QueryClient, object>();
+const scheduleExpiry: ScheduleExpiry = (callback) => {
+  const timer = setTimeout(callback, 8000);
+  return () => clearTimeout(timer);
+};
+
+export function rememberLastChange(
+  queryClient: QueryClient,
+  change: LastChange | null,
+  schedule: ScheduleExpiry = scheduleExpiry,
+): void {
+  cancellations.get(queryClient)?.();
+  cancellations.delete(queryClient);
+  generations.delete(queryClient);
   queryClient.setQueryData(lastChangeQuery.queryKey, change);
+  if (change) {
+    const generation = {};
+    generations.set(queryClient, generation);
+    cancellations.set(
+      queryClient,
+      schedule(() => {
+        if (generations.get(queryClient) === generation) {
+          rememberLastChange(queryClient, null);
+        }
+      }),
+    );
+  }
 }
 
 export function readLastChange(queryClient: QueryClient): LastChange | null {

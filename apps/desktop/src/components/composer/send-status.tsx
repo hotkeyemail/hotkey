@@ -2,7 +2,7 @@ import { Button } from "@hotkey/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { outgoingQuery, secondsUntilSend } from "../../lib/outgoing";
+import { outgoingQuery, secondsUntilSend, sendNoticeMilliseconds } from "../../lib/outgoing";
 import type { OutgoingMessage } from "../../lib/tauri/generated/bindings";
 import { useComposerControls, useComposerState } from "./provider";
 
@@ -28,7 +28,7 @@ export function SendStatus() {
 
 function FollowedMessage({ accountId, queued }: { accountId: number; queued: OutgoingMessage }) {
   const controls = useComposerControls();
-  const queue = useQuery(outgoingQuery(accountId));
+  const queue = useQuery({ ...outgoingQuery(accountId), refetchInterval: 1000 });
   const [undoError, setUndoError] = useState("");
   const [undoing, setUndoing] = useState(false);
 
@@ -42,6 +42,12 @@ function FollowedMessage({ accountId, queued }: { accountId: number; queued: Out
 
   // A message that left the queue was undone elsewhere or has aged out of the list.
   const { stopTracking } = controls;
+  // The notice is transient even if delivery waits offline. Rust's queue and the
+  // shell's attention indicator retain failures after this reminder disappears.
+  useEffect(() => {
+    const timer = setTimeout(stopTracking, sendNoticeMilliseconds(queued.sendAfter, Date.now()));
+    return () => clearTimeout(timer);
+  }, [queued.sendAfter, stopTracking]);
   const gone = entry === undefined;
   const sent = entry?.state === "sent";
   useEffect(() => {
@@ -88,11 +94,9 @@ function FollowedMessage({ accountId, queued }: { accountId: number; queued: Out
           Review in Mail changes
         </Link>
       )}
-      {entry.state !== "scheduled" && entry.state !== "sending" && (
-        <Button variant="ghost" size="sm" onClick={controls.stopTracking}>
-          Dismiss
-        </Button>
-      )}
+      <Button variant="ghost" size="sm" onClick={controls.stopTracking}>
+        Dismiss
+      </Button>
     </div>
   );
 }

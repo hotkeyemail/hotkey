@@ -236,3 +236,12 @@ test("a reply to a message that is gone fails with a safe explanation", async ()
 
   await expect(draftReply(1, 7, "reply")).rejects.toThrow("This message is unavailable.");
 });
+
+test("send notices outlast undo but expire when delivery waits offline", async () => {
+  const { sendNoticeMilliseconds } = await import("./index");
+  expect(sendNoticeMilliseconds("11000", 1000)).toBe(18000);
+  expect(sendNoticeMilliseconds("1000", 1000)).toBe(8000);
+  expect(sendNoticeMilliseconds("0", 1000)).toBe(8000);
+  expect(sendNoticeMilliseconds("999999999", 1000)).toBe(68000);
+  expect(sendNoticeMilliseconds("invalid", 1000)).toBe(8000);
+});
