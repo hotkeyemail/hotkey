@@ -54,6 +54,14 @@ export const commands = {
 	inbox: (request: InboxRequest, options?: InvokeOptions) => typedError<Page_Serialize, CommandError>(__TAURI_INVOKE("inbox", { request }, options)),
 	/**  Requests an early poll from each running worker. */
 	requestMailSync: (options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("request_mail_sync", undefined, options)),
+	/**  A bounded page read from the local databases; it never touches the network. */
+	conversationPage: (request: ConversationPageRequest_Deserialize, options?: InvokeOptions) => typedError<ConversationPage_Serialize, CommandError>(__TAURI_INVOKE("conversation_page", { request }, options)),
+	/**  Every message of a thread with its text, oldest first. */
+	threadMessages: (request: ThreadRequest, options?: InvokeOptions) => typedError<MessageDetail_Serialize[], CommandError>(__TAURI_INVOKE("thread_messages", { request }, options)),
+	/**  Applies a change to a whole thread. Each message gets its own recorded operation. */
+	organizeThread: (request: OrganizeThreadRequest, options?: InvokeOptions) => typedError<OrganizeThreadOutcome, CommandError>(__TAURI_INVOKE("organize_thread", { request }, options)),
+	/**  For each mailbox of an account with unread mail, the conversations that have some. */
+	unreadCounts: (accountId: number, options?: InvokeOptions) => typedError<MailboxUnreadCount[], CommandError>(__TAURI_INVOKE("unread_counts", { accountId }, options)),
 	/**  Reads one message from the account's local database. Never touches the network. */
 	message: (request: MessageRequest, options?: InvokeOptions) => typedError<MessageDetail_Serialize, CommandError>(__TAURI_INVOKE("message", { request }, options)),
 	/**
@@ -215,6 +223,101 @@ export type CommandError = { kind: "invalidPage" } |
 
 export type Connection = "checking" | "online" | "offline";
 
+/**
+ *  A list row for a thread: its newest message in the listed mailbox and the thread's
+ *  size. Message content: no `Debug`.
+ */
+export type Conversation = Conversation_Serialize | Conversation_Deserialize;
+
+export type ConversationPage = ConversationPage_Serialize | ConversationPage_Deserialize;
+
+export type ConversationPageRequest = ConversationPageRequest_Serialize | ConversationPageRequest_Deserialize;
+
+export type ConversationPageRequest_Deserialize = {
+	scope: ConversationScope_Deserialize,
+	position: PagePosition,
+	limit: number,
+	/**  List only conversations with unread messages; the total counts only those. */
+	unreadOnly: boolean,
+};
+
+export type ConversationPageRequest_Serialize = {
+	scope: ConversationScope_Serialize,
+	position: PagePosition,
+	limit: number,
+	/**  List only conversations with unread messages; the total counts only those. */
+	unreadOnly: boolean,
+};
+
+export type ConversationPage_Deserialize = {
+	conversations: Conversation_Deserialize[],
+	total: number,
+	/**
+	 *  How much of the listed accounts' mail is downloaded; the least complete one
+	 *  for a unified list.
+	 */
+	coverage: MailCoverage,
+	older?: string | null,
+	newer?: string | null,
+};
+
+export type ConversationPage_Serialize = {
+	conversations: Conversation_Serialize[],
+	total: number,
+	/**
+	 *  How much of the listed accounts' mail is downloaded; the least complete one
+	 *  for a unified list.
+	 */
+	coverage: MailCoverage,
+	older: string | null,
+	newer: string | null,
+};
+
+/**  Which conversations a list shows. */
+export type ConversationScope = ConversationScope_Serialize | ConversationScope_Deserialize;
+
+/**  Which conversations a list shows. */
+export type ConversationScope_Deserialize = 
+/**  One account's mailbox; its Inbox when `mailbox_id` is absent. */
+{ kind: "mailbox"; accountId: number; mailboxId?: number | null } | 
+/**  The Inbox of every account, merged. */
+{ kind: "unifiedInbox" };
+
+/**  Which conversations a list shows. */
+export type ConversationScope_Serialize = 
+/**  One account's mailbox; its Inbox when `mailbox_id` is absent. */
+{ kind: "mailbox"; accountId: number; mailboxId: number | null } | 
+/**  The Inbox of every account, merged. */
+{ kind: "unifiedInbox" };
+
+/**
+ *  A list row for a thread: its newest message in the listed mailbox and the thread's
+ *  size. Message content: no `Debug`.
+ */
+export type Conversation_Deserialize = {
+	/**  The account the thread belongs to, which a unified list needs on every row. */
+	accountId: number,
+	/**  Every message of the thread, in any mailbox. */
+	messageCount: number,
+	/**  How many of those are unread. */
+	unreadCount: number,
+	latest: Message_Deserialize,
+};
+
+/**
+ *  A list row for a thread: its newest message in the listed mailbox and the thread's
+ *  size. Message content: no `Debug`.
+ */
+export type Conversation_Serialize = {
+	/**  The account the thread belongs to, which a unified list needs on every row. */
+	accountId: number,
+	/**  Every message of the thread, in any mailbox. */
+	messageCount: number,
+	/**  How many of those are unread. */
+	unreadCount: number,
+	latest: Message_Serialize,
+};
+
 export type DeveloperError = { kind: "debugBuildRequired" };
 
 /**
@@ -338,6 +441,12 @@ export type MailboxRole = "inbox" | "sent" | "drafts" | "trash" | "spam" | "arch
 /**  Every message, such as Gmail's "All Mail". */
 "all" | "starred";
 
+export type MailboxUnreadCount = {
+	mailboxId: number,
+	/**  Conversations with at least one unread message. */
+	conversations: number,
+};
+
 /**  A label or folder name is the person's own text: no `Debug`. */
 export type Mailbox_Deserialize = {
 	id: number,
@@ -402,6 +511,8 @@ export type MessageRequest = {
 /**  A list row. It never carries the body: the reader asks for one message by ID. */
 export type Message_Deserialize = {
 	id: number,
+	/**  The conversation the message belongs to, within its account. */
+	threadId: number,
 	sender: EmailAddress_Deserialize,
 	subject: string,
 	/**  A short plain-text preview of the body; empty until the body downloads. */
@@ -418,6 +529,8 @@ export type Message_Deserialize = {
 /**  A list row. It never carries the body: the reader asks for one message by ID. */
 export type Message_Serialize = {
 	id: number,
+	/**  The conversation the message belongs to, within its account. */
+	threadId: number,
 	sender: EmailAddress_Serialize,
 	subject: string,
 	/**  A short plain-text preview of the body; empty until the body downloads. */
@@ -440,6 +553,18 @@ export type OrganizeOutcome =
 export type OrganizeRequest = {
 	accountId: number,
 	messageId: number,
+	change: Change,
+};
+
+export type OrganizeThreadOutcome = 
+/**  Every message was already in the requested state. */
+{ kind: "unchanged" } | 
+/**  Sending each of `undo` back to the engine undoes the whole change. */
+{ kind: "recorded"; undo: OrganizeRequest[] };
+
+export type OrganizeThreadRequest = {
+	accountId: number,
+	threadId: number,
 	change: Change,
 };
 
@@ -726,6 +851,11 @@ export type SyncSnapshot = {
 };
 
 export type Theme = "system" | "light" | "dark";
+
+export type ThreadRequest = {
+	accountId: number,
+	threadId: number,
+};
 
 /**  Local work that removing an account would destroy. */
 export type UnsentWork = {

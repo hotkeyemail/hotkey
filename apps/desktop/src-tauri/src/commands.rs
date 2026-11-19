@@ -68,6 +68,8 @@ impl From<hotkey_engine::mime::Address> for EmailAddress {
 #[serde(rename_all = "camelCase")]
 pub struct Message {
     pub(crate) id: u32,
+    /// The conversation the message belongs to, within its account.
+    pub(crate) thread_id: u32,
     sender: EmailAddress,
     subject: String,
     /// A short plain-text preview of the body; empty until the body downloads.
@@ -260,6 +262,7 @@ impl From<hotkey_engine::MessageSummary> for Message {
     fn from(message: hotkey_engine::MessageSummary) -> Self {
         Self {
             id: message.id.0,
+            thread_id: message.thread_id.0,
             sender: message.sender.into(),
             subject: message.subject,
             snippet: message.snippet,

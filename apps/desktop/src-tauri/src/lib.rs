@@ -4,6 +4,7 @@ mod accounts;
 mod app_info;
 mod attention;
 mod commands;
+mod conversations;
 mod developer;
 mod drafts;
 mod mailboxes;
@@ -46,6 +47,10 @@ pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             developer::open_developer_tools,
             commands::inbox,
             commands::request_mail_sync,
+            conversations::conversation_page,
+            conversations::thread_messages,
+            conversations::organize_thread,
+            conversations::unread_counts,
             message::message,
             message::request_message_body,
             mailboxes::mailboxes,

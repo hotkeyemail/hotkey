@@ -82,24 +82,39 @@ impl From<Folder> for hotkey_engine::Folder {
     }
 }
 
+impl TryFrom<Change> for hotkey_engine::Change {
+    type Error = CommandError;
+
+    fn try_from(change: Change) -> Result<Self, Self::Error> {
+        Ok(match change {
+            Change::Move { folder } => Self::Move(folder.into()),
+            Change::SetUnread { unread } => Self::SetUnread(unread),
+            Change::SetStarred { starred } => Self::SetStarred(starred),
+            Change::AddLabel { mailbox_id } => Self::AddLabel(MailboxId(mailbox_id)),
+            Change::RemoveLabel { mailbox_id } => Self::RemoveLabel(MailboxId(mailbox_id)),
+            Change::Undo { operation_id } => Self::Undo(parse_operation_id(&operation_id)?),
+        })
+    }
+}
+
+impl OrganizeRequest {
+    /// The request that undoes `operation_id`, recorded for one message.
+    pub(crate) fn undoing(account_id: u32, message_id: u32, operation_id: OperationId) -> Self {
+        Self {
+            account_id,
+            message_id,
+            change: Change::Undo {
+                operation_id: operation_id.0.to_string(),
+            },
+        }
+    }
+}
+
 impl TryFrom<OrganizeRequest> for hotkey_engine::Command {
     type Error = CommandError;
 
     fn try_from(request: OrganizeRequest) -> Result<Self, Self::Error> {
-        let change = match request.change {
-            Change::Move { folder } => hotkey_engine::Change::Move(folder.into()),
-            Change::SetUnread { unread } => hotkey_engine::Change::SetUnread(unread),
-            Change::SetStarred { starred } => hotkey_engine::Change::SetStarred(starred),
-            Change::AddLabel { mailbox_id } => {
-                hotkey_engine::Change::AddLabel(MailboxId(mailbox_id))
-            }
-            Change::RemoveLabel { mailbox_id } => {
-                hotkey_engine::Change::RemoveLabel(MailboxId(mailbox_id))
-            }
-            Change::Undo { operation_id } => {
-                hotkey_engine::Change::Undo(parse_operation_id(&operation_id)?)
-            }
-        };
+        let change = request.change.try_into()?;
         Ok(Self {
             target: MessageTarget {
                 account_id: AccountId(request.account_id),

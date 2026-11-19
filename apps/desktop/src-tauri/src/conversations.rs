@@ -1,0 +1,491 @@
+//! Transport for conversations: lists with one row per thread (for one mailbox or the
+//! unified Inbox), a thread's messages, thread-wide organizing and unread counts.
+//!
+//! Message content crosses here only in the shapes the list and the reader already
+//! use. The thread changes are the engine's ordinary per-message operations; the
+//! outcome returns one undo request per recorded operation.
+use std::sync::Arc;
+
+use hotkey_engine::{AccountId, Engine, MailboxId, MessageId, PageRequest, SyncCoverage, ThreadId};
+use serde::{Deserialize, Serialize};
+use specta::Type;
+
+use crate::commands::{CommandError, MailCoverage, Message, PagePosition};
+use crate::message::MessageDetail;
+use crate::organize::{Change, OrganizeRequest};
+
+/// Which conversations a list shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Type)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum ConversationScope {
+    /// One account's mailbox; its Inbox when `mailbox_id` is absent.
+    #[serde(rename_all = "camelCase")]
+    Mailbox {
+        account_id: u32,
+        mailbox_id: Option<u32>,
+    },
+    /// The Inbox of every account, merged.
+    UnifiedInbox,
+}
+
+#[derive(Deserialize, Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ConversationPageRequest {
+    scope: ConversationScope,
+    position: PagePosition,
+    limit: u32,
+    /// List only conversations with unread messages; the total counts only those.
+    unread_only: bool,
+}
+
+/// A list row for a thread: its newest message in the listed mailbox and the thread's
+/// size. Message content: no `Debug`.
+#[derive(Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Conversation {
+    /// The account the thread belongs to, which a unified list needs on every row.
+    account_id: u32,
+    /// Every message of the thread, in any mailbox.
+    message_count: u32,
+    /// How many of those are unread.
+    unread_count: u32,
+    latest: Message,
+}
+
+#[derive(Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ConversationPage {
+    conversations: Vec<Conversation>,
+    total: u32,
+    /// How much of the listed accounts' mail is downloaded; the least complete one
+    /// for a unified list.
+    coverage: MailCoverage,
+    older: Option<String>,
+    newer: Option<String>,
+}
+
+#[derive(Deserialize, Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ThreadRequest {
+    account_id: u32,
+    thread_id: u32,
+}
+
+#[derive(Deserialize, Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OrganizeThreadRequest {
+    account_id: u32,
+    thread_id: u32,
+    change: Change,
+}
+
+#[derive(Serialize, Type)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum OrganizeThreadOutcome {
+    /// Every message was already in the requested state.
+    Unchanged,
+    /// Sending each of `undo` back to the engine undoes the whole change.
+    Recorded { undo: Vec<OrganizeRequest> },
+}
+
+#[derive(Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct MailboxUnreadCount {
+    mailbox_id: u32,
+    /// Conversations with at least one unread message.
+    conversations: u32,
+}
+
+/// A bounded page read from the local databases; it never touches the network.
+#[tauri::command]
+#[specta::specta]
+pub async fn conversation_page(
+    request: ConversationPageRequest,
+    engine: tauri::State<'_, Arc<Engine>>,
+) -> Result<ConversationPage, CommandError> {
+    query_conversation_page(&engine, request).await
+}
+
+/// Every message of a thread with its text, oldest first.
+#[tauri::command]
+#[specta::specta]
+pub async fn thread_messages(
+    request: ThreadRequest,
+    engine: tauri::State<'_, Arc<Engine>>,
+) -> Result<Vec<MessageDetail>, CommandError> {
+    let messages = engine
+        .thread(AccountId(request.account_id), ThreadId(request.thread_id))
+        .await?;
+    Ok(messages.into_iter().map(MessageDetail::from).collect())
+}
+
+/// Applies a change to a whole thread. Each message gets its own recorded operation.
+#[tauri::command]
+#[specta::specta]
+pub async fn organize_thread(
+    request: OrganizeThreadRequest,
+    engine: tauri::State<'_, Arc<Engine>>,
+) -> Result<OrganizeThreadOutcome, CommandError> {
+    organize_whole_thread(&engine, request).await
+}
+
+/// For each mailbox of an account with unread mail, the conversations that have some.
+#[tauri::command]
+#[specta::specta]
+pub async fn unread_counts(
+    account_id: u32,
+    engine: tauri::State<'_, Arc<Engine>>,
+) -> Result<Vec<MailboxUnreadCount>, CommandError> {
+    let counts = engine.unread_counts(AccountId(account_id)).await?;
+    Ok(counts
+        .into_iter()
+        .map(|count| MailboxUnreadCount {
+            mailbox_id: count.mailbox.0,
+            conversations: count.conversations,
+        })
+        .collect())
+}
+
+async fn organize_whole_thread(
+    engine: &Engine,
+    request: OrganizeThreadRequest,
+) -> Result<OrganizeThreadOutcome, CommandError> {
+    let outcome = engine
+        .execute_thread(
+            AccountId(request.account_id),
+            ThreadId(request.thread_id),
+            request.change.try_into()?,
+        )
+        .await?;
+    if outcome.recorded.is_empty() {
+        return Ok(OrganizeThreadOutcome::Unchanged);
+    }
+    let undo = outcome
+        .recorded
+        .into_iter()
+        .map(|recorded| {
+            OrganizeRequest::undoing(
+                request.account_id,
+                recorded.message_id.0,
+                recorded.operation_id,
+            )
+        })
+        .collect();
+    Ok(OrganizeThreadOutcome::Recorded { undo })
+}
+
+async fn query_conversation_page(
+    engine: &Engine,
+    request: ConversationPageRequest,
+) -> Result<ConversationPage, CommandError> {
+    let position = decode_position(request.position)?;
+    let page_request = PageRequest::new(position, request.limit)?.unread_only(request.unread_only);
+    let engine_scope = match request.scope {
+        ConversationScope::Mailbox {
+            account_id,
+            mailbox_id,
+        } => hotkey_engine::ConversationScope::Mailbox {
+            account: AccountId(account_id),
+            mailbox: mailbox_id.map(MailboxId),
+        },
+        ConversationScope::UnifiedInbox => hotkey_engine::ConversationScope::UnifiedInbox,
+    };
+    let page = engine.conversation_page(engine_scope, page_request).await?;
+    let coverage = scope_coverage(engine, request.scope).await?;
+    Ok(ConversationPage {
+        total: page.total,
+        coverage: coverage.into(),
+        older: page.older.map(encode_cursor),
+        newer: page.newer.map(encode_cursor),
+        conversations: page
+            .conversations
+            .into_iter()
+            .map(|conversation| Conversation {
+                account_id: conversation.account_id.0,
+                message_count: conversation.message_count,
+                unread_count: conversation.unread_count,
+                latest: conversation.latest.into(),
+            })
+            .collect(),
+    })
+}
+
+/// The least complete download among the accounts a list covers.
+async fn scope_coverage(
+    engine: &Engine,
+    scope: ConversationScope,
+) -> Result<SyncCoverage, CommandError> {
+    let accounts = match scope {
+        ConversationScope::Mailbox { account_id, .. } => vec![AccountId(account_id)],
+        ConversationScope::UnifiedInbox => engine
+            .accounts()
+            .into_iter()
+            .filter(|account| account.capabilities.read_inbox)
+            .map(|account| account.id)
+            .collect(),
+    };
+    let mut lowest = SyncCoverage::Complete;
+    for account in accounts {
+        // An account whose storage failed to open is skipped by a unified list, so it
+        // does not hold the others' coverage back.
+        let Ok(coverage) = engine.sync_coverage(account).await else {
+            if matches!(scope, ConversationScope::Mailbox { .. }) {
+                return Err(CommandError::SourceUnavailable);
+            }
+            continue;
+        };
+        if completeness(coverage) < completeness(lowest) {
+            lowest = coverage;
+        }
+    }
+    Ok(lowest)
+}
+
+fn completeness(coverage: SyncCoverage) -> u8 {
+    match coverage {
+        SyncCoverage::NotStarted => 0,
+        SyncCoverage::RecentHeaders => 1,
+        SyncCoverage::History => 2,
+        SyncCoverage::Complete => 3,
+    }
+}
+
+/// Encodes an engine cursor as `<arrival time>.<account id>.<message id>`. Unlike a
+/// message page's cursor it names the account, because a unified list mixes them.
+fn encode_cursor(cursor: hotkey_engine::PageCursor) -> String {
+    format!(
+        "{}.{}.{}",
+        cursor.received_at, cursor.account_id.0, cursor.message_id.0
+    )
+}
+
+fn decode_cursor(cursor: &str) -> Result<hotkey_engine::PageCursor, CommandError> {
+    let mut parts = cursor.split('.');
+    let (Some(received_at), Some(account_id), Some(message_id), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return Err(CommandError::InvalidPage);
+    };
+    Ok(hotkey_engine::PageCursor {
+        received_at: received_at.parse().map_err(|_| CommandError::InvalidPage)?,
+        account_id: AccountId(account_id.parse().map_err(|_| CommandError::InvalidPage)?),
+        message_id: MessageId(message_id.parse().map_err(|_| CommandError::InvalidPage)?),
+    })
+}
+
+fn decode_position(position: PagePosition) -> Result<hotkey_engine::PagePosition, CommandError> {
+    Ok(match position {
+        PagePosition::Newest => hotkey_engine::PagePosition::Newest,
+        PagePosition::OlderThan { cursor } => {
+            hotkey_engine::PagePosition::OlderThan(decode_cursor(&cursor)?)
+        }
+        PagePosition::NewerThan { cursor } => {
+            hotkey_engine::PagePosition::NewerThan(decode_cursor(&cursor)?)
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_mail::{INBOX, TRASH, engine_with_mail};
+
+    fn inbox_request(account_id: u32, limit: u32) -> ConversationPageRequest {
+        ConversationPageRequest {
+            scope: ConversationScope::Mailbox {
+                account_id,
+                mailbox_id: None,
+            },
+            position: PagePosition::Newest,
+            limit,
+            unread_only: false,
+        }
+    }
+
+    fn unified_request(limit: u32) -> ConversationPageRequest {
+        ConversationPageRequest {
+            scope: ConversationScope::UnifiedInbox,
+            ..inbox_request(0, limit)
+        }
+    }
+
+    #[tokio::test]
+    async fn a_unified_page_carries_each_rows_account_and_pages_by_cursor()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mail = engine_with_mail(&[(1, 3), (2, 3)]).await?;
+        let engine = &mail.engine;
+
+        let first = query_conversation_page(engine, unified_request(4))
+            .await
+            .map_err(|_| "the first page")?;
+
+        assert_eq!(first.total, 6);
+        assert_eq!(first.conversations.len(), 4);
+        let accounts: Vec<u32> = first.conversations.iter().map(|c| c.account_id).collect();
+        assert!(accounts.contains(&1) && accounts.contains(&2));
+        assert!(first.conversations.iter().all(|c| c.message_count == 1));
+        let cursor = first.older.ok_or("an older page")?;
+        let second = query_conversation_page(
+            engine,
+            ConversationPageRequest {
+                position: PagePosition::OlderThan { cursor },
+                ..unified_request(4)
+            },
+        )
+        .await
+        .map_err(|_| "the second page")?;
+        assert_eq!(second.conversations.len(), 2);
+        assert_eq!(second.older, None);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_mailbox_list_rejects_foreign_cursors_and_unknown_mailboxes()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mail = engine_with_mail(&[(1, 2), (2, 2)]).await?;
+        let engine = &mail.engine;
+        let unified = query_conversation_page(engine, unified_request(1))
+            .await
+            .map_err(|_| "the unified page")?;
+        let cursor = unified.older.ok_or("an older page")?;
+
+        let foreign = query_conversation_page(
+            engine,
+            ConversationPageRequest {
+                position: PagePosition::OlderThan {
+                    cursor: cursor.replace(".2.", ".9."),
+                },
+                ..inbox_request(1, 10)
+            },
+        )
+        .await;
+        assert!(matches!(foreign, Err(CommandError::InvalidPage)));
+        for malformed in ["", "1.2", "1.2.3.4", "x.1.1", "1.-1.1", "1.1.4294967296"] {
+            let result = query_conversation_page(
+                engine,
+                ConversationPageRequest {
+                    position: PagePosition::NewerThan {
+                        cursor: malformed.into(),
+                    },
+                    ..unified_request(10)
+                },
+            )
+            .await;
+            assert!(
+                matches!(result, Err(CommandError::InvalidPage)),
+                "{malformed:?} must be rejected"
+            );
+        }
+        let unknown = query_conversation_page(
+            engine,
+            ConversationPageRequest {
+                scope: ConversationScope::Mailbox {
+                    account_id: 1,
+                    mailbox_id: Some(999),
+                },
+                ..inbox_request(1, 10)
+            },
+        )
+        .await;
+        assert!(matches!(unknown, Err(CommandError::MailboxNotFound)));
+        let trash = query_conversation_page(
+            engine,
+            ConversationPageRequest {
+                scope: ConversationScope::Mailbox {
+                    account_id: 1,
+                    mailbox_id: Some(TRASH.0),
+                },
+                ..inbox_request(1, 10)
+            },
+        )
+        .await
+        .map_err(|_| "the trash list")?;
+        assert_eq!(trash.total, 0);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn organizing_a_thread_returns_one_undo_per_recorded_operation()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mail = engine_with_mail(&[(1, 2)]).await?;
+        let engine = &mail.engine;
+        let page = query_conversation_page(engine, inbox_request(1, 10))
+            .await
+            .map_err(|_| "the inbox list")?;
+        let thread_id = page.conversations[0].latest.thread_id;
+
+        let outcome = organize_whole_thread(
+            engine,
+            OrganizeThreadRequest {
+                account_id: 1,
+                thread_id,
+                change: Change::Move {
+                    folder: crate::organize::Folder::Archive,
+                },
+            },
+        )
+        .await
+        .map_err(|_| "archiving the thread")?;
+
+        let OrganizeThreadOutcome::Recorded { undo } = outcome else {
+            panic!("archiving an Inbox thread must record a change");
+        };
+        assert_eq!(undo.len(), 1);
+        let remaining = query_conversation_page(engine, inbox_request(1, 10))
+            .await
+            .map_err(|_| "the inbox list")?;
+        assert_eq!(remaining.total, 1);
+        assert!(matches!(
+            organize_whole_thread(
+                engine,
+                OrganizeThreadRequest {
+                    account_id: 1,
+                    thread_id: 999,
+                    change: Change::SetUnread { unread: false },
+                },
+            )
+            .await,
+            Err(CommandError::MessageNotFound)
+        ));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn unread_counts_list_mailboxes_with_unread_conversations()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mail = engine_with_mail(&[(1, 3)]).await?;
+
+        let counts = mail.engine.unread_counts(AccountId(1)).await?;
+
+        assert_eq!(counts.len(), 1);
+        assert_eq!(counts[0].mailbox, INBOX);
+        assert_eq!(counts[0].conversations, 3);
+        Ok(())
+    }
+
+    #[test]
+    fn scopes_use_the_documented_wire_format() -> Result<(), serde_json::Error> {
+        let unified: ConversationScope = serde_json::from_str(r#"{"kind":"unifiedInbox"}"#)?;
+        assert_eq!(unified, ConversationScope::UnifiedInbox);
+        let mailbox: ConversationScope =
+            serde_json::from_str(r#"{"kind":"mailbox","accountId":2,"mailboxId":null}"#)?;
+        assert_eq!(
+            mailbox,
+            ConversationScope::Mailbox {
+                account_id: 2,
+                mailbox_id: None
+            }
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn cursors_round_trip_with_their_account() {
+        let cursor = hotkey_engine::PageCursor {
+            received_at: -5,
+            account_id: AccountId(3),
+            message_id: MessageId(42),
+        };
+        assert!(matches!(decode_cursor(&encode_cursor(cursor)), Ok(decoded) if decoded == cursor));
+    }
+}
