@@ -639,9 +639,7 @@ impl AccountStore {
             Change::RestoreMailboxes(mailboxes) => mailboxes,
             Change::AddLabel(mailbox)
             | Change::RemoveLabel(mailbox)
-            | Change::MoveToMailbox(mailbox) => {
-                std::slice::from_ref(mailbox)
-            }
+            | Change::MoveToMailbox(mailbox) => std::slice::from_ref(mailbox),
             _ => &[],
         };
         for &mailbox in named_mailboxes {

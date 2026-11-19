@@ -125,6 +125,20 @@ impl Engine {
         }
     }
 
+    /// Gives every running worker new settings without restarting it. Poll interval,
+    /// uncertain-send re-check and draft push delay apply from the worker's next step.
+    ///
+    /// # Errors
+    /// `InvalidSettings` for a zero page size or a share outside 1 to 100; no worker
+    /// changes.
+    pub async fn update_sync_settings(&self, settings: SyncSettings) -> Result<(), SyncFailure> {
+        pass::validate(settings)?;
+        for worker in self.workers.lock().await.values() {
+            worker.update_settings(settings);
+        }
+        Ok(())
+    }
+
     /// Wakes running workers when the desktop regains focus or connectivity.
     pub async fn sync_active_accounts(&self) {
         for worker in self.workers.lock().await.values() {
