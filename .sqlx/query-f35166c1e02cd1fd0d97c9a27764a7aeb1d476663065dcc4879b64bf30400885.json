@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT remote_ref AS \"remote_ref!\" FROM draft_deletions",
+  "describe": {
+    "columns": [
+      {
+        "name": "remote_ref!",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "draft_deletions",
+            "name": "remote_ref"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f35166c1e02cd1fd0d97c9a27764a7aeb1d476663065dcc4879b64bf30400885"
+}

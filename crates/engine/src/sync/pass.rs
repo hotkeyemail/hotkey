@@ -27,6 +27,7 @@ pub(super) async fn synchronize(
     store_mailboxes(store, provider).await?;
     let more_push_work = crate::outbox::push_outbox(store, provider).await?;
     let next_send = super::sending::deliver_outgoing(store, provider, settings).await?;
+    let next_draft_push = super::drafts::synchronize_drafts(store, provider, settings).await?;
     let scopes = provider.scopes().await?;
     let mut states = Vec::with_capacity(scopes.len());
     for scope in &scopes {
@@ -42,6 +43,7 @@ pub(super) async fn synchronize(
     Ok(PassResult {
         more_work: more_push_work || backfill_pending,
         next_send,
+        next_draft_push,
     })
 }
 
@@ -52,6 +54,8 @@ pub(super) struct PassResult {
     /// When the earliest waiting message becomes due (ms since the epoch), so the
     /// worker can wake for it instead of sleeping a whole poll interval.
     pub next_send: Option<i64>,
+    /// When the earliest edited draft is due to be pushed.
+    pub next_draft_push: Option<i64>,
 }
 
 async fn store_mailboxes(

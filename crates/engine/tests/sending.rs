@@ -98,7 +98,9 @@ async fn undoing_inside_the_window_sends_nothing_and_returns_the_draft() -> Test
     assert!(entry.can_undo());
 
     let given_back = test.engine.cancel_send(ACCOUNT, entry.id).await?;
-    assert!(given_back == written);
+    assert!(given_back.draft == written);
+    // The text is back among the drafts, so it survives the app quitting.
+    assert!(test.engine.draft(ACCOUNT, given_back.id).await? == written);
     pass(&test.engine, &provider).await?;
     assert!(provider.send_attempts().is_empty());
     assert!(test.engine.outgoing(ACCOUNT).await?.is_empty());
@@ -161,7 +163,7 @@ async fn discarding_a_refused_message_returns_its_draft() -> TestResult {
     pass(&test.engine, &provider).await?;
 
     let given_back = test.engine.discard_outgoing(ACCOUNT, entry.id).await?;
-    assert!(given_back == written);
+    assert!(given_back.draft == written);
     assert!(test.engine.outgoing(ACCOUNT).await?.is_empty());
     assert_eq!(
         test.engine.discard_outgoing(ACCOUNT, entry.id).await.err(),

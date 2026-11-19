@@ -7,6 +7,7 @@
 //! than putting network I/O in these methods.
 
 pub mod account;
+mod drafts;
 mod mailbox;
 pub mod mime;
 mod organize;
@@ -21,10 +22,13 @@ mod session;
 mod store;
 mod sync;
 
+pub use drafts::{DraftEntry, DraftId};
 pub use mailbox::{Mailbox, MailboxId, NewMailbox, Role};
 pub use organize::{Change, Command, Folder, MessageState, Outcome};
 pub use outbox::{OperationId, OperationKind, OperationState, OutboxEntry, OutboxPage};
-pub use outgoing::{DEFAULT_UNDO_WINDOW, Draft, OutgoingEntry, OutgoingId, OutgoingState};
+pub use outgoing::{
+    DEFAULT_UNDO_WINDOW, Draft, OutgoingEntry, OutgoingId, OutgoingState, RestoredDraft,
+};
 pub use page::{Page, PageCursor, PagePosition, PageRequest};
 pub use registry::{AccountProfile, UnsentWork};
 pub use search::{MAX_SEARCH_RESULTS, SearchResults};

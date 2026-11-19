@@ -26,6 +26,7 @@ fn settings() -> SyncSettings {
         poll_interval: Duration::from_secs(3600),
         max_backoff: Duration::from_secs(1),
         uncertain_recheck_interval: Duration::from_secs(60),
+        draft_push_delay: Duration::from_secs(5),
     }
 }
 

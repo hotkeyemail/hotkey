@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM drafts WHERE draft_id = ?\n               RETURNING remote_ref AS \"remote_ref?\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "remote_ref?",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "drafts",
+            "name": "remote_ref"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "9c23a84108cf7a6c7ed103798a785d2f10b5777aebe4cf9dc4061fecc25fa5f5"
+}

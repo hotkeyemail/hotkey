@@ -1,6 +1,8 @@
 //! Outgoing mail and its delivery states. Every transition is one guarded SQL
 //! statement (`... WHERE status = <the state it leaves>`), so concurrent callers,
 //! the worker and a restart can never move a message out of a state it is not in.
+use sqlx::{Connection, SqliteConnection};
+
 use super::{AccountStore, StoreError, open_writer};
 
 /// How many finished (sent) messages stay listed.
@@ -14,6 +16,35 @@ pub(crate) struct QueuedMessage<'a> {
     pub thread_ref: Option<&'a str>,
     pub send_after: i64,
     pub created_at: i64,
+    /// What an undo needs to put the draft back.
+    pub restore: DraftRestore<'a>,
+    /// The stored draft this message was made from, which leaves the drafts in the
+    /// same transaction. `None` when the message was not written as a stored draft.
+    pub source_draft: Option<DraftVersion>,
+}
+
+/// A stored draft as it was when it was sent: the edit it must still be at.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct DraftVersion {
+    pub draft_id: i64,
+    pub version: i64,
+}
+
+/// What an undo or a discard needs to put a sent draft back exactly as it was.
+pub(crate) struct DraftRestore<'a> {
+    pub message_id: &'a str,
+    pub remote_ref: Option<&'a str>,
+    pub remote_revision: Option<&'a str>,
+    /// Whether the provider's copy matched the draft when it was sent.
+    pub pushed: bool,
+    pub in_reply_to_id: Option<&'a str>,
+    pub references: &'a str,
+}
+
+/// A draft put back after an undo or a discard.
+pub(crate) struct RestoredDraft {
+    pub draft_id: i64,
+    pub draft: StoredDraft,
 }
 
 /// What the person wrote, given back after an undo, a refusal or a discard.
@@ -67,19 +98,38 @@ pub(crate) struct OutgoingRow {
 }
 
 impl AccountStore {
-    /// Stores a finished message for delivery after `send_after`.
+    /// Stores a finished message for delivery after `send_after`. When it was made
+    /// from a stored draft, that draft leaves the drafts in the same transaction.
+    /// `None` when the draft was edited or removed in the meantime, so nothing was
+    /// queued.
     pub(crate) async fn queue_outgoing(
         &self,
         message: &QueuedMessage<'_>,
-    ) -> Result<i64, StoreError> {
+    ) -> Result<Option<i64>, StoreError> {
         let mut guard = self.writer.lock().await;
-        let writer = open_writer(&mut guard)?;
+        let mut transaction = open_writer(&mut guard)?.begin().await?;
+        if let Some(source) = message.source_draft {
+            let removed = sqlx::query!(
+                "DELETE FROM drafts WHERE draft_id = ? AND version = ?",
+                source.draft_id,
+                source.version
+            )
+            .execute(&mut *transaction)
+            .await?;
+            if removed.rows_affected() == 0 {
+                return Ok(None);
+            }
+        }
         let draft = message.draft;
+        let restore = &message.restore;
+        let draft_pushed = i64::from(restore.pushed);
         let id = sqlx::query_scalar!(
             r#"INSERT INTO outgoing_messages
                    (rfc_message_id, raw, to_text, cc_text, bcc_text, subject, body,
-                    reply_to_message, thread_ref, send_after, created_at, status)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'scheduled')
+                    reply_to_message, thread_ref, send_after, created_at, status,
+                    draft_message_id, draft_remote_ref, draft_remote_revision, draft_pushed,
+                    in_reply_to_id, references_text)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'scheduled', ?, ?, ?, ?, ?, ?)
                RETURNING outgoing_id AS "outgoing_id!""#,
             message.rfc_message_id,
             message.raw,
@@ -91,12 +141,19 @@ impl AccountStore {
             draft.reply_to_message,
             message.thread_ref,
             message.send_after,
-            message.created_at
+            message.created_at,
+            restore.message_id,
+            restore.remote_ref,
+            restore.remote_revision,
+            draft_pushed,
+            restore.in_reply_to_id,
+            restore.references
         )
-        .fetch_one(writer)
+        .fetch_one(&mut *transaction)
         .await?;
+        transaction.commit().await?;
         self.notify_change();
-        Ok(id)
+        Ok(Some(id))
     }
 
     /// Unfinished messages, then the most recently sent, newest first.
@@ -116,45 +173,92 @@ impl AccountStore {
         .await?)
     }
 
-    /// Takes a message out of the queue while it is still waiting, giving the
-    /// draft back. `None` once delivery has started or it is finished.
+    /// Takes a message out of the queue while it is still waiting and puts it back
+    /// among the drafts. `None` once delivery has started or it is finished.
     pub(crate) async fn cancel_scheduled(
         &self,
         id: i64,
-    ) -> Result<Option<StoredDraft>, StoreError> {
-        self.remove_outgoing(id, "scheduled", "scheduled").await
+        now: i64,
+    ) -> Result<Option<RestoredDraft>, StoreError> {
+        self.restore_as_draft(id, "scheduled", "scheduled", now)
+            .await
     }
 
-    /// Discards a refused or uncertain message, giving the draft back.
-    pub(crate) async fn discard_unsent(&self, id: i64) -> Result<Option<StoredDraft>, StoreError> {
-        self.remove_outgoing(id, "failed", "uncertain").await
+    /// Discards a refused or uncertain message, putting it back among the drafts.
+    pub(crate) async fn discard_unsent(
+        &self,
+        id: i64,
+        now: i64,
+    ) -> Result<Option<RestoredDraft>, StoreError> {
+        self.restore_as_draft(id, "failed", "uncertain", now).await
     }
 
-    async fn remove_outgoing(
+    /// Removes the message from the queue and stores what the person wrote as a
+    /// draft again, in one transaction: undoing never loses the text, even if the
+    /// app quits at that moment.
+    async fn restore_as_draft(
         &self,
         id: i64,
         allowed: &str,
         also_allowed: &str,
-    ) -> Result<Option<StoredDraft>, StoreError> {
+        now: i64,
+    ) -> Result<Option<RestoredDraft>, StoreError> {
         let mut guard = self.writer.lock().await;
-        let writer = open_writer(&mut guard)?;
-        let removed = sqlx::query_as!(
-            StoredDraft,
+        let mut transaction = open_writer(&mut guard)?.begin().await?;
+        let removed = sqlx::query!(
             r#"DELETE FROM outgoing_messages
                WHERE outgoing_id = ? AND status IN (?, ?)
-               RETURNING to_text AS "to!", cc_text AS "cc!", bcc_text AS "bcc!",
-                         subject AS "subject!", body AS "body!",
-                         reply_to_message AS "reply_to_message?: i64""#,
+               RETURNING to_text, cc_text, bcc_text, subject, body, reply_to_message,
+                         thread_ref, draft_message_id, draft_remote_ref,
+                         draft_remote_revision, draft_pushed, in_reply_to_id, references_text"#,
             id,
             allowed,
             also_allowed
         )
-        .fetch_optional(writer)
+        .fetch_optional(&mut *transaction)
         .await?;
-        if removed.is_some() {
-            self.notify_change();
-        }
-        Ok(removed)
+        let Some(removed) = removed else {
+            return Ok(None);
+        };
+        let draft_id = sqlx::query_scalar!(
+            r#"INSERT INTO drafts
+                   (rfc_message_id, to_text, cc_text, bcc_text, subject, body,
+                    reply_to_message, in_reply_to_id, references_text, thread_ref,
+                    created_at, updated_at, version, pushed_version, remote_ref,
+                    remote_revision)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
+               RETURNING draft_id AS "draft_id!""#,
+            removed.draft_message_id,
+            removed.to_text,
+            removed.cc_text,
+            removed.bcc_text,
+            removed.subject,
+            removed.body,
+            removed.reply_to_message,
+            removed.in_reply_to_id,
+            removed.references_text,
+            removed.thread_ref,
+            now,
+            now,
+            removed.draft_pushed,
+            removed.draft_remote_ref,
+            removed.draft_remote_revision
+        )
+        .fetch_one(&mut *transaction)
+        .await?;
+        transaction.commit().await?;
+        self.notify_change();
+        Ok(Some(RestoredDraft {
+            draft_id,
+            draft: StoredDraft {
+                to: removed.to_text,
+                cc: removed.cc_text,
+                bcc: removed.bcc_text,
+                subject: removed.subject,
+                body: removed.body,
+                reply_to_message: removed.reply_to_message,
+            },
+        }))
     }
 
     /// Marks the next due message as being sent and returns it. The mark is
@@ -245,6 +349,9 @@ impl AccountStore {
         )
         .execute(&mut *writer)
         .await?;
+        if status == "sent" && moved.rows_affected() > 0 {
+            schedule_draft_deletion(writer, id).await?;
+        }
         if status == "sent" {
             sqlx::query!(
                 "DELETE FROM outgoing_messages
@@ -290,10 +397,11 @@ impl AccountStore {
              WHERE outgoing_id = ? AND status = 'uncertain'",
             id
         )
-        .execute(writer)
+        .execute(&mut *writer)
         .await?;
         let moved = moved.rows_affected() > 0;
         if moved {
+            schedule_draft_deletion(writer, id).await?;
             self.notify_change();
         }
         Ok(moved)
@@ -318,4 +426,21 @@ impl AccountStore {
         .await?;
         u32::try_from(count).map_err(|_| StoreError::Corrupt)
     }
+}
+
+/// Once a message made from a draft is sent, the provider's copy of that draft is
+/// no longer wanted. Recorded here so it is deleted even if the app quits first.
+async fn schedule_draft_deletion(
+    writer: &mut SqliteConnection,
+    outgoing_id: i64,
+) -> Result<(), StoreError> {
+    sqlx::query!(
+        "INSERT OR IGNORE INTO draft_deletions (remote_ref)
+         SELECT draft_remote_ref FROM outgoing_messages
+         WHERE outgoing_id = ? AND draft_remote_ref IS NOT NULL",
+        outgoing_id
+    )
+    .execute(writer)
+    .await?;
+    Ok(())
 }

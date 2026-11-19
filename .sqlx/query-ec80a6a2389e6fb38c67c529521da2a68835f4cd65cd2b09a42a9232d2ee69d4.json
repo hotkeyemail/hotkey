@@ -1,0 +1,170 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM outgoing_messages\n               WHERE outgoing_id = ? AND status IN (?, ?)\n               RETURNING to_text, cc_text, bcc_text, subject, body, reply_to_message,\n                         thread_ref, draft_message_id, draft_remote_ref,\n                         draft_remote_revision, draft_pushed, in_reply_to_id, references_text",
+  "describe": {
+    "columns": [
+      {
+        "name": "to_text",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "outgoing_messages",
+            "name": "to_text"
+          }
+        }
+      },
+      {
+        "name": "cc_text",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "outgoing_messages",
+            "name": "cc_text"
+          }
+        }
+      },
+      {
+        "name": "bcc_text",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "outgoing_messages",
+            "name": "bcc_text"
+          }
+        }
+      },
+      {
+        "name": "subject",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "outgoing_messages",
+            "name": "subject"
+          }
+        }
+      },
+      {
+        "name": "body",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "outgoing_messages",
+            "name": "body"
+          }
+        }
+      },
+      {
+        "name": "reply_to_message",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "outgoing_messages",
+            "name": "reply_to_message"
+          }
+        }
+      },
+      {
+        "name": "thread_ref",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "outgoing_messages",
+            "name": "thread_ref"
+          }
+        }
+      },
+      {
+        "name": "draft_message_id",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "outgoing_messages",
+            "name": "draft_message_id"
+          }
+        }
+      },
+      {
+        "name": "draft_remote_ref",
+        "ordinal": 8,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "outgoing_messages",
+            "name": "draft_remote_ref"
+          }
+        }
+      },
+      {
+        "name": "draft_remote_revision",
+        "ordinal": 9,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "outgoing_messages",
+            "name": "draft_remote_revision"
+          }
+        }
+      },
+      {
+        "name": "draft_pushed",
+        "ordinal": 10,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "outgoing_messages",
+            "name": "draft_pushed"
+          }
+        }
+      },
+      {
+        "name": "in_reply_to_id",
+        "ordinal": 11,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "outgoing_messages",
+            "name": "in_reply_to_id"
+          }
+        }
+      },
+      {
+        "name": "references_text",
+        "ordinal": 12,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "outgoing_messages",
+            "name": "references_text"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "ec80a6a2389e6fb38c67c529521da2a68835f4cd65cd2b09a42a9232d2ee69d4"
+}

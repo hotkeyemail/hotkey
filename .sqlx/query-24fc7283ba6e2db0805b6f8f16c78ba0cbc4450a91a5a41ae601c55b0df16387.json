@@ -1,0 +1,69 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT draft_id AS \"draft_id!\", remote_ref AS \"remote_ref!\", remote_revision,\n                      version, (version = pushed_version) AS \"in_step_with_provider!: bool\"\n               FROM drafts WHERE remote_ref IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "draft_id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "drafts",
+            "name": "draft_id"
+          }
+        }
+      },
+      {
+        "name": "remote_ref!",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "drafts",
+            "name": "remote_ref"
+          }
+        }
+      },
+      {
+        "name": "remote_revision",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "drafts",
+            "name": "remote_revision"
+          }
+        }
+      },
+      {
+        "name": "version",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "drafts",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "name": "in_step_with_provider!: bool",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "24fc7283ba6e2db0805b6f8f16c78ba0cbc4450a91a5a41ae601c55b0df16387"
+}

@@ -30,6 +30,10 @@ pub struct ParsedMessage {
     /// The `To` then `Cc` addresses, each address once (compared ignoring case),
     /// for "reply all".
     pub recipients: Vec<Address>,
+    /// The `To`, `Cc` and `Bcc` lists on their own, for reading a draft back.
+    pub to: Vec<Address>,
+    pub cc: Vec<Address>,
+    pub bcc: Vec<Address>,
     /// The thread's earlier message identifiers, oldest first and without angle
     /// brackets: the `References` header, then any `In-Reply-To` identifier it
     /// does not already contain (older mail sometimes sends only `In-Reply-To`).
@@ -46,6 +50,9 @@ impl ParsedMessage {
             message_id: None,
             reply_to: Vec::new(),
             recipients: Vec::new(),
+            to: Vec::new(),
+            cc: Vec::new(),
+            bcc: Vec::new(),
             references: Vec::new(),
         }
     }
@@ -81,6 +88,9 @@ pub fn parse(raw: &[u8]) -> ParsedMessage {
         message_id: message.message_id().map(str::to_owned),
         reply_to: unique_addresses(&reply_to),
         recipients: unique_addresses(&recipients),
+        to: unique_addresses(&message.to().into_iter().collect::<Vec<_>>()),
+        cc: unique_addresses(&message.cc().into_iter().collect::<Vec<_>>()),
+        bcc: unique_addresses(&message.bcc().into_iter().collect::<Vec<_>>()),
         references: unique_identifiers(&thread_identifiers),
     }
 }

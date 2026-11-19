@@ -695,6 +695,9 @@ async fn a_body_downloaded_later_becomes_searchable_and_the_old_text_is_forgotte
         message_id: None,
         reply_to: Vec::new(),
         recipients: Vec::new(),
+        to: Vec::new(),
+        cc: Vec::new(),
+        bcc: Vec::new(),
         references: Vec::new(),
     };
     store.complete_body("account", "m1", &downloaded).await?;

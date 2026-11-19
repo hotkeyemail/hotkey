@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT OR IGNORE INTO draft_deletions (remote_ref) VALUES (?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "354b7f73e91abdd12f885927e154a73a823ff9c6d5aabdd684adbf0bc3a7e449"
+}

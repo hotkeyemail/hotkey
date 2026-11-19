@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM draft_deletions WHERE remote_ref = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "370fb4c9e688dedcc6e4349eb0288a868368ab7ef76a9edf7b73d822da12ff7e"
+}

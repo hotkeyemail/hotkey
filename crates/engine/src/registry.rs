@@ -29,6 +29,8 @@ pub struct UnsentWork {
     pub pending_operations: u32,
     /// Messages not yet sent: waiting, in flight, refused or uncertain.
     pub unsent_messages: u32,
+    /// Drafts the provider does not hold as last written: they exist only here.
+    pub unsynced_drafts: u32,
 }
 
 impl Engine {
@@ -55,6 +57,7 @@ impl Engine {
         };
         let opened = store.is_some();
         if let Some(store) = &store {
+            store.set_sender(profile.address.clone());
             let revisions = self.mail_revisions.clone();
             store.set_change_notifier(Arc::new(move || {
                 revisions.send_modify(|values| {
@@ -91,6 +94,7 @@ impl Engine {
         Ok(UnsentWork {
             pending_operations: store.pending_operation_count().await?,
             unsent_messages: store.unsent_message_count().await?,
+            unsynced_drafts: store.unsynced_draft_count().await?,
         })
     }
 

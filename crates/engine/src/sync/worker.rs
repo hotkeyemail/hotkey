@@ -17,6 +17,9 @@ use crate::store::AccountStore;
 pub(crate) struct Worker {
     stop: watch::Sender<bool>,
     wake: Arc<Notify>,
+    /// Signalled when a draft is saved or discarded, so the worker works out when
+    /// to push it without running a whole pass.
+    draft_edited: Arc<Notify>,
     backfill_paused: watch::Sender<bool>,
     pushes_edits: bool,
     task: JoinHandle<()>,
@@ -26,6 +29,11 @@ impl Worker {
     /// Asks the worker to run a pass now instead of waiting for the next check.
     pub(crate) fn sync_now(&self) {
         self.wake.notify_one();
+    }
+
+    /// Tells the worker a draft changed.
+    pub(crate) fn draft_edited(&self) {
+        self.draft_edited.notify_one();
     }
 
     /// Pauses or resumes recent and historical downloads between passes. Resuming
@@ -96,6 +104,8 @@ fn spawn_worker(
     let (backfill_paused, paused) = watch::channel(false);
     let wake = Arc::new(Notify::new());
     let woken = Arc::clone(&wake);
+    let draft_edited = Arc::new(Notify::new());
+    let draft_edits = Arc::clone(&draft_edited);
     let supervisor_observer = Arc::clone(&observer);
     let run = tokio::spawn(async move {
         let mut failures: u32 = 0;
@@ -110,9 +120,11 @@ fn spawn_worker(
                 _ = stopped.changed() => return,
                 result = synchronize(&store, provider.as_ref(), pass_settings, &report) => result,
             };
+            let mut draft_due = None;
             let wait = match pass {
                 Ok(result) => {
                     failures = 0;
+                    draft_due = result.next_draft_push;
                     observer(account, SyncEvent::Synchronized);
                     let wait = if result.more_work {
                         Duration::from_millis(250).min(settings.poll_interval)
@@ -142,10 +154,29 @@ fn spawn_worker(
                     return;
                 }
             };
-            tokio::select! {
-                _ = stopped.changed() => return,
-                () = woken.notified() => {}
-                () = tokio::time::sleep(wait) => {}
+            // Wait for the next pass. Meanwhile drafts are pushed when they are due,
+            // without a whole pass, which would be far more than a saved draft needs.
+            let next_pass = Instant::now() + wait;
+            let mut draft_due = draft_due.map(instant_at);
+            loop {
+                let wake_at = draft_due.map_or(next_pass, |due| due.min(next_pass));
+                tokio::select! {
+                    _ = stopped.changed() => return,
+                    () = woken.notified() => break,
+                    () = draft_edits.notified() => {
+                        draft_due = next_draft_push(&store, provider.as_ref(), settings)
+                            .await
+                            .map(instant_at);
+                    }
+                    () = tokio::time::sleep_until(wake_at) => {
+                        if wake_at >= next_pass {
+                            break;
+                        }
+                        draft_due = push_drafts(&store, provider.as_ref(), settings)
+                            .await
+                            .map(instant_at);
+                    }
+                }
             }
             if *stopped.borrow() {
                 return;
@@ -164,6 +195,7 @@ fn spawn_worker(
     Worker {
         stop,
         wake,
+        draft_edited,
         backfill_paused,
         pushes_edits,
         task,
@@ -174,6 +206,34 @@ fn spawn_worker(
 fn until_due(due: Option<i64>) -> Option<Duration> {
     let remaining = due?.saturating_sub(super::sending::now_ms()).max(0);
     Some(Duration::from_millis(u64::try_from(remaining).unwrap_or(0)))
+}
+
+/// The moment `due` (milliseconds since the epoch) arrives, now if it has passed.
+fn instant_at(due: i64) -> Instant {
+    Instant::now() + until_due(Some(due)).unwrap_or_default()
+}
+
+async fn next_draft_push(
+    store: &AccountStore,
+    provider: &dyn MailProvider,
+    settings: SyncSettings,
+) -> Option<i64> {
+    super::drafts::next_push_time(store, provider, settings).await
+}
+
+/// Pushes the drafts that are due, between passes. A failure is left for the next
+/// pass, which also reports rejected credentials.
+async fn push_drafts(
+    store: &AccountStore,
+    provider: &dyn MailProvider,
+    settings: SyncSettings,
+) -> Option<i64> {
+    // Never alongside a pass: both write drafts and read the provider's list.
+    let _synchronization = store.synchronization.lock().await;
+    super::drafts::synchronize_drafts(store, provider, settings)
+        .await
+        .ok()
+        .flatten()
 }
 
 /// Exponential backoff from 5 seconds up to `max`, with up to 20% random jitter

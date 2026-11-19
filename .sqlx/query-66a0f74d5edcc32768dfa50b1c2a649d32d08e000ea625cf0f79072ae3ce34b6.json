@@ -1,0 +1,76 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT draft_id AS \"draft_id!\", subject, to_text, updated_at,\n                      (version = pushed_version) AS \"in_step_with_provider!: bool\",\n                      (remote_ref IS NOT NULL) AS \"has_provider_copy!: bool\"\n               FROM drafts ORDER BY updated_at DESC, draft_id DESC",
+  "describe": {
+    "columns": [
+      {
+        "name": "draft_id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "drafts",
+            "name": "draft_id"
+          }
+        }
+      },
+      {
+        "name": "subject",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "drafts",
+            "name": "subject"
+          }
+        }
+      },
+      {
+        "name": "to_text",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "drafts",
+            "name": "to_text"
+          }
+        }
+      },
+      {
+        "name": "updated_at",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "drafts",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "name": "in_step_with_provider!: bool",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "has_provider_copy!: bool",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "66a0f74d5edcc32768dfa50b1c2a649d32d08e000ea625cf0f79072ae3ce34b6"
+}

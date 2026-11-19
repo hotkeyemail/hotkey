@@ -7,6 +7,7 @@
 //! Callers see typed reads and writes. SQLx types, SQL, migrations and connection
 //! handling stay inside this module.
 pub mod database;
+mod drafts;
 mod locations;
 mod mailboxes;
 mod messages;
@@ -16,8 +17,11 @@ mod paging;
 mod search;
 mod sync_state;
 
+pub(crate) use drafts::{DraftRecord, DraftThreading, ImportedDraft, LinkedDraft};
 pub(crate) use messages::ReplyContext;
-pub(crate) use outgoing::{QueuedMessage, SendResolution, StoredDraft};
+pub(crate) use outgoing::{
+    DraftRestore, DraftVersion, QueuedMessage, RestoredDraft, SendResolution, StoredDraft,
+};
 pub(crate) use sync_state::SyncState;
 
 use std::collections::BTreeSet;
@@ -69,6 +73,8 @@ pub(crate) struct AccountStore {
     writer: Mutex<Option<SqliteConnection>>,
     pub(crate) synchronization: Mutex<()>,
     change_notifier: std::sync::Mutex<Option<std::sync::Arc<dyn Fn() + Send + Sync>>>,
+    /// The account's own address, which drafts are written from.
+    sender: std::sync::Mutex<Option<String>>,
     readers: SqlitePool,
 }
 
@@ -110,6 +116,7 @@ impl AccountStore {
             writer: Mutex::new(Some(database.writer.into_inner())),
             synchronization: Mutex::new(()),
             change_notifier: std::sync::Mutex::new(None),
+            sender: std::sync::Mutex::new(None),
             readers: database.readers,
         })
     }
@@ -118,6 +125,16 @@ impl AccountStore {
         if let Ok(mut slot) = self.change_notifier.lock() {
             *slot = Some(notifier);
         }
+    }
+
+    pub(crate) fn set_sender(&self, address: Option<String>) {
+        if let Ok(mut slot) = self.sender.lock() {
+            *slot = address;
+        }
+    }
+
+    pub(crate) fn sender(&self) -> Option<String> {
+        self.sender.lock().ok().and_then(|slot| slot.clone())
     }
 
     fn notify_change(&self) {

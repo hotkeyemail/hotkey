@@ -7,8 +7,10 @@
 use std::time::Duration;
 
 use crate::mime::{self, Address, Composition};
-use crate::store::{QueuedMessage, ReplyContext, StoredDraft};
-use crate::{AccountId, Engine, Error, MessageId};
+use crate::store::{
+    AccountStore, DraftRestore, DraftThreading, DraftVersion, QueuedMessage, StoredDraft,
+};
+use crate::{AccountId, DraftId, Engine, Error, MessageId};
 
 /// How long a sent message waits by default, so the person can undo it.
 pub const DEFAULT_UNDO_WINDOW: Duration = Duration::from_secs(10);
@@ -59,6 +61,21 @@ impl OutgoingEntry {
     }
 }
 
+/// A draft put back among the drafts by an undo or a discard.
+pub struct RestoredDraft {
+    pub id: DraftId,
+    pub draft: Draft,
+}
+
+impl RestoredDraft {
+    fn from_stored(restored: crate::store::RestoredDraft) -> Self {
+        Self {
+            id: DraftId(restored.draft_id),
+            draft: Draft::from_stored(restored.draft),
+        }
+    }
+}
+
 /// What the person writes: the composer's content. Message content: no `Debug`.
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct Draft {
@@ -74,27 +91,6 @@ pub struct Draft {
 }
 
 impl Draft {
-    fn check_size(&self) -> Result<(), Error> {
-        let headers = [&self.to, &self.cc, &self.bcc, &self.subject];
-        if headers.iter().any(|header| header.len() > MAX_HEADER_BYTES)
-            || self.body.len() > MAX_BODY_BYTES
-        {
-            return Err(Error::MessageTooLarge);
-        }
-        Ok(())
-    }
-
-    fn stored(&self) -> StoredDraft {
-        StoredDraft {
-            to: self.to.clone(),
-            cc: self.cc.clone(),
-            bcc: self.bcc.clone(),
-            subject: self.subject.clone(),
-            body: self.body.clone(),
-            reply_to_message: self.in_reply_to.map(|id| i64::from(id.0)),
-        }
-    }
-
     pub(crate) fn from_stored(stored: StoredDraft) -> Self {
         Self {
             to: stored.to,
@@ -118,6 +114,11 @@ fn sender_address(address: Option<&str>) -> Result<Address, Error> {
         (Some(sender), true) => Ok(sender),
         _ => Err(Error::SendUnavailable),
     }
+}
+
+/// The part of an address after the `@`, which Message-IDs are written under.
+fn domain_of(address: &Address) -> &str {
+    address.address.rsplit('@').next().unwrap_or_default()
 }
 
 fn state_from_column(status: &str) -> Result<OutgoingState, Error> {
@@ -154,39 +155,21 @@ impl Recipients {
     }
 }
 
-/// Where a reply belongs: the headers that thread it and the provider's thread.
-struct Threading {
-    in_reply_to: Option<String>,
-    references: Vec<String>,
-    thread_ref: Option<String>,
+/// Where a message being queued came from, and so what an undo puts back.
+struct Origin {
+    /// The draft's `Message-ID`, kept across an undo so nothing is duplicated.
+    draft_message_id: String,
+    provider_copy: Option<ProviderCopy>,
+    threading: DraftThreading,
+    /// The stored draft this was made from, which leaves the drafts as it is queued.
+    source: Option<DraftVersion>,
 }
 
-impl Threading {
-    fn none() -> Self {
-        Self {
-            in_reply_to: None,
-            references: Vec::new(),
-            thread_ref: None,
-        }
-    }
-
-    /// `References` is the original's references followed by the original itself
-    /// (RFC 5322 section 3.6.4).
-    fn reply_to(original: ReplyContext) -> Self {
-        let mut references: Vec<String> = original
-            .thread_references
-            .split_whitespace()
-            .map(str::to_owned)
-            .collect();
-        if let Some(message_id) = &original.rfc_message_id {
-            references.push(message_id.clone());
-        }
-        Self {
-            in_reply_to: original.rfc_message_id,
-            references,
-            thread_ref: original.thread_ref,
-        }
-    }
+struct ProviderCopy {
+    reference: String,
+    revision: Option<String>,
+    /// Whether it matched the draft when the message was queued.
+    matches_draft: bool,
 }
 
 impl Engine {
@@ -210,44 +193,110 @@ impl Engine {
         let open = self.find_account(account)?;
         let store = open.store_or_unavailable()?;
         let from = sender_address(open.account.address.as_deref())?;
-        draft.check_size()?;
-        let recipients = Recipients::read(draft)?;
-        let threading = match draft.in_reply_to {
-            Some(original) => store
-                .reply_context(original)
-                .await?
-                .map_or_else(Threading::none, Threading::reply_to),
-            None => Threading::none(),
+        let origin = Origin {
+            draft_message_id: mime::new_message_id(domain_of(&from)),
+            provider_copy: None,
+            threading: self.threading_for(&store, draft.in_reply_to).await?,
+            source: None,
         };
+        self.queue_message(account, &store, &from, draft, origin, undo_window)
+            .await
+    }
+
+    /// Sends a stored draft: like [`Engine::send`], and the draft leaves the
+    /// drafts as the message is queued. An undo puts it back, with its provider
+    /// copy, so nothing is duplicated.
+    ///
+    /// # Errors
+    /// As [`Engine::send`]; `OperationUnavailable` when the draft is gone or was
+    /// edited while this was starting.
+    pub async fn send_draft(
+        &self,
+        account: AccountId,
+        id: DraftId,
+        undo_window: Duration,
+    ) -> Result<OutgoingEntry, Error> {
+        let open = self.find_account(account)?;
+        let store = open.store_or_unavailable()?;
+        let from = sender_address(open.account.address.as_deref())?;
+        let record = store
+            .draft_record(id.0)
+            .await?
+            .ok_or(Error::OperationUnavailable)?;
+        let origin = Origin {
+            draft_message_id: record.rfc_message_id.clone(),
+            provider_copy: record.remote_ref.clone().map(|reference| ProviderCopy {
+                reference,
+                revision: record.remote_revision.clone(),
+                matches_draft: record.is_in_step_with_provider(),
+            }),
+            threading: record.threading.clone(),
+            source: Some(DraftVersion {
+                draft_id: record.draft_id,
+                version: record.version,
+            }),
+        };
+        let draft = Draft::from_stored(record.draft);
+        self.queue_message(account, &store, &from, &draft, origin, undo_window)
+            .await
+    }
+
+    async fn queue_message(
+        &self,
+        account: AccountId,
+        store: &AccountStore,
+        from: &Address,
+        draft: &Draft,
+        origin: Origin,
+        undo_window: Duration,
+    ) -> Result<OutgoingEntry, Error> {
+        draft.check_size(MAX_HEADER_BYTES, MAX_BODY_BYTES)?;
+        let recipients = Recipients::read(draft)?;
+        let references: Vec<String> = origin
+            .threading
+            .references
+            .split_whitespace()
+            .map(str::to_owned)
+            .collect();
 
         let now = crate::sync::now_ms();
         let undo_window = undo_window.min(MAX_UNDO_WINDOW);
         let send_after = now.saturating_add(i64::try_from(undo_window.as_millis()).unwrap_or(0));
-        let domain = from.address.rsplit('@').next().unwrap_or_default();
-        let rfc_message_id = mime::new_message_id(domain);
+        let rfc_message_id = mime::new_message_id(domain_of(from));
         let raw = mime::compose(&Composition {
-            from: &from,
+            from,
             to: &recipients.to,
             cc: &recipients.cc,
             bcc: &recipients.bcc,
             subject: &draft.subject,
             text: &draft.body,
             message_id: &rfc_message_id,
-            in_reply_to: threading.in_reply_to.as_deref(),
-            references: &threading.references,
+            in_reply_to: origin.threading.in_reply_to_id.as_deref(),
+            references: &references,
             date: now,
         });
         let stored = draft.stored();
-        let id = store
+        let copy = origin.provider_copy.as_ref();
+        let queued = store
             .queue_outgoing(&QueuedMessage {
                 rfc_message_id: &rfc_message_id,
                 raw: &raw,
                 draft: &stored,
-                thread_ref: threading.thread_ref.as_deref(),
+                thread_ref: origin.threading.thread_ref.as_deref(),
                 send_after,
                 created_at: now,
+                restore: DraftRestore {
+                    message_id: &origin.draft_message_id,
+                    remote_ref: copy.map(|copy| copy.reference.as_str()),
+                    remote_revision: copy.and_then(|copy| copy.revision.as_deref()),
+                    pushed: copy.is_some_and(|copy| copy.matches_draft),
+                    in_reply_to_id: origin.threading.in_reply_to_id.as_deref(),
+                    references: &origin.threading.references,
+                },
+                source_draft: origin.source,
             })
             .await?;
+        let id = queued.ok_or(Error::OperationUnavailable)?;
         // The worker sleeps until its next poll; wake it so it times the send.
         self.sync_now(account).await;
         Ok(OutgoingEntry {
@@ -282,17 +331,22 @@ impl Engine {
             .collect()
     }
 
-    /// Undoes a send while it is still waiting, giving the draft back.
+    /// Undoes a send while it is still waiting. The message goes back among the
+    /// drafts, as it was, and is returned for the composer.
     ///
     /// # Errors
     /// `OperationUnavailable` once delivery has started (it can no longer be
     /// undone) or the message is unknown; `UnknownAccount`; `SourceUnavailable`.
-    pub async fn cancel_send(&self, account: AccountId, id: OutgoingId) -> Result<Draft, Error> {
+    pub async fn cancel_send(
+        &self,
+        account: AccountId,
+        id: OutgoingId,
+    ) -> Result<RestoredDraft, Error> {
         let store = self.find_account(account)?.store_or_unavailable()?;
-        let stored = store.cancel_scheduled(id.0).await?;
-        stored
-            .map(Draft::from_stored)
-            .ok_or(Error::OperationUnavailable)
+        let restored = store.cancel_scheduled(id.0, crate::sync::now_ms()).await?;
+        let restored = restored.ok_or(Error::OperationUnavailable)?;
+        self.draft_edited(account).await;
+        Ok(RestoredDraft::from_stored(restored))
     }
 
     /// Sends a refused or uncertain message again, now. For an uncertain one this
@@ -323,7 +377,8 @@ impl Engine {
         Ok(())
     }
 
-    /// Removes a refused or uncertain message from the queue, giving the draft back.
+    /// Removes a refused or uncertain message from the queue. It goes back among
+    /// the drafts, as it was, and is returned for the composer.
     ///
     /// # Errors
     /// `OperationUnavailable` unless the message is refused or uncertain;
@@ -332,11 +387,11 @@ impl Engine {
         &self,
         account: AccountId,
         id: OutgoingId,
-    ) -> Result<Draft, Error> {
+    ) -> Result<RestoredDraft, Error> {
         let store = self.find_account(account)?.store_or_unavailable()?;
-        let stored = store.discard_unsent(id.0).await?;
-        stored
-            .map(Draft::from_stored)
-            .ok_or(Error::OperationUnavailable)
+        let restored = store.discard_unsent(id.0, crate::sync::now_ms()).await?;
+        let restored = restored.ok_or(Error::OperationUnavailable)?;
+        self.draft_edited(account).await;
+        Ok(RestoredDraft::from_stored(restored))
     }
 }

@@ -1,0 +1,33 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT draft_id AS \"draft_id!\", (remote_ref IS NOT NULL) AS \"linked!: bool\"\n               FROM drafts WHERE rfc_message_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "draft_id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "drafts",
+            "name": "draft_id"
+          }
+        }
+      },
+      {
+        "name": "linked!: bool",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "b8a235edd38c37a03296bb2c32588ee836c74ed272b1ce28ca14f42a6fbe517f"
+}

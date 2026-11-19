@@ -11,6 +11,7 @@
 //! interval or a `sync_now` request, and backs off after temporary failures.
 //! Push-capable adapters drain a bounded outbox batch before pulling mail.
 mod backfill;
+mod drafts;
 mod events;
 mod import;
 mod page_walk;
@@ -114,6 +115,14 @@ impl Engine {
             && worker.pushes_edits()
         {
             worker.sync_now();
+        }
+    }
+
+    /// Tells the account's worker a draft changed, so it pushes it once it has been
+    /// left alone for the push delay.
+    pub(crate) async fn draft_edited(&self, account: AccountId) {
+        if let Some(worker) = self.workers.lock().await.get(&account) {
+            worker.draft_edited();
         }
     }
 

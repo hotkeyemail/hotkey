@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE drafts SET remote_ref = NULL, remote_revision = NULL, pushed_version = 0\n             WHERE draft_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "fc0b45acb760ac5c810cb90940c417bbc373ecebd2c781d4f41840c5065f2841"
+}

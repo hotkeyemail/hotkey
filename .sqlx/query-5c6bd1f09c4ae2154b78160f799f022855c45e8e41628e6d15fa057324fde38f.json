@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT draft_remote_ref AS \"draft_remote_ref!\" FROM outgoing_messages\n               WHERE draft_remote_ref IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "draft_remote_ref!",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "outgoing_messages",
+            "name": "draft_remote_ref"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "5c6bd1f09c4ae2154b78160f799f022855c45e8e41628e6d15fa057324fde38f"
+}

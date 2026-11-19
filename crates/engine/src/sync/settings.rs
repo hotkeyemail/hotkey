@@ -20,6 +20,8 @@ pub struct SyncSettings {
     /// How often a message with an unknown send outcome is looked for again in
     /// sent mail. A provider's search can lag a message it has just accepted.
     pub uncertain_recheck_interval: Duration,
+    /// How long a draft is left alone before its edits are pushed to the provider.
+    pub draft_push_delay: Duration,
 }
 
 impl Default for SyncSettings {
@@ -32,6 +34,7 @@ impl Default for SyncSettings {
             poll_interval: Duration::from_secs(60),
             max_backoff: Duration::from_secs(5 * 60),
             uncertain_recheck_interval: Duration::from_secs(60),
+            draft_push_delay: Duration::from_secs(5),
         }
     }
 }

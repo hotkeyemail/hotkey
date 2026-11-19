@@ -72,6 +72,29 @@ struct State {
     /// whose search has not caught up yet.
     lagging_lookups: u32,
     lookups: u32,
+    drafts_enabled: bool,
+    remote_drafts: Vec<FakeDraft>,
+    next_draft: u32,
+    draft_saves: u32,
+    deleted_drafts: Vec<String>,
+}
+
+/// A draft stored on the fake provider. Its revision changes with every edit.
+#[derive(Clone)]
+struct FakeDraft {
+    reference: String,
+    revision: u32,
+    raw: Vec<u8>,
+    thread: Option<String>,
+}
+
+impl FakeDraft {
+    fn remote(&self) -> hotkey_engine::provider::RemoteDraft {
+        hotkey_engine::provider::RemoteDraft {
+            reference: self.reference.clone(),
+            revision: format!("rev{}", self.revision),
+        }
+    }
 }
 
 /// How one `send` call behaves.
@@ -227,6 +250,66 @@ impl FakeProvider {
         self.with_state(|state| state.send_attempts.clone())
     }
 
+    pub fn enable_drafts(&self) {
+        self.with_state(|state| state.drafts_enabled = true);
+    }
+
+    /// A draft created in another client. Returns its reference.
+    pub fn put_remote_draft(&self, raw: &[u8]) -> String {
+        self.with_state(|state| {
+            state.next_draft += 1;
+            let reference = format!("d{}", state.next_draft);
+            state.remote_drafts.push(FakeDraft {
+                reference: reference.clone(),
+                revision: 1,
+                raw: raw.to_vec(),
+                thread: None,
+            });
+            reference
+        })
+    }
+
+    /// An edit made to a draft in another client.
+    pub fn edit_remote_draft(&self, reference: &str, raw: &[u8]) {
+        self.with_state(|state| {
+            for draft in &mut state.remote_drafts {
+                if draft.reference == reference {
+                    draft.raw = raw.to_vec();
+                    draft.revision += 1;
+                }
+            }
+        });
+    }
+
+    /// A draft deleted (or sent) in another client.
+    pub fn remove_remote_draft(&self, reference: &str) {
+        self.with_state(|state| {
+            state
+                .remote_drafts
+                .retain(|draft| draft.reference != reference)
+        });
+    }
+
+    /// The drafts the provider holds now, as (reference, raw).
+    pub fn remote_drafts(&self) -> Vec<(String, Vec<u8>)> {
+        self.with_state(|state| {
+            state
+                .remote_drafts
+                .iter()
+                .map(|draft| (draft.reference.clone(), draft.raw.clone()))
+                .collect()
+        })
+    }
+
+    /// How many times a draft was stored (created or replaced).
+    pub fn draft_saves(&self) -> u32 {
+        self.with_state(|state| state.draft_saves)
+    }
+
+    pub fn deleted_drafts(&self) -> Vec<String> {
+        self.with_state(|state| state.deleted_drafts.clone())
+    }
+
     pub fn lookup_count(&self) -> u32 {
         self.with_state(|state| state.lookups)
     }
@@ -376,6 +459,91 @@ impl MailProvider for FakeProvider {
                     return false;
                 }
                 state.delivered.iter().any(|id| id == rfc_message_id)
+            }))
+        })
+    }
+
+    fn supports_drafts(&self) -> bool {
+        self.with_state(|state| state.drafts_enabled)
+    }
+
+    fn save_draft<'a>(
+        &'a self,
+        draft: hotkey_engine::provider::DraftSave<'a>,
+    ) -> ProviderFuture<'a, hotkey_engine::provider::DraftSaveOutcome> {
+        use hotkey_engine::provider::DraftSaveOutcome;
+        Box::pin(async move {
+            self.begin_request()?;
+            Ok(self.with_state(|state| {
+                if let Some(reference) = draft.replaces {
+                    let Some(stored) = state
+                        .remote_drafts
+                        .iter_mut()
+                        .find(|stored| stored.reference == reference)
+                    else {
+                        return DraftSaveOutcome::Gone;
+                    };
+                    stored.raw = draft.raw.to_vec();
+                    stored.revision += 1;
+                    let saved = stored.remote();
+                    state.draft_saves += 1;
+                    return DraftSaveOutcome::Saved(saved);
+                }
+                state.next_draft += 1;
+                let stored = FakeDraft {
+                    reference: format!("d{}", state.next_draft),
+                    revision: 1,
+                    raw: draft.raw.to_vec(),
+                    thread: draft.thread.map(str::to_owned),
+                };
+                let saved = stored.remote();
+                state.remote_drafts.push(stored);
+                state.draft_saves += 1;
+                DraftSaveOutcome::Saved(saved)
+            }))
+        })
+    }
+
+    fn delete_draft<'a>(&'a self, reference: &'a str) -> ProviderFuture<'a, ()> {
+        Box::pin(async move {
+            self.begin_request()?;
+            self.with_state(|state| {
+                state
+                    .remote_drafts
+                    .retain(|draft| draft.reference != reference);
+                state.deleted_drafts.push(reference.to_owned());
+            });
+            Ok(())
+        })
+    }
+
+    fn list_drafts(&self) -> ProviderFuture<'_, Vec<hotkey_engine::provider::RemoteDraft>> {
+        Box::pin(async move {
+            self.begin_request()?;
+            Ok(
+                self.with_state(|state| {
+                    state.remote_drafts.iter().map(FakeDraft::remote).collect()
+                }),
+            )
+        })
+    }
+
+    fn read_draft<'a>(
+        &'a self,
+        reference: &'a str,
+    ) -> ProviderFuture<'a, Option<hotkey_engine::provider::RemoteDraftContent>> {
+        Box::pin(async move {
+            self.begin_request()?;
+            Ok(self.with_state(|state| {
+                state
+                    .remote_drafts
+                    .iter()
+                    .find(|draft| draft.reference == reference)
+                    .map(|draft| hotkey_engine::provider::RemoteDraftContent {
+                        draft: draft.remote(),
+                        raw: draft.raw.clone(),
+                        thread: draft.thread.clone(),
+                    })
             }))
         })
     }

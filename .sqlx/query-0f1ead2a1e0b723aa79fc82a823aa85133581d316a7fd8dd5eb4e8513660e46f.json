@@ -1,0 +1,206 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT draft_id AS \"draft_id!\", rfc_message_id, to_text, cc_text, bcc_text,\n                      subject, body, reply_to_message, in_reply_to_id, references_text,\n                      thread_ref, updated_at, version, pushed_version, remote_ref,\n                      remote_revision\n               FROM drafts\n               WHERE version <> pushed_version AND updated_at <= ?\n               ORDER BY updated_at, draft_id",
+  "describe": {
+    "columns": [
+      {
+        "name": "draft_id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "drafts",
+            "name": "draft_id"
+          }
+        }
+      },
+      {
+        "name": "rfc_message_id",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "drafts",
+            "name": "rfc_message_id"
+          }
+        }
+      },
+      {
+        "name": "to_text",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "drafts",
+            "name": "to_text"
+          }
+        }
+      },
+      {
+        "name": "cc_text",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "drafts",
+            "name": "cc_text"
+          }
+        }
+      },
+      {
+        "name": "bcc_text",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "drafts",
+            "name": "bcc_text"
+          }
+        }
+      },
+      {
+        "name": "subject",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "drafts",
+            "name": "subject"
+          }
+        }
+      },
+      {
+        "name": "body",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "drafts",
+            "name": "body"
+          }
+        }
+      },
+      {
+        "name": "reply_to_message",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "drafts",
+            "name": "reply_to_message"
+          }
+        }
+      },
+      {
+        "name": "in_reply_to_id",
+        "ordinal": 8,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "drafts",
+            "name": "in_reply_to_id"
+          }
+        }
+      },
+      {
+        "name": "references_text",
+        "ordinal": 9,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "drafts",
+            "name": "references_text"
+          }
+        }
+      },
+      {
+        "name": "thread_ref",
+        "ordinal": 10,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "drafts",
+            "name": "thread_ref"
+          }
+        }
+      },
+      {
+        "name": "updated_at",
+        "ordinal": 11,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "drafts",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "name": "version",
+        "ordinal": 12,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "drafts",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "name": "pushed_version",
+        "ordinal": 13,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "drafts",
+            "name": "pushed_version"
+          }
+        }
+      },
+      {
+        "name": "remote_ref",
+        "ordinal": 14,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "drafts",
+            "name": "remote_ref"
+          }
+        }
+      },
+      {
+        "name": "remote_revision",
+        "ordinal": 15,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "drafts",
+            "name": "remote_revision"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "0f1ead2a1e0b723aa79fc82a823aa85133581d316a7fd8dd5eb4e8513660e46f"
+}
