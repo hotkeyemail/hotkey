@@ -4,7 +4,7 @@
 //! same transactions as the messages, so it never lags behind stored mail. Mail
 //! not downloaded yet cannot be found: results carry the account's sync coverage
 //! so the interface can say the search is incomplete while history backfills.
-use crate::{AccountId, Engine, Error, MessageSummary, SyncCoverage};
+use crate::{AccountId, Engine, Error, MessageId, MessageSummary, SyncCoverage};
 
 /// The most results one search returns.
 pub const MAX_SEARCH_RESULTS: u32 = 100;
@@ -13,6 +13,27 @@ pub const MAX_SEARCH_RESULTS: u32 = 100;
 pub struct SearchResults {
     pub messages: Vec<MessageSummary>,
     pub coverage: SyncCoverage,
+}
+
+/// Where a page of results ends: the last message it showed. The next page holds
+/// the matches older than it, found by position rather than by counting, so pages
+/// stay put while synchronization adds mail.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SearchCursor {
+    /// Arrival time in milliseconds since the Unix epoch.
+    pub received_at: i64,
+    pub message_id: MessageId,
+}
+
+impl SearchCursor {
+    /// The position of `message`, to continue after it.
+    #[must_use]
+    pub fn after(message: &MessageSummary) -> Self {
+        Self {
+            received_at: message.received_at,
+            message_id: message.id,
+        }
+    }
 }
 
 /// Turns what the user typed into an FTS5 expression, or `None` when it holds no
@@ -71,6 +92,24 @@ impl Engine {
         limit: u32,
         unread_only: bool,
     ) -> Result<SearchResults, Error> {
+        self.search_page(account, text, limit, unread_only, None)
+            .await
+    }
+
+    /// Like [`Engine::search_filtered`], continuing after `after`: the page of
+    /// matches older than the last one the previous page showed. `None` starts at
+    /// the newest.
+    ///
+    /// # Errors
+    /// Returns `UnknownAccount`, `ReadUnavailable` or `SourceUnavailable`.
+    pub async fn search_page(
+        &self,
+        account: AccountId,
+        text: &str,
+        limit: u32,
+        unread_only: bool,
+        after: Option<SearchCursor>,
+    ) -> Result<SearchResults, Error> {
         let store = self.readable(account)?;
         let coverage = store.sync_coverage().await?;
         let Some(expression) = match_expression(text) else {
@@ -80,7 +119,9 @@ impl Engine {
             });
         };
         let limit = limit.clamp(1, MAX_SEARCH_RESULTS);
-        let messages = store.search(&expression, limit, unread_only).await?;
+        let messages = store
+            .search_page(&expression, limit, unread_only, after)
+            .await?;
         Ok(SearchResults { messages, coverage })
     }
 

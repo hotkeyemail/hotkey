@@ -37,7 +37,7 @@ pub use outgoing::{
 pub use page::{Page, PageCursor, PagePosition, PageRequest};
 pub use registry::{AccountProfile, NeedsAttention, UnsentWork};
 pub use reply::ReplyMode;
-pub use search::{MAX_SEARCH_RESULTS, SearchResults};
+pub use search::{MAX_SEARCH_RESULTS, SearchCursor, SearchResults};
 pub use store::database;
 pub use sync::{SyncActivity, SyncCoverage, SyncEvent, SyncFailure, SyncObserver, SyncSettings};
 pub use threads::{RecordedChange, ThreadOutcome};
