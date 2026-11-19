@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { initials, recipientLabel, senderAddress, senderName } from "./presentation";
+import { bodyPreview, initials, recipientLabel, senderAddress, senderName } from "./presentation";
 
 const named = { name: "Ana Silva", address: "ana@example.test" };
 const addressOnly = { name: null, address: "ben@example.test" };
@@ -33,4 +33,12 @@ test("initials come from whole characters of the name, else the address", () => 
   expect(initials(addressOnly)).toBe("B");
   expect(initials({ name: "\u{1F600} Smile Co", address: "" })).toBe("\u{1F600}S");
   expect(initials(nothing)).toBe("?");
+});
+
+test("a collapsed message previews its text on one line and shortens a long one", () => {
+  expect(bodyPreview("Hello,\n\n  see you   soon.")).toBe("Hello, see you soon.");
+  expect(bodyPreview("")).toBe("");
+  const long = bodyPreview("word ".repeat(60));
+  expect(long.endsWith("…")).toBe(true);
+  expect(Array.from(long).length).toBeLessThanOrEqual(111);
 });

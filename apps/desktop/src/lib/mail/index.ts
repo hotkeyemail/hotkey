@@ -41,6 +41,8 @@ export const mailKeys = {
   accountStatus: ["account-status"],
   /** Spans accounts, so a change event of any account invalidates it explicitly. */
   attention: ["mail", "attention"],
+  /** Lists merging several accounts; any account's change event invalidates them. */
+  unified: ["mail", "unified"],
   account: (accountId: number) => ["mail", accountId],
   inbox: (accountId: number, position: PagePosition, unreadOnly: boolean) => [
     "mail",
@@ -211,6 +213,7 @@ export function observeMailSync(queryClient: QueryClient): () => void {
     if (active) {
       void queryClient.invalidateQueries({ queryKey: mailKeys.account(payload.accountId) });
       void queryClient.invalidateQueries({ queryKey: mailKeys.attention });
+      void queryClient.invalidateQueries({ queryKey: mailKeys.unified });
     }
   });
   void subscription
@@ -303,7 +306,7 @@ export async function cancelConnectAccount(): Promise<void> {
 }
 
 /** Organizing commands share one scope, so changes reach Rust in the order they were made. */
-const organizeMutationScope = { id: "organize-message" };
+export const organizeMutationScope = { id: "organize-message" };
 
 export function organizeMessageMutation(
   queryClient: QueryClient,
@@ -315,7 +318,11 @@ export function organizeMessageMutation(
     // This also runs after a failure, because the command may have been recorded
     // before the transport failed.
     onSettled: (_outcome, _error, request) =>
-      queryClient.invalidateQueries({ queryKey: mailKeys.account(request.accountId) }),
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: mailKeys.account(request.accountId) }),
+        // Lists that merge accounts hold this account's mail too.
+        queryClient.invalidateQueries({ queryKey: mailKeys.unified }),
+      ]),
   };
 }
 

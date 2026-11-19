@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { AppShell } from "../components/app-shell";
 import { ComposerProvider } from "../components/composer/provider";
 import { ShortcutsProvider } from "../components/shortcuts/provider";
+import { unifiedFromParam } from "../lib/conversations";
 import { accountsQuery, observeAccountStatus, observeMailSync } from "../lib/mail";
 import { mailboxIdFromSearch } from "../lib/mailboxes";
 import { isOnboardingComplete } from "../lib/onboarding";
@@ -12,7 +13,12 @@ import { enterAppWindow } from "../lib/window";
 
 /** Pathless layout that owns the mail shell, its shared data and the account/mailbox search. */
 export const Route = createFileRoute("/_app")({
-  validateSearch: (search: Record<string, unknown>): { account?: number; mailbox?: number } => ({
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { account?: number; mailbox?: number; unified?: true } => ({
+    // The Inbox of every account together. It is a view of the Inbox, so a mailbox and an
+    // account named beside it are ignored by that view.
+    unified: unifiedFromParam(search.unified),
     account:
       typeof search.account === "number" &&
       Number.isSafeInteger(search.account) &&

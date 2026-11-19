@@ -1,0 +1,184 @@
+import { Button } from "@hotkey/ui";
+import { useQuery } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+import { expansionFor, threadQuery } from "../../lib/conversations";
+import { describeError } from "../../lib/error";
+import { useRequestMessageBody } from "../../lib/mail";
+import type { EmailAddress, MessageDetail } from "../../lib/tauri/generated/bindings";
+import {
+  bodyPreview,
+  messageTime,
+  recipientLabel,
+  senderAddress,
+  senderName,
+} from "./presentation";
+import { SenderAvatar } from "./sender-avatar";
+
+type ThreadViewProps = {
+  accountId: number;
+  threadId: number;
+  /** The newest message's subject, shown at once while the thread loads. */
+  subject: string;
+};
+
+const noMessages: MessageDetail[] = [];
+
+/**
+ * An open conversation: every message of the thread, oldest first. The newest and the unread
+ * messages start open and the others collapse to one line; any message can be opened or closed.
+ */
+export function ThreadView({ accountId, threadId, subject }: ThreadViewProps) {
+  const thread = useQuery(threadQuery(accountId, threadId));
+  const messages = thread.data ?? noMessages;
+  const [choices, setChoices] = useState<ReadonlyMap<number, boolean>>(new Map());
+  // Decided during render so the first paint is already right; kept in state so that a message
+  // marked read a moment later does not collapse under the reader.
+  const expansion = expansionFor(choices, messages);
+  useEffect(() => {
+    if (expansion !== choices) {
+      setChoices(expansion);
+    }
+  }, [expansion, choices]);
+
+  function toggle(messageId: number) {
+    setChoices((previous) => {
+      const current = expansionFor(previous, messages);
+      return new Map(current).set(messageId, !current.get(messageId));
+    });
+  }
+
+  return (
+    <article className="message-content">
+      <h1 data-selectable>{subject}</h1>
+      {thread.isPending && <p role="status">Loading the conversation…</p>}
+      {thread.isError && (
+        <div role="alert">
+          <p>{describeError(thread.error)}</p>
+          <Button variant="outline" onClick={() => void thread.refetch()}>
+            Try again
+          </Button>
+        </div>
+      )}
+      {messages.length > 1 && (
+        <p className="thread-summary">{`${messages.length} messages in this conversation`}</p>
+      )}
+      <ol className="thread-messages">
+        {messages.map((message) => (
+          <ThreadMessage
+            key={message.id}
+            accountId={accountId}
+            message={message}
+            expanded={expansion.get(message.id) ?? false}
+            toggle={() => toggle(message.id)}
+          />
+        ))}
+      </ol>
+    </article>
+  );
+}
+
+type ThreadMessageProps = {
+  accountId: number;
+  message: MessageDetail;
+  expanded: boolean;
+  toggle: () => void;
+};
+
+/** One message of the thread: a header that opens and closes it, and its text when open. */
+function ThreadMessage({ accountId, message, expanded, toggle }: ThreadMessageProps) {
+  const received = messageTime(message.receivedAt, "full");
+  const address = senderAddress(message.sender);
+  const preview = bodyPreview(message.body);
+  return (
+    <li className="thread-message" data-unread={message.unread}>
+      <button
+        type="button"
+        className="sender-details thread-message-header"
+        aria-expanded={expanded}
+        onClick={toggle}
+      >
+        <SenderAvatar sender={message.sender} />
+        <span className="sender-identity">
+          <strong>
+            {message.unread && <span className="sr-only">Unread, </span>}
+            {senderName(message.sender)}
+          </strong>
+          {expanded && address && <span className="sender-address">{address}</span>}
+          {!expanded && preview && <span className="sender-address">{preview}</span>}
+        </span>
+        {received && <time dateTime={received.dateTime}>{received.label}</time>}
+      </button>
+      {expanded && (
+        <>
+          <Recipients to={message.to} cc={message.cc} />
+          <MessageBody accountId={accountId} message={message} />
+        </>
+      )}
+    </li>
+  );
+}
+
+/**
+ * The text of an open message. A body that has not downloaded is requested once when the
+ * message opens, and can be requested again.
+ */
+function MessageBody({ accountId, message }: { accountId: number; message: MessageDetail }) {
+  const requestBody = useRequestMessageBody();
+  const requestedBody = useRef(false);
+  const bodyMissing = !message.bodyComplete;
+  const { mutate: requestBodyDownload } = requestBody;
+  const messageId = message.id;
+
+  useEffect(() => {
+    if (!bodyMissing || requestedBody.current) {
+      return;
+    }
+    requestedBody.current = true;
+    requestBodyDownload({ accountId, messageId });
+  }, [accountId, bodyMissing, messageId, requestBodyDownload]);
+
+  return (
+    <div className="email-body" data-selectable>
+      {message.bodyComplete &&
+        message.body.split("\n\n").map((paragraph, index) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: These plain-text paragraphs have no per-item component state or editable controls.
+          <p key={index}>{paragraph}</p>
+        ))}
+      {bodyMissing && (
+        <div role="status">
+          <p>This message's body has not downloaded yet.</p>
+          <Button
+            variant="outline"
+            disabled={requestBody.isPending}
+            onClick={() => requestBodyDownload({ accountId, messageId })}
+          >
+            Retry download
+          </Button>
+          {requestBody.isError && <p role="alert">{describeError(requestBody.error)}</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Recipients({ to, cc }: { to: EmailAddress[]; cc: EmailAddress[] }) {
+  if (to.length === 0 && cc.length === 0) {
+    return null;
+  }
+  return (
+    <dl className="message-recipients" data-selectable>
+      {to.length > 0 && (
+        <>
+          <dt>To</dt>
+          <dd>{to.map(recipientLabel).join(", ")}</dd>
+        </>
+      )}
+      {cc.length > 0 && (
+        <>
+          <dt>Cc</dt>
+          <dd>{cc.map(recipientLabel).join(", ")}</dd>
+        </>
+      )}
+    </dl>
+  );
+}

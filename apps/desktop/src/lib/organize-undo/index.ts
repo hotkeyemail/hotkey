@@ -13,7 +13,13 @@ import type { OrganizeRequest } from "../tauri/generated/bindings";
 export type LastChange = {
   /** Past-tense description, shown as "<summary> locally." */
   summary: string;
-  undo: OrganizeRequest;
+  /**
+   * One request for each message operation the change recorded. A change to a conversation
+   * records one per message; undoing it sends them all.
+   */
+  undo: OrganizeRequest[];
+  /** The conversation to select again once the change is undone. */
+  threadKey: string;
 };
 
 const lastChangeQuery = queryOptions<LastChange | null>({

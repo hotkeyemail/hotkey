@@ -121,6 +121,15 @@ export function mailboxNavigation(mailboxes: Mailbox_Serialize[]): MailboxNaviga
   return { places, labels };
 }
 
+/**
+ * Whether the sidebar shows how many conversations in a mailbox are unread. The Inbox, Spam,
+ * Starred and the account's own labels do; Sent, Drafts, Trash, Archive and All Mail hold mail
+ * that is not waiting to be read, so a count there would only be noise.
+ */
+export function showsUnreadCount(role: MailboxRole | null): boolean {
+  return role === null || role === "inbox" || role === "starred" || role === "spam";
+}
+
 /** The heading of a mailbox: its role's name, or the label's own name. */
 export function mailboxTitle(mailbox: Mailbox_Serialize): string {
   return mailbox.role === null ? mailbox.name : roleTitles[mailbox.role];

@@ -1,18 +1,24 @@
 import { Button } from "@hotkey/ui";
-import { keepPreviousData, type UseQueryResult, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  conversationPageQuery,
+  type Listing,
+  type ListScope,
+  listingFromSearch,
+  useOrganizeThread,
+} from "../../lib/conversations";
 import { describeError } from "../../lib/error";
 import { useAccounts, useOrganizeMessage } from "../../lib/mail";
-import { mailboxesQuery, mailboxNavigation, mailPageQuery, viewTitle } from "../../lib/mailboxes";
+import { mailboxesQuery, mailboxNavigation, viewTitle } from "../../lib/mailboxes";
 import { useLastChange } from "../../lib/organize-undo";
-import { type MailListing, searchQuery } from "../../lib/search";
+import { searchQuery } from "../../lib/search";
 import type { CommandId } from "../../lib/shortcuts/core";
 import type {
   Change,
   Mailbox_Serialize,
-  OrganizeOutcome,
-  OrganizeRequest,
+  OrganizeThreadOutcome,
   PagePosition,
   ReplyMode,
 } from "../../lib/tauri/generated/bindings";
@@ -47,9 +53,10 @@ export function InboxRoute() {
   // filter stay within one.
   return (
     <Inbox
-      key={`${page.accountId}:${page.mailboxId}`}
+      key={page.unified ? "unified" : `${page.accountId}:${page.mailboxId}`}
       accountId={page.accountId}
       mailboxId={page.mailboxId}
+      unified={page.unified}
       page={page.page}
       searchText={page.searchText}
       unreadOnly={page.unreadOnly}
@@ -58,9 +65,15 @@ export function InboxRoute() {
 }
 
 type InboxProps = {
+  /**
+   * The account the view is anchored to: the one whose mailboxes name the view and whose mail
+   * is searched. Every conversation still acts on its own account.
+   */
   accountId: number;
   /** The mailbox being shown, or `undefined` for the Inbox. */
   mailboxId: number | undefined;
+  /** Shows every account's Inbox together instead of one account's mailbox. */
+  unified: boolean;
   page: PagePosition;
   /** Search text. While set, the list shows results from the whole account. */
   searchText: string | undefined;
@@ -69,24 +82,40 @@ type InboxProps = {
 };
 
 /** Shown while a view has no data: loading, or failed without anything older to keep. */
-const emptyListing: MailListing = {
-  messages: [],
+const emptyListing: Listing = {
+  entries: [],
   total: 0,
   coverage: "notStarted",
   older: null,
   newer: null,
 };
 
-function Inbox({ accountId, mailboxId, page: position, searchText, unreadOnly }: InboxProps) {
+const UNIFIED_SEARCH_NOTE = "Search covers one account at a time. Choose an account to search it.";
+
+function Inbox({
+  accountId,
+  mailboxId,
+  unified,
+  page: position,
+  searchText,
+  unreadOnly,
+}: InboxProps) {
   const ui = useUiPreferences();
   const composer = useComposerControls();
   const { accounts } = useAccounts();
   const mailboxes = useQuery(mailboxesQuery(accountId)).data ?? noMailboxes;
-  const title = searchText === undefined ? viewTitle(mailboxes, mailboxId) : "Search";
-  const { labels } = mailboxNavigation(mailboxes);
+  let title = "Search";
+  if (unified) {
+    title = "All inboxes";
+  } else if (searchText === undefined) {
+    title = viewTitle(mailboxes, mailboxId);
+  }
   const searching = searchText !== undefined;
-  const mailboxPage = useQuery({
-    ...mailPageQuery(accountId, mailboxId, position, unreadOnly),
+  const scope: ListScope = unified
+    ? { kind: "unifiedInbox" }
+    : { kind: "mailbox", accountId, mailboxId };
+  const conversationPage = useQuery({
+    ...conversationPageQuery(scope, position, unreadOnly),
     enabled: !searching,
   });
   // Typing changes the search many times a second; the previous results stay visible
@@ -96,8 +125,13 @@ function Inbox({ accountId, mailboxId, page: position, searchText, unreadOnly }:
     enabled: searching,
     placeholderData: keepPreviousData,
   });
-  const inbox: UseQueryResult<MailListing> = searching ? searchResults : mailboxPage;
-  const page = inbox.data ?? emptyListing;
+  const searchListing = useMemo(
+    () => (searchResults.data ? listingFromSearch(accountId, searchResults.data) : undefined),
+    [accountId, searchResults.data],
+  );
+  const inbox = searching ? searchResults : conversationPage;
+  const loadedListing = searching ? searchListing : conversationPage.data;
+  const page = loadedListing ?? emptyListing;
   const [actionError, setActionError] = useState("");
   const shortcuts = useShortcuts();
   const navigate = Route.useNavigate();
@@ -105,10 +139,12 @@ function Inbox({ accountId, mailboxId, page: position, searchText, unreadOnly }:
     void navigate({ search: (previous) => ({ ...previous, page: nextPosition }) });
   };
   // A failed refresh keeps the last page visible and explains why it is not newer.
-  const refreshError = inbox.isError && inbox.data ? describeError(inbox.error) : "";
+  const refreshError = inbox.isError && loadedListing ? describeError(inbox.error) : "";
   // With nothing to keep showing, the failure is explained where the list would be.
-  const loadError = inbox.isError && !inbox.data ? describeError(inbox.error) : "";
-  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const loadError = inbox.isError && !loadedListing ? describeError(inbox.error) : "";
+  // Conversations are selected by thread and account, which stay the same while a newer
+  // message moves a conversation's row.
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   // Typing in the search box and the Unread tab change the address, so the view survives
   // a reload and back/forward. Typing replaces the entry instead of adding one per pause.
@@ -126,19 +162,28 @@ function Inbox({ accountId, mailboxId, page: position, searchText, unreadOnly }:
       search: (previous) => ({ ...previous, unread: unread ? true : undefined, page: undefined }),
     });
   };
-  const messages = page.messages;
-  const message = messages.find((item) => item.id === selectedId) ?? messages[0];
-  const account = accounts.find((item) => item.id === accountId);
+  const entries = page.entries;
+  const selected = entries.find((entry) => entry.key === selectedKey) ?? entries[0];
+  // The newest message of the selected conversation, which replies answer and the reader's
+  // header describes.
+  const message = selected?.message;
+  // Each conversation acts on its own account, which differs from the view's in the unified
+  // Inbox.
+  const selectedAccountId = selected?.accountId ?? accountId;
+  const account = accounts.find((item) => item.id === selectedAccountId);
+  const selectedMailboxes = useQuery(mailboxesQuery(selectedAccountId)).data ?? noMailboxes;
+  const { labels } = mailboxNavigation(selectedMailboxes);
   const organizeMutation = useOrganizeMessage();
-  // Not while only unread mail is listed: a message that left the list when it was read
+  const organizeThread = useOrganizeThread();
+  // Not while only unread mail is listed: a conversation that left the list when it was read
   // would hand the selection to the next one, which would be read and vanish in turn.
-  useMarkReadOnOpen(accountId, message, Boolean(account?.canOrganize) && !unreadOnly);
+  useMarkReadOnOpen(selected, Boolean(account?.canOrganize) && !unreadOnly);
   // Only the latest recorded change can be undone, and undoing it is not itself undoable.
   // Held in the query cache, not here, so it survives switching mailbox or account.
   const { lastChange, setLastChange } = useLastChange();
   // What the reader says when nothing is open, from the state of the list and the sync.
-  let readerEmptyMessage = "Choose a message from the list to read it.";
-  if (messages.length === 0) {
+  let readerEmptyMessage = "Choose a conversation from the list to read it.";
+  if (entries.length === 0) {
     readerEmptyMessage =
       page.total === 0 && page.coverage !== "complete"
         ? "Mail is still downloading. Messages appear here as they arrive."
@@ -146,7 +191,7 @@ function Inbox({ accountId, mailboxId, page: position, searchText, unreadOnly }:
   }
   let organizeUnavailable: string | undefined;
   if (!message) {
-    organizeUnavailable = "No message is selected.";
+    organizeUnavailable = "No conversation is selected.";
   } else if (!account?.canOrganize) {
     organizeUnavailable = "This account does not support organizing messages.";
   }
@@ -156,33 +201,41 @@ function Inbox({ accountId, mailboxId, page: position, searchText, unreadOnly }:
     labelsUnavailable = "Stars and labels are not available for this account yet.";
   }
 
-  async function sendOrganize(request: OrganizeRequest): Promise<OrganizeOutcome | null> {
+  async function sendThreadChange(
+    request: Parameters<typeof organizeThread.mutateAsync>[0],
+  ): Promise<OrganizeThreadOutcome | null> {
     setActionError("");
     try {
-      return await organizeMutation.mutateAsync(request);
+      return await organizeThread.mutateAsync(request);
     } catch (error) {
       setActionError(describeError(error));
       return null;
     }
   }
 
+  // Changes apply to the whole conversation. Rust records one operation per message it
+  // touches, and the single Undo below sends all of their undos.
   async function organizeSelected(change: Change, summary: string) {
-    if (!message) {
+    if (!selected) {
       return;
     }
-    // A message that leaves the inbox hands the selection to its neighbor
+    // A conversation that leaves the inbox hands the selection to its neighbor
     // instead of letting it jump back to the top of the list.
-    const index = messages.findIndex((item) => item.id === message.id);
-    const neighbor = messages[index + 1] ?? messages[index - 1];
-    const outcome = await sendOrganize({ accountId, messageId: message.id, change });
+    const index = entries.findIndex((entry) => entry.key === selected.key);
+    const neighbor = entries[index + 1] ?? entries[index - 1];
+    const outcome = await sendThreadChange({
+      accountId: selected.accountId,
+      threadId: selected.message.threadId,
+      change,
+    });
     if (outcome?.kind !== "recorded") {
       return;
     }
-    setLastChange({ summary, undo: outcome.undo });
+    setLastChange({ summary, undo: outcome.undo, threadKey: selected.key });
     const leftInbox =
       mailboxId === undefined && change.kind === "move" && change.folder !== "inbox";
     if (leftInbox && neighbor) {
-      setSelectedId(neighbor.id);
+      setSelectedKey(neighbor.key);
     }
   }
 
@@ -190,12 +243,21 @@ function Inbox({ accountId, mailboxId, page: position, searchText, unreadOnly }:
     if (!lastChange) {
       return;
     }
-    const outcome = await sendOrganize(lastChange.undo);
-    if (outcome === null) {
+    setActionError("");
+    const remaining = [...lastChange.undo];
+    try {
+      for (const request of lastChange.undo) {
+        await organizeMutation.mutateAsync(request);
+        remaining.shift();
+      }
+    } catch (error) {
+      setActionError(describeError(error));
+      // What was not undone can still be tried again.
+      setLastChange({ ...lastChange, undo: remaining });
       return;
     }
     setLastChange(null);
-    setSelectedId(lastChange.undo.messageId);
+    setSelectedKey(lastChange.threadKey);
   }
 
   const archive = () => organizeSelected({ kind: "move", folder: "archive" }, "Archived");
@@ -204,7 +266,7 @@ function Inbox({ accountId, mailboxId, page: position, searchText, unreadOnly }:
   const markUnread = () =>
     organizeSelected({ kind: "setUnread", unread: true }, "Marked as unread");
   const toggleRead = () => {
-    if (message?.unread) {
+    if ((selected?.unreadCount ?? 0) > 0) {
       return markRead();
     }
     return markUnread();
@@ -231,7 +293,7 @@ function Inbox({ accountId, mailboxId, page: position, searchText, unreadOnly }:
       return;
     }
     setActionError("");
-    const failure = await composer.startReply(accountId, message.id, mode);
+    const failure = await composer.startReply(selectedAccountId, message.id, mode);
     if (failure) {
       setActionError(failure);
     }
@@ -239,8 +301,8 @@ function Inbox({ accountId, mailboxId, page: position, searchText, unreadOnly }:
   useEffect(() => {
     // Focusing a row would scroll it into view with an instant jump, so focus without scrolling
     // and animate the scroll ourselves.
-    const revealMessageRow = (messageId: number) => {
-      const row = document.querySelector<HTMLElement>(`[data-message="${messageId}"]`);
+    const revealMessageRow = (rowKey: string) => {
+      const row = document.querySelector<HTMLElement>(`[data-message="${rowKey}"]`);
       const list = row?.closest<HTMLElement>(".inbox-list");
       if (!row || !list) {
         return;
@@ -251,24 +313,24 @@ function Inbox({ accountId, mailboxId, page: position, searchText, unreadOnly }:
     const move = (id: CommandId) => {
       const index = Math.max(
         0,
-        messages.findIndex((item) => item.id === message?.id),
+        entries.findIndex((entry) => entry.key === selected?.key),
       );
       let next = index;
       if (id === "first") {
         next = 0;
       } else if (id === "last") {
-        next = messages.length - 1;
+        next = entries.length - 1;
       } else {
-        next = Math.max(0, Math.min(messages.length - 1, index + (id === "next" ? 1 : -1)));
+        next = Math.max(0, Math.min(entries.length - 1, index + (id === "next" ? 1 : -1)));
       }
-      const target = messages[next];
+      const target = entries[next];
       if (!target) {
         return;
       }
-      setSelectedId(target.id);
-      revealMessageRow(target.id);
+      setSelectedKey(target.key);
+      revealMessageRow(target.key);
     };
-    const entries: [CommandId, () => void][] = [
+    const listEntries: [CommandId, () => void][] = [
       [
         "listTop",
         () => {
@@ -297,7 +359,7 @@ function Inbox({ accountId, mailboxId, page: position, searchText, unreadOnly }:
     ];
     const starEntries: [CommandId, () => void][] = [["star", () => void toggleStar()]];
     const cleanups = [
-      ...entries.map(([id, run]) =>
+      ...listEntries.map(([id, run]) =>
         shortcuts.register(id, {
           run,
           unavailable: id !== "search" && !message ? "No message is selected." : undefined,
@@ -340,9 +402,13 @@ function Inbox({ accountId, mailboxId, page: position, searchText, unreadOnly }:
       <Mailbox
         page={page}
         title={title}
-        account={account}
-        messages={messages}
-        message={message}
+        account={unified ? { label: "All accounts" } : account}
+        entries={entries}
+        selected={selected}
+        accountLabelFor={
+          unified ? (id) => accounts.find((item) => item.id === id)?.label : undefined
+        }
+        searchUnavailable={unified ? UNIFIED_SEARCH_NOTE : undefined}
         searchText={searchText}
         searchFor={searchFor}
         searching={searching && inbox.isFetching}
@@ -352,17 +418,18 @@ function Inbox({ accountId, mailboxId, page: position, searchText, unreadOnly }:
         unreadOnly={unreadOnly}
         setUnreadOnly={showUnreadOnly}
         showPage={showPage}
-        setSelectedId={setSelectedId}
+        setSelectedKey={setSelectedKey}
         searchRef={searchRef}
       />
       <MessageReader
         message={message}
-        accountId={accountId}
+        unread={(selected?.unreadCount ?? 0) > 0}
+        accountId={selectedAccountId}
         emptyMessage={readerEmptyMessage}
         organizeUnavailable={organizeUnavailable}
         labelsUnavailable={labelsUnavailable}
         labels={labels}
-        organizing={organizeMutation.isPending}
+        organizing={organizeThread.isPending || organizeMutation.isPending}
         archive={() => void archive()}
         trash={() => void trash()}
         toggleRead={() => void toggleRead()}

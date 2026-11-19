@@ -23,6 +23,7 @@ const {
   mailboxTitle,
   mailboxesQuery,
   mailPageQuery,
+  showsUnreadCount,
   viewTitle,
 } = await import("./index");
 
@@ -151,6 +152,15 @@ test("a missing mailbox is a typed failure with a safe message, not cached data"
     "That mailbox no longer exists in this account.",
   );
   expect(queryClient.getQueryData(mailboxPageQuery(1, 99, NEWEST_PAGE).queryKey)).toBeUndefined();
+});
+
+test("unread counts appear for mail waiting to be read, not for sent or stored mail", () => {
+  for (const role of ["inbox", "starred", "spam", null] as const) {
+    expect(showsUnreadCount(role)).toBe(true);
+  }
+  for (const role of ["sent", "drafts", "trash", "archive", "all"] as const) {
+    expect(showsUnreadCount(role)).toBe(false);
+  }
 });
 
 test("the mailbox list is invalidated together with the account's other snapshots", async () => {

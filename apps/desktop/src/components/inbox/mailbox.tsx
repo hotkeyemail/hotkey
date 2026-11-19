@@ -7,25 +7,32 @@ import {
   StarIcon as Star,
   CloseIcon as X,
 } from "@hotkey/ui/icons";
+import type { ListEntry, Listing } from "../../lib/conversations";
 import {
   describeSearchCoverage,
   MAX_SEARCH_TEXT_LENGTH,
-  type MailListing,
   SEARCH_RESULT_LIMIT,
   useSearchDraft,
 } from "../../lib/search";
-import type { Message, PagePosition } from "../../lib/tauri/generated/bindings";
+import type { PagePosition } from "../../lib/tauri/generated/bindings";
 import { useShortcuts } from "../shortcuts/provider";
 import { messageTime, senderName } from "./presentation";
 
+const SEARCH_NOTE_ID = "search-unavailable-note";
+
 type MailboxProps = {
   /** A page of the mailbox, or search results when `searchText` is set. */
-  page: MailListing;
+  page: Listing;
   /** The mailbox's name: "Inbox", "Starred", a label's own name. */
   title: string;
   account: { label: string } | undefined;
-  messages: Message[];
-  message: Message | undefined;
+  /** One row per conversation. */
+  entries: ListEntry[];
+  selected: ListEntry | undefined;
+  /** Names the account of a row. Given only where rows of several accounts are mixed. */
+  accountLabelFor?: (accountId: number) => string | undefined;
+  /** Why search is unavailable in this view, if it is. */
+  searchUnavailable?: string;
   /** What the list is searching for, or `undefined` while it shows the mailbox. */
   searchText: string | undefined;
   /** Searches for the text; empty text ends the search. */
@@ -42,15 +49,17 @@ type MailboxProps = {
   setUnreadOnly: (value: boolean) => void;
   /** Shows another page, by a position Rust returned with this one. */
   showPage: (position: PagePosition) => void;
-  setSelectedId: (id: number) => void;
+  setSelectedKey: (key: string) => void;
   searchRef: React.RefObject<HTMLInputElement | null>;
 };
 export function Mailbox({
   page,
   title,
   account,
-  messages,
-  message,
+  entries,
+  selected,
+  accountLabelFor,
+  searchUnavailable,
   searchText,
   searchFor,
   searching,
@@ -60,7 +69,7 @@ export function Mailbox({
   unreadOnly,
   setUnreadOnly,
   showPage,
-  setSelectedId,
+  setSelectedKey,
   searchRef,
 }: MailboxProps) {
   const shortcuts = useShortcuts();
@@ -112,6 +121,9 @@ export function Mailbox({
           aria-label="Search mail"
           placeholder="Search mail…"
           maxLength={MAX_SEARCH_TEXT_LENGTH}
+          disabled={searchUnavailable !== undefined}
+          aria-describedby={searchUnavailable ? SEARCH_NOTE_ID : undefined}
+          title={searchUnavailable}
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={(event) => {
@@ -133,6 +145,11 @@ export function Mailbox({
           <kbd>{shortcuts.label("search")}</kbd>
         )}
       </search>
+      {searchUnavailable && (
+        <p id={SEARCH_NOTE_ID} className="search-notice">
+          {searchUnavailable}
+        </p>
+      )}
       {searchNotice && (
         <p role="status" className="search-notice">
           {searchNotice}
@@ -161,7 +178,7 @@ export function Mailbox({
         <div className="empty-state" role="status">
           <p>{searchActive ? "Searching…" : "Loading…"}</p>
         </div>
-      ) : !messages.length ? (
+      ) : !entries.length ? (
         <div className="empty-state">
           <InboxIcon />
           <h2>{searchActive ? "No matches" : "No messages to show"}</h2>
@@ -173,13 +190,14 @@ export function Mailbox({
           )}
         </div>
       ) : (
-        <div className="inbox-list" role="listbox" aria-label="Messages">
-          {messages.map((item) => (
+        <div className="inbox-list" role="listbox" aria-label="Conversations">
+          {entries.map((entry) => (
             <MessageRow
-              key={item.id}
-              item={item}
-              selected={item.id === message?.id}
-              select={setSelectedId}
+              key={entry.key}
+              entry={entry}
+              accountLabel={accountLabelFor?.(entry.accountId)}
+              selected={entry.key === selected?.key}
+              select={setSelectedKey}
             />
           ))}
         </div>
@@ -187,8 +205,8 @@ export function Mailbox({
       <footer className="pagination">
         <span>
           {searchActive
-            ? `${page.messages.length} found in downloaded mail`
-            : `${page.messages.length} of ${page.total} in local ${title}${unreadOnly ? " · unread" : ""}`}
+            ? `${page.entries.length} found in downloaded mail`
+            : `${page.entries.length} of ${page.total} conversations in local ${title}${unreadOnly ? " · unread" : ""}`}
         </span>
         <div>
           <Button
@@ -224,21 +242,25 @@ export function Mailbox({
 }
 
 type MessageRowProps = {
-  item: Message;
+  entry: ListEntry;
+  /** The account's name, when rows of several accounts share the list. */
+  accountLabel: string | undefined;
   selected: boolean;
-  select: (id: number) => void;
+  select: (key: string) => void;
 };
 
 /**
- * One option of the message listbox. Everything inside an option is read as its name,
- * so the unread and starred states are spoken as words rather than shown only as a dot
- * and an icon.
+ * One option of the conversation listbox. Everything inside an option is read as its name,
+ * so the unread, starred and message-count states are spoken as words rather than shown only
+ * as a dot, an icon and a number. The row shows the conversation's newest message.
  */
-function MessageRow({ item, selected, select }: MessageRowProps) {
+function MessageRow({ entry, accountLabel, selected, select }: MessageRowProps) {
+  const item = entry.message;
+  const unread = entry.unreadCount > 0;
   function selectFromKeyboard(event: React.KeyboardEvent<HTMLDivElement>) {
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
-      select(item.id);
+      select(entry.key);
     }
   }
   return (
@@ -246,16 +268,28 @@ function MessageRow({ item, selected, select }: MessageRowProps) {
       role="option"
       aria-selected={selected}
       tabIndex={selected ? 0 : -1}
-      className={`message-row ${item.unread ? "unread" : ""}`}
-      data-message={item.id}
-      onFocus={() => select(item.id)}
-      onClick={() => select(item.id)}
+      className={`message-row ${unread ? "unread" : ""}`}
+      data-message={entry.key}
+      onFocus={() => select(entry.key)}
+      onClick={() => select(entry.key)}
       onKeyDown={selectFromKeyboard}
     >
       <div className="row-sender">
-        <span className={`unread-dot ${item.unread ? "visible" : ""}`} aria-hidden="true" />
-        {item.unread && <span className="sr-only">Unread, </span>}
+        <span className={`unread-dot ${unread ? "visible" : ""}`} aria-hidden="true" />
+        {unread && <span className="sr-only">Unread, </span>}
         <strong>{senderName(item.sender)}</strong>
+        {entry.messageCount > 1 && (
+          <span className="thread-count">
+            {entry.messageCount}
+            <span className="sr-only"> messages</span>
+          </span>
+        )}
+        {accountLabel && (
+          <span className="row-account">
+            <span className="sr-only">Account </span>
+            {accountLabel}
+          </span>
+        )}
         <MessageListTime receivedAt={item.receivedAt} />
       </div>
       <div className="row-subject">

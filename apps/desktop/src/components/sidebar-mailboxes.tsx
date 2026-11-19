@@ -19,8 +19,15 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { ComponentType } from "react";
-import { mailboxesQuery, mailboxNavigation, mailboxTitle } from "../lib/mailboxes";
+import { unreadCountOf, unreadCountsQuery } from "../lib/conversations";
+import {
+  mailboxesQuery,
+  mailboxNavigation,
+  mailboxTitle,
+  showsUnreadCount,
+} from "../lib/mailboxes";
 import type { Account, MailboxRole } from "../lib/tauri/generated/bindings";
+import { UnreadCount } from "./sidebar-unified";
 
 // Exhaustive so a new role must choose its icon. Inbox and Spam have no entry of their
 // own in this list, but the record keeps the choice in one place.
@@ -55,6 +62,12 @@ export function SidebarMailboxes({ account, mailboxId, inInbox, inDrafts }: Side
     enabled: accountId !== undefined,
   });
   const { places, labels } = mailboxNavigation(query.data ?? []);
+  // Refreshed with the account's other snapshots whenever its mail changes.
+  const unreadCounts = useQuery({
+    ...unreadCountsQuery(accountId ?? 0),
+    enabled: accountId !== undefined,
+  }).data;
+  const inboxId = query.data?.find((mailbox) => mailbox.role === "inbox")?.id;
   const labelsHeading = account?.supportsLabels ? "Labels" : "Folders";
   const showing = (id: number | undefined) => inInbox && mailboxId === id;
 
@@ -70,6 +83,7 @@ export function SidebarMailboxes({ account, mailboxId, inInbox, inDrafts }: Side
               >
                 <InboxIcon />
                 <span>Inbox</span>
+                <UnreadCount count={unreadCountOf(unreadCounts, inboxId)} />
               </SidebarMenuButton>
             </SidebarMenuItem>
             {places.map((place) => {
@@ -96,6 +110,9 @@ export function SidebarMailboxes({ account, mailboxId, inInbox, inDrafts }: Side
                   >
                     <Icon />
                     <span>{mailboxTitle(mailbox)}</span>
+                    {showsUnreadCount(mailbox.role) && (
+                      <UnreadCount count={unreadCountOf(unreadCounts, mailbox.id)} />
+                    )}
                   </SidebarMenuButton>
                 </SidebarMenuItem>
               );
@@ -117,6 +134,7 @@ export function SidebarMailboxes({ account, mailboxId, inInbox, inDrafts }: Side
                   >
                     <FolderIcon />
                     <span>{label.name}</span>
+                    <UnreadCount count={unreadCountOf(unreadCounts, label.id)} />
                   </SidebarMenuButton>
                 </SidebarMenuItem>
               ))}

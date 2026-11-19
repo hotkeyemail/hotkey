@@ -51,3 +51,22 @@ export function messageTime(
   const format = detail === "short" ? shortDate : fullDate;
   return { dateTime: date.toISOString(), label: format.format(date) };
 }
+
+/** How much of a collapsed message's text is shown. */
+const PREVIEW_LENGTH = 110;
+
+/**
+ * The first words of a message as one line, for a collapsed message in a conversation. Line
+ * breaks and runs of spaces become single spaces, and a longer text ends in an ellipsis.
+ */
+export function bodyPreview(body: string): string {
+  const text = body
+    .split(/\s+/)
+    .filter((word) => word !== "")
+    .join(" ");
+  const characters = Array.from(text);
+  if (characters.length <= PREVIEW_LENGTH) {
+    return text;
+  }
+  return `${characters.slice(0, PREVIEW_LENGTH).join("").trimEnd()}…`;
+}

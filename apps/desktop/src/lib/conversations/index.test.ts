@@ -1,0 +1,244 @@
+import { beforeEach, expect, mock, test } from "bun:test";
+
+type Handler = (command: string, args?: Record<string, unknown>) => Promise<unknown>;
+
+let requests: { command: string; args: Record<string, unknown> | undefined }[] = [];
+let handle: Handler = async () => null;
+const tauriCore = { ...(await import("@tauri-apps/api/core")) };
+mock.module("@tauri-apps/api/core", () => ({
+  ...tauriCore,
+  invoke: (command: string, args?: Record<string, unknown>) => {
+    requests.push({ command, args });
+    return handle(command, args);
+  },
+}));
+const { createQueryClient } = await import("../query");
+const { mailKeys } = await import("../mail");
+const {
+  conversationPageQuery,
+  expansionFor,
+  listingFromSearch,
+  organizeThreadMutation,
+  threadKey,
+  threadQuery,
+  unifiedFromParam,
+  unreadCountOf,
+} = await import("./index");
+
+beforeEach(() => {
+  requests = [];
+  handle = async () => null;
+});
+
+const newest = { kind: "newest" } as const;
+
+function message(id: number, threadId: number, unread = true) {
+  return {
+    id,
+    threadId,
+    sender: { name: null, address: "a@example.test" },
+    subject: "Subject",
+    snippet: "",
+    bodyComplete: true,
+    receivedAt: "100",
+    unread,
+    starred: false,
+    mailboxIds: [1],
+  };
+}
+
+test("a mailbox list asks Rust for that account's mailbox and shows its conversations", async () => {
+  handle = async () => ({
+    conversations: [{ accountId: 2, messageCount: 3, unreadCount: 1, latest: message(9, 4) }],
+    total: 1,
+    coverage: "complete",
+    older: null,
+    newer: null,
+  });
+  const queryClient = createQueryClient();
+
+  const listing = await queryClient.fetchQuery(
+    conversationPageQuery({ kind: "mailbox", accountId: 2, mailboxId: undefined }, newest, true),
+  );
+
+  expect(requests[0]?.command).toBe("conversation_page");
+  expect(requests[0]?.args).toEqual({
+    request: {
+      scope: { kind: "mailbox", accountId: 2, mailboxId: null },
+      position: newest,
+      limit: 25,
+      unreadOnly: true,
+    },
+  });
+  expect(listing.entries).toEqual([
+    {
+      key: "2:4",
+      accountId: 2,
+      message: message(9, 4),
+      messageCount: 3,
+      unreadCount: 1,
+    },
+  ]);
+});
+
+test("account and unified lists never share cache entries, and change events reach each", async () => {
+  handle = async () => ({
+    conversations: [],
+    total: 0,
+    coverage: "complete",
+    older: null,
+    newer: null,
+  });
+  const queryClient = createQueryClient();
+  const mailbox = conversationPageQuery(
+    { kind: "mailbox", accountId: 1, mailboxId: undefined },
+    newest,
+    false,
+  );
+  const otherMailbox = conversationPageQuery(
+    { kind: "mailbox", accountId: 1, mailboxId: 5 },
+    newest,
+    false,
+  );
+  const unified = conversationPageQuery({ kind: "unifiedInbox" }, newest, false);
+  await queryClient.ensureQueryData(mailbox);
+  await queryClient.ensureQueryData(otherMailbox);
+  await queryClient.ensureQueryData(unified);
+  expect(requests).toHaveLength(3);
+
+  await queryClient.invalidateQueries({ queryKey: mailKeys.unified });
+
+  expect(queryClient.getQueryState(unified.queryKey)?.isInvalidated).toBe(true);
+  expect(queryClient.getQueryState(mailbox.queryKey)?.isInvalidated).toBe(false);
+  expect(queryClient.getQueryState(otherMailbox.queryKey)?.isInvalidated).toBe(false);
+
+  await queryClient.invalidateQueries({ queryKey: mailKeys.account(1) });
+
+  expect(queryClient.getQueryState(mailbox.queryKey)?.isInvalidated).toBe(true);
+  expect(queryClient.getQueryState(otherMailbox.queryKey)?.isInvalidated).toBe(true);
+});
+
+test("a thread is read under its account so that account's change events refresh it", async () => {
+  handle = async () => [];
+  const queryClient = createQueryClient();
+  await queryClient.ensureQueryData(threadQuery(1, 7));
+  await queryClient.ensureQueryData(threadQuery(2, 7));
+
+  await queryClient.invalidateQueries({ queryKey: mailKeys.account(1) });
+
+  expect(queryClient.getQueryState(threadQuery(1, 7).queryKey)?.isInvalidated).toBe(true);
+  expect(queryClient.getQueryState(threadQuery(2, 7).queryKey)?.isInvalidated).toBe(false);
+  expect(requests[0]?.command).toBe("thread_messages");
+  expect(requests[0]?.args).toEqual({ request: { accountId: 1, threadId: 7 } });
+});
+
+test("a failed thread read throws a safe message and caches nothing", async () => {
+  handle = async () => {
+    throw new Error("secret mailbox path");
+  };
+  const queryClient = createQueryClient();
+
+  await expect(queryClient.fetchQuery(threadQuery(1, 7))).rejects.toThrow();
+  expect(queryClient.getQueryData(threadQuery(1, 7).queryKey)).toBeUndefined();
+});
+
+test("search results become rows keyed by their thread, with unknown thread size as one", () => {
+  const listing = listingFromSearch(3, {
+    messages: [message(1, 8, false), message(2, 9, true)],
+    total: 2,
+    coverage: "complete",
+    older: null,
+    newer: null,
+  });
+
+  expect(
+    listing.entries.map((entry) => [entry.key, entry.messageCount, entry.unreadCount]),
+  ).toEqual([
+    ["3:8", 1, 0],
+    ["3:9", 1, 1],
+  ]);
+});
+
+test("a thread change invalidates the account and the unified lists even when it fails", async () => {
+  handle = async () => {
+    throw new Error("failed");
+  };
+  const queryClient = createQueryClient();
+  const unified = conversationPageQuery({ kind: "unifiedInbox" }, newest, false);
+  handle = async () => ({
+    conversations: [],
+    total: 0,
+    coverage: "complete",
+    older: null,
+    newer: null,
+  });
+  await queryClient.ensureQueryData(unified);
+  handle = async () => {
+    throw new Error("failed");
+  };
+  const options = organizeThreadMutation(queryClient);
+
+  await options.onSettled?.(
+    undefined,
+    new Error("failed"),
+    { accountId: 1, threadId: 2, change: { kind: "setUnread", unread: false } },
+    undefined,
+    // The callback context is not used by the mutation.
+    undefined as never,
+  );
+
+  expect(queryClient.getQueryState(unified.queryKey)?.isInvalidated).toBe(true);
+});
+
+test("the newest and unread messages start open, and a choice survives reading", () => {
+  const messages = [
+    { id: 1, unread: false },
+    { id: 2, unread: true },
+    { id: 3, unread: false },
+  ];
+
+  const first = expansionFor(new Map(), messages);
+  expect([...first]).toEqual([
+    [1, false],
+    [2, true],
+    [3, true],
+  ]);
+
+  // Reading message 2 does not close it, and an unchanged thread keeps the same map.
+  const afterReading = expansionFor(first, [
+    { id: 1, unread: false },
+    { id: 2, unread: false },
+    { id: 3, unread: false },
+  ]);
+  expect(afterReading).toBe(first);
+
+  // A reply that arrives later opens, and the previous newest keeps its own choice.
+  const withReply = expansionFor(first, [...messages, { id: 4, unread: true }]);
+  expect(withReply.get(4)).toBe(true);
+  expect(withReply.get(3)).toBe(true);
+  expect(withReply.get(1)).toBe(false);
+});
+
+test("a thread with no messages decides nothing", () => {
+  const empty = new Map<number, boolean>();
+  expect(expansionFor(empty, [])).toBe(empty);
+});
+
+test("unread counts are looked up by mailbox and absent mailboxes have none", () => {
+  const counts = [
+    { mailboxId: 1, conversations: 4 },
+    { mailboxId: 3, conversations: 1 },
+  ];
+  expect(unreadCountOf(counts, 1)).toBe(4);
+  expect(unreadCountOf(counts, 2)).toBe(0);
+  expect(unreadCountOf(counts, undefined)).toBe(0);
+  expect(unreadCountOf(undefined, 1)).toBe(0);
+});
+
+test("thread keys and the unified flag read untrusted state strictly", () => {
+  expect(threadKey(2, 9)).toBe("2:9");
+  expect(unifiedFromParam(true)).toBe(true);
+  for (const value of [false, "true", 1, null, undefined]) {
+    expect(unifiedFromParam(value)).toBeUndefined();
+  }
+});

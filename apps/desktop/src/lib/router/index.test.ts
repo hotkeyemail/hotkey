@@ -10,6 +10,18 @@ let requests: {
 let searchRequests: unknown[] = [];
 let searchFails = false;
 let mailboxRequests: unknown[] = [];
+let unifiedRequests = 0;
+type ConversationRequest = {
+  scope:
+    | { kind: "mailbox"; accountId: number; mailboxId: number | null }
+    | { kind: "unifiedInbox" };
+  position: unknown;
+  limit: number;
+  unreadOnly: boolean;
+};
+function emptyConversations(total: number) {
+  return { conversations: [], total, coverage: "complete", older: null, newer: null };
+}
 let draftRequests: unknown[] = [];
 let commandCalls: string[] = [];
 let unavailable = false;
@@ -26,7 +38,10 @@ mock.module("@tauri-apps/api/core", () => ({
       if (noAccounts) {
         return [];
       }
-      return [{ id: 1, label: "Fixture", providerLabel: "Synthetic", canReadInbox: true }];
+      return [
+        { id: 1, label: "Fixture", providerLabel: "Synthetic", canReadInbox: true },
+        { id: 2, label: "Second", providerLabel: "Synthetic", canReadInbox: true },
+      ];
     }
     if (command === "load_shortcuts") {
       if (shortcutsUnavailable) {
@@ -50,9 +65,8 @@ mock.module("@tauri-apps/api/core", () => ({
       draftRequests.push(args);
       return [];
     }
-    if (command === "mailbox_page" && args) {
-      mailboxRequests.push(args.request);
-      return { messages: [], total: 0 };
+    if (command === "unread_counts") {
+      return [];
     }
     if (command === "search_mail" && args) {
       searchRequests.push(args.request);
@@ -61,8 +75,23 @@ mock.module("@tauri-apps/api/core", () => ({
       }
       return { messages: [], coverage: "history", complete: false, moreAvailable: false };
     }
-    if (command === "inbox" && args) {
-      requests.push(args.request);
+    if (command === "conversation_page" && args) {
+      // The list asks for conversations; these tests follow which account and mailbox it names.
+      const { scope, position, limit, unreadOnly } = args.request as unknown as ConversationRequest;
+      if (scope.kind === "mailbox" && scope.mailboxId !== null) {
+        mailboxRequests.push({
+          accountId: scope.accountId,
+          mailboxId: scope.mailboxId,
+          position,
+          limit,
+          unreadOnly,
+        });
+        return emptyConversations(0);
+      }
+      unifiedRequests += scope.kind === "unifiedInbox" ? 1 : 0;
+      if (scope.kind === "mailbox") {
+        requests.push({ accountId: scope.accountId, position, limit, unreadOnly });
+      }
       inboxStarted?.();
       if (inboxGate) {
         await inboxGate;
@@ -70,7 +99,7 @@ mock.module("@tauri-apps/api/core", () => ({
       if (unavailable) {
         throw { kind: "sourceUnavailable" };
       }
-      return { messages: [], total: 100 };
+      return emptyConversations(100);
     }
     throw new Error("Unexpected fixture command");
   },
@@ -84,6 +113,7 @@ beforeEach(() => {
   completeOnboarding();
   requests = [];
   mailboxRequests = [];
+  unifiedRequests = 0;
   draftRequests = [];
   searchRequests = [];
   searchFails = false;
@@ -335,6 +365,40 @@ test("blank or oversized search text and a stray unread value are not searches",
   await router.navigate({ to: "/", search: { q: "a".repeat(257) } });
   expect(router.state.matches.at(-1)?.search.q).toBeUndefined();
   expect(searchRequests).toHaveLength(0);
+});
+
+test("the unified inbox reads every account's Inbox and ignores a mailbox or search beside it", async () => {
+  const router = routerAt("/?unified=true&account=1&mailbox=7");
+  await router.load();
+
+  expect(router.state.matches.at(-1)?.status).toBe("success");
+  // A mailbox in the address means the person asked for that mailbox, not the unified view.
+  expect(unifiedRequests).toBe(0);
+  expect(mailboxRequests).toHaveLength(1);
+
+  const searchesBefore = searchRequests.length;
+  const unified = routerAt("/?unified=true&q=invoice");
+  await unified.load();
+  expect(unifiedRequests).toBe(1);
+  // Search covers one account at a time, so the unified view does not run one.
+  expect(searchRequests).toHaveLength(searchesBefore);
+  expect(unified.state.matches.at(-1)?.loaderData).toMatchObject({
+    unified: true,
+    searchText: undefined,
+  });
+});
+
+test("an inbox opened without an account returns to the account viewed last", async () => {
+  const queryClient = createQueryClient();
+  const router = createAppRouter(
+    createMemoryHistory({ initialEntries: ["/?account=2"] }),
+    queryClient,
+    "http://localhost",
+  );
+  await router.load();
+  await router.navigate({ to: "/" });
+
+  expect(requests.at(-1)?.accountId).toBe(2);
 });
 
 test("the unread filter reaches Rust for a mailbox page and for a search", async () => {

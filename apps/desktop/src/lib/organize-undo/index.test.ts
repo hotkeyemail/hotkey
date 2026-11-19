@@ -2,12 +2,16 @@ import { expect, test } from "bun:test";
 import { QueryObserver } from "@tanstack/react-query";
 import { mailKeys } from "../mail";
 import { createQueryClient } from "../query";
-import { readLastChange, rememberLastChange } from "./index";
+import { type LastChange, readLastChange, rememberLastChange } from "./index";
 
-const change = {
+const change: LastChange = {
   summary: "Archived",
-  undo: { accountId: 1, messageId: 7, change: { kind: "undo", operationId: "op-3" } },
-} as const;
+  undo: [
+    { accountId: 1, messageId: 6, change: { kind: "undo", operationId: "op-2" } },
+    { accountId: 1, messageId: 7, change: { kind: "undo", operationId: "op-3" } },
+  ],
+  threadKey: "1:4",
+};
 
 test("a remembered change is available to a new reader, as after the inbox remounts", () => {
   const queryClient = createQueryClient();

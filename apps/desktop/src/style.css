@@ -459,6 +459,48 @@
     color: var(--muted-text);
     white-space: nowrap;
   }
+  .thread-count,
+  .row-account,
+  .nav-count {
+    font-size: 10px;
+    color: var(--muted-text);
+    white-space: nowrap;
+  }
+  .row-account {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .nav-count {
+    margin-inline-start: auto;
+    font-variant-numeric: tabular-nums;
+  }
+  .thread-messages {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .thread-summary {
+    margin: -15px 0 15px;
+    font-size: 10px;
+    color: var(--muted-text);
+  }
+  .thread-message-header {
+    width: 100%;
+    background: none;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    padding-block: 12px;
+  }
+  .thread-message-header:hover {
+    background: var(--hover);
+  }
+  .thread-message[data-unread="true"] .thread-message-header strong {
+    font-weight: 700;
+  }
   .row-subject {
     font-size: 10px;
     overflow: hidden;

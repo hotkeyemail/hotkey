@@ -1,11 +1,13 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { InboxRoute } from "../components/inbox";
+import { conversationPageQuery, type ListScope } from "../lib/conversations";
 import { isMailboxUnavailable } from "../lib/error";
 import { accountsQuery, NEWEST_PAGE, pagePositionFromSearch } from "../lib/mail";
-import { mailboxesQuery, mailPageQuery } from "../lib/mailboxes";
+import { mailboxesQuery } from "../lib/mailboxes";
 import { searchQuery, searchTextFromParam, unreadOnlyFromParam } from "../lib/search";
 import type { PagePosition } from "../lib/tauri/generated/bindings";
+import { readViewedAccount, rememberViewedAccount, resolveAccountId } from "../lib/viewed-account";
 
 type InboxSearch = {
   page?: PagePosition;
@@ -21,13 +23,12 @@ type InboxSearch = {
  */
 async function readPageUnlessUnavailable(
   queryClient: QueryClient,
-  accountId: number,
-  mailboxId: number | undefined,
+  scope: ListScope,
   position: PagePosition,
   unreadOnly: boolean,
 ): Promise<boolean> {
   try {
-    await queryClient.ensureQueryData(mailPageQuery(accountId, mailboxId, position, unreadOnly));
+    await queryClient.ensureQueryData(conversationPageQuery(scope, position, unreadOnly));
     return true;
   } catch (error) {
     if (isMailboxUnavailable(error)) {
@@ -46,19 +47,34 @@ export const Route = createFileRoute("/_app/")({
   loaderDeps: ({ search }) => ({
     account: search.account,
     mailbox: search.mailbox,
+    unified: search.unified === true,
     page: search.page ?? NEWEST_PAGE,
     q: search.q,
     unread: search.unread === true,
   }),
   loader: async ({ deps, context: { queryClient } }) => {
     // Shares the layout's in-flight accounts read; a failure carries its own message.
-    const accountId = deps.account ?? (await queryClient.ensureQueryData(accountsQuery))[0]?.id;
+    const accounts = await queryClient.ensureQueryData(accountsQuery);
+    const accountId = resolveAccountId(
+      accounts.map((account) => account.id),
+      deps.account,
+      readViewedAccount(queryClient),
+    );
     if (accountId === undefined) {
       return null;
     }
+    // The unified Inbox is the Inbox role of every account; it has no mailbox of its own
+    // and does not change which account was viewed last.
+    const unified = deps.unified && deps.mailbox === undefined;
+    if (!unified) {
+      rememberViewedAccount(queryClient, accountId);
+    }
     const mailboxes = queryClient.prefetchQuery(mailboxesQuery(accountId));
+    const scope: ListScope = unified
+      ? { kind: "unifiedInbox" }
+      : { kind: "mailbox", accountId, mailboxId: deps.mailbox };
     let mailAvailable = true;
-    if (deps.q !== undefined) {
+    if (deps.q !== undefined && !unified) {
       // A failed search is explained inside the screen, next to the search box, so
       // it is only warmed here; the person keeps their query and can edit it.
       await Promise.all([
@@ -67,7 +83,7 @@ export const Route = createFileRoute("/_app/")({
       ]);
     } else {
       const [available] = await Promise.all([
-        readPageUnlessUnavailable(queryClient, accountId, deps.mailbox, deps.page, deps.unread),
+        readPageUnlessUnavailable(queryClient, scope, deps.page, deps.unread),
         // The heading and sidebar read the mailbox list. A failure there must not block
         // the page, so it is only warmed; each consumer shows its own error.
         mailboxes,
@@ -78,8 +94,10 @@ export const Route = createFileRoute("/_app/")({
     return {
       accountId,
       mailboxId: deps.mailbox,
+      unified,
       page: deps.page,
-      searchText: deps.q,
+      // Search covers one account at a time, so the unified Inbox has none.
+      searchText: unified ? undefined : deps.q,
       unreadOnly: deps.unread,
       // The account's store failed to open: the screen explains it in place, beside the
       // sidebar, instead of replacing the whole workspace with the route error.

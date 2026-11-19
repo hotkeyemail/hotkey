@@ -12,6 +12,7 @@ import { type CSSProperties, useEffect, useState } from "react";
 import { useAccounts } from "../lib/mail";
 import { appInfoQuery } from "../lib/preferences";
 import { useSyncNow } from "../lib/sync";
+import { resolveAccountId, useViewedAccount } from "../lib/viewed-account";
 import { AttentionIndicator } from "./attention-indicator";
 import { useComposerControls } from "./composer/provider";
 import { SendStatus } from "./composer/send-status";
@@ -25,6 +26,7 @@ import {
   SidebarToggle,
 } from "./sidebar-controls";
 import { SidebarMailboxes } from "./sidebar-mailboxes";
+import { SidebarUnified } from "./sidebar-unified";
 import { SyncStatus } from "./sync-status";
 import { useUiPreferences } from "./ui-preferences";
 
@@ -45,7 +47,17 @@ export function AppShell() {
   const composer = useComposerControls();
   const { accounts } = useAccounts();
   const search = Route.useSearch();
-  const account = accounts.find((item) => item.id === search.account) ?? accounts[0];
+  // The account named in the address, else the one viewed last, else the first.
+  const viewedAccountId = useViewedAccount();
+  const namedAccountId = accounts.some((item) => item.id === search.account)
+    ? search.account
+    : undefined;
+  const shownAccountId = resolveAccountId(
+    accounts.map((item) => item.id),
+    namedAccountId,
+    viewedAccountId,
+  );
+  const account = accounts.find((item) => item.id === shownAccountId);
   const accountId = account?.id ?? null;
   const shortcuts = useShortcuts();
   useEffect(() => shortcuts.register("toggleSidebar", { run: toggleSidebar }));
@@ -63,6 +75,9 @@ export function AppShell() {
   const pathname = useLocation().pathname;
   const inInbox = pathname === "/";
   const inDrafts = pathname === "/drafts";
+  // The unified Inbox is an Inbox view with no mailbox of its own, so it has its own entry
+  // and neither an account's Inbox nor an account row is current while it shows.
+  const inUnified = inInbox && search.unified === true && search.mailbox === undefined;
   return (
     <div
       className={`shell ${sidebarHidden ? "sidebar-hidden" : ""}`}
@@ -92,13 +107,18 @@ export function AppShell() {
             </button>
           </SidebarHeader>
           <SidebarContent>
+            <SidebarUnified accountCount={accounts.length} active={inUnified} />
             <SidebarMailboxes
               account={account}
               mailboxId={search.mailbox}
-              inInbox={inInbox}
+              inInbox={inInbox && !inUnified}
               inDrafts={inDrafts}
             />
-            <SidebarAccounts accounts={accounts} selectedId={accountId} inInbox={inInbox} />
+            <SidebarAccounts
+              accounts={accounts}
+              selectedId={accountId}
+              inInbox={inInbox && !inUnified}
+            />
           </SidebarContent>
           <SidebarFooter className="sidebar-bottom">
             <AttentionIndicator />
