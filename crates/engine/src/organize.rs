@@ -641,7 +641,8 @@ mod tests {
     fn not_spam_returns_to_the_inbox_and_leaves_spam() -> Result<(), Error> {
         let in_spam = message_in(&[SPAM, PROJECTS]);
         let model = MembershipModel::Labels;
-        let restored = mailboxes_after(&Change::Move(Folder::Inbox), &in_spam, &LABEL_ROLES, model)?;
+        let restored =
+            mailboxes_after(&Change::Move(Folder::Inbox), &in_spam, &LABEL_ROLES, model)?;
         assert_eq!(restored, [INBOX, PROJECTS]);
         Ok(())
     }
@@ -652,8 +653,12 @@ mod tests {
         let model = MembershipModel::Labels;
         let trashed = mailboxes_after(&Change::Move(Folder::Trash), &in_spam, &LABEL_ROLES, model)?;
         assert_eq!(trashed, [TRASH]);
-        let archived =
-            mailboxes_after(&Change::Move(Folder::Archive), &in_spam, &LABEL_ROLES, model)?;
+        let archived = mailboxes_after(
+            &Change::Move(Folder::Archive),
+            &in_spam,
+            &LABEL_ROLES,
+            model,
+        )?;
         assert!(archived.is_empty());
         Ok(())
     }
