@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT COUNT(*) AS \"total!: i64\"\n               FROM message_mailboxes AS member\n               JOIN messages ON messages.message_id = member.message_id\n               WHERE member.mailbox_id = ? AND messages.unread",
+  "describe": {
+    "columns": [
+      {
+        "name": "total!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "464ee29b202e459507e7b16b9a560f3b53ba817357f7c9cc98f2a41d7a109fc5"
+}
