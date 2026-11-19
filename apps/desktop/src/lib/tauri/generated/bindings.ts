@@ -128,9 +128,14 @@ export const commands = {
 	 *  be stored, so the app stays open and the composer shows why.
 	 */
 	finishQuit: (saved: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("finish_quit", { saved }, options),
-	loadPreferences: (options?: InvokeOptions) => __TAURI_INVOKE<PreferencesState>("load_preferences", undefined, options),
-	savePreferences: (preferences: Preferences, options?: InvokeOptions) => typedError<null, PreferencesError>(__TAURI_INVOKE("save_preferences", { preferences }, options)),
-	searchMail: (request: SearchRequest, options?: InvokeOptions) => typedError<SearchResponse_Serialize, CommandError>(__TAURI_INVOKE("search_mail", { request }, options)),
+	loadPreferences: (options?: InvokeOptions) => __TAURI_INVOKE<PreferencesState_Serialize>("load_preferences", undefined, options),
+	savePreferences: (preferences: Preferences_Deserialize, options?: InvokeOptions) => typedError<null, PreferencesError>(__TAURI_INVOKE("save_preferences", { preferences }, options)),
+	/**
+	 *  Records the account the person is viewing, so the next launch starts there. An
+	 *  account the engine does not know is refused.
+	 */
+	setLastViewedAccount: (accountId: number | null, options?: InvokeOptions) => typedError<null, PreferencesError>(__TAURI_INVOKE("set_last_viewed_account", { accountId }, options)),
+	searchMail: (request: SearchRequest_Deserialize, options?: InvokeOptions) => typedError<SearchResponse_Serialize, CommandError>(__TAURI_INVOKE("search_mail", { request }, options)),
 	/**
 	 *  Recreates the account's search index from its stored messages. The index is
 	 *  disposable; this repairs one that was lost or damaged.
@@ -447,6 +452,22 @@ export type InboxRequest = {
 	unreadOnly: boolean,
 };
 
+/**
+ *  What the three lanes of the request budget have done: the person's own work,
+ *  keeping up with the provider, and downloading history.
+ */
+export type LaneBreakdown = {
+	foreground: LaneMetrics,
+	incremental: LaneMetrics,
+	backfill: LaneMetrics,
+};
+
+export type LaneMetrics = {
+	requests: number,
+	estimatedQuotaUnits: number,
+	budgetWaitMs: number,
+};
+
 /**  An account's mail snapshot changed. No message content crosses this event. */
 export type MailChanged = {
 	accountId: number,
@@ -707,7 +728,30 @@ export type PreferenceLimits = {
 	draftPushDelay: SecondsRange,
 };
 
-export type Preferences = {
+export type Preferences = Preferences_Serialize | Preferences_Deserialize;
+
+export type PreferencesError = { kind: "unavailable" } | { kind: "invalidPreferences" } | 
+/**  The account to remember is not one the engine has open. */
+{ kind: "accountUnavailable" } | { kind: "writeFailed" } | 
+/**  Rename succeeded but directory synchronization failed: restart to reconcile. */
+{ kind: "commitUncertain" };
+
+/**  The saved preferences with the limits the interface may offer. */
+export type PreferencesState = PreferencesState_Serialize | PreferencesState_Deserialize;
+
+/**  The saved preferences with the limits the interface may offer. */
+export type PreferencesState_Deserialize = {
+	values: Preferences_Deserialize,
+	limits: PreferenceLimits,
+};
+
+/**  The saved preferences with the limits the interface may offer. */
+export type PreferencesState_Serialize = {
+	values: Preferences_Serialize,
+	limits: PreferenceLimits,
+};
+
+export type Preferences_Deserialize = {
 	version: number,
 	theme: Theme,
 	/**  A denser message list. */
@@ -722,16 +766,33 @@ export type Preferences = {
 	pollIntervalSeconds: number,
 	uncertainRecheckSeconds: number,
 	draftPushDelaySeconds: number,
+	/**
+	 *  The account the person last had open, so the next launch starts there. Set by
+	 *  `set_last_viewed_account`; saving the settings never changes it.
+	 */
+	lastViewedAccountId?: number | null,
 };
 
-export type PreferencesError = { kind: "unavailable" } | { kind: "invalidPreferences" } | { kind: "writeFailed" } | 
-/**  Rename succeeded but directory synchronization failed: restart to reconcile. */
-{ kind: "commitUncertain" };
-
-/**  The saved preferences with the limits the interface may offer. */
-export type PreferencesState = {
-	values: Preferences,
-	limits: PreferenceLimits,
+export type Preferences_Serialize = {
+	version: number,
+	theme: Theme,
+	/**  A denser message list. */
+	compact: boolean,
+	/**  Optional interface movement. The system's reduced-motion setting still wins. */
+	animations: boolean,
+	/**  Debug builds only: frame rate readout in the reader. */
+	performanceMetrics: boolean,
+	/**  Debug builds only: live account and worker state. */
+	syncInspector: boolean,
+	undoWindowSeconds: number,
+	pollIntervalSeconds: number,
+	uncertainRecheckSeconds: number,
+	draftPushDelaySeconds: number,
+	/**
+	 *  The account the person last had open, so the next launch starts there. Set by
+	 *  `set_last_viewed_account`; saving the settings never changes it.
+	 */
+	lastViewedAccountId: number | null,
 };
 
 /**
@@ -758,8 +819,12 @@ export type RequestMetrics = {
 	estimatedQuotaUnits: number,
 	throttled: number,
 	backoffMs: number,
+	/**  Time requests spent waiting for the account's request budget. */
+	budgetWaitMs: number,
 	latencyP50Ms: number,
 	latencyP95Ms: number,
+	/**  The requests and budget wait of each lane of work. */
+	lanes: LaneBreakdown,
 };
 
 /**
@@ -791,7 +856,9 @@ export type RestoredDraft_Serialize = {
 	draft: Draft_Serialize,
 };
 
-export type SearchRequest = {
+export type SearchRequest = SearchRequest_Serialize | SearchRequest_Deserialize;
+
+export type SearchRequest_Deserialize = {
 	accountId: number,
 	query: string,
 	/**
@@ -801,6 +868,28 @@ export type SearchRequest = {
 	limit: number,
 	/**  Leave out messages that are already read. */
 	unreadOnly: boolean,
+	/**
+	 *  The `next` cursor of the previous page, to continue with older matches.
+	 *  `null` starts at the newest.
+	 */
+	after?: string | null,
+};
+
+export type SearchRequest_Serialize = {
+	accountId: number,
+	query: string,
+	/**
+	 *  How many results to return, 1 to 99: the engine returns at most 100, and the
+	 *  one beyond the limit shows whether more matches exist.
+	 */
+	limit: number,
+	/**  Leave out messages that are already read. */
+	unreadOnly: boolean,
+	/**
+	 *  The `next` cursor of the previous page, to continue with older matches.
+	 *  `null` starts at the newest.
+	 */
+	after: string | null,
 };
 
 /**  The newest matches and how much of the account's mail they were found in. */
@@ -819,8 +908,10 @@ export type SearchResponse_Deserialize = {
 	 *  query matches can be missing.
 	 */
 	complete: boolean,
-	/**  Whether more matches exist than were returned: narrow the query to see them. */
+	/**  Whether more matches exist than were returned. */
 	moreAvailable: boolean,
+	/**  Send this as `after` for the next, older page; `null` on the last page. */
+	next?: string | null,
 };
 
 /**  The newest matches and how much of the account's mail they were found in. */
@@ -836,8 +927,10 @@ export type SearchResponse_Serialize = {
 	 *  query matches can be missing.
 	 */
 	complete: boolean,
-	/**  Whether more matches exist than were returned: narrow the query to see them. */
+	/**  Whether more matches exist than were returned. */
 	moreAvailable: boolean,
+	/**  Send this as `after` for the next, older page; `null` on the last page. */
+	next: string | null,
 };
 
 /**  An inclusive range of whole seconds a setting may take. */

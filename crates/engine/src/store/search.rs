@@ -7,6 +7,7 @@ use crate::{MessageSummary, SearchCursor};
 impl AccountStore {
     /// Messages matching the FTS5 `expression`, newest first, leaving out Trash
     /// and messages with no mailbox (copies the provider no longer has).
+    #[cfg(test)]
     pub(crate) async fn search(
         &self,
         expression: &str,

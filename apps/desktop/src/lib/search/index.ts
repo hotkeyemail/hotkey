@@ -2,7 +2,13 @@ import { queryOptions } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { describeCommandError } from "../error";
 import { mailKeys, pageCachePolicy } from "../mail";
-import { commands, type MailCoverage, type Page } from "../tauri/generated/bindings";
+import {
+  commands,
+  type MailCoverage,
+  type Message,
+  type Page,
+  type SearchResponse,
+} from "../tauri/generated/bindings";
 import { readCommand } from "../tauri/result";
 
 /**
@@ -11,7 +17,7 @@ import { readCommand } from "../tauri/result";
  * result and turns that coverage into words the person can act on.
  */
 
-/** How many matches one search shows. Rust returns at most 99. */
+/** How many matches one page of a search shows. Rust returns at most 99. */
 export const SEARCH_RESULT_LIMIT = 50;
 
 /** Longer text is a paste, not a search. Rust enforces the same limit. */
@@ -52,23 +58,41 @@ export function unreadOnlyFromParam(value: unknown): true | undefined {
   return value === true ? true : undefined;
 }
 
-/** The newest matches of `text` in one account's downloaded mail. */
-export function searchQuery(accountId: number, text: string, unreadOnly: boolean) {
+/**
+ * The newest matches of `text` in one account's downloaded mail: `pages` pages of
+ * {@link SEARCH_RESULT_LIMIT}, each found after the last result of the one before. "Show more"
+ * asks for one page more; a refresh reads the same number of pages again.
+ */
+export function searchQuery(accountId: number, text: string, unreadOnly: boolean, pages = 1) {
   return queryOptions({
-    queryKey: [...mailKeys.account(accountId), "search", { text, unreadOnly }],
+    queryKey: [...mailKeys.account(accountId), "search", { text, unreadOnly, pages }],
     queryFn: async (): Promise<MailListing> => {
-      const response = await readCommand(
-        commands.searchMail({
-          accountId,
-          query: text,
-          limit: SEARCH_RESULT_LIMIT,
-          unreadOnly,
-        }),
-        describeCommandError,
-      );
+      const messages: Message[] = [];
+      let after: string | null = null;
+      let response: SearchResponse | undefined;
+      for (let page = 0; page < pages; page += 1) {
+        response = await readCommand(
+          commands.searchMail({
+            accountId,
+            query: text,
+            limit: SEARCH_RESULT_LIMIT,
+            unreadOnly,
+            after,
+          }),
+          describeCommandError,
+        );
+        messages.push(...response.messages);
+        after = response.next ?? null;
+        if (after === null) {
+          break;
+        }
+      }
+      if (response === undefined) {
+        throw new Error("A search reads at least one page.");
+      }
       return {
-        messages: response.messages,
-        total: response.messages.length,
+        messages,
+        total: messages.length,
         coverage: response.coverage,
         older: null,
         newer: null,
