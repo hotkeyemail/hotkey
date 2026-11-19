@@ -14,6 +14,8 @@ import {
   ChevronLeftIcon,
   ChevronUpIcon,
   CircleIcon,
+  DraftIcon,
+  FolderIcon,
   ForwardIcon,
   type IconProps,
   InboxIcon,
@@ -29,6 +31,7 @@ import {
   StarIcon,
   TerminalIcon,
   TrashIcon,
+  UserRoundIcon,
 } from "@hotkey/ui/icons";
 import { type ComponentType, useState } from "react";
 import { useDebugBuild } from "../../lib/preferences";
@@ -45,6 +48,12 @@ const actionIcons: Record<ActionId, ComponentType<IconProps>> = {
   settings: SettingsIcon,
   shortcuts: KeyboardIcon,
   inbox: InboxIcon,
+  goStarred: StarIcon,
+  goSent: SentIcon,
+  goDrafts: DraftIcon,
+  goTrash: TrashIcon,
+  switchAccount: UserRoundIcon,
+  openLabels: FolderIcon,
   search: SearchIcon,
   next: ChevronDownIcon,
   previous: ChevronUpIcon,

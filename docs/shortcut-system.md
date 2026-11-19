@@ -27,6 +27,18 @@ queue (see the [decision record](decisions.md#durable-drafts-in-the-desktop--202
 and stars are engine organizing changes. "Check for new mail" (`syncNow`, default
 `Mod+Shift+S`, global) wakes the viewed account's sync worker.
 
+Navigation commands are part of the Rust-owned schema (`goStarred`, `goSent`,
+`goDrafts`, `goTrash`, `switchAccount`) and run in `components/shortcuts/navigation.ts`.
+Each is only a router navigation: the go-to commands open the viewed account's mailbox
+with that fixed role (Rust's mailbox list decides whether the account has it, and a
+missing one is explained, not guessed), and `switchAccount` (`Mod+Shift+O`) opens the
+next connected account's Inbox, or its drafts when Drafts is showing. Superhuman and
+Gmail bind `G` then `S` (starred), `T` (sent), `D` (drafts) and `#` (trash); Outlook
+leaves them unbound like its other single-key navigation. `openLabels` (`L` in
+Superhuman and Gmail, context inbox) opens the label picker for the open message.
+In the Drafts list the next/previous/first/last commands move focus between draft
+rows, and Enter opens the focused draft.
+
 ## Resolution and protection
 
 Contexts cover application navigation, inbox, focused list, reader, composer,

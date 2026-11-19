@@ -17,6 +17,14 @@ pub enum ShortcutCommandId {
     Settings,
     Shortcuts,
     Inbox,
+    GoStarred,
+    GoSent,
+    GoDrafts,
+    GoTrash,
+    /// Moves to the next connected account, wrapping after the last.
+    SwitchAccount,
+    /// Opens the label picker for the open message.
+    OpenLabels,
     /// Focuses the search box. Settings saved while this was the page filter name
     /// it `filter`; see [`ShortcutConfig::from_stored_json`].
     Search,

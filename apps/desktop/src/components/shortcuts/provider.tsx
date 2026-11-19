@@ -27,6 +27,7 @@ import { shortcutConfigQuery, useSaveShortcuts } from "../../lib/shortcuts/stora
 import { commands } from "../../lib/tauri/generated/bindings";
 import { useComposerControls } from "../composer/provider";
 import { useUiPreferences } from "../ui-preferences";
+import { isNavigationCommand, useMailNavigation } from "./navigation";
 
 const appRoute = getRouteApi("/_app");
 
@@ -53,6 +54,7 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
   const search = appRoute.useSearch();
   const accountId = search.account ?? accounts[0]?.id ?? null;
   const navigate = useNavigate();
+  const navigation = useMailNavigation(accountId);
   const location = useLocation();
   // The active configuration is what Rust has acknowledged; editors keep their own buffer.
   const config: Config = storedShortcuts.data ?? defaults;
@@ -104,8 +106,11 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
     if (entry.unavailable) {
       return entry.unavailable;
     }
-    if (["exitSettings", "commands", "compose", "settings", "shortcuts", "inbox"].includes(id)) {
+    if (["exitSettings", "commands", "compose", "settings", "shortcuts"].includes(id)) {
       return undefined;
+    }
+    if (isNavigationCommand(id)) {
+      return navigation.unavailable(id);
     }
     return (
       actions.current.get(entry.shortcut ?? missingValue())?.unavailable ??
@@ -168,8 +173,17 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
         ui.setOverlay("shortcuts");
         break;
       case "inbox":
+      case "goStarred":
+      case "goSent":
+      case "goDrafts":
+      case "goTrash":
+      case "switchAccount":
         ui.setOverlay(null);
-        void navigate({ to: "/", search: { account: accountId ?? undefined } });
+        void navigation.run(id).then((failure) => {
+          if (failure) {
+            setNotice(failure);
+          }
+        });
         break;
       default:
         actions.current.get(id)?.run();

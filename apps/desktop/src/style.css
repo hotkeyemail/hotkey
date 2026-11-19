@@ -700,7 +700,7 @@
     margin-bottom: 7px;
   }
   /* biome-ignore lint/style/noDescendingSpecificity: These selectors target separate component structures; source order does not change their cascade. */
-  .demo-pill {
+  .version-pill {
     display: inline-flex;
     align-items: center;
     font-size: 10px;

@@ -12,7 +12,7 @@ export function AboutSettings() {
       <div className="about-identity">
         <span className="about-mark">H</span>
         <h3>hotkey</h3>
-        {info.data && <span className="demo-pill">{info.data.version} · alpha</span>}
+        {info.data && <span className="version-pill">{info.data.version} · alpha</span>}
         <p>A fast, keyboard-driven home for your email.</p>
       </div>
       <div className="settings-group">

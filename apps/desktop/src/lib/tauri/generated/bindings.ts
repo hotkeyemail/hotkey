@@ -666,7 +666,11 @@ export type SecondsRange = {
 	max: number,
 };
 
-export type ShortcutCommandId = "exitSettings" | "listTop" | "toggleSidebar" | "commands" | "compose" | "settings" | "shortcuts" | "inbox" | 
+export type ShortcutCommandId = "exitSettings" | "listTop" | "toggleSidebar" | "commands" | "compose" | "settings" | "shortcuts" | "inbox" | "goStarred" | "goSent" | "goDrafts" | "goTrash" | 
+/**  Moves to the next connected account, wrapping after the last. */
+"switchAccount" | 
+/**  Opens the label picker for the open message. */
+"openLabels" | 
 /**
  *  Focuses the search box. Settings saved while this was the page filter name
  *  it `filter`; see [`ShortcutConfig::from_stored_json`].
