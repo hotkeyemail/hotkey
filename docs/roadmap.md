@@ -58,7 +58,7 @@ establishing a delivery sequence.
 
 - [ ] **HTML in the message preview:** finish the reader's HTML experience on top
   of the existing derived HTML and sandboxed frame. Preserve supported email
-  formatting, provide a plain-text fallback and handle inline CID images. Verify
+  formatting, provide a plain-text fallback and handle inline CID images (implemented). Verify
   native rendering and isolation with representative and hostile fixtures.
 - [ ] **Sender logo / BIMI in the header:** replace the monogram when an appropriate
   logo is available, with a monogram fallback. Decide the source, BIMI trust policy,
@@ -102,7 +102,7 @@ expiring/dismissible archive/send notices, shell-wide UI/IPC timing graphs and
 About branding/copy are implemented. Root checks and a synthetic native WebKit
 resource/isolation check passed; see the
 [implementation record](decisions.md#desktop-reading-feedback-and-diagnostics-implementation--2026-11-19).
-Unchecked items retain work: inline CID images and full native reader interaction,
+Unchecked items retain work: full native reader interaction,
 logo/BIMI sourcing and visual/accessibility/performance acceptance. Opt-in
 notifications and launch at login use the approved
 [native plugins](desktop-integration-dependencies.md); their native evidence is open.

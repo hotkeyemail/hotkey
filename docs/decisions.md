@@ -1763,7 +1763,7 @@ First implementation batch from the next desktop backlog:
   frame/SVG/MathML content stays removed; anchors remain inert, and relative and
   non-HTTPS HTML resource attributes are removed. CSS is confined by the opaque
   frame and its CSP, not certified as safe CSS for the application's DOM. Do not
-  reuse this output outside that renderer. Inline CID images remain unfinished.
+  reuse this output outside that renderer. Inline CID images are embedded as `data:` URLs for PNG, JPEG, GIF and WebP parts (1 MiB each, 4 MiB per message); SVG and unmatched references are dropped, and the frame always allows `data:` images.
 - **Remote content:** independent Rust-owned `remoteImages` / `remoteStyles`
   preferences default to true, including when reading an older preference file.
   Disabling images blocks image requests including CSS backgrounds; disabling

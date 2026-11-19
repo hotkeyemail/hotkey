@@ -5,18 +5,24 @@ use std::collections::HashSet;
 static RENDER_SLOTS: std::sync::OnceLock<std::sync::Arc<tokio::sync::Semaphore>> =
     std::sync::OnceLock::new();
 const MAX_HTML_BYTES: usize = 4 * 1024 * 1024;
+/// Embedded images become `data:` URLs inside the HTML, so they are bounded one by one
+/// and together. SVG is excluded: it can carry markup.
+const MAX_INLINE_IMAGE_BYTES: usize = 1024 * 1024;
+const MAX_INLINE_TOTAL_BYTES: usize = 4 * 1024 * 1024;
+const INLINE_IMAGE_TYPES: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 
 /// Formatting and HTTPS image/stylesheet references for the isolated desktop renderer.
 /// This output requires a sandbox and a resource-policy CSP; it is never app DOM.
 fn sanitize(html: &str) -> String {
     ammonia::Builder::default()
-        .url_schemes(HashSet::from(["https"]))
+        .url_schemes(HashSet::from(["https", "cid"]))
         .url_relative(ammonia::UrlRelative::Deny)
         .clean_content_tags(HashSet::from(["script"]))
         .add_tags(["style", "link"])
         .add_generic_attributes(["style", "class"])
         .add_tag_attributes("link", ["href", "rel", "type", "media"])
         .attribute_filter(|element, attribute, value| match (element, attribute) {
+            ("img", "src") if value.starts_with("cid:") => Some(value.into()),
             ("img", "src") | ("link", "href") if value.starts_with("https://") => {
                 Some(value.into())
             }
@@ -26,6 +32,64 @@ fn sanitize(html: &str) -> String {
         })
         .clean(html)
         .to_string()
+}
+
+/// Replaces `src="cid:…"` on sanitized images with the matching embedded image, and
+/// drops the attribute when the message does not carry one, so nothing is requested.
+fn inline_images(html: String, message: &mail_parser::Message<'_>) -> String {
+    const MARKER: &str = "src=\"cid:";
+    if !html.contains(MARKER) {
+        return html;
+    }
+    let mut output = String::with_capacity(html.len());
+    let mut rest = html.as_str();
+    let mut total = 0;
+    while let Some(start) = rest.find(MARKER) {
+        output.push_str(&rest[..start]);
+        let after = &rest[start + MARKER.len()..];
+        let Some(end) = after.find('"') else {
+            rest = "";
+            break;
+        };
+        let id = after[..end].replace("&amp;", "&");
+        if let Some(uri) = embedded_image(message, &id, &mut total) {
+            output.push_str("src=\"");
+            output.push_str(&uri);
+            output.push('"');
+        }
+        rest = &after[end + 1..];
+    }
+    output.push_str(rest);
+    output
+}
+
+fn embedded_image(
+    message: &mail_parser::Message<'_>,
+    id: &str,
+    total: &mut usize,
+) -> Option<String> {
+    let part = message.attachments().find(|part| {
+        part.content_id()
+            .is_some_and(|candidate| candidate.trim().trim_matches(['<', '>']) == id)
+    })?;
+    let content_type = part.content_type()?;
+    let media = format!(
+        "{}/{}",
+        content_type.ctype().to_ascii_lowercase(),
+        content_type.subtype()?.to_ascii_lowercase()
+    );
+    let length = part.decoded_len();
+    if !INLINE_IMAGE_TYPES.contains(&media.as_str())
+        || length > MAX_INLINE_IMAGE_BYTES
+        || total.saturating_add(length) > MAX_INLINE_TOTAL_BYTES
+    {
+        return None;
+    }
+    *total += length;
+    Some(format!(
+        "data:{media};base64,{}",
+        crate::mime::base64(&part.decoded())
+    ))
 }
 
 impl Engine {
@@ -59,7 +123,7 @@ impl Engine {
             if parsed.html_body().len() == 0 || html.len() > MAX_HTML_BYTES {
                 return None;
             }
-            Some(sanitize(&html))
+            Some(inline_images(sanitize(&html), &parsed))
         })
         .await
         .map_err(|_| Error::SourceUnavailable)
@@ -113,6 +177,52 @@ mod tests {
             assert_eq!(sanitize(&once), once);
             assert!(!once.contains("src="));
             assert!(!once.contains("href="));
+        }
+    }
+
+    const PNG: &[u8] = &[0x89, b'P', b'N', b'G'];
+
+    fn related(html: &str, image_type: &str) -> Vec<u8> {
+        format!(
+            "From: a@example.test\r\nContent-Type: multipart/related; boundary=B\r\n\r\n\
+--B\r\nContent-Type: text/html\r\n\r\n{html}\r\n\
+--B\r\nContent-Type: {image_type}\r\nContent-ID: <logo@example>\r\n\
+Content-Transfer-Encoding: base64\r\n\r\niVBORw==\r\n--B--\r\n"
+        )
+        .into_bytes()
+    }
+
+    fn render(raw: &[u8]) -> String {
+        let parsed = mail_parser::MessageParser::default()
+            .parse(raw)
+            .expect("parsed");
+        let html = parsed.body_html(0).expect("html");
+        inline_images(sanitize(&html), &parsed)
+    }
+
+    #[test]
+    fn embedded_images_replace_cid_references() {
+        let raw = related(r#"<img src="cid:logo@example" alt="Logo">"#, "image/png");
+        let rendered = render(&raw);
+        assert!(
+            rendered.contains("src=\"data:image/png;base64,iVBORw==\""),
+            "{rendered}"
+        );
+        assert_eq!(crate::mime::base64(PNG), "iVBORw==");
+    }
+
+    #[test]
+    fn unknown_or_unsafe_embedded_images_request_nothing() {
+        for (html, image_type) in [
+            (r#"<img src="cid:missing" alt="x">"#, "image/png"),
+            (r#"<img src="cid:logo@example" alt="x">"#, "image/svg+xml"),
+            (r#"<img src="cid:logo@example" alt="x">"#, "text/html"),
+        ] {
+            let rendered = render(&related(html, image_type));
+            assert!(
+                !rendered.contains("cid:") && !rendered.contains("data:"),
+                "{rendered}"
+            );
         }
     }
 }
