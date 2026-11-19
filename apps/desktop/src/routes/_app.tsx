@@ -1,22 +1,25 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { AppShell } from "../components/app-shell";
+import { ComposerProvider } from "../components/composer/provider";
 import { ShortcutsProvider } from "../components/shortcuts/provider";
-import { accountsQuery, observeAccountStatus, observeMailSync, sessionQuery } from "../lib/mail";
+import { accountsQuery, observeAccountStatus, observeMailSync } from "../lib/mail";
+import { mailboxIdFromSearch } from "../lib/mailboxes";
 import { isOnboardingComplete } from "../lib/onboarding";
 import { shortcutConfigQuery } from "../lib/shortcuts/storage";
 import { enterAppWindow } from "../lib/window";
 
-/** Pathless layout that owns the mail shell, its shared data and the account/starred search. */
+/** Pathless layout that owns the mail shell, its shared data and the account/mailbox search. */
 export const Route = createFileRoute("/_app")({
-  validateSearch: (search: Record<string, unknown>): { account?: number; starred?: boolean } => ({
+  validateSearch: (search: Record<string, unknown>): { account?: number; mailbox?: number } => ({
     account:
       typeof search.account === "number" &&
       Number.isSafeInteger(search.account) &&
       search.account > 0
         ? search.account
         : undefined,
-    starred: search.starred === true ? true : undefined,
+    // A mailbox belongs to one account; Rust rejects an ID the account does not have.
+    mailbox: mailboxIdFromSearch(search.mailbox),
   }),
   beforeLoad: async ({ context: { queryClient } }) => {
     if (isOnboardingComplete()) {
@@ -34,7 +37,6 @@ export const Route = createFileRoute("/_app")({
     // usable, and each consumer shows that snapshot's own error.
     await Promise.all([
       queryClient.prefetchQuery(accountsQuery),
-      queryClient.prefetchQuery(sessionQuery),
       queryClient.prefetchQuery(shortcutConfigQuery),
     ]);
   },
@@ -53,8 +55,10 @@ function AppLayout() {
     void enterAppWindow();
   }, []);
   return (
-    <ShortcutsProvider>
-      <AppShell />
-    </ShortcutsProvider>
+    <ComposerProvider>
+      <ShortcutsProvider>
+        <AppShell />
+      </ShortcutsProvider>
+    </ComposerProvider>
   );
 }

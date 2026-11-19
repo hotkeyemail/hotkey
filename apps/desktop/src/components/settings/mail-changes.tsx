@@ -4,6 +4,7 @@ import { useState } from "react";
 import { describeError } from "../../lib/error";
 import { mailOutboxQuery, useOrganizeMessage, useResolveMailOperation } from "../../lib/mail";
 import type { OutboxOperation } from "../../lib/tauri/generated/bindings";
+import { OutgoingChanges } from "./outgoing-changes";
 
 const operationLabels = {
   mailboxChange: "Mailbox change",
@@ -31,6 +32,7 @@ export function MailChanges({ accountId, id }: { accountId: number; id: string }
 
   return (
     <section className="mail-changes" aria-label="Mail changes" id={id}>
+      <OutgoingChanges accountId={accountId} />
       {query.isPending && <p role="status">Loading mail changes…</p>}
       {query.isError && (
         <p role="alert">

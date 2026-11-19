@@ -25,6 +25,7 @@ import {
 } from "../../lib/shortcuts/core";
 import { shortcutConfigQuery, useSaveShortcuts } from "../../lib/shortcuts/storage";
 import { commands } from "../../lib/tauri/generated/bindings";
+import { useComposerControls } from "../composer/provider";
 import { useUiPreferences } from "../ui-preferences";
 
 const appRoute = getRouteApi("/_app");
@@ -46,11 +47,11 @@ const ShortcutContext = createContext<Shortcuts | null>(null);
 export const isMac = () => /Mac|iPhone|iPad/.test(navigator.platform);
 export function ShortcutsProvider({ children }: { children: ReactNode }) {
   const ui = useUiPreferences();
+  const composer = useComposerControls();
   const { accounts } = useAccounts();
   const storedShortcuts = useQuery(shortcutConfigQuery);
   const search = appRoute.useSearch();
   const accountId = search.account ?? accounts[0]?.id ?? null;
-  const starredOnly = search.starred === true;
   const navigate = useNavigate();
   const location = useLocation();
   // The active configuration is what Rust has acknowledged; editors keep their own buffer.
@@ -150,20 +151,20 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
       case "exitSettings":
         void navigate({
           to: "/",
-          search: { account: accountId ?? undefined, starred: starredOnly || undefined },
+          search: { account: accountId ?? undefined, mailbox: search.mailbox },
         });
         break;
       case "commands":
         ui.setOverlay("commands");
         break;
       case "compose":
-        ui.setOverlay("compose");
+        composer.startNewMessage();
         break;
       case "settings":
         ui.setOverlay(null);
         void navigate({
           to: "/settings",
-          search: { account: accountId ?? undefined, starred: starredOnly || undefined },
+          search: { account: accountId ?? undefined, mailbox: search.mailbox },
         });
         break;
       case "shortcuts":

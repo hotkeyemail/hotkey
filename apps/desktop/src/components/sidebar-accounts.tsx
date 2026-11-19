@@ -76,13 +76,11 @@ function AccountRow({
   indicator,
   selected,
   current,
-  starredOnly,
 }: {
   account: Account;
   indicator: ReturnType<typeof accountIndicator>;
   selected: boolean;
   current: boolean;
-  starredOnly: boolean;
 }) {
   const descriptionId = useId();
   const Icon = indicator.icon;
@@ -96,7 +94,7 @@ function AccountRow({
         aria-describedby={descriptionId}
         title={indicator.label}
         to="/"
-        search={{ account: account.id, starred: starredOnly || undefined }}
+        search={{ account: account.id }}
       >
         <span className="account-monogram" aria-hidden="true">
           {account.label.charAt(0).toUpperCase()}
@@ -116,12 +114,10 @@ function AccountRow({
 export function SidebarAccounts({
   accounts,
   selectedId,
-  starredOnly,
   inInbox,
 }: {
   accounts: Account[];
   selectedId: number | null;
-  starredOnly: boolean;
   inInbox: boolean;
 }) {
   const { setOverlay } = useUiPreferences();
@@ -157,7 +153,6 @@ export function SidebarAccounts({
               indicator={accountIndicator(accountStatus, status.isError)}
               selected={selected}
               current={selected && inInbox}
-              starredOnly={starredOnly}
             />
           );
         })}

@@ -1,31 +1,29 @@
 import { Button } from "@hotkey/ui";
-import { useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { describeError } from "../../lib/error";
-import {
-  inboxQuery,
-  useAccounts,
-  useOrganizeMessage,
-  usePrepareReply,
-  useSession,
-  useToggleStar,
-} from "../../lib/mail";
+import { useAccounts, useOrganizeMessage } from "../../lib/mail";
+import { mailboxesQuery, mailboxNavigation, mailPageQuery, viewTitle } from "../../lib/mailboxes";
 import type { CommandId } from "../../lib/shortcuts/core";
 import type {
   Change,
+  Mailbox_Serialize,
   OrganizeOutcome,
   OrganizeRequest,
   PagePosition,
+  ReplyMode,
 } from "../../lib/tauri/generated/bindings";
+import { useComposerControls } from "../composer/provider";
 import { useShortcuts } from "../shortcuts/provider";
 import { useUiPreferences } from "../ui-preferences";
 import { Mailbox } from "./mailbox";
 import { MessageReader } from "./reader";
 import { scrollRowIntoView } from "./scroll";
 
-const AppRoute = getRouteApi("/_app");
 const Route = getRouteApi("/_app/");
+const noMailboxes: Mailbox_Serialize[] = [];
+
 export function InboxRoute() {
   const page = Route.useLoaderData();
   const { setOverlay } = useUiPreferences();
@@ -38,36 +36,27 @@ export function InboxRoute() {
       </main>
     );
   }
-  return <Inbox key={page.accountId} {...page} />;
+  // Switching account or mailbox starts a fresh list; paging within one keeps its filter.
+  return <Inbox key={`${page.accountId}:${page.mailboxId}`} {...page} />;
 }
 
-function Inbox({ accountId, page: position }: { accountId: number; page: PagePosition }) {
+type InboxProps = {
+  accountId: number;
+  /** The mailbox being shown, or `undefined` for the Inbox. */
+  mailboxId: number | undefined;
+  page: PagePosition;
+};
+
+function Inbox({ accountId, mailboxId, page: position }: InboxProps) {
   const ui = useUiPreferences();
+  const composer = useComposerControls();
   const { accounts } = useAccounts();
-  const { session } = useSession();
-  const inbox = useSuspenseQuery(inboxQuery(accountId, position));
+  const mailboxes = useQuery(mailboxesQuery(accountId)).data ?? noMailboxes;
+  const title = viewTitle(mailboxes, mailboxId);
+  const { labels } = mailboxNavigation(mailboxes);
+  const inbox = useSuspenseQuery(mailPageQuery(accountId, mailboxId, position));
   const page = inbox.data;
-  const search = AppRoute.useSearch();
-  const starredOnly = search.starred === true;
-  const stars = new Set(
-    (session?.stars ?? [])
-      .filter((target) => target.accountId === accountId)
-      .map((target) => target.messageId),
-  );
   const [actionError, setActionError] = useState("");
-  const starMutation = useToggleStar();
-  const replyMutation = usePrepareReply();
-  async function toggleStar() {
-    if (!message) {
-      return;
-    }
-    setActionError("");
-    try {
-      await starMutation.mutateAsync({ accountId, messageId: message.id });
-    } catch (error) {
-      setActionError(describeError(error));
-    }
-  }
   const shortcuts = useShortcuts();
   const navigate = Route.useNavigate();
   const showPage = (nextPosition: PagePosition) => {
@@ -82,12 +71,10 @@ function Inbox({ accountId, page: position }: { accountId: number; page: PagePos
   const messages = page.messages.filter(
     (item) =>
       (!unreadOnly || item.unread) &&
-      (!starredOnly || stars.has(item.id)) &&
       `${item.sender} ${item.subject} ${item.body}`.toLowerCase().includes(filter.toLowerCase()),
   );
   const message = messages.find((item) => item.id === selectedId) ?? messages[0];
   const account = accounts.find((item) => item.id === accountId);
-  const starred = message ? stars.has(message.id) : false;
   const organizeMutation = useOrganizeMessage();
   // Only the latest recorded change can be undone, and undoing it is not itself undoable.
   const [lastChange, setLastChange] = useState<{ summary: string; undo: OrganizeRequest } | null>(
@@ -98,6 +85,11 @@ function Inbox({ accountId, page: position }: { accountId: number; page: PagePos
     organizeUnavailable = "No message is selected.";
   } else if (!account?.canOrganize) {
     organizeUnavailable = "This account does not support organizing messages.";
+  }
+  // Stars and labels are memberships of labelled mailboxes; folder accounts have no such thing yet.
+  let labelsUnavailable = organizeUnavailable;
+  if (labelsUnavailable === undefined && !account?.supportsLabels) {
+    labelsUnavailable = "Stars and labels are not available for this account yet.";
   }
 
   async function sendOrganize(request: OrganizeRequest): Promise<OrganizeOutcome | null> {
@@ -123,7 +115,8 @@ function Inbox({ accountId, page: position }: { accountId: number; page: PagePos
       return;
     }
     setLastChange({ summary, undo: outcome.undo });
-    const leftInbox = change.kind === "move" && change.folder !== "inbox";
+    const leftInbox =
+      mailboxId === undefined && change.kind === "move" && change.folder !== "inbox";
     if (leftInbox && neighbor) {
       setSelectedId(neighbor.id);
     }
@@ -152,16 +145,31 @@ function Inbox({ accountId, page: position }: { accountId: number; page: PagePos
     }
     return markUnread();
   };
-  const reply = async (mode: "reply" | "all" | "forward") => {
+  const toggleStar = () => {
+    if (!message) {
+      return;
+    }
+    const starred = !message.starred;
+    return organizeSelected(
+      { kind: "setStarred", starred },
+      starred ? "Starred" : "Removed the star",
+    );
+  };
+  const toggleLabel = (label: Mailbox_Serialize, apply: boolean) =>
+    void organizeSelected(
+      apply
+        ? { kind: "addLabel", mailboxId: label.id }
+        : { kind: "removeLabel", mailboxId: label.id },
+      apply ? `Added the label ${label.name}` : `Removed the label ${label.name}`,
+    );
+  const reply = async (mode: ReplyMode) => {
     if (!message) {
       return;
     }
     setActionError("");
-    try {
-      await replyMutation.mutateAsync({ accountId, messageId: message.id, mode });
-      ui.setOverlay("compose");
-    } catch (error) {
-      setActionError(describeError(error));
+    const failure = await composer.startReply(accountId, message.id, mode);
+    if (failure) {
+      setActionError(failure);
     }
   };
   useEffect(() => {
@@ -215,14 +223,6 @@ function Inbox({ accountId, page: position }: { accountId: number; page: PagePos
       ["reply", () => reply("reply")],
       ["replyAll", () => reply("all")],
       ["forward", () => reply("forward")],
-      [
-        "star",
-        () => {
-          if (message) {
-            void toggleStar();
-          }
-        },
-      ],
     ];
     const organizeEntries: [CommandId, () => void][] = [
       ["archive", () => void archive()],
@@ -231,6 +231,7 @@ function Inbox({ accountId, page: position }: { accountId: number; page: PagePos
       ["markRead", () => void markRead()],
       ["markUnread", () => void markUnread()],
     ];
+    const starEntries: [CommandId, () => void][] = [["star", () => void toggleStar()]];
     const cleanups = [
       ...entries.map(([id, run]) =>
         shortcuts.register(id, {
@@ -240,6 +241,9 @@ function Inbox({ accountId, page: position }: { accountId: number; page: PagePos
       ),
       ...organizeEntries.map(([id, run]) =>
         shortcuts.register(id, { run, unavailable: organizeUnavailable }),
+      ),
+      ...starEntries.map(([id, run]) =>
+        shortcuts.register(id, { run, unavailable: labelsUnavailable }),
       ),
       shortcuts.register("undo", {
         run: () => void undoLastChange(),
@@ -271,11 +275,10 @@ function Inbox({ accountId, page: position }: { accountId: number; page: PagePos
       )}
       <Mailbox
         page={page}
+        title={title}
         account={account}
-        starredOnly={starredOnly}
         messages={messages}
         message={message}
-        stars={stars}
         unreadOnly={unreadOnly}
         setUnreadOnly={setUnreadOnly}
         filter={filter}
@@ -287,13 +290,16 @@ function Inbox({ accountId, page: position }: { accountId: number; page: PagePos
       <MessageReader
         message={message}
         accountId={accountId}
-        starred={starred}
         organizeUnavailable={organizeUnavailable}
+        labelsUnavailable={labelsUnavailable}
+        labels={labels}
+        organizing={organizeMutation.isPending}
         archive={() => void archive()}
         trash={() => void trash()}
         toggleRead={() => void toggleRead()}
         developerMetrics={ui.developerMetrics}
         toggleStar={() => void toggleStar()}
+        toggleLabel={toggleLabel}
         reply={(mode) => void reply(mode)}
         openCommands={() => ui.setOverlay("commands")}
       />

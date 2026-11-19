@@ -2,6 +2,7 @@ import { Button } from "@hotkey/ui";
 import {
   ArchiveIcon as Archive,
   CircleIcon,
+  FolderIcon,
   ForwardIcon as Forward,
   InboxIcon,
   MoreHorizontalIcon as MoreHorizontal,
@@ -10,43 +11,57 @@ import {
   StarIcon as Star,
   TrashIcon as Trash2,
 } from "@hotkey/ui/icons";
+import { useState } from "react";
 import type { CommandId } from "../../lib/shortcuts/core";
-import type { Message } from "../../lib/tauri/generated/bindings";
+import type { Mailbox_Serialize, Message, ReplyMode } from "../../lib/tauri/generated/bindings";
 import { PerformanceMetrics } from "../performance-metrics";
 import { useShortcuts } from "../shortcuts/provider";
 import { useUiPreferences } from "../ui-preferences";
+import { LabelPicker } from "./label-picker";
 import { messageTime, senderAddress, senderName } from "./presentation";
 import { SenderAvatar } from "./sender-avatar";
 
 type ReaderProps = {
   message: Message | undefined;
   accountId: number | null;
-  starred: boolean;
   /** Why archive, trash and read changes are disabled, if they are. */
   organizeUnavailable: string | undefined;
+  /** Why starring and labelling are disabled, if they are. */
+  labelsUnavailable: string | undefined;
+  /** The account's own labels, for the label picker. */
+  labels: Mailbox_Serialize[];
+  /** A change to the selected message is being recorded. */
+  organizing: boolean;
   archive: () => void;
   trash: () => void;
   toggleRead: () => void;
   developerMetrics: boolean;
   toggleStar: () => void;
-  reply: (mode: "reply" | "all" | "forward") => void;
+  toggleLabel: (label: Mailbox_Serialize, apply: boolean) => void;
+  reply: (mode: ReplyMode) => void;
   openCommands: () => void;
 };
 export function MessageReader({
   message,
   accountId,
-  starred,
   organizeUnavailable,
+  labelsUnavailable,
+  labels,
+  organizing,
   archive,
   trash,
   toggleRead,
   developerMetrics,
   toggleStar,
+  toggleLabel,
   reply,
   openCommands,
 }: ReaderProps) {
   const shortcuts = useShortcuts();
   const { showSenderIcons } = useUiPreferences();
+  const [labelsOpen, setLabelsOpen] = useState(false);
+  const starred = message?.starred ?? false;
+  const appliedLabelIds = new Set(message?.mailboxIds ?? []);
   // Names the action with the first of its commands that has a key bound.
   function titleWithShortcut(action: string, ...commandIds: CommandId[]): string {
     const keys = commandIds.map((id) => shortcuts.label(id)).find((label) => label !== "");
@@ -97,13 +112,25 @@ export function MessageReader({
           <Button
             variant="ghost"
             size="icon-sm"
-            disabled={!message}
-            aria-label={
-              starred ? "Unstar message for this session" : "Star message for this session"
-            }
+            disabled={!message || labelsUnavailable !== undefined}
+            title={labelsUnavailable ?? titleWithShortcut(starred ? "Remove star" : "Star", "star")}
+            aria-label={starred ? "Remove star" : "Star"}
+            aria-pressed={starred}
             onClick={toggleStar}
           >
             <Star style={{ opacity: starred ? 1 : 0.45 }} />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            disabled={!message || labelsUnavailable !== undefined || labels.length === 0}
+            title={
+              labelsUnavailable ?? (labels.length === 0 ? "This account has no labels." : "Labels")
+            }
+            aria-label="Labels"
+            onClick={() => setLabelsOpen(true)}
+          >
+            <FolderIcon />
           </Button>
         </div>
         <span className="reader-demo-label">Reading view</span>
@@ -144,7 +171,6 @@ export function MessageReader({
                 <button type="button" onClick={() => reply("reply")}>
                   Click here to reply…
                 </button>
-                <kbd>Compose preview</kbd>
               </div>
             </article>
           </div>
@@ -185,6 +211,15 @@ export function MessageReader({
           <p>Select a conversation to settle in.</p>
           <span className="demo-pill">Your mail stays yours</span>
         </div>
+      )}
+      {labelsOpen && message && (
+        <LabelPicker
+          labels={labels}
+          appliedLabelIds={appliedLabelIds}
+          busy={organizing}
+          onToggle={toggleLabel}
+          onClose={() => setLabelsOpen(false)}
+        />
       )}
     </section>
   );

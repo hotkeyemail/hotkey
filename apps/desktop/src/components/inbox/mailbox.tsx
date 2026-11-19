@@ -16,11 +16,11 @@ import { messageTime, senderName } from "./presentation";
 
 type MailboxProps = {
   page: Page;
+  /** The mailbox's name: "Inbox", "Starred", a label's own name. */
+  title: string;
   account: { label: string } | undefined;
-  starredOnly: boolean;
   messages: Message[];
   message: Message | undefined;
-  stars: Set<number>;
   unreadOnly: boolean;
   setUnreadOnly: (value: boolean) => void;
   filter: string;
@@ -32,11 +32,10 @@ type MailboxProps = {
 };
 export function Mailbox({
   page,
+  title,
   account,
-  starredOnly,
   messages,
   message,
-  stars,
   unreadOnly,
   setUnreadOnly,
   filter,
@@ -61,25 +60,20 @@ export function Mailbox({
     return () => controller.abort();
   }, [sendersKey, showSenderIcons]);
 
-  let emptyMessage = unreadOnly ? "No unread messages on this page." : "No messages in this inbox.";
-  if (starredOnly) {
-    emptyMessage = "Star a message to find it here. Stars are temporary for this session.";
-  } else if (filter) {
+  let emptyMessage = unreadOnly ? "No unread messages on this page." : `Nothing in ${title} yet.`;
+  if (filter) {
     emptyMessage = "No messages match this page filter.";
   } else if (page.total === 0 && page.coverage !== "complete") {
     emptyMessage = "Downloaded messages will appear here.";
   }
   return (
-    <section className="mailbox" aria-label="Inbox">
+    <section className="mailbox" aria-label={title}>
       <header className="mailbox-heading" data-tauri-drag-region="deep">
         <div>
-          <h1>{starredOnly ? "Starred" : "Inbox"}</h1>
-          <span className="mailbox-count">{starredOnly ? messages.length : page.total}</span>
+          <h1>{title}</h1>
+          <span className="mailbox-count">{page.total}</span>
         </div>
-        <p className="sr-only">
-          {account?.label ?? "Your workspace"}
-          {starredOnly && <span> · Stars on this page</span>}
-        </p>
+        <p className="sr-only">{account?.label ?? "Your workspace"}</p>
       </header>
       <div className="mailbox-controls">
         <div role="toolbar" className="filter-tabs" aria-label="Message filters">
@@ -121,7 +115,7 @@ export function Mailbox({
       {!messages.length ? (
         <div className="empty-state">
           <InboxIcon />
-          <h2>{starredOnly ? "No starred messages" : "No messages to show"}</h2>
+          <h2>No messages to show</h2>
           <p>{emptyMessage}</p>
           {filter && (
             <Button variant="outline" onClick={() => setFilter("")}>
@@ -150,18 +144,16 @@ export function Mailbox({
               </div>
               <div className="row-subject">
                 {item.subject}
-                {stars.has(item.id) && <Star size={12} fill="currentColor" />}
+                {item.starred && <Star size={12} fill="currentColor" />}
               </div>
-              <p>
-                {item.body.replace(/\n/g, " ").replace(/^(Hey,|Morning!|Hey!|Hi team,)\s*/, "")}
-              </p>
+              <p>{item.body.replace(/\n/g, " ")}</p>
             </button>
           ))}
         </div>
       )}
       <footer className="pagination">
         <span>
-          {`${page.messages.length} of ${page.total} in local Inbox`}
+          {`${page.messages.length} of ${page.total} in local ${title}`}
           {filter ? " · filtered" : ""}
         </span>
         <div>

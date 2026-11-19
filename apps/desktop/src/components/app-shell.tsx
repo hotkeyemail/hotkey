@@ -1,29 +1,16 @@
+import { Button, Sidebar, SidebarContent, SidebarFooter, SidebarHeader } from "@hotkey/ui";
 import {
-  Button,
-  Sidebar,
-  SidebarContent,
-  SidebarFooter,
-  SidebarGroup,
-  SidebarHeader,
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
-} from "@hotkey/ui";
-import {
-  ArchiveIcon as Archive,
   ArrowUpRightIcon as ArrowUpRight,
   CircleIcon as Circle,
-  DraftIcon as FileText,
-  InboxIcon as Inbox,
   PencilIcon as Pencil,
-  SentIcon as Send,
   SettingsIcon as Settings,
-  StarIcon as Star,
   TerminalIcon as Terminal,
 } from "@hotkey/ui/icons";
 import { getRouteApi, Link, Outlet, useLocation } from "@tanstack/react-router";
 import { type CSSProperties, useEffect, useState } from "react";
-import { useAccounts, useSession } from "../lib/mail";
+import { useAccounts } from "../lib/mail";
+import { useComposerControls } from "./composer/provider";
+import { SendStatus } from "./composer/send-status";
 import { Dialogs } from "./dialogs";
 import { useShortcuts } from "./shortcuts/provider";
 import { SidebarAccounts } from "./sidebar-accounts";
@@ -33,6 +20,7 @@ import {
   SidebarResizeHandle,
   SidebarToggle,
 } from "./sidebar-controls";
+import { SidebarMailboxes } from "./sidebar-mailboxes";
 import { useUiPreferences } from "./ui-preferences";
 
 const Route = getRouteApi("/_app");
@@ -47,15 +35,14 @@ export function AppShell() {
     return () => window.removeEventListener("resize", resize);
   }, []);
   const toggleSidebar = () => setSidebarHidden((hidden) => !hidden);
-  const app = useUiPreferences();
+  const { setOverlay } = useUiPreferences();
+  const composer = useComposerControls();
   const { accounts } = useAccounts();
-  const { session, error: sessionError } = useSession();
   const search = Route.useSearch();
-  const accountId = search.account ?? accounts[0]?.id ?? null;
-  const starredOnly = search.starred === true;
+  const account = accounts.find((item) => item.id === search.account) ?? accounts[0];
+  const accountId = account?.id ?? null;
   const shortcuts = useShortcuts();
   useEffect(() => shortcuts.register("toggleSidebar", { run: toggleSidebar }));
-  const starCount = session?.stars.filter((target) => target.accountId === accountId).length ?? 0;
   const inInbox = useLocation().pathname === "/";
   return (
     <div
@@ -70,7 +57,7 @@ export function AppShell() {
           <SidebarResizeHandle width={sidebarWidth} onResize={setSidebarWidth} />
           <SidebarHeader>
             <div className="sidebar-chrome" data-tauri-drag-region />
-            <Button className="compose-button" onClick={() => app.setOverlay("compose")}>
+            <Button className="compose-button" onClick={composer.startNewMessage}>
               <Pencil size={15} />
               Compose<kbd>{shortcuts.label("compose")}</kbd>
             </Button>
@@ -79,68 +66,21 @@ export function AppShell() {
               className="command-launcher"
               aria-label="Open command palette"
               title={`Find and run a command · ${shortcuts.label("commands")}`}
-              onClick={() => app.setOverlay("commands")}
+              onClick={() => setOverlay("commands")}
             >
               <Terminal size={15} />
               <span>Commands</span>
             </button>
           </SidebarHeader>
           <SidebarContent>
-            <SidebarGroup>
-              <nav aria-label="Main navigation" className="main-nav">
-                <SidebarMenu>
-                  <SidebarMenuItem>
-                    <SidebarMenuButton
-                      render={<Link to="/" search={{ account: accountId ?? undefined }} />}
-                      isActive={inInbox && !starredOnly}
-                    >
-                      <Inbox />
-                      <span>Inbox</span>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                  <SidebarMenuItem>
-                    <SidebarMenuButton
-                      render={
-                        <Link to="/" search={{ account: accountId ?? undefined, starred: true }} />
-                      }
-                      isActive={inInbox && starredOnly}
-                    >
-                      <Star />
-                      <span>Starred</span>
-                      {starCount > 0 && <span className="nav-count">{starCount}</span>}
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                  {[
-                    { name: "Archive", icon: Archive },
-                    { name: "Sent", icon: Send },
-                    { name: "Drafts", icon: FileText },
-                  ].map((item) => (
-                    <SidebarMenuItem key={item.name}>
-                      <SidebarMenuButton className="future-item" disabled title="Not available yet">
-                        <item.icon />
-                        <span>{item.name}</span>
-                        <small>Soon</small>
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-                  ))}
-                </SidebarMenu>
-              </nav>
-            </SidebarGroup>
-            <SidebarAccounts
-              accounts={accounts}
-              selectedId={accountId}
-              starredOnly={starredOnly}
-              inInbox={inInbox}
-            />
+            <SidebarMailboxes account={account} mailboxId={search.mailbox} inInbox={inInbox} />
+            <SidebarAccounts accounts={accounts} selectedId={accountId} inInbox={inInbox} />
           </SidebarContent>
           <SidebarFooter className="sidebar-bottom">
             <nav aria-label="Application">
               <Link
                 to="/settings"
-                search={{
-                  account: accountId ?? undefined,
-                  starred: starredOnly || undefined,
-                }}
+                search={{ account: accountId ?? undefined, mailbox: search.mailbox }}
                 className="nav-item"
               >
                 <Settings />
@@ -158,9 +98,9 @@ export function AppShell() {
           </SidebarFooter>
         </Sidebar>
       </div>
-      {sessionError && <p role="alert">{sessionError}</p>}
       <Outlet />
       <Dialogs />
+      <SendStatus />
     </div>
   );
 }

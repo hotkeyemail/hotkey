@@ -1,7 +1,7 @@
 import { Dialog } from "@hotkey/ui";
+import { ComposerDialog } from "../composer/dialog";
 import { useUiPreferences } from "../ui-preferences";
 import { CommandMenu } from "./command-menu";
-import { ComposePreview } from "./compose-preview";
 import { ConnectAccount } from "./connect-account";
 import { ShortcutHelp } from "./shortcut-help";
 
@@ -12,7 +12,7 @@ const titles = {
 export function Dialogs() {
   const { overlay, setOverlay } = useUiPreferences();
   if (overlay === "compose") {
-    return <ComposePreview />;
+    return <ComposerDialog />;
   }
   if (overlay === "connect") {
     return <ConnectAccount />;
