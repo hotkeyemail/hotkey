@@ -76,8 +76,18 @@ export type ComposerSnapshot = {
   failure: string;
 };
 
-/** Stores the draft (creating it when `draftId` is `null`) and resolves with its ID. */
-export type SaveDraft = (draftId: string | null, draft: Draft_Serialize) => Promise<string>;
+/**
+ * Stores the draft in an account (creating it when `draftId` is `null`) and resolves with
+ * its ID. The account is the one the message currently belongs to.
+ */
+export type SaveDraft = (
+  draftId: string | null,
+  draft: Draft_Serialize,
+  accountId: number,
+) => Promise<string>;
+
+/** Throws a stored draft away; used to remove the old copy after a message changes account. */
+export type DiscardDraft = (accountId: number, draftId: string) => Promise<void>;
 
 /** Runs `callback` after `delayMs` and returns a function that cancels it. */
 export type Schedule = (callback: () => void, delayMs: number) => () => void;
@@ -97,6 +107,8 @@ export type DraftSaverOptions = {
    */
   draft: Draft_Serialize;
   save: SaveDraft;
+  /** Needed only by `changeAccount`. */
+  discard?: DiscardDraft;
   onChange: (snapshot: ComposerSnapshot) => void;
   delayMs?: number;
   schedule?: Schedule;
@@ -113,8 +125,10 @@ let nextKey = 0;
  */
 export class DraftSaver {
   private readonly key = nextKey++;
-  private readonly accountId: number;
+  /** The account whose draft this is. It changes only through `changeAccount`. */
+  private accountId: number;
   private readonly save: SaveDraft;
+  private readonly discard: DiscardDraft | undefined;
   private readonly onChange: (snapshot: ComposerSnapshot) => void;
   private readonly delayMs: number;
   private readonly schedule: Schedule;
@@ -135,6 +149,7 @@ export class DraftSaver {
     this.latest = options.draft;
     this.acknowledged = options.draft;
     this.save = options.save;
+    this.discard = options.discard;
     this.onChange = options.onChange;
     this.delayMs = options.delayMs ?? AUTOSAVE_DELAY_MS;
     this.schedule = options.schedule ?? scheduleWithTimeout;
@@ -186,6 +201,59 @@ export class DraftSaver {
     this.stopTimer();
     await this.enqueue(true);
     return this.isSettled() ? this.draftId : null;
+  }
+
+  /**
+   * Moves the message to another account, which will send it. The text is stored in the
+   * new account first and the old stored copy is discarded only afterwards, so the text
+   * is never held by neither. It waits for saves in flight and leaves the message where
+   * it was if the new account cannot store it.
+   *
+   * Resolves with a safe explanation when something failed, `null` otherwise. When only
+   * discarding the old copy failed the message did move, and the explanation says an
+   * old copy is left among that account's drafts.
+   */
+  changeAccount(accountId: number): Promise<string | null> {
+    this.stopTimer();
+    const turn = this.queue.then(() => this.moveTo(accountId));
+    this.queue = turn.then(() => undefined);
+    return turn;
+  }
+
+  private async moveTo(accountId: number): Promise<string | null> {
+    if (this.disposed || accountId === this.accountId) {
+      return null;
+    }
+    const text = this.latest;
+    const previous = { accountId: this.accountId, draftId: this.draftId };
+    this.saving = true;
+    this.publish();
+    let movedDraftId: string;
+    try {
+      movedDraftId = await this.save(null, text, accountId);
+    } catch (error) {
+      this.saving = false;
+      this.publish();
+      return describeError(error);
+    }
+    this.accountId = accountId;
+    this.draftId = movedDraftId;
+    this.acknowledged = text;
+    this.failure = "";
+    this.saving = false;
+
+    let oldCopyProblem: string | null = null;
+    if (previous.draftId !== null && this.discard) {
+      try {
+        await this.discard(previous.accountId, previous.draftId);
+      } catch {
+        oldCopyProblem =
+          "The message will be sent from the new account, but its earlier copy is still among the first account's drafts.";
+      }
+    }
+    // Edits made while moving are saved to the new account after the usual pause.
+    this.edit(this.latest);
+    return oldCopyProblem;
   }
 
   /** Waits for any save in flight without starting another, and returns the draft's ID. */
@@ -265,7 +333,7 @@ export class DraftSaver {
     this.failure = "";
     this.publish();
     try {
-      this.draftId = await this.save(this.draftId, text);
+      this.draftId = await this.save(this.draftId, text, this.accountId);
       this.acknowledged = text;
       return false;
     } catch (error) {

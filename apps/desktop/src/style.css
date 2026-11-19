@@ -1176,6 +1176,15 @@
     color: var(--text);
     font-weight: 500;
   }
+  .compose-fields select {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 500;
+  }
   .compose-copies-toggle {
     margin-block: 4px;
   }

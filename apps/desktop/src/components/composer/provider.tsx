@@ -71,6 +71,11 @@ type ComposerControls = {
     action: TakeBackAction,
   ) => Promise<string | null>;
   edit: (changes: Partial<Draft_Serialize>) => void;
+  /**
+   * Chooses the account that sends the message, moving its stored draft there. Resolves
+   * with a safe explanation when it could not, `null` when the account was changed.
+   */
+  changeSender: (accountId: number) => Promise<string | null>;
   /** Saves any pending edit now. Resolves `true` once nothing is left unsaved. */
   saveNow: () => Promise<boolean>;
   /** Stores the latest text and resolves with the draft to send, or `null` if it was not stored. */
@@ -126,11 +131,14 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
         accountId: start.accountId,
         draftId: start.draftId,
         draft: start.draft,
-        save: async (draftId, draft) => {
-          const savedId = await saveDraft(start.accountId, draftId, draft);
+        save: async (draftId, draft, accountId) => {
+          const savedId = await saveDraft(accountId, draftId, draft);
           // The list reports whether the provider has the draft; it changed with this save.
-          void reloadDrafts(queryClient, start.accountId);
+          void reloadDrafts(queryClient, accountId);
           return savedId;
+        },
+        discard: async (accountId, draftId) => {
+          await discardDraftById({ accountId, draftId });
         },
         onChange: setComposer,
       });
@@ -232,6 +240,17 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
         if (saver) {
           saver.edit({ ...saver.snapshot().draft, ...changes });
         }
+      },
+
+      async changeSender(accountId) {
+        const saver = saverRef.current;
+        if (!saver) {
+          return null;
+        }
+        if (saver.snapshot().draft.inReplyTo !== null) {
+          return "A reply is sent from the account it answers.";
+        }
+        return saver.changeAccount(accountId);
       },
 
       async saveNow() {

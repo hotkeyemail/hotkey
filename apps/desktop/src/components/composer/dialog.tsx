@@ -49,13 +49,26 @@ function Composer({ composer }: { composer: ComposerSnapshot }) {
   // Saving the text and queueing it are one step for the person.
   const [sending, setSending] = useState(false);
   const [discarding, setDiscarding] = useState(false);
-  const busy = sending || discarding;
+  const [changingSender, setChangingSender] = useState(false);
+  const busy = sending || discarding || changingSender;
   const [error, setError] = useState("");
   // Cc and Bcc stay out of the way until the message uses them or the person asks.
   const [showCopies, setShowCopies] = useState(draft.cc !== "" || draft.bcc !== "");
   // The editor starts from the text at the time the dialog opens and owns it from then on.
   const [initialBody] = useState(draft.body);
   const sender = accounts.find((account) => account.id === composer.accountId);
+  // A reply goes out from the account it answers, so only a new message can change sender.
+  const canChooseSender = accounts.length > 1 && draft.inReplyTo === null;
+
+  async function changeSender(accountId: number) {
+    setError("");
+    setChangingSender(true);
+    const failure = await controls.changeSender(accountId);
+    setChangingSender(false);
+    if (failure) {
+      setError(failure);
+    }
+  }
 
   async function send() {
     if (busy) {
@@ -131,9 +144,26 @@ function Composer({ composer }: { composer: ComposerSnapshot }) {
       className="compose-dialog"
     >
       <div className="compose-fields" ref={fieldsRef}>
-        <p className="compose-sender">
-          From <span className="compose-sender-name">{sender?.label ?? "this account"}</span>
-        </p>
+        {canChooseSender ? (
+          <Label className="compose-sender-choice">
+            From
+            <select
+              value={composer.accountId}
+              disabled={busy}
+              onChange={(event) => void changeSender(Number(event.target.value))}
+            >
+              {accounts.map((account) => (
+                <option key={account.id} value={account.id}>
+                  {account.label}
+                </option>
+              ))}
+            </select>
+          </Label>
+        ) : (
+          <p className="compose-sender">
+            From <span className="compose-sender-name">{sender?.label ?? "this account"}</span>
+          </p>
+        )}
         <Label>
           To
           <Input
