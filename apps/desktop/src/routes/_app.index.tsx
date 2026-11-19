@@ -5,6 +5,7 @@ import { conversationPageQuery, type ListScope } from "../lib/conversations";
 import { isMailboxUnavailable } from "../lib/error";
 import { accountsQuery, NEWEST_PAGE, pagePositionFromSearch } from "../lib/mail";
 import { mailboxesQuery } from "../lib/mailboxes";
+import { preferencesQuery } from "../lib/preferences";
 import { searchQuery, searchTextFromParam, unreadOnlyFromParam } from "../lib/search";
 import type { PagePosition } from "../lib/tauri/generated/bindings";
 import { readViewedAccount, rememberViewedAccount, resolveAccountId } from "../lib/viewed-account";
@@ -55,6 +56,8 @@ export const Route = createFileRoute("/_app/")({
   loader: async ({ deps, context: { queryClient } }) => {
     // Shares the layout's in-flight accounts read; a failure carries its own message.
     const accounts = await queryClient.ensureQueryData(accountsQuery);
+    // The remembered account comes from the stored preferences; without them the first one opens.
+    await queryClient.ensureQueryData(preferencesQuery).catch(() => undefined);
     const accountId = resolveAccountId(
       accounts.map((account) => account.id),
       deps.account,

@@ -78,6 +78,7 @@ pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             quit_flush::finish_quit,
             preference_storage::load_preferences,
             preference_storage::save_preferences,
+            preference_storage::set_last_viewed_account,
             search::search_mail,
             search::rebuild_search_index,
             shortcuts::load_shortcuts,
@@ -258,8 +259,8 @@ pub fn run() -> Result<(), &'static str> {
                 data_directory,
                 credentials,
                 provider_from_environment(),
-                // Sync workers read their settings when they start, so changed
-                // intervals apply from the next launch.
+                // Running workers receive changed intervals when preferences are
+                // saved; these are the settings they start with.
                 preferences.current().sync_settings(),
             ))?;
             forward_mail_changes(app.handle().clone(), &engine);

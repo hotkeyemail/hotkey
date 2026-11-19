@@ -9,9 +9,9 @@ import {
 import { describePreferencesError } from "../error";
 import {
   commands,
-  type PreferencesState,
+  type PreferencesState_Serialize as PreferencesState,
   type SecondsRange,
-  type Preferences as StoredPreferences,
+  type Preferences_Serialize as StoredPreferences,
 } from "../tauri/generated/bindings";
 import { readCommand } from "../tauri/result";
 

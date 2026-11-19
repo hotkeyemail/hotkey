@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { preferencesQuery } from "../preferences";
 import { createQueryClient } from "../query";
 import { readViewedAccount, rememberViewedAccount, resolveAccountId } from "./index";
 
@@ -30,4 +31,18 @@ test("the address wins, then the account viewed last, then the first", () => {
 
 test("an account that is no longer connected is not returned to", () => {
   expect(resolveAccountId([1, 3], undefined, 2)).toBe(1);
+});
+
+test("the account Rust remembered is used until this session views another", () => {
+  const queryClient = createQueryClient();
+  queryClient.setQueryData(preferencesQuery.queryKey, {
+    values: { lastViewedAccountId: 4 },
+    limits: {},
+  } as never);
+  expect(readViewedAccount(queryClient)).toBe(4);
+
+  rememberViewedAccount(queryClient, 2);
+
+  expect(readViewedAccount(queryClient)).toBe(2);
+  expect(queryClient.getQueryData(preferencesQuery.queryKey)?.values.lastViewedAccountId).toBe(2);
 });
