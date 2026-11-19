@@ -1,5 +1,6 @@
 //! Writing outgoing messages: one `text/plain` UTF-8 part in quoted-printable,
-//! with RFC 2047 encoded words for non-ASCII headers.
+//! with RFC 2047 encoded words for non-ASCII headers. With attachments the text part
+//! sits in a `multipart/mixed` message and each file is a base64 part.
 //!
 //! Composition cannot fail. Every value is cleaned on the way in instead, because a
 //! line break copied from a subject, name, address or identifier into a header
@@ -74,6 +75,27 @@ pub struct Composition<'a> {
 /// at least one address), as are `In-Reply-To` and `References` when absent.
 #[must_use]
 pub fn compose(message: &Composition<'_>) -> Vec<u8> {
+    compose_with_attachments(message, &[])
+}
+
+/// A file to attach to an outgoing message.
+#[derive(Clone, Copy)]
+pub struct ComposedAttachment<'a> {
+    /// Cleaned with [`super::clean_file_name`] by the caller; made safe for a header
+    /// here too.
+    pub file_name: &'a str,
+    /// `type/subtype`, cleaned with [`super::clean_content_type`] by the caller.
+    pub content_type: &'a str,
+    pub bytes: &'a [u8],
+}
+
+/// Like [`compose`], with `attachments` after the text. Without any, the message is
+/// the same single text part [`compose`] writes.
+#[must_use]
+pub fn compose_with_attachments(
+    message: &Composition<'_>,
+    attachments: &[ComposedAttachment<'_>],
+) -> Vec<u8> {
     let mut output = String::with_capacity(1024 + message.text.len() * 3 / 2);
     write_header(&mut output, "Date", &[format_date(message.date)]);
     write_header(
@@ -113,11 +135,91 @@ pub fn compose(message: &Composition<'_>) -> Vec<u8> {
     }
 
     output.push_str("MIME-Version: 1.0\r\n");
+    if attachments.is_empty() {
+        output.push_str("Content-Type: text/plain; charset=utf-8\r\n");
+        output.push_str("Content-Transfer-Encoding: quoted-printable\r\n");
+        output.push_str("\r\n");
+        write_quoted_printable(&mut output, message.text);
+        return output.into_bytes();
+    }
+    let boundary = new_boundary();
+    output.push_str(&format!(
+        "Content-Type: multipart/mixed; boundary=\"{boundary}\"\r\n\r\n"
+    ));
+    output.push_str(&format!("--{boundary}\r\n"));
     output.push_str("Content-Type: text/plain; charset=utf-8\r\n");
-    output.push_str("Content-Transfer-Encoding: quoted-printable\r\n");
-    output.push_str("\r\n");
+    output.push_str("Content-Transfer-Encoding: quoted-printable\r\n\r\n");
     write_quoted_printable(&mut output, message.text);
+    for attachment in attachments {
+        output.push_str(&format!("--{boundary}\r\n"));
+        write_attachment_headers(&mut output, attachment);
+        write_base64(&mut output, attachment.bytes);
+    }
+    output.push_str(&format!("--{boundary}--\r\n"));
     output.into_bytes()
+}
+
+/// A multipart boundary that cannot occur in the parts: it contains `=_`, which
+/// neither quoted-printable (it escapes `=`) nor base64 (no `_`) ever writes, and a
+/// random part so a hostile message cannot be built to contain it.
+fn new_boundary() -> String {
+    static SEQUENCE: AtomicU64 = AtomicU64::new(0);
+    let mut hasher = RandomState::new().build_hasher();
+    hasher.write_u32(std::process::id());
+    hasher.write_u64(SEQUENCE.fetch_add(1, Ordering::Relaxed));
+    format!("=_hotkey_{:016x}", hasher.finish())
+}
+
+/// `Content-Type`, `Content-Disposition` and the transfer encoding of one file. A name
+/// that is not plain ASCII is written in RFC 2231 form (`name*=UTF-8''...`), which
+/// every current mail reader understands; an ASCII name is a plain quoted string.
+fn write_attachment_headers(output: &mut String, attachment: &ComposedAttachment<'_>) {
+    let name = super::clean_file_name(attachment.file_name);
+    let content_type = super::clean_content_type(attachment.content_type);
+    let (name_parameter, filename_parameter) = if name.is_ascii() {
+        (format!("name=\"{name}\""), format!("filename=\"{name}\""))
+    } else {
+        let mut encoded = String::from("UTF-8''");
+        for byte in name.bytes() {
+            if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
+                encoded.push(char::from(byte));
+            } else {
+                encoded.push_str(&format!("%{byte:02X}"));
+            }
+        }
+        (format!("name*={encoded}"), format!("filename*={encoded}"))
+    };
+    output.push_str(&format!(
+        "Content-Type: {content_type};\r\n {name_parameter}\r\n"
+    ));
+    output.push_str(&format!(
+        "Content-Disposition: attachment;\r\n {filename_parameter}\r\n"
+    ));
+    output.push_str("Content-Transfer-Encoding: base64\r\n\r\n");
+}
+
+/// Base64 in lines of 76 characters, each ended by CRLF.
+fn write_base64(output: &mut String, bytes: &[u8]) {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    const LINE_BYTES: usize = 57;
+    output.reserve(bytes.len() / 3 * 4 + bytes.len() / LINE_BYTES * 2 + 8);
+    for line in bytes.chunks(LINE_BYTES) {
+        for group in line.chunks(3) {
+            let value = (u32::from(group[0]) << 16)
+                | (u32::from(group.get(1).copied().unwrap_or(0)) << 8)
+                | u32::from(group.get(2).copied().unwrap_or(0));
+            for position in 0..4 {
+                if position <= group.len() {
+                    let index =
+                        usize::try_from((value >> (18 - 6 * position)) & 0x3f).unwrap_or_default();
+                    output.push(char::from(ALPHABET[index]));
+                } else {
+                    output.push('=');
+                }
+            }
+        }
+        output.push_str("\r\n");
+    }
 }
 
 /// A new `Message-ID` value without angle brackets: `<random>.<sequence>.<millis>@<domain>`.
@@ -1040,6 +1142,118 @@ mod tests {
         ];
         for (subject, expected) in cases {
             assert_eq!(forward_subject(subject), expected, "{subject:?}");
+        }
+    }
+
+    mod attachments {
+        use super::*;
+
+        fn written(bytes: &[u8]) -> String {
+            let mut text = String::new();
+            write_base64(&mut text, bytes);
+            text
+        }
+
+        #[test]
+        fn base64_matches_the_rfc_4648_test_vectors() {
+            for (input, expected) in [
+                (&b""[..], ""),
+                (b"f", "Zg==\r\n"),
+                (b"fo", "Zm8=\r\n"),
+                (b"foo", "Zm9v\r\n"),
+                (b"foob", "Zm9vYg==\r\n"),
+                (b"fooba", "Zm9vYmE=\r\n"),
+                (b"foobar", "Zm9vYmFy\r\n"),
+            ] {
+                assert_eq!(written(input), expected, "{input:?}");
+            }
+        }
+
+        #[test]
+        fn base64_lines_are_at_most_76_characters() {
+            let text = written(&vec![0xAB; 1000]);
+            assert!(text.lines().all(|line| line.len() <= 76));
+            assert!(text.ends_with("\r\n"));
+        }
+
+        #[test]
+        fn an_attachment_round_trips_through_the_parser() {
+            let from = bare("me@example.test");
+            let to = [bare("you@example.test")];
+            let bytes: Vec<u8> = (0..=255).cycle().take(10_000).collect();
+            let raw = compose_with_attachments(
+                &composition(&from, &to),
+                &[ComposedAttachment {
+                    file_name: "q\u{e9}-plan.pdf",
+                    content_type: "application/pdf",
+                    bytes: &bytes,
+                }],
+            );
+
+            let parsed = parse(&raw);
+            assert_eq!(parsed.body.trim_end(), "See you at ten.");
+            assert_eq!(parsed.attachments.len(), 1);
+            assert_eq!(parsed.attachments[0].content_type, "application/pdf");
+            assert_eq!(parsed.attachments[0].size, 10_000);
+            assert_eq!(parsed.attachments[0].file_name, "q\u{e9}-plan.pdf");
+            let part = parsed.attachments[0].part;
+            assert_eq!(
+                crate::mime::extract_attachment(&raw, part, 20_000),
+                Some(bytes)
+            );
+        }
+
+        #[test]
+        fn no_attachments_gives_the_same_message_as_compose() {
+            let from = bare("me@example.test");
+            let to = [bare("you@example.test")];
+            let message = composition(&from, &to);
+            assert_eq!(compose_with_attachments(&message, &[]), compose(&message));
+        }
+
+        #[test]
+        fn a_hostile_file_name_or_type_cannot_add_headers() {
+            let from = bare("me@example.test");
+            let to = [bare("you@example.test")];
+            let raw = compose_with_attachments(
+                &composition(&from, &to),
+                &[ComposedAttachment {
+                    file_name: "a\r\nBcc: attacker@example.test\r\n.txt",
+                    content_type: "text/plain\r\nBcc: attacker@example.test",
+                    bytes: b"x",
+                }],
+            );
+            let text = String::from_utf8(raw).expect("ascii");
+            assert!(!text.contains("\r\nBcc:"), "{text}");
+            let parsed = parse(text.as_bytes());
+            assert!(parsed.bcc.is_empty());
+            assert_eq!(
+                parsed.attachments[0].content_type,
+                "application/octet-stream"
+            );
+        }
+
+        #[test]
+        fn the_boundary_differs_per_message_and_is_not_inside_the_content() {
+            let from = bare("me@example.test");
+            let to = [bare("you@example.test")];
+            let file = ComposedAttachment {
+                file_name: "a.bin",
+                content_type: "application/octet-stream",
+                bytes: b"=_hotkey_ in the content",
+            };
+            let first = compose_with_attachments(&composition(&from, &to), &[file]);
+            let second = compose_with_attachments(&composition(&from, &to), &[file]);
+            let boundary = |raw: &[u8]| {
+                let text = String::from_utf8_lossy(raw).into_owned();
+                text.split("boundary=\"")
+                    .nth(1)
+                    .and_then(|rest| rest.split('"').next())
+                    .map(str::to_owned)
+            };
+            assert_ne!(boundary(&first), boundary(&second));
+            // Base64 hides the literal bytes, so they never collide with the boundary.
+            assert!(!String::from_utf8_lossy(&first).contains("in the content"));
         }
     }
 }

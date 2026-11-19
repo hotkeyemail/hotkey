@@ -22,5 +22,8 @@ pub use attachments::{
     AttachmentInfo, FALLBACK_CONTENT_TYPE, FALLBACK_FILE_NAME, MAX_FILE_NAME_BYTES,
     clean_content_type, clean_file_name, extract as extract_attachment,
 };
-pub use compose::{Composition, compose, forward_subject, new_message_id, reply_subject};
+pub use compose::{
+    ComposedAttachment, Composition, compose, compose_with_attachments, forward_subject,
+    new_message_id, reply_subject,
+};
 pub use parse::{ParsedMessage, parse};
