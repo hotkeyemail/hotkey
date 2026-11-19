@@ -36,36 +36,36 @@ drafts with autosave and the Drafts view.
    `inbox/index.tsx`). `Engine::search` (FTS5, coverage-aware) has no IPC or UI.
 2. **List rows carry whole bodies** (`commands.rs`); there is no snippet field and
    no single-message command (`Engine::message` is not exposed).
-3. **Sync visibility:** only a coarse activity label. Coverage, first-sync
-   progress and incomplete-search warnings are not shown; `set_backfill_paused`
-   and per-account `sync_now` are not exposed; there is no visible "sync now". The
-   roadmap's "active channel" has no engine concept yet.
-4. **Account removal:** `remove_account` is registered but nothing calls it;
-   Disconnect has no confirmation; `Engine::unsent_work` (pending changes, unsent
-   messages, unsynced drafts) is not exposed, so loss is not disclosed.
-5. **Failed or uncertain work is only visible in Settings → Mail changes.** There
-   is no persistent indicator.
+3. **Sync visibility (done, 2026-11-19):** sidebar status, check-now, pause/resume,
+   first-download panel and a `syncNow` command and shortcut. Still open: the search
+   incomplete-coverage warning (needs the search UI) and the roadmap's "active channel",
+   which has no engine concept yet. Last-sync time is not persisted across launches.
+4. **Account removal (done, 2026-11-19):** Remove and Disconnect confirm, disclosing
+   `Engine::unsent_work` counts, with an acknowledgement and revocation result.
+5. **Stuck work indicator (done, 2026-11-19):** a persistent sidebar indicator counts
+   refused organizing changes and refused or uncertain sends and opens Mail changes.
 6. **Reader:** plain text only; no recipients, attachments or conversation view;
    an incomplete body shows "Waiting to download…" with no retry or on-demand
    fetch; opening a message does not mark it read (*intent unverified*).
 7. **Per-account only:** no unified inbox, unread counts or default account.
 8. **Keyboard catalog gaps:** no commands for search, go-to-mailbox, labels,
    switching accounts, sync, spam, or navigating the drafts list.
-9. **Undo state for organizing is React-only** (`lastChange`) and is lost when the
-   inbox remounts; the durable receipt remains in Mail changes.
+9. **Undo state for organizing (done, 2026-11-19):** held in the query cache, so it
+   survives inbox remounts; Rust's durable receipt stays the source of truth.
 10. **Preferences the UI cannot reach:** the undo window (UI always passes the
     default), poll interval, uncertain re-check interval, draft push delay.
-11. **Loading and errors:** a failed page replaces the workspace with the route
-    error screen; there is no inline "mailbox unavailable" state for an account
-    whose store failed to open.
+11. **Loading and errors (partly done, 2026-11-19):** an account whose store failed
+    to open shows an inline "mailbox unavailable" state. Other failed page reads still
+    use the route error screen.
 12. **Composer:** no sending-account choice (it uses the viewed account); an edit
     made in the last 600 ms before quitting can be lost (no flush on quit).
 13. **Accessibility (static reading):** unread dot has no text; `role="option"` on
     buttons with block content; active settings section marked by class only;
     reasons for disabled reader buttons live only in `title`; whether the dialog
     fires `onClose` twice is *unverified*.
-14. **Account-status watcher cleanup** may leave a Rust task per layout mount
-    (*unverified*).
+14. **Account-status watcher cleanup (fixed, 2026-11-19):** the leak was real; the
+    command now returns a listener ID and the layout stops it with
+    `unwatch_account_status`.
 
 ## Engine capabilities without UI or IPC
 

@@ -24,7 +24,8 @@ through to another action. Archive, trash, read state and undo are recorded by
 Rust (see [decisions](decisions.md#organizing-commands-in-the-desktop--2026-11-18));
 send, compose, reply and forward now use the engine's durable drafts and outgoing
 queue (see the [decision record](decisions.md#durable-drafts-in-the-desktop--2026-11-19)),
-and stars are engine organizing changes.
+and stars are engine organizing changes. "Check for new mail" (`syncNow`, default
+`Mod+Shift+S`, global) wakes the viewed account's sync worker.
 
 ## Resolution and protection
 
