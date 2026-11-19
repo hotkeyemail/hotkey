@@ -230,8 +230,8 @@ function ConnectedSummary({ provider }: { provider: SignInProvider }) {
       <div>
         <h2>{provider.name} connected</h2>
         <p>
-          Your account is saved. Hotkey is downloading your mail to this device, so your inbox
-          fills in as it arrives.
+          Your account is saved. Hotkey is downloading your mail to this device, so your inbox fills
+          in as it arrives.
         </p>
       </div>
     </div>

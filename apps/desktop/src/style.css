@@ -699,7 +699,6 @@
     color: var(--muted-text);
     margin-bottom: 7px;
   }
-  /* biome-ignore lint/style/noDescendingSpecificity: These selectors target separate component structures; source order does not change their cascade. */
   .version-pill {
     display: inline-flex;
     align-items: center;
