@@ -111,7 +111,7 @@ export const catalog: Command[] = [
   composerFormatting("outdentListItem", "Outdent list item"),
 ];
 /** Desktop actions may be discoverable without entering the persisted shortcut schema. */
-export type ActionId = CommandId | "openDeveloperTools" | "checkForUpdates";
+export type ActionId = CommandId | "openDeveloperTools";
 export type PaletteAction = Omit<Command, "id"> & {
   id: ActionId;
   shortcut?: CommandId;
@@ -124,14 +124,6 @@ export const actionCatalog: PaletteAction[] = [
     aliases: ["devtools", "inspector", "console"],
     contexts: ["global"],
     repeat: false,
-  },
-  {
-    id: "checkForUpdates",
-    title: "Check for updates",
-    aliases: ["update", "version", "upgrade"],
-    contexts: ["global"],
-    repeat: false,
-    unavailable: "Update checking is not available yet.",
   },
 ];
 

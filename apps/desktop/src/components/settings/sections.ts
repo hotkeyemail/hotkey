@@ -21,42 +21,45 @@ export const sections = [
     id: "general",
     name: "General",
     icon: Settings2,
-    description: "Small adjustments. A better everyday.",
+    description: "Sending and sync behavior.",
   },
   {
     id: "accounts",
     name: "Accounts",
     icon: UserRound,
-    description: "One place for every part of your day.",
+    description: "Connected mail accounts.",
   },
   {
     id: "appearance",
     name: "Appearance",
     icon: Palette,
-    description: "A familiar space, in your own light.",
+    description: "Theme, density and motion.",
   },
   {
     id: "shortcuts",
     name: "Shortcuts",
     icon: Keyboard,
-    description: "Your hands can stay right where they are.",
+    description: "Keyboard shortcuts and presets.",
   },
   {
     id: "privacy",
     name: "Privacy & security",
     icon: ShieldCheck,
-    description: "Your inbox should belong to you.",
+    description: "What stays on this device and what leaves it.",
   },
   {
     id: "labs",
-    name: "Labs",
+    name: "Developer",
     icon: TestTube,
-    description: "Experimental stuff. A place to try what’s next.",
+    description: "Diagnostics for development builds.",
   },
   {
     id: "about",
     name: "About Hotkey",
     icon: Info,
-    description: "The email client for what’s next.",
+    description: "Version and build information.",
   },
 ] as const;
+
+/** Sections that exist only in debug builds. */
+export const debugOnlySections: readonly Section[] = ["labs"];

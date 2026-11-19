@@ -79,14 +79,14 @@ async function showQueue(queryClient: Client) {
   return unsubscribe;
 }
 
-test("sending asks Rust for its default undo window and returns the queued message", async () => {
+test("sending leaves the undo window to Rust's stored preference and returns the queued message", async () => {
   handle = async (command) => (command === "send_draft" ? queued : []);
   const queryClient = createQueryClient();
 
   const result = await send(queryClient);
 
   expect(result).toEqual(queued);
-  expect(requests[0]).toEqual({ accountId: 1, draftId: "3", undoWindowSeconds: null });
+  expect(requests[0]).toEqual({ accountId: 1, draftId: "3" });
 });
 
 test("a send re-reads the account's queue and drafts instead of predicting them", async () => {

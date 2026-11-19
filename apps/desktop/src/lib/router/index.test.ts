@@ -27,6 +27,15 @@ mock.module("@tauri-apps/api/core", () => ({
       }
       return null;
     }
+    if (command === "load_preferences") {
+      return {
+        values: { version: 1, theme: "system", compact: false, animations: true },
+        limits: {},
+      };
+    }
+    if (command === "app_info") {
+      return { version: "0.0.0", debugBuild: true };
+    }
     if (command === "mailboxes") {
       return [{ id: 1, name: "INBOX", role: "inbox" }];
     }

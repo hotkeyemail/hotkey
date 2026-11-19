@@ -61,7 +61,7 @@ export function sendDraftMutation(
   return {
     mutationFn: ({ accountId, draftId }) =>
       // `null` asks for the engine's default undo window.
-      readCommand(commands.sendDraft(accountId, draftId, null), describeCommandError),
+      readCommand(commands.sendDraft(accountId, draftId), describeCommandError),
     scope: outgoingMutationScope,
     onSettled: (_queued, _error, { accountId }) => reloadOutgoing(queryClient, accountId),
   };

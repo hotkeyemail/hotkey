@@ -293,9 +293,7 @@ describe("command palette context and discovery", () => {
     for (const context of ["inbox", "list", "reader", "settings"] as const) {
       const actions = paletteActions(context, "");
       expect(actions.some((action) => action.id === "openDeveloperTools")).toBe(true);
-      expect(actions.find((action) => action.id === "checkForUpdates")?.unavailable).toBe(
-        "Update checking is not available yet.",
-      );
+      expect(actions.some((action) => action.id === "checkForUpdates")).toBe(false);
       expect(actions.some((action) => action.id === "commands")).toBe(false);
     }
     expect(paletteActions("inbox", "devtools")[0]?.shortcut).toBeUndefined();

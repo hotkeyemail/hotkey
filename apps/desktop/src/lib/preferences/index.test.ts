@@ -1,0 +1,146 @@
+import { beforeEach, expect, mock, test } from "bun:test";
+import { MutationObserver } from "@tanstack/react-query";
+
+const storedValues = {
+  version: 1,
+  theme: "system",
+  compact: false,
+  animations: true,
+  showSenderIcons: true,
+  performanceMetrics: false,
+  syncInspector: false,
+  undoWindowSeconds: 10,
+  pollIntervalSeconds: 60,
+  uncertainRecheckSeconds: 60,
+  draftPushDelaySeconds: 5,
+};
+const state = {
+  values: storedValues,
+  limits: {
+    undoWindow: { min: 0, max: 60 },
+    pollInterval: { min: 15, max: 3600 },
+    uncertainRecheckInterval: { min: 15, max: 3600 },
+    draftPushDelay: { min: 1, max: 300 },
+  },
+};
+
+let calls: string[] = [];
+let saveFails = false;
+mock.module("@tauri-apps/api/core", () => ({
+  invoke: async (command: string) => {
+    calls.push(command);
+    if (command === "save_preferences" && saveFails) {
+      throw { kind: "writeFailed" };
+    }
+    return command === "load_preferences" ? state : null;
+  },
+}));
+const { createQueryClient } = await import("../query");
+const {
+  applyPreferencesToDocument,
+  describeSeconds,
+  pollIntervalPresets,
+  preferencesQuery,
+  savePreferencesMutation,
+  secondsOptions,
+  undoWindowPresets,
+  updatePreferences,
+} = await import("./index");
+
+beforeEach(() => {
+  calls = [];
+  saveFails = false;
+});
+
+test("an edit shows immediately and Rust's acknowledgement keeps it", async () => {
+  const queryClient = createQueryClient();
+  await queryClient.ensureQueryData(preferencesQuery);
+  const observer = new MutationObserver(queryClient, savePreferencesMutation(queryClient));
+
+  const saving = observer.mutate({ ...storedValues, theme: "dark" });
+  expect(queryClient.getQueryData(preferencesQuery.queryKey)?.values.theme).toBe("dark");
+  await saving;
+
+  expect(calls).toEqual(["load_preferences", "save_preferences"]);
+  expect(queryClient.getQueryData(preferencesQuery.queryKey)?.values.theme).toBe("dark");
+});
+
+test("a failed save is rolled back by asking Rust for what it actually stored", async () => {
+  const queryClient = createQueryClient();
+  await queryClient.ensureQueryData(preferencesQuery);
+  saveFails = true;
+  const observer = new MutationObserver(queryClient, savePreferencesMutation(queryClient));
+
+  await expect(observer.mutate({ ...storedValues, compact: true })).rejects.toThrow(
+    "could not be saved",
+  );
+
+  expect(calls).toEqual(["load_preferences", "save_preferences", "load_preferences"]);
+  expect(queryClient.getQueryData(preferencesQuery.queryKey)?.values.compact).toBe(false);
+});
+
+test("consecutive edits build on the latest cached preferences", async () => {
+  const queryClient = createQueryClient();
+  await queryClient.ensureQueryData(preferencesQuery);
+  const saved: unknown[] = [];
+
+  updatePreferences(queryClient, (next) => saved.push(next), { theme: "light" });
+  queryClient.setQueryData(preferencesQuery.queryKey, {
+    ...state,
+    values: { ...storedValues, theme: "light" },
+  });
+  updatePreferences(queryClient, (next) => saved.push(next), { compact: true });
+
+  expect(saved).toEqual([
+    { ...storedValues, theme: "light" },
+    { ...storedValues, theme: "light", compact: true },
+  ]);
+});
+
+test("durations are described in the largest whole unit", () => {
+  expect(describeSeconds(0)).toBe("Off");
+  expect(describeSeconds(1)).toBe("1 second");
+  expect(describeSeconds(30)).toBe("30 seconds");
+  expect(describeSeconds(60)).toBe("1 minute");
+  expect(describeSeconds(300)).toBe("5 minutes");
+  expect(describeSeconds(90)).toBe("90 seconds");
+});
+
+test("offered durations never exceed the limits Rust reports", () => {
+  const undo = secondsOptions(undoWindowPresets, { min: 0, max: 20 }, 10);
+  expect(undo.map((option) => option.value)).toEqual([0, 5, 10, 20]);
+
+  const polling = secondsOptions(pollIntervalPresets, { min: 30, max: 120 }, 60);
+  expect(polling.map((option) => option.value)).toEqual([30, 60, 120]);
+});
+
+test("a saved value that is not a preset is still listed so it is not silently replaced", () => {
+  const options = secondsOptions(undoWindowPresets, { min: 0, max: 60 }, 45);
+  expect(options.map((option) => option.value)).toEqual([0, 5, 10, 20, 30, 45, 60]);
+  expect(options.find((option) => option.value === 45)?.label).toBe("45 seconds");
+});
+
+test("the stored theme, density and motion are applied to the document root", () => {
+  const classes = new Set<string>();
+  const root = {
+    classList: {
+      toggle: (name: string, force?: boolean) => {
+        if (force) {
+          classes.add(name);
+        } else {
+          classes.delete(name);
+        }
+        return force ?? false;
+      },
+    },
+    dataset: {} as DOMStringMap,
+  };
+
+  applyPreferencesToDocument({ theme: "dark", compact: true, animations: false }, root);
+  expect([...classes]).toEqual(["dark"]);
+  expect(root.dataset).toEqual({ density: "compact", motion: "off" });
+
+  applyPreferencesToDocument({ theme: "system", compact: false, animations: true }, root);
+  expect([...classes]).toEqual([]);
+  expect(root.dataset).toEqual({ density: "comfortable", motion: "on" });
+});
