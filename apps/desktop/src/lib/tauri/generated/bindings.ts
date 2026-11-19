@@ -79,8 +79,14 @@ export const commands = {
 	 */
 	discardOutgoing: (accountId: number, outgoingId: string, options?: InvokeOptions) => typedError<RestoredDraft_Serialize, CommandError>(__TAURI_INVOKE("discard_outgoing", { accountId, outgoingId }, options)),
 	draftReply: (accountId: number, messageId: number, mode: ReplyMode, options?: InvokeOptions) => typedError<Draft_Serialize, CommandError>(__TAURI_INVOKE("draft_reply", { accountId, messageId, mode }, options)),
-	loadShortcuts: (options?: InvokeOptions) => typedError<ShortcutConfig | null, ShortcutStorageError>(__TAURI_INVOKE("load_shortcuts", undefined, options)),
-	saveShortcuts: (config: ShortcutConfig, options?: InvokeOptions) => typedError<null, ShortcutStorageError>(__TAURI_INVOKE("save_shortcuts", { config }, options)),
+	searchMail: (request: SearchRequest, options?: InvokeOptions) => typedError<SearchResponse, CommandError>(__TAURI_INVOKE("search_mail", { request }, options)),
+	/**
+	 *  Recreates the account's search index from its stored messages. The index is
+	 *  disposable; this repairs one that was lost or damaged.
+	 */
+	rebuildSearchIndex: (accountId: number, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("rebuild_search_index", { accountId }, options)),
+	loadShortcuts: (options?: InvokeOptions) => typedError<ShortcutConfig_Serialize | null, ShortcutStorageError>(__TAURI_INVOKE("load_shortcuts", undefined, options)),
+	saveShortcuts: (config: ShortcutConfig_Deserialize, options?: InvokeOptions) => typedError<null, ShortcutStorageError>(__TAURI_INVOKE("save_shortcuts", { config }, options)),
 	setWindowChrome: (chrome: WindowChrome, options?: InvokeOptions) => typedError<null, WindowChromeError>(__TAURI_INVOKE("set_window_chrome", { chrome }, options)),
 	/**
 	 *  The frontend calls this once its first screen has rendered, so the window opens
@@ -147,7 +153,9 @@ export type Change = { kind: "move"; folder: Folder } | { kind: "setUnread"; unr
 /**  A receipt from an earlier command. The engine resolves the inverse. */
 { kind: "undo"; operationId: string };
 
-export type CommandError = { kind: "invalidPage" } | { kind: "unknownAccount" } | { kind: "readUnavailable" } | { kind: "messageNotFound" } | { kind: "mailboxNotFound" } | { kind: "sourceUnavailable" } | { kind: "organizeUnavailable" } | { kind: "operationUnavailable" } | { kind: "operationInProgress" } | { kind: "invalidRecipients" } | { kind: "sendUnavailable" } | { kind: "messageTooLarge" };
+export type CommandError = { kind: "invalidPage" } | 
+/**  A search request outside the accepted limits. */
+{ kind: "invalidSearch" } | { kind: "unknownAccount" } | { kind: "readUnavailable" } | { kind: "messageNotFound" } | { kind: "mailboxNotFound" } | { kind: "sourceUnavailable" } | { kind: "organizeUnavailable" } | { kind: "operationUnavailable" } | { kind: "operationInProgress" } | { kind: "invalidRecipients" } | { kind: "sendUnavailable" } | { kind: "messageTooLarge" };
 
 export type Connection = "checking" | "online" | "offline";
 
@@ -215,6 +223,8 @@ export type InboxRequest = {
 	accountId: number,
 	position: PagePosition,
 	limit: number,
+	/**  List only unread messages; the page's total then counts only those. */
+	unreadOnly: boolean,
 };
 
 /**  An account's mail snapshot changed. No message content crosses this event. */
@@ -236,6 +246,8 @@ export type MailboxPageRequest = {
 	mailboxId: number,
 	position: PagePosition,
 	limit: number,
+	/**  List only unread messages; the page's total then counts only those. */
+	unreadOnly: boolean,
 };
 
 export type MailboxRole = "inbox" | "sent" | "drafts" | "trash" | "spam" | "archive" | 
@@ -414,19 +426,84 @@ export type RestoredDraft_Serialize = {
 	draft: Draft_Serialize,
 };
 
-export type ShortcutCommandId = "exitSettings" | "listTop" | "toggleSidebar" | "commands" | "compose" | "settings" | "shortcuts" | "inbox" | "filter" | "next" | "previous" | "first" | "last" | "reply" | "replyAll" | "forward" | "star" | "archive" | "trash" | "toggleRead" | "markRead" | "markUnread" | "undo" | "send" | "toggleBold" | "toggleItalic" | "insertLink" | "toggleInlineCode" | "toggleBulletedList" | "toggleNumberedList" | "toggleQuote" | "indentListItem" | "outdentListItem";
+export type SearchRequest = {
+	accountId: number,
+	query: string,
+	/**
+	 *  How many results to return, 1 to 99: the engine returns at most 100, and the
+	 *  one beyond the limit shows whether more matches exist.
+	 */
+	limit: number,
+	/**  Leave out messages that are already read. */
+	unreadOnly: boolean,
+};
 
-export type ShortcutConfig = {
+/**  The newest matches and how much of the account's mail they were found in. */
+export type SearchResponse = {
+	messages: Message[],
+	/**
+	 *  How much of the account's history is downloaded. Mail that is not
+	 *  downloaded yet cannot be found.
+	 */
+	coverage: MailCoverage,
+	/**
+	 *  Whether every message of the account has been downloaded, so nothing the
+	 *  query matches can be missing.
+	 */
+	complete: boolean,
+	/**  Whether more matches exist than were returned: narrow the query to see them. */
+	moreAvailable: boolean,
+};
+
+export type ShortcutCommandId = ShortcutCommandId_Serialize | ShortcutCommandId_Deserialize;
+
+export type ShortcutCommandId_Deserialize = "exitSettings" | "listTop" | "toggleSidebar" | "commands" | "compose" | "settings" | "shortcuts" | "inbox" | 
+/**
+ *  Focuses the search box. Saved settings from when this was the page filter
+ *  used the name `filter`.
+ */
+"search" | 
+/**
+ *  Focuses the search box. Saved settings from when this was the page filter
+ *  used the name `filter`.
+ */
+"filter" | "next" | "previous" | "first" | "last" | "reply" | "replyAll" | "forward" | "star" | "archive" | "trash" | "toggleRead" | "markRead" | "markUnread" | "undo" | "send" | "toggleBold" | "toggleItalic" | "insertLink" | "toggleInlineCode" | "toggleBulletedList" | "toggleNumberedList" | "toggleQuote" | "indentListItem" | "outdentListItem";
+
+export type ShortcutCommandId_Serialize = "exitSettings" | "listTop" | "toggleSidebar" | "commands" | "compose" | "settings" | "shortcuts" | "inbox" | 
+/**
+ *  Focuses the search box. Saved settings from when this was the page filter
+ *  used the name `filter`.
+ */
+"search" | "next" | "previous" | "first" | "last" | "reply" | "replyAll" | "forward" | "star" | "archive" | "trash" | "toggleRead" | "markRead" | "markUnread" | "undo" | "send" | "toggleBold" | "toggleItalic" | "insertLink" | "toggleInlineCode" | "toggleBulletedList" | "toggleNumberedList" | "toggleQuote" | "indentListItem" | "outdentListItem";
+
+export type ShortcutConfig = ShortcutConfig_Serialize | ShortcutConfig_Deserialize;
+
+export type ShortcutConfig_Deserialize = {
 	version: number,
 	preset: ShortcutPreset,
 	singleKeys: boolean,
-	overrides: ShortcutOverrides,
+	overrides: ShortcutOverrides_Deserialize,
 };
 
-export type ShortcutOverrides = {
-	superhuman: Partial<{ [key in ShortcutCommandId]: string[] }>,
-	gmail: Partial<{ [key in ShortcutCommandId]: string[] }>,
-	outlook: Partial<{ [key in ShortcutCommandId]: string[] }>,
+export type ShortcutConfig_Serialize = {
+	version: number,
+	preset: ShortcutPreset,
+	singleKeys: boolean,
+	overrides: ShortcutOverrides_Serialize,
+};
+
+export type ShortcutOverrides = ShortcutOverrides_Serialize | ShortcutOverrides_Deserialize;
+
+export type ShortcutOverrides_Deserialize = {
+	superhuman: Partial<{ [key in ShortcutCommandId_Deserialize]: string[] }>,
+	gmail: Partial<{ [key in ShortcutCommandId_Deserialize]: string[] }>,
+	outlook: Partial<{ [key in ShortcutCommandId_Deserialize]: string[] }>,
+};
+
+export type ShortcutOverrides_Serialize = {
+	superhuman: Partial<{ [key in ShortcutCommandId_Serialize]: string[] }>,
+	gmail: Partial<{ [key in ShortcutCommandId_Serialize]: string[] }>,
+	outlook: Partial<{ [key in ShortcutCommandId_Serialize]: string[] }>,
 };
 
 export type ShortcutPreset = "superhuman" | "gmail" | "outlook";

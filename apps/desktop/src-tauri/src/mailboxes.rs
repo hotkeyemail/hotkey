@@ -68,6 +68,8 @@ pub struct MailboxPageRequest {
     mailbox_id: u32,
     position: PagePosition,
     limit: u32,
+    /// List only unread messages; the page's total then counts only those.
+    unread_only: bool,
 }
 
 #[tauri::command]
@@ -105,7 +107,7 @@ async fn query_mailbox_page(
         .mailbox_page(
             account,
             MailboxId(request.mailbox_id),
-            PageRequest::new(position, request.limit)?,
+            PageRequest::new(position, request.limit)?.unread_only(request.unread_only),
         )
         .await?;
     page_response(engine, account, page).await
@@ -122,6 +124,7 @@ mod tests {
             mailbox_id,
             position: PagePosition::Newest,
             limit,
+            unread_only: false,
         }
     }
 
@@ -220,11 +223,12 @@ mod tests {
     #[test]
     fn requests_use_the_documented_wire_format() -> Result<(), serde_json::Error> {
         let request: MailboxPageRequest = serde_json::from_str(
-            r#"{"accountId":2,"mailboxId":5,"position":{"kind":"newest"},"limit":25}"#,
+            r#"{"accountId":2,"mailboxId":5,"position":{"kind":"newest"},"limit":25,"unreadOnly":true}"#,
         )?;
         assert_eq!((request.account_id, request.mailbox_id), (2, 5));
+        assert!(request.unread_only);
         let unknown_field = serde_json::from_str::<MailboxPageRequest>(
-            r#"{"accountId":2,"mailboxId":5,"position":{"kind":"newest"},"limit":25,"x":1}"#,
+            r#"{"accountId":2,"mailboxId":5,"position":{"kind":"newest"},"limit":25,"unreadOnly":false,"x":1}"#,
         );
         assert!(unknown_field.is_err());
         Ok(())

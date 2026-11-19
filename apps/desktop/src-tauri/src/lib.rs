@@ -10,6 +10,7 @@ mod outbox;
 mod outgoing;
 mod persistence;
 mod reply;
+mod search;
 mod shortcut_config;
 mod shortcuts;
 #[cfg(test)]
@@ -49,6 +50,8 @@ pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             outgoing::mark_sent,
             outgoing::discard_outgoing,
             reply::draft_reply,
+            search::search_mail,
+            search::rebuild_search_index,
             shortcuts::load_shortcuts,
             shortcuts::save_shortcuts,
             window_chrome::set_window_chrome,

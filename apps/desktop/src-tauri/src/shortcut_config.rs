@@ -17,7 +17,10 @@ pub enum ShortcutCommandId {
     Settings,
     Shortcuts,
     Inbox,
-    Filter,
+    /// Focuses the search box. Saved settings from when this was the page filter
+    /// used the name `filter`.
+    #[serde(alias = "filter")]
+    Search,
     Next,
     Previous,
     First,
@@ -265,6 +268,20 @@ mod tests {
         ] {
             assert!(serde_json::from_str::<ShortcutConfig>(json).is_err());
         }
+    }
+
+    #[test]
+    fn settings_saved_for_the_old_page_filter_apply_to_search() -> Result<(), serde_json::Error> {
+        let saved = r#"{"version":1,"preset":"gmail","singleKeys":true,"overrides":{"superhuman":{},"gmail":{"filter":["f"]},"outlook":{}}}"#;
+
+        let config: ShortcutConfig = serde_json::from_str(saved)?;
+
+        assert_eq!(
+            config.overrides.gmail.get(&ShortcutCommandId::Search),
+            Some(&vec!["f".to_owned()])
+        );
+        assert!(serde_json::to_string(&config)?.contains(r#""search":["f"]"#));
+        Ok(())
     }
 
     #[test]
