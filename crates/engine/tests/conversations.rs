@@ -535,3 +535,32 @@ async fn header_threads_join_missing_parents_and_bridge_threads_durably() -> Tes
     Ok(())
 }
 
+#[tokio::test]
+async fn unified_roles_omit_accounts_without_the_role() -> TestResult {
+    let test = TestEngine::new();
+    let [_, trash] = open_account(&test, ACCOUNT).await?;
+    open_account(&test, OTHER_ACCOUNT).await?;
+    test.engine
+        .add_messages(ACCOUNT, &[message(10, None, &[trash])])
+        .await?;
+    let page = test
+        .engine
+        .conversation_page(
+            ConversationScope::UnifiedRole(hotkey_engine::Role::Trash),
+            newest(10)?,
+        )
+        .await?;
+    assert_eq!(page.total, 1);
+    assert_eq!(page.conversations[0].account_id, ACCOUNT);
+    assert!(
+        test.engine
+            .conversation_page(
+                ConversationScope::UnifiedRole(hotkey_engine::Role::Sent),
+                newest(10)?
+            )
+            .await?
+            .conversations
+            .is_empty()
+    );
+    Ok(())
+}

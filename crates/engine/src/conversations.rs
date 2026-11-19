@@ -12,7 +12,7 @@ use crate::store::{
 };
 use crate::{
     AccountId, Engine, Error, MailboxId, MessageSummary, PageCursor, PagePosition, PageRequest,
-    ThreadId,
+    Role, ThreadId,
 };
 
 /// A thread as a list row shows it. Message content: no `Debug`.
@@ -59,6 +59,8 @@ pub enum ConversationScope {
     },
     /// The Inbox of every account that can be read, merged.
     UnifiedInbox,
+    /// The same role from every readable account, omitting accounts without it.
+    UnifiedRole(Role),
 }
 
 /// How many conversations of one mailbox have unread mail.
@@ -106,6 +108,23 @@ impl Engine {
                 }]
             }
             ConversationScope::UnifiedInbox => self.readable_inboxes(),
+            ConversationScope::UnifiedRole(role) => {
+                let mut sources = self.readable_inboxes();
+                let mut selected = Vec::new();
+                for mut source in sources.drain(..) {
+                    if let Some(mailbox) = source
+                        .store
+                        .mailboxes()
+                        .await?
+                        .iter()
+                        .find(|mailbox| mailbox.role == Some(role))
+                    {
+                        source.listed = ListedMailbox::Specific(mailbox.id);
+                        selected.push(source);
+                    }
+                }
+                selected
+            }
         };
         assemble_page(&sources, request).await
     }
