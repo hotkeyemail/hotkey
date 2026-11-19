@@ -39,6 +39,7 @@ export function Settings() {
               type="button"
               key={item.id}
               className={section === item.id ? "active" : ""}
+              aria-current={section === item.id ? "true" : undefined}
               onClick={() => setSection(item.id)}
             >
               <item.icon size={15} />
