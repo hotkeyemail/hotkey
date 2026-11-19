@@ -26,8 +26,9 @@ fn role_mailboxes_from_rows(rows: Vec<RoleRow>) -> Result<RoleMailboxes, StoreEr
             Some(Role::Inbox) => roles.inbox = Some(id),
             Some(Role::Archive) => roles.archive = Some(id),
             Some(Role::Trash) => roles.trash = Some(id),
+            Some(Role::Spam) => roles.spam = Some(id),
             Some(Role::Starred) => roles.starred = Some(id),
-            Some(Role::Sent | Role::Drafts | Role::Spam | Role::All) => {
+            Some(Role::Sent | Role::Drafts | Role::All) => {
                 roles.other_roles.insert(id);
             }
             None => {}
