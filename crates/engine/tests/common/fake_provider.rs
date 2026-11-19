@@ -77,6 +77,10 @@ struct State {
     next_draft: u32,
     draft_saves: u32,
     deleted_drafts: Vec<String>,
+    labels_enabled: bool,
+    /// Labels created through `create_label`, as (reference, name).
+    custom_labels: Vec<(String, String)>,
+    next_label: u32,
 }
 
 /// A draft stored on the fake provider. Its revision changes with every edit.
@@ -314,6 +318,15 @@ impl FakeProvider {
         self.with_state(|state| state.lookups)
     }
 
+    pub fn enable_label_management(&self) {
+        self.with_state(|state| state.labels_enabled = true);
+    }
+
+    /// The labels created or renamed through the contract, as (reference, name).
+    pub fn custom_labels(&self) -> Vec<(String, String)> {
+        self.with_state(|state| state.custom_labels.clone())
+    }
+
     pub fn enable_push(&self) {
         self.with_state(|state| state.push_enabled = true);
     }
@@ -412,6 +425,67 @@ impl MailProvider for FakeProvider {
 
     fn supports_sending(&self) -> bool {
         self.with_state(|state| state.sending_enabled)
+    }
+
+    fn supports_label_management(&self) -> bool {
+        self.with_state(|state| state.labels_enabled)
+    }
+
+    fn create_label<'a>(&'a self, name: &'a str) -> ProviderFuture<'a, RemoteMailbox> {
+        Box::pin(async move {
+            self.begin_request()?;
+            self.with_state(|state| {
+                let taken = name.eq_ignore_ascii_case("Projects")
+                    || state
+                        .custom_labels
+                        .iter()
+                        .any(|(_, existing)| existing.eq_ignore_ascii_case(name));
+                if taken {
+                    return Err(ProviderError::Failed);
+                }
+                state.next_label += 1;
+                let reference = format!("Label_{}", state.next_label);
+                state
+                    .custom_labels
+                    .push((reference.clone(), name.to_owned()));
+                Ok(RemoteMailbox {
+                    reference,
+                    name: name.to_owned(),
+                    role: None,
+                })
+            })
+        })
+    }
+
+    fn rename_label<'a>(&'a self, reference: &'a str, name: &'a str) -> ProviderFuture<'a, ()> {
+        Box::pin(async move {
+            self.begin_request()?;
+            self.with_state(|state| {
+                let label = state
+                    .custom_labels
+                    .iter_mut()
+                    .find(|(existing, _)| existing == reference)
+                    .ok_or(ProviderError::Failed)?;
+                label.1 = name.to_owned();
+                Ok(())
+            })
+        })
+    }
+
+    fn delete_label<'a>(&'a self, reference: &'a str) -> ProviderFuture<'a, ()> {
+        Box::pin(async move {
+            self.begin_request()?;
+            self.with_state(|state| {
+                state
+                    .custom_labels
+                    .retain(|(existing, _)| existing != reference);
+                // Like Gmail, deleting a label only takes it off the messages.
+                for message in &mut state.messages {
+                    message.mailboxes.retain(|label| label != reference);
+                }
+                Ok(())
+            })
+        })
     }
 
     fn send<'a>(
@@ -623,12 +697,24 @@ impl MailProvider for FakeProvider {
                 role,
             };
             Ok(match self.shape {
-                Shape::Labels => vec![
-                    mailbox("INBOX", Some(Role::Inbox)),
-                    mailbox("TRASH", Some(Role::Trash)),
-                    mailbox("STARRED", Some(Role::Starred)),
-                    mailbox("Projects", None),
-                ],
+                Shape::Labels => {
+                    let mut mailboxes = vec![
+                        mailbox("INBOX", Some(Role::Inbox)),
+                        mailbox("TRASH", Some(Role::Trash)),
+                        mailbox("SPAM", Some(Role::Spam)),
+                        mailbox("STARRED", Some(Role::Starred)),
+                        mailbox("Projects", None),
+                    ];
+                    let custom = self.with_state(|state| state.custom_labels.clone());
+                    for (reference, name) in custom {
+                        mailboxes.push(RemoteMailbox {
+                            reference,
+                            name,
+                            role: None,
+                        });
+                    }
+                    mailboxes
+                }
                 Shape::Folders => vec![
                     mailbox("INBOX", Some(Role::Inbox)),
                     mailbox("Archive", Some(Role::Archive)),

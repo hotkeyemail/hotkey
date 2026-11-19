@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT mailbox_id FROM mailboxes\n             WHERE name = ?1 COLLATE NOCASE AND mailbox_id <> ?2 AND role IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "mailbox_id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "mailboxes",
+            "name": "mailbox_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "1481154144c2d7d9136d373c217ab569288295018caa4754a1bedecca00d3479"
+}

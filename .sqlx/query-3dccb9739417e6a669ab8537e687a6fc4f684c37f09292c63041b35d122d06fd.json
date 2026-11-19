@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM outbox_base_mailboxes WHERE mailbox_id = ?1\n             AND EXISTS (SELECT 1 FROM mailboxes WHERE mailbox_id = ?1 AND role IS NULL)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "3dccb9739417e6a669ab8537e687a6fc4f684c37f09292c63041b35d122d06fd"
+}

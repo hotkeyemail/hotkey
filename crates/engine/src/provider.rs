@@ -264,6 +264,29 @@ pub trait MailProvider: Send + Sync {
         Box::pin(async { Err(ProviderError::Failed) })
     }
 
+    /// Whether the adapter can create, rename and delete labels (mailboxes without
+    /// a role). Folder providers do not: their folders are structure, not tags.
+    fn supports_label_management(&self) -> bool {
+        false
+    }
+
+    /// Creates a label and returns it with the provider's reference. A name the
+    /// provider refuses (empty, taken, reserved) is `Failed`.
+    fn create_label<'a>(&'a self, _name: &'a str) -> ProviderFuture<'a, RemoteMailbox> {
+        Box::pin(async { Err(ProviderError::Failed) })
+    }
+
+    /// Renames a label. Applying the same name again is a success.
+    fn rename_label<'a>(&'a self, _reference: &'a str, _name: &'a str) -> ProviderFuture<'a, ()> {
+        Box::pin(async { Err(ProviderError::Failed) })
+    }
+
+    /// Deletes a label. The messages that carried it are kept; they only lose the
+    /// label. A label that is already gone is a success.
+    fn delete_label<'a>(&'a self, _reference: &'a str) -> ProviderFuture<'a, ()> {
+        Box::pin(async { Err(ProviderError::Failed) })
+    }
+
     /// Every mailbox, with the fixed roles mapped.
     fn mailboxes(&self) -> ProviderFuture<'_, Vec<RemoteMailbox>>;
 

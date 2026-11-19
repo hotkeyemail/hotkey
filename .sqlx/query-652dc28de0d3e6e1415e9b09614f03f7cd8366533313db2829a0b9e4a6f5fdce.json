@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM mailboxes WHERE mailbox_id = ? AND role IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "652dc28de0d3e6e1415e9b09614f03f7cd8366533313db2829a0b9e4a6f5fdce"
+}

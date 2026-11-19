@@ -22,6 +22,9 @@ pub(crate) struct Worker {
     draft_edited: Arc<Notify>,
     backfill_paused: watch::Sender<bool>,
     pushes_edits: bool,
+    /// The adapter the worker synchronizes with, for requests that need the
+    /// provider immediately rather than through the outbox (label management).
+    provider: Arc<dyn MailProvider>,
     task: JoinHandle<()>,
 }
 
@@ -57,6 +60,10 @@ impl Worker {
     /// Whether the provider accepts the account's queued organizing changes.
     pub(crate) fn pushes_edits(&self) -> bool {
         self.pushes_edits
+    }
+
+    pub(crate) fn provider(&self) -> Arc<dyn MailProvider> {
+        Arc::clone(&self.provider)
     }
 
     /// False once the task ended: stopped by a permanent failure or rejected
@@ -105,6 +112,7 @@ fn spawn_worker(
     observer: SyncObserver,
 ) -> Worker {
     let pushes_edits = provider.supports_organizing_push();
+    let shared_provider = Arc::clone(&provider);
     let (stop, mut stopped) = watch::channel(false);
     let (backfill_paused, paused) = watch::channel(false);
     let wake = Arc::new(Notify::new());
@@ -203,6 +211,7 @@ fn spawn_worker(
         draft_edited,
         backfill_paused,
         pushes_edits,
+        provider: shared_provider,
         task,
     }
 }

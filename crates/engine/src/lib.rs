@@ -8,6 +8,7 @@
 
 pub mod account;
 mod drafts;
+mod labels;
 mod mailbox;
 pub mod mime;
 mod organize;
@@ -202,6 +203,12 @@ pub enum Error {
     SendUnavailable,
     /// A message's subject, recipients or text exceed what one message may hold.
     MessageTooLarge,
+    /// The provider could not be asked right now (offline, signed out, throttled).
+    /// Nothing changed; try again.
+    ProviderUnavailable,
+    /// The label name is empty, too long, already used, or refused by the provider,
+    /// or the label is not one the person can change.
+    LabelRejected,
 }
 
 impl fmt::Display for Error {
@@ -219,6 +226,8 @@ impl fmt::Display for Error {
             Self::InvalidRecipients => "a recipient is not a valid address",
             Self::SendUnavailable => "sending is unavailable for this account",
             Self::MessageTooLarge => "the message is too large to send",
+            Self::ProviderUnavailable => "the provider could not be reached",
+            Self::LabelRejected => "that label name or label cannot be used",
         })
     }
 }
