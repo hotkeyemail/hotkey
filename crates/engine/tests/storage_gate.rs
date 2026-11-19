@@ -258,6 +258,200 @@ async fn an_interrupted_sync_resumes_without_losing_or_duplicating_mail() -> Tes
     assert_database_is_sound(&mail_database(&directory, ACCOUNT)).await
 }
 
+// ---------------------------------------------------------------- attachments
+
+/// The content of the `number`th attachment the child writes: different per number,
+/// and large enough that a write takes more than one chunk.
+fn gate_attachment(number: u32) -> Vec<u8> {
+    (0..150_000_u32)
+        .map(|n| {
+            u8::try_from((n.wrapping_mul(31) ^ number.wrapping_mul(2_654_435_761)) >> 3 & 0xff)
+                .unwrap_or(0)
+        })
+        .collect()
+}
+
+/// Child: attach one file after another to a draft, reporting each acknowledged one.
+#[tokio::test]
+#[ignore = "runs as the child of acknowledged_attachments_survive_a_killed_process"]
+async fn gate_child_attach() -> TestResult {
+    let Ok(directory) = std::env::var("HOTKEY_GATE_DIR") else {
+        return Ok(());
+    };
+    let engine = Engine::new(PathBuf::from(directory));
+    engine
+        .open_account(ACCOUNT, profile("Gate", FULL_ACCESS))
+        .await?;
+    let mut draft = engine.save_draft(ACCOUNT, None, &gate_draft()).await?;
+    println!("READY");
+    for number in 1..=400_u32 {
+        // A draft holds a bounded number of files, so a new one takes over.
+        if number > 1 && (number - 1) % 10 == 0 {
+            draft = engine.save_draft(ACCOUNT, None, &gate_draft()).await?;
+        }
+        engine
+            .add_draft_attachment(
+                ACCOUNT,
+                draft,
+                &format!("file-{number}.bin"),
+                "application/octet-stream",
+                hotkey_engine::AttachmentSource::Bytes(gate_attachment(number)),
+            )
+            .await?;
+        // Acknowledged means the file is durable and recorded: only now is it reported.
+        println!("ATTACHED {number}");
+    }
+    Ok(())
+}
+
+fn gate_draft() -> hotkey_engine::Draft {
+    hotkey_engine::Draft {
+        to: "ana@example.test".into(),
+        ..hotkey_engine::Draft::default()
+    }
+}
+
+fn stored_attachment_files(directory: &Path) -> Vec<PathBuf> {
+    fn walk(directory: &Path, found: &mut Vec<PathBuf>) {
+        for entry in std::fs::read_dir(directory).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                walk(&path, found);
+            } else {
+                found.push(path);
+            }
+        }
+    }
+    let mut found = Vec::new();
+    walk(
+        &directory
+            .join(ACCOUNT.0.to_string())
+            .join("attachments")
+            .join("objects"),
+        &mut found,
+    );
+    found
+}
+
+/// Every visible file hashes to its own name: a half-written file is never visible.
+fn assert_files_are_whole(files: &[PathBuf]) -> TestResult {
+    use sha2::{Digest, Sha256};
+    for path in files {
+        let content = std::fs::read(path)?;
+        let digest = Sha256::digest(&content);
+        let hex: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+        assert_eq!(
+            path.file_name().and_then(|name| name.to_str()),
+            Some(hex.as_str()),
+            "{} is not whole",
+            path.display()
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn acknowledged_attachments_survive_a_killed_process() -> TestResult {
+    let directory = unique_directory("attach");
+    let _cleanup = RemoveOnDrop(directory.clone());
+    let mut child = spawn_child("gate_child_attach", &directory)?;
+    let acknowledged = kill_after(&mut child, "ATTACHED ", 30)?;
+
+    let engine = Engine::new(directory.clone());
+    engine
+        .open_account(ACCOUNT, profile("Gate", FULL_ACCESS))
+        .await?;
+    let drafts = engine.drafts(ACCOUNT).await?;
+    let mut attached = Vec::new();
+    for draft in &drafts {
+        attached.extend(engine.draft_attachments(ACCOUNT, draft.id).await?);
+    }
+    // Every acknowledged attachment is listed, with the name and size it was given.
+    // One more may exist if the kill landed between its commit and its report.
+    assert!(attached.len() >= acknowledged.len());
+    for number in &acknowledged {
+        let wanted = format!("file-{number}.bin");
+        let found = attached
+            .iter()
+            .find(|attachment| attachment.file_name == wanted)
+            .ok_or_else(|| format!("acknowledged attachment {number} was lost"))?;
+        assert_eq!(found.size, 150_000);
+    }
+    // Opening swept what the kill left behind: nothing in tmp, no file without a row,
+    // and every file whole. Equal contents share a file, so compare distinct ones.
+    let files = stored_attachment_files(&directory);
+    assert_files_are_whole(&files)?;
+    assert_eq!(files.len(), attached.len(), "no orphan and no missing file");
+    let leftovers = std::fs::read_dir(
+        directory
+            .join(ACCOUNT.0.to_string())
+            .join("attachments")
+            .join("tmp"),
+    )?
+    .count();
+    assert_eq!(leftovers, 0);
+    // The files can be sent: queuing a message reads every one of a draft's back.
+    for draft in &drafts {
+        let outcome = engine
+            .send_draft(ACCOUNT, draft.id, Duration::from_secs(60))
+            .await;
+        assert!(outcome.is_ok(), "the draft's files all read back");
+    }
+    engine.shutdown(Duration::from_secs(1)).await;
+    assert_database_is_sound(&mail_database(&directory, ACCOUNT)).await
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_disk_that_refuses_the_write_stores_no_attachment_and_acknowledges_none() -> TestResult {
+    use std::os::unix::fs::PermissionsExt;
+
+    let directory = unique_directory("attach-full");
+    let _cleanup = RemoveOnDrop(directory.clone());
+    let engine = Engine::new(directory.clone());
+    engine
+        .open_account(ACCOUNT, profile("Gate", FULL_ACCESS))
+        .await?;
+    let draft = engine.save_draft(ACCOUNT, None, &gate_draft()).await?;
+    let add = |name: &'static str| {
+        engine.add_draft_attachment(
+            ACCOUNT,
+            draft,
+            name,
+            "application/octet-stream",
+            hotkey_engine::AttachmentSource::Bytes(gate_attachment(7)),
+        )
+    };
+    let tmp = directory
+        .join(ACCOUNT.0.to_string())
+        .join("attachments")
+        .join("tmp");
+    // A directory nothing can be created in stands in for a disk with no room.
+    std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o555))?;
+    if std::fs::File::create(tmp.join("probe")).is_ok() {
+        // Permissions do not bind this user (root): the simulation cannot run.
+        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755))?;
+        return Ok(());
+    }
+
+    let refused = add("first.bin").await;
+
+    assert_eq!(
+        refused.err(),
+        Some(hotkey_engine::Error::AttachmentStorageUnavailable)
+    );
+    assert!(engine.draft_attachments(ACCOUNT, draft).await?.is_empty());
+    assert!(stored_attachment_files(&directory).is_empty());
+
+    // Room comes back: the same attachment is accepted and the draft is intact.
+    std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755))?;
+    add("first.bin").await?;
+    assert_eq!(engine.draft_attachments(ACCOUNT, draft).await?.len(), 1);
+    assert_files_are_whole(&stored_attachment_files(&directory))?;
+    engine.shutdown(Duration::from_secs(1)).await;
+    assert_database_is_sound(&mail_database(&directory, ACCOUNT)).await
+}
+
 // ------------------------------------------------------------- several accounts
 
 /// A provider that always fails permanently.

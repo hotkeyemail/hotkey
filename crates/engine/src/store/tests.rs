@@ -671,6 +671,70 @@ async fn a_full_disk_refuses_the_write_whole_and_everything_stored_stays_intact(
 }
 
 #[tokio::test]
+async fn a_full_disk_refuses_a_download_with_its_raw_copy_and_attachments_whole() -> TestResult {
+    use crate::mime::AttachmentInfo;
+    use crate::raw_mime::RawCopy;
+
+    let directory = DisposableDirectory::new("disk-full-raw")?;
+    let (store, [inbox, ..]) = labelled_store(&directory.0).await?;
+    store.add_messages(&[message(1, &[inbox])]).await?;
+    limit_database_size(&store, true).await?;
+    // Bytes that do not compress, so the stored copy is as large as the message.
+    let noise: Vec<u8> = (0..600_000_u32)
+        .map(|n| u8::try_from(n.wrapping_mul(2_654_435_761) >> 24).unwrap_or(0))
+        .collect();
+    let raw = RawCopy::of(&noise);
+    let attachments = [AttachmentInfo {
+        part: 1,
+        file_name: "scan.pdf".into(),
+        content_type: "application/pdf".into(),
+        size: 590_000,
+        content_id: None,
+        inline: false,
+    }];
+    let download = super::Download {
+        raw: &raw,
+        attachments: &attachments,
+    };
+
+    let refused = store
+        .add_downloaded(&located(2, &[inbox], "big"), &download)
+        .await;
+
+    assert!(matches!(refused, Err(Error::SourceUnavailable)));
+    let counts: (i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT COUNT(*) FROM messages),
+                (SELECT COUNT(*) FROM message_raw),
+                (SELECT COUNT(*) FROM message_attachments)",
+    )
+    .fetch_one(&store.readers)
+    .await?;
+    assert_eq!(
+        counts,
+        (1, 0, 0),
+        "no message, raw copy or attachment row is half stored"
+    );
+
+    limit_database_size(&store, false).await?;
+    store
+        .add_downloaded(&located(2, &[inbox], "big"), &download)
+        .await?;
+    let counts: (i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT COUNT(*) FROM messages),
+                (SELECT COUNT(*) FROM message_raw),
+                (SELECT COUNT(*) FROM message_attachments)",
+    )
+    .fetch_one(&store.readers)
+    .await?;
+    assert_eq!(
+        counts,
+        (2, 1, 1),
+        "the same write succeeds once space returns"
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_body_downloaded_later_becomes_searchable_and_the_old_text_is_forgotten() -> TestResult {
     let directory = DisposableDirectory::new("search-update")?;
     let (store, [inbox, ..]) = labelled_store(&directory.0).await?;
