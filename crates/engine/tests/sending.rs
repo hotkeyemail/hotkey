@@ -28,12 +28,12 @@ fn settings() -> SyncSettings {
     }
 }
 
-async fn pass(engine: &Engine, provider: &FakeProvider) -> Result<(), SyncFailure> {
+async fn pass(engine: &Engine, provider: &Arc<FakeProvider>) -> Result<(), SyncFailure> {
     engine.synchronize_once(ACCOUNT, provider, settings()).await
 }
 
-async fn setup() -> Result<(TestEngine, FakeProvider), Box<dyn std::error::Error>> {
-    let provider = FakeProvider::new(Shape::Labels);
+async fn setup() -> Result<(TestEngine, Arc<FakeProvider>), Box<dyn std::error::Error>> {
+    let provider = Arc::new(FakeProvider::new(Shape::Labels));
     provider.enable_sending();
     let test = TestEngine::new();
     test.engine
@@ -351,7 +351,7 @@ async fn nothing_new_is_sent_while_an_earlier_attempt_is_unresolved() -> TestRes
 
 #[tokio::test]
 async fn a_provider_that_cannot_send_leaves_the_message_queued() -> TestResult {
-    let provider = FakeProvider::new(Shape::Labels);
+    let provider = Arc::new(FakeProvider::new(Shape::Labels));
     let test = TestEngine::new();
     test.engine
         .open_account(ACCOUNT, profile("Test", provider.capabilities()))
@@ -409,7 +409,7 @@ async fn recipients_and_size_are_validated_before_anything_is_queued() -> TestRe
 
 #[tokio::test]
 async fn an_account_without_an_address_cannot_send() -> TestResult {
-    let provider = FakeProvider::new(Shape::Labels);
+    let provider = Arc::new(FakeProvider::new(Shape::Labels));
     let test = TestEngine::new();
     test.engine
         .open_account(
@@ -525,7 +525,6 @@ async fn unsent_mail_is_counted_for_the_removal_warning() -> TestResult {
 #[tokio::test]
 async fn the_worker_sends_when_the_window_ends_without_waiting_for_the_next_poll() -> TestResult {
     let (test, provider) = setup().await?;
-    let provider = Arc::new(provider);
     let hour_between_polls = SyncSettings {
         poll_interval: Duration::from_secs(3600),
         ..settings()

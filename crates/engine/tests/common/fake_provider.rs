@@ -55,8 +55,13 @@ struct State {
     failed_raw: Option<(String, ProviderError)>,
     header_requests: Vec<String>,
     raw_requests: Vec<String>,
+    raw_overrides: BTreeMap<String, Vec<u8>>,
     recent_cutoffs: Vec<i64>,
     expire_recent_page: bool,
+    inbox_first: bool,
+    fail_list_page: Option<usize>,
+    inbox_pages: Vec<Option<String>>,
+    mailbox_counts: Option<hotkey_engine::provider::RemoteMailboxCounts>,
     push_enabled: bool,
     reject_next_apply: bool,
     lose_next_reply: bool,
@@ -133,6 +138,42 @@ pub fn raw_message(subject: &str, reference: &str) -> Vec<u8> {
 }
 
 impl FakeProvider {
+    pub fn set_raw(&self, reference: &str, raw: Vec<u8>) {
+        self.with_state(|state| {
+            state.raw_overrides.insert(reference.to_owned(), raw);
+        });
+    }
+    pub fn join_thread(&self, reference: &str, thread: &str) {
+        self.with_state(|state| {
+            if let Some(message) = state
+                .messages
+                .iter_mut()
+                .find(|message| message.reference == reference)
+            {
+                message.thread = Some(thread.to_owned());
+            }
+        });
+    }
+    pub fn enable_inbox_first(&self) {
+        self.with_state(|state| state.inbox_first = true);
+    }
+    pub fn fail_listing_once(&self, page: usize) {
+        self.with_state(|state| state.fail_list_page = Some(page));
+    }
+    pub fn inbox_pages(&self) -> Vec<Option<String>> {
+        self.with_state(|state| state.inbox_pages.clone())
+    }
+    pub fn report_counts(&self, conversations: u32, unread: u32) {
+        self.with_state(|state| {
+            state.mailbox_counts = Some(hotkey_engine::provider::RemoteMailboxCounts {
+                messages: conversations,
+                messages_unread: unread,
+                conversations: Some(conversations),
+                conversations_unread: Some(unread),
+            })
+        });
+    }
+
     pub fn new(shape: Shape) -> Self {
         Self {
             shape,
@@ -812,6 +853,26 @@ impl MailProvider for FakeProvider {
         })
     }
 
+    fn mailbox_counts<'a>(
+        &'a self,
+        _reference: &'a str,
+    ) -> ProviderFuture<'a, Option<hotkey_engine::provider::RemoteMailboxCounts>> {
+        Box::pin(async move { Ok(self.with_state(|state| state.mailbox_counts)) })
+    }
+    fn inbox_list<'a>(
+        &'a self,
+        scope: &'a str,
+        page: Option<&'a str>,
+        limit: u32,
+    ) -> ProviderFuture<'a, Option<ListedPage>> {
+        Box::pin(async move {
+            if !self.with_state(|state| state.inbox_first) {
+                return Ok(None);
+            }
+            self.with_state(|state| state.inbox_pages.push(page.map(str::to_owned)));
+            self.list(scope, page, limit).await.map(Some)
+        })
+    }
     fn list<'a>(
         &'a self,
         scope: &'a str,
@@ -823,6 +884,16 @@ impl MailProvider for FakeProvider {
             let start: usize = page
                 .map_or(Ok(0), str::parse)
                 .map_err(|_| ProviderError::Failed)?;
+            if self.with_state(|state| {
+                if state.fail_list_page == Some(start) {
+                    state.fail_list_page = None;
+                    true
+                } else {
+                    false
+                }
+            }) {
+                return Err(ProviderError::Temporary);
+            }
             let limit = usize::try_from(limit).map_err(|_| ProviderError::Failed)?;
             let messages = self.messages_in(scope);
             let end = (start + limit).min(messages.len());
@@ -964,6 +1035,9 @@ impl MailProvider for FakeProvider {
                     let error = *error;
                     state.failed_raw = None;
                     return Err(error);
+                }
+                if let Some(raw) = state.raw_overrides.get(reference) {
+                    return Ok(raw.clone());
                 }
                 state
                     .messages

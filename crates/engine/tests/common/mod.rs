@@ -6,6 +6,7 @@
 
 pub mod bulk_provider;
 pub mod fake_provider;
+pub mod sim_gmail;
 
 use std::error::Error as StdError;
 use std::path::PathBuf;

@@ -32,7 +32,7 @@ async fn connected(
         .open_account(ACCOUNT, profile("Test", provider.capabilities()))
         .await?;
     test.engine
-        .synchronize_once(ACCOUNT, provider.as_ref(), SyncSettings::default())
+        .synchronize_once(ACCOUNT, &provider, SyncSettings::default())
         .await?;
     test.engine
         .start_sync(

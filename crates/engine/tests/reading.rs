@@ -2,6 +2,7 @@
 //! snippet list rows carry in place of a body, and asking for a missing body.
 mod common;
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use common::fake_provider::{FakeProvider, Shape};
@@ -65,6 +66,7 @@ async fn list_rows_carry_a_bounded_snippet_and_the_single_message_carries_the_re
 fn staged_settings() -> SyncSettings {
     SyncSettings {
         recent_messages: 0,
+        first_batch_messages: 1_000,
         recent_window: Duration::MAX,
         page_size: 1,
         ..SyncSettings::default()
@@ -73,7 +75,7 @@ fn staged_settings() -> SyncSettings {
 
 #[tokio::test]
 async fn a_requested_body_is_downloaded_before_the_rest_of_the_backlog() -> TestResult {
-    let provider = FakeProvider::new(Shape::Labels);
+    let provider = Arc::new(FakeProvider::new(Shape::Labels));
     provider.enable_staged_fetch();
     provider.deliver("old", "Older", 10);
     provider.deliver("new", "Newer", 20);
@@ -96,9 +98,15 @@ async fn a_requested_body_is_downloaded_before_the_rest_of_the_backlog() -> Test
     assert!(!incomplete.body_complete);
     assert!(incomplete.body.is_empty());
 
+    // The person's own request is served by the foreground lane of a pass, which
+    // runs before any backfill: with backfill paused, only the opened body arrives.
     test.engine.request_body(ACCOUNT, older).await?;
+    let backfill_paused = SyncSettings {
+        backfill_pages_per_pass: 0,
+        ..staged_settings()
+    };
     test.engine
-        .synchronize_once(ACCOUNT, &provider, staged_settings())
+        .synchronize_once(ACCOUNT, &provider, backfill_paused)
         .await?;
 
     assert!(test.engine.message(ACCOUNT, older).await?.body_complete);

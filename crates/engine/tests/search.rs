@@ -2,6 +2,7 @@
 //! that hostile input can never break it.
 mod common;
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use common::fake_provider::{FakeProvider, Shape};
@@ -206,7 +207,7 @@ async fn the_limit_is_respected_and_clamped() -> TestResult {
 #[tokio::test]
 async fn deleting_mail_on_the_provider_removes_it_from_search_and_coverage_is_reported()
 -> TestResult {
-    let provider = FakeProvider::new(Shape::Labels);
+    let provider = Arc::new(FakeProvider::new(Shape::Labels));
     provider.deliver("m1", "Tracking number 4711", 10);
     let test = TestEngine::new();
     test.engine

@@ -20,6 +20,7 @@ const SHAPES: [Shape; 2] = [Shape::Labels, Shape::Folders];
 fn settings() -> SyncSettings {
     SyncSettings {
         recent_messages: 2,
+        first_batch_messages: 1_000,
         recent_window: Duration::from_secs(30 * 24 * 60 * 60),
         page_size: 2,
         backfill_pages_per_pass: 1,
@@ -27,10 +28,13 @@ fn settings() -> SyncSettings {
         max_backoff: Duration::from_secs(1),
         uncertain_recheck_interval: Duration::from_secs(60),
         draft_push_delay: Duration::from_secs(5),
+        ..SyncSettings::default()
     }
 }
 
-async fn engine_for(provider: &FakeProvider) -> Result<TestEngine, Box<dyn std::error::Error>> {
+async fn engine_for(
+    provider: &Arc<FakeProvider>,
+) -> Result<TestEngine, Box<dyn std::error::Error>> {
     let test = TestEngine::new();
     test.engine
         .open_account(ACCOUNT, profile("Synced", provider.capabilities()))
@@ -48,14 +52,14 @@ async fn inbox_subjects(engine: &Engine) -> Result<Vec<String>, Box<dyn std::err
         .collect())
 }
 
-async fn sync(engine: &Engine, provider: &FakeProvider) -> Result<(), SyncFailure> {
+async fn sync(engine: &Engine, provider: &Arc<FakeProvider>) -> Result<(), SyncFailure> {
     engine.synchronize_once(ACCOUNT, provider, settings()).await
 }
 
 #[tokio::test]
 async fn the_first_sync_shows_recent_mail_and_backfill_fills_in_history() -> TestResult {
     for shape in SHAPES {
-        let provider = FakeProvider::new(shape);
+        let provider = Arc::new(FakeProvider::new(shape));
         for number in 1..=5 {
             provider.deliver(
                 &format!("m{number}"),
@@ -100,7 +104,7 @@ async fn the_first_sync_shows_recent_mail_and_backfill_fills_in_history() -> Tes
 
 #[tokio::test]
 async fn priority_sync_counts_conversations_and_imports_every_message_in_each() -> TestResult {
-    let provider = FakeProvider::new(Shape::Labels);
+    let provider = Arc::new(FakeProvider::new(Shape::Labels));
     for number in 1..=5 {
         provider.deliver(
             &format!("m{number}"),
@@ -131,7 +135,7 @@ async fn priority_sync_counts_conversations_and_imports_every_message_in_each() 
 #[tokio::test]
 async fn later_passes_pick_up_new_read_and_deleted_mail() -> TestResult {
     for shape in SHAPES {
-        let provider = FakeProvider::new(shape);
+        let provider = Arc::new(FakeProvider::new(shape));
         provider.deliver("m1", "First", 10);
         provider.deliver("m2", "Second", 20);
         let test = engine_for(&provider).await?;
@@ -160,7 +164,7 @@ async fn later_passes_pick_up_new_read_and_deleted_mail() -> TestResult {
 #[tokio::test]
 async fn failed_history_page_replays_prior_pages_without_duplicates() -> TestResult {
     for shape in SHAPES {
-        let provider = FakeProvider::new(shape);
+        let provider = Arc::new(FakeProvider::new(shape));
         provider.deliver("m1", "First", 10);
         let test = engine_for(&provider).await?;
         sync(&test.engine, &provider).await?;
@@ -184,7 +188,7 @@ async fn failed_history_page_replays_prior_pages_without_duplicates() -> TestRes
 #[tokio::test]
 async fn an_expired_cursor_rereads_the_scope_without_duplicates() -> TestResult {
     for shape in SHAPES {
-        let provider = FakeProvider::new(shape);
+        let provider = Arc::new(FakeProvider::new(shape));
         provider.deliver("m1", "First", 10);
         let test = engine_for(&provider).await?;
         sync(&test.engine, &provider).await?;
@@ -212,7 +216,7 @@ async fn an_expired_cursor_rereads_the_scope_without_duplicates() -> TestResult 
 #[tokio::test]
 async fn expired_cursor_removes_disappeared_copies_and_marks_pending_work_obsolete() -> TestResult {
     for shape in SHAPES {
-        let provider = FakeProvider::new(shape);
+        let provider = Arc::new(FakeProvider::new(shape));
         provider.deliver("m1", "Deleted", 10);
         provider.deliver("m2", "Pending", 20);
         let test = engine_for(&provider).await?;
@@ -258,7 +262,7 @@ async fn expired_cursor_removes_disappeared_copies_and_marks_pending_work_obsole
 #[tokio::test]
 async fn a_local_change_the_provider_has_not_seen_survives_a_sync() -> TestResult {
     for shape in SHAPES {
-        let provider = FakeProvider::new(shape);
+        let provider = Arc::new(FakeProvider::new(shape));
         provider.deliver("m1", "Keep archived", 10);
         let test = engine_for(&provider).await?;
         sync(&test.engine, &provider).await?;
@@ -298,7 +302,7 @@ async fn a_local_change_the_provider_has_not_seen_survives_a_sync() -> TestResul
 #[tokio::test]
 async fn a_failed_pass_keeps_what_it_stored_and_the_next_pass_continues() -> TestResult {
     for shape in SHAPES {
-        let provider = FakeProvider::new(shape);
+        let provider = Arc::new(FakeProvider::new(shape));
         provider.deliver("m1", "First", 10);
         let test = engine_for(&provider).await?;
         sync(&test.engine, &provider).await?;
@@ -339,11 +343,12 @@ async fn the_worker_reports_passes_and_stops_when_credentials_are_rejected() -> 
             observer,
         )
         .await?;
+    // Keeping up with the provider reports its work and then the account as
+    // synchronized; history downloads after that, on its own schedule.
     tokio::time::timeout(Duration::from_secs(5), async {
         for activity in [
             SyncActivity::CheckingMailboxes,
             SyncActivity::DownloadingInbox,
-            SyncActivity::DownloadingRecentHeaders,
         ] {
             assert_eq!(
                 received.recv().await,
@@ -428,7 +433,7 @@ async fn a_stalled_provider_does_not_prevent_worker_shutdown() -> TestResult {
 
 #[tokio::test]
 async fn zero_page_size_is_rejected() -> TestResult {
-    let provider = FakeProvider::new(Shape::Labels);
+    let provider = Arc::new(FakeProvider::new(Shape::Labels));
     let test = engine_for(&provider).await?;
     let mut invalid = settings();
     invalid.page_size = 0;
@@ -466,23 +471,31 @@ async fn worker_continues_backfill_without_waiting_for_the_next_poll() -> TestRe
                 if matches!(
                     event,
                     SyncEvent::Activity(SyncActivity::DownloadingOlderMail)
-                        | SyncEvent::Synchronized
                 ) {
                     let _ = events.send(event);
                 }
             }),
         )
         .await?;
+    // One page of older mail at a time, back to back: the hour-long poll interval
+    // is never waited out.
     tokio::time::timeout(Duration::from_secs(5), async {
         for _ in 0..3 {
             assert_eq!(
                 received.recv().await,
                 Some(SyncEvent::Activity(SyncActivity::DownloadingOlderMail))
             );
-            assert_eq!(received.recv().await, Some(SyncEvent::Synchronized));
         }
     })
     .await?;
+    // The activity is reported as a page starts, so the last page lands a moment later.
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while test.engine.stored_message_count(ACCOUNT).await? < 3 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        Ok::<_, hotkey_engine::Error>(())
+    })
+    .await??;
     assert_eq!(inbox_subjects(&test.engine).await?.len(), 3);
     test.engine.stop_sync(ACCOUNT).await;
     Ok(())
@@ -491,7 +504,7 @@ async fn worker_continues_backfill_without_waiting_for_the_next_poll() -> TestRe
 #[tokio::test]
 async fn recent_headers_resume_after_restart_and_failed_bodies_are_retried() -> TestResult {
     for shape in SHAPES {
-        let provider = FakeProvider::new(shape);
+        let provider = Arc::new(FakeProvider::new(shape));
         provider.enable_staged_fetch();
         provider.deliver("m1", "First", 10);
         provider.deliver("m2", "Second", 20);
@@ -575,7 +588,7 @@ async fn recent_headers_resume_after_restart_and_failed_bodies_are_retried() -> 
 #[tokio::test]
 async fn a_body_deleted_during_fetch_does_not_stall_other_downloads() -> TestResult {
     for shape in SHAPES {
-        let provider = FakeProvider::new(shape);
+        let provider = Arc::new(FakeProvider::new(shape));
         provider.enable_staged_fetch();
         provider.deliver("m1", "Keep", 10);
         provider.deliver("m2", "Gone", 20);
@@ -602,7 +615,7 @@ async fn a_body_deleted_during_fetch_does_not_stall_other_downloads() -> TestRes
 #[tokio::test]
 async fn an_expired_recent_page_restarts_the_listing_without_duplicate_headers() -> TestResult {
     for shape in SHAPES {
-        let provider = FakeProvider::new(shape);
+        let provider = Arc::new(FakeProvider::new(shape));
         provider.enable_staged_fetch();
         provider.deliver("m1", "First", 10);
         provider.deliver("m2", "Second", 20);
@@ -644,7 +657,7 @@ async fn pausing_backfill_keeps_incremental_changes_running() -> TestResult {
         ..configuration
     };
     test.engine
-        .synchronize_once(ACCOUNT, provider.as_ref(), initial)
+        .synchronize_once(ACCOUNT, &provider, initial)
         .await?;
     provider.deliver("m3", "Just arrived", 30);
     let (events, mut received) = mpsc::unbounded_channel();
@@ -674,12 +687,13 @@ async fn pausing_backfill_keeps_incremental_changes_running() -> TestResult {
 
     test.engine.set_backfill_paused(ACCOUNT, false).await;
     assert!(!test.engine.backfill_paused(ACCOUNT).await);
+    // History is not reported as a pass; coverage is how it shows.
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
-            assert_eq!(received.recv().await, Some(SyncEvent::Synchronized));
             if test.engine.sync_coverage(ACCOUNT).await? == hotkey_engine::SyncCoverage::Complete {
                 return Ok::<_, hotkey_engine::Error>(());
             }
+            tokio::time::sleep(Duration::from_millis(20)).await;
         }
     })
     .await??;
@@ -822,5 +836,270 @@ async fn shutdown_aborts_a_hung_worker_at_the_deadline_and_keeps_mail() -> TestR
         .await?;
     let page = relaunched.inbox(ACCOUNT, PageRequest::newest(10)?).await?;
     assert_eq!(page.total, 3);
+    Ok(())
+}
+
+#[tokio::test]
+async fn inbox_header_batch_resumes_after_failure_and_restart_and_stops_at_limit() -> TestResult {
+    let provider = Arc::new(FakeProvider::new(Shape::Labels));
+    provider.enable_staged_fetch();
+    provider.enable_inbox_first();
+    for number in 1..=8 {
+        provider.deliver(&format!("m{number}"), &format!("Message {number}"), number);
+    }
+    let test = engine_for(&provider).await?;
+    let settings = SyncSettings {
+        recent_messages: 0,
+        first_batch_messages: 5,
+        page_size: 2,
+        ..settings()
+    };
+    test.engine
+        .synchronize_once(ACCOUNT, &provider, settings)
+        .await?;
+    assert_eq!(test.engine.stored_message_count(ACCOUNT).await?, 2);
+    provider.fail_listing_once(2);
+    assert_eq!(
+        test.engine
+            .synchronize_once(ACCOUNT, &provider, settings)
+            .await,
+        Err(SyncFailure::Provider(ProviderError::Temporary))
+    );
+    let reopened = Engine::new(test.accounts_directory.clone());
+    reopened
+        .open_account(ACCOUNT, profile("Synced", provider.capabilities()))
+        .await?;
+    reopened
+        .synchronize_once(ACCOUNT, &provider, settings)
+        .await?;
+    reopened
+        .synchronize_once(ACCOUNT, &provider, settings)
+        .await?;
+    assert_eq!(reopened.stored_message_count(ACCOUNT).await?, 5);
+    assert_eq!(
+        provider.inbox_pages(),
+        [None, Some("2".into()), Some("2".into()), Some("4".into())]
+    );
+    let page = reopened.inbox(ACCOUNT, PageRequest::newest(10)?).await?;
+    assert!(page.messages.iter().all(|message| !message.body_complete));
+    Ok(())
+}
+
+#[tokio::test]
+async fn failed_reconciliation_listing_keeps_even_copies_absent_from_the_first_page() -> TestResult
+{
+    let provider = Arc::new(FakeProvider::new(Shape::Labels));
+    provider.deliver("gone", "Keep until listing completes", 1);
+    let test = engine_for(&provider).await?;
+    sync(&test.engine, &provider).await?;
+    provider.delete("gone");
+    for number in 0..501 {
+        provider.deliver(&format!("m{number}"), "Replacement", number + 10);
+    }
+    provider.expire_cursors();
+    provider.fail_listing_once(500);
+    assert_eq!(
+        sync(&test.engine, &provider).await,
+        Err(SyncFailure::Provider(ProviderError::Temporary))
+    );
+    assert_eq!(
+        inbox_subjects(&test.engine).await?,
+        ["Keep until listing completes"]
+    );
+    sync(&test.engine, &provider).await?;
+    assert!(
+        !inbox_subjects(&test.engine)
+            .await?
+            .contains(&"Keep until listing completes".into())
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn provider_counts_cover_unloaded_mail_and_project_queued_read_and_archive() -> TestResult {
+    use hotkey_engine::ConversationScope;
+    let provider = Arc::new(FakeProvider::new(Shape::Labels));
+    provider.deliver("m1", "One", 1);
+    provider.report_counts(100, 50);
+    let test = engine_for(&provider).await?;
+    let settings = SyncSettings {
+        backfill_pages_per_pass: 0,
+        ..settings()
+    };
+    test.engine
+        .synchronize_once(ACCOUNT, &provider, settings)
+        .await?;
+    let scope = ConversationScope::Mailbox {
+        account: ACCOUNT,
+        mailbox: None,
+    };
+    let page = test
+        .engine
+        .conversation_page(scope, PageRequest::newest(10)?)
+        .await?;
+    assert_eq!(page.total, 100);
+    let target = MessageTarget {
+        account_id: ACCOUNT,
+        message_id: page.conversations[0].latest.id,
+    };
+    let _ = test
+        .engine
+        .execute(Command {
+            target,
+            change: Change::SetUnread(false),
+        })
+        .await?;
+    let inbox = test
+        .engine
+        .mailboxes(ACCOUNT)
+        .await?
+        .into_iter()
+        .find(|mailbox| mailbox.role == Some(hotkey_engine::Role::Inbox))
+        .expect("inbox");
+    assert_eq!(
+        test.engine
+            .unread_counts(ACCOUNT)
+            .await?
+            .into_iter()
+            .find(|count| count.mailbox == inbox.id)
+            .expect("count")
+            .conversations,
+        49
+    );
+    let _ = test
+        .engine
+        .execute(Command {
+            target,
+            change: Change::Move(Folder::Archive),
+        })
+        .await?;
+    assert_eq!(
+        test.engine
+            .conversation_page(scope, PageRequest::newest(10)?)
+            .await?
+            .total,
+        99
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn archiving_one_message_of_a_thread_keeps_the_provider_conversation_count() -> TestResult {
+    use hotkey_engine::ConversationScope;
+    let provider = Arc::new(FakeProvider::new(Shape::Labels));
+    provider.deliver("m1", "One", 1);
+    provider.deliver("m2", "Two", 2);
+    provider.join_thread("m2", "thread-m1");
+    provider.report_counts(100, 50);
+    let test = engine_for(&provider).await?;
+    test.engine
+        .synchronize_once(
+            ACCOUNT,
+            &provider,
+            SyncSettings {
+                backfill_pages_per_pass: 0,
+                ..settings()
+            },
+        )
+        .await?;
+    let scope = ConversationScope::Mailbox {
+        account: ACCOUNT,
+        mailbox: None,
+    };
+    let page = test
+        .engine
+        .conversation_page(scope, PageRequest::newest(10)?)
+        .await?;
+    assert_eq!(page.conversations.len(), 1);
+    let outcome = test
+        .engine
+        .execute(Command {
+            target: MessageTarget {
+                account_id: ACCOUNT,
+                message_id: page.conversations[0].latest.id,
+            },
+            change: Change::Move(Folder::Archive),
+        })
+        .await?;
+    assert!(matches!(outcome, Outcome::Recorded { .. }));
+    assert_eq!(
+        test.engine
+            .conversation_page(scope, PageRequest::newest(10)?)
+            .await?
+            .total,
+        100
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn synthetic_large_thread_malformed_mime_and_attachment_survive_the_real_import_path()
+-> TestResult {
+    for shape in SHAPES {
+        let provider = Arc::new(FakeProvider::new(shape));
+        for number in 0..128 {
+            let reference = format!("m{number}");
+            provider.deliver(&reference, "Large thread", number);
+            if matches!(shape, Shape::Labels) {
+                provider.join_thread(&reference, "large-thread");
+            }
+        }
+        provider.deliver("malformed", "Malformed", 200);
+        provider.set_raw(
+            "malformed",
+            b"broken header\xff\x00\r\n\r\nSynthetic malformed body".to_vec(),
+        );
+        provider.deliver("attachment", "Attachment", 201);
+        let attachment = format!(
+            "From: Fixture <sender@example.test>\r\nSubject: Attachment\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=fixture\r\n\r\n--fixture\r\nContent-Type: text/plain\r\n\r\nVisible body\r\n--fixture\r\nContent-Type: application/octet-stream\r\nContent-Disposition: attachment; filename=synthetic.bin\r\nContent-Transfer-Encoding: base64\r\n\r\n{}\r\n--fixture--\r\n",
+            "QUJD".repeat(512 * 1024)
+        );
+        provider.set_raw("attachment", attachment.into_bytes());
+        let test = engine_for(&provider).await?;
+        test.engine
+            .synchronize_once(
+                ACCOUNT,
+                &provider,
+                SyncSettings {
+                    recent_messages: 130,
+                    page_size: 50,
+                    ..settings()
+                },
+            )
+            .await?;
+        assert_eq!(test.engine.stored_message_count(ACCOUNT).await?, 130);
+        let newest = test
+            .engine
+            .inbox(ACCOUNT, PageRequest::newest(1)?)
+            .await?
+            .messages
+            .remove(0);
+        assert_eq!(newest.subject, "Attachment");
+        assert_eq!(
+            test.engine.message(ACCOUNT, newest.id).await?.body.trim(),
+            "Visible body"
+        );
+        if matches!(shape, Shape::Labels) {
+            let page = test
+                .engine
+                .conversation_page(
+                    hotkey_engine::ConversationScope::Mailbox {
+                        account: ACCOUNT,
+                        mailbox: None,
+                    },
+                    PageRequest::newest(10)?,
+                )
+                .await?;
+            assert_eq!(page.total, 3);
+            assert_eq!(
+                page.conversations
+                    .iter()
+                    .find(|conversation| conversation.latest.subject == "Large thread")
+                    .expect("thread")
+                    .message_count,
+                128
+            );
+        }
+    }
     Ok(())
 }

@@ -10,11 +10,12 @@ use hotkey_engine::{
     AccountId, Change, Command, Engine, Error, Folder, MessageTarget, OperationId, OperationState,
     Outcome, PageRequest, SyncFailure, SyncSettings,
 };
+use std::sync::Arc;
 
 const ACCOUNT: AccountId = AccountId(1);
 const SHAPES: [Shape; 2] = [Shape::Labels, Shape::Folders];
 
-async fn synchronize(engine: &Engine, provider: &FakeProvider) -> Result<(), SyncFailure> {
+async fn synchronize(engine: &Engine, provider: &Arc<FakeProvider>) -> Result<(), SyncFailure> {
     engine
         .synchronize_once(ACCOUNT, provider, SyncSettings::default())
         .await
@@ -22,8 +23,8 @@ async fn synchronize(engine: &Engine, provider: &FakeProvider) -> Result<(), Syn
 
 async fn setup(
     shape: Shape,
-) -> Result<(TestEngine, FakeProvider, MessageTarget), Box<dyn std::error::Error>> {
-    let provider = FakeProvider::new(shape);
+) -> Result<(TestEngine, Arc<FakeProvider>, MessageTarget), Box<dyn std::error::Error>> {
+    let provider = Arc::new(FakeProvider::new(shape));
     provider.deliver("m", "Fixture", 10);
     let test = TestEngine::new();
     test.engine
@@ -242,7 +243,6 @@ async fn recording_an_edit_wakes_the_worker_and_pulls_the_result() -> TestResult
 
     let (test, provider, target) = setup(Shape::Labels).await?;
     provider.enable_push();
-    let provider = Arc::new(provider);
     let (events, mut received) = mpsc::unbounded_channel();
     test.engine
         .start_sync(

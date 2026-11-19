@@ -26,12 +26,12 @@ fn settings() -> SyncSettings {
     }
 }
 
-async fn pass(engine: &Engine, provider: &FakeProvider) -> Result<(), SyncFailure> {
+async fn pass(engine: &Engine, provider: &Arc<FakeProvider>) -> Result<(), SyncFailure> {
     engine.synchronize_once(ACCOUNT, provider, settings()).await
 }
 
-async fn setup() -> Result<(TestEngine, FakeProvider), Box<dyn std::error::Error>> {
-    let provider = FakeProvider::new(Shape::Labels);
+async fn setup() -> Result<(TestEngine, Arc<FakeProvider>), Box<dyn std::error::Error>> {
+    let provider = Arc::new(FakeProvider::new(Shape::Labels));
     provider.enable_sending();
     provider.enable_drafts();
     let test = TestEngine::new();
@@ -399,7 +399,7 @@ async fn a_message_written_without_a_draft_comes_back_as_one_on_undo() -> TestRe
 
 #[tokio::test]
 async fn a_provider_without_drafts_keeps_them_on_this_device() -> TestResult {
-    let provider = FakeProvider::new(Shape::Labels);
+    let provider = Arc::new(FakeProvider::new(Shape::Labels));
     let test = TestEngine::new();
     test.engine
         .open_account(ACCOUNT, profile("Test", provider.capabilities()))
@@ -432,7 +432,6 @@ async fn unsynced_drafts_are_counted_for_the_removal_warning() -> TestResult {
 async fn the_worker_pushes_a_draft_when_it_has_been_left_alone_without_waiting_for_a_poll()
 -> TestResult {
     let (test, provider) = setup().await?;
-    let provider = Arc::new(provider);
     let hour_between_polls = SyncSettings {
         poll_interval: Duration::from_secs(3600),
         draft_push_delay: Duration::from_millis(300),

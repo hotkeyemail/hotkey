@@ -212,7 +212,7 @@ async fn gate_child_sync() -> TestResult {
     engine
         .open_account(ACCOUNT, profile("Gate", FULL_ACCESS))
         .await?;
-    let provider = BulkProvider::new(SYNC_MESSAGES);
+    let provider = Arc::new(BulkProvider::new(SYNC_MESSAGES));
     println!("READY");
     for pass in 1_u64.. {
         engine
@@ -237,7 +237,7 @@ async fn an_interrupted_sync_resumes_without_losing_or_duplicating_mail() -> Tes
     engine
         .open_account(ACCOUNT, profile("Gate", FULL_ACCESS))
         .await?;
-    let provider = BulkProvider::new(SYNC_MESSAGES);
+    let provider = Arc::new(BulkProvider::new(SYNC_MESSAGES));
     for _ in 0..100 {
         engine
             .synchronize_once(ACCOUNT, &provider, gate_settings())
@@ -504,6 +504,7 @@ async fn measure_mixed_load() -> TestResult {
         }
         if iterations == 200 {
             provider.deliver(50);
+            engine.sync_now(ACCOUNT).await;
         }
         iterations += 1;
         let finished = engine.sync_coverage(ACCOUNT).await? == SyncCoverage::Complete
@@ -538,6 +539,26 @@ async fn measure_mixed_load() -> TestResult {
     relaunched.search(ACCOUNT, "account_id", 25).await?;
     let warm_search = timer.elapsed();
 
+    let mut conversations = Samples::default();
+    let mut unread_counts = Samples::default();
+    for _ in 0..100 {
+        let timer = Instant::now();
+        let page = relaunched
+            .conversation_page(
+                hotkey_engine::ConversationScope::Mailbox {
+                    account: ACCOUNT,
+                    mailbox: None,
+                },
+                PageRequest::newest(50)?,
+            )
+            .await?;
+        // BulkProvider assigns message n to thread n / 3 (IDs start at 1).
+        assert_eq!(u64::from(page.total), imported / 3 + 1);
+        conversations.record(timer);
+        let timer = Instant::now();
+        relaunched.unread_counts(ACCOUNT).await?;
+        unread_counts.record(timer);
+    }
     println!("\n=== storage gate: mixed load ===");
     println!(
         "hardware: {} | {} {} | {} build",
@@ -563,6 +584,14 @@ async fn measure_mixed_load() -> TestResult {
         imported as f64 / import_seconds
     );
     println!("{}", inbox.summary("inbox page (50)"));
+    println!(
+        "{}",
+        conversations.summary("conversation page (50), warm after reopen")
+    );
+    println!(
+        "{}",
+        unread_counts.summary("unread conversation counts, warm after reopen")
+    );
     println!("{}", search.summary("search 'report' (25)"));
     println!("{}", write.summary("durable organize write"));
     println!(
@@ -606,4 +635,83 @@ async fn measure_mixed_load() -> TestResult {
         "code-like identifiers are searchable"
     );
     assert_database_is_sound(&database).await
+}
+
+/// Re-measures queries without repeating the durable import after a query-plan fix.
+/// The directory must be a preserved synthetic BulkProvider gate dataset.
+#[tokio::test]
+#[ignore = "requires HOTKEY_GATE_ROOT pointing to a synthetic storage-gate database"]
+async fn measure_completed_gate_queries() -> TestResult {
+    use hotkey_engine::ConversationScope;
+    let directory = PathBuf::from(std::env::var("HOTKEY_GATE_ROOT")?);
+    if !directory.is_absolute() || !mail_database(&directory, ACCOUNT).is_file() {
+        return Err(
+            "HOTKEY_GATE_ROOT must be an absolute path to an existing synthetic gate dataset"
+                .into(),
+        );
+    }
+    let engine = Engine::new(directory.clone());
+    let started = Instant::now();
+    engine
+        .open_account(ACCOUNT, profile("Gate", FULL_ACCESS))
+        .await?;
+    let opened = started.elapsed();
+    let messages = engine.stored_message_count(ACCOUNT).await?;
+    assert!(
+        messages >= 100_000,
+        "use the complete 100,000-message gate fixture"
+    );
+    assert_eq!(engine.sync_coverage(ACCOUNT).await?, SyncCoverage::Complete);
+    let scope = ConversationScope::Mailbox {
+        account: ACCOUNT,
+        mailbox: None,
+    };
+    let started = Instant::now();
+    let first = engine
+        .conversation_page(scope, PageRequest::newest(50)?)
+        .await?;
+    let cold = started.elapsed();
+    assert_eq!(first.total, messages / 3 + 1);
+    let (mut conversations, mut filtered, mut unread, mut search) = (
+        Samples::default(),
+        Samples::default(),
+        Samples::default(),
+        Samples::default(),
+    );
+    for _ in 0..100 {
+        let started = Instant::now();
+        let page = engine
+            .conversation_page(scope, PageRequest::newest(50)?)
+            .await?;
+        conversations.record(started);
+        assert_eq!(page.total, first.total);
+        let started = Instant::now();
+        engine
+            .conversation_page(scope, PageRequest::newest(50)?.unread_only(true))
+            .await?;
+        filtered.record(started);
+        let started = Instant::now();
+        assert!(!engine.unread_counts(ACCOUNT).await?.is_empty());
+        unread.record(started);
+        let started = Instant::now();
+        assert!(
+            !engine
+                .search(ACCOUNT, "report", 25)
+                .await?
+                .messages
+                .is_empty()
+        );
+        search.record(started);
+    }
+    assert_database_is_sound(&mail_database(&directory, ACCOUNT)).await?;
+    println!(
+        "synthetic messages={messages} conversations={} open={opened:?} first_page={cold:?}",
+        first.total
+    );
+    println!("{}", conversations.summary("conversation page (50)"));
+    println!("{}", filtered.summary("unread conversation page (50)"));
+    println!("{}", unread.summary("unread conversation counts"));
+    println!("{}", search.summary("search report (25)"));
+    engine.shutdown(Duration::from_secs(10)).await;
+    Ok(())
 }
