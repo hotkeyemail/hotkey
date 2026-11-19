@@ -92,6 +92,8 @@ pub struct BudgetSnapshot {
     pub throttles: u32,
     /// Time requests spent waiting for the budget since it was created.
     pub waited: Duration,
+    /// The same wait split by lane, indexed by [`Lane::index`].
+    pub waited_by_lane: [Duration; 3],
 }
 
 /// The slowest the rate may fall, as a share of the normal rate.
@@ -122,7 +124,7 @@ struct State {
     last_recovery: Instant,
     consecutive_throttles: u32,
     throttles: u32,
-    waited: Duration,
+    waited: [Duration; 3],
 }
 
 /// One account's request budget. Share it behind an `Arc`.
@@ -148,7 +150,7 @@ impl RequestBudget {
                 last_recovery: now,
                 consecutive_throttles: 0,
                 throttles: 0,
-                waited: Duration::ZERO,
+                waited: [Duration::ZERO; 3],
             }),
         }
     }
@@ -176,7 +178,8 @@ impl RequestBudget {
         let waited = started.elapsed();
         if !waited.is_zero() {
             let mut state = self.lock();
-            state.waited = state.waited.saturating_add(waited);
+            let slot = &mut state.waited[lane.index()];
+            *slot = slot.saturating_add(waited);
         }
     }
 
@@ -197,7 +200,8 @@ impl RequestBudget {
             units_per_minute: float_to_units_u32(state.rate_per_minute(self.config)),
             paused: state.paused_until.is_some_and(|until| until > now),
             throttles: state.throttles,
-            waited: state.waited,
+            waited: state.waited.iter().sum(),
+            waited_by_lane: state.waited,
         }
     }
 
@@ -519,6 +523,12 @@ mod tests {
         budget.acquire(Lane::Incremental, 50).await;
         assert_eq!(started.elapsed(), Duration::from_millis(500));
         assert_eq!(budget.snapshot().waited, Duration::from_millis(500));
+        let by_lane = budget.snapshot().waited_by_lane;
+        assert_eq!(
+            by_lane[Lane::Incremental.index()],
+            Duration::from_millis(500)
+        );
+        assert_eq!(by_lane[Lane::Foreground.index()], Duration::ZERO);
     }
 
     #[tokio::test(start_paused = true)]

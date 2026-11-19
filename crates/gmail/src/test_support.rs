@@ -387,6 +387,9 @@ mod emulator_tests {
             (metrics.requests, metrics.quota_units, metrics.throttled),
             (6, 6, 4)
         );
+        let by_lane = |lane: hotkey_engine::budget::Lane| metrics.lanes[lane.index()].requests;
+        assert_eq!(by_lane(hotkey_engine::budget::Lane::Incremental), 6);
+        assert_eq!(by_lane(hotkey_engine::budget::Lane::Backfill), 0);
         assert_eq!(fake.finish().len(), 6);
     }
 }

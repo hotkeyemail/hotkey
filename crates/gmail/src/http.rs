@@ -292,7 +292,7 @@ impl Gmail {
             // A cancelled caller can drop its future while this call finishes, so the
             // places live with the HTTP call rather than with the caller.
             let _slots = slots;
-            let mut measurement = metrics.measure(units);
+            let mut measurement = metrics.measure(lane, units);
             let authorization = format!("Bearer {token}");
             let sent = match method {
                 Method::Get => {
