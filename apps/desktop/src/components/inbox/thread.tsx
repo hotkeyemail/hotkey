@@ -5,6 +5,7 @@ import { expansionFor, threadQuery } from "../../lib/conversations";
 import { describeError } from "../../lib/error";
 import { useRequestMessageBody } from "../../lib/mail";
 import type { EmailAddress, MessageDetail } from "../../lib/tauri/generated/bindings";
+import { MessageAttachments } from "./attachments";
 import {
   bodyPreview,
   messageTime,
@@ -112,6 +113,11 @@ function ThreadMessage({ accountId, message, expanded, toggle }: ThreadMessagePr
         <>
           <Recipients to={message.to} cc={message.cc} />
           <MessageBody accountId={accountId} message={message} />
+          <MessageAttachments
+            accountId={accountId}
+            messageId={message.id}
+            ready={message.bodyComplete}
+          />
         </>
       )}
     </li>

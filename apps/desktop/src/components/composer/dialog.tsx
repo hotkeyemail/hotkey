@@ -2,6 +2,7 @@ import { Button, Dialog, Input, Label } from "@hotkey/ui";
 import { ArrowUpRightIcon as ArrowUpRight } from "@hotkey/ui/icons";
 import { useQuery } from "@tanstack/react-query";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { draftAttachmentsQuery } from "../../lib/attachments";
 import { type ComposerSnapshot, saveStatusLabel } from "../../lib/composer";
 import { draftsQuery, isOnProvider } from "../../lib/drafts";
 import { useAccounts } from "../../lib/mail";
@@ -10,6 +11,7 @@ import { describeOutgoingError, useSendDraft } from "../../lib/outgoing";
 import { type CommandId, catalog } from "../../lib/shortcuts/core";
 import { useShortcuts } from "../shortcuts/provider";
 import { useUiPreferences } from "../ui-preferences";
+import { ComposerAttachments } from "./attachments";
 import { useComposerControls, useComposerState } from "./provider";
 
 // The editor library is only needed once someone composes, so it stays out of startup.
@@ -57,6 +59,10 @@ function Composer({ composer }: { composer: ComposerSnapshot }) {
   // The editor starts from the text at the time the dialog opens and owns it from then on.
   const [initialBody] = useState(draft.body);
   const sender = accounts.find((account) => account.id === composer.accountId);
+  // The attached files belong to this account's stored draft, so they do not follow a
+  // message to another account: the sender can change again once they are removed.
+  const attached = useQuery(draftAttachmentsQuery(composer.accountId, composer.draftId));
+  const hasFiles = (attached.data?.length ?? 0) > 0;
   // A reply goes out from the account it answers, so only a new message can change sender.
   const canChooseSender = accounts.length > 1 && draft.inReplyTo === null;
 
@@ -149,7 +155,8 @@ function Composer({ composer }: { composer: ComposerSnapshot }) {
             From
             <select
               value={composer.accountId}
-              disabled={busy}
+              disabled={busy || hasFiles}
+              title={hasFiles ? "Remove the attachments to send from another account" : undefined}
               onChange={(event) => void changeSender(Number(event.target.value))}
             >
               {accounts.map((account) => (
@@ -231,6 +238,7 @@ function Composer({ composer }: { composer: ComposerSnapshot }) {
           />
         </Suspense>
         <MarkdownPreview source={draft.body} />
+        <ComposerAttachments composer={composer} busy={busy} />
         <FormattingHint />
       </div>
       {error && <p role="alert">{error} Your text is still here.</p>}

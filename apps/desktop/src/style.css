@@ -635,6 +635,59 @@
     color: var(--muted-text);
     border-bottom: 1px solid var(--line);
   }
+  .attachments {
+    padding: 12px 0;
+    border-top: 1px solid var(--line);
+  }
+  .attachments-title {
+    margin: 0 0 8px;
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--muted-text);
+  }
+  .attachment-list {
+    display: grid;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .attachment {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 10px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+  }
+  .attachment-details {
+    display: grid;
+    min-width: 0;
+  }
+  .attachment-name {
+    font-size: 12px;
+    font-weight: 500;
+    overflow-wrap: anywhere;
+  }
+  .attachment-meta {
+    font-size: 10px;
+    color: var(--muted-text);
+  }
+  .attachment-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 4px;
+  }
+  .compose-attachments {
+    display: grid;
+    gap: 8px;
+    padding-bottom: 10px;
+  }
+  .compose-attachments > button {
+    justify-self: start;
+  }
   .message-recipients {
     display: grid;
     grid-template-columns: auto 1fr;
