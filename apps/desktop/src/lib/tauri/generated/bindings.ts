@@ -865,6 +865,9 @@ export type Preferences_Deserialize = {
 	performanceMetrics: boolean,
 	/**  Debug builds only: live account and worker state. */
 	syncInspector: boolean,
+	/**  Remote message resources are independently controlled in the isolated frame. */
+	remoteImages?: boolean,
+	remoteStyles?: boolean,
 	undoWindowSeconds: number,
 	pollIntervalSeconds: number,
 	uncertainRecheckSeconds: number,
@@ -887,6 +890,9 @@ export type Preferences_Serialize = {
 	performanceMetrics: boolean,
 	/**  Debug builds only: live account and worker state. */
 	syncInspector: boolean,
+	/**  Remote message resources are independently controlled in the isolated frame. */
+	remoteImages: boolean,
+	remoteStyles: boolean,
 	undoWindowSeconds: number,
 	pollIntervalSeconds: number,
 	uncertainRecheckSeconds: number,

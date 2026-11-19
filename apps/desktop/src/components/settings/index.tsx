@@ -2,6 +2,7 @@ import { ChevronRightIcon as ChevronRight } from "@hotkey/ui/icons";
 import { getRouteApi } from "@tanstack/react-router";
 import { useDebugBuild } from "../../lib/preferences";
 import { ShortcutEditor } from "../shortcuts/editor";
+import { useUiPreferences } from "../ui-preferences";
 import { AboutSettings } from "./about";
 import { AccountsSettings } from "./accounts";
 import { AppearanceSettings } from "./appearance";
@@ -16,6 +17,7 @@ export function Settings() {
   const { section: requestedSection = "general" } = Route.useSearch();
   const navigate = Route.useNavigate();
   const debugBuild = useDebugBuild();
+  const { saveError } = useUiPreferences();
   // Developer diagnostics exist only in debug builds; a link to one opens General.
   const visibleSections = sections.filter(
     (item) => debugBuild || !debugOnlySections.includes(item.id),
@@ -54,6 +56,7 @@ export function Settings() {
             <h2>{currentSection?.name}</h2>
             <p>{currentSection?.description}</p>
           </div>
+          {saveError && <p role="alert">{saveError}</p>}
           {section === "general" && <GeneralSettings />}
           {section === "accounts" && <AccountsSettings />}
           {section === "labels" && <LabelSettings />}

@@ -1,5 +1,6 @@
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { createContext, type ReactNode, useContext, useLayoutEffect, useState } from "react";
+import { describeError } from "../lib/error";
 import {
   appInfoQuery,
   applyPreferencesToDocument,
@@ -9,13 +10,14 @@ import {
   updatePreferences,
   useSavePreferences,
 } from "../lib/preferences";
-import type { PreferencesState } from "../lib/tauri/generated/bindings";
+import type { PreferencesState_Serialize as PreferencesState } from "../lib/tauri/generated/bindings";
 import { syncWindowTheme } from "../lib/window";
 
 type Overlay = "compose" | "commands" | "shortcuts" | "connect" | null;
 type UiPreferences = {
   /** The preferences Rust has stored, and the limits it enforces on them. */
   stored: PreferencesState;
+  saveError: string | null;
   /** Saves a change; the interface shows it at once and Rust confirms or rolls it back. */
   update: (change: Partial<Preferences>) => void;
   theme: Theme;
@@ -63,6 +65,7 @@ export function UiPreferencesProvider({ children }: { children: ReactNode }) {
     <Context.Provider
       value={{
         stored,
+        saveError: savePreferences.isError ? describeError(savePreferences.error) : null,
         update,
         theme: preferences.theme,
         setTheme: (theme) => update({ theme }),

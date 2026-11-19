@@ -69,6 +69,11 @@ pub struct Preferences {
     pub performance_metrics: bool,
     /// Debug builds only: live account and worker state.
     pub sync_inspector: bool,
+    /// Remote message resources are independently controlled in the isolated frame.
+    #[serde(default = "enabled_by_default")]
+    pub remote_images: bool,
+    #[serde(default = "enabled_by_default")]
+    pub remote_styles: bool,
     pub undo_window_seconds: u32,
     pub poll_interval_seconds: u32,
     pub uncertain_recheck_seconds: u32,
@@ -92,6 +97,8 @@ impl Default for Preferences {
             animations: true,
             performance_metrics: false,
             sync_inspector: false,
+            remote_images: true,
+            remote_styles: true,
             undo_window_seconds: whole_seconds(DEFAULT_UNDO_WINDOW),
             poll_interval_seconds: whole_seconds(sync.poll_interval),
             uncertain_recheck_seconds: whole_seconds(sync.uncertain_recheck_interval),
@@ -99,6 +106,10 @@ impl Default for Preferences {
             last_viewed_account_id: None,
         }
     }
+}
+
+fn enabled_by_default() -> bool {
+    true
 }
 
 fn whole_seconds(duration: Duration) -> u32 {
@@ -208,6 +219,35 @@ mod tests {
         assert_eq!(settings.draft_push_delay, Duration::from_secs(20));
         // Settings the person cannot change keep the engine's values.
         assert_eq!(settings.page_size, SyncSettings::default().page_size);
+    }
+
+    #[test]
+    fn older_preferences_keep_existing_choices_and_default_remote_content_on() {
+        let mut old = serde_json::to_value(Preferences {
+            compact: true,
+            ..Preferences::default()
+        })
+        .expect("valid test preferences");
+        old.as_object_mut()
+            .expect("valid test preferences")
+            .remove("remoteImages");
+        old.as_object_mut()
+            .expect("valid test preferences")
+            .remove("remoteStyles");
+        let restored: Preferences = serde_json::from_value(old).expect("valid test preferences");
+        assert!(restored.compact && restored.remote_images && restored.remote_styles);
+        let disabled = Preferences {
+            remote_images: false,
+            remote_styles: false,
+            ..restored
+        };
+        assert_eq!(
+            serde_json::from_str::<Preferences>(
+                &serde_json::to_string(&disabled).expect("valid test preferences")
+            )
+            .expect("valid test preferences"),
+            disabled
+        );
     }
 
     #[test]

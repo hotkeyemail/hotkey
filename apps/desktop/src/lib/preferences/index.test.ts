@@ -8,6 +8,8 @@ const storedValues = {
   animations: true,
   performanceMetrics: false,
   syncInspector: false,
+  remoteImages: true,
+  remoteStyles: true,
   undoWindowSeconds: 10,
   pollIntervalSeconds: 60,
   uncertainRecheckSeconds: 60,

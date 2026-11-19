@@ -5,6 +5,7 @@ import { expansionFor, threadQuery } from "../../lib/conversations";
 import { describeError } from "../../lib/error";
 import { useRequestMessageBody } from "../../lib/mail";
 import type { EmailAddress, MessageDetail } from "../../lib/tauri/generated/bindings";
+import { useUiPreferences } from "../ui-preferences";
 import { MessageAttachments } from "./attachments";
 import { EmailHtml } from "./email-html";
 import {
@@ -130,6 +131,8 @@ function ThreadMessage({ accountId, message, expanded, toggle }: ThreadMessagePr
  * message opens, and can be requested again.
  */
 function MessageBody({ accountId, message }: { accountId: number; message: MessageDetail }) {
+  const { stored } = useUiPreferences();
+  const [plainText, setPlainText] = useState(false);
   const requestBody = useRequestMessageBody();
   const requestedBody = useRef(false);
   const bodyMissing = !message.bodyComplete;
@@ -146,9 +149,25 @@ function MessageBody({ accountId, message }: { accountId: number; message: Messa
 
   return (
     <div className="email-body" data-selectable>
-      {message.bodyComplete && message.html && <EmailHtml html={message.html} />}
+      {message.bodyComplete && message.html && (
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-pressed={plainText}
+          onClick={() => setPlainText((value) => !value)}
+        >
+          {plainText ? "Show HTML" : "Show plain text"}
+        </Button>
+      )}
+      {message.bodyComplete && message.html && !plainText && (
+        <EmailHtml
+          html={message.html}
+          remoteImages={stored.values.remoteImages}
+          remoteStyles={stored.values.remoteStyles}
+        />
+      )}
       {message.bodyComplete &&
-        !message.html &&
+        (!message.html || plainText) &&
         message.body.split("\n\n").map((paragraph, index) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: These plain-text paragraphs have no per-item component state or editable controls.
           <p key={index}>{paragraph}</p>

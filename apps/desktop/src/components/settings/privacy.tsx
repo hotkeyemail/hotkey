@@ -1,14 +1,17 @@
+import { Toggle } from "@hotkey/ui";
 import { ShieldCheckIcon as ShieldCheck } from "@hotkey/ui/icons";
 import { useDebugBuild } from "../../lib/preferences";
+import { useUiPreferences } from "../ui-preferences";
 
 export function PrivacySettings() {
   const debugBuild = useDebugBuild();
+  const app = useUiPreferences();
   return (
     <>
       <div className="settings-callout">
         <ShieldCheck />
         <div>
-          <h3>Your mail stays on your device.</h3>
+          <h3>Your mail, under your control.</h3>
           <p>
             Hotkey talks to your provider directly and keeps a local copy of your mail. There is no
             Hotkey account, and no analytics or telemetry.
@@ -18,9 +21,35 @@ export function PrivacySettings() {
       <div className="settings-group">
         <h3>Message content</h3>
         <p className="group-description">
-          Messages are shown as plain text. Scripts and remote images are never loaded, and Hotkey
-          has no AI features.
+          HTML messages are isolated from Hotkey. Scripts are disabled. Remote content loads over
+          HTTPS and can reveal your IP address and when you read a message to its host, including
+          through tracking requests. Turning content off prevents future requests; it cannot undo
+          requests already made.
         </p>
+        <div className="setting-row">
+          <div>
+            <strong>Remote images</strong>
+            <p>Load images in messages, including CSS backgrounds.</p>
+          </div>
+          <Toggle
+            checked={app.stored.values.remoteImages}
+            onChange={(remoteImages) => app.update({ remoteImages })}
+            label="Remote images"
+          />
+        </div>
+        <div className="setting-row">
+          <div>
+            <strong>Remote styles</strong>
+            <p>
+              Load external stylesheets. Embedded formatting remains available when this is off.
+            </p>
+          </div>
+          <Toggle
+            checked={app.stored.values.remoteStyles}
+            onChange={(remoteStyles) => app.update({ remoteStyles })}
+            label="Remote styles"
+          />
+        </div>
       </div>
       <div className="settings-group">
         <h3>Credentials</h3>

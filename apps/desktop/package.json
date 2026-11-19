@@ -15,7 +15,8 @@
     "lint": "cargo clippy --workspace --all-targets --locked -- -D warnings",
     "test": "cargo test --workspace --locked",
     "verify": "bun run fmt:check && bun run lint && bun run test && bun run test:frontend && bun run check",
-    "test:frontend": "bun test ./src"
+    "test:frontend": "bun test ./src",
+    "test:html-isolation": "python3 scripts/html-isolation/check.py"
   },
   "dependencies": {
     "@codemirror/commands": "6.11.1",
