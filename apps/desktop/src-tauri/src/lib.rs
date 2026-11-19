@@ -6,6 +6,7 @@ mod attachments;
 mod attention;
 mod commands;
 mod conversations;
+mod desktop_integration;
 mod developer;
 mod drafts;
 mod labels;
@@ -47,6 +48,9 @@ pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             account_management::disconnect_account,
             account_management::remove_account,
             developer::bridge_ping,
+            desktop_integration::desktop_settings,
+            desktop_integration::set_launch_at_login,
+            desktop_integration::open_notification_settings,
             app_info::app_info,
             developer::open_developer_tools,
             commands::inbox,
@@ -250,6 +254,12 @@ pub fn run() -> Result<(), &'static str> {
     let event_bindings = bindings();
     let invoke_handler = event_bindings.invoke_handler();
     tauri::Builder::default()
+        .plugin(tauri_plugin_notification::init())
+        .plugin(
+            tauri_plugin_autostart::Builder::new()
+                .app_name("dev.hotkey.desktop")
+                .build(),
+        )
         .manage(shortcuts::ShortcutStorage::default())
         .manage(window_motion::Opening::default())
         .manage(account_management::StatusWatchers::default())
@@ -276,6 +286,15 @@ pub fn run() -> Result<(), &'static str> {
             ))?;
             forward_mail_changes(app.handle().clone(), &engine);
             storage_events::forward_storage_events(app.handle().clone(), &engine);
+            let integration = std::sync::Arc::new(desktop_integration::DesktopIntegration::new());
+            let notifications = desktop_integration::NotificationWorker::start(
+                app.handle().clone(),
+                std::sync::Arc::clone(&engine),
+                std::sync::Arc::clone(&preferences),
+                std::sync::Arc::clone(&integration),
+            );
+            app.manage(integration);
+            app.manage(notifications);
             app.manage(preferences);
             app.manage(engine);
             app.manage(lifecycle);
@@ -328,6 +347,9 @@ const SHUTDOWN_GRACE: std::time::Duration = std::time::Duration::from_secs(3);
 /// see `Engine::shutdown`.
 fn shut_down_mail(app: &tauri::AppHandle) {
     use tauri::Manager;
+    if let Some(notifications) = app.try_state::<desktop_integration::NotificationWorker>() {
+        tauri::async_runtime::block_on(notifications.shutdown());
+    }
     if let Some(engine) = app.try_state::<std::sync::Arc<hotkey_engine::Engine>>() {
         tauri::async_runtime::block_on(engine.shutdown(SHUTDOWN_GRACE));
     }

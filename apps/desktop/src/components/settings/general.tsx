@@ -10,6 +10,7 @@ import {
   undoWindowPresets,
 } from "../../lib/preferences";
 import { useUiPreferences } from "../ui-preferences";
+import { DesktopIntegrationSettings } from "./desktop-integration";
 import { SecondsSelect } from "./seconds-select";
 
 const AppRoute = getRouteApi("/_app");
@@ -29,7 +30,9 @@ export function GeneralSettings() {
         <div className="setting-row">
           <div>
             <strong>Viewed account</strong>
-            <p>The account whose mail the window shows. It is not remembered between launches.</p>
+            <p>
+              The account whose mail the window shows. Hotkey remembers it for your next launch.
+            </p>
           </div>
           <Select
             items={accounts.map((account) => ({
@@ -56,6 +59,7 @@ export function GeneralSettings() {
           </Select>
         </div>
       </div>
+      <DesktopIntegrationSettings />
       <div className="settings-group">
         <h3>Sending</h3>
         <div className="setting-row">
@@ -129,7 +133,7 @@ export function GeneralSettings() {
       </div>
       <div className="settings-footnote">
         <Info size={14} />
-        Preferences are saved on this device. Sync intervals apply the next time Hotkey starts.
+        Preferences are saved on this device. Sync intervals apply to running workers.
       </div>
     </>
   );

@@ -48,3 +48,11 @@ describe("desktop error presentation", () => {
     expect(describeDeveloperError({ kind: "debugBuildRequired" })).toContain("debug build");
   });
 });
+
+test("native integration failures use safe copy and ignore native diagnostics", async () => {
+  const { describeIntegrationError } = await import("./index");
+  expect(describeIntegrationError({ kind: "startupUnconfirmed" })).toContain("Refresh");
+  expect(describeError({ kind: "startupUpdateFailed", detail: "private app path" })).not.toContain(
+    "private app path",
+  );
+});

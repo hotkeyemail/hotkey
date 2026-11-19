@@ -16,6 +16,9 @@ hotkey-window-chrome = { path = "../../../crates/window-chrome" }
 # `macos-private-api` is what lets the macOS webview be transparent; without it
 # Tauri ignores `transparent: true` there. See docs/decisions.md.
 tauri = { version = "=2.12.6", features = ["macos-private-api"] }
+# Approved native integrations (docs/desktop-integration-dependencies.md).
+tauri-plugin-notification = "=2.8.1"
+tauri-plugin-autostart = "=2.7.0"
 serde_json = "=1.0.154"
 serde = { version = "=1.0.229", features = ["derive"] }
 specta = { version = "=2.0.0-rc.28", features = ["derive", "function"] }

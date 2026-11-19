@@ -23,7 +23,7 @@ export const sections = [
     id: "general",
     name: "General",
     icon: Settings2,
-    description: "Sending and sync behavior.",
+    description: "Startup, notifications, sending and sync.",
   },
   {
     id: "accounts",

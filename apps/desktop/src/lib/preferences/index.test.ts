@@ -10,6 +10,7 @@ const storedValues = {
   syncInspector: false,
   remoteImages: true,
   remoteStyles: true,
+  mailNotifications: false,
   undoWindowSeconds: 10,
   pollIntervalSeconds: 60,
   uncertainRecheckSeconds: 60,

@@ -463,3 +463,11 @@ Status: **used 2026-11-19; acknowledged by the user on 2026-11-19.** The dev-dep
 paused clock used for the request budget and the adapter's retry pauses. It is never
 compiled into the application. If you prefer not to enable it, the budget tests would
 need an injected clock instead.
+
+## Desktop notifications and launch at login
+
+Status: **proposed, awaiting explicit approval**. Exact Rust-only additions:
+`tauri-plugin-notification =2.8.1` and `tauri-plugin-autostart =2.7.0` in desktop
+Rust. No dependencies have been installed for these features. Scope, sources,
+licenses, maintenance, costs, risks, alternatives and verification are in the
+[proposal](desktop-integration-dependencies.md).

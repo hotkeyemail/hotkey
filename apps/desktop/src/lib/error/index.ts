@@ -2,6 +2,7 @@ import type {
   AccountError,
   CommandError,
   DeveloperError,
+  IntegrationError,
   PreferencesError,
   ShortcutStorageError,
 } from "../tauri/generated/bindings";
@@ -73,6 +74,22 @@ const developerMessages = {
   debugBuildRequired: "Developer tools require a debug build. Run the app with bun run dev.",
 } satisfies Record<DeveloperError["kind"], string>;
 
+const integrationMessages = {
+  installedAppRequired:
+    "Open an installed copy of Hotkey from Applications to register launch at login.",
+  startupUnavailable: "The system's launch-at-login setting could not be read. Try again.",
+  startupUpdateFailed:
+    "Launch at login could not be changed. Check the current system setting before trying again.",
+  startupUnconfirmed:
+    "Hotkey could not confirm the launch-at-login change. Refresh the setting before trying again.",
+  notificationSettingsUnavailable:
+    "System notification settings could not be opened. Open them from your system settings.",
+} satisfies Record<IntegrationError["kind"], string>;
+
+export function describeIntegrationError(error: IntegrationError): string {
+  return integrationMessages[error.kind];
+}
+
 export function describeCommandError(error: CommandError): string {
   return commandMessages[error.kind];
 }
@@ -110,6 +127,7 @@ export function describeError(error: unknown): string {
       ...preferenceMessages,
       ...accountMessages,
       ...developerMessages,
+      ...integrationMessages,
     };
     for (const [kind, message] of Object.entries(messages)) {
       if (error.kind === kind) {

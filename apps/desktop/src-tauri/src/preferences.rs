@@ -74,6 +74,9 @@ pub struct Preferences {
     pub remote_images: bool,
     #[serde(default = "enabled_by_default")]
     pub remote_styles: bool,
+    /// Opt-in generic incoming-mail alerts while the app is running.
+    #[serde(default)]
+    pub mail_notifications: bool,
     pub undo_window_seconds: u32,
     pub poll_interval_seconds: u32,
     pub uncertain_recheck_seconds: u32,
@@ -99,6 +102,7 @@ impl Default for Preferences {
             sync_inspector: false,
             remote_images: true,
             remote_styles: true,
+            mail_notifications: false,
             undo_window_seconds: whole_seconds(DEFAULT_UNDO_WINDOW),
             poll_interval_seconds: whole_seconds(sync.poll_interval),
             uncertain_recheck_seconds: whole_seconds(sync.uncertain_recheck_interval),
@@ -234,8 +238,12 @@ mod tests {
         old.as_object_mut()
             .expect("valid test preferences")
             .remove("remoteStyles");
+        old.as_object_mut()
+            .expect("valid test preferences")
+            .remove("mailNotifications");
         let restored: Preferences = serde_json::from_value(old).expect("valid test preferences");
         assert!(restored.compact && restored.remote_images && restored.remote_styles);
+        assert!(!restored.mail_notifications);
         let disabled = Preferences {
             remote_images: false,
             remote_styles: false,

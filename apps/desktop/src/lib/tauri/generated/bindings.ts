@@ -50,6 +50,9 @@ export const commands = {
 	removeAccount: (accountId: number, options?: InvokeOptions) => typedError<RemoteRevocation, AccountError>(__TAURI_INVOKE("remove_account", { accountId }, options)),
 	/**  Empty round trip: measures transport overhead without accessing mail. */
 	bridgePing: (options?: InvokeOptions) => __TAURI_INVOKE<void>("bridge_ping", undefined, options),
+	desktopSettings: (options?: InvokeOptions) => typedError<DesktopSettings_Serialize, IntegrationError>(__TAURI_INVOKE("desktop_settings", undefined, options)),
+	setLaunchAtLogin: (enabled: boolean, options?: InvokeOptions) => typedError<DesktopSettings_Serialize, IntegrationError>(__TAURI_INVOKE("set_launch_at_login", { enabled }, options)),
+	openNotificationSettings: (options?: InvokeOptions) => typedError<null, IntegrationError>(__TAURI_INVOKE("open_notification_settings", undefined, options)),
 	appInfo: (options?: InvokeOptions) => __TAURI_INVOKE<AppInfo>("app_info", undefined, options),
 	openDeveloperTools: (options?: InvokeOptions) => typedError<null, DeveloperError>(__TAURI_INVOKE("open_developer_tools", undefined, options)),
 	inbox: (request: InboxRequest, options?: InvokeOptions) => typedError<Page_Serialize, CommandError>(__TAURI_INVOKE("inbox", { request }, options)),
@@ -447,6 +450,20 @@ export type CreateLabelRequest = {
 	name: string,
 };
 
+export type DesktopSettings = DesktopSettings_Serialize | DesktopSettings_Deserialize;
+
+export type DesktopSettings_Deserialize = {
+	launchAtLogin: LoginState,
+	canRegisterLogin: boolean,
+	notificationProblem?: NotificationProblem | null,
+};
+
+export type DesktopSettings_Serialize = {
+	launchAtLogin: LoginState,
+	canRegisterLogin: boolean,
+	notificationProblem: NotificationProblem | null,
+};
+
 export type DeveloperError = { kind: "debugBuildRequired" };
 
 /**
@@ -554,6 +571,8 @@ export type InboxRequest = {
 	unreadOnly: boolean,
 };
 
+export type IntegrationError = { kind: "installedAppRequired" } | { kind: "startupUnavailable" } | { kind: "startupUpdateFailed" } | { kind: "startupUnconfirmed" } | { kind: "notificationSettingsUnavailable" };
+
 /**
  *  What the three lanes of the request budget have done: the person's own work,
  *  keeping up with the provider, and downloading history.
@@ -569,6 +588,8 @@ export type LaneMetrics = {
 	estimatedQuotaUnits: number,
 	budgetWaitMs: number,
 };
+
+export type LoginState = "disabled" | "enabled" | "needsRepair";
 
 /**  An account's mail snapshot changed. No message content crosses this event. */
 export type MailChanged = {
@@ -701,6 +722,8 @@ export type Message_Serialize = {
 	/**  Every mailbox the message is in, including its folder, Starred and labels. */
 	mailboxIds: number[],
 };
+
+export type NotificationProblem = "queueUnavailable" | "preparationFailed";
 
 export type OrganizeOutcome = 
 /**  The message was already in the requested state. */
@@ -869,6 +892,8 @@ export type Preferences_Deserialize = {
 	/**  Remote message resources are independently controlled in the isolated frame. */
 	remoteImages?: boolean,
 	remoteStyles?: boolean,
+	/**  Opt-in generic incoming-mail alerts while the app is running. */
+	mailNotifications?: boolean,
 	undoWindowSeconds: number,
 	pollIntervalSeconds: number,
 	uncertainRecheckSeconds: number,
@@ -894,6 +919,8 @@ export type Preferences_Serialize = {
 	/**  Remote message resources are independently controlled in the isolated frame. */
 	remoteImages: boolean,
 	remoteStyles: boolean,
+	/**  Opt-in generic incoming-mail alerts while the app is running. */
+	mailNotifications: boolean,
 	undoWindowSeconds: number,
 	pollIntervalSeconds: number,
 	uncertainRecheckSeconds: number,
