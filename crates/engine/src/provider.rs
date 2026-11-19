@@ -156,6 +156,48 @@ pub enum SendOutcome {
     NotSent,
 }
 
+/// A draft's copy on the provider.
+///
+/// `revision` changes whenever the stored content changes (Gmail replaces a
+/// draft's message on every update, so its message id is the revision). The engine
+/// compares it with the one it last saw to notice edits made in another client.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteDraft {
+    /// The draft's identity, stable across updates.
+    pub reference: String,
+    pub revision: String,
+}
+
+/// A draft's content to store on the provider.
+#[derive(Debug, Clone, Copy)]
+pub struct DraftSave<'a> {
+    /// The complete RFC 5322 message, with a `Bcc` header when there are blind
+    /// recipients.
+    pub raw: &'a [u8],
+    /// The provider's thread the draft replies within.
+    pub thread: Option<&'a str>,
+    /// The draft's current copy to replace. `None` creates a new draft.
+    pub replaces: Option<&'a str>,
+}
+
+/// What became of a draft save.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DraftSaveOutcome {
+    Saved(RemoteDraft),
+    /// The copy to replace no longer exists (deleted or sent elsewhere); nothing
+    /// was stored. The engine decides whether to create a new draft.
+    Gone,
+}
+
+/// A draft read back from the provider.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteDraftContent {
+    pub draft: RemoteDraft,
+    /// The complete RFC 5322 message.
+    pub raw: Vec<u8>,
+    pub thread: Option<String>,
+}
+
 /// A provider adapter for one account.
 pub trait MailProvider: Send + Sync {
     fn capabilities(&self) -> Capabilities;
@@ -187,6 +229,38 @@ pub trait MailProvider: Send + Sync {
     /// Whether the account's sent mail holds a message with this `Message-ID`
     /// (without angle brackets). Used after an attempt with an unknown outcome.
     fn find_sent<'a>(&'a self, _rfc_message_id: &'a str) -> ProviderFuture<'a, bool> {
+        Box::pin(async { Err(ProviderError::Failed) })
+    }
+
+    /// Whether the adapter can store drafts on the provider. Without it, drafts
+    /// stay on this device.
+    fn supports_drafts(&self) -> bool {
+        false
+    }
+
+    /// Creates a draft, or replaces `draft.replaces`. A transport failure must be
+    /// reported as an error even if the provider may have stored the draft: the
+    /// engine then looks for it by `Message-ID` before creating another.
+    fn save_draft<'a>(&'a self, _draft: DraftSave<'a>) -> ProviderFuture<'a, DraftSaveOutcome> {
+        Box::pin(async { Err(ProviderError::Failed) })
+    }
+
+    /// Deletes a draft. A draft that is already gone is a success.
+    fn delete_draft<'a>(&'a self, _reference: &'a str) -> ProviderFuture<'a, ()> {
+        Box::pin(async { Err(ProviderError::Failed) })
+    }
+
+    /// Every draft on the provider, with its current revision. Cheap enough to
+    /// call on every pass (Gmail: `drafts.list`, ids only).
+    fn list_drafts(&self) -> ProviderFuture<'_, Vec<RemoteDraft>> {
+        Box::pin(async { Err(ProviderError::Failed) })
+    }
+
+    /// One draft with its content, or `None` when it is gone.
+    fn read_draft<'a>(
+        &'a self,
+        _reference: &'a str,
+    ) -> ProviderFuture<'a, Option<RemoteDraftContent>> {
         Box::pin(async { Err(ProviderError::Failed) })
     }
 
