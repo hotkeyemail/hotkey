@@ -434,6 +434,9 @@ function Inbox({
           >
             Undo
           </Button>
+          <Button variant="ghost" size="sm" onClick={() => setLastChange(null)}>
+            Dismiss
+          </Button>
         </div>
       )}
       <Mailbox
