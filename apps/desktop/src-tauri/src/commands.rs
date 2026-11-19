@@ -303,7 +303,10 @@ mod tests {
             },
             change: hotkey_engine::Change::SetUnread(false),
         };
-        engine.execute(mark_read).await?;
+        assert!(matches!(
+            engine.execute(mark_read).await?,
+            hotkey_engine::Outcome::Recorded { .. }
+        ));
 
         let unread = query_inbox(
             engine,

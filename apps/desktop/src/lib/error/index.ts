@@ -7,6 +7,7 @@ import type {
 
 const commandMessages = {
   invalidPage: "The requested page is invalid.",
+  invalidSearch: "That search is too long. Shorten it and try again.",
   unknownAccount: "This account is unavailable.",
   readUnavailable: "This account does not support inbox reading.",
   messageNotFound: "This message is unavailable.",

@@ -211,7 +211,10 @@ mod tests {
             },
             change: hotkey_engine::Change::SetUnread(false),
         };
-        mail.engine.execute(mark_read).await?;
+        assert!(matches!(
+            mail.engine.execute(mark_read).await?,
+            hotkey_engine::Outcome::Recorded { .. }
+        ));
 
         let unread = run_search(
             &mail.engine,

@@ -70,8 +70,7 @@ pub async fn load_shortcuts(
         let Some(json) = load(&path)? else {
             return Ok(None);
         };
-        let config: ShortcutConfig =
-            serde_json::from_str(&json).map_err(|_| ShortcutStorageError::InvalidConfig)?;
+        let config = ShortcutConfig::from_stored_json(&json)?;
         config.validate()?;
         Ok(Some(config))
     })

@@ -85,8 +85,8 @@ export const commands = {
 	 *  disposable; this repairs one that was lost or damaged.
 	 */
 	rebuildSearchIndex: (accountId: number, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("rebuild_search_index", { accountId }, options)),
-	loadShortcuts: (options?: InvokeOptions) => typedError<ShortcutConfig_Serialize | null, ShortcutStorageError>(__TAURI_INVOKE("load_shortcuts", undefined, options)),
-	saveShortcuts: (config: ShortcutConfig_Deserialize, options?: InvokeOptions) => typedError<null, ShortcutStorageError>(__TAURI_INVOKE("save_shortcuts", { config }, options)),
+	loadShortcuts: (options?: InvokeOptions) => typedError<ShortcutConfig | null, ShortcutStorageError>(__TAURI_INVOKE("load_shortcuts", undefined, options)),
+	saveShortcuts: (config: ShortcutConfig, options?: InvokeOptions) => typedError<null, ShortcutStorageError>(__TAURI_INVOKE("save_shortcuts", { config }, options)),
 	setWindowChrome: (chrome: WindowChrome, options?: InvokeOptions) => typedError<null, WindowChromeError>(__TAURI_INVOKE("set_window_chrome", { chrome }, options)),
 	/**
 	 *  The frontend calls this once its first screen has rendered, so the window opens
@@ -455,55 +455,24 @@ export type SearchResponse = {
 	moreAvailable: boolean,
 };
 
-export type ShortcutCommandId = ShortcutCommandId_Serialize | ShortcutCommandId_Deserialize;
-
-export type ShortcutCommandId_Deserialize = "exitSettings" | "listTop" | "toggleSidebar" | "commands" | "compose" | "settings" | "shortcuts" | "inbox" | 
+export type ShortcutCommandId = "exitSettings" | "listTop" | "toggleSidebar" | "commands" | "compose" | "settings" | "shortcuts" | "inbox" | 
 /**
- *  Focuses the search box. Saved settings from when this was the page filter
- *  used the name `filter`.
- */
-"search" | 
-/**
- *  Focuses the search box. Saved settings from when this was the page filter
- *  used the name `filter`.
- */
-"filter" | "next" | "previous" | "first" | "last" | "reply" | "replyAll" | "forward" | "star" | "archive" | "trash" | "toggleRead" | "markRead" | "markUnread" | "undo" | "send" | "toggleBold" | "toggleItalic" | "insertLink" | "toggleInlineCode" | "toggleBulletedList" | "toggleNumberedList" | "toggleQuote" | "indentListItem" | "outdentListItem";
-
-export type ShortcutCommandId_Serialize = "exitSettings" | "listTop" | "toggleSidebar" | "commands" | "compose" | "settings" | "shortcuts" | "inbox" | 
-/**
- *  Focuses the search box. Saved settings from when this was the page filter
- *  used the name `filter`.
+ *  Focuses the search box. Settings saved while this was the page filter name
+ *  it `filter`; see [`ShortcutConfig::from_stored_json`].
  */
 "search" | "next" | "previous" | "first" | "last" | "reply" | "replyAll" | "forward" | "star" | "archive" | "trash" | "toggleRead" | "markRead" | "markUnread" | "undo" | "send" | "toggleBold" | "toggleItalic" | "insertLink" | "toggleInlineCode" | "toggleBulletedList" | "toggleNumberedList" | "toggleQuote" | "indentListItem" | "outdentListItem";
 
-export type ShortcutConfig = ShortcutConfig_Serialize | ShortcutConfig_Deserialize;
-
-export type ShortcutConfig_Deserialize = {
+export type ShortcutConfig = {
 	version: number,
 	preset: ShortcutPreset,
 	singleKeys: boolean,
-	overrides: ShortcutOverrides_Deserialize,
+	overrides: ShortcutOverrides,
 };
 
-export type ShortcutConfig_Serialize = {
-	version: number,
-	preset: ShortcutPreset,
-	singleKeys: boolean,
-	overrides: ShortcutOverrides_Serialize,
-};
-
-export type ShortcutOverrides = ShortcutOverrides_Serialize | ShortcutOverrides_Deserialize;
-
-export type ShortcutOverrides_Deserialize = {
-	superhuman: Partial<{ [key in ShortcutCommandId_Deserialize]: string[] }>,
-	gmail: Partial<{ [key in ShortcutCommandId_Deserialize]: string[] }>,
-	outlook: Partial<{ [key in ShortcutCommandId_Deserialize]: string[] }>,
-};
-
-export type ShortcutOverrides_Serialize = {
-	superhuman: Partial<{ [key in ShortcutCommandId_Serialize]: string[] }>,
-	gmail: Partial<{ [key in ShortcutCommandId_Serialize]: string[] }>,
-	outlook: Partial<{ [key in ShortcutCommandId_Serialize]: string[] }>,
+export type ShortcutOverrides = {
+	superhuman: Partial<{ [key in ShortcutCommandId]: string[] }>,
+	gmail: Partial<{ [key in ShortcutCommandId]: string[] }>,
+	outlook: Partial<{ [key in ShortcutCommandId]: string[] }>,
 };
 
 export type ShortcutPreset = "superhuman" | "gmail" | "outlook";

@@ -26,17 +26,28 @@ export function mailboxesQuery(accountId: number) {
 }
 
 /** One page of any of the account's mailboxes, found from a cursor Rust returned. */
-export function mailboxPageQuery(accountId: number, mailboxId: number, position: PagePosition) {
+export function mailboxPageQuery(
+  accountId: number,
+  mailboxId: number,
+  position: PagePosition,
+  unreadOnly = false,
+) {
   return queryOptions({
     queryKey: [
       ...mailKeys.account(accountId),
       "mailbox",
       mailboxId,
-      { position, limit: INBOX_PAGE_SIZE },
+      { position, limit: INBOX_PAGE_SIZE, unreadOnly },
     ],
     queryFn: () =>
       readCommand(
-        commands.mailboxPage({ accountId, mailboxId, position, limit: INBOX_PAGE_SIZE }),
+        commands.mailboxPage({
+          accountId,
+          mailboxId,
+          position,
+          limit: INBOX_PAGE_SIZE,
+          unreadOnly,
+        }),
         describeCommandError,
       ),
     ...pageCachePolicy,
@@ -48,11 +59,12 @@ export function mailPageQuery(
   accountId: number,
   mailboxId: number | undefined,
   position: PagePosition,
+  unreadOnly = false,
 ) {
   if (mailboxId === undefined) {
-    return inboxQuery(accountId, position);
+    return inboxQuery(accountId, position, unreadOnly);
   }
-  return mailboxPageQuery(accountId, mailboxId, position);
+  return mailboxPageQuery(accountId, mailboxId, position, unreadOnly);
 }
 
 /** Reads a mailbox ID from untrusted URL state. Rust still checks that it exists. */

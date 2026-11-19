@@ -51,7 +51,7 @@ describe("preset configuration", () => {
     value.overrides.superhuman.compose = ["g"];
     expect(validateBindings(value).some((issue) => issue.includes("conflicts"))).toBe(true);
     expect(conflictsFor(value, "compose", "g")).toContain("inbox");
-    expect(conflictsFor(value, "filter", "s")).toContain("star");
+    expect(conflictsFor(value, "search", "s")).toContain("star");
     expect(conflictsFor(value, "send", "r")).toEqual([]);
   });
   test("permits shared keys in mutually exclusive contexts", () => {
