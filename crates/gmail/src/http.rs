@@ -77,6 +77,10 @@ enum Method {
     Put {
         json_body: Vec<u8>,
     },
+    /// Changes only the fields in the serialized JSON body.
+    Patch {
+        json_body: Vec<u8>,
+    },
     Delete,
 }
 
@@ -145,6 +149,22 @@ impl Gmail {
             .await
     }
 
+    /// Changes some fields of a resource. Shares the request path and status
+    /// classification of [`Gmail::post`].
+    pub(crate) async fn patch<T, ReadSuccess>(
+        &self,
+        path: String,
+        json_body: Vec<u8>,
+        read_success: ReadSuccess,
+    ) -> Result<T, RequestFailure>
+    where
+        T: Send + 'static,
+        ReadSuccess: FnOnce(&[u8]) -> T + Send + 'static,
+    {
+        self.execute(Method::Patch { json_body }, path, Vec::new(), read_success)
+            .await
+    }
+
     /// Deletes a resource. Gmail answers with an empty body, which `read_success`
     /// receives as an empty slice.
     pub(crate) async fn delete<T, ReadSuccess>(
@@ -206,6 +226,10 @@ impl Gmail {
                 }
                 Method::Put { json_body } => {
                     let request = agent.put(&url).header("Authorization", &authorization);
+                    send_json(with_query(request, &query), json_body)
+                }
+                Method::Patch { json_body } => {
+                    let request = agent.patch(&url).header("Authorization", &authorization);
                     send_json(with_query(request, &query), json_body)
                 }
                 Method::Delete => {

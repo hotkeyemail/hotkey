@@ -3,6 +3,7 @@
 //! framework-independent engine.
 mod drafts;
 mod http;
+mod labels;
 #[cfg(test)]
 mod live_tests;
 mod organize;
@@ -248,6 +249,22 @@ impl MailProvider for Gmail {
         reference: &'a str,
     ) -> ProviderFuture<'a, Option<RemoteDraftContent>> {
         Box::pin(self.read_remote_draft(reference))
+    }
+
+    fn supports_label_management(&self) -> bool {
+        true
+    }
+
+    fn create_label<'a>(&'a self, name: &'a str) -> ProviderFuture<'a, RemoteMailbox> {
+        Box::pin(self.create_remote_label(name))
+    }
+
+    fn rename_label<'a>(&'a self, reference: &'a str, name: &'a str) -> ProviderFuture<'a, ()> {
+        Box::pin(self.rename_remote_label(reference, name))
+    }
+
+    fn delete_label<'a>(&'a self, reference: &'a str) -> ProviderFuture<'a, ()> {
+        Box::pin(self.delete_remote_label(reference))
     }
 
     fn mailboxes(&self) -> ProviderFuture<'_, Vec<RemoteMailbox>> {
