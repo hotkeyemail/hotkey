@@ -126,6 +126,26 @@ impl Engine {
         }
     }
 
+    /// Suspends or resumes the account's worker for a lifecycle event, such as the
+    /// system going to sleep. A suspended worker starts no pass and drops running
+    /// incremental or history work, which resumes from its checkpoints. The
+    /// person's changes keep being saved and wait in the durable outbox; resuming
+    /// pushes them. Does nothing without a worker.
+    pub async fn set_sync_suspended(&self, account: AccountId, suspended: bool) {
+        if let Some(worker) = self.workers.lock().await.get(&account) {
+            worker.set_suspended(suspended);
+        }
+    }
+
+    /// Whether the account's worker is suspended. `false` without a worker.
+    pub async fn sync_suspended(&self, account: AccountId) -> bool {
+        self.workers
+            .lock()
+            .await
+            .get(&account)
+            .is_some_and(|worker| worker.is_suspended())
+    }
+
     /// How the account learns about new mail, or `None` without a worker.
     pub async fn notification_mode(&self, account: AccountId) -> Option<crate::ChannelMode> {
         self.workers

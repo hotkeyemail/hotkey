@@ -30,6 +30,9 @@ pub(crate) struct Worker {
     stop: watch::Sender<bool>,
     wakes: Arc<Wakes>,
     backfill_paused: watch::Sender<bool>,
+    /// The account is suspended by a lifecycle event: no pass starts and running
+    /// incremental or history work is dropped. Nothing queued is lost.
+    suspended: watch::Sender<bool>,
     channel_mode: watch::Receiver<ChannelMode>,
     pushes_edits: bool,
     /// The adapter the worker synchronizes with, for requests that need the
@@ -79,6 +82,28 @@ impl Worker {
             true
         });
         self.sync_now();
+    }
+
+    /// Suspends or resumes the worker for a lifecycle event (the system is going to
+    /// sleep, the person paused the account). While suspended nothing new starts;
+    /// the person's own changes keep being saved locally and wait in the outbox,
+    /// and a foreground round already running finishes. Resuming checks everything
+    /// at once, pushing whatever queued up.
+    pub(crate) fn set_suspended(&self, suspended: bool) {
+        let changed = self.suspended.send_if_modified(|current| {
+            if *current == suspended {
+                return false;
+            }
+            *current = suspended;
+            true
+        });
+        if changed && !suspended {
+            self.sync_now();
+        }
+    }
+
+    pub(crate) fn is_suspended(&self) -> bool {
+        *self.suspended.borrow()
     }
 
     /// How the account learns about new mail: from a healthy channel or by polling.
@@ -289,10 +314,11 @@ enum Ended<T> {
 }
 
 /// Runs `work` until it finishes, the worker is stopped, or something more urgent
-/// is due or asked for,. Draft edits only reschedule and
+/// is due or asked for, or the worker is suspended. Draft edits only reschedule and
 /// never interrupt, and a hint during incremental work only schedules another check.
 async fn interruptible<T>(
     stopped: &mut watch::Receiver<bool>,
+    suspended: &mut watch::Receiver<bool>,
     wakes: &Wakes,
     clocks: &mut Clocks,
     settings: &SyncSettings,
@@ -305,6 +331,11 @@ async fn interruptible<T>(
         tokio::select! {
             biased;
             _ = stopped.changed() => return Ended::Stopped,
+            _ = suspended.changed() => {
+                if *suspended.borrow_and_update() {
+                    return Ended::Interrupted;
+                }
+            }
             wake = woken(wakes, deadline) => {
                 let interrupts = clocks.apply(wake, Instant::now(), settings);
                 if interrupts && !(running == Running::Incremental && wake == Wake::Incremental) {
@@ -375,6 +406,7 @@ fn spawn_worker(
     let shared_provider = Arc::clone(&provider);
     let (stop, mut stopped) = watch::channel(false);
     let (backfill_paused, paused) = watch::channel(false);
+    let (suspended, mut suspension) = watch::channel(false);
     let (mode, channel_mode) = watch::channel(ChannelMode::Polling);
     let worker_mode = channel_mode.clone();
     let monitored = Arc::clone(&provider);
@@ -409,6 +441,20 @@ fn spawn_worker(
             settings.max_backoff,
         )));
         loop {
+            if *suspension.borrow_and_update() {
+                // Suspended by a lifecycle event: start nothing until resumed.
+                reporter.activity(SyncActivity::WaitingForNextCheck);
+                tokio::select! {
+                    _ = stopped.changed() => return,
+                    _ = suspension.changed() => {
+                        if !*suspension.borrow_and_update() {
+                            // Everything may have changed while away.
+                            clocks.apply(Wake::All, Instant::now(), &settings);
+                        }
+                    }
+                }
+                continue;
+            }
             // Whatever is due runs now, the person's own work first.
             let now = Instant::now();
             if clocks.foreground.is_due(now) {
@@ -454,6 +500,7 @@ fn spawn_worker(
                 };
                 match interruptible(
                     &mut stopped,
+                    &mut suspension,
                     &wakes,
                     &mut clocks,
                     &settings,
@@ -499,6 +546,7 @@ fn spawn_worker(
                 let work = history_step(&store, &lanes, settings, &reporter);
                 match interruptible(
                     &mut stopped,
+                    &mut suspension,
                     &wakes,
                     &mut clocks,
                     &settings,
@@ -559,6 +607,7 @@ fn spawn_worker(
         stop,
         wakes,
         backfill_paused,
+        suspended,
         channel_mode,
         pushes_edits,
         provider: shared_provider,

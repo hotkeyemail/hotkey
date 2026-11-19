@@ -53,6 +53,7 @@ fn controlled(
 
 struct Running {
     test: TestEngine,
+    provider: Arc<FakeProvider>,
     events: mpsc::UnboundedReceiver<SyncEvent>,
 }
 
@@ -65,7 +66,11 @@ async fn start(
         .open_account(ACCOUNT, profile("Test", provider.capabilities()))
         .await?;
     let events = start_worker(&test, &provider, settings).await?;
-    Ok(Running { test, events })
+    Ok(Running {
+        test,
+        provider,
+        events,
+    })
 }
 
 async fn start_worker(
@@ -158,6 +163,39 @@ fn pushing_provider() -> Arc<FakeProvider> {
     provider.deliver("m", "First", 10);
     provider.enable_push();
     provider
+}
+
+#[tokio::test]
+async fn a_suspended_worker_keeps_the_outbox_and_pushes_it_on_resume() -> TestResult {
+    let mut running = start(pushing_provider(), SyncSettings::default()).await?;
+    first_synchronization(&mut running.events).await?;
+    let engine = &running.test.engine;
+
+    engine.set_sync_suspended(ACCOUNT, true).await;
+    assert!(engine.sync_suspended(ACCOUNT).await);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let requests = running.provider.request_count();
+
+    // The change is saved and acknowledged while suspended, and nothing is sent.
+    archive_newest(&running.test).await?;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(
+        newest_operation_state(&running.test).await?,
+        OperationState::Queued
+    );
+    assert!(running.provider.applied().is_empty());
+    assert_eq!(running.provider.request_count(), requests);
+
+    engine.set_sync_suspended(ACCOUNT, false).await;
+    assert!(!engine.sync_suspended(ACCOUNT).await);
+    let pushed = eventually(Duration::from_secs(5), || async {
+        Ok(newest_operation_state(&running.test).await? == OperationState::Synced)
+    })
+    .await?;
+    assert!(pushed, "the queued change was not pushed after resuming");
+    assert_eq!(running.provider.applied().len(), 1);
+    engine.stop_sync(ACCOUNT).await;
+    Ok(())
 }
 
 #[tokio::test]
