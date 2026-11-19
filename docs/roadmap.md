@@ -23,8 +23,11 @@ Roadmap restructured on 2026-11-18 to follow that design.
   pre-migration backups; supervised workers and a bounded shutdown.
 - **Storage gate:** passed at 100,000 messages with recorded limits; see
   [storage-design.md](storage-design.md#storage-gate-results--2026-11-18).
-- **Not started:** pushing organizing changes to Gmail (the queue is durable and
-  waits locally), sending, drafts, attachments, search filters and the search UI,
+- **Gmail actions, sending and drafts:** organizing changes (archive, move, labels,
+  read state, stars, trash) are pushed to Gmail; mail is sent with an undo window and
+  recovered if the outcome is unknown; drafts are durable locally and synchronized
+  with Gmail. Not yet exercised against a live Gmail account.
+- **Not started:** permanent delete, attachments, search filters and the search UI,
   HTML sanitization, the relay (`apps/relay` has in-memory routing only) and
   IMAP/SMTP.
 
@@ -173,14 +176,18 @@ before dogfooding.
 
 - [ ] Research restricted-scope verification and the security assessment for
   `https://mail.google.com/` on the official OAuth client.
-- [ ] Actions: archive, move, label, read state, star, trash, permanent delete.
-- [ ] Sending through `messages.send`, undo-send window and uncertain-send
+- [x] Actions: archive, move, label, read state, star, trash. Permanent delete is
+  deferred: it is not reversible, so it needs its own confirmed command path
+  (see decisions).
+- [x] Sending through `messages.send`, undo-send window and uncertain-send
   recovery through `rfc822msgid:` lookup.
 - [ ] Attachment fetching, keep-offline and raw MIME completion.
-- [ ] Draft synchronization with keep-both conflicts and import of remote drafts.
-- [ ] Interface states for queued, synced, failed, uncertain and obsolete
-  operations, plus synchronization progress and active channel.
-- [ ] Opt-in live-provider tests separate from ordinary tests.
+- [x] Draft synchronization with keep-both conflicts and import of remote drafts
+  (attachments excluded).
+- [x] Interface states for queued, synced, failed, uncertain and obsolete
+  operations. Synchronization progress and the active channel were already shown.
+- [x] Opt-in live-provider tests separate from ordinary tests (written, not yet run
+  against a live account).
 - [ ] Dogfood the complete read, compose, send and organize workflow.
 
 Exit: the maintainer can use Gmail daily with the full agreed core scope, using

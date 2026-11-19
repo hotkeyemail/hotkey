@@ -562,3 +562,15 @@ dependencies, not a new adoption.
   threading, conversation-level lists and actions, cross-account queries.
 - The `organize_message` IPC command and the frontend re-read-after-command flow
   remain; change events later replace time-based freshness.
+- Build steps 3 to 5 are implemented: Gmail read synchronization with resumable
+  backfill, the organizing outbox with undo, and the storage gate (results in
+  [storage-design.md](storage-design.md#storage-gate-results--2026-11-18)).
+- Build steps 6 and 7 are implemented: Gmail actions, sending with an undo window
+  and uncertain-send recovery (`crates/engine/src/outgoing.rs`,
+  `sync/sending.rs`, `store/outgoing.rs`, migration 0009), reply headers (0010) and
+  drafts with provider synchronization and keep-both conflicts
+  (`crates/engine/src/drafts.rs`, `sync/drafts.rs`, `store/drafts.rs`, 0011), with
+  the Gmail adapter in `crates/gmail`. Decisions and deferrals are in
+  [decisions.md](decisions.md#sending-uncertain-send-recovery-and-drafts-in-the-engine--2026-11-19).
+  Provider `DRAFT`-labelled messages still sync as mail rows, so the interface lists
+  drafts from the draft store, never from the Drafts mailbox page.
