@@ -216,6 +216,28 @@ impl AccountStore {
         Ok(())
     }
 
+    /// One attachment, or `None` when there is no such attachment.
+    pub(crate) async fn attachment_row(
+        &self,
+        attachment_id: i64,
+    ) -> Result<Option<AttachmentRow>, StoreError> {
+        Ok(sqlx::query_as!(
+            AttachmentRow,
+            r#"SELECT attachment.attachment_id AS "attachment_id!", attachment.message_id,
+                      attachment.file_name, attachment.content_type, attachment.size,
+                      attachment.content_id, attachment.inline,
+                      (attachment.file_hash IS NOT NULL) AS "downloaded!: bool",
+                      (attachment.keep_offline <> 0) AS "keep_offline!: bool",
+                      (messages.raw_partial = 0) AS "in_raw_copy!: bool"
+               FROM message_attachments AS attachment
+               JOIN messages ON messages.message_id = attachment.message_id
+               WHERE attachment.attachment_id = ?"#,
+            attachment_id
+        )
+        .fetch_optional(&self.readers)
+        .await?)
+    }
+
     /// The message's attachments, in part order.
     pub(crate) async fn message_attachments(
         &self,

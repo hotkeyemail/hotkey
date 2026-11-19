@@ -1,0 +1,119 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT attachment.attachment_id AS \"attachment_id!\", attachment.message_id,\n                      attachment.file_name, attachment.content_type, attachment.size,\n                      attachment.content_id, attachment.inline,\n                      (attachment.file_hash IS NOT NULL) AS \"downloaded!: bool\",\n                      (attachment.keep_offline <> 0) AS \"keep_offline!: bool\",\n                      (messages.raw_partial = 0) AS \"in_raw_copy!: bool\"\n               FROM message_attachments AS attachment\n               JOIN messages ON messages.message_id = attachment.message_id\n               WHERE attachment.attachment_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "attachment_id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "message_attachments",
+            "name": "attachment_id"
+          }
+        }
+      },
+      {
+        "name": "message_id",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "message_attachments",
+            "name": "message_id"
+          }
+        }
+      },
+      {
+        "name": "file_name",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "message_attachments",
+            "name": "file_name"
+          }
+        }
+      },
+      {
+        "name": "content_type",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "message_attachments",
+            "name": "content_type"
+          }
+        }
+      },
+      {
+        "name": "size",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "message_attachments",
+            "name": "size"
+          }
+        }
+      },
+      {
+        "name": "content_id",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "message_attachments",
+            "name": "content_id"
+          }
+        }
+      },
+      {
+        "name": "inline",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "message_attachments",
+            "name": "inline"
+          }
+        }
+      },
+      {
+        "name": "downloaded!: bool",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "keep_offline!: bool",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "in_raw_copy!: bool",
+        "ordinal": 9,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "036ae8105196afb26380ff77ae9f767d78a19b1111593307707a1ef3ac499e04"
+}

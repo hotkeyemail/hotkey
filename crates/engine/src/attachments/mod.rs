@@ -94,6 +94,23 @@ pub struct SweepSummary {
 }
 
 impl Engine {
+    /// One attachment of a message.
+    ///
+    /// # Errors
+    /// `AttachmentNotFound`; `UnknownAccount`; `ReadUnavailable`; `SourceUnavailable`.
+    pub async fn attachment(
+        &self,
+        account: AccountId,
+        attachment: AttachmentId,
+    ) -> Result<Attachment, Error> {
+        let store = self.readable(account)?;
+        let row = store
+            .attachment_row(attachment.0)
+            .await?
+            .ok_or(Error::AttachmentNotFound)?;
+        Attachment::from_row(row)
+    }
+
     /// The message's attachments in the order they appear in it. A message whose
     /// body has not downloaded lists none yet.
     ///
