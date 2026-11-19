@@ -2,7 +2,8 @@
 use crate::{AccountId, Engine, Error, MessageId};
 use std::collections::HashSet;
 
-static RENDER_SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+static RENDER_SLOTS: std::sync::OnceLock<std::sync::Arc<tokio::sync::Semaphore>> =
+    std::sync::OnceLock::new();
 const MAX_HTML_BYTES: usize = 4 * 1024 * 1024;
 
 /// No URLs, CSS, active elements, or attributes that can start network requests.
@@ -34,8 +35,10 @@ impl Engine {
         account: AccountId,
         message: MessageId,
     ) -> Result<Option<String>, Error> {
-        let _slot = RENDER_SLOTS
-            .acquire()
+        let slot = RENDER_SLOTS
+            .get_or_init(|| std::sync::Arc::new(tokio::sync::Semaphore::new(2)))
+            .clone()
+            .acquire_owned()
             .await
             .map_err(|_| Error::SourceUnavailable)?;
         let raw = match self.raw_message(account, message).await {
@@ -44,6 +47,7 @@ impl Engine {
             Err(error) => return Err(error),
         };
         tokio::task::spawn_blocking(move || {
+            let _slot = slot;
             let parsed = mail_parser::MessageParser::default().parse(&raw)?;
             let html = parsed.body_html(0)?;
             // mail-parser synthesizes HTML for text messages; only render real HTML.

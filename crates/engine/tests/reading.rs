@@ -132,3 +132,41 @@ async fn requesting_a_body_that_exists_is_harmless_and_unknown_messages_fail() -
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn html_is_derived_from_raw_and_plain_mail_keeps_its_fallback() -> TestResult {
+    let test = TestEngine::new();
+    let provider = Arc::new(FakeProvider::new(Shape::Labels));
+    provider.deliver("html", "HTML", 10);
+    provider.set_raw("html", b"From: sender@example.test\r\nSubject: HTML\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<p>Readable</p><img src=https://tracker.test/pixel><script>bad()</script>".to_vec());
+    test.engine
+        .open_account(ACCOUNT, profile("Reading", provider.capabilities()))
+        .await?;
+    test.engine
+        .synchronize_once(ACCOUNT, &provider, SyncSettings::default())
+        .await?;
+    let id = test
+        .engine
+        .inbox(ACCOUNT, PageRequest::newest(10)?)
+        .await?
+        .messages[0]
+        .id;
+    let html = test
+        .engine
+        .message_html(ACCOUNT, id)
+        .await?
+        .ok_or("stored HTML")?;
+    assert!(html.contains("Readable"));
+    assert!(!html.contains("src="));
+    assert!(!html.contains("script"));
+    let reopened = Engine::new(test.accounts_directory.clone());
+    reopened
+        .open_account(ACCOUNT, profile("Reading", provider.capabilities()))
+        .await?;
+    assert_eq!(reopened.message_html(ACCOUNT, id).await?, Some(html));
+    let ids = reopened
+        .add_messages(ACCOUNT, &[synthetic_message(2, "Reading", &[INBOX])])
+        .await?;
+    assert_eq!(reopened.message_html(ACCOUNT, ids[0]).await?, None);
+    Ok(())
+}
