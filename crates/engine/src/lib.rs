@@ -8,11 +8,13 @@
 
 pub mod account;
 pub mod budget;
+pub mod conflict;
 mod conversations;
 mod drafts;
 mod labels;
 mod mailbox;
 pub mod mime;
+pub mod notification;
 mod organize;
 mod outbox;
 mod outgoing;
@@ -28,6 +30,7 @@ mod threads;
 pub use conversations::{Conversation, ConversationPage, ConversationScope, MailboxUnreadCount};
 pub use drafts::{DraftEntry, DraftId};
 pub use mailbox::{Mailbox, MailboxId, NewMailbox, Role};
+pub use notification::ChannelMode;
 pub use organize::{Change, Command, Folder, MessageState, Outcome};
 pub use outbox::{OperationId, OperationKind, OperationState, OutboxEntry, OutboxPage};
 pub use outgoing::{

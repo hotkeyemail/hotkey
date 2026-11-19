@@ -195,12 +195,18 @@ for automated tests. Follows build steps 1–5 of the
 - [x] Initial Inbox conversation sync, recent headers and bodies, resumable
   backfill with local coverage reporting, incremental sync and per-scope
   cursor-expiry resync.
-- [ ] Pure conflict rules: deltas for flags and membership, vanished-source
-  resolution, remote deletion to `obsolete`, per-target ordering.
+- [x] Pure conflict rules (`conflict/`): deltas for flags and membership, vanished-source
+  resolution, remote deletion to `obsolete`, per-target ordering, with table-driven
+  tests; storage and the push loop call them instead of deciding inline.
 - [x] Read worker retries with capped jitter, stops on permanent errors, and
   requires reconnect after refresh credentials are rejected.
-- [ ] Notification channel health monitor with fallback to polling and a safety
-  poll (exercised with fakes).
+- [x] Notification channel contract and health monitor with fallback to polling and a
+  safety poll, exercised with fakes (a channel that fails silently is detected with a
+  paused clock). No real channel exists yet: the relay (W9) is the first.
+- [x] Workers suspend and resume from lifecycle events without losing the outbox
+  (`Engine::set_sync_suspended`). The desktop does not call it yet: there is no
+  system-sleep or network event wired; start, stop and reconnect already go through
+  `start_sync` and `stop_sync`.
 - [x] Bounded shutdown (workers aborted at a deadline, logs checkpointed) and
   safe resumption after restart; worker panics are reported as failures.
 

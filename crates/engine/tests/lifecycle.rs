@@ -1,0 +1,284 @@
+//! Lifecycle and change notifications: workers suspend and resume without losing
+//! queued changes, a notification hint reaches the worker at once, and a channel
+//! that fails silently is replaced by polling.
+//!
+//! These run in real time with short intervals: SQLite runs on its own threads,
+//! which a paused clock cannot drive. The paused-clock tests of the channel
+//! monitor itself are in the engine crate.
+mod common;
+
+use std::error::Error;
+use std::future::Future;
+use std::sync::Arc;
+use std::time::Duration;
+
+use common::fake_provider::{FakeProvider, Shape};
+use common::{TestEngine, TestResult, profile};
+use hotkey_engine::notification::{ChannelFuture, ChannelSignal, NotificationChannel};
+use hotkey_engine::provider::MailProvider;
+use hotkey_engine::{
+    AccountId, Change, ChannelMode, Command, Folder, MessageTarget, OperationState, Outcome,
+    PageRequest, SyncEvent, SyncSettings,
+};
+use tokio::sync::mpsc;
+use tokio::time::Instant;
+
+const ACCOUNT: AccountId = AccountId(1);
+
+/// A channel the test drives by hand.
+struct Controlled {
+    heartbeat: Duration,
+    signals: mpsc::UnboundedReceiver<ChannelSignal>,
+}
+
+impl NotificationChannel for Controlled {
+    fn heartbeat_interval(&self) -> Duration {
+        self.heartbeat
+    }
+
+    fn next_signal(&mut self) -> ChannelFuture<'_, ChannelSignal> {
+        Box::pin(async { self.signals.recv().await.unwrap_or(ChannelSignal::Closed) })
+    }
+}
+
+fn controlled(
+    heartbeat: Duration,
+) -> (
+    Box<dyn NotificationChannel>,
+    mpsc::UnboundedSender<ChannelSignal>,
+) {
+    let (sender, signals) = mpsc::unbounded_channel();
+    (Box::new(Controlled { heartbeat, signals }), sender)
+}
+
+struct Running {
+    test: TestEngine,
+    provider: Arc<FakeProvider>,
+    events: mpsc::UnboundedReceiver<SyncEvent>,
+}
+
+async fn start(
+    provider: Arc<FakeProvider>,
+    settings: SyncSettings,
+) -> Result<Running, Box<dyn Error>> {
+    let test = TestEngine::new();
+    test.engine
+        .open_account(ACCOUNT, profile("Test", provider.capabilities()))
+        .await?;
+    let events = start_worker(&test, &provider, settings).await?;
+    Ok(Running {
+        test,
+        provider,
+        events,
+    })
+}
+
+async fn start_worker(
+    test: &TestEngine,
+    provider: &Arc<FakeProvider>,
+    settings: SyncSettings,
+) -> Result<mpsc::UnboundedReceiver<SyncEvent>, Box<dyn Error>> {
+    let (sender, events) = mpsc::unbounded_channel();
+    test.engine
+        .start_sync(
+            ACCOUNT,
+            Arc::clone(provider) as Arc<dyn MailProvider>,
+            settings,
+            Arc::new(move |_, event| {
+                let _ = sender.send(event);
+            }),
+        )
+        .await?;
+    Ok(events)
+}
+
+async fn first_synchronization(
+    events: &mut mpsc::UnboundedReceiver<SyncEvent>,
+) -> Result<(), Box<dyn Error>> {
+    let wait = async {
+        while let Some(event) = events.recv().await {
+            if event == SyncEvent::Synchronized {
+                return true;
+            }
+        }
+        false
+    };
+    if tokio::time::timeout(Duration::from_secs(10), wait)
+        .await
+        .unwrap_or(false)
+    {
+        Ok(())
+    } else {
+        Err("the first synchronization did not finish".into())
+    }
+}
+
+/// Checks `condition` every few milliseconds; true if it held within `limit`.
+async fn eventually<Check: Future<Output = Result<bool, Box<dyn Error>>>>(
+    limit: Duration,
+    mut condition: impl FnMut() -> Check,
+) -> Result<bool, Box<dyn Error>> {
+    let started = Instant::now();
+    while started.elapsed() <= limit {
+        if condition().await? {
+            return Ok(true);
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    Ok(false)
+}
+
+async fn inbox_count(test: &TestEngine) -> Result<usize, Box<dyn Error>> {
+    Ok(test
+        .engine
+        .inbox(ACCOUNT, PageRequest::newest(50)?)
+        .await?
+        .messages
+        .len())
+}
+
+async fn archive_newest(test: &TestEngine) -> Result<(), Box<dyn Error>> {
+    let newest = test.engine.inbox(ACCOUNT, PageRequest::newest(1)?).await?;
+    let outcome = test
+        .engine
+        .execute(Command {
+            target: MessageTarget {
+                account_id: ACCOUNT,
+                message_id: newest.messages[0].id,
+            },
+            change: Change::Move(Folder::Archive),
+        })
+        .await?;
+    assert!(matches!(outcome, Outcome::Recorded { .. }));
+    Ok(())
+}
+
+async fn newest_operation_state(test: &TestEngine) -> Result<OperationState, Box<dyn Error>> {
+    let page = test.engine.outbox(ACCOUNT, None).await?;
+    Ok(page.entries.first().ok_or("an empty outbox")?.state)
+}
+
+fn pushing_provider() -> Arc<FakeProvider> {
+    let provider = Arc::new(FakeProvider::new(Shape::Labels));
+    provider.deliver("m", "First", 10);
+    provider.enable_push();
+    provider
+}
+
+#[tokio::test]
+async fn a_suspended_worker_keeps_the_outbox_and_pushes_it_on_resume() -> TestResult {
+    let mut running = start(pushing_provider(), SyncSettings::default()).await?;
+    first_synchronization(&mut running.events).await?;
+    let engine = &running.test.engine;
+
+    engine.set_sync_suspended(ACCOUNT, true).await;
+    assert!(engine.sync_suspended(ACCOUNT).await);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let requests = running.provider.request_count();
+
+    // The change is saved and acknowledged while suspended, and nothing is sent.
+    archive_newest(&running.test).await?;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(
+        newest_operation_state(&running.test).await?,
+        OperationState::Queued
+    );
+    assert!(running.provider.applied().is_empty());
+    assert_eq!(running.provider.request_count(), requests);
+
+    engine.set_sync_suspended(ACCOUNT, false).await;
+    assert!(!engine.sync_suspended(ACCOUNT).await);
+    let pushed = eventually(Duration::from_secs(5), || async {
+        Ok(newest_operation_state(&running.test).await? == OperationState::Synced)
+    })
+    .await?;
+    assert!(pushed, "the queued change was not pushed after resuming");
+    assert_eq!(running.provider.applied().len(), 1);
+    engine.stop_sync(ACCOUNT).await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_stopped_worker_leaves_the_outbox_for_the_next_one() -> TestResult {
+    let provider = pushing_provider();
+    let mut running = start(Arc::clone(&provider), SyncSettings::default()).await?;
+    first_synchronization(&mut running.events).await?;
+    running.test.engine.stop_sync(ACCOUNT).await;
+
+    archive_newest(&running.test).await?;
+    assert!(provider.applied().is_empty());
+
+    let mut events = start_worker(&running.test, &provider, SyncSettings::default()).await?;
+    first_synchronization(&mut events).await?;
+    let pushed = eventually(Duration::from_secs(5), || async {
+        Ok(newest_operation_state(&running.test).await? == OperationState::Synced)
+    })
+    .await?;
+    assert!(pushed, "the queued change was not pushed by the new worker");
+    running.test.engine.stop_sync(ACCOUNT).await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_hint_wakes_the_worker_without_waiting_for_the_poll() -> TestResult {
+    let provider = pushing_provider();
+    let (channel, signals) = controlled(Duration::from_secs(30));
+    provider.offer_channel(channel);
+    // Polling is far away, so only the hint can bring the new message in time.
+    let settings = SyncSettings {
+        poll_interval: Duration::from_secs(300),
+        safety_poll_interval: Duration::from_secs(600),
+        ..SyncSettings::default()
+    };
+    let mut running = start(Arc::clone(&provider), settings).await?;
+    first_synchronization(&mut running.events).await?;
+    let engine = &running.test.engine;
+    let notified = eventually(Duration::from_secs(5), || async {
+        Ok(engine.notification_mode(ACCOUNT).await == Some(ChannelMode::Notified))
+    })
+    .await?;
+    assert!(notified);
+    assert_eq!(inbox_count(&running.test).await?, 1);
+
+    provider.deliver("n", "Second", 20);
+    signals.send(ChannelSignal::Hint)?;
+    let arrived = eventually(Duration::from_secs(5), || async {
+        Ok(inbox_count(&running.test).await? == 2)
+    })
+    .await?;
+    assert!(arrived, "the hint did not trigger a check");
+    engine.stop_sync(ACCOUNT).await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_channel_that_fails_silently_is_replaced_by_polling() -> TestResult {
+    let provider = pushing_provider();
+    // Promises a signal every 100 ms and never sends one.
+    let (channel, _kept_open) = controlled(Duration::from_millis(100));
+    provider.offer_channel(channel);
+    let settings = SyncSettings {
+        poll_interval: Duration::from_millis(300),
+        safety_poll_interval: Duration::from_secs(600),
+        ..SyncSettings::default()
+    };
+    let mut running = start(Arc::clone(&provider), settings).await?;
+    first_synchronization(&mut running.events).await?;
+    let engine = &running.test.engine;
+
+    let demoted = eventually(Duration::from_secs(5), || async {
+        Ok(engine.notification_mode(ACCOUNT).await == Some(ChannelMode::Polling))
+    })
+    .await?;
+    assert!(demoted, "the silent channel was never detected");
+
+    // Mail still arrives, through the normal poll rather than the 10-minute one.
+    provider.deliver("n", "Second", 20);
+    let arrived = eventually(Duration::from_secs(5), || async {
+        Ok(inbox_count(&running.test).await? == 2)
+    })
+    .await?;
+    assert!(arrived, "polling did not take over");
+    engine.stop_sync(ACCOUNT).await;
+    Ok(())
+}

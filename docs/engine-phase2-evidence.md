@@ -91,3 +91,26 @@ What the acceptance tests establish:
 ## Boundaries
 
 No commit was created. No dependency was added. Generated bindings did not change.
+
+## Live baseline — 2026-11-19
+
+One run of `live_google_sync_baseline` on the maintainer's development account (debug
+build, fresh sign-in, disposable database, no mail sent). It stopped when the initial
+header batch finished.
+
+| Measure | Result |
+| --- | --- |
+| Time to the end of the initial batch (`coverage=History`) | about 315 s |
+| Messages stored at that point | 650 |
+| Requests / quota units | 886 / 15,731 (about 3,000 units a minute on average) |
+| Throttled answers (429) | 4, all in the first 75 s; none afterwards |
+| Latency p50 / p95 | 500 ms / 1,000 ms (2,500 ms early on) |
+| Time spent waiting for the budget | about 504 s summed over concurrent requests |
+
+Reading: the budget kept the average under the 6,000-unit minute, and throttling
+stopped after the first minute, so the backoff worked. The first-run target (1,000
+Inbox messages listed in about 5 minutes) was **not met on this account**: 650
+messages in 315 s. The early throttling (before the 90% share had a rate history) and
+the 500 ms median latency are the likely causes, not yet attributed. The enforced
+per-user quota was not read from this run. One run is not a benchmark; repeat it,
+and run `live_google_quota_observation` for the quota, before tuning.
