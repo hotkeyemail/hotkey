@@ -40,14 +40,15 @@ type SidebarMailboxesProps = {
   /** The mailbox being shown; the Inbox when there is none. */
   mailboxId: number | undefined;
   inInbox: boolean;
+  inDrafts: boolean;
 };
 
 /**
  * The account's mailboxes as navigation: the Inbox, then the mailboxes with a fixed role
- * the account has, then its own labels or folders. Rust lists them; nothing is invented
- * for roles an account lacks.
+ * the account has and its stored drafts, then its own labels or folders. Rust lists them;
+ * nothing is invented for roles an account lacks.
  */
-export function SidebarMailboxes({ account, mailboxId, inInbox }: SidebarMailboxesProps) {
+export function SidebarMailboxes({ account, mailboxId, inInbox, inDrafts }: SidebarMailboxesProps) {
   const accountId = account?.id;
   const query = useQuery({
     ...mailboxesQuery(accountId ?? 0),
@@ -71,7 +72,21 @@ export function SidebarMailboxes({ account, mailboxId, inInbox }: SidebarMailbox
                 <span>Inbox</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
-            {places.map((mailbox) => {
+            {places.map((place) => {
+              if (place.kind === "drafts") {
+                return (
+                  <SidebarMenuItem key="drafts">
+                    <SidebarMenuButton
+                      render={<Link to="/drafts" search={{ account: accountId }} />}
+                      isActive={inDrafts}
+                    >
+                      <DraftIcon />
+                      <span>Drafts</span>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                );
+              }
+              const { mailbox } = place;
               const Icon = mailbox.role ? roleIcons[mailbox.role] : FolderIcon;
               return (
                 <SidebarMenuItem key={mailbox.id}>

@@ -43,7 +43,9 @@ export function AppShell() {
   const accountId = account?.id ?? null;
   const shortcuts = useShortcuts();
   useEffect(() => shortcuts.register("toggleSidebar", { run: toggleSidebar }));
-  const inInbox = useLocation().pathname === "/";
+  const pathname = useLocation().pathname;
+  const inInbox = pathname === "/";
+  const inDrafts = pathname === "/drafts";
   return (
     <div
       className={`shell ${sidebarHidden ? "sidebar-hidden" : ""}`}
@@ -73,7 +75,12 @@ export function AppShell() {
             </button>
           </SidebarHeader>
           <SidebarContent>
-            <SidebarMailboxes account={account} mailboxId={search.mailbox} inInbox={inInbox} />
+            <SidebarMailboxes
+              account={account}
+              mailboxId={search.mailbox}
+              inInbox={inInbox}
+              inDrafts={inDrafts}
+            />
             <SidebarAccounts accounts={accounts} selectedId={accountId} inInbox={inInbox} />
           </SidebarContent>
           <SidebarFooter className="sidebar-bottom">

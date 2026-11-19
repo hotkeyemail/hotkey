@@ -413,6 +413,32 @@
     display: flex;
     gap: 3px;
   }
+  /* The drafts list has no reader beside it, so it takes the whole workspace. */
+  .drafts-page {
+    background: var(--bg);
+    display: flex;
+    flex: 1;
+    min-width: 0;
+  }
+  .drafts-page .mailbox {
+    flex: 1;
+    min-width: 0;
+    border-right: 0;
+  }
+  .draft-row {
+    display: flex;
+    align-items: center;
+    border-bottom: 1px solid var(--line);
+  }
+  .draft-row .message-row {
+    flex: 1;
+    min-width: 0;
+    border-bottom: 0;
+  }
+  .draft-row > button:last-child {
+    flex-shrink: 0;
+    margin-right: 14px;
+  }
   .reader {
     display: flex;
     flex-direction: column;
@@ -1301,6 +1327,20 @@
     font-size: 10px;
     color: var(--muted-text);
     margin-top: 8px;
+  }
+  /* Keeps the footer from jumping as the status changes between empty and a label. */
+  .compose-save-status {
+    min-height: 1.4em;
+  }
+  .compose-save-failure {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    margin-top: 8px;
+  }
+  .compose-save-failure p {
+    margin-top: 0;
   }
   .connect-content {
     padding: 28px;

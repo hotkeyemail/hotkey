@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as AppRouteImport } from './routes/_app'
 import { Route as OnboardingRouteImport } from './routes/onboarding'
 import { Route as AppIndexRouteImport } from './routes/_app.index'
+import { Route as AppDraftsRouteImport } from './routes/_app.drafts'
 import { Route as AppSettingsRouteImport } from './routes/_app.settings'
 import { Route as OnboardingIndexRouteImport } from './routes/onboarding.index'
 import { Route as OnboardingAccountRouteImport } from './routes/onboarding.account'
@@ -30,6 +31,11 @@ const OnboardingRoute = OnboardingRouteImport.update({
 const AppIndexRoute = AppIndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppDraftsRoute = AppDraftsRouteImport.update({
+  id: '/drafts',
+  path: '/drafts',
   getParentRoute: () => AppRoute,
 } as any)
 const AppSettingsRoute = AppSettingsRouteImport.update({
@@ -61,6 +67,7 @@ const OnboardingShortcutsRoute = OnboardingShortcutsRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
   '/onboarding': typeof OnboardingRouteWithChildren
+  '/drafts': typeof AppDraftsRoute
   '/settings': typeof AppSettingsRoute
   '/onboarding/account': typeof OnboardingAccountRoute
   '/onboarding/appearance': typeof OnboardingAppearanceRoute
@@ -68,6 +75,7 @@ export interface FileRoutesByFullPath {
   '/onboarding/': typeof OnboardingIndexRoute
 }
 export interface FileRoutesByTo {
+  '/drafts': typeof AppDraftsRoute
   '/settings': typeof AppSettingsRoute
   '/onboarding/account': typeof OnboardingAccountRoute
   '/onboarding/appearance': typeof OnboardingAppearanceRoute
@@ -79,6 +87,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_app': typeof AppRouteWithChildren
   '/onboarding': typeof OnboardingRouteWithChildren
+  '/_app/drafts': typeof AppDraftsRoute
   '/_app/settings': typeof AppSettingsRoute
   '/onboarding/account': typeof OnboardingAccountRoute
   '/onboarding/appearance': typeof OnboardingAppearanceRoute
@@ -91,6 +100,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/onboarding'
+    | '/drafts'
     | '/settings'
     | '/onboarding/account'
     | '/onboarding/appearance'
@@ -98,6 +108,7 @@ export interface FileRouteTypes {
     | '/onboarding/'
   fileRoutesByTo: FileRoutesByTo
   to:
+    | '/drafts'
     | '/settings'
     | '/onboarding/account'
     | '/onboarding/appearance'
@@ -108,6 +119,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/_app'
     | '/onboarding'
+    | '/_app/drafts'
     | '/_app/settings'
     | '/onboarding/account'
     | '/onboarding/appearance'
@@ -142,6 +154,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof AppIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/drafts': {
+      id: '/_app/drafts'
+      path: '/drafts'
+      fullPath: '/drafts'
+      preLoaderRoute: typeof AppDraftsRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/settings': {
@@ -183,11 +202,13 @@ declare module '@tanstack/react-router' {
 }
 
 interface AppRouteChildren {
+  AppDraftsRoute: typeof AppDraftsRoute
   AppSettingsRoute: typeof AppSettingsRoute
   AppIndexRoute: typeof AppIndexRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
+  AppDraftsRoute: AppDraftsRoute,
   AppSettingsRoute: AppSettingsRoute,
   AppIndexRoute: AppIndexRoute,
 }
