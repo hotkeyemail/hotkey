@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use crate::{Account, AccountId, Capabilities, Engine, Error, OpenAccount, store::AccountStore};
 
@@ -96,6 +97,9 @@ impl Engine {
             // Files a crash left behind, and downloads whose file went missing.
             // Best effort: an account whose files cannot be swept still works.
             let _ = store.sweep_files().await;
+            let _ = store
+                .evict_to_budget(self.attachment_cache_limit.load(Ordering::Relaxed), None)
+                .await;
         }
         if let Some(store) = &store {
             store.set_sender(profile.address.clone());

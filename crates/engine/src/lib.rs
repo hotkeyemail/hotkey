@@ -30,8 +30,9 @@ mod sync;
 mod threads;
 
 pub use attachments::{
-    Attachment, AttachmentId, DEFAULT_ATTACHMENT_CACHE_BYTES, EvictionReport, MAX_ATTACHMENT_BYTES,
-    SweepSummary,
+    Attachment, AttachmentId, AttachmentSource, DEFAULT_ATTACHMENT_CACHE_BYTES, DraftAttachment,
+    DraftAttachmentId, EvictionReport, MAX_ATTACHMENT_BYTES, MAX_DRAFT_ATTACHMENT_BYTES,
+    MAX_DRAFT_ATTACHMENT_COUNT, MAX_DRAFT_ATTACHMENTS_TOTAL_BYTES, SweepSummary,
 };
 pub use conversations::{Conversation, ConversationPage, ConversationScope, MailboxUnreadCount};
 pub use drafts::{DraftEntry, DraftId};

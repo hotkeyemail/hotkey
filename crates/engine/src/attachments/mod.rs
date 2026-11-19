@@ -9,10 +9,12 @@
 //! - Downloaded bytes are files named by their content. Unpinned downloads are
 //!   evicted least recently used under a size budget; files kept offline, attached
 //!   to a draft or part of an unsent message never are.
+mod draft;
 mod received;
 
 use crate::store::AttachmentRow;
 use crate::{AccountId, Engine, Error, MessageId};
+pub(crate) use draft::{import_remote, load};
 
 /// The largest attachment the engine downloads, stores or attaches. Fetching holds
 /// the bytes in memory once (and the adapter's encoded form briefly), so this bounds
@@ -20,6 +22,11 @@ use crate::{AccountId, Engine, Error, MessageId};
 pub const MAX_ATTACHMENT_BYTES: u64 = 64 * 1024 * 1024;
 /// The default size budget for downloaded attachments that may be evicted.
 pub const DEFAULT_ATTACHMENT_CACHE_BYTES: u64 = 1024 * 1024 * 1024;
+
+pub use draft::{
+    AttachmentSource, DraftAttachment, DraftAttachmentId, MAX_DRAFT_ATTACHMENT_BYTES,
+    MAX_DRAFT_ATTACHMENT_COUNT, MAX_DRAFT_ATTACHMENTS_TOTAL_BYTES,
+};
 
 /// An attachment's identity, scoped to its account.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]

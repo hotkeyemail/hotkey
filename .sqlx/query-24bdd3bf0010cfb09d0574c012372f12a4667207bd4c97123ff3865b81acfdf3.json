@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM draft_attachments WHERE draft_attachment_id = ? AND draft_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "24bdd3bf0010cfb09d0574c012372f12a4667207bd4c97123ff3865b81acfdf3"
+}

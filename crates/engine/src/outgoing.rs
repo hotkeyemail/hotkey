@@ -17,7 +17,6 @@ pub const DEFAULT_UNDO_WINDOW: Duration = Duration::from_secs(10);
 /// The longest undo window: a longer one is a scheduled send, which this is not.
 pub const MAX_UNDO_WINDOW: Duration = Duration::from_secs(60);
 const MAX_HEADER_BYTES: usize = 16 * 1024;
-/// Plain text only for now; attachments are not supported yet.
 const MAX_BODY_BYTES: usize = 1024 * 1024;
 
 /// An outgoing message's identity, scoped to its account.
@@ -263,18 +262,32 @@ impl Engine {
         let undo_window = undo_window.min(MAX_UNDO_WINDOW);
         let send_after = now.saturating_add(i64::try_from(undo_window.as_millis()).unwrap_or(0));
         let rfc_message_id = mime::new_message_id(domain_of(from));
-        let raw = mime::compose(&Composition {
-            from,
-            to: &recipients.to,
-            cc: &recipients.cc,
-            bcc: &recipients.bcc,
-            subject: &draft.subject,
-            text: &draft.body,
-            message_id: &rfc_message_id,
-            in_reply_to: origin.threading.in_reply_to_id.as_deref(),
-            references: &references,
-            date: now,
-        });
+        // A draft's files go out with the message. A file that cannot be read stops
+        // the send: it never goes without something the person attached.
+        let files = match origin.source {
+            Some(source) => store.draft_files(source.draft_id).await?,
+            None => Vec::new(),
+        };
+        let loaded = crate::attachments::load(store, &files)
+            .await
+            .map_err(|_| Error::AttachmentStorageUnavailable)?;
+        let composed: Vec<mime::ComposedAttachment<'_>> =
+            loaded.iter().map(|file| file.composed()).collect();
+        let raw = mime::compose_with_attachments(
+            &Composition {
+                from,
+                to: &recipients.to,
+                cc: &recipients.cc,
+                bcc: &recipients.bcc,
+                subject: &draft.subject,
+                text: &draft.body,
+                message_id: &rfc_message_id,
+                in_reply_to: origin.threading.in_reply_to_id.as_deref(),
+                references: &references,
+                date: now,
+            },
+            &composed,
+        );
         let stored = draft.stored();
         let copy = origin.provider_copy.as_ref();
         let queued = store

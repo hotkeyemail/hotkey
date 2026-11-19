@@ -479,7 +479,7 @@ impl AccountStore {
         id: i64,
         imported: &ImportedDraft<'_>,
         now: i64,
-    ) -> Result<(), StoreError> {
+    ) -> Result<i64, StoreError> {
         let mut guard = self.writer.lock().await;
         let mut transaction = open_writer(&mut guard)?.begin().await?;
         // The copy moves to the new draft first: a provider copy belongs to one draft.
@@ -490,10 +490,10 @@ impl AccountStore {
         )
         .execute(&mut *transaction)
         .await?;
-        insert_imported(&mut transaction, imported, now).await?;
+        let kept = insert_imported(&mut transaction, imported, now).await?;
         transaction.commit().await?;
         self.notify_change();
-        Ok(())
+        Ok(kept)
     }
 
     /// Removes a draft that was deleted elsewhere, unless it was edited since.

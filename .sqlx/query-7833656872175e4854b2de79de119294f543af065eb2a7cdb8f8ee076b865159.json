@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO draft_attachments\n                             (draft_id, file_hash, file_name, content_type, size)\n                         VALUES (?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "7833656872175e4854b2de79de119294f543af065eb2a7cdb8f8ee076b865159"
+}

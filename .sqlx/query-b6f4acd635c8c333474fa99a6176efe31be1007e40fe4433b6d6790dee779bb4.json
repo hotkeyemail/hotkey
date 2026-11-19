@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO draft_attachments (draft_id, file_hash, file_name, content_type, size)\n             SELECT ?, file_hash, file_name, content_type, size\n             FROM outgoing_attachments WHERE outgoing_id = ? ORDER BY position",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "b6f4acd635c8c333474fa99a6176efe31be1007e40fe4433b6d6790dee779bb4"
+}

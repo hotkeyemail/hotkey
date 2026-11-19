@@ -165,16 +165,21 @@ async fn settle_edited_elsewhere(
     let imported = parsed.as_imported(&parsed.message_id, &content.draft);
     let now = now_ms();
     if local.in_step_with_provider {
-        store
+        let replaced = store
             .replace_from_provider(local.draft_id, local.version, &imported, now)
             .await?;
+        if replaced {
+            crate::attachments::import_remote(store, local.draft_id, &content.raw, true, now)
+                .await?;
+        }
         return Ok(());
     }
     // Both sides were edited: keep both. The copy gets a new Message-ID, since the
     // local draft keeps the old one for the draft it pushes next.
     let copy_message_id = mime::new_message_id(&domain_of(store));
     let kept = parsed.as_imported(&copy_message_id, &content.draft);
-    store.keep_both(local.draft_id, &kept, now).await?;
+    let kept_id = store.keep_both(local.draft_id, &kept, now).await?;
+    crate::attachments::import_remote(store, kept_id, &content.raw, false, now).await?;
     Ok(())
 }
 
@@ -222,11 +227,13 @@ async fn import_new(
             // it under a new one.
             let message_id = mime::new_message_id(&domain_of(store));
             let imported = parsed.as_imported(&message_id, &content.draft);
-            store.import_draft(&imported, now).await?;
+            let id = store.import_draft(&imported, now).await?;
+            crate::attachments::import_remote(store, id, &content.raw, false, now).await?;
         }
         None => {
             let imported = parsed.as_imported(&parsed.message_id, &content.draft);
-            store.import_draft(&imported, now).await?;
+            let id = store.import_draft(&imported, now).await?;
+            crate::attachments::import_remote(store, id, &content.raw, false, now).await?;
         }
     }
     Ok(())
@@ -317,7 +324,15 @@ async fn push(
     sender: &Address,
     record: &DraftRecord,
 ) -> Result<(), Stop> {
-    let raw = compose_draft(record, sender);
+    // A file that cannot be read holds the push back (the next pass retries) rather
+    // than replacing the provider's copy with one that lacks it.
+    let files = store.draft_files(record.draft_id).await?;
+    let loaded = crate::attachments::load(store, &files)
+        .await
+        .map_err(|_| Stop::Later)?;
+    let attachments: Vec<mime::ComposedAttachment<'_>> =
+        loaded.iter().map(|file| file.composed()).collect();
+    let raw = compose_draft(record, sender, &attachments);
     let thread = record.threading.thread_ref.as_deref();
     let mut replaces = record.remote_ref.as_deref();
     loop {
@@ -352,7 +367,11 @@ async fn push(
 
 /// The draft as a message. Lists a person is still typing may not read yet; those
 /// fields are left out of the pushed copy and stay in the local draft.
-fn compose_draft(record: &DraftRecord, sender: &Address) -> Vec<u8> {
+fn compose_draft(
+    record: &DraftRecord,
+    sender: &Address,
+    attachments: &[mime::ComposedAttachment<'_>],
+) -> Vec<u8> {
     let read = |text: &str| mime::parse_address_list(text).unwrap_or_default();
     let to = read(&record.draft.to);
     let cc = read(&record.draft.cc);
@@ -363,16 +382,19 @@ fn compose_draft(record: &DraftRecord, sender: &Address) -> Vec<u8> {
         .split_whitespace()
         .map(str::to_owned)
         .collect();
-    mime::compose(&Composition {
-        from: sender,
-        to: &to,
-        cc: &cc,
-        bcc: &bcc,
-        subject: &record.draft.subject,
-        text: &record.draft.body,
-        message_id: &record.rfc_message_id,
-        in_reply_to: record.threading.in_reply_to_id.as_deref(),
-        references: &references,
-        date: record.updated_at,
-    })
+    mime::compose_with_attachments(
+        &Composition {
+            from: sender,
+            to: &to,
+            cc: &cc,
+            bcc: &bcc,
+            subject: &record.draft.subject,
+            text: &record.draft.body,
+            message_id: &record.rfc_message_id,
+            in_reply_to: record.threading.in_reply_to_id.as_deref(),
+            references: &references,
+            date: record.updated_at,
+        },
+        attachments,
+    )
 }

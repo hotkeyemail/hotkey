@@ -109,14 +109,14 @@ impl AccountStore {
         let mut guard = self.writer.lock().await;
         let mut transaction = open_writer(&mut guard)?.begin().await?;
         if let Some(source) = message.source_draft {
-            let removed = sqlx::query!(
-                "DELETE FROM drafts WHERE draft_id = ? AND version = ?",
+            let current = sqlx::query_scalar!(
+                "SELECT draft_id FROM drafts WHERE draft_id = ? AND version = ?",
                 source.draft_id,
                 source.version
             )
-            .execute(&mut *transaction)
+            .fetch_optional(&mut *transaction)
             .await?;
-            if removed.rows_affected() == 0 {
+            if current.is_none() {
                 return Ok(None);
             }
         }
@@ -151,6 +151,23 @@ impl AccountStore {
         )
         .fetch_one(&mut *transaction)
         .await?;
+        if let Some(source) = message.source_draft {
+            // The draft's files move to the message: protected from eviction until
+            // it is sent, and given back to the draft by an undo.
+            sqlx::query!(
+                "INSERT INTO outgoing_attachments
+                     (outgoing_id, position, file_hash, file_name, content_type, size)
+                 SELECT ?, draft_attachment_id, file_hash, file_name, content_type, size
+                 FROM draft_attachments WHERE draft_id = ?",
+                id,
+                source.draft_id
+            )
+            .execute(&mut *transaction)
+            .await?;
+            sqlx::query!("DELETE FROM drafts WHERE draft_id = ?", source.draft_id)
+                .execute(&mut *transaction)
+                .await?;
+        }
         transaction.commit().await?;
         self.notify_change();
         Ok(Some(id))
@@ -246,6 +263,18 @@ impl AccountStore {
         )
         .fetch_one(&mut *transaction)
         .await?;
+        sqlx::query!(
+            "INSERT INTO draft_attachments (draft_id, file_hash, file_name, content_type, size)
+             SELECT ?, file_hash, file_name, content_type, size
+             FROM outgoing_attachments WHERE outgoing_id = ? ORDER BY position",
+            draft_id,
+            id
+        )
+        .execute(&mut *transaction)
+        .await?;
+        sqlx::query!("DELETE FROM outgoing_attachments WHERE outgoing_id = ?", id)
+            .execute(&mut *transaction)
+            .await?;
         transaction.commit().await?;
         self.notify_change();
         Ok(Some(RestoredDraft {
@@ -351,6 +380,7 @@ impl AccountStore {
         .await?;
         if status == "sent" && moved.rows_affected() > 0 {
             schedule_draft_deletion(writer, id).await?;
+            release_attachments(writer, id).await?;
         }
         if status == "sent" {
             sqlx::query!(
@@ -402,6 +432,7 @@ impl AccountStore {
         let moved = moved.rows_affected() > 0;
         if moved {
             schedule_draft_deletion(writer, id).await?;
+            release_attachments(writer, id).await?;
             self.notify_change();
         }
         Ok(moved)
@@ -437,6 +468,21 @@ impl AccountStore {
         .await?;
         u32::try_from(count).map_err(|_| StoreError::Corrupt)
     }
+}
+
+/// Once a message is sent its files no longer need protecting: they are no longer
+/// part of unsent mail, and the next eviction may delete them.
+async fn release_attachments(
+    writer: &mut SqliteConnection,
+    outgoing_id: i64,
+) -> Result<(), StoreError> {
+    sqlx::query!(
+        "DELETE FROM outgoing_attachments WHERE outgoing_id = ?",
+        outgoing_id
+    )
+    .execute(writer)
+    .await?;
+    Ok(())
 }
 
 /// Once a message made from a draft is sent, the provider's copy of that draft is

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE drafts SET version = version + 1, updated_at = ? WHERE draft_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "1cb6e4201ce9721f8487a5e4dbbe0b509e25557a332a15dd3a85483aa0450d51"
+}

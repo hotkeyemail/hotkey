@@ -27,7 +27,7 @@ pub(crate) use conversations::{
     ConversationRecord, ConversationWalk, ListedMailbox, MailboxUnread,
 };
 pub(crate) use drafts::{DraftRecord, DraftThreading, ImportedDraft, LinkedDraft};
-pub(crate) use files::{FileFailure, FileSource, Link, ReceivedTarget};
+pub(crate) use files::{AttachedFile, FileFailure, FileSource, Link, ReceivedTarget};
 pub(crate) use messages::ReplyContext;
 pub(crate) use outgoing::{
     DraftRestore, DraftVersion, QueuedMessage, RestoredDraft, SendResolution, StoredDraft,

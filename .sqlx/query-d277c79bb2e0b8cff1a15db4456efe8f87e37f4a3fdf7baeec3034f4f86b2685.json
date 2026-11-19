@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT draft_id FROM drafts WHERE draft_id = ? AND version = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "draft_id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "drafts",
+            "name": "draft_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "d277c79bb2e0b8cff1a15db4456efe8f87e37f4a3fdf7baeec3034f4f86b2685"
+}
