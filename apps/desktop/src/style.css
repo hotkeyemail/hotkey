@@ -787,6 +787,19 @@
     max-width: 70ch;
     overflow-wrap: anywhere;
   }
+  /* Newsletters assume a roughly 600px canvas; the frame uses the whole reading column
+     on a light surface because message styles are written for one. */
+  .email-body:has(.email-frame) {
+    max-width: none;
+  }
+  .email-frame {
+    display: block;
+    width: 100%;
+    height: max(60vh, 360px);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: #fff;
+  }
   .email-body p {
     white-space: pre-line;
     margin-bottom: 21px;

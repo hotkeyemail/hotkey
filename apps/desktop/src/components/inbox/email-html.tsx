@@ -6,12 +6,13 @@ export function EmailHtml({
   remoteImages,
   remoteStyles,
 }: { html: string } & EmailResourcePolicy) {
-  const images = remoteImages ? "https:" : "'none'";
+  // Images embedded in the message arrive as data: URLs and are never remote requests.
+  const images = remoteImages ? "data: https:" : "data:";
   const styles = remoteStyles ? "'unsafe-inline' https:" : "'unsafe-inline'";
   const document = `<!doctype html><html><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; connect-src 'none'; img-src ${images}; media-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; font-src 'none'; style-src ${styles}">
 <meta name="referrer" content="no-referrer">
-<style>body{font:16px/1.6 system-ui;overflow-wrap:anywhere;margin:8px}img{max-width:100%}table{max-width:100%}</style>
+<style>:root{color-scheme:light}body{background:#fff;color:#1b1b1f;font:14px/1.55 system-ui;overflow-wrap:anywhere;margin:12px}img{max-width:100%;height:auto}table{max-width:100%}</style>
 </head><body>${html}</body></html>`;
   return (
     <iframe
@@ -20,7 +21,7 @@ export function EmailHtml({
       sandbox=""
       referrerPolicy="no-referrer"
       srcDoc={document}
-      style={{ width: "100%", height: "60vh", border: 0 }}
+      className="email-frame"
     />
   );
 }

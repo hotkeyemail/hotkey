@@ -24,7 +24,7 @@ for (const remoteImages of [false, true]) {
           remoteStyles={remoteStyles}
         />,
       );
-      expect(markup).toContain(remoteImages ? "img-src https:" : "img-src &#x27;none&#x27;");
+      expect(markup).toContain(remoteImages ? "img-src data: https:" : "img-src data:;");
       expect(markup).toContain(
         remoteStyles
           ? "style-src &#x27;unsafe-inline&#x27; https:"
