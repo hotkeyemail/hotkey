@@ -132,7 +132,6 @@ function ThreadMessage({ accountId, message, expanded, toggle }: ThreadMessagePr
  */
 function MessageBody({ accountId, message }: { accountId: number; message: MessageDetail }) {
   const { stored } = useUiPreferences();
-  const [plainText, setPlainText] = useState(false);
   const requestBody = useRequestMessageBody();
   const requestedBody = useRef(false);
   const bodyMissing = !message.bodyComplete;
@@ -150,18 +149,6 @@ function MessageBody({ accountId, message }: { accountId: number; message: Messa
   return (
     <div className="email-body" data-selectable>
       {message.bodyComplete && message.html && (
-        <div className="email-tools">
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-pressed={plainText}
-            onClick={() => setPlainText((value) => !value)}
-          >
-            {plainText ? "Show formatted message" : "Show plain text"}
-          </Button>
-        </div>
-      )}
-      {message.bodyComplete && message.html && !plainText && (
         <EmailHtml
           html={message.html}
           remoteImages={stored.values.remoteImages}
@@ -169,7 +156,7 @@ function MessageBody({ accountId, message }: { accountId: number; message: Messa
         />
       )}
       {message.bodyComplete &&
-        (!message.html || plainText) &&
+        !message.html &&
         message.body.split("\n\n").map((paragraph, index) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: These plain-text paragraphs have no per-item component state or editable controls.
           <p key={index}>{paragraph}</p>

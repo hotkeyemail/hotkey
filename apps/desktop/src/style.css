@@ -786,22 +786,19 @@
     max-width: 70ch;
     overflow-wrap: anywhere;
   }
-  /* Newsletters assume a roughly 600px canvas; the frame uses the whole reading column
-     on a light surface because message styles are written for one. */
+  /* Message styles assume a light canvas about 600px wide, so the frame runs edge to edge
+     across the reader pane with no chrome of its own. */
   .email-body:has(.email-frame) {
     max-width: none;
+    margin: 0 -32px;
+    padding: 12px 0 0;
   }
   .email-frame {
     display: block;
     width: 100%;
-    height: max(60vh, 360px);
-    border: 1px solid var(--line);
+    height: max(480px, calc(100vh - 220px));
+    border: 0;
     background: #fff;
-  }
-  .email-tools {
-    display: flex;
-    justify-content: flex-end;
-    margin-bottom: 8px;
   }
   .email-body p {
     white-space: pre-line;
