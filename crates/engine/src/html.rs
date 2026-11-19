@@ -6,18 +6,23 @@ static RENDER_SLOTS: std::sync::OnceLock<std::sync::Arc<tokio::sync::Semaphore>>
     std::sync::OnceLock::new();
 const MAX_HTML_BYTES: usize = 4 * 1024 * 1024;
 
-/// No URLs, CSS, active elements, or attributes that can start network requests.
-/// Images retain their alt text but have no source. Relative URLs are denied too.
+/// Formatting and HTTPS image/stylesheet references for the isolated desktop renderer.
+/// This output requires a sandbox and a resource-policy CSP; it is never app DOM.
 fn sanitize(html: &str) -> String {
     ammonia::Builder::default()
-        .url_schemes(HashSet::new())
+        .url_schemes(HashSet::from(["https"]))
         .url_relative(ammonia::UrlRelative::Deny)
-        .attribute_filter(|_, attribute, value| {
-            if matches!(attribute, "src" | "href" | "background" | "srcset") {
-                None
-            } else {
+        .clean_content_tags(HashSet::from(["script"]))
+        .add_tags(["style", "link"])
+        .add_generic_attributes(["style", "class"])
+        .add_tag_attributes("link", ["href", "rel", "type", "media"])
+        .attribute_filter(|element, attribute, value| match (element, attribute) {
+            ("img", "src") | ("link", "href") if value.starts_with("https://") => {
                 Some(value.into())
             }
+            ("link", "rel") => Some("stylesheet".into()),
+            (_, "src" | "href" | "background" | "srcset") => None,
+            _ => Some(value.into()),
         })
         .clean(html)
         .to_string()
@@ -65,7 +70,7 @@ impl Engine {
 mod tests {
     use super::*;
     #[test]
-    fn strips_active_content_and_every_network_path() {
+    fn strips_active_content_and_non_https_paths() {
         let cleaned = sanitize(
             r#"<script>alert(1)</script><style>p{background:url(https://tracker)}</style>
 <iframe src="https://tracker"></iframe><form action="https://tracker"><input></form>
@@ -74,19 +79,8 @@ mod tests {
 <svg><animate onbegin="alert(1)"/></svg><math><mi>x</mi></math><p>Readable</p>"#,
         );
         for forbidden in [
-            "<script",
-            "<style",
-            "<iframe",
-            "<form",
-            "<input",
-            "src=",
-            "srcset=",
-            "href=",
-            "onerror",
-            "style=",
-            "<svg",
+            "<script", "<iframe", "<form", "<input", "src=", "srcset=", "href=", "onerror", "<svg",
             "<math",
-            "https://tracker",
         ] {
             assert!(!cleaned.contains(forbidden), "{forbidden}: {cleaned}");
         }
@@ -94,9 +88,24 @@ mod tests {
         assert!(cleaned.contains("Blocked image"));
     }
     #[test]
-    fn reparsing_sanitized_output_cannot_restore_urls() {
+    fn preserves_email_formatting_and_https_resources() {
+        let cleaned = sanitize(
+            r#"<style>.message{color:red}</style>
+<link rel="preload" href="https://example.test/mail.css">
+<table class="message"><tr><td style="padding:20px"><img src="https://example.test/logo.png"></td></tr></table>"#,
+        );
+        assert!(cleaned.contains("<style>"));
+        assert!(cleaned.contains("padding:20px"));
+        assert!(cleaned.contains("https://example.test/logo.png"));
+        assert!(cleaned.contains("rel=\"stylesheet\""));
+        assert!(!cleaned.contains("preload"));
+        assert_eq!(sanitize(&cleaned), cleaned);
+    }
+
+    #[test]
+    fn reparsing_cannot_restore_unsafe_or_relative_urls() {
         for source in [
-            r#"<IMG SRC=&#104;ttps://tracker>"#,
+            r#"<IMG SRC=&#106;avascript:evil>"#,
             r#"<a href="/local">Local</a>"#,
             r#"<img src="data:image/svg+xml,evil">"#,
         ] {

@@ -157,7 +157,7 @@ async fn html_is_derived_from_raw_and_plain_mail_keeps_its_fallback() -> TestRes
         .await?
         .ok_or("stored HTML")?;
     assert!(html.contains("Readable"));
-    assert!(!html.contains("src="));
+    assert!(html.contains("src=\"https://tracker.test/pixel\""));
     assert!(!html.contains("script"));
     let reopened = Engine::new(test.accounts_directory.clone());
     reopened
