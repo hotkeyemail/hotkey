@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT cursor, backfill_page, backfill_complete, recent_since, recent_page, recent_complete FROM sync_scopes WHERE scope = ?",
+  "query": "SELECT cursor, backfill_page, backfill_complete, recent_since, recent_page, recent_complete, refresh_known FROM sync_scopes WHERE scope = ?",
   "describe": {
     "columns": [
       {
@@ -68,6 +68,17 @@
             "name": "recent_complete"
           }
         }
+      },
+      {
+        "name": "refresh_known",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sync_scopes",
+            "name": "refresh_known"
+          }
+        }
       }
     ],
     "parameters": {
@@ -79,8 +90,9 @@
       false,
       true,
       true,
+      false,
       false
     ]
   },
-  "hash": "0143f5bc2b8b9bb087a4902ceeb692f4a601faba449a8671d086c5e1ef366051"
+  "hash": "f0eed4636fc896d5b76ccdee710d5a5e19f58b104721f5958336b83ebc2b537b"
 }

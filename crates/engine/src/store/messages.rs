@@ -261,7 +261,11 @@ impl AccountStore {
     }
 
     /// Inserts a header-only message atomically with its incomplete marker.
-    pub(crate) async fn add_header(&self, message: &NewMessage) -> Result<(), Error> {
+    pub(crate) async fn add_header(
+        &self,
+        message: &NewMessage,
+        snippet: Option<&str>,
+    ) -> Result<(), Error> {
         let location = message.location.as_ref().ok_or(Error::SourceUnavailable)?;
         let mut guard = self.writer.lock().await;
         let mut transaction = open_writer(&mut guard)?.begin().await?;
@@ -275,7 +279,15 @@ impl AccountStore {
         if existing.is_some() {
             return Ok(());
         }
-        add_message(&mut transaction, message, BodyState::HeaderOnly).await?;
+        let id = add_message(&mut transaction, message, BodyState::HeaderOnly).await?;
+        if let Some(snippet) = snippet {
+            let snippet = snippet_of(snippet);
+            sqlx::query("UPDATE messages SET snippet = ? WHERE message_id = ?")
+                .bind(snippet)
+                .bind(id)
+                .execute(&mut *transaction)
+                .await?;
+        }
         transaction.commit().await?;
         self.notify_change();
         Ok(())

@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT messages.body_complete FROM message_locations\n                 JOIN messages USING (message_id)\n                 WHERE message_locations.scope = ? AND message_locations.reference = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "body_complete",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "body_complete"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "ae0e565add128437bafba94bdace6ae92c91d99d2c202155c9dc229f7a7f3e08"
+}

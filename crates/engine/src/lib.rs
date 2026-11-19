@@ -7,6 +7,7 @@
 //! than putting network I/O in these methods.
 
 pub mod account;
+pub mod budget;
 mod conversations;
 mod drafts;
 mod labels;
@@ -355,7 +356,7 @@ impl Engine {
     pub async fn request_body(&self, account: AccountId, message: MessageId) -> Result<(), Error> {
         let store = self.readable(account)?;
         if store.request_body(message).await? {
-            self.sync_now(account).await;
+            self.wake_for_body(account).await;
             return Ok(());
         }
         // Either the body is stored already, or there is no such message.

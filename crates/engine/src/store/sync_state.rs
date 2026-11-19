@@ -1,6 +1,6 @@
 //! Where synchronization stands, per scope: cursors, backfill checkpoints, and
 //! which stored messages still need a body.
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::{AccountStore, StoreError, open_writer};
 use crate::SyncCoverage;
@@ -14,6 +14,9 @@ pub(crate) struct SyncState {
     pub recent_since: Option<i64>,
     pub recent_page: Option<String>,
     pub recent_complete: bool,
+    /// History is downloading again after an expired cursor, so messages it already
+    /// holds are refreshed as it meets them (see migration 0014).
+    pub refresh_known: bool,
 }
 
 struct SyncStateRow {
@@ -23,13 +26,14 @@ struct SyncStateRow {
     recent_since: Option<i64>,
     recent_page: Option<String>,
     recent_complete: i64,
+    refresh_known: i64,
 }
 
 impl AccountStore {
     pub(crate) async fn sync_state(&self, scope: &str) -> Result<SyncState, StoreError> {
         let row = sqlx::query_as!(
             SyncStateRow,
-            "SELECT cursor, backfill_page, backfill_complete, recent_since, recent_page, recent_complete FROM sync_scopes WHERE scope = ?",
+            "SELECT cursor, backfill_page, backfill_complete, recent_since, recent_page, recent_complete, refresh_known FROM sync_scopes WHERE scope = ?",
             scope
         )
         .fetch_optional(&self.readers)
@@ -41,6 +45,7 @@ impl AccountStore {
             recent_since: row.recent_since,
             recent_page: row.recent_page,
             recent_complete: row.recent_complete != 0,
+            refresh_known: row.refresh_known != 0,
         }))
     }
 
@@ -53,17 +58,19 @@ impl AccountStore {
         let writer = open_writer(&mut guard)?;
         let backfill_complete = i64::from(state.backfill_complete);
         let recent_complete = i64::from(state.recent_complete);
+        let refresh_known = i64::from(state.refresh_known);
         let saved = sqlx::query!(
-            "INSERT INTO sync_scopes (scope, cursor, backfill_page, backfill_complete, recent_since, recent_page, recent_complete)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+            "INSERT INTO sync_scopes (scope, cursor, backfill_page, backfill_complete, recent_since, recent_page, recent_complete, refresh_known)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
              ON CONFLICT (scope) DO UPDATE SET
                  cursor = ?2, backfill_page = ?3, backfill_complete = ?4,
-                 recent_since = ?5, recent_page = ?6, recent_complete = ?7
+                 recent_since = ?5, recent_page = ?6, recent_complete = ?7, refresh_known = ?8
              WHERE sync_scopes.cursor IS NOT ?2 OR sync_scopes.backfill_page IS NOT ?3
                 OR sync_scopes.backfill_complete <> ?4 OR sync_scopes.recent_since IS NOT ?5
-                OR sync_scopes.recent_page IS NOT ?6 OR sync_scopes.recent_complete <> ?7",
+                OR sync_scopes.recent_page IS NOT ?6 OR sync_scopes.recent_complete <> ?7
+                OR sync_scopes.refresh_known <> ?8",
             scope, state.cursor, state.backfill_page, backfill_complete,
-            state.recent_since, state.recent_page, recent_complete
+            state.recent_since, state.recent_page, recent_complete, refresh_known
         )
         .execute(writer)
         .await?;
@@ -141,6 +148,83 @@ impl AccountStore {
             );
         }
         Ok(references)
+    }
+
+    /// The copies whose bodies a person asked for by opening the message, as
+    /// (scope, reference), oldest request first. These are served ahead of everything
+    /// else.
+    pub(crate) async fn requested_bodies(
+        &self,
+        limit: u32,
+    ) -> Result<Vec<(String, String)>, StoreError> {
+        let limit = i64::from(limit);
+        Ok(sqlx::query!(
+            r#"SELECT location.scope AS "scope!", location.reference AS "reference!"
+               FROM message_locations AS location JOIN messages USING (message_id)
+               WHERE location.remote_missing = 0
+                 AND messages.body_complete = 0 AND messages.body_requested = 1
+               ORDER BY messages.message_id
+               LIMIT ?"#,
+            limit
+        )
+        .fetch_all(&self.readers)
+        .await?
+        .into_iter()
+        .map(|row| (row.scope, row.reference))
+        .collect())
+    }
+
+    /// Up to `limit` references whose bodies are missing among the `newest` messages
+    /// by arrival, newest first: what downloads before older history does.
+    pub(crate) async fn newest_pending_bodies(
+        &self,
+        scope: &str,
+        newest: u32,
+        limit: u32,
+    ) -> Result<Vec<String>, StoreError> {
+        let newest = i64::from(newest);
+        let limit = i64::from(limit);
+        Ok(sqlx::query_scalar!(
+            r#"SELECT location.reference AS "reference!"
+               FROM message_locations AS location JOIN messages USING (message_id)
+               WHERE location.scope = ? AND location.remote_missing = 0
+                 AND messages.body_complete = 0
+                 AND messages.message_id IN (SELECT message_id FROM messages
+                                             ORDER BY received_at DESC, message_id DESC
+                                             LIMIT ?)
+               ORDER BY messages.received_at DESC, messages.message_id DESC
+               LIMIT ?"#,
+            scope,
+            newest,
+            limit
+        )
+        .fetch_all(&self.readers)
+        .await?)
+    }
+
+    /// Which of `references` in `scope` are stored, and whether each has its body.
+    pub(crate) async fn stored_bodies(
+        &self,
+        scope: &str,
+        references: &[String],
+    ) -> Result<BTreeMap<String, bool>, StoreError> {
+        let mut stored = BTreeMap::new();
+        let mut reader = self.readers.acquire().await?;
+        for reference in references {
+            let found = sqlx::query_scalar!(
+                "SELECT messages.body_complete FROM message_locations
+                 JOIN messages USING (message_id)
+                 WHERE message_locations.scope = ? AND message_locations.reference = ?",
+                scope,
+                reference
+            )
+            .fetch_optional(&mut *reader)
+            .await?;
+            if let Some(complete) = found {
+                stored.insert(reference.clone(), complete != 0);
+            }
+        }
+        Ok(stored)
     }
 
     /// Which of `references` in `scope` are already stored.

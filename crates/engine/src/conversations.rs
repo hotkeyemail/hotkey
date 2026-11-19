@@ -120,7 +120,19 @@ impl Engine {
         account: AccountId,
     ) -> Result<Vec<MailboxUnreadCount>, Error> {
         let store = self.readable(account)?;
-        let counts = store.unread_conversations().await?;
+        let mut counts = store.unread_conversations().await?;
+        for mailbox in store.mailboxes().await? {
+            if let Some(conversations) = store.provider_conversations(mailbox.id, true).await? {
+                if let Some(count) = counts.iter_mut().find(|count| count.mailbox == mailbox.id) {
+                    count.conversations = conversations;
+                } else if conversations > 0 {
+                    counts.push(MailboxUnread {
+                        mailbox: mailbox.id,
+                        conversations,
+                    });
+                }
+            }
+        }
         Ok(counts
             .into_iter()
             .map(
@@ -235,7 +247,25 @@ async fn gather(
             .conversations(source.listed, walk, unread_only, limit)
             .await?
             .ok_or(Error::MailboxNotFound)?;
-        candidates.total = candidates.total.saturating_add(slice.total);
+        let mailbox = match source.listed {
+            ListedMailbox::Specific(mailbox) => Some(mailbox),
+            ListedMailbox::Inbox => source
+                .store
+                .mailboxes()
+                .await?
+                .into_iter()
+                .find(|mailbox| mailbox.role == Some(crate::Role::Inbox))
+                .map(|mailbox| mailbox.id),
+        };
+        let total = match mailbox {
+            Some(mailbox) => source
+                .store
+                .provider_conversations(mailbox, unread_only)
+                .await?
+                .unwrap_or(slice.total),
+            None => slice.total,
+        };
+        candidates.total = candidates.total.saturating_add(total);
         candidates.rows.extend(
             slice
                 .records

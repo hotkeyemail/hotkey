@@ -14,6 +14,7 @@ mod backfill;
 mod drafts;
 mod events;
 mod import;
+mod lanes;
 mod page_walk;
 mod pass;
 mod sending;
@@ -31,6 +32,16 @@ use crate::provider::MailProvider;
 use crate::{AccountId, Engine, Error};
 
 impl Engine {
+    /// Live aggregate HTTP measurements for an account's current worker.
+    pub async fn request_metrics(&self, account: AccountId) -> crate::provider::RequestMetrics {
+        self.workers
+            .lock()
+            .await
+            .get(&account)
+            .map(|worker| worker.provider().request_metrics())
+            .unwrap_or_default()
+    }
+
     /// Starts synchronizing an open account with `provider`, replacing any
     /// worker already running for it. Events go to `observer`.
     ///
@@ -57,16 +68,15 @@ impl Engine {
     /// `SyncFailure::Storage` when the account is unknown or its storage failed,
     /// `InvalidSettings` for a zero page size, or the provider failure that stopped
     /// the pass.
-    pub async fn synchronize_once(
+    pub async fn synchronize_once<P: MailProvider + 'static>(
         &self,
         account: AccountId,
-        provider: &dyn MailProvider,
+        provider: &Arc<P>,
         settings: SyncSettings,
     ) -> Result<(), SyncFailure> {
         let store = self.find_account(account)?.store_or_unavailable()?;
-        pass::synchronize(&store, provider, settings, &|_| {})
-            .await
-            .map(|_| ())
+        let provider: Arc<dyn MailProvider> = provider.clone();
+        pass::synchronize(&store, &provider, settings, &|_| {}).await
     }
 
     /// Stops the account's worker, if any, and waits for it. Local mail stays.
@@ -131,11 +141,21 @@ impl Engine {
             .is_some_and(|worker| worker.pushes_edits() && worker.is_running())
     }
 
+    /// Tells the account's worker the person made a change to push. The worker
+    /// pushes it at once and reads what the provider says afterwards.
     pub(crate) async fn wake_outbox(&self, account: AccountId) {
         if let Some(worker) = self.workers.lock().await.get(&account)
             && worker.pushes_edits()
         {
-            worker.sync_now();
+            worker.request_foreground();
+        }
+    }
+
+    /// Tells the account's worker the person opened a message whose body has not
+    /// downloaded, so it is fetched ahead of history.
+    pub(crate) async fn wake_for_body(&self, account: AccountId) {
+        if let Some(worker) = self.workers.lock().await.get(&account) {
+            worker.request_foreground();
         }
     }
 

@@ -9,12 +9,14 @@
 mod conversations;
 pub mod database;
 mod drafts;
+mod initial_inbox;
 mod locations;
 mod mailboxes;
 mod messages;
 mod outbox;
 mod outgoing;
 mod paging;
+mod provider_counts;
 mod search;
 mod snippet;
 mod sync_state;
@@ -77,6 +79,9 @@ pub(crate) struct AccountStore {
     /// of recreating files in a deleted directory.
     writer: Mutex<Option<SqliteConnection>>,
     pub(crate) synchronization: Mutex<()>,
+    provider_counts: std::sync::Mutex<
+        std::collections::BTreeMap<crate::MailboxId, crate::provider::RemoteMailboxCounts>,
+    >,
     change_notifier: std::sync::Mutex<Option<std::sync::Arc<dyn Fn() + Send + Sync>>>,
     /// The account's own address, which drafts are written from.
     sender: std::sync::Mutex<Option<String>>,
@@ -120,6 +125,7 @@ impl AccountStore {
         Ok(Self {
             writer: Mutex::new(Some(database.writer.into_inner())),
             synchronization: Mutex::new(()),
+            provider_counts: std::sync::Mutex::default(),
             change_notifier: std::sync::Mutex::new(None),
             sender: std::sync::Mutex::new(None),
             readers: database.readers,

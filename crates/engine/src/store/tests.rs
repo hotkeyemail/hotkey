@@ -679,7 +679,9 @@ async fn a_body_downloaded_later_becomes_searchable_and_the_old_text_is_forgotte
         body: String::new(),
         ..located(1, &[inbox], "m1")
     };
-    store.add_header(&header_only).await?;
+    store
+        .add_header(&header_only, Some("Provider preview"))
+        .await?;
     assert_eq!(
         store.search("\"contract\"*", 10, false).await?.len(),
         1,
@@ -690,6 +692,12 @@ async fn a_body_downloaded_later_becomes_searchable_and_the_old_text_is_forgotte
         "no body yet"
     );
 
+    let (snippet, body): (String, String) =
+        sqlx::query_as("SELECT snippet, body FROM messages WHERE subject = 'Contract'")
+            .fetch_one(&store.readers)
+            .await?;
+    assert_eq!(snippet, "Provider preview");
+    assert!(body.is_empty(), "a provider preview is not body content");
     let downloaded = crate::mime::ParsedMessage {
         sender: crate::mime::Address {
             name: Some("Ana".into()),
@@ -938,5 +946,37 @@ async fn an_unread_page_holds_and_counts_only_unread_messages_in_a_large_mailbox
         .await?;
 
     assert_unread_pages_are_filtered_and_counted(&store, &[2_100, 2_050, 2_000, 1_950], 42).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn provider_only_count_refresh_and_fallback_notify_mail_observers() -> TestResult {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicU32, Ordering},
+    };
+    let directory = DisposableDirectory::new("provider-count-notification")?;
+    let (store, [inbox, ..]) = labelled_store(&directory.0).await?;
+    let changes = Arc::new(AtomicU32::new(0));
+    let observed = Arc::clone(&changes);
+    store.set_change_notifier(Arc::new(move || {
+        observed.fetch_add(1, Ordering::Relaxed);
+    }));
+    store.clear_provider_counts();
+    assert_eq!(changes.load(Ordering::Relaxed), 0);
+    store.set_provider_counts(
+        inbox,
+        crate::provider::RemoteMailboxCounts {
+            messages: 100,
+            messages_unread: 30,
+            conversations: Some(40),
+            conversations_unread: Some(20),
+        },
+    );
+    assert_eq!(changes.load(Ordering::Relaxed), 1);
+    assert_eq!(store.provider_conversations(inbox, false).await?, Some(40));
+    store.clear_provider_counts();
+    assert_eq!(changes.load(Ordering::Relaxed), 2);
+    assert_eq!(store.provider_conversations(inbox, false).await?, None);
     Ok(())
 }

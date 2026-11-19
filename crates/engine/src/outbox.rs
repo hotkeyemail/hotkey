@@ -87,32 +87,50 @@ impl Engine {
     }
 }
 
+/// What one round of pushing did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) struct PushOutcome {
+    /// At least one operation was sent to the provider, so its state has changed.
+    pub pushed: bool,
+    /// The round stopped at its bound with more waiting.
+    pub more: bool,
+}
+
 /// Pushes bounded work before polling. A failed target does not block other targets.
 pub(crate) async fn push_outbox(
     store: &AccountStore,
     provider: &dyn MailProvider,
-) -> Result<bool, SyncFailure> {
+) -> Result<PushOutcome, SyncFailure> {
+    let mut outcome = PushOutcome::default();
     if !provider.supports_organizing_push() {
-        return Ok(false);
+        return Ok(outcome);
     }
 
     const MAX_BATCHES_PER_PASS: usize = 16;
     let model = MembershipModel::from_capabilities(provider.capabilities());
     for _ in 0..MAX_BATCHES_PER_PASS {
         let Some(batch) = store.prepare_push(model).await? else {
-            return Ok(false);
+            return Ok(outcome);
         };
         let result = match &batch.remote {
             None => ApplyResult::Rejected,
             Some(operation) if operation.deltas.is_empty() => ApplyResult::Applied,
-            Some(operation) => match provider.apply(operation).await {
-                Ok(result) => result,
-                Err(ProviderError::MessageMissing) => ApplyResult::Obsolete,
-                Err(ProviderError::Failed) => ApplyResult::Rejected,
-                Err(error) => return Err(error.into()),
-            },
+            Some(operation) => {
+                // A successful push changes confirmed state even if the following
+                // count refresh cannot reach the provider, so the counts it gave
+                // are stale from here on.
+                store.clear_provider_counts();
+                outcome.pushed = true;
+                match provider.apply(operation).await {
+                    Ok(result) => result,
+                    Err(ProviderError::MessageMissing) => ApplyResult::Obsolete,
+                    Err(ProviderError::Failed) => ApplyResult::Rejected,
+                    Err(error) => return Err(error.into()),
+                }
+            }
         };
         store.finish_push(batch, result, model).await?;
     }
-    Ok(true)
+    outcome.more = true;
+    Ok(outcome)
 }

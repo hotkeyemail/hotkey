@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT location.scope AS \"scope!\", location.reference AS \"reference!\"\n               FROM message_locations AS location JOIN messages USING (message_id)\n               WHERE location.remote_missing = 0\n                 AND messages.body_complete = 0 AND messages.body_requested = 1\n               ORDER BY messages.message_id\n               LIMIT ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "scope!",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "message_locations",
+            "name": "scope"
+          }
+        }
+      },
+      {
+        "name": "reference!",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "message_locations",
+            "name": "reference"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "69f701fd7f01e063999559c8ffd0fced50beb67d0d48e581d1086d6ac1c753d3"
+}

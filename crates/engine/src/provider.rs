@@ -7,7 +7,9 @@
 //! never interprets them.
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::Arc;
 
+use crate::budget::Lane;
 use crate::{Capabilities, Role};
 
 /// The future an adapter returns. Boxed so adapters in other crates can be held
@@ -56,6 +58,16 @@ pub struct RemoteMailbox {
     pub role: Option<Role>,
 }
 
+/// Provider counts name their unit: folder message counts are never presented
+/// as conversation counts. Missing conversation counts use local values.
+#[derive(Debug, Clone, Copy)]
+pub struct RemoteMailboxCounts {
+    pub messages: u32,
+    pub messages_unread: u32,
+    pub conversations: Option<u32>,
+    pub conversations_unread: Option<u32>,
+}
+
 /// What the provider says about a message without its content.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RemoteState {
@@ -67,6 +79,19 @@ pub struct RemoteState {
     pub unread: bool,
     /// When the provider received it, in milliseconds since the Unix epoch.
     pub received_at: i64,
+}
+
+/// State and optional headers fetched together. Content is deliberately not Debug.
+pub struct RemoteHead {
+    pub state: RemoteState,
+    pub headers: Option<Vec<u8>>,
+    pub snippet: Option<String>,
+}
+
+/// State and raw RFC 5322 content fetched together.
+pub struct RemoteFull {
+    pub state: RemoteState,
+    pub raw: Vec<u8>,
 }
 
 /// One page of message references, newest first.
@@ -198,9 +223,46 @@ pub struct RemoteDraftContent {
     pub thread: Option<String>,
 }
 
+/// Aggregate request measurements since this adapter was created. No provider data.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct RequestMetrics {
+    pub requests: u32,
+    /// Estimated from the documented method costs, not a billing receipt.
+    pub quota_units: u32,
+    pub throttled: u32,
+    pub backoff_ms: u32,
+    /// Time requests spent waiting for the account's request budget.
+    pub budget_wait_ms: u32,
+    /// Upper bounds from a fixed latency histogram.
+    pub latency_p50_ms: u32,
+    pub latency_p95_ms: u32,
+}
+
 /// A provider adapter for one account.
 pub trait MailProvider: Send + Sync {
     fn capabilities(&self) -> Capabilities;
+
+    /// Counters since this account adapter started; unsupported adapters return zero.
+    fn request_metrics(&self) -> RequestMetrics {
+        RequestMetrics::default()
+    }
+
+    /// Records actual worker time spent waiting after temporary failures.
+    fn record_backoff(&self, _elapsed: std::time::Duration) {}
+
+    /// A handle to the same account whose reads belong to `lane`, so a provider that
+    /// meters requests can serve the person's work before downloading history.
+    /// Writes (organizing, sending, drafts, labels) are always foreground work
+    /// whatever the handle. `None` means the provider does not distinguish lanes
+    /// and the caller keeps using this one.
+    fn with_lane(&self, _lane: Lane) -> Option<Arc<dyn MailProvider>> {
+        None
+    }
+
+    /// Limits this account to `percent` (1 to 100) of the provider's request
+    /// allowance. The engine raises it while the first mail downloads and lowers it
+    /// afterwards. Providers that do not meter requests ignore it.
+    fn set_request_budget(&self, _percent: u8) {}
 
     /// Whether the adapter can push organizing changes. Read-only adapters
     /// keep the queue locally until a write adapter is available.
@@ -290,6 +352,15 @@ pub trait MailProvider: Send + Sync {
     /// Every mailbox, with the fixed roles mapped.
     fn mailboxes(&self) -> ProviderFuture<'_, Vec<RemoteMailbox>>;
 
+    /// Optional counts for one mailbox; inability to report counts is a fallback,
+    /// not an empty mailbox.
+    fn mailbox_counts<'a>(
+        &'a self,
+        _reference: &'a str,
+    ) -> ProviderFuture<'a, Option<RemoteMailboxCounts>> {
+        Box::pin(async { Ok(None) })
+    }
+
     /// The sync scopes: one for the whole account (Gmail) or one per folder
     /// (IMAP), most important first.
     fn scopes(&self) -> ProviderFuture<'_, Vec<String>>;
@@ -340,6 +411,17 @@ pub trait MailProvider: Send + Sync {
         Box::pin(async { Ok(None) })
     }
 
+    /// Optional Inbox-only header listing for the first batch. Separate from the
+    /// complete-conversation first screen and from the ordinary history listing.
+    fn inbox_list<'a>(
+        &'a self,
+        _scope: &'a str,
+        _page: Option<&'a str>,
+        _limit: u32,
+    ) -> ProviderFuture<'a, Option<ListedPage>> {
+        Box::pin(async { Ok(None) })
+    }
+
     /// A bounded page from the recent window, or `None` when unsupported.
     /// `since` is a stable Unix timestamp in milliseconds for the entire scan.
     fn recent_list<'a>(
@@ -360,6 +442,46 @@ pub trait MailProvider: Send + Sync {
         _reference: &'a str,
     ) -> ProviderFuture<'a, Option<Vec<u8>>> {
         Box::pin(async { Ok(None) })
+    }
+
+    /// Fetches metadata together. Adapters can avoid separate state/header calls.
+    fn heads<'a>(
+        &'a self,
+        scope: &'a str,
+        references: &'a [String],
+    ) -> ProviderFuture<'a, Vec<RemoteHead>> {
+        Box::pin(async move {
+            let mut heads = Vec::new();
+            for state in self.states(scope, references).await? {
+                let headers = match self.headers(scope, &state.reference).await {
+                    Ok(headers) => headers,
+                    Err(ProviderError::MessageMissing) => continue,
+                    Err(error) => return Err(error),
+                };
+                heads.push(RemoteHead {
+                    state,
+                    headers,
+                    snippet: None,
+                });
+            }
+            Ok(heads)
+        })
+    }
+
+    /// Fetches content and its state from the same provider response when supported.
+    fn full<'a>(&'a self, scope: &'a str, reference: &'a str) -> ProviderFuture<'a, RemoteFull> {
+        Box::pin(async move {
+            let state = self
+                .states(scope, &[reference.to_owned()])
+                .await?
+                .into_iter()
+                .next()
+                .ok_or(ProviderError::MessageMissing)?;
+            Ok(RemoteFull {
+                state,
+                raw: self.raw(scope, reference).await?,
+            })
+        })
     }
 
     /// States of the given messages. Messages that no longer exist are omitted.

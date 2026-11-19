@@ -6,8 +6,9 @@
 //!
 //! Rows are found by walking `messages` through `messages_by_arrival`, newest first,
 //! like the arrival-order page walk in `paging`. That is quick for the Inbox and
-//! other large mailboxes; a sparse mailbox walks past most mail. It has not been
-//! measured against the storage gate's 100,000-message database.
+//! other large mailboxes; a sparse mailbox walks past most mail. It has been
+//! measured against the storage gate's 100,000-message database; see
+//! docs/storage-design.md for the Phase 1 results.
 use sqlx::SqliteConnection;
 
 use super::mailboxes::role_mailboxes;
@@ -196,7 +197,9 @@ async fn conversation_total(
 
 // The two walks differ only in comparison and order, which a prepared statement cannot
 // parameterize. The "newest message in the mailbox" test and the unread filter are
-// the same text in both.
+// the same text in both. Keep each thread lookup outside its membership EXISTS:
+// a join lets SQLite start at every mailbox member for every candidate row,
+// instead of searching messages_by_thread and checking just those messages.
 async fn conversation_rows(
     reader: &mut SqliteConnection,
     mailbox_id: i64,
@@ -229,19 +232,19 @@ async fn conversation_rows(
                                    AND member.mailbox_id = ?1)
                      AND NOT EXISTS (
                          SELECT 1 FROM messages AS newer
-                         JOIN message_mailboxes AS newer_member
-                           ON newer_member.message_id = newer.message_id
-                          AND newer_member.mailbox_id = ?1
                          WHERE newer.thread_id = messages.thread_id
+                           AND EXISTS (SELECT 1 FROM message_mailboxes AS newer_member
+                                       WHERE newer_member.message_id = newer.message_id
+                                         AND newer_member.mailbox_id = ?1)
                            AND (newer.received_at, newer.message_id)
                                > (messages.received_at, messages.message_id))
                      AND (messages.received_at, messages.message_id) < (?2, ?3)
                      AND (?4 = 0 OR EXISTS (
                          SELECT 1 FROM messages AS sibling
-                         JOIN message_mailboxes AS sibling_member
-                           ON sibling_member.message_id = sibling.message_id
-                          AND sibling_member.mailbox_id = ?1
-                         WHERE sibling.thread_id = messages.thread_id AND sibling.unread))
+                         WHERE sibling.thread_id = messages.thread_id AND sibling.unread
+                           AND EXISTS (SELECT 1 FROM message_mailboxes AS sibling_member
+                                       WHERE sibling_member.message_id = sibling.message_id
+                                         AND sibling_member.mailbox_id = ?1)))
                    ORDER BY messages.received_at DESC, messages.message_id DESC
                    LIMIT ?5"#,
                 mailbox_id,
@@ -276,19 +279,19 @@ async fn conversation_rows(
                                    AND member.mailbox_id = ?1)
                      AND NOT EXISTS (
                          SELECT 1 FROM messages AS newer
-                         JOIN message_mailboxes AS newer_member
-                           ON newer_member.message_id = newer.message_id
-                          AND newer_member.mailbox_id = ?1
                          WHERE newer.thread_id = messages.thread_id
+                           AND EXISTS (SELECT 1 FROM message_mailboxes AS newer_member
+                                       WHERE newer_member.message_id = newer.message_id
+                                         AND newer_member.mailbox_id = ?1)
                            AND (newer.received_at, newer.message_id)
                                > (messages.received_at, messages.message_id))
                      AND (messages.received_at, messages.message_id) > (?2, ?3)
                      AND (?4 = 0 OR EXISTS (
                          SELECT 1 FROM messages AS sibling
-                         JOIN message_mailboxes AS sibling_member
-                           ON sibling_member.message_id = sibling.message_id
-                          AND sibling_member.mailbox_id = ?1
-                         WHERE sibling.thread_id = messages.thread_id AND sibling.unread))
+                         WHERE sibling.thread_id = messages.thread_id AND sibling.unread
+                           AND EXISTS (SELECT 1 FROM message_mailboxes AS sibling_member
+                                       WHERE sibling_member.message_id = sibling.message_id
+                                         AND sibling_member.mailbox_id = ?1)))
                    ORDER BY messages.received_at ASC, messages.message_id ASC
                    LIMIT ?5"#,
                 mailbox_id,

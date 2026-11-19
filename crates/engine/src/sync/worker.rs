@@ -1,13 +1,25 @@
 //! The long-running task that keeps one account synchronized.
+//!
+//! The work has three lanes that run on their own schedules, in this order of
+//! importance: *foreground* (the person's own changes, sends, drafts and bodies they
+//! opened), *incremental* (keeping up with the provider) and *history* (older mail).
+//! One task runs them, which keeps writes ordered, but history never blocks the
+//! others: it runs in steps that are cancelled the moment anything more urgent is
+//! due or asked for, and a lane that fails backs off alone.
+use std::future::Future;
 use std::hash::{BuildHasher, RandomState};
+use std::ops::ControlFlow;
+use std::pin::pin;
 use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
-use tokio::time::Instant;
+use tokio::time::{Instant, sleep_until};
 
-use super::pass::synchronize;
+use super::backfill::{Backfill, Step};
+use super::lanes::Lanes;
+use super::pass::{self, ForegroundResult};
 use super::{SyncActivity, SyncEvent, SyncFailure, SyncObserver, SyncSettings};
 use crate::AccountId;
 use crate::provider::{MailProvider, ProviderError};
@@ -16,10 +28,7 @@ use crate::store::AccountStore;
 /// A running worker and how to stop it.
 pub(crate) struct Worker {
     stop: watch::Sender<bool>,
-    wake: Arc<Notify>,
-    /// Signalled when a draft is saved or discarded, so the worker works out when
-    /// to push it without running a whole pass.
-    draft_edited: Arc<Notify>,
+    wakes: Arc<Wakes>,
     backfill_paused: watch::Sender<bool>,
     pushes_edits: bool,
     /// The adapter the worker synchronizes with, for requests that need the
@@ -28,19 +37,36 @@ pub(crate) struct Worker {
     task: JoinHandle<()>,
 }
 
+/// What can wake the worker before its next scheduled work.
+#[derive(Default)]
+struct Wakes {
+    /// Check everything now: the window regained focus or the network came back.
+    all: Notify,
+    /// The person did something that needs the foreground lane now.
+    foreground: Notify,
+    /// A draft was saved or discarded, so the worker works out when to push it.
+    draft: Notify,
+}
+
 impl Worker {
-    /// Asks the worker to run a pass now instead of waiting for the next check.
+    /// Asks the worker to check everything now instead of waiting for the next check.
     pub(crate) fn sync_now(&self) {
-        self.wake.notify_one();
+        self.wakes.all.notify_one();
+    }
+
+    /// Asks the worker to do the person's own work now: push their changes, send,
+    /// or download a body they opened. History is interrupted, nothing else is.
+    pub(crate) fn request_foreground(&self) {
+        self.wakes.foreground.notify_one();
     }
 
     /// Tells the worker a draft changed.
     pub(crate) fn draft_edited(&self) {
-        self.draft_edited.notify_one();
+        self.wakes.draft.notify_one();
     }
 
-    /// Pauses or resumes recent and historical downloads between passes. Resuming
-    /// wakes the worker so it does not wait out the poll interval.
+    /// Pauses or resumes recent and historical downloads. Resuming wakes the worker
+    /// so it does not wait out the poll interval.
     pub(crate) fn set_backfill_paused(&self, paused: bool) {
         self.backfill_paused.send_if_modified(|current| {
             if *current == paused {
@@ -104,6 +130,219 @@ impl Worker {
     }
 }
 
+/// Why the worker looked up from what it was doing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Wake {
+    Foreground,
+    All,
+    Draft,
+    /// Something scheduled became due.
+    Timer,
+}
+
+/// When each lane next runs, and how it is doing.
+struct LaneClock {
+    due: Instant,
+    failures: u32,
+    failed_at: Option<Instant>,
+}
+
+impl LaneClock {
+    fn due_now(now: Instant) -> Self {
+        Self {
+            due: now,
+            failures: 0,
+            failed_at: None,
+        }
+    }
+
+    fn is_due(&self, now: Instant) -> bool {
+        self.due <= now
+    }
+
+    /// Notes that the lane is about to run again, charging the time it spent backing
+    /// off to the provider's counters (summed over lanes, so lanes that back off
+    /// together count twice).
+    fn begin(&mut self, now: Instant, provider: &dyn MailProvider) {
+        if let Some(failed_at) = self.failed_at.take() {
+            provider.record_backoff(now.saturating_duration_since(failed_at));
+        }
+    }
+
+    fn succeeded(&mut self, next: Instant) {
+        self.failures = 0;
+        self.failed_at = None;
+        self.due = next;
+    }
+
+    fn failed(&mut self, now: Instant, max: Duration) {
+        self.failures = self.failures.saturating_add(1);
+        self.failed_at = Some(now);
+        self.due = now + backoff(self.failures, max);
+    }
+}
+
+struct Clocks {
+    foreground: LaneClock,
+    incremental: LaneClock,
+    history: LaneClock,
+    /// History reported nothing left to download. Cleared when something may have
+    /// changed that.
+    history_idle: bool,
+}
+
+impl Clocks {
+    fn new(now: Instant) -> Self {
+        Self {
+            foreground: LaneClock::due_now(now),
+            incremental: LaneClock::due_now(now),
+            history: LaneClock::due_now(now),
+            history_idle: false,
+        }
+    }
+
+    /// Applies a wake-up and says whether it should interrupt what is running.
+    fn apply(&mut self, wake: Wake, now: Instant, settings: &SyncSettings) -> bool {
+        match wake {
+            Wake::Foreground => {
+                self.foreground.due = now;
+                true
+            }
+            Wake::All => {
+                // The network may be back: forget any backoff and look at everything.
+                self.foreground.due = now;
+                self.incremental.due = now;
+                self.history.due = now;
+                self.history_idle = false;
+                true
+            }
+            Wake::Draft => {
+                // Leave the draft alone for the push delay, then see whether it is due.
+                self.foreground.due = self.foreground.due.min(now + settings.draft_push_delay);
+                false
+            }
+            Wake::Timer => true,
+        }
+    }
+
+    /// The next moment something becomes due that `running` should give way to:
+    /// the person's own work interrupts everything, keeping up interrupts history,
+    /// and history is never urgent. With nothing running, any lane that is waiting.
+    fn next_due(&self, running: Option<Running>) -> Instant {
+        match running {
+            Some(Running::Incremental) => self.foreground.due,
+            Some(Running::History) => self.foreground.due.min(self.incremental.due),
+            None => {
+                let mut next = self.foreground.due.min(self.incremental.due);
+                if self.history.failures > 0 {
+                    next = next.min(self.history.due);
+                }
+                next
+            }
+        }
+    }
+}
+
+/// Resolves when the worker should look up from its work.
+async fn woken(wakes: &Wakes, deadline: Instant) -> Wake {
+    tokio::select! {
+        biased;
+        () = wakes.foreground.notified() => Wake::Foreground,
+        () = wakes.all.notified() => Wake::All,
+        () = wakes.draft.notified() => Wake::Draft,
+        () = sleep_until(deadline) => Wake::Timer,
+    }
+}
+
+/// The lanes whose work can be interrupted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Running {
+    Incremental,
+    History,
+}
+
+/// How a piece of work that may be interrupted ended.
+enum Ended<T> {
+    Stopped,
+    /// Something more urgent is due or was asked for; the work was dropped.
+    Interrupted,
+    Done(T),
+}
+
+/// Runs `work` until it finishes, the worker is stopped, or something more urgent
+/// is due or asked for. Draft edits only reschedule and never interrupt.
+async fn interruptible<T>(
+    stopped: &mut watch::Receiver<bool>,
+    wakes: &Wakes,
+    clocks: &mut Clocks,
+    settings: &SyncSettings,
+    running: Running,
+    work: impl Future<Output = T>,
+) -> Ended<T> {
+    let mut work = pin!(work);
+    loop {
+        let deadline = clocks.next_due(Some(running));
+        tokio::select! {
+            biased;
+            _ = stopped.changed() => return Ended::Stopped,
+            wake = woken(wakes, deadline) => {
+                if clocks.apply(wake, Instant::now(), settings) {
+                    return Ended::Interrupted;
+                }
+            }
+            value = &mut work => return Ended::Done(value),
+        }
+    }
+}
+
+struct Reporter {
+    account: AccountId,
+    observer: SyncObserver,
+    max_backoff: Duration,
+}
+
+impl Reporter {
+    fn emit(&self, event: SyncEvent) {
+        (self.observer)(self.account, event);
+    }
+
+    fn activity(&self, activity: SyncActivity) {
+        self.emit(SyncEvent::Activity(activity));
+    }
+
+    /// Applies one lane's result. `Break` ends the worker; `Continue(None)` is a
+    /// temporary failure that the lane will retry after backing off.
+    ///
+    /// `connection` says whether a temporary failure speaks for the account's
+    /// connection and is announced as such. History's does not: throttled or slow
+    /// downloads are shown by the request counters, and the account is still online.
+    fn settle<T>(
+        &self,
+        result: Result<T, SyncFailure>,
+        clock: &mut LaneClock,
+        connection: bool,
+    ) -> ControlFlow<(), Option<T>> {
+        match result {
+            Ok(value) => ControlFlow::Continue(Some(value)),
+            Err(SyncFailure::Provider(ProviderError::Temporary | ProviderError::PageExpired)) => {
+                clock.failed(Instant::now(), self.max_backoff);
+                if connection {
+                    self.emit(SyncEvent::Retrying);
+                }
+                ControlFlow::Continue(None)
+            }
+            Err(SyncFailure::Provider(ProviderError::AuthorizationRejected)) => {
+                self.emit(SyncEvent::AuthorizationRejected);
+                ControlFlow::Break(())
+            }
+            Err(_) => {
+                self.emit(SyncEvent::Failed);
+                ControlFlow::Break(())
+            }
+        }
+    }
+}
+
 fn spawn_worker(
     account: AccountId,
     store: Arc<AccountStore>,
@@ -115,84 +354,149 @@ fn spawn_worker(
     let shared_provider = Arc::clone(&provider);
     let (stop, mut stopped) = watch::channel(false);
     let (backfill_paused, paused) = watch::channel(false);
-    let wake = Arc::new(Notify::new());
-    let woken = Arc::clone(&wake);
-    let draft_edited = Arc::new(Notify::new());
-    let draft_edits = Arc::clone(&draft_edited);
+    let wakes = Arc::new(Wakes::default());
+    let worker_wakes = Arc::clone(&wakes);
     let supervisor_observer = Arc::clone(&observer);
     let run = tokio::spawn(async move {
-        let mut failures: u32 = 0;
-        let report = |activity| observer(account, SyncEvent::Activity(activity));
+        let reporter = Reporter {
+            account,
+            observer,
+            max_backoff: settings.max_backoff,
+        };
+        if pass::validate(settings).is_err() {
+            reporter.emit(SyncEvent::Failed);
+            return;
+        }
+        let wakes = worker_wakes;
+        let lanes = Lanes::new(&provider);
+        provider.set_request_budget(settings.budget_percent);
+        let mut clocks = Clocks::new(Instant::now());
         loop {
-            let mut pass_settings = settings;
-            let downloads_paused = *paused.borrow();
-            if downloads_paused {
-                pass_settings.backfill_pages_per_pass = 0;
-            }
-            let pass = tokio::select! {
-                _ = stopped.changed() => return,
-                result = synchronize(&store, provider.as_ref(), pass_settings, &report) => result,
-            };
-            let mut draft_due = None;
-            let wait = match pass {
-                Ok(result) => {
-                    failures = 0;
-                    draft_due = result.next_draft_push;
-                    observer(account, SyncEvent::Synchronized);
-                    let wait = if result.more_work {
-                        Duration::from_millis(250).min(settings.poll_interval)
-                    } else {
-                        report(if downloads_paused {
-                            SyncActivity::DownloadsPaused
-                        } else {
-                            SyncActivity::WaitingForNextCheck
-                        });
-                        settings.poll_interval
-                    };
-                    until_due(result.next_send).map_or(wait, |due| wait.min(due))
-                }
-                Err(SyncFailure::Provider(
-                    ProviderError::Temporary | ProviderError::PageExpired,
-                )) => {
-                    failures = failures.saturating_add(1);
-                    observer(account, SyncEvent::Retrying);
-                    backoff(failures, settings.max_backoff)
-                }
-                Err(SyncFailure::Provider(ProviderError::AuthorizationRejected)) => {
-                    observer(account, SyncEvent::AuthorizationRejected);
-                    return;
-                }
-                Err(_) => {
-                    observer(account, SyncEvent::Failed);
-                    return;
-                }
-            };
-            // Wait for the next pass. Meanwhile drafts are pushed when they are due,
-            // without a whole pass, which would be far more than a saved draft needs.
-            let next_pass = Instant::now() + wait;
-            let mut draft_due = draft_due.map(instant_at);
-            loop {
-                let wake_at = draft_due.map_or(next_pass, |due| due.min(next_pass));
-                tokio::select! {
+            // Whatever is due runs now, the person's own work first.
+            let now = Instant::now();
+            if clocks.foreground.is_due(now) {
+                clocks.foreground.begin(now, provider.as_ref());
+                let work = async {
+                    let _synchronization = store.synchronization.lock().await;
+                    pass::foreground(&store, &lanes, settings).await
+                };
+                let result = tokio::select! {
                     _ = stopped.changed() => return,
-                    () = woken.notified() => break,
-                    () = draft_edits.notified() => {
-                        draft_due = next_draft_push(&store, provider.as_ref(), settings)
-                            .await
-                            .map(instant_at);
-                    }
-                    () = tokio::time::sleep_until(wake_at) => {
-                        if wake_at >= next_pass {
-                            break;
+                    result = work => result,
+                };
+                let recovering = clocks.foreground.failures > 0;
+                match reporter.settle(result, &mut clocks.foreground, true) {
+                    ControlFlow::Break(()) => return,
+                    ControlFlow::Continue(None) => {}
+                    ControlFlow::Continue(Some(done)) => {
+                        clocks
+                            .foreground
+                            .succeeded(Instant::now() + foreground_wait(&done, &settings));
+                        if recovering {
+                            // The connection is back: say so without waiting for the
+                            // next incremental check.
+                            reporter.emit(SyncEvent::Synchronized);
                         }
-                        draft_due = push_drafts(&store, provider.as_ref(), settings)
-                            .await
-                            .map(instant_at);
+                        if done.pushed {
+                            // What was pushed changed the provider's state: read it.
+                            clocks.incremental.due = Instant::now();
+                        }
                     }
                 }
+                continue;
             }
-            if *stopped.borrow() {
-                return;
+            if clocks.incremental.is_due(now) {
+                clocks.incremental.begin(now, provider.as_ref());
+                let work = async {
+                    let _synchronization = store.synchronization.lock().await;
+                    pass::incremental(&store, &lanes, settings, &|activity| {
+                        reporter.activity(activity);
+                    })
+                    .await
+                };
+                match interruptible(
+                    &mut stopped,
+                    &wakes,
+                    &mut clocks,
+                    &settings,
+                    Running::Incremental,
+                    work,
+                )
+                .await
+                {
+                    Ended::Stopped => return,
+                    // Run what interrupted it; incremental is still due.
+                    Ended::Interrupted => {}
+                    Ended::Done(result) => {
+                        match reporter.settle(result, &mut clocks.incremental, true) {
+                            ControlFlow::Break(()) => return,
+                            ControlFlow::Continue(None) => {}
+                            ControlFlow::Continue(Some(())) => {
+                                clocks
+                                    .incremental
+                                    .succeeded(Instant::now() + settings.poll_interval);
+                                // A new scope or an expired cursor may have left history
+                                // to download.
+                                clocks.history_idle = false;
+                                reporter.emit(SyncEvent::Synchronized);
+                            }
+                        }
+                    }
+                }
+                continue;
+            }
+            let downloads_paused = *paused.borrow();
+            let history_runs =
+                !downloads_paused && !clocks.history_idle && clocks.history.is_due(now);
+            if history_runs {
+                clocks.history.begin(now, provider.as_ref());
+                let work = history_step(&store, &lanes, settings, &reporter);
+                match interruptible(
+                    &mut stopped,
+                    &wakes,
+                    &mut clocks,
+                    &settings,
+                    Running::History,
+                    work,
+                )
+                .await
+                {
+                    Ended::Stopped => return,
+                    Ended::Interrupted => {}
+                    Ended::Done(result) => {
+                        match reporter.settle(result, &mut clocks.history, false) {
+                            ControlFlow::Break(()) => return,
+                            ControlFlow::Continue(None) => {}
+                            ControlFlow::Continue(Some(Step::Worked)) => {
+                                // Stored mail reaches the list through the store's own
+                                // change notifications.
+                                clocks.history.succeeded(Instant::now());
+                            }
+                            ControlFlow::Continue(Some(Step::Idle)) => {
+                                clocks.history.succeeded(Instant::now());
+                                clocks.history_idle = true;
+                                // Between steps nothing is mid-write, which is when the
+                                // log can be reset.
+                                store.checkpoint().await;
+                                reporter.activity(SyncActivity::WaitingForNextCheck);
+                            }
+                        }
+                    }
+                }
+                continue;
+            }
+            // Nothing to do until something is due or asked for.
+            reporter.activity(if downloads_paused {
+                SyncActivity::DownloadsPaused
+            } else {
+                SyncActivity::WaitingForNextCheck
+            });
+            let deadline = clocks.next_due(None);
+            tokio::select! {
+                _ = stopped.changed() => return,
+                wake = woken(&wakes, deadline) => {
+                    clocks.apply(wake, Instant::now(), &settings);
+                }
             }
         }
     });
@@ -207,8 +511,7 @@ fn spawn_worker(
     });
     Worker {
         stop,
-        wake,
-        draft_edited,
+        wakes,
         backfill_paused,
         pushes_edits,
         provider: shared_provider,
@@ -216,38 +519,51 @@ fn spawn_worker(
     }
 }
 
+/// One step of history for every scope that has some left.
+async fn history_step(
+    store: &AccountStore,
+    lanes: &Lanes,
+    settings: SyncSettings,
+    reporter: &Reporter,
+) -> Result<Step, SyncFailure> {
+    let _synchronization = store.synchronization.lock().await;
+    let report = |activity| reporter.activity(activity);
+    for scope in lanes.backfill.scopes().await? {
+        let backfill = Backfill {
+            store,
+            provider: &lanes.backfill,
+            settings,
+            scope: &scope,
+            report: &report,
+        };
+        if backfill.step().await? == Step::Worked {
+            return Ok(Step::Worked);
+        }
+    }
+    Ok(Step::Idle)
+}
+
+/// How long the foreground lane waits before it runs again: soon if more changes are
+/// queued, otherwise until the poll interval, a message due to be sent or a draft
+/// due to be pushed.
+fn foreground_wait(result: &ForegroundResult, settings: &SyncSettings) -> Duration {
+    let mut wait = if result.more_push_work {
+        Duration::from_millis(250).min(settings.poll_interval)
+    } else {
+        settings.poll_interval
+    };
+    for due in [result.next_send, result.next_draft_push] {
+        if let Some(until) = until_due(due) {
+            wait = wait.min(until);
+        }
+    }
+    wait
+}
+
 /// How long until `due` (milliseconds since the epoch), or `None` without one.
 fn until_due(due: Option<i64>) -> Option<Duration> {
     let remaining = due?.saturating_sub(super::sending::now_ms()).max(0);
     Some(Duration::from_millis(u64::try_from(remaining).unwrap_or(0)))
-}
-
-/// The moment `due` (milliseconds since the epoch) arrives, now if it has passed.
-fn instant_at(due: i64) -> Instant {
-    Instant::now() + until_due(Some(due)).unwrap_or_default()
-}
-
-async fn next_draft_push(
-    store: &AccountStore,
-    provider: &dyn MailProvider,
-    settings: SyncSettings,
-) -> Option<i64> {
-    super::drafts::next_push_time(store, provider, settings).await
-}
-
-/// Pushes the drafts that are due, between passes. A failure is left for the next
-/// pass, which also reports rejected credentials.
-async fn push_drafts(
-    store: &AccountStore,
-    provider: &dyn MailProvider,
-    settings: SyncSettings,
-) -> Option<i64> {
-    // Never alongside a pass: both write drafts and read the provider's list.
-    let _synchronization = store.synchronization.lock().await;
-    super::drafts::synchronize_drafts(store, provider, settings)
-        .await
-        .ok()
-        .flatten()
 }
 
 /// Exponential backoff from 5 seconds up to `max`, with up to 20% random jitter
@@ -275,5 +591,33 @@ mod tests {
         assert!(third >= Duration::from_secs(20) && third <= Duration::from_secs(24));
         let many = backoff(40, max);
         assert_eq!(many, max);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_lane_that_fails_backs_off_alone() {
+        let now = Instant::now();
+        let settings = SyncSettings::default();
+        let mut clocks = Clocks::new(now);
+        clocks.history.failed(now, settings.max_backoff);
+        // History is waiting; foreground and incremental are still due now.
+        assert!(clocks.foreground.is_due(now));
+        assert!(clocks.incremental.is_due(now));
+        assert!(!clocks.history.is_due(now));
+        // A wake-up for everything forgets the backoff.
+        assert!(clocks.apply(Wake::All, now, &settings));
+        assert!(clocks.history.is_due(now));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn draft_edits_reschedule_the_foreground_without_interrupting() {
+        let now = Instant::now();
+        let settings = SyncSettings::default();
+        let mut clocks = Clocks::new(now);
+        clocks.foreground.succeeded(now + Duration::from_secs(60));
+        assert!(!clocks.apply(Wake::Draft, now, &settings));
+        assert_eq!(clocks.foreground.due, now + settings.draft_push_delay);
+        // A foreground request, though, interrupts and runs at once.
+        assert!(clocks.apply(Wake::Foreground, now, &settings));
+        assert_eq!(clocks.foreground.due, now);
     }
 }
