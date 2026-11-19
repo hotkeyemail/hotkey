@@ -2,10 +2,11 @@ import { beforeEach, expect, mock, test } from "bun:test";
 import { createMemoryHistory } from "@tanstack/react-router";
 
 let requests: { accountId: number; position: unknown; limit: number }[] = [];
+let mailboxRequests: unknown[] = [];
 let commandCalls: string[] = [];
 let unavailable = false;
 let noAccounts = false;
-let sessionUnavailable = false;
+let shortcutsUnavailable = false;
 let inboxGate: Promise<void> | null = null;
 let inboxStarted: (() => void) | null = null;
 const tauriCore = { ...(await import("@tauri-apps/api/core")) };
@@ -19,14 +20,18 @@ mock.module("@tauri-apps/api/core", () => ({
       }
       return [{ id: 1, label: "Fixture", providerLabel: "Synthetic", canReadInbox: true }];
     }
-    if (command === "session") {
-      if (sessionUnavailable) {
-        throw { kind: "sessionUnavailable" };
-      }
-      return { stars: [], draft: { accountId: null, to: "", subject: "", body: "" } };
-    }
     if (command === "load_shortcuts") {
+      if (shortcutsUnavailable) {
+        throw { kind: "unavailable" };
+      }
       return null;
+    }
+    if (command === "mailboxes") {
+      return [{ id: 1, name: "INBOX", role: "inbox" }];
+    }
+    if (command === "mailbox_page" && args) {
+      mailboxRequests.push(args.request);
+      return { messages: [], total: 0 };
     }
     if (command === "inbox" && args) {
       requests.push(args.request);
@@ -50,10 +55,11 @@ beforeEach(() => {
   // Existing route tests exercise the mail shell, which is reachable after setup.
   completeOnboarding();
   requests = [];
+  mailboxRequests = [];
   commandCalls = [];
   unavailable = false;
   noAccounts = false;
-  sessionUnavailable = false;
+  shortcutsUnavailable = false;
   inboxGate = null;
   inboxStarted = null;
 });
@@ -88,9 +94,8 @@ test("account and page search state select the IPC request and survive history n
   const router = routerAt("/");
   await router.load();
   const olderPage = { kind: "olderThan", cursor: "50.9" } as const;
-  await router.navigate({ to: "/", search: { account: 2, page: olderPage, starred: true } });
+  await router.navigate({ to: "/", search: { account: 2, page: olderPage } });
   expect(requests.at(-1)).toEqual({ accountId: 2, position: olderPage, limit: 25 });
-  expect(router.state.location.search.starred).toBe(true);
   await router.navigate({ to: "/settings", search: { account: 2, section: "shortcuts" } });
   expect(router.state.location.search.section).toBe("shortcuts");
   router.history.back();
@@ -112,16 +117,47 @@ test("a failed mailbox leaves the mail layout available and invalidation retries
 });
 
 test("a failed shell snapshot keeps the inbox open and route retry refetches only that snapshot", async () => {
-  sessionUnavailable = true;
+  shortcutsUnavailable = true;
   const router = routerAt("/");
   await router.load();
   expect(router.state.matches.at(-1)?.status).toBe("success");
   commandCalls = [];
-  sessionUnavailable = false;
+  shortcutsUnavailable = false;
   await router.invalidate();
-  expect(commandCalls).toContain("session");
+  expect(commandCalls).toContain("load_shortcuts");
   expect(commandCalls).not.toContain("accounts");
-  expect(commandCalls).not.toContain("load_shortcuts");
+});
+
+test("a mailbox in the URL selects that mailbox's pages instead of the inbox", async () => {
+  const router = routerAt("/?account=2&mailbox=7");
+  await router.load();
+
+  expect(router.state.matches.at(-1)?.status).toBe("success");
+  expect(mailboxRequests).toEqual([
+    { accountId: 2, mailboxId: 7, position: { kind: "newest" }, limit: 25 },
+  ]);
+  expect(requests).toEqual([]);
+  expect(router.state.matches.at(-1)?.search.mailbox).toBe(7);
+});
+
+test("an invalid mailbox in the URL is dropped and the inbox opens", async () => {
+  for (const invalid of ["0", "-3", "abc", "1.5"]) {
+    const router = routerAt(`/?mailbox=${invalid}`);
+    await router.load();
+    expect(router.state.matches.at(-1)?.search.mailbox).toBeUndefined();
+  }
+  expect(mailboxRequests).toEqual([]);
+  expect(requests).toHaveLength(4);
+});
+
+test("switching mailbox within an account reads that mailbox and returning reuses the cached inbox", async () => {
+  const router = routerAt("/");
+  await router.load();
+  await router.navigate({ to: "/", search: { mailbox: 7 } });
+  await router.navigate({ to: "/", search: {} });
+
+  expect(mailboxRequests).toHaveLength(1);
+  expect(requests).toHaveLength(1);
 });
 
 test("returning to a recently loaded page reuses its cached snapshot", async () => {
@@ -163,7 +199,7 @@ test("a delayed inbox remains pending until data arrives", async () => {
 test("first launch without a saved account redirects mail routes to setup", async () => {
   resetOnboarding();
   noAccounts = true;
-  for (const path of ["/", "/settings", "/?starred=true"]) {
+  for (const path of ["/", "/settings", "/?mailbox=4"]) {
     const router = routerAt(path);
     await router.load();
     expect(router.state.location.pathname).toBe("/onboarding");

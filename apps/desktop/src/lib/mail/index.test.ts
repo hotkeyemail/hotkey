@@ -24,24 +24,12 @@ const {
   pagePositionFromSearch,
   organizeMessageMutation,
   reloadMail,
-  sessionQuery,
-  toggleStarMutation,
 } = await import("./index");
-
-const emptySession = { stars: [], draft: { accountId: null, to: "", subject: "", body: "" } };
-const starredSession = { ...emptySession, stars: [{ accountId: 1, messageId: 7 }] };
 
 beforeEach(() => {
   calls = [];
   handle = async () => null;
 });
-
-function toggleStar(queryClient: ReturnType<typeof createQueryClient>) {
-  return new MutationObserver(queryClient, toggleStarMutation(queryClient)).mutate({
-    accountId: 1,
-    messageId: 7,
-  });
-}
 
 test("a typed Rust failure becomes a query error with a safe message, not cached data", async () => {
   handle = async () => {
@@ -116,99 +104,19 @@ test("mail change snapshots are scoped to the account and cursor", async () => {
   ]);
 });
 
-test("a star command replaces the session snapshot with Rust's response", async () => {
-  handle = async (command) => (command === "session" ? emptySession : starredSession);
-  const queryClient = createQueryClient();
-  await queryClient.ensureQueryData(sessionQuery);
-
-  await toggleStar(queryClient);
-
-  expect(queryClient.getQueryData(sessionQuery.queryKey)).toEqual(starredSession);
-  expect(calls).toEqual(["session", "toggle_star"]);
-});
-
-test("an older session read still in flight cannot overwrite a newer command result", async () => {
-  const slowRead = Promise.withResolvers<unknown>();
-  handle = async (command) => (command === "session" ? slowRead.promise : starredSession);
-  const queryClient = createQueryClient();
-  const staleRead = queryClient.fetchQuery(sessionQuery).catch(() => null);
-
-  await toggleStar(queryClient);
-  slowRead.resolve(emptySession);
-  await staleRead;
-
-  expect(queryClient.getQueryData(sessionQuery.queryKey)).toEqual(starredSession);
-});
-
-test("session commands run one at a time in the order they were issued", async () => {
-  const firstCommand = Promise.withResolvers<unknown>();
-  let commandsStarted = 0;
-  handle = async () => {
-    commandsStarted += 1;
-    return commandsStarted === 1 ? firstCommand.promise : emptySession;
-  };
-  const queryClient = createQueryClient();
-
-  const first = toggleStar(queryClient);
-  const second = toggleStar(queryClient);
-  await Promise.resolve();
-  expect(commandsStarted).toBe(1);
-
-  firstCommand.resolve(starredSession);
-  await Promise.all([first, second]);
-  expect(commandsStarted).toBe(2);
-  expect(queryClient.getQueryData(sessionQuery.queryKey)).toEqual(emptySession);
-});
-
-test("a transport failure is not retried and re-reads what Rust actually holds", async () => {
-  handle = async (command) => {
-    if (command === "toggle_star") {
-      throw new Error("connection reset");
-    }
-    return calls.filter((call) => call === "session").length === 1 ? emptySession : starredSession;
-  };
-  const queryClient = createQueryClient();
-  await queryClient.ensureQueryData(sessionQuery);
-
-  await expect(toggleStar(queryClient)).rejects.toBeInstanceOf(DesktopTransportError);
-
-  expect(calls).toEqual(["session", "toggle_star", "session"]);
-  expect(queryClient.getQueryData(sessionQuery.queryKey)).toEqual(starredSession);
-});
-
-test("a typed command failure keeps the current snapshot without another read", async () => {
-  handle = async (command) => {
-    if (command === "toggle_star") {
-      throw { kind: "messageNotFound" };
-    }
-    return emptySession;
-  };
-  const queryClient = createQueryClient();
-  await queryClient.ensureQueryData(sessionQuery);
-
-  await expect(toggleStar(queryClient)).rejects.toThrow("This message is unavailable.");
-
-  expect(calls).toEqual(["session", "toggle_star"]);
-  expect(queryClient.getQueryData(sessionQuery.queryKey)).toEqual(emptySession);
-});
-
-test("reload re-reads the page on screen, marks the account's other pages stale and retries failed snapshots", async () => {
-  let sessionAvailable = false;
+test("reload re-reads the page on screen, marks the account's other pages stale and retries a failed account list", async () => {
+  let accountsAvailable = false;
   handle = async (command) => {
     if (command === "accounts") {
-      return [];
-    }
-    if (command === "session") {
-      if (!sessionAvailable) {
-        throw { kind: "sessionUnavailable" };
+      if (!accountsAvailable) {
+        throw { kind: "sourceUnavailable" };
       }
-      return emptySession;
+      return [];
     }
     return { messages: [], total: 0 };
   };
   const queryClient = createQueryClient();
   await queryClient.prefetchQuery(accountsQuery);
-  await queryClient.prefetchQuery(sessionQuery);
   await queryClient.ensureQueryData(inboxQuery(1, OLDER_PAGE));
   await queryClient.ensureQueryData(inboxQuery(2, NEWEST_PAGE));
   // The page on screen is the one with a subscriber.
@@ -216,13 +124,13 @@ test("reload re-reads the page on screen, marks the account's other pages stale 
   const unsubscribe = visiblePage.subscribe(() => {});
   await visiblePage.refetch();
   calls = [];
-  sessionAvailable = true;
+  accountsAvailable = true;
 
   await reloadMail(queryClient, 1);
   unsubscribe();
 
-  expect(calls.toSorted()).toEqual(["inbox", "session"]);
-  expect(queryClient.getQueryData(sessionQuery.queryKey)).toEqual(emptySession);
+  expect(calls.toSorted()).toEqual(["accounts", "inbox"]);
+  expect(queryClient.getQueryData(accountsQuery.queryKey)).toEqual([]);
   expect(queryClient.getQueryState(inboxQuery(1, OLDER_PAGE).queryKey)?.isInvalidated).toBe(true);
   expect(queryClient.getQueryState(inboxQuery(2, NEWEST_PAGE).queryKey)?.isInvalidated).toBe(false);
 });

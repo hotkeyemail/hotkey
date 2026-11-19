@@ -8,24 +8,15 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { Channel } from "@tauri-apps/api/core";
-import {
-  DesktopTransportError,
-  describeAccountError,
-  describeCommandError,
-  describeError,
-} from "../error";
+import { describeAccountError, describeCommandError, describeError } from "../error";
 import {
   type Account,
   commands,
-  type DraftPreview_Deserialize,
   events,
-  type MessageTarget,
   type OrganizeOutcome,
   type OrganizeRequest,
   type OutboxResolution,
   type PagePosition,
-  type ReplyPreviewRequest,
-  type SessionPreview_Serialize,
   type StatusSnapshot,
 } from "../tauri/generated/bindings";
 import { readCommand } from "../tauri/result";
@@ -40,11 +31,14 @@ import { readCommand } from "../tauri/result";
 
 export const INBOX_PAGE_SIZE = 25;
 
-const mailKeys = {
+/**
+ * Everything cached for one account lives under its `account` key, so one
+ * invalidation (a native change event, an organizing command) reaches every page,
+ * mailbox list and outgoing snapshot of that account.
+ */
+export const mailKeys = {
   accounts: ["accounts"],
   accountStatus: ["account-status"],
-  // The session preview is global, not per account, and its key says so.
-  session: ["session"],
   account: (accountId: number) => ["mail", accountId],
   inbox: (accountId: number, position: PagePosition) => [
     "mail",
@@ -108,13 +102,6 @@ export function useDisconnectAccount() {
   });
 }
 
-export const sessionQuery = queryOptions({
-  queryKey: mailKeys.session,
-  queryFn: () => readCommand(commands.session(), describeCommandError),
-  // Every session command below replaces this snapshot with Rust's response.
-  staleTime: Number.POSITIVE_INFINITY,
-});
-
 /** The first page: the newest messages. */
 export const NEWEST_PAGE: PagePosition = { kind: "newest" };
 
@@ -139,6 +126,14 @@ export function pagePositionFromSearch(value: unknown): PagePosition {
   return { kind, cursor };
 }
 
+/**
+ * How long a page snapshot stays cached, shared by the inbox and every other mailbox.
+ * Native change events invalidate the affected account; the freshness limit lets
+ * returning to a page recover after a missed event. Pages carry full message bodies,
+ * so pages nobody shows are dropped to keep mail from accumulating in webview memory.
+ */
+export const pageCachePolicy = { staleTime: 30_000, gcTime: 60_000 };
+
 /** One inbox page. Pages are found from a message position Rust returned, not counted. */
 export function inboxQuery(accountId: number, position: PagePosition) {
   return queryOptions({
@@ -148,12 +143,7 @@ export function inboxQuery(accountId: number, position: PagePosition) {
         commands.inbox({ accountId, position, limit: INBOX_PAGE_SIZE }),
         describeCommandError,
       ),
-    // Native change events invalidate the affected account. Keep a freshness
-    // limit so returning to a page can also recover after a missed event.
-    staleTime: 30_000,
-    // Pages carry full message bodies; drop pages nobody shows so mail does not
-    // accumulate in webview memory.
-    gcTime: 60_000,
+    ...pageCachePolicy,
   });
 }
 
@@ -198,17 +188,8 @@ export function useAccounts(): { accounts: Account[]; error: string | null } {
   };
 }
 
-/** The session preview (stars and draft), or null with a safe explanation when unavailable. */
-export function useSession(): { session: SessionPreview_Serialize | null; error: string | null } {
-  const query = useQuery(sessionQuery);
-  return {
-    session: query.data ?? null,
-    error: query.error ? describeError(query.error) : null,
-  };
-}
-
 /**
- * Refreshes mail for one or all accounts and retries failed shell snapshots.
+ * Refreshes mail for one or all accounts and retries a failed account list.
  * Only the page on screen is re-read now; other cached pages of the account are
  * marked stale and re-read when shown again. Snapshots that loaded successfully
  * stay cached; their commands keep them current.
@@ -218,7 +199,6 @@ export async function reloadMail(queryClient: QueryClient, accountId?: number): 
   await Promise.all([
     queryClient.invalidateQueries({ queryKey }),
     queryClient.refetchQueries({ queryKey: mailKeys.accounts, predicate: hasFailed }),
-    queryClient.refetchQueries({ queryKey: mailKeys.session, predicate: hasFailed }),
   ]);
 }
 
@@ -281,7 +261,7 @@ export function organizeMessageMutation(
   };
 }
 
-/** Archive, trash and read-state changes, recorded by Rust before they resolve. */
+/** Archive, trash, read, star and label changes, recorded by Rust before they resolve. */
 export function useOrganizeMessage() {
   const queryClient = useQueryClient();
   return useMutation(organizeMessageMutation(queryClient));
@@ -302,58 +282,4 @@ export function useResolveMailOperation(accountId: number) {
       readCommand(commands.resolveMailOperation(accountId, id, resolution), describeCommandError),
     onSettled: () => queryClient.invalidateQueries({ queryKey: mailKeys.account(accountId) }),
   });
-}
-
-type SessionCommand<Variables> = (variables: Variables) => ReturnType<typeof commands.session>;
-
-/** Every session command shares one scope, so Rust's snapshots are applied in order. */
-const sessionMutationScope = { id: "session-preview" };
-
-function sessionCommandMutation<Variables>(
-  queryClient: QueryClient,
-  command: SessionCommand<Variables>,
-): MutationOptions<SessionPreview_Serialize, Error, Variables> {
-  return {
-    mutationFn: (variables) => readCommand(command(variables), describeCommandError),
-    scope: sessionMutationScope,
-    onSuccess: async (session) => {
-      // A read that started before this command must not overwrite its newer snapshot.
-      await queryClient.cancelQueries({ queryKey: mailKeys.session });
-      queryClient.setQueryData(mailKeys.session, session);
-    },
-    onError: async (error) => {
-      // The command may have committed before the transport failed. Show what Rust
-      // actually holds so the user does not repeat an already applied change.
-      if (error instanceof DesktopTransportError) {
-        await queryClient.invalidateQueries({ queryKey: mailKeys.session, refetchType: "all" });
-      }
-    },
-  };
-}
-
-export function toggleStarMutation(queryClient: QueryClient) {
-  return sessionCommandMutation<MessageTarget>(queryClient, commands.toggleStar);
-}
-
-export function prepareReplyMutation(queryClient: QueryClient) {
-  return sessionCommandMutation<ReplyPreviewRequest>(queryClient, commands.prepareReply);
-}
-
-export function updateDraftMutation(queryClient: QueryClient) {
-  return sessionCommandMutation<DraftPreview_Deserialize>(queryClient, commands.updateDraft);
-}
-
-export function useToggleStar() {
-  const queryClient = useQueryClient();
-  return useMutation(toggleStarMutation(queryClient));
-}
-
-export function usePrepareReply() {
-  const queryClient = useQueryClient();
-  return useMutation(prepareReplyMutation(queryClient));
-}
-
-export function useUpdateDraft() {
-  const queryClient = useQueryClient();
-  return useMutation(updateDraftMutation(queryClient));
 }

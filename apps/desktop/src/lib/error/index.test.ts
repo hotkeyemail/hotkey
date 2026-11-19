@@ -15,6 +15,16 @@ describe("desktop error presentation", () => {
     expect(describeCommandError({ kind: "messageNotFound" })).toContain("message is unavailable");
   });
 
+  test("explains why a message could not be queued without exposing its content", () => {
+    expect(describeCommandError({ kind: "invalidRecipients" })).toContain("at least one");
+    expect(describeCommandError({ kind: "sendUnavailable" })).toBe(
+      "This account cannot send mail.",
+    );
+    expect(describeCommandError({ kind: "messageTooLarge" })).toContain("too large");
+    const withRecipient = { kind: "invalidRecipients", recipient: "secret@example.test" };
+    expect(describeError(withRecipient)).not.toContain("secret");
+  });
+
   test("distinguishes an uncertain save from a confirmed failure", () => {
     expect(describeShortcutError({ kind: "commitUncertain" })).toContain("Restart Hotkey");
     expect(describeShortcutError({ kind: "writeFailed" })).toContain("have not changed");

@@ -14,6 +14,10 @@ const commandMessages = {
   operationUnavailable: "This mail change is no longer available.",
   operationInProgress: "Waiting for provider confirmation. Try again after it finishes.",
   organizeUnavailable: "This account does not support organizing messages.",
+  invalidRecipients:
+    "Check the recipients. Every address must be valid, and the message needs at least one.",
+  sendUnavailable: "This account cannot send mail.",
+  messageTooLarge: "This message is too large to send. Shorten it and try again.",
   previewTooLarge: "This session preview exceeds its size limit.",
   sessionUnavailable: "Session previews are busy. Try again shortly.",
   sourceUnavailable: "The local mailbox is unavailable.",

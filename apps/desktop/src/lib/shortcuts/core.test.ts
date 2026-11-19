@@ -179,10 +179,10 @@ describe("keyboard resolution", () => {
       bindingProblem("Home", catalog.find((command) => command.id === "first") ?? missingValue()),
     ).toBeNull();
   });
-  test("unavailable commands still resolve for the runtime to consume and explain", () => {
+  test("send resolves in the composer, even while typing, and is not unavailable by default", () => {
     const compose = { ...list, context: "compose" as const, editing: true };
     expect(new Resolver().handle("Mod+Enter", compose, config()).command).toBe("send");
-    expect(catalog.find((command) => command.id === "send")?.unavailable).toBeTruthy();
+    expect(catalog.find((command) => command.id === "send")?.unavailable).toBeUndefined();
   });
   test("Outlook read and undo keys are allowed only for their commands and never in fields", () => {
     const command = (id: string) => catalog.find((item) => item.id === id) ?? missingValue();

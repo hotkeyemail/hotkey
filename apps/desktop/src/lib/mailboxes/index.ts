@@ -1,0 +1,114 @@
+import { queryOptions } from "@tanstack/react-query";
+import { describeCommandError } from "../error";
+import { INBOX_PAGE_SIZE, inboxQuery, mailKeys, pageCachePolicy } from "../mail";
+import {
+  commands,
+  type Mailbox_Serialize,
+  type MailboxRole,
+  type PagePosition,
+} from "../tauri/generated/bindings";
+import { readCommand } from "../tauri/result";
+
+/**
+ * Mailboxes are Gmail labels or IMAP folders. Rust lists them with their fixed roles;
+ * this module caches those lists, reads pages of any mailbox, and decides how the
+ * navigation presents them.
+ */
+
+export function mailboxesQuery(accountId: number) {
+  return queryOptions({
+    queryKey: [...mailKeys.account(accountId), "mailboxes"],
+    queryFn: () => readCommand(commands.mailboxes(accountId), describeCommandError),
+    // Mailboxes change with synchronization; the account's change event
+    // invalidates them with everything else cached for the account.
+    staleTime: 30_000,
+  });
+}
+
+/** One page of any of the account's mailboxes, found from a cursor Rust returned. */
+export function mailboxPageQuery(accountId: number, mailboxId: number, position: PagePosition) {
+  return queryOptions({
+    queryKey: [
+      ...mailKeys.account(accountId),
+      "mailbox",
+      mailboxId,
+      { position, limit: INBOX_PAGE_SIZE },
+    ],
+    queryFn: () =>
+      readCommand(
+        commands.mailboxPage({ accountId, mailboxId, position, limit: INBOX_PAGE_SIZE }),
+        describeCommandError,
+      ),
+    ...pageCachePolicy,
+  });
+}
+
+/** The Inbox when no mailbox is chosen, otherwise that mailbox. */
+export function mailPageQuery(
+  accountId: number,
+  mailboxId: number | undefined,
+  position: PagePosition,
+) {
+  if (mailboxId === undefined) {
+    return inboxQuery(accountId, position);
+  }
+  return mailboxPageQuery(accountId, mailboxId, position);
+}
+
+/** Reads a mailbox ID from untrusted URL state. Rust still checks that it exists. */
+export function mailboxIdFromSearch(value: unknown): number | undefined {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0) {
+    return undefined;
+  }
+  return value;
+}
+
+const roleTitles: Record<MailboxRole, string> = {
+  inbox: "Inbox",
+  starred: "Starred",
+  sent: "Sent",
+  drafts: "Drafts",
+  archive: "Archive",
+  all: "All Mail",
+  trash: "Trash",
+  spam: "Spam",
+};
+
+/** The roles listed under the Inbox entry, in the order the sidebar shows them. */
+const navigationRoles: MailboxRole[] = ["starred", "sent", "drafts", "archive", "all", "trash"];
+
+export type MailboxNavigation = {
+  /** Mailboxes with a fixed role that have a sidebar entry, in display order. */
+  places: Mailbox_Serialize[];
+  /** The account's own labels (or folders), by name. */
+  labels: Mailbox_Serialize[];
+};
+
+/**
+ * The sidebar's view of an account's mailboxes. The Inbox has its own entry that does
+ * not depend on the list, so it is left out; Spam is not a navigation entry yet.
+ */
+export function mailboxNavigation(mailboxes: Mailbox_Serialize[]): MailboxNavigation {
+  const places = navigationRoles.flatMap((role) => {
+    const mailbox = mailboxes.find((candidate) => candidate.role === role);
+    return mailbox ? [mailbox] : [];
+  });
+  const labels = mailboxes
+    .filter((mailbox) => mailbox.role === null)
+    .sort((first, second) => first.name.localeCompare(second.name));
+  return { places, labels };
+}
+
+/** The heading of a mailbox: its role's name, or the label's own name. */
+export function mailboxTitle(mailbox: Mailbox_Serialize): string {
+  return mailbox.role === null ? mailbox.name : roleTitles[mailbox.role];
+}
+
+/** The heading of the page being shown: the Inbox when no mailbox is chosen. */
+export function viewTitle(mailboxes: Mailbox_Serialize[], mailboxId: number | undefined): string {
+  if (mailboxId === undefined) {
+    return roleTitles.inbox;
+  }
+  const mailbox = mailboxes.find((candidate) => candidate.id === mailboxId);
+  return mailbox ? mailboxTitle(mailbox) : "Mailbox";
+}

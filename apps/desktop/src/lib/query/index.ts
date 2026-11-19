@@ -24,8 +24,8 @@ export function createQueryClient(): QueryClient {
       },
       mutations: {
         networkMode: "always",
-        // Repeating a command can apply it twice (a second star toggle reverses the
-        // first), and a transport failure may arrive after Rust already committed.
+        // Repeating a command can apply it twice (a second send queues a second copy),
+        // and a transport failure may arrive after Rust already committed.
         retry: false,
       },
     },
