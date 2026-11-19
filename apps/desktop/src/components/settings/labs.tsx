@@ -11,16 +11,16 @@ export function LabsSettings() {
         <h3>Developer tools</h3>
         <div className="setting-row">
           <div>
-            <strong>Performance metrics</strong>
+            <strong>Performance monitors</strong>
             <p>
-              Show live UI frame rate and average frame time in the reader footer. Measured locally;
-              no data is sent.
+              Show UI frame-time graphs and live IPC latency, failure and concurrency measurements
+              across the app. Bounded history stays on this device.
             </p>
           </div>
           <Toggle
             checked={app.developerMetrics}
             onChange={app.setDeveloperMetrics}
-            label="Performance metrics"
+            label="Performance monitors"
           />
         </div>
         <div className="setting-row">
@@ -35,7 +35,10 @@ export function LabsSettings() {
           />
         </div>
       </div>
-      <p className="fine-print">These toggles reset when you quit Hotkey.</p>
+      <p className="fine-print">
+        These settings are saved and apply only to debug builds. Performance samples reset when
+        monitoring stops.
+      </p>
       {app.syncInspector && <SyncInspector />}
       <DeveloperTools />
     </>

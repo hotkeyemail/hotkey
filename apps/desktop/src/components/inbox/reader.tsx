@@ -15,7 +15,6 @@ import {
 import { useEffect, useState } from "react";
 import type { CommandId } from "../../lib/shortcuts/core";
 import type { Mailbox_Serialize, Message, ReplyMode } from "../../lib/tauri/generated/bindings";
-import { PerformanceMetrics } from "../performance-metrics";
 import { useShortcuts } from "../shortcuts/provider";
 import { LabelPicker } from "./label-picker";
 import { ThreadView } from "./thread";
@@ -50,7 +49,6 @@ type ReaderProps = {
   /** Creates a label, resolving to an error message or null once it is created and applied. */
   createLabel: (name: string) => Promise<string | null>;
   toggleRead: () => void;
-  developerMetrics: boolean;
   toggleStar: () => void;
   toggleLabel: (label: Mailbox_Serialize, apply: boolean) => void;
   reply: (mode: ReplyMode) => void;
@@ -72,7 +70,6 @@ export function MessageReader({
   spamUnavailable,
   createLabel,
   toggleRead,
-  developerMetrics,
   toggleStar,
   toggleLabel,
   reply,
@@ -229,7 +226,6 @@ export function MessageReader({
               <Forward />
               Forward
             </Button>
-            {developerMetrics && <PerformanceMetrics />}
           </footer>
         </>
       ) : (

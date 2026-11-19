@@ -478,7 +478,6 @@ function Inbox({
         spamUnavailable={spamUnavailable}
         createLabel={createLabelFor}
         toggleRead={() => void toggleRead()}
-        developerMetrics={ui.developerMetrics}
         toggleStar={() => void toggleStar()}
         toggleLabel={toggleLabel}
         reply={(mode) => void reply(mode)}

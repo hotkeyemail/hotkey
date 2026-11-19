@@ -13,6 +13,17 @@ fn export() -> Result<(), Box<dyn Error>> {
         std::fs::create_dir_all(parent)?;
     }
     hotkey_desktop::bindings().export(specta_typescript::Typescript::default(), &output)?;
+    // Keep instrumentation at the generated command boundary, including commands
+    // whose return values do not pass through read_command. Both export and drift
+    // checks apply the same transformation.
+    let generated = std::fs::read_to_string(&output)?;
+    let import = "import { invoke as __TAURI_INVOKE, Channel } from \"@tauri-apps/api/core\";";
+    if !generated.contains(import) {
+        return Err("generated invoke import changed; update the diagnostics boundary".into());
+    }
+    let generated = generated.replace(import,
+        "import { Channel } from \"@tauri-apps/api/core\";\nimport { measuredInvoke as __TAURI_INVOKE } from \"../invoke\";");
+    std::fs::write(&output, generated)?;
     if check {
         let generated = std::fs::read(&output)?;
         std::fs::remove_file(output)?;

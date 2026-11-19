@@ -17,6 +17,7 @@ import { AttentionIndicator } from "./attention-indicator";
 import { useComposerControls } from "./composer/provider";
 import { SendStatus } from "./composer/send-status";
 import { Dialogs } from "./dialogs";
+import { PerformanceMetrics } from "./performance-metrics";
 import { useShortcuts } from "./shortcuts/provider";
 import { SidebarAccounts } from "./sidebar-accounts";
 import {
@@ -42,7 +43,7 @@ export function AppShell() {
     return () => window.removeEventListener("resize", resize);
   }, []);
   const toggleSidebar = () => setSidebarHidden((hidden) => !hidden);
-  const { setOverlay } = useUiPreferences();
+  const { setOverlay, developerMetrics } = useUiPreferences();
   const appInfo = useQuery(appInfoQuery);
   const composer = useComposerControls();
   const { accounts } = useAccounts();
@@ -147,6 +148,7 @@ export function AppShell() {
       <Outlet />
       <Dialogs />
       <SendStatus />
+      {developerMetrics && <PerformanceMetrics />}
     </div>
   );
 }
