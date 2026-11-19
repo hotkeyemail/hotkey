@@ -69,7 +69,11 @@ impl Gmail {
         })
     }
 
-    async fn read_message(&self, reference: &str, format: &str) -> Result<Message, ProviderError> {
+    pub(crate) async fn read_message(
+        &self,
+        reference: &str,
+        format: &str,
+    ) -> Result<Message, ProviderError> {
         let message: Message = self
             .get(
                 message_path(reference)?,

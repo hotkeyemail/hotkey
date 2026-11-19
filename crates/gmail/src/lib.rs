@@ -1,6 +1,7 @@
 //! Gmail's translation of the engine's provider contract: reading, organizing
 //! with labels, sending and drafts. HTTP and OAuth credentials stay outside the
 //! framework-independent engine.
+mod attachment;
 mod drafts;
 mod fetch;
 mod history;
@@ -29,9 +30,10 @@ use hotkey_engine::{
     Capabilities, Role,
     budget::Lane,
     provider::{
-        ApplyResult, Changes, ChangesPage, DraftSave, DraftSaveOutcome, ListedPage, MailProvider,
-        Outgoing, PriorityPage, ProviderError, ProviderFuture, RemoteDraft, RemoteDraftContent,
-        RemoteFull, RemoteHead, RemoteMailbox, RemoteOperation, RemoteState, SendOutcome,
+        ApplyResult, AttachmentRequest, Changes, ChangesPage, DraftSave, DraftSaveOutcome,
+        ListedPage, MailProvider, Outgoing, PriorityPage, ProviderError, ProviderFuture,
+        RemoteDraft, RemoteDraftContent, RemoteFull, RemoteHead, RemoteMailbox, RemoteOperation,
+        RemoteState, SendOutcome,
     },
 };
 use serde::Deserialize;
@@ -177,9 +179,28 @@ struct Message {
     snippet: Option<String>,
 }
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Payload {
     #[serde(default)]
     headers: Vec<Header>,
+    /// Empty for parts that are not files.
+    #[serde(default)]
+    filename: String,
+    body: Option<PartBody>,
+    #[serde(default)]
+    parts: Vec<Payload>,
+}
+/// A part's body: inline data for small parts, an attachment ID for larger ones.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PartBody {
+    attachment_id: Option<String>,
+    size: Option<u64>,
+    data: Option<String>,
+}
+#[derive(Deserialize)]
+struct AttachmentBody {
+    data: String,
 }
 #[derive(Deserialize)]
 struct Header {
@@ -702,6 +723,15 @@ impl MailProvider for Gmail {
             }
             Ok(states)
         })
+    }
+
+    fn attachment<'a>(
+        &'a self,
+        scope: &'a str,
+        reference: &'a str,
+        request: AttachmentRequest<'a>,
+    ) -> ProviderFuture<'a, Vec<u8>> {
+        Box::pin(self.fetch_attachment(scope, reference, request))
     }
 
     fn raw<'a>(&'a self, scope: &'a str, reference: &'a str) -> ProviderFuture<'a, Vec<u8>> {

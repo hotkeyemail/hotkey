@@ -101,7 +101,8 @@ pub(crate) fn quota_cost(path: &str, format: Option<&str>, verb: &str) -> u32 {
         10
     } else if path.starts_with("/threads/") {
         if format == Some("full") { 120 } else { 40 }
-    } else if path == "/messages" {
+    } else if path == "/messages" || path.contains("/attachments/") {
+        // Listing, and `messages.attachments.get`, cost 5 units each.
         5
     } else if path.starts_with("/messages/") {
         if matches!(format, Some("raw" | "full" | "html")) {
@@ -141,6 +142,7 @@ mod tests {
             ("/messages/aa/untrash", None, "post", 5),
             ("/messages/aa", Some("metadata"), "get", 20),
             ("/labels/INBOX", None, "get", 1),
+            ("/messages/aa/attachments/x", None, "get", 5),
         ] {
             assert_eq!(quota_cost(path, format, verb), expected);
         }
