@@ -28,8 +28,14 @@ function snapshot(overrides: Partial<SyncSnapshot> = {}): SyncSnapshot {
       estimatedQuotaUnits: 0,
       throttled: 0,
       backoffMs: 0,
+      budgetWaitMs: 0,
       latencyP50Ms: 0,
       latencyP95Ms: 0,
+      lanes: {
+        foreground: { requests: 0, estimatedQuotaUnits: 0, budgetWaitMs: 0 },
+        incremental: { requests: 0, estimatedQuotaUnits: 0, budgetWaitMs: 0 },
+        backfill: { requests: 0, estimatedQuotaUnits: 0, budgetWaitMs: 0 },
+      },
     },
     ...overrides,
   };
