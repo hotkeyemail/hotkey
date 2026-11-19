@@ -551,3 +551,26 @@ async fn the_worker_sends_when_the_window_ends_without_waiting_for_the_next_poll
     test.engine.stop_sync(ACCOUNT).await;
     Ok(())
 }
+
+#[tokio::test]
+async fn repeated_restarts_and_delayed_sent_visibility_never_resend() -> TestResult {
+    let (test, provider) = setup().await?;
+    provider.script_sends(&[SendBehavior::DeliverThenLoseReply]);
+    provider.lag_sent_lookups(3);
+    let entry = test.engine.send(ACCOUNT, &draft(), NO_WAIT).await?;
+    assert!(pass(&test.engine, &provider).await.is_err());
+    for _ in 0..5 {
+        let reopened = Engine::new(test.accounts_directory.clone());
+        reopened
+            .open_account(ACCOUNT, profile("Test", provider.capabilities()))
+            .await?;
+        pass(&reopened, &provider).await?;
+        assert_eq!(provider.send_attempts().len(), 1);
+        assert_eq!(provider.delivered().len(), 1);
+    }
+    assert_eq!(
+        state_of(&test.engine, entry.id).await?,
+        Some(OutgoingState::Sent)
+    );
+    Ok(())
+}
