@@ -35,14 +35,37 @@ export const commands = {
 	inbox: (request: InboxRequest, options?: InvokeOptions) => typedError<Page_Serialize, CommandError>(__TAURI_INVOKE("inbox", { request }, options)),
 	/**  Requests an early poll from each running worker. */
 	requestMailSync: (options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("request_mail_sync", undefined, options)),
+	mailboxes: (accountId: number, options?: InvokeOptions) => typedError<Mailbox_Serialize[], CommandError>(__TAURI_INVOKE("mailboxes", { accountId }, options)),
+	mailboxPage: (request: MailboxPageRequest, options?: InvokeOptions) => typedError<Page_Serialize, CommandError>(__TAURI_INVOKE("mailbox_page", { request }, options)),
 	organizeMessage: (request: OrganizeRequest, options?: InvokeOptions) => typedError<OrganizeOutcome, CommandError>(__TAURI_INVOKE("organize_message", { request }, options)),
 	mailOutbox: (accountId: number, before: string | null, options?: InvokeOptions) => typedError<OutboxPage_Serialize, CommandError>(__TAURI_INVOKE("mail_outbox", { accountId, before }, options)),
 	resolveMailOperation: (accountId: number, operationId: string, resolution: OutboxResolution, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("resolve_mail_operation", { accountId, operationId, resolution }, options)),
+	/**
+	 *  Queues `draft` to be sent after the undo window (the engine's default when
+	 *  `undo_window_seconds` is `null`). The finished message is stored before this
+	 *  returns, so it is sent even if the app quits meanwhile.
+	 */
+	sendMessage: (accountId: number, draft: Draft_Deserialize, undoWindowSeconds: number | null, options?: InvokeOptions) => typedError<OutgoingMessage, CommandError>(__TAURI_INVOKE("send_message", { accountId, draft, undoWindowSeconds }, options)),
+	/**  Everything unsent for the account, then recently sent mail, newest first. */
+	outgoingMessages: (accountId: number, options?: InvokeOptions) => typedError<OutgoingMessage[], CommandError>(__TAURI_INVOKE("outgoing_messages", { accountId }, options)),
+	/**
+	 *  Takes a message back while it still waits for its undo window to end, and returns
+	 *  its draft.
+	 */
+	undoSend: (accountId: number, outgoingId: string, options?: InvokeOptions) => typedError<Draft_Serialize, CommandError>(__TAURI_INVOKE("undo_send", { accountId, outgoingId }, options)),
+	/**
+	 *  Sends a refused or uncertain message again. For an uncertain one this is the
+	 *  person's explicit choice to risk a duplicate.
+	 */
+	sendAgain: (accountId: number, outgoingId: string, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("send_again", { accountId, outgoingId }, options)),
+	/**  Records the person's word that an uncertain message did go out. */
+	markSent: (accountId: number, outgoingId: string, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("mark_sent", { accountId, outgoingId }, options)),
+	/**  Removes a refused or uncertain message from the queue and returns its draft. */
+	discardOutgoing: (accountId: number, outgoingId: string, options?: InvokeOptions) => typedError<Draft_Serialize, CommandError>(__TAURI_INVOKE("discard_outgoing", { accountId, outgoingId }, options)),
+	draftReply: (accountId: number, messageId: number, mode: ReplyMode, options?: InvokeOptions) => typedError<Draft_Serialize, CommandError>(__TAURI_INVOKE("draft_reply", { accountId, messageId, mode }, options)),
 	session: (options?: InvokeOptions) => typedError<SessionPreview_Serialize, CommandError>(__TAURI_INVOKE("session", undefined, options)),
-	toggleStar: (target: MessageTarget, options?: InvokeOptions) => typedError<SessionPreview_Serialize, CommandError>(__TAURI_INVOKE("toggle_star", { target }, options)),
 	updateDraft: (draft: DraftPreview_Deserialize, options?: InvokeOptions) => typedError<SessionPreview_Serialize, CommandError>(__TAURI_INVOKE("update_draft", { draft }, options)),
 	discardDraft: (options?: InvokeOptions) => typedError<SessionPreview_Serialize, CommandError>(__TAURI_INVOKE("discard_draft", undefined, options)),
-	prepareReply: (request: ReplyPreviewRequest, options?: InvokeOptions) => typedError<SessionPreview_Serialize, CommandError>(__TAURI_INVOKE("prepare_reply", { request }, options)),
 	loadShortcuts: (options?: InvokeOptions) => typedError<ShortcutConfig | null, ShortcutStorageError>(__TAURI_INVOKE("load_shortcuts", undefined, options)),
 	saveShortcuts: (config: ShortcutConfig, options?: InvokeOptions) => typedError<null, ShortcutStorageError>(__TAURI_INVOKE("save_shortcuts", { config }, options)),
 	setWindowChrome: (chrome: WindowChrome, options?: InvokeOptions) => typedError<null, WindowChromeError>(__TAURI_INVOKE("set_window_chrome", { chrome }, options)),
@@ -65,6 +88,11 @@ export type Account = {
 	providerLabel: string,
 	canReadInbox: boolean,
 	canOrganize: boolean,
+	/**
+	 *  A message can carry several labels at once, and can be starred or labelled.
+	 *  Folder providers keep each message in exactly one folder.
+	 */
+	supportsLabels: boolean,
 };
 
 export type AccountError = { kind: "accountNotFound" } | { kind: "identityMismatch" } | { kind: "authorizationDenied" } | { kind: "authorizationTimedOut" } | { kind: "authorizationCancelled" } | { kind: "providerUnavailable" } | { kind: "providerFailed" } | { kind: "credentialStoreUnavailable" } | { kind: "storageUnavailable" };
@@ -94,14 +122,29 @@ export type AccountStatus_Serialize = {
 export type Authentication = "disconnected" | "connecting" | "authenticated" | "reconnectRequired" | "credentialsUnavailable";
 
 export type Change = { kind: "move"; folder: Folder } | { kind: "setUnread"; unread: boolean } | 
+/**
+ *  Stars or unstars: membership of the account's Starred mailbox. Refused on
+ *  accounts without labels.
+ */
+{ kind: "setStarred"; starred: boolean } | 
+/**  Applies one of the account's own labels. Refused on accounts without labels. */
+{ kind: "addLabel"; mailboxId: number } | 
+/**  Removes one of the account's own labels. Refused on accounts without labels. */
+{ kind: "removeLabel"; mailboxId: number } | 
 /**  A receipt from an earlier command. The engine resolves the inverse. */
 { kind: "undo"; operationId: string };
 
-export type CommandError = { kind: "invalidPage" } | { kind: "unknownAccount" } | { kind: "readUnavailable" } | { kind: "messageNotFound" } | { kind: "mailboxNotFound" } | { kind: "sourceUnavailable" } | { kind: "previewTooLarge" } | { kind: "sessionUnavailable" } | { kind: "organizeUnavailable" } | { kind: "operationUnavailable" } | { kind: "operationInProgress" };
+export type CommandError = { kind: "invalidPage" } | { kind: "unknownAccount" } | { kind: "readUnavailable" } | { kind: "messageNotFound" } | { kind: "mailboxNotFound" } | { kind: "sourceUnavailable" } | { kind: "previewTooLarge" } | { kind: "sessionUnavailable" } | { kind: "organizeUnavailable" } | { kind: "operationUnavailable" } | { kind: "operationInProgress" } | { kind: "invalidRecipients" } | { kind: "sendUnavailable" } | { kind: "messageTooLarge" };
 
 export type Connection = "checking" | "online" | "offline";
 
 export type DeveloperError = { kind: "debugBuildRequired" };
+
+/**
+ *  What the person writes. Recipient fields are comma-separated text as typed; the
+ *  engine reads and checks them when the message is sent. Message content: no `Debug`.
+ */
+export type Draft = Draft_Serialize | Draft_Deserialize;
 
 export type DraftPreview = DraftPreview_Serialize | DraftPreview_Deserialize;
 
@@ -119,6 +162,34 @@ export type DraftPreview_Serialize = {
 	body: string,
 };
 
+/**
+ *  What the person writes. Recipient fields are comma-separated text as typed; the
+ *  engine reads and checks them when the message is sent. Message content: no `Debug`.
+ */
+export type Draft_Deserialize = {
+	to: string,
+	cc: string,
+	bcc: string,
+	subject: string,
+	body: string,
+	/**  The message this one answers; it threads the reply. */
+	inReplyTo?: number | null,
+};
+
+/**
+ *  What the person writes. Recipient fields are comma-separated text as typed; the
+ *  engine reads and checks them when the message is sent. Message content: no `Debug`.
+ */
+export type Draft_Serialize = {
+	to: string,
+	cc: string,
+	bcc: string,
+	subject: string,
+	body: string,
+	/**  The message this one answers; it threads the reply. */
+	inReplyTo: number | null,
+};
+
 export type Folder = "inbox" | "archive" | "trash";
 
 export type InboxRequest = {
@@ -134,6 +205,40 @@ export type MailChanged = {
 
 export type MailCoverage = "notStarted" | "recentHeaders" | "history" | "complete";
 
+/**  A label or folder name is the person's own text: no `Debug`. */
+export type Mailbox = Mailbox_Serialize | Mailbox_Deserialize;
+
+/**
+ *  Which page of which mailbox to read. Like inbox pages, cursors are opaque strings
+ *  Rust returned with an earlier page of the same account.
+ */
+export type MailboxPageRequest = {
+	accountId: number,
+	mailboxId: number,
+	position: PagePosition,
+	limit: number,
+};
+
+export type MailboxRole = "inbox" | "sent" | "drafts" | "trash" | "spam" | "archive" | 
+/**  Every message, such as Gmail's "All Mail". */
+"all" | "starred";
+
+/**  A label or folder name is the person's own text: no `Debug`. */
+export type Mailbox_Deserialize = {
+	id: number,
+	name: string,
+	/**  `None` for the account's own labels and folders. */
+	role?: MailboxRole | null,
+};
+
+/**  A label or folder name is the person's own text: no `Debug`. */
+export type Mailbox_Serialize = {
+	id: number,
+	name: string,
+	/**  `None` for the account's own labels and folders. */
+	role: MailboxRole | null,
+};
+
 export type Message = {
 	id: number,
 	sender: string,
@@ -143,11 +248,9 @@ export type Message = {
 	/**  Unix milliseconds, carried as a string to preserve the engine's integer. */
 	receivedAt: string,
 	unread: boolean,
-};
-
-export type MessageTarget = {
-	accountId: number,
-	messageId: number,
+	starred: boolean,
+	/**  Every mailbox the message is in, including its folder, Starred and labels. */
+	mailboxIds: number[],
 };
 
 export type OrganizeOutcome = 
@@ -191,6 +294,40 @@ export type OutboxResolution = "retry" | "discard";
 
 export type OutboxState = "queued" | "synced" | "failed" | "uncertain" | "obsolete";
 
+/**
+ *  One outgoing message for display, with the decisions the engine allows now.
+ *  Message content: no `Debug`.
+ */
+export type OutgoingMessage = {
+	/**  Opaque; send it back to name this message. */
+	id: string,
+	state: OutgoingStatus,
+	subject: string,
+	/**  The To line as the person typed it. */
+	recipients: string,
+	/**
+	 *  When the undo window ends, in Unix milliseconds, carried as a string to
+	 *  preserve the engine's integer.
+	 */
+	sendAfter: string,
+	canUndo: boolean,
+	canSendAgain: boolean,
+	/**  Only an uncertain message can be called sent by the person. */
+	canMarkSent: boolean,
+	/**  A refused or uncertain message can be taken back into the composer. */
+	canDiscard: boolean,
+};
+
+export type OutgoingStatus = 
+/**  Waiting for its undo window to end, or to be retried. */
+"scheduled" | 
+/**  Being handed to the provider; the outcome is not known yet. */
+"sending" | "sent" | 
+/**  The provider refused it; nothing was sent. */
+"failed" | 
+/**  It may or may not have been sent. Only the person can decide what happens next. */
+"uncertain";
+
 export type Page = Page_Serialize | Page_Deserialize;
 
 /**
@@ -229,21 +366,13 @@ export type RemoteRevocation = "notNeeded" | "revoked" |
 
 export type ReplyMode = "reply" | "all" | "forward";
 
-export type ReplyPreviewRequest = {
-	accountId: number,
-	messageId: number,
-	mode: ReplyMode,
-};
-
 export type SessionPreview = SessionPreview_Serialize | SessionPreview_Deserialize;
 
 export type SessionPreview_Deserialize = {
-	stars: MessageTarget[],
 	draft: DraftPreview_Deserialize,
 };
 
 export type SessionPreview_Serialize = {
-	stars: MessageTarget[],
 	draft: DraftPreview_Serialize,
 };
 

@@ -12,6 +12,9 @@ pub struct Account {
     provider_label: String,
     can_read_inbox: bool,
     can_organize: bool,
+    /// A message can carry several labels at once, and can be starred or labelled.
+    /// Folder providers keep each message in exactly one folder.
+    supports_labels: bool,
 }
 
 /// Which page to read. Cursors are opaque strings that Rust returned with an
@@ -41,7 +44,7 @@ pub struct InboxRequest {
 #[derive(Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Message {
-    id: u32,
+    pub(crate) id: u32,
     sender: String,
     subject: String,
     body: String,
@@ -49,6 +52,9 @@ pub struct Message {
     /// Unix milliseconds, carried as a string to preserve the engine's integer.
     received_at: String,
     unread: bool,
+    pub(crate) starred: bool,
+    /// Every mailbox the message is in, including its folder, Starred and labels.
+    pub(crate) mailbox_ids: Vec<u32>,
 }
 
 #[derive(Serialize, Type)]
@@ -73,8 +79,8 @@ impl From<hotkey_engine::SyncCoverage> for MailCoverage {
 
 #[derive(Serialize, Type)]
 pub struct Page {
-    messages: Vec<Message>,
-    total: u32,
+    pub(crate) messages: Vec<Message>,
+    pub(crate) total: u32,
     coverage: MailCoverage,
     /// The cursor for the next (older) page; `null` on the last page.
     older: Option<String>,
@@ -109,7 +115,10 @@ fn decode_cursor(
 
 impl PagePosition {
     /// The engine position. Cursors are always within the requested account.
-    fn into_engine(self, account: AccountId) -> Result<hotkey_engine::PagePosition, CommandError> {
+    pub(crate) fn into_engine(
+        self,
+        account: AccountId,
+    ) -> Result<hotkey_engine::PagePosition, CommandError> {
         Ok(match self {
             Self::Newest => hotkey_engine::PagePosition::Newest,
             Self::OlderThan { cursor } => {
@@ -174,6 +183,7 @@ pub async fn accounts(engine: tauri::State<'_, Arc<Engine>>) -> Result<Vec<Accou
             provider_label: account.provider_label,
             can_read_inbox: account.capabilities.read_inbox,
             can_organize: account.capabilities.organize,
+            supports_labels: account.capabilities.multi_membership,
         })
         .collect())
 }
@@ -203,25 +213,38 @@ async fn query_inbox(engine: &Engine, request: InboxRequest) -> Result<Page, Com
     let page = engine
         .inbox(account, PageRequest::new(position, request.limit)?)
         .await?;
+    page_response(engine, account, page).await
+}
+
+/// The transport form of a page the engine read from any of the account's mailboxes.
+pub(crate) async fn page_response(
+    engine: &Engine,
+    account: AccountId,
+    page: hotkey_engine::Page,
+) -> Result<Page, CommandError> {
     Ok(Page {
         total: page.total,
         coverage: engine.sync_coverage(account).await?.into(),
         older: page.older.map(encode_cursor),
         newer: page.newer.map(encode_cursor),
-        messages: page
-            .messages
-            .into_iter()
-            .map(|message| Message {
-                id: message.id.0,
-                sender: message.sender,
-                subject: message.subject,
-                body: message.body,
-                body_complete: message.body_complete,
-                received_at: message.received_at.to_string(),
-                unread: message.state.unread,
-            })
-            .collect(),
+        messages: page.messages.into_iter().map(Message::from).collect(),
     })
+}
+
+impl From<hotkey_engine::Message> for Message {
+    fn from(message: hotkey_engine::Message) -> Self {
+        Self {
+            id: message.id.0,
+            sender: message.sender,
+            subject: message.subject,
+            body: message.body,
+            body_complete: message.body_complete,
+            received_at: message.received_at.to_string(),
+            unread: message.state.unread,
+            starred: message.state.starred,
+            mailbox_ids: message.mailboxes.iter().map(|mailbox| mailbox.0).collect(),
+        }
+    }
 }
 
 #[cfg(test)]

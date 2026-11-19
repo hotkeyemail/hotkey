@@ -1,6 +1,4 @@
 //! Temporary previews only. Nothing in this module acknowledges a durable save.
-use std::collections::BTreeSet;
-
 use crate::{AccountId, Engine, Error, MessageTarget};
 
 /// Unsaved composer content. Avoid Debug to keep mail content out of diagnostics.
@@ -40,22 +38,17 @@ pub enum ReplyMode {
 
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct SessionPreview {
-    pub stars: Vec<MessageTarget>,
     pub draft: DraftPreview,
 }
 
 #[derive(Default)]
 pub(crate) struct Session {
-    stars: BTreeSet<MessageTarget>,
     draft: DraftPreview,
 }
 
 impl Session {
-    const MAX_STARS: usize = 4096;
-
     fn snapshot(&self) -> SessionPreview {
         SessionPreview {
-            stars: self.stars.iter().copied().collect(),
             draft: self.draft.clone(),
         }
     }
@@ -69,26 +62,6 @@ impl Engine {
             .session
             .try_lock()
             .map_err(|_| Error::SessionUnavailable)?;
-        Ok(session.snapshot())
-    }
-
-    /// Toggles a validated target for this process only.
-    ///
-    /// # Errors
-    /// Returns mailbox lookup failures, `PreviewTooLarge` at the star bound,
-    /// or `SessionUnavailable` if another preview operation is in progress.
-    pub async fn toggle_star(&self, target: MessageTarget) -> Result<SessionPreview, Error> {
-        self.message(target.account_id, target.message_id).await?;
-        let mut session = self
-            .session
-            .try_lock()
-            .map_err(|_| Error::SessionUnavailable)?;
-        if !session.stars.remove(&target) {
-            if session.stars.len() == Session::MAX_STARS {
-                return Err(Error::PreviewTooLarge);
-            }
-            session.stars.insert(target);
-        }
         Ok(session.snapshot())
     }
 

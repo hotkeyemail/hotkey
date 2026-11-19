@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-send-again"
+description = "Enables the send_again command without any pre-configured scope."
+commands.allow = ["send_again"]
+
+[[permission]]
+identifier = "deny-send-again"
+description = "Denies the send_again command without any pre-configured scope."
+commands.deny = ["send_again"]

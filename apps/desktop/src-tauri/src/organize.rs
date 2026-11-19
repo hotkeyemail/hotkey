@@ -1,10 +1,11 @@
-//! Transport for the engine's organizing commands (archive, trash, read state).
+//! Transport for the engine's organizing commands (archive, trash, read state, stars
+//! and labels).
 //!
 //! A `recorded` outcome means the change is saved locally; it does not mean the
 //! provider has applied it.
 use std::sync::Arc;
 
-use hotkey_engine::{AccountId, Engine, MessageId, MessageTarget, OperationId};
+use hotkey_engine::{AccountId, Engine, MailboxId, MessageId, MessageTarget, OperationId};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
@@ -26,6 +27,21 @@ pub enum Change {
     },
     SetUnread {
         unread: bool,
+    },
+    /// Stars or unstars: membership of the account's Starred mailbox. Refused on
+    /// accounts without labels.
+    SetStarred {
+        starred: bool,
+    },
+    /// Applies one of the account's own labels. Refused on accounts without labels.
+    #[serde(rename_all = "camelCase")]
+    AddLabel {
+        mailbox_id: u32,
+    },
+    /// Removes one of the account's own labels. Refused on accounts without labels.
+    #[serde(rename_all = "camelCase")]
+    RemoveLabel {
+        mailbox_id: u32,
     },
     /// A receipt from an earlier command. The engine resolves the inverse.
     #[serde(rename_all = "camelCase")]
@@ -73,6 +89,13 @@ impl TryFrom<OrganizeRequest> for hotkey_engine::Command {
         let change = match request.change {
             Change::Move { folder } => hotkey_engine::Change::Move(folder.into()),
             Change::SetUnread { unread } => hotkey_engine::Change::SetUnread(unread),
+            Change::SetStarred { starred } => hotkey_engine::Change::SetStarred(starred),
+            Change::AddLabel { mailbox_id } => {
+                hotkey_engine::Change::AddLabel(MailboxId(mailbox_id))
+            }
+            Change::RemoveLabel { mailbox_id } => {
+                hotkey_engine::Change::RemoveLabel(MailboxId(mailbox_id))
+            }
             Change::Undo { operation_id } => {
                 hotkey_engine::Change::Undo(parse_operation_id(&operation_id)?)
             }
@@ -166,6 +189,114 @@ mod tests {
             .await?
             .into();
         assert!(matches!(repeated, OrganizeOutcome::Unchanged));
+        Ok(())
+    }
+
+    fn request(account_id: u32, message_id: u32, change: Change) -> OrganizeRequest {
+        OrganizeRequest {
+            account_id,
+            message_id,
+            change,
+        }
+    }
+
+    async fn has_label(engine: &Engine, label: MailboxId) -> Result<bool, hotkey_engine::Error> {
+        let message = engine.message(AccountId(1), MessageId(1)).await?;
+        Ok(message.mailboxes.contains(&label))
+    }
+
+    async fn run(
+        engine: &Engine,
+        request: OrganizeRequest,
+    ) -> Result<OrganizeOutcome, Box<dyn std::error::Error>> {
+        let command = request.try_into().map_err(|_| "invalid request")?;
+        Ok(engine.execute(command).await?.into())
+    }
+
+    #[tokio::test]
+    async fn stars_are_recorded_by_the_engine_and_undone_with_its_receipt()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mail = crate::test_mail::engine_with_mail(&[(1, 2)]).await?;
+        let engine = &mail.engine;
+        let message = MessageId(1);
+
+        let outcome = run(engine, request(1, 1, Change::SetStarred { starred: true })).await?;
+        let OrganizeOutcome::Recorded { undo, .. } = outcome else {
+            panic!("starring an unstarred message must record a change");
+        };
+        assert!(engine.message(AccountId(1), message).await?.state.starred);
+        let repeated = run(engine, request(1, 1, Change::SetStarred { starred: true })).await?;
+        assert!(matches!(repeated, OrganizeOutcome::Unchanged));
+
+        let undone = run(engine, undo).await?;
+        assert!(matches!(undone, OrganizeOutcome::Undone));
+        assert!(!engine.message(AccountId(1), message).await?.state.starred);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn labels_are_applied_and_removed_but_role_mailboxes_are_not_labels()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mail = crate::test_mail::engine_with_mail(&[(1, 1)]).await?;
+        let engine = &mail.engine;
+        let label = crate::test_mail::LABEL;
+
+        let add = Change::AddLabel {
+            mailbox_id: label.0,
+        };
+        assert!(matches!(
+            run(engine, request(1, 1, add)).await?,
+            OrganizeOutcome::Recorded { .. }
+        ));
+        assert!(has_label(engine, label).await?);
+
+        let remove = Change::RemoveLabel {
+            mailbox_id: label.0,
+        };
+        assert!(matches!(
+            run(engine, request(1, 1, remove)).await?,
+            OrganizeOutcome::Recorded { .. }
+        ));
+        assert!(!has_label(engine, label).await?);
+
+        let trash_as_label = Change::AddLabel {
+            mailbox_id: crate::test_mail::TRASH.0,
+        };
+        let refused = engine
+            .execute(
+                request(1, 1, trash_as_label)
+                    .try_into()
+                    .map_err(|_| "request")?,
+            )
+            .await;
+        assert!(matches!(
+            refused,
+            Err(hotkey_engine::Error::OrganizeUnavailable)
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn star_and_label_requests_use_the_documented_wire_format() -> Result<(), serde_json::Error> {
+        let star: OrganizeRequest = serde_json::from_str(
+            r#"{"accountId":2,"messageId":5,"change":{"kind":"setStarred","starred":true}}"#,
+        )?;
+        assert!(matches!(star.change, Change::SetStarred { starred: true }));
+        let add: OrganizeRequest = serde_json::from_str(
+            r#"{"accountId":2,"messageId":5,"change":{"kind":"addLabel","mailboxId":9}}"#,
+        )?;
+        assert!(matches!(add.change, Change::AddLabel { mailbox_id: 9 }));
+        let remove: OrganizeRequest = serde_json::from_str(
+            r#"{"accountId":2,"messageId":5,"change":{"kind":"removeLabel","mailboxId":9}}"#,
+        )?;
+        assert!(matches!(
+            remove.change,
+            Change::RemoveLabel { mailbox_id: 9 }
+        ));
+        let missing_mailbox = serde_json::from_str::<OrganizeRequest>(
+            r#"{"accountId":2,"messageId":5,"change":{"kind":"addLabel"}}"#,
+        );
+        assert!(missing_mailbox.is_err());
         Ok(())
     }
 

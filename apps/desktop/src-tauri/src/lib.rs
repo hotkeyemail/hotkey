@@ -3,9 +3,12 @@ mod account_management;
 mod accounts;
 mod commands;
 mod developer;
+mod mailboxes;
 mod organize;
 mod outbox;
+mod outgoing;
 mod persistence;
+mod reply;
 mod session;
 mod shortcut_config;
 mod shortcuts;
@@ -30,14 +33,21 @@ pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             developer::open_developer_tools,
             commands::inbox,
             commands::request_mail_sync,
+            mailboxes::mailboxes,
+            mailboxes::mailbox_page,
             organize::organize_message,
             outbox::mail_outbox,
             outbox::resolve_mail_operation,
+            outgoing::send_message,
+            outgoing::outgoing_messages,
+            outgoing::undo_send,
+            outgoing::send_again,
+            outgoing::mark_sent,
+            outgoing::discard_outgoing,
+            reply::draft_reply,
             session::session,
-            session::toggle_star,
             session::update_draft,
             session::discard_draft,
-            session::prepare_reply,
             shortcuts::load_shortcuts,
             shortcuts::save_shortcuts,
             window_chrome::set_window_chrome,

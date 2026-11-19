@@ -10,6 +10,12 @@ use hotkey_engine::{
 
 /// The Inbox of every seeded account: the first mailbox stored.
 pub const INBOX: MailboxId = MailboxId(1);
+/// The Trash mailbox of every seeded account.
+pub const TRASH: MailboxId = MailboxId(2);
+/// The Starred mailbox of every seeded account, stored after Inbox and Trash.
+pub const STARRED: MailboxId = MailboxId(3);
+/// An account label ("Receipts") that no seeded message carries.
+pub const LABEL: MailboxId = MailboxId(4);
 
 /// An engine whose accounts directory is deleted when this is dropped.
 pub struct TestMail {
@@ -23,8 +29,9 @@ impl Drop for TestMail {
     }
 }
 
-/// Opens each `(account id, message count)` as a Gmail-like account with Inbox and
-/// Trash, holding that many synthetic unread Inbox messages with IDs from 1.
+/// Opens each `(account id, message count)` as a Gmail-like account with Inbox,
+/// Trash, Starred and a "Receipts" label, holding that many synthetic unread Inbox
+/// messages with IDs from 1. Each account can send as `account-<id>@example.test`.
 pub async fn engine_with_mail(
     accounts: &[(u32, u32)],
 ) -> Result<TestMail, Box<dyn std::error::Error>> {
@@ -49,7 +56,7 @@ pub async fn engine_with_mail(
                 organize: true,
                 multi_membership: true,
             },
-            address: None,
+            address: Some(format!("account-{account_id}@example.test")),
         };
         test.engine.open_account(account, profile).await?;
         let role_mailbox = |name: &str, role| NewMailbox {
@@ -63,6 +70,12 @@ pub async fn engine_with_mail(
                 &[
                     role_mailbox("Inbox", Role::Inbox),
                     role_mailbox("Trash", Role::Trash),
+                    role_mailbox("Starred", Role::Starred),
+                    NewMailbox {
+                        name: "Receipts".into(),
+                        role: None,
+                        provider_ref: Some("Label_receipts".into()),
+                    },
                 ],
             )
             .await?;
