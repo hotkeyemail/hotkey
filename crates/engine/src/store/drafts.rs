@@ -305,8 +305,8 @@ impl AccountStore {
         remote_revision: &str,
     ) -> Result<(), StoreError> {
         let mut guard = self.writer.lock().await;
-        let writer = open_writer(&mut guard)?;
-        sqlx::query!(
+        let mut transaction = open_writer(&mut guard)?.begin().await?;
+        let recorded = sqlx::query!(
             "UPDATE drafts SET pushed_version = ?, remote_ref = ?, remote_revision = ?
              WHERE draft_id = ?",
             version,
@@ -314,8 +314,23 @@ impl AccountStore {
             remote_revision,
             id
         )
-        .execute(writer)
+        .execute(&mut *transaction)
         .await?;
+        if recorded.rows_affected() == 0 {
+            // The draft was sent or discarded while the push was in flight, so the
+            // provider holds a copy nobody owns. Delete it, unless it is the copy
+            // of a message waiting to be sent, which an undo would take back.
+            sqlx::query!(
+                "INSERT OR IGNORE INTO draft_deletions (remote_ref)
+                 SELECT ? WHERE NOT EXISTS
+                     (SELECT 1 FROM outgoing_messages WHERE draft_remote_ref = ?)",
+                remote_ref,
+                remote_ref
+            )
+            .execute(&mut *transaction)
+            .await?;
+        }
+        transaction.commit().await?;
         self.notify_change();
         Ok(())
     }

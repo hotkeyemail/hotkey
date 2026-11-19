@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT OR IGNORE INTO draft_deletions (remote_ref)\n                 SELECT ? WHERE NOT EXISTS\n                     (SELECT 1 FROM outgoing_messages WHERE draft_remote_ref = ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "d1b80e09a603a8d5d81978023c615487cdfabddbef6a0967e1330546f3926a76"
+}

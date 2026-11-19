@@ -830,3 +830,35 @@ async fn small_and_large_mailboxes_page_identically_in_both_directions() -> Test
     assert!(missing.is_none());
     Ok(())
 }
+
+#[tokio::test]
+async fn a_push_that_finishes_after_the_draft_is_gone_leaves_its_copy_to_be_deleted() -> TestResult
+{
+    use super::{DraftThreading, StoredDraft};
+    let directory = DisposableDirectory::new("orphan-draft")?;
+    let store = AccountStore::open(&directory.0).await?;
+    let draft = StoredDraft {
+        to: String::new(),
+        cc: String::new(),
+        bcc: String::new(),
+        subject: "Plans".into(),
+        body: "x".into(),
+        reply_to_message: None,
+    };
+    let id = store
+        .create_draft("m@example.test", &draft, &DraftThreading::default(), 1)
+        .await?;
+
+    // The push is in flight when the person discards the draft.
+    assert!(store.discard_draft(id).await?);
+    store
+        .record_draft_push(id, 1, "provider-copy", "r1")
+        .await?;
+
+    assert_eq!(
+        store.pending_draft_deletions().await?,
+        ["provider-copy".to_owned()]
+    );
+    assert!(store.draft_record(id).await?.is_none());
+    Ok(())
+}

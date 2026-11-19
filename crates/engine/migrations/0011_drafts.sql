@@ -50,3 +50,5 @@ ALTER TABLE outgoing_messages ADD COLUMN draft_remote_revision TEXT;
 ALTER TABLE outgoing_messages ADD COLUMN draft_pushed INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE outgoing_messages ADD COLUMN in_reply_to_id TEXT;
 ALTER TABLE outgoing_messages ADD COLUMN references_text TEXT NOT NULL DEFAULT '';
+-- Messages queued before this migration become drafts under their own Message-ID.
+UPDATE outgoing_messages SET draft_message_id = rfc_message_id;
