@@ -42,7 +42,7 @@ pub(super) async fn resolve(
         )
         .execute(&mut **tx)
         .await?;
-        // Keep empty thread identities valid for any concurrent reader's old selection.
+        // Empty historical thread rows have no visible messages.
     }
     for identifier in identifiers {
         sqlx::query!(

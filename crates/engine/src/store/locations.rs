@@ -114,7 +114,7 @@ impl AccountStore {
 }
 
 /// Deletes a message that has no copy and no pending work, and its thread when no
-/// other message is left in it.
+/// other message or RFC ancestor placeholder is left in it.
 async fn delete_message(
     transaction: &mut WriteTransaction<'_>,
     message_id: i64,
@@ -138,7 +138,8 @@ async fn delete_message(
     if let Some(thread_id) = thread_id {
         sqlx::query!(
             "DELETE FROM threads WHERE thread_id = ?1
-               AND NOT EXISTS (SELECT 1 FROM messages WHERE thread_id = ?1)",
+               AND NOT EXISTS (SELECT 1 FROM messages WHERE thread_id = ?1)
+               AND NOT EXISTS (SELECT 1 FROM header_threads WHERE thread_id = ?1)",
             thread_id
         )
         .execute(&mut **transaction)

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM threads WHERE thread_id = ?1\n               AND NOT EXISTS (SELECT 1 FROM messages WHERE thread_id = ?1)\n               AND NOT EXISTS (SELECT 1 FROM header_threads WHERE thread_id = ?1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "0f05bd5e4c588d3684bd028361243630c34cc5146b8fa5473fb6a2271b5c5b0d"
+}
