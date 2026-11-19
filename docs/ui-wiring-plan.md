@@ -23,7 +23,6 @@ drafts with autosave and the Drafts view.
 | Privacy page says "This demo uses synthetic messages"; "Safe defaults" rows are literals; "future work" credentials text is stale | `settings/privacy.tsx` | Derive from real state; rewrite |
 | About and onboarding copy saying sync, drafts and sending are still ahead | `settings/about.tsx`, `onboarding/account.tsx` | Rewrite from actual state |
 | "Check for updates" no-op | `lib/shortcuts/core.ts`, `shortcuts/provider.tsx` | Remove until an updater exists |
-| Spam uses the Trash icon and is not a navigation entry | `sidebar-mailboxes.tsx`, `lib/mailboxes` | A Spam entry (moving to Spam needs `Folder::Spam` in the engine) |
 | Developer surfaces visible in release builds | `settings/labs.tsx`, `sync-inspector.tsx`, `developer-tools.tsx` | Gate to debug builds |
 
 ## Real but incomplete
@@ -64,9 +63,8 @@ drafts with autosave and the Drafts view.
 ## Engine capabilities without UI or IPC
 
 Search index rebuild (command exists, no UI),
-sync detail and control, `unsent_work`, label create/rename/delete (also missing in
-the provider contract), attachments, sanitized HTML and remote-content controls,
-unread counts, thread queries, cross-account queries, permanent delete, Spam move.
+sync detail and control, `unsent_work`, attachments, sanitized HTML and remote-content controls,
+unread counts, thread queries, cross-account queries, permanent delete.
 
 ## Dead code and stale docs
 
@@ -113,11 +111,11 @@ unread counts, thread queries, cross-account queries, permanent delete, Spam mov
 12. Unified and per-account views, unread counts, default account. (L)
 13. Keyboard commands (go to mailbox, switch account, labels, sync, spam, drafts
     list) and the static accessibility fixes. (M)
-14. Spam: navigation entry and a move to Spam. (M)
+14. ~~Spam: navigation entry and a move to Spam.~~ Done, see "Spam and label management" in `decisions.md`. (M)
 16. Expose the undo window and sync intervals as preferences; flush the composer
     on quit; a sending-account choice. (S–M)
 17. Delete the dead code and fix the stale docs above. (S)
-18. Label management in the engine, provider and UI. (M)
+18. ~~Label management in the engine, provider and UI.~~ Done, same section. (M)
 
 **P2 — later**
 
@@ -133,3 +131,5 @@ unread counts, thread queries, cross-account queries, permanent delete, Spam mov
   and 20 (debug-only developer surfaces) are done; see "Rust-owned preferences and
   honest Settings" in `decisions.md`. Still open from item 16: flush the composer on
   quit and a sending-account choice.
+- 2026-11-19: items 14 (Spam) and 18 (label management) are done. A `spam` shortcut
+  command now exists, which closes the spam part of item 13's gap list.

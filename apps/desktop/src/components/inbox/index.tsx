@@ -3,6 +3,7 @@ import { keepPreviousData, type UseQueryResult, useQuery } from "@tanstack/react
 import { getRouteApi } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { describeError } from "../../lib/error";
+import { useCreateLabel } from "../../lib/labels";
 import { useAccounts, useOrganizeMessage } from "../../lib/mail";
 import { mailboxesQuery, mailboxNavigation, mailPageQuery, viewTitle } from "../../lib/mailboxes";
 import { useLastChange } from "../../lib/organize-undo";
@@ -130,6 +131,7 @@ function Inbox({ accountId, mailboxId, page: position, searchText, unreadOnly }:
   const message = messages.find((item) => item.id === selectedId) ?? messages[0];
   const account = accounts.find((item) => item.id === accountId);
   const organizeMutation = useOrganizeMessage();
+  const createLabel = useCreateLabel();
   // Not while only unread mail is listed: a message that left the list when it was read
   // would hand the selection to the next one, which would be read and vanish in turn.
   useMarkReadOnOpen(accountId, message, Boolean(account?.canOrganize) && !unreadOnly);
@@ -156,6 +158,14 @@ function Inbox({ accountId, mailboxId, page: position, searchText, unreadOnly }:
     labelsUnavailable = "Stars and labels are not available for this account yet.";
   }
 
+  // Spam is a mailbox the provider lists; without one a message cannot be reported.
+  const spamMailboxId = mailboxes.find((mailbox) => mailbox.role === "spam")?.id;
+  const messageInSpam = spamMailboxId !== undefined && message?.mailboxIds.includes(spamMailboxId);
+  let spamUnavailable = organizeUnavailable;
+  if (spamUnavailable === undefined && spamMailboxId === undefined) {
+    spamUnavailable = "This account has no Spam mailbox.";
+  }
+
   async function sendOrganize(request: OrganizeRequest): Promise<OrganizeOutcome | null> {
     setActionError("");
     try {
@@ -179,9 +189,10 @@ function Inbox({ accountId, mailboxId, page: position, searchText, unreadOnly }:
       return;
     }
     setLastChange({ summary, undo: outcome.undo });
-    const leftInbox =
-      mailboxId === undefined && change.kind === "move" && change.folder !== "inbox";
-    if (leftInbox && neighbor) {
+    const viewedFolder = mailboxId === undefined ? "inbox" : mailboxId === spamMailboxId && "spam";
+    const leftView =
+      change.kind === "move" && viewedFolder !== false && change.folder !== viewedFolder;
+    if (leftView && neighbor) {
       setSelectedId(neighbor.id);
     }
   }
@@ -198,6 +209,12 @@ function Inbox({ accountId, mailboxId, page: position, searchText, unreadOnly }:
     setSelectedId(lastChange.undo.messageId);
   }
 
+  const reportSpam = () => {
+    if (messageInSpam) {
+      return organizeSelected({ kind: "move", folder: "inbox" }, "Marked as not spam");
+    }
+    return organizeSelected({ kind: "move", folder: "spam" }, "Reported as spam");
+  };
   const archive = () => organizeSelected({ kind: "move", folder: "archive" }, "Archived");
   const trash = () => organizeSelected({ kind: "move", folder: "trash" }, "Moved to trash");
   const markRead = () => organizeSelected({ kind: "setUnread", unread: false }, "Marked as read");
@@ -218,6 +235,18 @@ function Inbox({ accountId, mailboxId, page: position, searchText, unreadOnly }:
       { kind: "setStarred", starred },
       starred ? "Starred" : "Removed the star",
     );
+  };
+  // Creates a label for the open message's account and puts it on that message, so the
+  // person's intent ("a new label for this one") takes one step. Resolves to an error
+  // message, or null on success.
+  const createLabelFor = async (name: string): Promise<string | null> => {
+    try {
+      const mailboxId = await createLabel.mutateAsync({ accountId, name });
+      toggleLabel({ id: mailboxId, name: name.trim(), role: null }, true);
+      return null;
+    } catch (error) {
+      return describeError(error);
+    }
   };
   const toggleLabel = (label: Mailbox_Serialize, apply: boolean) =>
     void organizeSelected(
@@ -295,6 +324,7 @@ function Inbox({ accountId, mailboxId, page: position, searchText, unreadOnly }:
       ["markRead", () => void markRead()],
       ["markUnread", () => void markUnread()],
     ];
+    const spamEntries: [CommandId, () => void][] = [["spam", () => void reportSpam()]];
     const starEntries: [CommandId, () => void][] = [["star", () => void toggleStar()]];
     const cleanups = [
       ...entries.map(([id, run]) =>
@@ -305,6 +335,9 @@ function Inbox({ accountId, mailboxId, page: position, searchText, unreadOnly }:
       ),
       ...organizeEntries.map(([id, run]) =>
         shortcuts.register(id, { run, unavailable: organizeUnavailable }),
+      ),
+      ...spamEntries.map(([id, run]) =>
+        shortcuts.register(id, { run, unavailable: spamUnavailable }),
       ),
       ...starEntries.map(([id, run]) =>
         shortcuts.register(id, { run, unavailable: labelsUnavailable }),
@@ -365,6 +398,10 @@ function Inbox({ accountId, mailboxId, page: position, searchText, unreadOnly }:
         organizing={organizeMutation.isPending}
         archive={() => void archive()}
         trash={() => void trash()}
+        reportSpam={() => void reportSpam()}
+        inSpam={Boolean(messageInSpam)}
+        spamUnavailable={spamUnavailable}
+        createLabel={createLabelFor}
         toggleRead={() => void toggleRead()}
         developerMetrics={ui.developerMetrics}
         toggleStar={() => void toggleStar()}

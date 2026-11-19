@@ -20,6 +20,9 @@ const commandMessages = {
     "Check the recipients. Every address must be valid, and the message needs at least one.",
   sendUnavailable: "This account cannot send mail.",
   messageTooLarge: "This message is too large to send. Shorten it and try again.",
+  providerUnreachable:
+    "Gmail could not be reached, so nothing was changed. Check your connection and try again.",
+  labelRejected: "That label name cannot be used. It may be empty, too long, or already taken.",
   sourceUnavailable: "The local mailbox is unavailable.",
 } satisfies Record<CommandError["kind"], string>;
 

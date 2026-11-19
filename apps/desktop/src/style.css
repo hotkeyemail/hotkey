@@ -110,6 +110,62 @@
     min-height: 32px;
     font-size: 12px;
   }
+  .label-empty {
+    padding: 8px 18px 0;
+    font-size: 12px;
+    color: var(--muted-text);
+  }
+  .label-create,
+  .label-rename {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 0 18px 18px;
+  }
+  .label-create input,
+  .label-rename input {
+    flex: 1;
+    min-width: 0;
+    height: 28px;
+    padding: 0 8px;
+    font: inherit;
+    font-size: 12px;
+    color: var(--text);
+    background: var(--panel);
+    border: 1px solid var(--line);
+  }
+  .label-create p,
+  .label-rename p {
+    flex-basis: 100%;
+    margin: 0;
+    font-size: 11px;
+  }
+  .label-manager {
+    margin: 0 0 12px;
+    padding: 0;
+    list-style: none;
+  }
+  .label-manager li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 40px;
+    border-top: 1px solid var(--line);
+  }
+  .label-manager .label-rename {
+    flex: 1;
+    padding: 6px 0;
+  }
+  .label-name {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-size: 12px;
+  }
+  .settings-group .label-create {
+    padding: 0 0 18px;
+  }
   .account-section {
     margin-top: 25px;
     padding-top: 18px;
