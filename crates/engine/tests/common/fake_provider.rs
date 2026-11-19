@@ -218,10 +218,18 @@ impl FakeProvider {
 
     /// Delivers a new unread message to the Inbox.
     pub fn deliver(&self, reference: &str, subject: &str, received_at: i64) {
+        self.deliver_to(reference, subject, received_at, &[self.inbox()]);
+    }
+
+    /// Delivers synthetic mail with explicit provider memberships.
+    pub fn deliver_to(&self, reference: &str, subject: &str, received_at: i64, mailboxes: &[&str]) {
         let message = FakeMessage {
             reference: reference.to_owned(),
             thread: (self.shape == Shape::Labels).then(|| format!("thread-{reference}")),
-            mailboxes: vec![self.inbox().to_owned()],
+            mailboxes: mailboxes
+                .iter()
+                .map(|mailbox| (*mailbox).to_owned())
+                .collect(),
             unread: true,
             received_at,
             subject: subject.to_owned(),

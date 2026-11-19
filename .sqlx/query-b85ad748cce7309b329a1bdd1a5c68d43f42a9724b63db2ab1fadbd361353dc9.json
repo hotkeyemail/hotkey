@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM incoming_alerts",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": []
+  },
+  "hash": "b85ad748cce7309b329a1bdd1a5c68d43f42a9724b63db2ab1fadbd361353dc9"
+}

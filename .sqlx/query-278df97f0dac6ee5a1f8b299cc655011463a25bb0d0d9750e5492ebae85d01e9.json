@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM incoming_alerts WHERE message_id NOT IN (SELECT message_id FROM incoming_alerts ORDER BY message_id DESC LIMIT 128)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": []
+  },
+  "hash": "278df97f0dac6ee5a1f8b299cc655011463a25bb0d0d9750e5492ebae85d01e9"
+}

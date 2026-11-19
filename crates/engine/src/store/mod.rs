@@ -11,6 +11,7 @@ pub mod database;
 mod drafts;
 mod files;
 mod header_threads;
+mod incoming_alerts;
 mod initial_inbox;
 mod locations;
 mod mailboxes;

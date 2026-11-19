@@ -14,6 +14,7 @@ mod conversations;
 mod drafts;
 mod file_store;
 mod html;
+mod incoming_alerts;
 mod labels;
 mod mailbox;
 pub mod mime;

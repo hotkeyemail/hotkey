@@ -91,6 +91,7 @@ async fn a_requested_body_is_downloaded_before_the_rest_of_the_backlog() -> Test
     }
     let page = test.engine.inbox(ACCOUNT, PageRequest::newest(10)?).await?;
     assert!(page.messages.iter().all(|message| !message.body_complete));
+    assert!(!test.engine.claim_incoming_alerts(ACCOUNT, i64::MIN).await?);
     let older = page.messages[1].id;
     let newer = page.messages[0].id;
 
@@ -110,6 +111,7 @@ async fn a_requested_body_is_downloaded_before_the_rest_of_the_backlog() -> Test
         .await?;
 
     assert!(test.engine.message(ACCOUNT, older).await?.body_complete);
+    assert!(!test.engine.claim_incoming_alerts(ACCOUNT, i64::MIN).await?);
     assert!(
         !test.engine.message(ACCOUNT, newer).await?.body_complete,
         "the newer message waits its turn"

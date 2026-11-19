@@ -81,7 +81,19 @@ impl Importer<'_> {
             .filter(|reference| !known.contains(*reference))
             .cloned()
             .collect();
-        self.download(unknown, fetch, &BTreeSet::new()).await
+        self.download(unknown, fetch, &BTreeSet::new(), false).await
+    }
+
+    /// Only incremental change pages may produce desktop alert candidates.
+    pub(super) async fn import_incoming(&self, references: &[String]) -> Result<(), SyncFailure> {
+        let known = self.store.known_references(self.scope, references).await?;
+        let unknown = references
+            .iter()
+            .filter(|reference| !known.contains(*reference))
+            .cloned()
+            .collect();
+        self.download(unknown, Fetch::Full, &BTreeSet::new(), true)
+            .await
     }
 
     /// Imports one page of history: what is new is downloaded whole, a message
@@ -109,7 +121,7 @@ impl Importer<'_> {
             }
         }
         self.refresh_known(refresh).await?;
-        self.download(wanted, Fetch::Full, &upgrade).await
+        self.download(wanted, Fetch::Full, &upgrade, false).await
     }
 
     /// Downloads the bodies of stored messages. A message the provider no longer has
@@ -167,6 +179,7 @@ impl Importer<'_> {
         references: Vec<String>,
         fetch: Fetch,
         upgrade: &BTreeSet<String>,
+        incoming: bool,
     ) -> Result<(), SyncFailure> {
         if references.is_empty() {
             return Ok(());
@@ -214,15 +227,15 @@ impl Importer<'_> {
                 &mailbox_ids,
             );
             if downloaded.body_complete {
-                self.store
-                    .add_downloaded(
-                        &message,
-                        &Download {
-                            raw: &raw,
-                            attachments: &attachments,
-                        },
-                    )
-                    .await?;
+                let download = Download {
+                    raw: &raw,
+                    attachments: &attachments,
+                };
+                if incoming {
+                    self.store.add_incoming(&message, &download).await?;
+                } else {
+                    self.store.add_downloaded(&message, &download).await?;
+                }
             } else {
                 self.store.add_header(&message, snippet.as_deref()).await?;
             }

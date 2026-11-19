@@ -339,9 +339,7 @@ async fn apply_changes(
             .changes_page(scope, cursor, page.as_deref())
             .await?;
         importer.refresh(&result.changes.changed).await?;
-        importer
-            .import(&result.changes.changed, Fetch::Full)
-            .await?;
+        importer.import_incoming(&result.changes.changed).await?;
         for reference in &result.changes.removed {
             store.remove_location(scope, reference).await?;
         }

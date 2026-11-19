@@ -144,6 +144,23 @@ impl AccountStore {
         message: &NewMessage,
         download: &Download<'_>,
     ) -> Result<MessageId, Error> {
+        self.store_downloaded(message, download, false).await
+    }
+
+    pub(crate) async fn add_incoming(
+        &self,
+        message: &NewMessage,
+        download: &Download<'_>,
+    ) -> Result<MessageId, Error> {
+        self.store_downloaded(message, download, true).await
+    }
+
+    async fn store_downloaded(
+        &self,
+        message: &NewMessage,
+        download: &Download<'_>,
+        incoming: bool,
+    ) -> Result<MessageId, Error> {
         let mut guard = self.writer.lock().await;
         let mut transaction = open_writer(&mut guard)?.begin().await?;
         let known = match &message.location {
@@ -165,6 +182,9 @@ impl AccountStore {
         .await?;
         if !known {
             save_download(&mut transaction, id, download).await?;
+            if incoming {
+                super::incoming_alerts::record(&mut transaction, id).await?;
+            }
         }
         transaction.commit().await?;
         self.notify_change();

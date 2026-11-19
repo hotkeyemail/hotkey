@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT OR IGNORE INTO incoming_alerts (message_id) VALUES (?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "aa5b4ab6580aab755d69a90e44451523eaae8a968bf47c64cbe2ed38ac96bfe6"
+}
