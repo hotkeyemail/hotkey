@@ -2,7 +2,7 @@
 //! changes and failed or uncertain sends, counted by the engine per account.
 use std::sync::Arc;
 
-use hotkey_engine::{AccountId, Engine};
+use hotkey_engine::Engine;
 use serde::Serialize;
 use specta::Type;
 use tauri::State;
@@ -55,6 +55,8 @@ pub async fn needs_attention(
 
 #[cfg(test)]
 mod tests {
+    use hotkey_engine::AccountId;
+
     use super::*;
 
     #[tokio::test]

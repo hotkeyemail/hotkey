@@ -16,6 +16,14 @@ export async function settleCommand<T, E>(
   }
 }
 
+/** Every generated error is a tagged value; the tag is the only part kept besides the message. */
+function failureKind(error: unknown): string | undefined {
+  if (typeof error === "object" && error !== null && "kind" in error) {
+    return typeof error.kind === "string" ? error.kind : undefined;
+  }
+  return undefined;
+}
+
 /** Preserve typed application failures while sanitizing unknown transport rejections. */
 export async function readCommand<T, E>(
   request: Promise<CommandResult<T, E>>,
@@ -23,7 +31,7 @@ export async function readCommand<T, E>(
 ): Promise<T> {
   const result = await settleCommand(request);
   if (result.status === "error") {
-    throw new DesktopRequestError(describeFailure(result.error));
+    throw new DesktopRequestError(describeFailure(result.error), failureKind(result.error));
   }
   return result.data;
 }

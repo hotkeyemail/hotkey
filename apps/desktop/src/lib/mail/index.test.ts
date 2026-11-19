@@ -20,6 +20,7 @@ const {
   accountsQuery,
   inboxQuery,
   mailOutboxQuery,
+  observeAccountStatus,
   NEWEST_PAGE,
   pagePositionFromSearch,
   organizeMessageMutation,
@@ -29,6 +30,32 @@ const {
 beforeEach(() => {
   calls = [];
   handle = async () => null;
+});
+
+test("leaving the shell stops the Rust status listener, even if cleanup runs before it was registered", async () => {
+  let registered: (listenerId: number) => void = () => undefined;
+  handle = async (command) => {
+    if (command === "watch_account_status") {
+      return new Promise((resolve) => {
+        registered = resolve;
+      });
+    }
+    return null;
+  };
+  const queryClient = createQueryClient();
+  // Channels register a native callback with the webview's bridge, which bun has none of.
+  Object.assign(globalThis, {
+    window: { __TAURI_INTERNALS__: { transformCallback: () => 1 } },
+  });
+
+  const stopObserving = observeAccountStatus(queryClient);
+  stopObserving();
+  expect(calls).not.toContain("unwatch_account_status");
+  registered(41);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+
+  expect(calls).toContain("unwatch_account_status");
+  Reflect.deleteProperty(globalThis, "window");
 });
 
 test("a typed Rust failure becomes a query error with a safe message, not cached data", async () => {

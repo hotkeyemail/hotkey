@@ -213,6 +213,82 @@
     align-items: center;
     gap: 3px;
   }
+  .sync-status {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 8px 0 0;
+    font-size: 10px;
+    color: var(--muted-text);
+  }
+  .sync-status p {
+    margin: 0;
+  }
+  .sync-line {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .sync-status[data-phase="error"] .sync-label,
+  .sync-status[data-phase="needsSignIn"] .sync-label {
+    color: var(--text);
+    text-decoration: underline;
+  }
+  .sync-banner {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 10px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    color: var(--text);
+  }
+  .sync-banner .sync-banner-note {
+    color: var(--muted-text);
+  }
+  .sync-pause {
+    align-self: flex-start;
+  }
+  .attention-slot:empty {
+    display: none;
+  }
+  .attention-indicator {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 6px;
+    padding: 8px 10px;
+    border: 1px solid var(--text);
+    background: var(--panel);
+    color: var(--text);
+    font-size: 11px;
+  }
+  .attention-indicator:hover,
+  .attention-indicator:focus-visible {
+    background: var(--line);
+  }
+  .attention-count {
+    margin-left: auto;
+    font-variant-numeric: tabular-nums;
+  }
+  .attention-dot {
+    width: 6px;
+    height: 6px;
+    background: currentColor;
+    display: inline-block;
+  }
+  .account-action ul {
+    margin: 6px 0 0;
+    padding-left: 18px;
+    font-size: 12px;
+  }
+  .account-action-acknowledge {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+  }
   .workspace {
     background: var(--bg);
     display: grid;

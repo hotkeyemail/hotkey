@@ -60,6 +60,7 @@ const actionIcons: Record<ActionId, ComponentType<IconProps>> = {
   markUnread: CircleIcon,
   undo: ChevronLeftIcon,
   send: SentIcon,
+  syncNow: RefreshCwIcon,
   openDeveloperTools: TerminalIcon,
   checkForUpdates: RefreshCwIcon,
   // Composer formatting commands are hidden from the palette (`hideFromPalette`), so

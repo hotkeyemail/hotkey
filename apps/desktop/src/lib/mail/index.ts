@@ -39,6 +39,8 @@ export const INBOX_PAGE_SIZE = 25;
 export const mailKeys = {
   accounts: ["accounts"],
   accountStatus: ["account-status"],
+  /** Spans accounts, so a change event of any account invalidates it explicitly. */
+  attention: ["mail", "attention"],
   account: (accountId: number) => ["mail", accountId],
   inbox: (accountId: number, position: PagePosition) => [
     "mail",
@@ -70,18 +72,38 @@ export function useAccountStatus() {
   return useQuery(accountStatusQuery);
 }
 
-export function observeAccountStatus(queryClient: QueryClient): () => void {
+/**
+ * Mirrors Rust's account status into the cache until the returned function is called.
+ *
+ * Rust keeps a task per listener, and a webview channel being forgotten does not stop it,
+ * so cleanup asks Rust to stop that listener by the ID it returned. Cleanup that runs
+ * before the ID arrives stops the listener as soon as it does.
+ */
+export function observeAccountStatus(
+  queryClient: QueryClient,
+  invalidateAfterStatus: () => void = () => undefined,
+): () => void {
+  let active = true;
   const channel = new Channel<StatusSnapshot>((snapshot) => {
+    if (!active) {
+      return;
+    }
     queryClient.setQueryData<StatusSnapshot>(mailKeys.accountStatus, (current) =>
       current && current.revision >= snapshot.revision ? current : snapshot,
     );
+    invalidateAfterStatus();
   });
-  void readCommand(commands.watchAccountStatus(channel), describeAccountError).catch(() => {
+  const listener = readCommand(commands.watchAccountStatus(channel), describeAccountError);
+  listener.catch(() => {
     // Keep the last snapshot usable if the subscription could not be established.
     void queryClient.invalidateQueries({ queryKey: mailKeys.accountStatus });
   });
   return () => {
+    active = false;
     channel.onmessage = () => undefined;
+    void listener
+      .then((listenerId) => commands.unwatchAccountStatus(listenerId))
+      .catch(() => undefined);
   };
 }
 
@@ -153,6 +175,7 @@ export function observeMailSync(queryClient: QueryClient): () => void {
   const subscription = events.mailChanged.listen(({ payload }) => {
     if (active) {
       void queryClient.invalidateQueries({ queryKey: mailKeys.account(payload.accountId) });
+      void queryClient.invalidateQueries({ queryKey: mailKeys.attention });
     }
   });
   void subscription

@@ -9,6 +9,8 @@ import {
 import { getRouteApi, Link, Outlet, useLocation } from "@tanstack/react-router";
 import { type CSSProperties, useEffect, useState } from "react";
 import { useAccounts } from "../lib/mail";
+import { useSyncNow } from "../lib/sync";
+import { AttentionIndicator } from "./attention-indicator";
 import { useComposerControls } from "./composer/provider";
 import { SendStatus } from "./composer/send-status";
 import { Dialogs } from "./dialogs";
@@ -21,6 +23,7 @@ import {
   SidebarToggle,
 } from "./sidebar-controls";
 import { SidebarMailboxes } from "./sidebar-mailboxes";
+import { SyncStatus } from "./sync-status";
 import { useUiPreferences } from "./ui-preferences";
 
 const Route = getRouteApi("/_app");
@@ -43,6 +46,17 @@ export function AppShell() {
   const accountId = account?.id ?? null;
   const shortcuts = useShortcuts();
   useEffect(() => shortcuts.register("toggleSidebar", { run: toggleSidebar }));
+  const syncNow = useSyncNow();
+  useEffect(() =>
+    shortcuts.register("syncNow", {
+      run: () => {
+        if (accountId !== null) {
+          syncNow.mutate(accountId);
+        }
+      },
+      unavailable: accountId === null ? "No account is connected." : undefined,
+    }),
+  );
   const pathname = useLocation().pathname;
   const inInbox = pathname === "/";
   const inDrafts = pathname === "/drafts";
@@ -84,6 +98,8 @@ export function AppShell() {
             <SidebarAccounts accounts={accounts} selectedId={accountId} inInbox={inInbox} />
           </SidebarContent>
           <SidebarFooter className="sidebar-bottom">
+            <AttentionIndicator />
+            <SyncStatus accountId={accountId} />
             <nav aria-label="Application">
               <Link
                 to="/settings"

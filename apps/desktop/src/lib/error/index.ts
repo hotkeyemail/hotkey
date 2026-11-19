@@ -94,7 +94,20 @@ export function describeError(error: unknown): string {
 }
 
 /** Carries only a sanitized presentation message, never raw IPC diagnostics. */
-export class DesktopRequestError extends Error {}
+export class DesktopRequestError extends Error {
+  /** Rust's typed failure kind (`sourceUnavailable`), for choosing a recovery; never displayed. */
+  readonly kind: string | undefined;
+
+  constructor(message: string, kind?: string) {
+    super(message);
+    this.kind = kind;
+  }
+}
+
+/** The local mailbox of an account could not be opened, so none of its mail can be read. */
+export function isMailboxUnavailable(error: unknown): boolean {
+  return error instanceof DesktopRequestError && error.kind === "sourceUnavailable";
+}
 
 /**
  * The transport rejected before Rust returned a typed result. The command may

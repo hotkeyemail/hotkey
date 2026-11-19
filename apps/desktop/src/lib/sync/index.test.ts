@@ -1,0 +1,88 @@
+import { expect, test } from "bun:test";
+import type { AccountStatus, SyncSnapshot } from "../tauri/generated/bindings";
+import { describeElapsed, describeFirstSync, describeSync, isFirstSync } from "./index";
+
+const NOW = 1_700_000_000_000;
+
+function status(overrides: Partial<AccountStatus> = {}): AccountStatus {
+  return {
+    id: 1,
+    email: "person@example.test",
+    authentication: "authenticated",
+    connection: "online",
+    syncFailed: false,
+    syncActivity: "waitingForNextCheck",
+    lastSyncedAt: String(NOW - 5 * 60_000),
+    remoteRevocationPending: false,
+    ...overrides,
+  };
+}
+
+function snapshot(overrides: Partial<SyncSnapshot> = {}): SyncSnapshot {
+  return { coverage: "complete", storedMessages: 10, downloadsPaused: false, ...overrides };
+}
+
+test("an idle account reports when it last finished", () => {
+  expect(describeSync(status(), snapshot(), NOW)).toEqual({
+    phase: "upToDate",
+    label: "Up to date · 5 min ago",
+  });
+});
+
+test("elapsed time reads naturally and never goes negative", () => {
+  expect(describeElapsed(String(NOW - 10_000), NOW)).toBe("just now");
+  expect(describeElapsed(String(NOW + 10_000), NOW)).toBe("just now");
+  expect(describeElapsed(String(NOW - 3 * 3_600_000), NOW)).toBe("3 h ago");
+});
+
+test("a stopped worker outranks every other state", () => {
+  const description = describeSync(
+    status({ syncFailed: true, connection: "offline" }),
+    snapshot({ downloadsPaused: true }),
+    NOW,
+  );
+  expect(description.phase).toBe("error");
+});
+
+test("a pause the person chose shows as paused, not as progress", () => {
+  const description = describeSync(
+    status({ syncActivity: "downloadsPaused" }),
+    snapshot({ downloadsPaused: true }),
+    NOW,
+  );
+  expect(description).toEqual({ phase: "paused", label: "Downloads paused" });
+});
+
+test("a pass in progress shows syncing until one has finished", () => {
+  const firstPass = status({ syncActivity: "downloadingInbox", lastSyncedAt: null });
+  expect(describeSync(firstPass, snapshot(), NOW).phase).toBe("syncing");
+  expect(
+    describeSync(status({ syncActivity: "downloadingOlderMail" }), snapshot(), NOW).label,
+  ).toBe("Downloading older mail…");
+});
+
+test("sign-in problems and an unreachable provider are named", () => {
+  expect(describeSync(status({ authentication: "reconnectRequired" }), undefined, NOW).phase).toBe(
+    "needsSignIn",
+  );
+  expect(describeSync(status({ connection: "offline" }), undefined, NOW).phase).toBe("offline");
+});
+
+test("the first-sync banner covers only the initial recent download", () => {
+  expect(isFirstSync(status(), snapshot({ coverage: "notStarted" }))).toBe(true);
+  expect(isFirstSync(status(), snapshot({ coverage: "recentHeaders" }))).toBe(true);
+  expect(isFirstSync(status(), snapshot({ coverage: "history" }))).toBe(false);
+  expect(isFirstSync(status(), snapshot({ coverage: "complete" }))).toBe(false);
+  expect(isFirstSync(status({ syncFailed: true }), snapshot({ coverage: "notStarted" }))).toBe(
+    false,
+  );
+  expect(isFirstSync(status(), undefined)).toBe(false);
+});
+
+test("first-sync progress is a count and says when downloading is paused", () => {
+  expect(describeFirstSync(snapshot({ storedMessages: 0 }))).toBe(
+    "Looking for your most recent mail…",
+  );
+  expect(describeFirstSync(snapshot({ storedMessages: 1240 }))).toContain("downloaded so far");
+  expect(describeFirstSync(snapshot({ downloadsPaused: true }))).toContain("paused");
+});

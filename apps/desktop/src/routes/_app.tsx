@@ -7,6 +7,7 @@ import { accountsQuery, observeAccountStatus, observeMailSync } from "../lib/mai
 import { mailboxIdFromSearch } from "../lib/mailboxes";
 import { isOnboardingComplete } from "../lib/onboarding";
 import { shortcutConfigQuery } from "../lib/shortcuts/storage";
+import { invalidateSyncSnapshots } from "../lib/sync";
 import { enterAppWindow } from "../lib/window";
 
 /** Pathless layout that owns the mail shell, its shared data and the account/mailbox search. */
@@ -49,7 +50,10 @@ export const Route = createFileRoute("/_app")({
 function AppLayout() {
   const { queryClient } = Route.useRouteContext();
   useEffect(() => observeMailSync(queryClient), [queryClient]);
-  useEffect(() => observeAccountStatus(queryClient), [queryClient]);
+  useEffect(
+    () => observeAccountStatus(queryClient, () => void invalidateSyncSnapshots(queryClient)),
+    [queryClient],
+  );
   // Idempotent: also covers reaching the app without going through setup.
   useEffect(() => {
     void enterAppWindow();

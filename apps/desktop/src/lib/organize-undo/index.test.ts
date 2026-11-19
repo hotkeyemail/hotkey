@@ -1,0 +1,46 @@
+import { expect, test } from "bun:test";
+import { QueryObserver } from "@tanstack/react-query";
+import { mailKeys } from "../mail";
+import { createQueryClient } from "../query";
+import { readLastChange, rememberLastChange } from "./index";
+
+const change = {
+  summary: "Archived",
+  undo: { accountId: 1, messageId: 7, change: { kind: "undo", operationId: "op-3" } },
+} as const;
+
+test("a remembered change is available to a new reader, as after the inbox remounts", () => {
+  const queryClient = createQueryClient();
+  expect(readLastChange(queryClient)).toBeNull();
+
+  rememberLastChange(queryClient, change);
+
+  expect(readLastChange(queryClient)).toEqual(change);
+});
+
+test("mail snapshot invalidations and removals do not erase the pending undo", async () => {
+  const queryClient = createQueryClient();
+  rememberLastChange(queryClient, change);
+
+  await queryClient.invalidateQueries({ queryKey: ["mail"] });
+  queryClient.removeQueries({ queryKey: mailKeys.account(1) });
+
+  expect(readLastChange(queryClient)).toEqual(change);
+});
+
+test("undoing clears it for every observer", () => {
+  const queryClient = createQueryClient();
+  rememberLastChange(queryClient, change);
+  const seen: unknown[] = [];
+  const observer = new QueryObserver(queryClient, {
+    queryKey: ["organize-undo"],
+    enabled: false,
+  });
+  const unsubscribe = observer.subscribe((result) => seen.push(result.data));
+
+  rememberLastChange(queryClient, null);
+  unsubscribe();
+
+  expect(readLastChange(queryClient)).toBeNull();
+  expect(seen.at(-1)).toBeNull();
+});

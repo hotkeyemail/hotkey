@@ -1,11 +1,17 @@
 import { Button } from "@hotkey/ui";
 import { AddIcon as Plus } from "@hotkey/ui/icons";
+import { useQuery } from "@tanstack/react-query";
+import { getRouteApi } from "@tanstack/react-router";
 import { useId, useState } from "react";
+import { attentionCount, attentionQuery } from "../../lib/attention";
 import { describeError } from "../../lib/error";
-import { useAccountStatus, useConnectAccount, useDisconnectAccount } from "../../lib/mail";
+import { useAccountStatus, useConnectAccount } from "../../lib/mail";
 import type { AccountStatus } from "../../lib/tauri/generated/bindings";
 import { useUiPreferences } from "../ui-preferences";
 import { MailChanges } from "./mail-changes";
+import { type AccountAction, AccountActionDialog } from "./remove-account";
+
+const Route = getRouteApi("/_app/settings");
 
 export function AccountsSettings() {
   const { setOverlay } = useUiPreferences();
@@ -55,13 +61,28 @@ function accountStatusLabel(account: AccountStatus): string {
 }
 
 function AccountCard({ account }: { account: AccountStatus }) {
-  const [showChanges, setShowChanges] = useState(false);
+  const attention = useQuery(attentionQuery);
+  const accountAttention = attention.data?.find((entry) => entry.accountId === account.id);
+  // Stuck work is the reason the person usually arrives here from the indicator, so show it.
+  const hasStuckWork = accountAttention !== undefined && attentionCount(accountAttention) > 0;
+  const [showChangesChoice, setShowChanges] = useState<boolean | null>(null);
+  const showChanges = showChangesChoice ?? hasStuckWork;
+  const [pendingAction, setPendingAction] = useState<AccountAction | null>(null);
+  const navigate = Route.useNavigate();
   const changesId = useId();
   const connect = useConnectAccount();
-  const disconnect = useDisconnectAccount();
-  const pending = connect.isPending || disconnect.isPending;
+  const pending = connect.isPending;
   const canReconnect = account.authentication !== "authenticated" || account.syncFailed;
-  const error = connect.error ?? disconnect.error;
+  const error = connect.error;
+
+  function finishAction(completed: boolean) {
+    const removed = completed && pendingAction === "remove";
+    setPendingAction(null);
+    if (removed) {
+      // The address bar may still name the removed account.
+      void navigate({ search: (previous) => ({ ...previous, account: undefined }) });
+    }
+  }
 
   return (
     <>
@@ -83,6 +104,7 @@ function AccountCard({ account }: { account: AccountStatus }) {
             aria-label={`Mail changes for ${account.email}`}
             onClick={() => setShowChanges(!showChanges)}
           >
+            {hasStuckWork && <span className="attention-dot" aria-hidden="true" />}
             Mail changes
           </Button>
           {canReconnect && (
@@ -90,10 +112,7 @@ function AccountCard({ account }: { account: AccountStatus }) {
               variant="outline"
               size="sm"
               disabled={pending || account.authentication === "connecting"}
-              onClick={() => {
-                disconnect.reset();
-                connect.mutate(account.id);
-              }}
+              onClick={() => connect.mutate(account.id)}
             >
               Reconnect
             </Button>
@@ -103,17 +122,26 @@ function AccountCard({ account }: { account: AccountStatus }) {
               variant="outline"
               size="sm"
               disabled={pending}
-              onClick={() => {
-                connect.reset();
-                disconnect.mutate(account.id);
-              }}
+              onClick={() => setPendingAction("disconnect")}
             >
               Disconnect
             </Button>
           )}
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={pending || account.authentication === "connecting"}
+            aria-label={`Remove ${account.email}`}
+            onClick={() => setPendingAction("remove")}
+          >
+            Remove
+          </Button>
         </div>
       </div>
       {showChanges && <MailChanges accountId={account.id} id={changesId} />}
+      {pendingAction && (
+        <AccountActionDialog account={account} action={pendingAction} onClose={finishAction} />
+      )}
     </>
   );
 }

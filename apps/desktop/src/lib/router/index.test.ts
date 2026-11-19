@@ -110,16 +110,24 @@ test("account and page search state select the IPC request and survive history n
   expect(router.state.location.search.page).toEqual(olderPage);
 });
 
-test("a failed mailbox leaves the mail layout available and invalidation retries the query", async () => {
+test("a mailbox that cannot be opened is explained in place and invalidation retries it", async () => {
   unavailable = true;
   const router = routerAt("/");
   await router.load();
   const mailLayout = router.state.matches.find((match) => match.routeId === "/_app");
   expect(mailLayout?.status).toBe("success");
-  expect(router.state.matches.at(-1)?.status).toBe("error");
+  // The route itself loaded: the screen shows the account's unavailable state inline,
+  // instead of the route error replacing the whole workspace.
+  const inbox = router.state.matches.at(-1);
+  expect(inbox?.status).toBe("success");
+  expect(inbox?.loaderData).toMatchObject({ accountId: 1, mailUnavailable: true });
+  expect(requests.length).toBe(1);
   unavailable = false;
-  await router.invalidate();
-  expect(router.state.matches.at(-1)?.status).toBe("success");
+  // The same call the inline "Try again" makes: wait for the reload instead of
+  // refreshing in the background.
+  await router.invalidate({ sync: true });
+  expect(requests.length).toBe(2);
+  expect(router.state.matches.at(-1)?.loaderData).toMatchObject({ mailUnavailable: false });
 });
 
 test("a failed shell snapshot keeps the inbox open and route retry refetches only that snapshot", async () => {

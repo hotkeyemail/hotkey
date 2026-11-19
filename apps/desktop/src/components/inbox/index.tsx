@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { describeError } from "../../lib/error";
 import { useAccounts, useOrganizeMessage } from "../../lib/mail";
 import { mailboxesQuery, mailboxNavigation, mailPageQuery, viewTitle } from "../../lib/mailboxes";
+import { useLastChange } from "../../lib/organize-undo";
 import type { CommandId } from "../../lib/shortcuts/core";
 import type {
   Change,
@@ -20,6 +21,7 @@ import { useUiPreferences } from "../ui-preferences";
 import { Mailbox } from "./mailbox";
 import { MessageReader } from "./reader";
 import { scrollRowIntoView } from "./scroll";
+import { MailboxUnavailable } from "./unavailable";
 
 const Route = getRouteApi("/_app/");
 const noMailboxes: Mailbox_Serialize[] = [];
@@ -36,8 +38,18 @@ export function InboxRoute() {
       </main>
     );
   }
+  if (page.mailUnavailable) {
+    return <MailboxUnavailable accountId={page.accountId} />;
+  }
   // Switching account or mailbox starts a fresh list; paging within one keeps its filter.
-  return <Inbox key={`${page.accountId}:${page.mailboxId}`} {...page} />;
+  return (
+    <Inbox
+      key={`${page.accountId}:${page.mailboxId}`}
+      accountId={page.accountId}
+      mailboxId={page.mailboxId}
+      page={page.page}
+    />
+  );
 }
 
 type InboxProps = {
@@ -77,9 +89,8 @@ function Inbox({ accountId, mailboxId, page: position }: InboxProps) {
   const account = accounts.find((item) => item.id === accountId);
   const organizeMutation = useOrganizeMessage();
   // Only the latest recorded change can be undone, and undoing it is not itself undoable.
-  const [lastChange, setLastChange] = useState<{ summary: string; undo: OrganizeRequest } | null>(
-    null,
-  );
+  // Held in the query cache, not here, so it survives switching mailbox or account.
+  const { lastChange, setLastChange } = useLastChange();
   let organizeUnavailable: string | undefined;
   if (!message) {
     organizeUnavailable = "No message is selected.";
