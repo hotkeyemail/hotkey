@@ -135,3 +135,10 @@ unread counts, thread queries, cross-account queries, permanent delete, Spam mov
 21. Sender-icon relay (M3).
 22. IMAP and Outlook onboarding (M4).
 23. Decide whether to keep `storage_probe`.
+
+## Progress
+
+- 2026-11-19: items 2, 7 (settings and copy part), 16 (undo window and sync intervals)
+  and 20 (debug-only developer surfaces) are done; see "Rust-owned preferences and
+  honest Settings" in `decisions.md`. Still open from item 16: flush the composer on
+  quit and a sending-account choice.

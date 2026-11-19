@@ -388,3 +388,18 @@ reopen the restored draft by id. See the
 [decision record](decisions.md#durable-drafts-in-the-desktop--2026-11-19). Ordinary
 tests use fake engines only; real Gmail draft sync and native keyboard, VoiceOver and
 IME checks were not performed.
+
+## Preferences and debug-only surfaces — 2026-11-19
+
+Preferences (theme, density, animations, sender icons, developer toggles, undo window,
+poll interval, uncertain re-check and draft upload delay) are stored by Rust in
+`preferences.json` in the app config directory, next to `shortcuts.json`. Delete the
+file to return to the defaults. An unreadable file is ignored on launch. Sync interval
+changes apply on the next launch; the undo window applies to the next send.
+
+The Developer settings section, the performance readout, the sync inspector and the
+palette's "Open developer tools" exist only in debug builds (`bun run dev`). Rust's
+`app_info` command reports the build profile, and the interface gates on it, so a
+release build cannot reach them even from a saved preference or a URL
+(`/settings?section=labs` opens General). The app version shown in the sidebar and in
+About is the Cargo package version.
