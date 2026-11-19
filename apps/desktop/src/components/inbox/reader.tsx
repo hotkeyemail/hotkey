@@ -8,10 +8,11 @@ import {
   MoreHorizontalIcon as MoreHorizontal,
   ReplyIcon as Reply,
   ReplyAllIcon as ReplyAll,
+  SpamIcon as Spam,
   StarIcon as Star,
   TrashIcon as Trash2,
 } from "@hotkey/ui/icons";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { CommandId } from "../../lib/shortcuts/core";
 import type { Mailbox_Serialize, Message, ReplyMode } from "../../lib/tauri/generated/bindings";
 import { PerformanceMetrics } from "../performance-metrics";
@@ -41,6 +42,13 @@ type ReaderProps = {
   organizing: boolean;
   archive: () => void;
   trash: () => void;
+  /** Reports the message as spam, or marks it as not spam when it is in Spam. */
+  reportSpam: () => void;
+  inSpam: boolean;
+  /** Why reporting spam is disabled, if it is. */
+  spamUnavailable: string | undefined;
+  /** Creates a label, resolving to an error message or null once it is created and applied. */
+  createLabel: (name: string) => Promise<string | null>;
   toggleRead: () => void;
   developerMetrics: boolean;
   toggleStar: () => void;
@@ -59,6 +67,10 @@ export function MessageReader({
   organizing,
   archive,
   trash,
+  reportSpam,
+  inSpam,
+  spamUnavailable,
+  createLabel,
   toggleRead,
   developerMetrics,
   toggleStar,
@@ -78,13 +90,20 @@ export function MessageReader({
   const readToggleTitle = unread
     ? titleWithShortcut("Mark as read", "markRead", "toggleRead")
     : titleWithShortcut("Mark as unread", "markUnread", "toggleRead");
-  const noLabelsReason = labels.length === 0 ? "This account has no labels." : undefined;
-  const labelPickerUnavailable = labelsUnavailable ?? noLabelsReason;
+  // An account with no labels yet can still open the picker to create one.
+  const labelPickerUnavailable = labelsUnavailable;
+  const spamActionName = inSpam ? "Not spam" : "Report spam";
   // With no message open the empty state already explains why nothing can be done.
   const actionNote = message
-    ? describeUnavailableActions(organizeUnavailable, labelPickerUnavailable)
+    ? describeUnavailableActions(organizeUnavailable, spamUnavailable, labelPickerUnavailable)
     : "";
   const describedBy = (reason: string | undefined) => (reason ? ACTION_NOTE_ID : undefined);
+  useEffect(() =>
+    shortcuts.register("openLabels", {
+      run: () => setLabelsOpen(true),
+      unavailable: message ? labelPickerUnavailable : "No message is selected.",
+    }),
+  );
 
   return (
     // biome-ignore lint/a11y/noNoninteractiveTabindex: The reader is a programmatic keyboard focus destination for the reader shortcut.
@@ -112,6 +131,17 @@ export function MessageReader({
             onClick={trash}
           >
             <Trash2 />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            disabled={spamUnavailable !== undefined}
+            title={spamUnavailable ?? titleWithShortcut(spamActionName, "spam")}
+            aria-label={spamActionName}
+            aria-describedby={describedBy(spamUnavailable)}
+            onClick={reportSpam}
+          >
+            <Spam />
           </Button>
           <Button
             variant="ghost"
@@ -217,6 +247,7 @@ export function MessageReader({
           appliedLabelIds={appliedLabelIds}
           busy={organizing}
           onToggle={toggleLabel}
+          onCreate={createLabel}
           onClose={() => setLabelsOpen(false)}
         />
       )}

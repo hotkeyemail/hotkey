@@ -2,13 +2,14 @@ import { Button } from "@hotkey/ui";
 import { DraftIcon } from "@hotkey/ui/icons";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { draftRecipients, draftsQuery, draftTitle, useDiscardDraft } from "../../lib/drafts";
 import { describeError } from "../../lib/error";
 import { useAccounts } from "../../lib/mail";
 import type { DraftSummary } from "../../lib/tauri/generated/bindings";
 import { useComposerControls } from "../composer/provider";
 import { messageTime } from "../inbox/presentation";
+import { useShortcuts } from "../shortcuts/provider";
 import { useUiPreferences } from "../ui-preferences";
 
 const Route = getRouteApi("/_app/drafts");
@@ -39,6 +40,7 @@ function Drafts({ accountId }: { accountId: number }) {
   const discardDraft = useDiscardDraft();
   const [error, setError] = useState("");
   const account = accounts.find((item) => item.id === accountId);
+  useDraftListNavigation();
 
   async function open(draft: DraftSummary) {
     setError("");
@@ -90,6 +92,42 @@ function Drafts({ accountId }: { accountId: number }) {
       </section>
     </main>
   );
+}
+
+/**
+ * Moves keyboard focus between the draft rows with the message navigation commands
+ * (next, previous, first and last). Enter on a focused row opens that draft natively.
+ * Nothing wraps, as in the inbox.
+ */
+function useDraftListNavigation() {
+  const shortcuts = useShortcuts();
+  useEffect(() => {
+    function focusRow(step: (rows: HTMLElement[], focusedIndex: number) => number) {
+      const rows = [
+        ...document.querySelectorAll<HTMLElement>(".drafts-page .draft-row .message-row"),
+      ];
+      if (rows.length === 0) {
+        return;
+      }
+      const focusedIndex = rows.findIndex((row) => row === document.activeElement);
+      const target = rows[Math.max(0, Math.min(rows.length - 1, step(rows, focusedIndex)))];
+      target?.focus();
+    }
+    const cleanups = [
+      // With nothing focused yet, the first move lands on the first draft.
+      shortcuts.register("next", { run: () => focusRow((_rows, index) => index + 1) }),
+      shortcuts.register("previous", {
+        run: () => focusRow((_rows, index) => (index < 0 ? 0 : index - 1)),
+      }),
+      shortcuts.register("first", { run: () => focusRow(() => 0) }),
+      shortcuts.register("last", { run: () => focusRow((rows) => rows.length - 1) }),
+    ];
+    return () => {
+      for (const cleanup of cleanups) {
+        cleanup();
+      }
+    };
+  });
 }
 
 type DraftRowProps = {

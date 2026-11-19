@@ -61,7 +61,14 @@ test("navigation lists role mailboxes in a fixed order and labels by name", () =
     banking,
   ]);
 
-  expect(navigation.places.map(placeName)).toEqual(["starred", "sent", "drafts", "all", "trash"]);
+  expect(navigation.places.map(placeName)).toEqual([
+    "starred",
+    "sent",
+    "drafts",
+    "all",
+    "spam",
+    "trash",
+  ]);
   expect(navigation.labels.map((mailbox) => mailbox.name)).toEqual(["Banking", "Receipts"]);
 });
 

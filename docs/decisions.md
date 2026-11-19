@@ -1276,3 +1276,92 @@ unified-view part of item 12 (`docs/ui-wiring-plan.md`).
 - Not done: conversation-level search, grouped undo, persisting the last viewed account,
   per-mailbox conversation views other than keyset pages, and manual keyboard,
   VoiceOver or live Gmail checks of any of this.
+
+## Spam and label management — 2026-11-19
+
+Wiring plan items 14 and 18.
+
+- **Spam is a folder.** `Folder::Spam` joins Inbox, Archive and Trash. The derived folder
+  order is Trash, then Spam, then Inbox, then Archive. On label providers, moving to Spam
+  removes the Inbox and Trash labels and adds the Spam label; other labels and stars stay.
+  Inbox, Archive and Trash all leave Spam, so there is no separate "not spam" change:
+  moving to the Inbox is not-spam, and undo restores the exact previous mailboxes like
+  any move. Folder providers replace the single folder. An account without a Spam mailbox
+  can still archive, trash and restore; only moving to Spam is refused
+  (`OrganizeUnavailable`). Gmail needed no new calls: `SPAM` goes through `messages.modify`.
+- **One command, two meanings.** The shortcut command `spam` (`!` in the Superhuman and
+  Gmail presets, unbound in Outlook) reports the selected message, or marks it not spam
+  when it is already in Spam. The reader button and its label follow the same rule. The
+  sidebar shows Spam as a navigation entry with its own icon (no longer the Trash icon).
+- **Label management is online, not queued.** `Engine::create_label`, `rename_label` and
+  `delete_label` ask the provider first and change local state only after it agrees, so a
+  failure changes nothing and a retry is safe. Names come from the person and the provider
+  may refuse them, which a queued change could not report back. The provider contract
+  gains `supports_label_management` (default false) and `create_label`, `rename_label` and
+  `delete_label`; the engine also requires the account's multi-membership capability, so
+  folder accounts are refused with `OrganizeUnavailable`. It uses the running sync
+  worker's provider, so a stopped worker (signed out) gives `ProviderUnavailable`.
+- **Only real labels change.** The store finds the provider reference only for a mailbox
+  without a role, so Inbox, Spam, Starred and the rest cannot be renamed or deleted. Gmail
+  additionally accepts only `Label_` IDs, which keeps system labels such as
+  `CATEGORY_PROMOTIONS` out of reach and bounds what reaches a URL.
+- **Names:** trimmed, 1 to 225 characters, no control characters, and unique ignoring case
+  among the account's labels (checked locally before asking the provider). Violations and
+  provider refusals (a 400 or 409) are `LabelRejected`; network, auth or throttling
+  failures are `ProviderUnavailable` (`providerUnreachable` over IPC, so it cannot collide
+  with the account error of a similar name).
+- **Deleting keeps mail.** The dialog states that messages are kept and only lose the
+  label, and that Gmail removes the label for other devices too. Locally, the label's
+  memberships and any queued changes that mention it are dropped in one transaction.
+- **UI:** the label picker has a "Create and apply" field, so a new label is made and put
+  on the open message in one step; it opens even for an account with no labels. Settings
+  has a Labels section per account: create, rename in place and delete with confirmation.
+- Not done: a label deleted in another client is not removed locally (synchronization
+  only adds and updates mailboxes, matching on the provider reference), so it lingers
+  until the account is re-added; a rename elsewhere does update on the next sync. Nested
+  Gmail labels (`a/b`) are plain names and label colors are not managed. The new
+  commands are listed in `build.rs` and the capability. No manual keyboard, VoiceOver or
+  live Gmail checks were run.
+
+## Composer flush and sender, keyboard navigation, cleanup — 2026-11-19
+
+- **Flush on close and quit:** the composer's text is an unacknowledged React buffer, so
+  Rust cannot save it. `quit_flush.rs` holds a window close or quit (both `CloseRequested`
+  of the main window and an app-initiated `ExitRequested` with no exit code) while the page
+  has said it is listening (`set_quit_flush_ready`), emits `quit-requested`, and exits when
+  the page calls `finish_quit(saved)`. If the save failed the app stays open and the
+  composer shows the failure; a page that never answers is abandoned after three seconds
+  and the app exits; a repeated close or quit goes through at once. Without a listening page
+  (first-run setup) nothing waits. Only the first request waits, tracked by an attempt
+  number so an abandoned wait's timeout cannot cut a later one short. The state machine is
+  unit-tested; no live quit (Cmd+Q, red button, Dock quit) was exercised by hand.
+- **Sending account:** a new message can move between accounts in the composer (a native
+  `<select>`: a Base UI Select portals outside a modal `<dialog>` and cannot be used there).
+  The text is stored in the new account first and the old stored copy is discarded only
+  after that is acknowledged, serialized with autosaves in `DraftSaver.changeAccount`, so
+  the text is never held by neither. A failed store leaves the message where it was; a
+  failed discard still moves it and says an earlier copy remains. A reply stays with the
+  account it answers.
+- **Keyboard:** `goStarred`, `goSent`, `goDrafts`, `goTrash`, `switchAccount` and
+  `openLabels` joined the Rust-owned schema (bindings regenerated). Go-to commands find the
+  mailbox by fixed role in the viewed account's mailbox list; `switchAccount` goes to the
+  next account (staying in Drafts when there). Superhuman and Gmail bind `G` then
+  `S`/`T`/`D`/`#` and `L`; `Mod+Shift+O` switches account in every preset; Outlook leaves
+  the single-key ones unbound. The Drafts list registers next, previous, first and last
+  over its rows. Spam navigation is left to the Spam work.
+- **Accessibility (static):** the active settings section and sidebar entry expose
+  `aria-current`. `Dialog` no longer forwards the native `close` event to `onClose`, which
+  could only report a close twice (Escape is already intercepted by `cancel`); every
+  caller keeps its dialog open until it decides otherwise. Not checked with VoiceOver.
+- **Removed:** twelve unused CSS rules; unused `packages/ui` exports (`Text`, the variant
+  helpers, `SidebarGroupContent`, three `Select` parts, the Bell and Laptop icons and the
+  `@hotkey/ui/lib` subpath); and **`storage_probe`**. The probe was evaluation-only and the
+  real-schema storage gate (see "Storage gate passed") supersedes it, so its example,
+  its SQL in `sqlx-prepare.sh` and its `.sqlx` entries are gone; its recorded numbers stay
+  in `storage-design.md` and cannot be reproduced without an earlier revision.
+- **Kept deliberately:** `AccountLifecycle::credentials_rejected` keeps its
+  `expect(dead_code)` outside tests: nothing calls it until a provider request reports a
+  rejection, which needs the sync path to surface authorization failures. `resetOnboarding`
+  is used by tests and the "replay setup" idea, so it stays.
+- **Stale statements corrected:** the desktop README, roadmap, organization plan state
+  table, onboarding "connected" copy and the Viewed account description.

@@ -71,6 +71,11 @@ export const commands = {
 	requestMessageBody: (request: MessageRequest, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("request_message_body", { request }, options)),
 	mailboxes: (accountId: number, options?: InvokeOptions) => typedError<Mailbox_Serialize[], CommandError>(__TAURI_INVOKE("mailboxes", { accountId }, options)),
 	mailboxPage: (request: MailboxPageRequest, options?: InvokeOptions) => typedError<Page_Serialize, CommandError>(__TAURI_INVOKE("mailbox_page", { request }, options)),
+	/**  Creates a label and returns its mailbox ID. */
+	createLabel: (request: CreateLabelRequest, options?: InvokeOptions) => typedError<number, CommandError>(__TAURI_INVOKE("create_label", { request }, options)),
+	renameLabel: (request: RenameLabelRequest, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("rename_label", { request }, options)),
+	/**  Deletes a label. The messages that carried it are kept. */
+	deleteLabel: (accountId: number, mailboxId: number, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("delete_label", { accountId, mailboxId }, options)),
 	organizeMessage: (request: OrganizeRequest, options?: InvokeOptions) => typedError<OrganizeOutcome, CommandError>(__TAURI_INVOKE("organize_message", { request }, options)),
 	mailOutbox: (accountId: number, before: string | null, options?: InvokeOptions) => typedError<OutboxPage_Serialize, CommandError>(__TAURI_INVOKE("mail_outbox", { accountId, before }, options)),
 	resolveMailOperation: (accountId: number, operationId: string, resolution: OutboxResolution, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("resolve_mail_operation", { accountId, operationId, resolution }, options)),
@@ -113,6 +118,16 @@ export const commands = {
 	 */
 	discardOutgoing: (accountId: number, outgoingId: string, options?: InvokeOptions) => typedError<RestoredDraft_Serialize, CommandError>(__TAURI_INVOKE("discard_outgoing", { accountId, outgoingId }, options)),
 	draftReply: (accountId: number, messageId: number, mode: ReplyMode, options?: InvokeOptions) => typedError<Draft_Serialize, CommandError>(__TAURI_INVOKE("draft_reply", { accountId, messageId, mode }, options)),
+	/**
+	 *  The page says whether it is listening for [`QuitRequested`]. Without a listener
+	 *  (during first-run setup, say) closing never waits.
+	 */
+	setQuitFlushReady: (ready: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_quit_flush_ready", { ready }, options),
+	/**
+	 *  The page finished saving. With `saved` the app exits; without it the text could not
+	 *  be stored, so the app stays open and the composer shows why.
+	 */
+	finishQuit: (saved: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("finish_quit", { saved }, options),
 	loadPreferences: (options?: InvokeOptions) => __TAURI_INVOKE<PreferencesState>("load_preferences", undefined, options),
 	savePreferences: (preferences: Preferences, options?: InvokeOptions) => typedError<null, PreferencesError>(__TAURI_INVOKE("save_preferences", { preferences }, options)),
 	searchMail: (request: SearchRequest, options?: InvokeOptions) => typedError<SearchResponse_Serialize, CommandError>(__TAURI_INVOKE("search_mail", { request }, options)),
@@ -134,6 +149,7 @@ export const commands = {
 /** Events */
 export const events = {
 	mailChanged: makeEvent<MailChanged, MailChanged>("mail-changed"),
+	quitRequested: makeEvent<QuitRequested, QuitRequested>("quit-requested"),
 };
 
 /* Types */
@@ -219,7 +235,11 @@ export type Change = { kind: "move"; folder: Folder } | { kind: "setUnread"; unr
 
 export type CommandError = { kind: "invalidPage" } | 
 /**  A search request outside the accepted limits. */
-{ kind: "invalidSearch" } | { kind: "unknownAccount" } | { kind: "readUnavailable" } | { kind: "messageNotFound" } | { kind: "mailboxNotFound" } | { kind: "sourceUnavailable" } | { kind: "organizeUnavailable" } | { kind: "operationUnavailable" } | { kind: "operationInProgress" } | { kind: "invalidRecipients" } | { kind: "sendUnavailable" } | { kind: "messageTooLarge" };
+{ kind: "invalidSearch" } | { kind: "unknownAccount" } | { kind: "readUnavailable" } | { kind: "messageNotFound" } | { kind: "mailboxNotFound" } | { kind: "sourceUnavailable" } | { kind: "organizeUnavailable" } | { kind: "operationUnavailable" } | { kind: "operationInProgress" } | { kind: "invalidRecipients" } | { kind: "sendUnavailable" } | { kind: "messageTooLarge" } | 
+/**  The provider could not be reached for a change that cannot wait in the queue. */
+{ kind: "providerUnreachable" } | 
+/**  A label name or label the provider or the engine will not accept. */
+{ kind: "labelRejected" };
 
 export type Connection = "checking" | "online" | "offline";
 
@@ -318,6 +338,12 @@ export type Conversation_Serialize = {
 	latest: Message_Serialize,
 };
 
+/**  A label name is the person's own text: no `Debug`. */
+export type CreateLabelRequest = {
+	accountId: number,
+	name: string,
+};
+
 export type DeveloperError = { kind: "debugBuildRequired" };
 
 /**
@@ -404,7 +430,9 @@ export type EmailAddress_Serialize = {
 	address: string,
 };
 
-export type Folder = "inbox" | "archive" | "trash";
+export type Folder = "inbox" | "archive" | "trash" | 
+/**  Moving to Spam; moving to the Inbox marks a message as not spam. */
+"spam";
 
 export type InboxRequest = {
 	accountId: number,
@@ -701,9 +729,21 @@ export type PreferencesState = {
 	limits: PreferenceLimits,
 };
 
+/**
+ *  The window is closing or the app is quitting. The page saves what it holds and then
+ *  calls `finish_quit`. It carries no message content.
+ */
+export type QuitRequested = null;
+
 export type RemoteRevocation = "notNeeded" | "revoked" | 
 /**  The provider could not be told; the grant may remain active there. */
 "failed";
+
+export type RenameLabelRequest = {
+	accountId: number,
+	mailboxId: number,
+	name: string,
+};
 
 export type ReplyMode = "reply" | "all" | "forward";
 
@@ -791,12 +831,18 @@ export type SecondsRange = {
 	max: number,
 };
 
-export type ShortcutCommandId = "exitSettings" | "listTop" | "toggleSidebar" | "commands" | "compose" | "settings" | "shortcuts" | "inbox" | 
+export type ShortcutCommandId = "exitSettings" | "listTop" | "toggleSidebar" | "commands" | "compose" | "settings" | "shortcuts" | "inbox" | "goStarred" | "goSent" | "goDrafts" | "goTrash" | "goSpam" | 
+/**  Moves to the next connected account, wrapping after the last. */
+"switchAccount" | 
+/**  Opens the label picker for the open message. */
+"openLabels" | 
 /**
  *  Focuses the search box. Settings saved while this was the page filter name
  *  it `filter`; see [`ShortcutConfig::from_stored_json`].
  */
-"search" | "next" | "previous" | "first" | "last" | "reply" | "replyAll" | "forward" | "star" | "archive" | "trash" | "toggleRead" | "markRead" | "markUnread" | "undo" | "syncNow" | "send" | "toggleBold" | "toggleItalic" | "insertLink" | "toggleInlineCode" | "toggleBulletedList" | "toggleNumberedList" | "toggleQuote" | "indentListItem" | "outdentListItem";
+"search" | "next" | "previous" | "first" | "last" | "reply" | "replyAll" | "forward" | "star" | "archive" | "trash" | 
+/**  Reports the selected message as spam, or, in Spam, marks it as not spam. */
+"spam" | "toggleRead" | "markRead" | "markUnread" | "undo" | "syncNow" | "send" | "toggleBold" | "toggleItalic" | "insertLink" | "toggleInlineCode" | "toggleBulletedList" | "toggleNumberedList" | "toggleQuote" | "indentListItem" | "outdentListItem";
 
 export type ShortcutConfig = {
 	version: number,

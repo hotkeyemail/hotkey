@@ -11,12 +11,14 @@ use std::collections::BTreeSet;
 use crate::{Engine, Error, MailboxId, MessageTarget, OperationId};
 
 /// Where a message appears for organizing, derived from its mailboxes: Trash wins
-/// over Inbox, and a message in neither is archived.
+/// over Spam, Spam over Inbox, and a message in none of them is archived. Moving a
+/// message to `Inbox` is also how it is marked as not spam.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Folder {
     Inbox,
     Archive,
     Trash,
+    Spam,
 }
 
 /// The locally organizable state of one message, as the interface shows it.
@@ -82,8 +84,9 @@ pub(crate) struct RoleMailboxes {
     pub inbox: Option<MailboxId>,
     pub archive: Option<MailboxId>,
     pub trash: Option<MailboxId>,
+    pub spam: Option<MailboxId>,
     pub starred: Option<MailboxId>,
-    /// Mailboxes with any other role (Sent, Drafts, Spam, All). They are the
+    /// Mailboxes with any other role (Sent, Drafts, All). They are the
     /// provider's own, never labels a person applies.
     pub other_roles: BTreeSet<MailboxId>,
 }
@@ -94,6 +97,8 @@ impl RoleMailboxes {
             |mailbox: Option<MailboxId>| mailbox.is_some_and(|id| membership.contains(&id));
         if contains(self.trash) {
             Folder::Trash
+        } else if contains(self.spam) {
+            Folder::Spam
         } else if contains(self.inbox) {
             Folder::Inbox
         } else {
@@ -108,7 +113,13 @@ impl RoleMailboxes {
 
     /// Whether `mailbox` is a label: a mailbox without a role.
     fn is_label(&self, mailbox: MailboxId) -> bool {
-        let roles = [self.inbox, self.archive, self.trash, self.starred];
+        let roles = [
+            self.inbox,
+            self.archive,
+            self.trash,
+            self.spam,
+            self.starred,
+        ];
         !roles.contains(&Some(mailbox)) && !self.other_roles.contains(&mailbox)
     }
 
@@ -117,6 +128,7 @@ impl RoleMailboxes {
             Folder::Inbox => self.inbox,
             Folder::Archive => self.archive,
             Folder::Trash => self.trash,
+            Folder::Spam => self.spam,
         }
     }
 }
@@ -232,22 +244,39 @@ fn membership_after_move(
         return Ok(BTreeSet::from([target]));
     }
 
-    // Labels: Inbox and Trash are labels; other labels stay where they are.
+    // Labels: Inbox, Trash and Spam are labels; other labels stay where they are. A
+    // folder holds the message alone, so entering one leaves the others. Spam is
+    // optional for every move except into it: an account without one can still
+    // archive, trash and restore.
     let inbox = roles.inbox.ok_or(Error::OrganizeUnavailable)?;
     let trash = roles.trash.ok_or(Error::OrganizeUnavailable)?;
     let mut next = current.clone();
+    let mut leave_spam = || {
+        if let Some(spam) = roles.spam {
+            next.remove(&spam);
+        }
+    };
     match folder {
         Folder::Inbox => {
+            leave_spam();
             next.remove(&trash);
             next.insert(inbox);
         }
         Folder::Archive => {
+            leave_spam();
             next.remove(&inbox);
             next.remove(&trash);
         }
         Folder::Trash => {
+            leave_spam();
             next.remove(&inbox);
             next.insert(trash);
+        }
+        Folder::Spam => {
+            let spam = roles.spam.ok_or(Error::OrganizeUnavailable)?;
+            next.remove(&inbox);
+            next.remove(&trash);
+            next.insert(spam);
         }
     }
     Ok(next)
@@ -354,11 +383,13 @@ mod tests {
     const PROJECTS: MailboxId = MailboxId(4);
     const STARRED: MailboxId = MailboxId(5);
     const SENT: MailboxId = MailboxId(6);
+    const SPAM: MailboxId = MailboxId(7);
 
     const LABEL_ROLES: RoleMailboxes = RoleMailboxes {
         inbox: Some(INBOX),
         archive: None,
         trash: Some(TRASH),
+        spam: Some(SPAM),
         starred: Some(STARRED),
         other_roles: BTreeSet::new(),
     };
@@ -366,6 +397,7 @@ mod tests {
         inbox: Some(INBOX),
         archive: Some(ARCHIVE),
         trash: Some(TRASH),
+        spam: Some(SPAM),
         starred: None,
         other_roles: BTreeSet::new(),
     };
@@ -556,7 +588,7 @@ mod tests {
     fn role_mailboxes_are_not_labels() {
         let mut roles = LABEL_ROLES;
         roles.other_roles.insert(SENT);
-        for role_mailbox in [INBOX, TRASH, STARRED, SENT] {
+        for role_mailbox in [INBOX, TRASH, SPAM, STARRED, SENT] {
             let result = plan(
                 &Change::AddLabel(role_mailbox),
                 &message_in(&[INBOX]),
@@ -585,5 +617,99 @@ mod tests {
             );
             assert_eq!(result, Err(Error::OrganizeUnavailable));
         }
+    }
+
+    #[test]
+    fn spam_replaces_the_inbox_and_keeps_labels_and_stars() -> Result<(), Error> {
+        let before = message_in(&[INBOX, PROJECTS, STARRED]);
+        let (after, deltas) = plan(
+            &Change::Move(Folder::Spam),
+            &before,
+            &LABEL_ROLES,
+            MembershipModel::Labels,
+        )?;
+        assert_eq!(after.membership, BTreeSet::from([SPAM, PROJECTS, STARRED]));
+        assert_eq!(
+            deltas,
+            [Delta::RemoveMailbox(INBOX), Delta::AddMailbox(SPAM)]
+        );
+        assert_eq!(LABEL_ROLES.folder_of(&after.membership), Folder::Spam);
+        Ok(())
+    }
+
+    #[test]
+    fn not_spam_returns_to_the_inbox_and_leaves_spam() -> Result<(), Error> {
+        let in_spam = message_in(&[SPAM, PROJECTS]);
+        let model = MembershipModel::Labels;
+        let restored =
+            mailboxes_after(&Change::Move(Folder::Inbox), &in_spam, &LABEL_ROLES, model)?;
+        assert_eq!(restored, [INBOX, PROJECTS]);
+        Ok(())
+    }
+
+    #[test]
+    fn trashing_or_archiving_spam_leaves_the_spam_label() -> Result<(), Error> {
+        let in_spam = message_in(&[SPAM]);
+        let model = MembershipModel::Labels;
+        let trashed = mailboxes_after(&Change::Move(Folder::Trash), &in_spam, &LABEL_ROLES, model)?;
+        assert_eq!(trashed, [TRASH]);
+        let archived = mailboxes_after(
+            &Change::Move(Folder::Archive),
+            &in_spam,
+            &LABEL_ROLES,
+            model,
+        )?;
+        assert!(archived.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn trash_wins_over_spam_when_both_are_present() {
+        let both = BTreeSet::from([SPAM, TRASH]);
+        assert_eq!(LABEL_ROLES.folder_of(&both), Folder::Trash);
+    }
+
+    #[test]
+    fn folder_providers_move_to_the_spam_folder_and_back() -> Result<(), Error> {
+        let model = MembershipModel::Folders;
+        let spammed = mailboxes_after(
+            &Change::Move(Folder::Spam),
+            &message_in(&[INBOX]),
+            &FOLDER_ROLES,
+            model,
+        )?;
+        assert_eq!(spammed, [SPAM]);
+        let restored = mailboxes_after(
+            &Change::Move(Folder::Inbox),
+            &message_in(&spammed),
+            &FOLDER_ROLES,
+            model,
+        )?;
+        assert_eq!(restored, [INBOX]);
+        Ok(())
+    }
+
+    #[test]
+    fn an_account_without_a_spam_mailbox_can_still_move_but_not_to_spam() -> Result<(), Error> {
+        let no_spam = RoleMailboxes {
+            spam: None,
+            ..LABEL_ROLES
+        };
+        let model = MembershipModel::Labels;
+        let archived = mailboxes_after(
+            &Change::Move(Folder::Archive),
+            &message_in(&[INBOX]),
+            &no_spam,
+            model,
+        )?;
+        assert!(archived.is_empty());
+        let result = plan(
+            &Change::Move(Folder::Spam),
+            &message_in(&[INBOX]),
+            &no_spam,
+            model,
+        );
+        assert_eq!(result, Err(Error::OrganizeUnavailable));
+        Ok(())
     }
 }

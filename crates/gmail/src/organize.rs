@@ -232,6 +232,44 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn spam_and_not_spam_are_label_edits_through_modify() {
+        let fake = FakeGmail::start(vec![("200 OK", MESSAGE), ("200 OK", MESSAGE)]);
+        let to_spam = operation(
+            "abc",
+            vec![
+                RemoteDelta::RemoveMailbox("INBOX".into()),
+                RemoteDelta::AddMailbox("SPAM".into()),
+            ],
+        );
+        let not_spam = operation(
+            "abc",
+            vec![
+                RemoteDelta::RemoveMailbox("SPAM".into()),
+                RemoteDelta::AddMailbox("INBOX".into()),
+            ],
+        );
+        assert_eq!(
+            fake.gmail.apply_operation(&to_spam).await,
+            Ok(ApplyResult::Applied)
+        );
+        assert_eq!(
+            fake.gmail.apply_operation(&not_spam).await,
+            Ok(ApplyResult::Applied)
+        );
+
+        let requests = fake.finish();
+        assert_eq!(requests.len(), 2);
+        assert_eq!(
+            requests[0].json_body(),
+            json!({"addLabelIds": ["SPAM"], "removeLabelIds": ["INBOX"]})
+        );
+        assert_eq!(
+            requests[1].json_body(),
+            json!({"addLabelIds": ["INBOX"], "removeLabelIds": ["SPAM"]})
+        );
+    }
+
+    #[tokio::test]
     async fn trash_uses_dedicated_calls_after_label_edits() {
         let fake = FakeGmail::start(vec![
             ("200 OK", MESSAGE),

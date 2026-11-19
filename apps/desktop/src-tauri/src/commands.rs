@@ -174,6 +174,10 @@ pub enum CommandError {
     InvalidRecipients,
     SendUnavailable,
     MessageTooLarge,
+    /// The provider could not be reached for a change that cannot wait in the queue.
+    ProviderUnreachable,
+    /// A label name or label the provider or the engine will not accept.
+    LabelRejected,
 }
 
 impl From<hotkey_engine::Error> for CommandError {
@@ -191,6 +195,8 @@ impl From<hotkey_engine::Error> for CommandError {
             hotkey_engine::Error::InvalidRecipients => Self::InvalidRecipients,
             hotkey_engine::Error::SendUnavailable => Self::SendUnavailable,
             hotkey_engine::Error::MessageTooLarge => Self::MessageTooLarge,
+            hotkey_engine::Error::ProviderUnavailable => Self::ProviderUnreachable,
+            hotkey_engine::Error::LabelRejected => Self::LabelRejected,
         }
     }
 }

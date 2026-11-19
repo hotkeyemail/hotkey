@@ -15,7 +15,7 @@ inventory of dependencies in Cargo.lock or bun.lock.
 
 ## Adaptations
 
-The older repository supplied Button variants, Input, Text, Label, Spinner,
+The older repository supplied Button variants, Input, Label, Spinner,
 theme tokens and font assets. Components use the approved Base UI/cn stack;
 Dialog uses the native modal element. Command uses cmdk, and Sidebar keeps the
 fixed desktop subset of the Base Lyra source. Icons forward SVG attributes and

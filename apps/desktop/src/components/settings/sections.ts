@@ -1,4 +1,5 @@
 import {
+  FolderIcon as Folder,
   InfoIcon as Info,
   KeyboardIcon as Keyboard,
   PaletteIcon as Palette,
@@ -11,6 +12,7 @@ import {
 export type Section =
   | "general"
   | "accounts"
+  | "labels"
   | "appearance"
   | "shortcuts"
   | "privacy"
@@ -28,6 +30,12 @@ export const sections = [
     name: "Accounts",
     icon: UserRound,
     description: "Connected mail accounts.",
+  },
+  {
+    id: "labels",
+    name: "Labels",
+    icon: Folder,
+    description: "Create, rename and delete your labels.",
   },
   {
     id: "appearance",

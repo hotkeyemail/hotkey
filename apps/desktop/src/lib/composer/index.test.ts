@@ -3,6 +3,7 @@ import { DraftGoneError } from "../drafts";
 import { DesktopRequestError } from "../error";
 import {
   type ComposerSnapshot,
+  type DiscardDraft,
   DraftSaver,
   EMPTY_DRAFT,
   type SaveDraft,
@@ -51,7 +52,12 @@ function recordingSave() {
 }
 
 function newSaver(
-  options: { draftId?: string | null; draft?: typeof reply; save: SaveDraft },
+  options: {
+    draftId?: string | null;
+    draft?: typeof reply;
+    save: SaveDraft;
+    discard?: DiscardDraft;
+  },
   scheduler = manualScheduler(),
 ) {
   const snapshots: ComposerSnapshot[] = [];
@@ -60,6 +66,7 @@ function newSaver(
     draftId: options.draftId ?? null,
     draft: options.draft ?? EMPTY_DRAFT,
     save: options.save,
+    discard: options.discard,
     onChange: (snapshot) => snapshots.push(snapshot),
     schedule: scheduler.schedule,
   });
@@ -230,6 +237,88 @@ test("a draft that Rust no longer has is stored again as a new one", async () =>
 
   expect(saved).toEqual(["4", null]);
   expect(saver.snapshot().draftId).toBe("9");
+});
+
+test("changing the sending account stores the text there before discarding the old copy", async () => {
+  const calls: string[] = [];
+  const save: SaveDraft = async (draftId, draft, accountId) => {
+    calls.push(`save ${accountId} ${draftId} ${draft.body}`);
+    return draftId ?? "20";
+  };
+  const discard: DiscardDraft = async (accountId, draftId) => {
+    calls.push(`discard ${accountId} ${draftId}`);
+  };
+  const { saver } = newSaver({
+    save,
+    discard,
+    draftId: "4",
+    draft: { ...EMPTY_DRAFT, body: "Hello" },
+  });
+
+  expect(await saver.changeAccount(2)).toBeNull();
+
+  expect(calls).toEqual(["save 2 null Hello", "discard 1 4"]);
+  expect(saver.snapshot()).toMatchObject({ accountId: 2, draftId: "20", status: "stored" });
+  saver.edit({ ...EMPTY_DRAFT, body: "Hello again" });
+  await saver.flush();
+  expect(calls.at(-1)).toBe("save 2 20 Hello again");
+});
+
+test("a new account that cannot store the text leaves the message where it was", async () => {
+  const discarded: string[] = [];
+  const save: SaveDraft = async (_draftId, _draft, accountId) => {
+    if (accountId === 2) {
+      throw new DesktopRequestError("The account could not be reached.");
+    }
+    return "4";
+  };
+  const { saver } = newSaver({
+    save,
+    discard: async (_accountId, draftId) => {
+      discarded.push(draftId);
+    },
+    draftId: "4",
+    draft: { ...EMPTY_DRAFT, body: "Hello" },
+  });
+
+  const failure = await saver.changeAccount(2);
+
+  expect(failure).toBe("The account could not be reached.");
+  expect(discarded).toEqual([]);
+  expect(saver.snapshot()).toMatchObject({ accountId: 1, draftId: "4" });
+});
+
+test("a message that was never stored just moves, with nothing to discard", async () => {
+  const discarded: string[] = [];
+  const { save } = recordingSave();
+  const { saver } = newSaver({
+    save,
+    discard: async (_accountId, draftId) => {
+      discarded.push(draftId);
+    },
+  });
+
+  expect(await saver.changeAccount(2)).toBeNull();
+
+  expect(discarded).toEqual([]);
+  expect(saver.snapshot().accountId).toBe(2);
+});
+
+test("failing to discard the old copy still moves the message and says so", async () => {
+  const { save } = recordingSave();
+  const { saver } = newSaver({
+    save,
+    discard: async () => {
+      throw new DesktopRequestError("The old account is offline.");
+    },
+    draftId: "4",
+    draft: { ...EMPTY_DRAFT, body: "Hello" },
+  });
+
+  const problem = await saver.changeAccount(2);
+
+  expect(problem).toContain("earlier copy");
+  expect(saver.snapshot().accountId).toBe(2);
 });
 
 test("a disposed saver neither saves nor reports", async () => {

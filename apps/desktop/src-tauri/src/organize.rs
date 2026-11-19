@@ -17,6 +17,8 @@ pub enum Folder {
     Inbox,
     Archive,
     Trash,
+    /// Moving to Spam; moving to the Inbox marks a message as not spam.
+    Spam,
 }
 
 #[derive(Clone, Serialize, Deserialize, Type)]
@@ -78,6 +80,7 @@ impl From<Folder> for hotkey_engine::Folder {
             Folder::Inbox => Self::Inbox,
             Folder::Archive => Self::Archive,
             Folder::Trash => Self::Trash,
+            Folder::Spam => Self::Spam,
         }
     }
 }
@@ -335,6 +338,19 @@ mod tests {
             undo.change,
             Change::Undo { ref operation_id } if operation_id == "7"
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn spam_is_a_folder_on_the_wire_and_in_the_engine() -> Result<(), Box<dyn std::error::Error>> {
+        let request: OrganizeRequest = serde_json::from_str(
+            r#"{"accountId":2,"messageId":5,"change":{"kind":"move","folder":"spam"}}"#,
+        )?;
+        let command = hotkey_engine::Command::try_from(request).map_err(|_| "invalid request")?;
+        assert_eq!(
+            command.change,
+            hotkey_engine::Change::Move(hotkey_engine::Folder::Spam)
+        );
         Ok(())
     }
 }

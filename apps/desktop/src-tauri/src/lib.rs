@@ -7,6 +7,7 @@ mod commands;
 mod conversations;
 mod developer;
 mod drafts;
+mod labels;
 mod mailboxes;
 mod message;
 mod organize;
@@ -15,6 +16,7 @@ mod outgoing;
 mod persistence;
 mod preference_storage;
 mod preferences;
+mod quit_flush;
 mod reply;
 mod search;
 mod shortcut_config;
@@ -55,6 +57,9 @@ pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             message::request_message_body,
             mailboxes::mailboxes,
             mailboxes::mailbox_page,
+            labels::create_label,
+            labels::rename_label,
+            labels::delete_label,
             organize::organize_message,
             outbox::mail_outbox,
             outbox::resolve_mail_operation,
@@ -69,6 +74,8 @@ pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             outgoing::mark_sent,
             outgoing::discard_outgoing,
             reply::draft_reply,
+            quit_flush::set_quit_flush_ready,
+            quit_flush::finish_quit,
             preference_storage::load_preferences,
             preference_storage::save_preferences,
             search::search_mail,
@@ -78,7 +85,10 @@ pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             window_chrome::set_window_chrome,
             window_motion::window_ready
         ])
-        .events(tauri_specta::collect_events![MailChanged])
+        .events(tauri_specta::collect_events![
+            MailChanged,
+            quit_flush::QuitRequested
+        ])
         .error_handling(tauri_specta::ErrorHandlingMode::Result)
 }
 
@@ -232,6 +242,7 @@ pub fn run() -> Result<(), &'static str> {
         .manage(shortcuts::ShortcutStorage::default())
         .manage(window_motion::Opening::default())
         .manage(account_management::StatusWatchers::default())
+        .manage(quit_flush::QuitFlush::default())
         .setup(move |app| {
             use tauri::Manager;
             event_bindings.mount_events(app);
@@ -261,12 +272,39 @@ pub fn run() -> Result<(), &'static str> {
         .invoke_handler(invoke_handler)
         .build(tauri::generate_context!())
         .map_err(|_| "desktop startup failed")?
-        .run(|app, event| {
-            if matches!(event, tauri::RunEvent::Exit) {
-                shut_down_mail(app);
-            }
-        });
+        .run(handle_run_event);
     Ok(())
+}
+
+/// Closing the window or quitting waits for the page to save an unsaved draft (see
+/// `quit_flush`); the engine is shut down once the app really exits.
+fn handle_run_event(app: &tauri::AppHandle, event: tauri::RunEvent) {
+    use tauri::Manager;
+    match event {
+        tauri::RunEvent::WindowEvent {
+            label,
+            event: tauri::WindowEvent::CloseRequested { api, .. },
+            ..
+        } if label == "main" => {
+            if let Some(quit_flush) = app.try_state::<quit_flush::QuitFlush>()
+                && quit_flush::hold_for_page(app, &quit_flush)
+            {
+                api.prevent_close();
+            }
+        }
+        // `code` is set when the app itself asked to exit, which must not wait again.
+        tauri::RunEvent::ExitRequested {
+            code: None, api, ..
+        } => {
+            if let Some(quit_flush) = app.try_state::<quit_flush::QuitFlush>()
+                && quit_flush::hold_for_page(app, &quit_flush)
+            {
+                api.prevent_exit();
+            }
+        }
+        tauri::RunEvent::Exit => shut_down_mail(app),
+        _ => {}
+    }
 }
 
 /// How long workers get to finish a request before exit aborts them.

@@ -94,10 +94,25 @@ describe("keyboard resolution", () => {
     const resolver = new Resolver();
     expect(resolver.handle("g", list, config())).toEqual({
       consumed: true,
-      pending: ["g g", "g i"],
+      pending: ["g g", "g i", "g s", "g t", "g d", "g #", "g !"],
     });
     expect(resolver.handle("i", list, config()).command).toBe("inbox");
     expect(resolver.handle("i", list, config()).consumed).toBe(false);
+  });
+  test("go-to sequences reach each mailbox and the drafts list", () => {
+    const resolver = new Resolver();
+    const goTo = (key: string) => {
+      resolver.handle("g", list, config());
+      return resolver.handle(key, list, config()).command;
+    };
+    expect(goTo("s")).toBe("goStarred");
+    expect(goTo("t")).toBe("goSent");
+    expect(goTo("d")).toBe("goDrafts");
+    expect(goTo("#")).toBe("goTrash");
+    expect(goTo("!")).toBe("goSpam");
+  });
+  test("the default presets have no binding problems or conflicts", () => {
+    expect(configurationIssues(defaults)).toEqual([]);
   });
   test("mismatch is processed normally; Escape and reset cancel", () => {
     const resolver = new Resolver();

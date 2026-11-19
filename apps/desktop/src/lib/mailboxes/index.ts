@@ -87,7 +87,15 @@ const roleTitles: Record<MailboxRole, string> = {
 };
 
 /** The roles listed under the Inbox entry, in the order the sidebar shows them. */
-const navigationRoles: MailboxRole[] = ["starred", "sent", "drafts", "archive", "all", "trash"];
+const navigationRoles: MailboxRole[] = [
+  "starred",
+  "sent",
+  "drafts",
+  "archive",
+  "all",
+  "spam",
+  "trash",
+];
 
 /**
  * One sidebar entry below the Inbox. Drafts is not a mailbox page: Rust keeps the drafts
@@ -104,7 +112,7 @@ export type MailboxNavigation = {
 
 /**
  * The sidebar's view of an account's mailboxes. The Inbox has its own entry that does
- * not depend on the list, so it is left out; Spam is not a navigation entry yet. Drafts
+ * not depend on the list, so it is left out. Drafts
  * is always present because every account keeps drafts, whatever its provider lists.
  */
 export function mailboxNavigation(mailboxes: Mailbox_Serialize[]): MailboxNavigation {

@@ -26,8 +26,9 @@ fn role_mailboxes_from_rows(rows: Vec<RoleRow>) -> Result<RoleMailboxes, StoreEr
             Some(Role::Inbox) => roles.inbox = Some(id),
             Some(Role::Archive) => roles.archive = Some(id),
             Some(Role::Trash) => roles.trash = Some(id),
+            Some(Role::Spam) => roles.spam = Some(id),
             Some(Role::Starred) => roles.starred = Some(id),
-            Some(Role::Sent | Role::Drafts | Role::Spam | Role::All) => {
+            Some(Role::Sent | Role::Drafts | Role::All) => {
                 roles.other_roles.insert(id);
             }
             None => {}
@@ -144,5 +145,119 @@ impl AccountStore {
         rows.into_iter()
             .map(|row| Ok((row.provider_ref, MailboxId(id_from_column(row.mailbox_id)?))))
             .collect()
+    }
+
+    /// A label's provider reference, for a request to the provider. `None` when
+    /// there is no such mailbox, it has a role (a provider's own mailbox, never a
+    /// label) or it has no reference.
+    pub(crate) async fn label_reference(
+        &self,
+        mailbox: MailboxId,
+    ) -> Result<Option<String>, StoreError> {
+        let mailbox_id = i64::from(mailbox.0);
+        let reference = sqlx::query_scalar!(
+            "SELECT provider_ref FROM mailboxes WHERE mailbox_id = ? AND role IS NULL",
+            mailbox_id
+        )
+        .fetch_optional(&self.readers)
+        .await?;
+        Ok(reference.flatten())
+    }
+
+    /// Whether a mailbox other than `except` already has this name, ignoring case:
+    /// Gmail treats label names as case-insensitive.
+    pub(crate) async fn label_name_taken(
+        &self,
+        name: &str,
+        except: Option<MailboxId>,
+    ) -> Result<bool, StoreError> {
+        let except_id = except.map_or(0, |mailbox| i64::from(mailbox.0));
+        let found = sqlx::query_scalar!(
+            "SELECT mailbox_id FROM mailboxes
+             WHERE name = ?1 COLLATE NOCASE AND mailbox_id <> ?2 AND role IS NULL",
+            name,
+            except_id
+        )
+        .fetch_optional(&self.readers)
+        .await?;
+        Ok(found.is_some())
+    }
+
+    /// Stores a label the provider just created, returning its ID.
+    pub(crate) async fn add_label(
+        &self,
+        name: &str,
+        reference: &str,
+    ) -> Result<MailboxId, StoreError> {
+        let created = self
+            .add_mailboxes(&[NewMailbox {
+                name: name.to_owned(),
+                role: None,
+                provider_ref: Some(reference.to_owned()),
+            }])
+            .await?;
+        self.notify_change();
+        created.first().copied().ok_or(StoreError::Unavailable)
+    }
+
+    /// Renames a label, and only a label.
+    pub(crate) async fn rename_label(
+        &self,
+        mailbox: MailboxId,
+        name: &str,
+    ) -> Result<(), StoreError> {
+        let mailbox_id = i64::from(mailbox.0);
+        let mut guard = self.writer.lock().await;
+        let writer = open_writer(&mut guard)?;
+        sqlx::query!(
+            "UPDATE mailboxes SET name = ? WHERE mailbox_id = ? AND role IS NULL",
+            name,
+            mailbox_id
+        )
+        .execute(writer)
+        .await?;
+        drop(guard);
+        self.notify_change();
+        Ok(())
+    }
+
+    /// Removes a label and every use of it. Messages are untouched except that they
+    /// no longer carry the label; queued changes that mention it are dropped,
+    /// because the provider no longer has it.
+    pub(crate) async fn delete_label(&self, mailbox: MailboxId) -> Result<(), StoreError> {
+        let mailbox_id = i64::from(mailbox.0);
+        let mut guard = self.writer.lock().await;
+        let mut transaction = open_writer(&mut guard)?.begin().await?;
+        sqlx::query!(
+            "DELETE FROM message_mailboxes WHERE mailbox_id = ?1
+             AND EXISTS (SELECT 1 FROM mailboxes WHERE mailbox_id = ?1 AND role IS NULL)",
+            mailbox_id
+        )
+        .execute(&mut *transaction)
+        .await?;
+        sqlx::query!(
+            "DELETE FROM pending_deltas WHERE mailbox_id = ?1
+             AND EXISTS (SELECT 1 FROM mailboxes WHERE mailbox_id = ?1 AND role IS NULL)",
+            mailbox_id
+        )
+        .execute(&mut *transaction)
+        .await?;
+        sqlx::query!(
+            "DELETE FROM outbox_base_mailboxes WHERE mailbox_id = ?1
+             AND EXISTS (SELECT 1 FROM mailboxes WHERE mailbox_id = ?1 AND role IS NULL)",
+            mailbox_id
+        )
+        .execute(&mut *transaction)
+        .await?;
+        sqlx::query!(
+            "DELETE FROM mailboxes WHERE mailbox_id = ? AND role IS NULL",
+            mailbox_id
+        )
+        .execute(&mut *transaction)
+        .await?;
+        transaction.commit().await?;
+        drop(guard);
+        self.notify_change();
+        Ok(())
     }
 }

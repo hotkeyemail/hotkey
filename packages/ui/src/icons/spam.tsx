@@ -1,8 +1,8 @@
-// Remix Icon v4.6.0: icons/Media/notification-3-fill.svg; see packages/ui/LICENSE.
 import { cn } from "../lib";
 import type { IconProps } from "./types";
 
-export const BellIcon = (props: IconProps) => (
+/** An octagonal stop sign with an exclamation mark, for Spam. */
+export const SpamIcon = (props: IconProps) => (
   <svg
     {...props}
     aria-hidden={props["aria-label"] ? undefined : true}
@@ -13,7 +13,7 @@ export const BellIcon = (props: IconProps) => (
     viewBox="0 0 24 24"
     fill="currentColor"
   >
-    <title>{props["aria-label"] ?? "bell"}</title>
-    <path d="M20 17H22V19H2V17H4V10C4 5.58172 7.58172 2 12 2C16.4183 2 20 5.58172 20 10V17ZM9 21H15V23H9V21Z" />
+    <title>{props["aria-label"] ?? "spam"}</title>
+    <path fillRule="evenodd" d="M8 2h8l6 6v8l-6 6H8l-6-6V8l6-6Zm3 4v8h2V6h-2Zm0 10v2h2v-2h-2Z" />
   </svg>
 );
