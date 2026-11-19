@@ -1,6 +1,7 @@
 //! Thin Tauri transport adapter. Application behavior belongs to hotkey-engine.
 mod account_management;
 mod accounts;
+mod attention;
 mod commands;
 mod developer;
 mod drafts;
@@ -12,6 +13,7 @@ mod persistence;
 mod reply;
 mod shortcut_config;
 mod shortcuts;
+mod sync_control;
 #[cfg(test)]
 mod test_mail;
 mod window_chrome;
@@ -24,6 +26,12 @@ pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             commands::accounts,
             account_management::account_status,
             account_management::watch_account_status,
+            account_management::unwatch_account_status,
+            account_management::unsent_work,
+            attention::needs_attention,
+            sync_control::sync_snapshot,
+            sync_control::sync_account_now,
+            sync_control::set_downloads_paused,
             account_management::connect_account,
             account_management::cancel_connect_account,
             account_management::disconnect_account,
@@ -203,6 +211,7 @@ pub fn run() -> Result<(), &'static str> {
     tauri::Builder::default()
         .manage(shortcuts::ShortcutStorage::default())
         .manage(window_motion::Opening::default())
+        .manage(account_management::StatusWatchers::default())
         .setup(move |app| {
             use tauri::Manager;
             event_bindings.mount_events(app);

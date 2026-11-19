@@ -57,9 +57,9 @@ pub struct Message {
     pub(crate) mailbox_ids: Vec<u32>,
 }
 
-#[derive(Serialize, Type)]
+#[derive(Debug, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
-enum MailCoverage {
+pub(crate) enum MailCoverage {
     NotStarted,
     RecentHeaders,
     History,

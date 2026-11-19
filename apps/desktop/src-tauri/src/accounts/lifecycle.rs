@@ -193,7 +193,7 @@ impl AccountLifecycle {
                         return;
                     }
                     SyncEvent::Synchronized => {
-                        status.set_connection(id, Connection::Online);
+                        status.record_sync_success(id, unix_milliseconds());
                         return;
                     }
                     SyncEvent::Retrying => {
@@ -510,6 +510,15 @@ fn mail_profile(record: &AccountRecord) -> AccountProfile {
         },
         address: Some(record.email.clone()),
     }
+}
+
+/// The current time in Unix milliseconds; zero if the clock is before the epoch.
+fn unix_milliseconds() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .and_then(|elapsed| i64::try_from(elapsed.as_millis()).ok())
+        .unwrap_or_default()
 }
 
 fn attempt_target(target: Option<AccountId>) -> AttemptTarget {

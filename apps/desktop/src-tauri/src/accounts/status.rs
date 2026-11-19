@@ -42,6 +42,7 @@ struct Entry {
     connection: Connection,
     sync_failed: bool,
     sync_activity: Option<SyncActivity>,
+    last_synced_at: Option<i64>,
     attempt_in_progress: bool,
 }
 
@@ -58,6 +59,7 @@ impl Entry {
             connection: self.connection,
             sync_failed: self.sync_failed,
             sync_activity: self.sync_activity,
+            last_synced_at: self.last_synced_at,
             remote_revocation_pending: self.remote_revocation_pending,
         }
     }
@@ -129,6 +131,7 @@ impl StatusHub {
                     connection,
                     sync_failed: previous.is_some_and(|entry| entry.sync_failed),
                     sync_activity: previous.and_then(|entry| entry.sync_activity),
+                    last_synced_at: previous.and_then(|entry| entry.last_synced_at),
                     attempt_in_progress,
                 },
             );
@@ -156,6 +159,17 @@ impl StatusHub {
                 entry.connection = Connection::Checking;
                 entry.sync_failed = false;
                 entry.sync_activity = None;
+            }
+        });
+    }
+
+    /// A synchronization pass completed at `completed_at` (Unix milliseconds): the
+    /// provider is reachable and mail is current as of that moment.
+    pub(super) fn record_sync_success(&self, id: AccountId, completed_at: i64) {
+        self.change(|state| {
+            if let Some(entry) = state.accounts.get_mut(&id) {
+                entry.connection = Connection::Online;
+                entry.last_synced_at = Some(completed_at);
             }
         });
     }

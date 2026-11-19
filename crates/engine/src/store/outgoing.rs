@@ -417,6 +417,17 @@ impl AccountStore {
         .await?)
     }
 
+    /// How many messages have this delivery state ('failed' or 'uncertain'). Runtime
+    /// SQL because the state is a parameter; it is never user input.
+    pub(crate) async fn outgoing_count_in_state(&self, state: &str) -> Result<u32, StoreError> {
+        let count: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM outgoing_messages WHERE status = ?")
+                .bind(state)
+                .fetch_one(&self.readers)
+                .await?;
+        u32::try_from(count).map_err(|_| StoreError::Corrupt)
+    }
+
     /// Unsent messages: waiting, in flight, refused or uncertain.
     pub(crate) async fn unsent_message_count(&self) -> Result<u32, StoreError> {
         let count = sqlx::query_scalar!(

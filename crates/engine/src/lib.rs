@@ -29,7 +29,7 @@ pub use outgoing::{
     DEFAULT_UNDO_WINDOW, Draft, OutgoingEntry, OutgoingId, OutgoingState, RestoredDraft,
 };
 pub use page::{Page, PageCursor, PagePosition, PageRequest};
-pub use registry::{AccountProfile, UnsentWork};
+pub use registry::{AccountProfile, NeedsAttention, UnsentWork};
 pub use reply::ReplyMode;
 pub use search::{MAX_SEARCH_RESULTS, SearchResults};
 pub use store::database;

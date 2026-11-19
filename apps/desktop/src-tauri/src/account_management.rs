@@ -7,6 +7,8 @@ use hotkey_engine::{
     AccountId,
     account::{self as engine, RemoteRevocation as EngineRevocation},
 };
+use std::collections::BTreeMap;
+
 use serde::Serialize;
 use specta::Type;
 use tauri::{State, ipc::Channel};
@@ -71,6 +73,9 @@ pub struct AccountStatus {
     connection: Connection,
     sync_failed: bool,
     sync_activity: Option<SyncActivity>,
+    /// Unix milliseconds of the last completed pass this session, as a string to
+    /// preserve the integer; `null` before the first pass completes.
+    last_synced_at: Option<String>,
     remote_revocation_pending: bool,
 }
 
@@ -137,6 +142,7 @@ impl From<&engine::AccountStatus> for AccountStatus {
             connection: status.connection.into(),
             sync_failed: status.sync_failed,
             sync_activity: status.sync_activity.map(Into::into),
+            last_synced_at: status.last_synced_at.map(|moment| moment.to_string()),
             remote_revocation_pending: status.remote_revocation_pending,
         }
     }
@@ -189,8 +195,53 @@ pub async fn account_status(
     Ok(StatusSnapshot::from(&accounts.status().snapshot()))
 }
 
-/// Sends the current snapshot, then every later change, until the frontend closes
-/// the channel.
+/// The running status listeners, so each can be stopped when its webview listener
+/// goes away. A listener that outlived its page would keep a task and a channel
+/// subscription alive for the whole session.
+#[derive(Default)]
+pub struct StatusWatchers {
+    next_id: std::sync::atomic::AtomicU32,
+    running: std::sync::Mutex<BTreeMap<u32, tauri::async_runtime::JoinHandle<()>>>,
+}
+
+impl StatusWatchers {
+    fn start(&self, task: tauri::async_runtime::JoinHandle<()>) -> u32 {
+        let id = self
+            .next_id
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let mut running = self
+            .running
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        // Listeners that ended on their own (a closed hub or a failed send) are
+        // dropped here, so the table cannot grow across many page loads.
+        running.retain(|_, task| !is_finished(task));
+        running.insert(id, task);
+        id
+    }
+
+    /// Stops the listener. Unknown or already finished listeners are ignored.
+    fn stop(&self, id: u32) {
+        let task = self
+            .running
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&id);
+        if let Some(task) = task {
+            task.abort();
+        }
+    }
+}
+
+fn is_finished(task: &tauri::async_runtime::JoinHandle<()>) -> bool {
+    match task {
+        tauri::async_runtime::JoinHandle::Tokio(handle) => handle.is_finished(),
+    }
+}
+
+/// Sends the current snapshot, then every later change, until the frontend stops it
+/// with [`unwatch_account_status`] or the webview goes away. Returns the listener's
+/// ID for that call.
 ///
 /// Only the latest snapshot is kept for a slow listener, so memory stays bounded.
 /// A listener whose webview has gone away is dropped at its next change.
@@ -199,11 +250,12 @@ pub async fn account_status(
 pub async fn watch_account_status(
     on_update: Channel<StatusSnapshot>,
     accounts: State<'_, AccountLifecycle>,
-) -> Result<(), AccountError> {
+    watchers: State<'_, StatusWatchers>,
+) -> Result<u32, AccountError> {
     // Subscribing before sending guarantees no change falls between the first
     // snapshot and later updates.
     let mut receiver = accounts.status().subscribe();
-    tauri::async_runtime::spawn(async move {
+    let task = tauri::async_runtime::spawn(async move {
         loop {
             let snapshot = StatusSnapshot::from(&*receiver.borrow_and_update());
             if on_update.send(snapshot).is_err() {
@@ -214,6 +266,17 @@ pub async fn watch_account_status(
             }
         }
     });
+    Ok(watchers.start(task))
+}
+
+/// Stops a listener started by [`watch_account_status`].
+#[tauri::command]
+#[specta::specta]
+pub async fn unwatch_account_status(
+    listener_id: u32,
+    watchers: State<'_, StatusWatchers>,
+) -> Result<(), AccountError> {
+    watchers.stop(listener_id);
     Ok(())
 }
 
@@ -257,4 +320,78 @@ pub async fn remove_account(
     accounts: State<'_, AccountLifecycle>,
 ) -> Result<RemoteRevocation, AccountError> {
     Ok(accounts.remove(AccountId(account_id)).await?.into())
+}
+
+/// Local work that removing an account would destroy.
+#[derive(Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct UnsentWork {
+    /// Organizing changes the provider has not confirmed.
+    pending_operations: u32,
+    /// Messages not yet sent: waiting, sending, refused or uncertain.
+    unsent_messages: u32,
+    /// Drafts the provider does not hold as last written.
+    unsynced_drafts: u32,
+}
+
+/// What removing the account would lose, for the confirmation. Reads the local
+/// database only. Fails with `sourceUnavailable` when the mail cannot be opened,
+/// in which case the loss is unknown and the interface must say so.
+#[tauri::command]
+#[specta::specta]
+pub async fn unsent_work(
+    account_id: u32,
+    engine: State<'_, std::sync::Arc<hotkey_engine::Engine>>,
+) -> Result<UnsentWork, crate::commands::CommandError> {
+    let work = engine.unsent_work(AccountId(account_id)).await?;
+    Ok(UnsentWork {
+        pending_operations: work.pending_operations,
+        unsent_messages: work.unsent_messages,
+        unsynced_drafts: work.unsynced_drafts,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::accounts::StatusSnapshot as HubSnapshot;
+
+    /// A stand-in for a listener: it holds a subscription the way the real one does.
+    fn listener_holding(
+        receiver: tokio::sync::watch::Receiver<HubSnapshot>,
+    ) -> tauri::async_runtime::JoinHandle<()> {
+        tauri::async_runtime::spawn(async move {
+            let _subscription = receiver;
+            std::future::pending::<()>().await;
+        })
+    }
+
+    #[tokio::test]
+    async fn stopping_a_listener_releases_its_subscription() {
+        let (hub, _) = tokio::sync::watch::channel(HubSnapshot {
+            revision: 0,
+            accounts: Vec::new(),
+            new_account_attempt_active: false,
+        });
+        let watchers = StatusWatchers::default();
+        let listener = watchers.start(listener_holding(hub.subscribe()));
+        let other = watchers.start(listener_holding(hub.subscribe()));
+        assert_ne!(listener, other);
+        assert_eq!(hub.receiver_count(), 2);
+
+        watchers.stop(listener);
+        // Aborting is asynchronous: wait until the task has dropped its receiver.
+        for _ in 0..100 {
+            if hub.receiver_count() == 1 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+
+        assert_eq!(hub.receiver_count(), 1, "only the other listener remains");
+        // Stopping twice, or an unknown listener, is harmless.
+        watchers.stop(listener);
+        watchers.stop(u32::MAX);
+        watchers.stop(other);
+    }
 }

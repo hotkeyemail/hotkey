@@ -673,6 +673,15 @@ impl AccountStore {
         Ok(Some(id))
     }
 
+    /// Operations the provider refused, which only the person can retry or discard.
+    pub(crate) async fn failed_operation_count(&self) -> Result<u32, StoreError> {
+        let count: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM pending_operations WHERE status = 'failed'")
+                .fetch_one(&self.readers)
+                .await?;
+        u32::try_from(count).map_err(|_| StoreError::Corrupt)
+    }
+
     /// How many recorded operations the provider has not confirmed yet.
     pub(crate) async fn pending_operation_count(&self) -> Result<u32, StoreError> {
         let count =

@@ -140,9 +140,11 @@ async fn a_refused_message_fails_and_can_be_edited_or_sent_again() -> TestResult
         Some(OutgoingState::Failed)
     );
 
-    // A refusal is not retried by itself.
+    // A refusal is not retried by itself, and waits for the person.
     pass(&test.engine, &provider).await?;
     assert_eq!(provider.send_attempts().len(), 1);
+    let attention = test.engine.needs_attention(ACCOUNT).await?;
+    assert_eq!((attention.failed_messages, attention.total()), (1, 1));
 
     test.engine.send_again(ACCOUNT, entry.id).await?;
     pass(&test.engine, &provider).await?;
@@ -228,6 +230,13 @@ async fn a_message_that_may_not_have_gone_out_is_uncertain_and_never_resent() ->
     assert_eq!(
         state_of(&test.engine, entry.id).await?,
         Some(OutgoingState::Uncertain)
+    );
+    assert_eq!(
+        test.engine
+            .needs_attention(ACCOUNT)
+            .await?
+            .uncertain_messages,
+        1
     );
     // Further passes look again but never send again.
     pass(&test.engine, &provider).await?;

@@ -94,6 +94,13 @@ export const catalog: Command[] = [
   { id: "markUnread", title: "Mark as unread", contexts: ["inbox"], repeat: false },
   { id: "undo", title: "Undo last change", contexts: ["inbox"], repeat: false },
   {
+    id: "syncNow",
+    title: "Check for new mail",
+    aliases: ["sync", "refresh", "fetch"],
+    contexts: ["global"],
+    repeat: false,
+  },
+  {
     id: "send",
     title: "Send message",
     contexts: ["compose"],
@@ -178,6 +185,7 @@ const common: Partial<Record<CommandId, string[]>> = {
   first: ["Home"],
   last: ["End"],
   send: ["Mod+Enter"],
+  syncNow: ["Mod+Shift+s"],
   // Bulleted lists, numbered lists and quotes ship unbound: Shift+digit is encoded as
   // the produced character, which differs between keyboard layouts. Users can still
   // bind them in settings.

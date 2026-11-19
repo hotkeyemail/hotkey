@@ -145,6 +145,9 @@ pub struct AccountStatus {
     /// The current sync worker stopped after a permanent failure.
     pub sync_failed: bool,
     pub sync_activity: Option<crate::SyncActivity>,
+    /// When a synchronization pass last completed in this session, in Unix
+    /// milliseconds. `None` until the first pass completes.
+    pub last_synced_at: Option<i64>,
     /// The provider has not confirmed that this account's credentials were revoked.
     pub remote_revocation_pending: bool,
 }
@@ -159,6 +162,7 @@ impl fmt::Debug for AccountStatus {
             .field("connection", &self.connection)
             .field("sync_failed", &self.sync_failed)
             .field("sync_activity", &self.sync_activity)
+            .field("last_synced_at", &self.last_synced_at)
             .field("remote_revocation_pending", &self.remote_revocation_pending)
             .finish()
     }
@@ -258,6 +262,7 @@ mod tests {
             connection: Connection::Checking,
             sync_failed: false,
             sync_activity: None,
+            last_synced_at: None,
             remote_revocation_pending: false,
         };
         assert!(!format!("{status:?}").contains("person@example.invalid"));

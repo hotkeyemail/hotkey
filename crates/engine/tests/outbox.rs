@@ -156,8 +156,16 @@ async fn a_failure_rolls_back_its_effect_and_blocks_only_its_own_target() -> Tes
                 .map(|entry| entry.state),
             Some(OperationState::Failed)
         );
+        assert_eq!(
+            test.engine
+                .needs_attention(ACCOUNT)
+                .await?
+                .failed_operations,
+            1
+        );
         test.engine.retry_operation(ACCOUNT, failed).await?;
         synchronize(&test.engine, &provider).await?;
+        assert_eq!(test.engine.needs_attention(ACCOUNT).await?.total(), 0);
         let message = test.engine.message(ACCOUNT, target.message_id).await?;
         assert_eq!(message.state.folder, Folder::Archive);
         assert!(!message.state.unread);

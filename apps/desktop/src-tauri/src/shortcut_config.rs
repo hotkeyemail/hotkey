@@ -32,6 +32,7 @@ pub enum ShortcutCommandId {
     MarkRead,
     MarkUnread,
     Undo,
+    SyncNow,
     Send,
     ToggleBold,
     ToggleItalic,

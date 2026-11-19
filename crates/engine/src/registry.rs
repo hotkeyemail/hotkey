@@ -33,7 +33,42 @@ pub struct UnsentWork {
     pub unsynced_drafts: u32,
 }
 
+/// Work that stopped and waits for the person, for a persistent indicator. Nothing
+/// here retries by itself.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct NeedsAttention {
+    /// Organizing operations the provider refused: retry or discard.
+    pub failed_operations: u32,
+    /// Messages the provider refused: nothing was sent.
+    pub failed_messages: u32,
+    /// Messages that may or may not have been sent.
+    pub uncertain_messages: u32,
+}
+
+impl NeedsAttention {
+    /// Everything waiting on the person.
+    #[must_use]
+    pub fn total(&self) -> u32 {
+        self.failed_operations
+            .saturating_add(self.failed_messages)
+            .saturating_add(self.uncertain_messages)
+    }
+}
+
 impl Engine {
+    /// Counts the work of the account that is stuck until the person decides.
+    ///
+    /// # Errors
+    /// Returns `UnknownAccount` or `SourceUnavailable`.
+    pub async fn needs_attention(&self, id: AccountId) -> Result<NeedsAttention, Error> {
+        let store = self.find_account(id)?.store_or_unavailable()?;
+        Ok(NeedsAttention {
+            failed_operations: store.failed_operation_count().await?,
+            failed_messages: store.outgoing_count_in_state("failed").await?,
+            uncertain_messages: store.outgoing_count_in_state("uncertain").await?,
+        })
+    }
+
     /// Opens the account's mail, creating its storage on first use, or updates the
     /// profile of an account that is already open.
     ///

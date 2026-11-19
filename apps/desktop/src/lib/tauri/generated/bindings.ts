@@ -10,13 +10,33 @@ export const commands = {
 	/**  The current status of every account. */
 	accountStatus: (options?: InvokeOptions) => typedError<StatusSnapshot_Serialize, AccountError>(__TAURI_INVOKE("account_status", undefined, options)),
 	/**
-	 *  Sends the current snapshot, then every later change, until the frontend closes
-	 *  the channel.
+	 *  Sends the current snapshot, then every later change, until the frontend stops it
+	 *  with [`unwatch_account_status`] or the webview goes away. Returns the listener's
+	 *  ID for that call.
 	 * 
 	 *  Only the latest snapshot is kept for a slow listener, so memory stays bounded.
 	 *  A listener whose webview has gone away is dropped at its next change.
 	 */
-	watchAccountStatus: (onUpdate: Channel<StatusSnapshot_Deserialize>, options?: InvokeOptions) => typedError<null, AccountError>(__TAURI_INVOKE("watch_account_status", { onUpdate }, options)),
+	watchAccountStatus: (onUpdate: Channel<StatusSnapshot_Deserialize>, options?: InvokeOptions) => typedError<number, AccountError>(__TAURI_INVOKE("watch_account_status", { onUpdate }, options)),
+	/**  Stops a listener started by [`watch_account_status`]. */
+	unwatchAccountStatus: (listenerId: number, options?: InvokeOptions) => typedError<null, AccountError>(__TAURI_INVOKE("unwatch_account_status", { listenerId }, options)),
+	/**
+	 *  What removing the account would lose, for the confirmation. Reads the local
+	 *  database only. Fails with `sourceUnavailable` when the mail cannot be opened,
+	 *  in which case the loss is unknown and the interface must say so.
+	 */
+	unsentWork: (accountId: number, options?: InvokeOptions) => typedError<UnsentWork, CommandError>(__TAURI_INVOKE("unsent_work", { accountId }, options)),
+	/**  Reads local databases only. */
+	needsAttention: (options?: InvokeOptions) => typedError<AccountAttention[], CommandError>(__TAURI_INVOKE("needs_attention", undefined, options)),
+	/**  Reads the local database only; it never contacts the provider. */
+	syncSnapshot: (accountId: number, options?: InvokeOptions) => typedError<SyncSnapshot, CommandError>(__TAURI_INVOKE("sync_snapshot", { accountId }, options)),
+	/**  Asks the account's worker to check for mail now instead of waiting. */
+	syncAccountNow: (accountId: number, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("sync_account_now", { accountId }, options)),
+	/**
+	 *  Pauses or resumes downloading recent and older mail. New mail and queued changes
+	 *  keep syncing while paused.
+	 */
+	setDownloadsPaused: (accountId: number, paused: boolean, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("set_downloads_paused", { accountId, paused }, options)),
 	/**
 	 *  Connects a new account (`null`) or reconnects an existing one. Resolves only
 	 *  once credentials and account metadata are both stored.
@@ -108,6 +128,17 @@ export type Account = {
 	supportsLabels: boolean,
 };
 
+/**  Work of one account that is stuck until the person decides. */
+export type AccountAttention = {
+	accountId: number,
+	/**  Organizing changes the provider refused: retry or discard. */
+	failedOperations: number,
+	/**  Messages the provider refused. Nothing was sent. */
+	failedMessages: number,
+	/**  Messages that may or may not have been sent. */
+	uncertainMessages: number,
+};
+
 export type AccountError = { kind: "accountNotFound" } | { kind: "identityMismatch" } | { kind: "authorizationDenied" } | { kind: "authorizationTimedOut" } | { kind: "authorizationCancelled" } | { kind: "providerUnavailable" } | { kind: "providerFailed" } | { kind: "credentialStoreUnavailable" } | { kind: "storageUnavailable" };
 
 export type AccountStatus = AccountStatus_Serialize | AccountStatus_Deserialize;
@@ -119,6 +150,11 @@ export type AccountStatus_Deserialize = {
 	connection: Connection,
 	syncFailed: boolean,
 	syncActivity?: SyncActivity | null,
+	/**
+	 *  Unix milliseconds of the last completed pass this session, as a string to
+	 *  preserve the integer; `null` before the first pass completes.
+	 */
+	lastSyncedAt?: string | null,
 	remoteRevocationPending: boolean,
 };
 
@@ -129,6 +165,11 @@ export type AccountStatus_Serialize = {
 	connection: Connection,
 	syncFailed: boolean,
 	syncActivity: SyncActivity | null,
+	/**
+	 *  Unix milliseconds of the last completed pass this session, as a string to
+	 *  preserve the integer; `null` before the first pass completes.
+	 */
+	lastSyncedAt: string | null,
 	remoteRevocationPending: boolean,
 };
 
@@ -414,7 +455,7 @@ export type RestoredDraft_Serialize = {
 	draft: Draft_Serialize,
 };
 
-export type ShortcutCommandId = "exitSettings" | "listTop" | "toggleSidebar" | "commands" | "compose" | "settings" | "shortcuts" | "inbox" | "filter" | "next" | "previous" | "first" | "last" | "reply" | "replyAll" | "forward" | "star" | "archive" | "trash" | "toggleRead" | "markRead" | "markUnread" | "undo" | "send" | "toggleBold" | "toggleItalic" | "insertLink" | "toggleInlineCode" | "toggleBulletedList" | "toggleNumberedList" | "toggleQuote" | "indentListItem" | "outdentListItem";
+export type ShortcutCommandId = "exitSettings" | "listTop" | "toggleSidebar" | "commands" | "compose" | "settings" | "shortcuts" | "inbox" | "filter" | "next" | "previous" | "first" | "last" | "reply" | "replyAll" | "forward" | "star" | "archive" | "trash" | "toggleRead" | "markRead" | "markUnread" | "undo" | "syncNow" | "send" | "toggleBold" | "toggleItalic" | "insertLink" | "toggleInlineCode" | "toggleBulletedList" | "toggleNumberedList" | "toggleQuote" | "indentListItem" | "outdentListItem";
 
 export type ShortcutConfig = {
 	version: number,
@@ -452,6 +493,31 @@ export type StatusSnapshot_Serialize = {
 };
 
 export type SyncActivity = "checkingMailboxes" | "checkingForChanges" | "downloadingInbox" | "reconcilingMailbox" | "downloadingRecentHeaders" | "downloadingBodies" | "downloadingOlderMail" | "waitingForNextCheck" | "downloadsPaused";
+
+/**
+ *  How far the account's mail has been downloaded. What the worker is doing right
+ *  now, and when it last finished, arrive with the account status.
+ */
+export type SyncSnapshot = {
+	coverage: MailCoverage,
+	/**
+	 *  Messages stored on this device. The provider does not say how many remain,
+	 *  so this is a count, not a fraction.
+	 */
+	storedMessages: number,
+	/**  The person paused downloading recent and older mail. */
+	downloadsPaused: boolean,
+};
+
+/**  Local work that removing an account would destroy. */
+export type UnsentWork = {
+	/**  Organizing changes the provider has not confirmed. */
+	pendingOperations: number,
+	/**  Messages not yet sent: waiting, sending, refused or uncertain. */
+	unsentMessages: number,
+	/**  Drafts the provider does not hold as last written. */
+	unsyncedDrafts: number,
+};
 
 export type WindowChrome = 
 /**  Blurred glass behind the webview's panel, without window buttons. */
