@@ -15,10 +15,12 @@ mod events;
 mod import;
 mod page_walk;
 mod pass;
+mod sending;
 mod settings;
 mod worker;
 
 pub use events::{SyncActivity, SyncCoverage, SyncEvent, SyncFailure, SyncObserver};
+pub(crate) use sending::now_ms;
 pub use settings::SyncSettings;
 pub(crate) use worker::Worker;
 

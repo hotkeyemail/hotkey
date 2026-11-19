@@ -80,6 +80,35 @@ pub fn parse_address_list(text: &str) -> Result<Vec<Address>, AddressError> {
     Ok(addresses)
 }
 
+/// Writes addresses the way a person types them, so [`parse_address_list`] reads
+/// them back unchanged: `Name <a@b.c>`, quoting names that hold punctuation.
+pub fn format_address_list(addresses: &[Address]) -> String {
+    let entries: Vec<String> = addresses.iter().map(format_address).collect();
+    entries.join(", ")
+}
+
+fn format_address(address: &Address) -> String {
+    let Some(name) = &address.name else {
+        return address.address.clone();
+    };
+    let is_plain = name
+        .chars()
+        .all(|character| character.is_alphanumeric() || character == ' ');
+    if is_plain {
+        return format!("{name} <{}>", address.address);
+    }
+    let mut quoted = String::with_capacity(name.len() + 2);
+    quoted.push('"');
+    for character in name.chars() {
+        if matches!(character, '"' | '\\') {
+            quoted.push('\\');
+        }
+        quoted.push(character);
+    }
+    quoted.push('"');
+    format!("{quoted} <{}>", address.address)
+}
+
 /// Whether `address` is acceptable as an addr-spec: exactly one `@` with
 /// non-empty text on both sides, and no character for which
 /// [`is_forbidden_in_address`] holds. This is deliberately looser than RFC 5322
@@ -254,6 +283,19 @@ mod tests {
                 bare("cy@example.test"),
             ])
         );
+    }
+
+    #[test]
+    fn formatted_lists_read_back_unchanged() {
+        let addresses = vec![
+            named("Ana Silva", "ana@example.test"),
+            named("Silva, \"Ben\" \\ Jr.", "ben@example.test"),
+            named("Zoë", "zoe@example.test"),
+            bare("cy@example.test"),
+        ];
+        let formatted = format_address_list(&addresses);
+        assert_eq!(parse_address_list(&formatted), Ok(addresses));
+        assert_eq!(format_address_list(&[]), "");
     }
 
     #[test]

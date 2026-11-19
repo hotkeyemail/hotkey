@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use hotkey_engine::{
     AccountId, AccountProfile, Capabilities, Engine, MailboxId, MessageId, MessageTarget,
-    NewMailbox, NewMessage, Role,
+    NewMailbox, NewMessage, ReplyHeaders, Role,
 };
 
 pub type TestResult = Result<(), Box<dyn StdError>>;
@@ -37,6 +37,7 @@ pub fn profile(label: &str, capabilities: Capabilities) -> AccountProfile {
         label: label.into(),
         provider_label: "Test".into(),
         capabilities,
+        address: Some("me@example.test".into()),
     }
 }
 
@@ -53,6 +54,7 @@ pub fn synthetic_message(index: u32, account_label: &str, mailboxes: &[MailboxId
         provider_thread: None,
         location: None,
         rfc_message_id: None,
+        reply_headers: ReplyHeaders::default(),
     }
 }
 

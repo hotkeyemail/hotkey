@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT outgoing_id AS \"id!\", rfc_message_id FROM outgoing_messages\n               WHERE status = 'sending' ORDER BY outgoing_id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "outgoing_messages",
+            "name": "outgoing_id"
+          }
+        }
+      },
+      {
+        "name": "rfc_message_id",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "outgoing_messages",
+            "name": "rfc_message_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "75c2229ba147dd378e67c8ea394e581d4dccfe21bbdb821203c9b3e10e5174b5"
+}

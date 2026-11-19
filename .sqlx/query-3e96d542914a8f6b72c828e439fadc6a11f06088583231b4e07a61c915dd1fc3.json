@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM outgoing_messages\n                 WHERE status = 'sent' AND outgoing_id NOT IN\n                     (SELECT outgoing_id FROM outgoing_messages WHERE status = 'sent'\n                      ORDER BY outgoing_id DESC LIMIT ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "3e96d542914a8f6b72c828e439fadc6a11f06088583231b4e07a61c915dd1fc3"
+}

@@ -122,6 +122,25 @@ impl AccountStore {
         row.map(|row| message_from_row(row, &roles)).transpose()
     }
 
+    /// What replying to or forwarding a message needs, or `None` when it is gone.
+    pub(crate) async fn reply_context(
+        &self,
+        id: MessageId,
+    ) -> Result<Option<ReplyContext>, StoreError> {
+        let message_id = i64::from(id.0);
+        Ok(sqlx::query_as!(
+            ReplyContext,
+            r#"SELECT messages.sender, messages.subject, messages.body,
+                      messages.rfc_message_id, messages.reply_to, messages.reply_recipients,
+                      messages.thread_references, threads.provider_ref AS thread_ref
+               FROM messages JOIN threads ON threads.thread_id = messages.thread_id
+               WHERE messages.message_id = ?"#,
+            message_id
+        )
+        .fetch_optional(&self.readers)
+        .await?)
+    }
+
     /// Inserts a header-only message atomically with its incomplete marker.
     pub(crate) async fn add_header(&self, message: &NewMessage) -> Result<(), Error> {
         let location = message.location.as_ref().ok_or(Error::SourceUnavailable)?;
@@ -149,17 +168,22 @@ impl AccountStore {
         reference: &str,
         parsed: &crate::mime::ParsedMessage,
     ) -> Result<(), StoreError> {
+        let reply = StoredReplyHeaders::of(&crate::ReplyHeaders::of(parsed));
         let mut guard = self.writer.lock().await;
         let writer = open_writer(&mut guard)?;
         let completed = sqlx::query!(
             "UPDATE messages
-             SET sender = ?, subject = ?, body = ?, rfc_message_id = ?, body_complete = 1
+             SET sender = ?, subject = ?, body = ?, rfc_message_id = ?, body_complete = 1,
+                 reply_to = ?, reply_recipients = ?, thread_references = ?
              WHERE message_id = (SELECT message_id FROM message_locations
                                  WHERE scope = ? AND reference = ?)",
             parsed.sender,
             parsed.subject,
             parsed.body,
             parsed.message_id,
+            reply.reply_to,
+            reply.recipients,
+            reply.references,
             scope,
             reference
         )
@@ -170,6 +194,39 @@ impl AccountStore {
             self.notify_change();
         }
         Ok(())
+    }
+}
+
+/// A stored message as a reply or forward sees it. Message content: no `Debug`.
+pub(crate) struct ReplyContext {
+    pub sender: String,
+    pub subject: String,
+    pub body: String,
+    pub rfc_message_id: Option<String>,
+    /// An address list as typed (see migration 0010).
+    pub reply_to: String,
+    pub reply_recipients: String,
+    /// Message-IDs separated by spaces, oldest first.
+    pub thread_references: String,
+    /// The provider's thread, to file a reply in.
+    pub thread_ref: Option<String>,
+}
+
+/// Reply headers in their column form (see migration 0010).
+struct StoredReplyHeaders {
+    reply_to: String,
+    recipients: String,
+    references: String,
+}
+
+impl StoredReplyHeaders {
+    fn of(headers: &crate::ReplyHeaders) -> Self {
+        Self {
+            reply_to: crate::mime::format_address_list(&headers.reply_to),
+            recipients: crate::mime::format_address_list(&headers.recipients),
+            // Parsed identifiers never contain whitespace, so a space separates them.
+            references: headers.references.join(" "),
+        }
     }
 }
 
@@ -214,11 +271,12 @@ pub(super) async fn add_message(
     let thread_id = thread_for(transaction, message.provider_thread.as_deref()).await?;
     let unread = i64::from(message.unread);
     let body_complete = body.as_column();
+    let reply = StoredReplyHeaders::of(&message.reply_headers);
     let message_id = sqlx::query_scalar!(
         r#"INSERT INTO messages
                (thread_id, received_at, sender, subject, body, unread, rfc_message_id,
-                body_complete)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                body_complete, reply_to, reply_recipients, thread_references)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            RETURNING message_id AS "message_id!""#,
         thread_id,
         message.received_at,
@@ -227,7 +285,10 @@ pub(super) async fn add_message(
         message.body,
         unread,
         message.rfc_message_id,
-        body_complete
+        body_complete,
+        reply.reply_to,
+        reply.recipients,
+        reply.references
     )
     .fetch_one(&mut **transaction)
     .await?;

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE outgoing_messages SET status = 'scheduled', send_after = ?\n             WHERE outgoing_id = ? AND status IN ('failed', 'uncertain')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "a00e8e9a6083e1969e7fa9172f872aab70da69e8ad0f5916555edfea0cd628d9"
+}

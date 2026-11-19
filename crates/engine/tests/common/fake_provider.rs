@@ -61,6 +61,30 @@ struct State {
     reject_next_apply: bool,
     lose_next_reply: bool,
     applied: Vec<(String, Vec<RemoteDelta>)>,
+    sending_enabled: bool,
+    /// How the next sends behave, in order; then `SendBehavior::Accept`.
+    send_script: std::collections::VecDeque<SendBehavior>,
+    /// Message-IDs the fake has actually delivered, in order.
+    delivered: Vec<String>,
+    /// Raw messages handed to `send`, delivered or not.
+    send_attempts: Vec<Vec<u8>>,
+    /// Lookups that report "not found" even for delivered mail, like a provider
+    /// whose search has not caught up yet.
+    lagging_lookups: u32,
+    lookups: u32,
+}
+
+/// How one `send` call behaves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SendBehavior {
+    Accept,
+    Refuse,
+    /// Not ready (no token): certainly not sent.
+    NotSent,
+    /// Delivers, then the reply is lost: the engine sees an unknown outcome.
+    DeliverThenLoseReply,
+    /// The connection fails before delivery: the engine sees an unknown outcome.
+    FailBeforeDelivery,
 }
 
 pub struct FakeProvider {
@@ -179,6 +203,34 @@ impl FakeProvider {
         self.with_state(|state| state.oldest_valid_cursor = state.version + 1);
     }
 
+    pub fn enable_sending(&self) {
+        self.with_state(|state| state.sending_enabled = true);
+    }
+
+    /// Queues how the next `send` calls behave.
+    pub fn script_sends(&self, behaviors: &[SendBehavior]) {
+        self.with_state(|state| state.send_script.extend(behaviors.iter().copied()));
+    }
+
+    /// The next `lookups` sent-mail searches miss even delivered mail.
+    pub fn lag_sent_lookups(&self, lookups: u32) {
+        self.with_state(|state| state.lagging_lookups = lookups);
+    }
+
+    /// Message-IDs actually delivered, in order.
+    pub fn delivered(&self) -> Vec<String> {
+        self.with_state(|state| state.delivered.clone())
+    }
+
+    /// Raw messages handed to `send`, delivered or not.
+    pub fn send_attempts(&self) -> Vec<Vec<u8>> {
+        self.with_state(|state| state.send_attempts.clone())
+    }
+
+    pub fn lookup_count(&self) -> u32 {
+        self.with_state(|state| state.lookups)
+    }
+
     pub fn enable_push(&self) {
         self.with_state(|state| state.push_enabled = true);
     }
@@ -273,6 +325,59 @@ impl MailProvider for FakeProvider {
             organize: true,
             multi_membership: self.shape == Shape::Labels,
         }
+    }
+
+    fn supports_sending(&self) -> bool {
+        self.with_state(|state| state.sending_enabled)
+    }
+
+    fn send<'a>(
+        &'a self,
+        message: hotkey_engine::provider::Outgoing<'a>,
+    ) -> ProviderFuture<'a, hotkey_engine::provider::SendOutcome> {
+        use hotkey_engine::provider::SendOutcome;
+        Box::pin(async move {
+            self.begin_request()?;
+            let message_id = hotkey_engine::mime::parse(message.raw)
+                .message_id
+                .ok_or(ProviderError::Failed)?;
+            self.with_state(|state| {
+                state.send_attempts.push(message.raw.to_vec());
+                let behavior = state
+                    .send_script
+                    .pop_front()
+                    .unwrap_or(SendBehavior::Accept);
+                match behavior {
+                    SendBehavior::Accept => {
+                        state.delivered.push(message_id.clone());
+                        Ok(SendOutcome::Accepted {
+                            reference: Some(format!("sent-{message_id}")),
+                        })
+                    }
+                    SendBehavior::Refuse => Ok(SendOutcome::Refused),
+                    SendBehavior::NotSent => Ok(SendOutcome::NotSent),
+                    SendBehavior::DeliverThenLoseReply => {
+                        state.delivered.push(message_id);
+                        Err(ProviderError::Temporary)
+                    }
+                    SendBehavior::FailBeforeDelivery => Err(ProviderError::Temporary),
+                }
+            })
+        })
+    }
+
+    fn find_sent<'a>(&'a self, rfc_message_id: &'a str) -> ProviderFuture<'a, bool> {
+        Box::pin(async move {
+            self.begin_request()?;
+            Ok(self.with_state(|state| {
+                state.lookups += 1;
+                if state.lagging_lookups > 0 {
+                    state.lagging_lookups -= 1;
+                    return false;
+                }
+                state.delivered.iter().any(|id| id == rfc_message_id)
+            }))
+        })
     }
 
     fn supports_organizing_push(&self) -> bool {

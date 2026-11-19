@@ -720,6 +720,7 @@ mod tests {
                     label: "Test".into(),
                     provider_label: "Gmail".into(),
                     capabilities: gmail.capabilities(),
+                    address: None,
                 },
             )
             .await?;

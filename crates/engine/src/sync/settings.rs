@@ -17,6 +17,9 @@ pub struct SyncSettings {
     pub poll_interval: Duration,
     /// The longest wait after repeated temporary failures.
     pub max_backoff: Duration,
+    /// How often a message with an unknown send outcome is looked for again in
+    /// sent mail. A provider's search can lag a message it has just accepted.
+    pub uncertain_recheck_interval: Duration,
 }
 
 impl Default for SyncSettings {
@@ -28,6 +31,7 @@ impl Default for SyncSettings {
             backfill_pages_per_pass: 1,
             poll_interval: Duration::from_secs(60),
             max_backoff: Duration::from_secs(5 * 60),
+            uncertain_recheck_interval: Duration::from_secs(60),
         }
     }
 }

@@ -4,7 +4,8 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use hotkey_engine::{
-    AccountId, AccountProfile, Capabilities, Engine, MailboxId, NewMailbox, NewMessage, Role,
+    AccountId, AccountProfile, Capabilities, Engine, MailboxId, NewMailbox, NewMessage,
+    ReplyHeaders, Role,
 };
 
 /// The Inbox of every seeded account: the first mailbox stored.
@@ -48,6 +49,7 @@ pub async fn engine_with_mail(
                 organize: true,
                 multi_membership: true,
             },
+            address: None,
         };
         test.engine.open_account(account, profile).await?;
         let role_mailbox = |name: &str, role| NewMailbox {
@@ -76,6 +78,7 @@ pub async fn engine_with_mail(
                 provider_thread: None,
                 location: None,
                 rfc_message_id: None,
+                reply_headers: ReplyHeaders::default(),
             })
             .collect();
         test.engine.add_messages(account, &messages).await?;

@@ -16,6 +16,6 @@ mod address;
 mod compose;
 mod parse;
 
-pub use address::{Address, AddressError, MAX_RECIPIENTS, parse_address_list};
+pub use address::{Address, AddressError, MAX_RECIPIENTS, format_address_list, parse_address_list};
 pub use compose::{Composition, compose, forward_subject, new_message_id, reply_subject};
 pub use parse::{ParsedMessage, parse};

@@ -136,6 +136,9 @@ pub enum CommandError {
     OrganizeUnavailable,
     OperationUnavailable,
     OperationInProgress,
+    InvalidRecipients,
+    SendUnavailable,
+    MessageTooLarge,
 }
 
 impl From<hotkey_engine::Error> for CommandError {
@@ -152,6 +155,9 @@ impl From<hotkey_engine::Error> for CommandError {
             hotkey_engine::Error::OrganizeUnavailable => Self::OrganizeUnavailable,
             hotkey_engine::Error::OperationUnavailable => Self::OperationUnavailable,
             hotkey_engine::Error::OperationInProgress => Self::OperationInProgress,
+            hotkey_engine::Error::InvalidRecipients => Self::InvalidRecipients,
+            hotkey_engine::Error::SendUnavailable => Self::SendUnavailable,
+            hotkey_engine::Error::MessageTooLarge => Self::MessageTooLarge,
         }
     }
 }

@@ -508,6 +508,7 @@ fn mail_profile(record: &AccountRecord) -> AccountProfile {
             // Gmail labels: a message can carry several.
             multi_membership: true,
         },
+        address: Some(record.email.clone()),
     }
 }
 

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE outgoing_messages SET status = 'sent'\n             WHERE outgoing_id = ? AND status = 'uncertain'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "622389ef5fe07a39f0bb0b46b77b941f02049450e489fd7148b210b30b50913f"
+}

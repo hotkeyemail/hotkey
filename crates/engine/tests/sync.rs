@@ -25,6 +25,7 @@ fn settings() -> SyncSettings {
         backfill_pages_per_pass: 1,
         poll_interval: Duration::from_secs(3600),
         max_backoff: Duration::from_secs(1),
+        uncertain_recheck_interval: Duration::from_secs(60),
     }
 }
 

@@ -1,0 +1,74 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT outgoing_id AS \"outgoing_id!\", status, subject, to_text, send_after\n               FROM outgoing_messages\n               WHERE status <> 'sent'\n                  OR outgoing_id IN (SELECT outgoing_id FROM outgoing_messages\n                                     WHERE status = 'sent'\n                                     ORDER BY outgoing_id DESC LIMIT ?)\n               ORDER BY outgoing_id DESC",
+  "describe": {
+    "columns": [
+      {
+        "name": "outgoing_id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "outgoing_messages",
+            "name": "outgoing_id"
+          }
+        }
+      },
+      {
+        "name": "status",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "outgoing_messages",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "name": "subject",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "outgoing_messages",
+            "name": "subject"
+          }
+        }
+      },
+      {
+        "name": "to_text",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "outgoing_messages",
+            "name": "to_text"
+          }
+        }
+      },
+      {
+        "name": "send_after",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "outgoing_messages",
+            "name": "send_after"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "bf98f06fb58d9770a5225af60d535f24f17453f9092ddad4a0218110c18d1c87"
+}

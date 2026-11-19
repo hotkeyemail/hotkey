@@ -17,6 +17,9 @@ pub struct AccountProfile {
     pub label: String,
     pub provider_label: String,
     pub capabilities: Capabilities,
+    /// The account's own address, written as the sender of outgoing mail.
+    /// `None` where the account cannot send.
+    pub address: Option<String>,
 }
 
 /// Local work that removing an account would destroy, for the confirmation.
@@ -24,6 +27,8 @@ pub struct AccountProfile {
 pub struct UnsentWork {
     /// Organizing operations the provider has not confirmed.
     pub pending_operations: u32,
+    /// Messages not yet sent: waiting, in flight, refused or uncertain.
+    pub unsent_messages: u32,
 }
 
 impl Engine {
@@ -65,6 +70,7 @@ impl Engine {
                 label: profile.label,
                 provider_label: profile.provider_label,
                 capabilities: profile.capabilities,
+                address: profile.address,
             },
             store,
         };
@@ -84,6 +90,7 @@ impl Engine {
         let store = self.find_account(id)?.store_or_unavailable()?;
         Ok(UnsentWork {
             pending_operations: store.pending_operation_count().await?,
+            unsent_messages: store.unsent_message_count().await?,
         })
     }
 

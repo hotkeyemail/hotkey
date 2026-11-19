@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE outgoing_messages SET status = 'sending'\n               WHERE outgoing_id = (SELECT outgoing_id FROM outgoing_messages\n                                    WHERE status = 'scheduled' AND send_after <= ?\n                                    ORDER BY send_after, outgoing_id LIMIT 1)\n               RETURNING outgoing_id AS \"id!\", raw AS \"raw!\", thread_ref",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "outgoing_messages",
+            "name": "outgoing_id"
+          }
+        }
+      },
+      {
+        "name": "raw!",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "outgoing_messages",
+            "name": "raw"
+          }
+        }
+      },
+      {
+        "name": "thread_ref",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "outgoing_messages",
+            "name": "thread_ref"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "70f45473de0caf69dda7b4c3f7c34c0e4d1d46f2eeb366ef4cee0faf32a131bf"
+}

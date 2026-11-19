@@ -11,9 +11,11 @@ mod mailbox;
 pub mod mime;
 mod organize;
 mod outbox;
+mod outgoing;
 mod page;
 pub mod provider;
 mod registry;
+mod reply;
 mod search;
 mod session;
 mod store;
@@ -22,6 +24,7 @@ mod sync;
 pub use mailbox::{Mailbox, MailboxId, NewMailbox, Role};
 pub use organize::{Change, Command, Folder, MessageState, Outcome};
 pub use outbox::{OperationId, OperationKind, OperationState, OutboxEntry, OutboxPage};
+pub use outgoing::{DEFAULT_UNDO_WINDOW, Draft, OutgoingEntry, OutgoingId, OutgoingState};
 pub use page::{Page, PageCursor, PagePosition, PageRequest};
 pub use registry::{AccountProfile, UnsentWork};
 pub use search::{MAX_SEARCH_RESULTS, SearchResults};
@@ -73,6 +76,8 @@ pub struct Account {
     pub label: String,
     pub provider_label: String,
     pub capabilities: Capabilities,
+    /// The account's own address, the sender of outgoing mail.
+    pub address: Option<String>,
 }
 
 /// A logical message: one per account, however many server copies it has.
@@ -118,6 +123,29 @@ pub struct NewMessage {
     pub location: Option<RemoteLocation>,
     /// The `Message-ID` header without angle brackets.
     pub rfc_message_id: Option<String>,
+    /// Empty until the body is downloaded.
+    pub reply_headers: ReplyHeaders,
+}
+
+/// What a reply to a message needs from its headers. Message content: no `Debug`.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct ReplyHeaders {
+    /// Where replies go: the `Reply-To` addresses, else the `From` addresses.
+    pub reply_to: Vec<mime::Address>,
+    /// The `To` then `Cc` addresses, for "reply all".
+    pub recipients: Vec<mime::Address>,
+    /// The thread's earlier Message-IDs, oldest first, without angle brackets.
+    pub references: Vec<String>,
+}
+
+impl ReplyHeaders {
+    fn of(parsed: &mime::ParsedMessage) -> Self {
+        Self {
+            reply_to: parsed.reply_to.clone(),
+            recipients: parsed.recipients.clone(),
+            references: parsed.references.clone(),
+        }
+    }
 }
 
 /// Sanitized failures, carrying no message content or provider diagnostics.
@@ -135,6 +163,12 @@ pub enum Error {
     OrganizeUnavailable,
     OperationUnavailable,
     OperationInProgress,
+    /// A recipient list could not be read, or a message has no recipient.
+    InvalidRecipients,
+    /// The account cannot send mail.
+    SendUnavailable,
+    /// A message's subject, recipients or text exceed what one message may hold.
+    MessageTooLarge,
 }
 
 impl fmt::Display for Error {
@@ -151,6 +185,9 @@ impl fmt::Display for Error {
             Self::OrganizeUnavailable => "organizing messages is unavailable for this account",
             Self::OperationUnavailable => "this operation is no longer available",
             Self::OperationInProgress => "this operation is being confirmed by the provider",
+            Self::InvalidRecipients => "a recipient is not a valid address",
+            Self::SendUnavailable => "sending is unavailable for this account",
+            Self::MessageTooLarge => "the message is too large to send",
         })
     }
 }

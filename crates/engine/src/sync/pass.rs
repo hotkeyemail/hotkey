@@ -17,7 +17,7 @@ pub(super) async fn synchronize(
     provider: &dyn MailProvider,
     settings: SyncSettings,
     report: &(dyn Fn(SyncActivity) + Sync),
-) -> Result<bool, SyncFailure> {
+) -> Result<PassResult, SyncFailure> {
     if settings.page_size == 0 {
         return Err(SyncFailure::InvalidSettings);
     }
@@ -26,6 +26,7 @@ pub(super) async fn synchronize(
     report(SyncActivity::CheckingMailboxes);
     store_mailboxes(store, provider).await?;
     let more_push_work = crate::outbox::push_outbox(store, provider).await?;
+    let next_send = super::sending::deliver_outgoing(store, provider, settings).await?;
     let scopes = provider.scopes().await?;
     let mut states = Vec::with_capacity(scopes.len());
     for scope in &scopes {
@@ -38,7 +39,19 @@ pub(super) async fn synchronize(
     }
     // Between passes nothing is mid-write, which is when the log can be reset.
     store.checkpoint().await;
-    Ok(more_push_work || backfill_pending)
+    Ok(PassResult {
+        more_work: more_push_work || backfill_pending,
+        next_send,
+    })
+}
+
+/// What a completed pass leaves for the next one.
+pub(super) struct PassResult {
+    /// Push or backfill work remains: run again soon.
+    pub more_work: bool,
+    /// When the earliest waiting message becomes due (ms since the epoch), so the
+    /// worker can wake for it instead of sleeping a whole poll interval.
+    pub next_send: Option<i64>,
 }
 
 async fn store_mailboxes(

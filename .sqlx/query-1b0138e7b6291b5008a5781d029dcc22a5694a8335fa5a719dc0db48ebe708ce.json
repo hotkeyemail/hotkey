@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT MIN(send_after) AS \"next?: i64\" FROM outgoing_messages\n               WHERE status = 'scheduled'",
+  "describe": {
+    "columns": [
+      {
+        "name": "next?: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "1b0138e7b6291b5008a5781d029dcc22a5694a8335fa5a719dc0db48ebe708ce"
+}

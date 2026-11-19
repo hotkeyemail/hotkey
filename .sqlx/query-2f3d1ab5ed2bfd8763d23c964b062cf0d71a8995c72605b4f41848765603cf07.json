@@ -1,0 +1,110 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT messages.sender, messages.subject, messages.body,\n                      messages.rfc_message_id, messages.reply_to, messages.reply_recipients,\n                      messages.thread_references, threads.provider_ref AS thread_ref\n               FROM messages JOIN threads ON threads.thread_id = messages.thread_id\n               WHERE messages.message_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "sender",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "sender"
+          }
+        }
+      },
+      {
+        "name": "subject",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "subject"
+          }
+        }
+      },
+      {
+        "name": "body",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "body"
+          }
+        }
+      },
+      {
+        "name": "rfc_message_id",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "rfc_message_id"
+          }
+        }
+      },
+      {
+        "name": "reply_to",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "reply_to"
+          }
+        }
+      },
+      {
+        "name": "reply_recipients",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "reply_recipients"
+          }
+        }
+      },
+      {
+        "name": "thread_references",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "thread_references"
+          }
+        }
+      },
+      {
+        "name": "thread_ref",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "threads",
+            "name": "provider_ref"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "2f3d1ab5ed2bfd8763d23c964b062cf0d71a8995c72605b4f41848765603cf07"
+}

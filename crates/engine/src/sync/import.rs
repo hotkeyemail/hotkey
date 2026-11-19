@@ -123,6 +123,11 @@ fn new_message(
             scope: scope.to_owned(),
             reference: state.reference,
         }),
+        reply_headers: crate::ReplyHeaders {
+            reply_to: parsed.reply_to,
+            recipients: parsed.recipients,
+            references: parsed.references,
+        },
         rfc_message_id: parsed.message_id,
     }
 }

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE outgoing_messages\n             SET status = ?, sent_reference = COALESCE(?, sent_reference),\n                 checked_at = COALESCE(?, checked_at)\n             WHERE outgoing_id = ? AND status = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "c9ca3d8eeadbebc7641915e169a0e5100c558459709782cf22b6058ca8170404"
+}

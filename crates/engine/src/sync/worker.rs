@@ -111,10 +111,10 @@ fn spawn_worker(
                 result = synchronize(&store, provider.as_ref(), pass_settings, &report) => result,
             };
             let wait = match pass {
-                Ok(backfill_pending) => {
+                Ok(result) => {
                     failures = 0;
                     observer(account, SyncEvent::Synchronized);
-                    if backfill_pending {
+                    let wait = if result.more_work {
                         Duration::from_millis(250).min(settings.poll_interval)
                     } else {
                         report(if downloads_paused {
@@ -123,7 +123,8 @@ fn spawn_worker(
                             SyncActivity::WaitingForNextCheck
                         });
                         settings.poll_interval
-                    }
+                    };
+                    until_due(result.next_send).map_or(wait, |due| wait.min(due))
                 }
                 Err(SyncFailure::Provider(
                     ProviderError::Temporary | ProviderError::PageExpired,
@@ -167,6 +168,12 @@ fn spawn_worker(
         pushes_edits,
         task,
     }
+}
+
+/// How long until `due` (milliseconds since the epoch), or `None` without one.
+fn until_due(due: Option<i64>) -> Option<Duration> {
+    let remaining = due?.saturating_sub(super::sending::now_ms()).max(0);
+    Some(Duration::from_millis(u64::try_from(remaining).unwrap_or(0)))
 }
 
 /// Exponential backoff from 5 seconds up to `max`, with up to 20% random jitter

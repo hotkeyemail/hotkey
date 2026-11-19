@@ -11,10 +11,13 @@ mod locations;
 mod mailboxes;
 mod messages;
 mod outbox;
+mod outgoing;
 mod paging;
 mod search;
 mod sync_state;
 
+pub(crate) use messages::ReplyContext;
+pub(crate) use outgoing::{QueuedMessage, SendResolution, StoredDraft};
 pub(crate) use sync_state::SyncState;
 
 use std::collections::BTreeSet;
