@@ -48,6 +48,10 @@ pub enum Change {
     AddLabel(MailboxId),
     /// Removes a label. Only on providers with labels.
     RemoveLabel(MailboxId),
+    /// Moves the message into one of the account's own mailboxes (a label or a
+    /// folder without a role). With labels it leaves the Inbox, Spam and Trash and
+    /// keeps its other labels; with folders it replaces the folder.
+    MoveToMailbox(MailboxId),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -193,6 +197,15 @@ pub(crate) fn plan(
             let mailbox = roles.starred.ok_or(Error::OrganizeUnavailable)?;
             labelled(before, model, mailbox, *starred)?
         }
+        Change::MoveToMailbox(mailbox) => {
+            if !roles.is_label(*mailbox) {
+                return Err(Error::OrganizeUnavailable);
+            }
+            Organizable {
+                membership: membership_after_move_to(*mailbox, &before.membership, roles, model),
+                unread: before.unread,
+            }
+        }
         Change::AddLabel(mailbox) | Change::RemoveLabel(mailbox) => {
             if !roles.is_label(*mailbox) {
                 return Err(Error::OrganizeUnavailable);
@@ -229,6 +242,25 @@ fn labelled(
         membership,
         unread: before.unread,
     })
+}
+
+/// Where a message is after moving it into `target`, one of the account's own
+/// mailboxes.
+fn membership_after_move_to(
+    target: MailboxId,
+    current: &BTreeSet<MailboxId>,
+    roles: &RoleMailboxes,
+    model: MembershipModel,
+) -> BTreeSet<MailboxId> {
+    if model == MembershipModel::Folders {
+        return BTreeSet::from([target]);
+    }
+    let mut next = current.clone();
+    for role in [roles.inbox, roles.spam, roles.trash].into_iter().flatten() {
+        next.remove(&role);
+    }
+    next.insert(target);
+    next
 }
 
 fn membership_after_move(
@@ -582,6 +614,41 @@ mod tests {
         );
         assert_eq!(on_folders, Err(Error::OrganizeUnavailable));
         Ok(())
+    }
+
+    #[test]
+    fn moving_to_a_label_leaves_the_inbox_and_keeps_other_labels() -> Result<(), Error> {
+        let before = message_in(&[INBOX, STARRED, SPAM]);
+        let (after, deltas) = plan(
+            &Change::MoveToMailbox(PROJECTS),
+            &before,
+            &LABEL_ROLES,
+            MembershipModel::Labels,
+        )?;
+        assert_eq!(after.membership, BTreeSet::from([STARRED, PROJECTS]));
+        assert!(deltas.contains(&Delta::AddMailbox(PROJECTS)));
+        assert!(deltas.contains(&Delta::RemoveMailbox(INBOX)));
+        Ok(())
+    }
+
+    #[test]
+    fn moving_to_a_folder_replaces_the_folder_and_only_own_mailboxes_qualify() {
+        let moved = mailboxes_after(
+            &Change::MoveToMailbox(PROJECTS),
+            &message_in(&[INBOX]),
+            &FOLDER_ROLES,
+            MembershipModel::Folders,
+        );
+        assert_eq!(moved, Ok(vec![PROJECTS]));
+        for role_mailbox in [INBOX, TRASH, SPAM, ARCHIVE] {
+            let result = plan(
+                &Change::MoveToMailbox(role_mailbox),
+                &message_in(&[PROJECTS]),
+                &FOLDER_ROLES,
+                MembershipModel::Folders,
+            );
+            assert_eq!(result, Err(Error::OrganizeUnavailable), "{role_mailbox:?}");
+        }
     }
 
     #[test]

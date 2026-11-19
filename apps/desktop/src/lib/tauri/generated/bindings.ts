@@ -230,6 +230,11 @@ export type Change = { kind: "move"; folder: Folder } | { kind: "setUnread"; unr
 { kind: "addLabel"; mailboxId: number } | 
 /**  Removes one of the account's own labels. Refused on accounts without labels. */
 { kind: "removeLabel"; mailboxId: number } | 
+/**
+ *  Moves into one of the account's own mailboxes: leaves the Inbox, Spam and
+ *  Trash and keeps other labels, or replaces the folder on folder providers.
+ */
+{ kind: "moveToMailbox"; mailboxId: number } | 
 /**  A receipt from an earlier command. The engine resolves the inverse. */
 { kind: "undo"; operationId: string };
 

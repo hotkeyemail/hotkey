@@ -637,7 +637,9 @@ impl AccountStore {
         };
         let named_mailboxes: &[MailboxId] = match change {
             Change::RestoreMailboxes(mailboxes) => mailboxes,
-            Change::AddLabel(mailbox) | Change::RemoveLabel(mailbox) => {
+            Change::AddLabel(mailbox)
+            | Change::RemoveLabel(mailbox)
+            | Change::MoveToMailbox(mailbox) => {
                 std::slice::from_ref(mailbox)
             }
             _ => &[],
