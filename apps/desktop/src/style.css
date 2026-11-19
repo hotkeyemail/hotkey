@@ -787,7 +787,8 @@
     overflow-wrap: anywhere;
   }
   /* Message styles assume a light canvas about 600px wide, so the frame runs edge to edge
-     across the reader pane with no chrome of its own. */
+     across the reader pane with no chrome of its own. Its height follows the content (set
+     from the frame's report), so the reader pane is the only scroller. */
   .email-body:has(.email-frame) {
     max-width: none;
     margin: 0 -32px;
@@ -796,7 +797,6 @@
   .email-frame {
     display: block;
     width: 100%;
-    height: max(480px, calc(100vh - 220px));
     border: 0;
     background: #fff;
   }

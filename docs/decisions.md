@@ -1771,9 +1771,14 @@ First implementation batch from the next desktop backlog:
   The frame remounts when either policy changes. Parent CSP permits HTTPS images
   and styles because `srcdoc` inherits it; the frame applies the tighter policy.
   Scripts, connections, nested frames, forms, media and fonts remain denied in the
-  frame. No script, origin, popup or navigation sandbox grants were added.
+  frame. The sandbox grants only `allow-scripts`, so one constant script can report
+  the content height; it is allowed by SHA-256 in both the frame CSP and the app CSP,
+  and every other script, including a hostile one in the message, is denied. The frame
+  stays opaque-origin; no same-origin, popup, form or navigation grants. The parent
+  accepts a bounded numeric height only from that frame's window, so a long message
+  scrolls with the reader as one page.
   Privacy copy describes tracking exposure and settings show sanitized save errors.
-  There is a per-message plain-text switch as well as the existing fallback.
+  HTML bodies have no plain-text switch; plain text remains the fallback when a message has no HTML.
 - **Notices:** organizing reminders expire after eight seconds, including across
   mailbox remounts. Replacement cancels the older timer and a generation guard
   prevents stale timers clearing a repeated identical action. Archive and send

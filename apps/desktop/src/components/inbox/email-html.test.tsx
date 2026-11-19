@@ -1,17 +1,30 @@
 import { expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { renderToStaticMarkup } from "react-dom/server";
-import { EmailHtml } from "./email-html";
+import config from "../../../src-tauri/tauri.conf.json";
+import { EmailHtml, FRAME_SCRIPT, FRAME_SCRIPT_HASH } from "./email-html";
 
-test("mail is confined to a frame without script, origin, navigation or network grants", () => {
+test("the height reporter's hash matches the script and both content policies", () => {
+  const digest = `sha256-${createHash("sha256").update(FRAME_SCRIPT).digest("base64")}`;
+  expect(FRAME_SCRIPT_HASH).toBe(digest);
+  expect(config.app.security.csp).toContain(`'${digest}'`);
+  expect(config.app.security.devCsp).toContain(`'${digest}'`);
+  expect(FRAME_SCRIPT).not.toContain("fetch");
+});
+
+test("mail is confined to a frame with only the hashed height script, no origin, navigation or network", () => {
   const markup = renderToStaticMarkup(
     <EmailHtml html="<p>Message</p>" remoteImages={false} remoteStyles={false} />,
   );
-  expect(markup).toContain('sandbox=""');
+  expect(markup).toContain('sandbox="allow-scripts"');
+  expect(markup).toContain(`script-src &#x27;${FRAME_SCRIPT_HASH}&#x27;`);
   expect(markup).toContain('referrerPolicy="no-referrer"');
   expect(markup).toContain("default-src");
   expect(markup).toContain("connect-src");
-  expect(markup).not.toContain("allow-scripts");
   expect(markup).not.toContain("allow-same-origin");
+  expect(markup).not.toContain("allow-top-navigation");
+  expect(markup).not.toContain("allow-popups");
+  expect(markup).not.toContain("allow-forms");
 });
 
 for (const remoteImages of [false, true]) {
@@ -30,9 +43,9 @@ for (const remoteImages of [false, true]) {
           ? "style-src &#x27;unsafe-inline&#x27; https:"
           : "style-src &#x27;unsafe-inline&#x27;&quot;",
       );
-      expect(markup).toContain("script-src &#x27;none&#x27;");
+      expect(markup).toContain(`script-src &#x27;${FRAME_SCRIPT_HASH}&#x27;`);
       expect(markup).toContain("connect-src &#x27;none&#x27;");
-      expect(markup).not.toContain("allow-scripts");
+      expect(markup).not.toContain("allow-same-origin");
     });
   }
 }

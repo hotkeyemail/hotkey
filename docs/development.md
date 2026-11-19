@@ -557,8 +557,8 @@ sanitization. The engine tests cover sanitization separately.
 Passed on Mac14,2 / arm64, macOS 27.0.1 (26A434), system WebKit version 22625,
 Xcode's macOS 15.5 SDK and Swift 6.1.2. All four image/style combinations enforced
 image loads, image redirects, embedded CSS backgrounds, external stylesheets,
-CSS imports and external CSS backgrounds independently. Scripts and fonts were
-blocked, the frame had an opaque origin, and no observed request sent a referrer.
+CSS imports and external CSS backgrounds independently. Hostile scripts and fonts were
+blocked, the frame had an opaque origin, its hashed height reporter delivered messages to the parent, and no observed request sent a referrer.
 Both disabled produced no resource requests. The initial harness compiler/SDK
 mismatch was resolved by selecting the matching Xcode compiler and SDK explicitly.
 

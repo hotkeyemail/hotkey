@@ -85,6 +85,7 @@ def run():
                 _key, state = line.split(" ", 1)
                 state = json.loads(state)
                 assert state["isolated"] and not state["scriptRan"] and state["framePresent"]
+                assert state["heights"] > 0, "the frame must report its height"
             for images in [False, True]:
                 for styles in [False, True]:
                     key = f"{str(images).lower()}-{str(styles).lower()}"
@@ -97,7 +98,7 @@ def run():
                     assert ("/css-background" in paths) == (images and styles), (key, paths)
                     assert "/fetch" not in paths and "/font" not in paths, (key, paths)
             assert all(request["referer"] is None for request in REQUESTS)
-            print("PASS: WebKit resource matrix, redirects, CSS imports/backgrounds, script/font denial, opaque origin and no-referrer")
+            print("PASS: WebKit resource matrix, redirects, CSS imports/backgrounds, hostile script/font denial, hashed height reporter, opaque origin and no-referrer")
         finally:
             server.shutdown()
             server.server_close()
