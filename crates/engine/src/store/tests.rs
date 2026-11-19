@@ -646,7 +646,7 @@ async fn a_full_disk_refuses_the_write_whole_and_everything_stored_stays_intact(
     let page = store.inbox_page(ACCOUNT, first_page()?).await?;
     assert_eq!(page.total, 2, "nothing was partly stored");
     assert_eq!(thread_count(&store).await?, 2);
-    let hits = store.search("\"needle\"*", 10).await?;
+    let hits = store.search("\"needle\"*", 10, false).await?;
     assert!(hits.is_empty(), "no search entry without its message");
 
     // Space comes back: the same write now succeeds, and the file is sound.
@@ -657,7 +657,7 @@ async fn a_full_disk_refuses_the_write_whole_and_everything_stored_stays_intact(
     };
     store.add_messages(&[retried]).await?;
     assert_eq!(store.inbox_page(ACCOUNT, first_page()?).await?.total, 3);
-    assert_eq!(store.search("\"needle\"*", 10).await?.len(), 1);
+    assert_eq!(store.search("\"needle\"*", 10, false).await?.len(), 1);
     // Raises an error if the index disagrees with the messages it covers.
     let mut guard = store.writer.lock().await;
     let writer = super::open_writer(&mut guard)?;
@@ -678,12 +678,12 @@ async fn a_body_downloaded_later_becomes_searchable_and_the_old_text_is_forgotte
     };
     store.add_header(&header_only).await?;
     assert_eq!(
-        store.search("\"contract\"*", 10).await?.len(),
+        store.search("\"contract\"*", 10, false).await?.len(),
         1,
         "the subject is indexed"
     );
     assert!(
-        store.search("\"warranty\"*", 10).await?.is_empty(),
+        store.search("\"warranty\"*", 10, false).await?.is_empty(),
         "no body yet"
     );
 
@@ -703,12 +703,12 @@ async fn a_body_downloaded_later_becomes_searchable_and_the_old_text_is_forgotte
     store.complete_body("account", "m1", &downloaded).await?;
 
     assert_eq!(
-        store.search("\"warranty\"*", 10).await?.len(),
+        store.search("\"warranty\"*", 10, false).await?.len(),
         1,
         "the body is indexed"
     );
     assert_eq!(
-        store.search("\"renewal\"*", 10).await?.len(),
+        store.search("\"renewal\"*", 10, false).await?.len(),
         1,
         "the new subject is indexed"
     );
@@ -860,5 +860,77 @@ async fn a_push_that_finishes_after_the_draft_is_gone_leaves_its_copy_to_be_dele
         ["provider-copy".to_owned()]
     );
     assert!(store.draft_record(id).await?.is_none());
+    Ok(())
+}
+
+/// `count` messages arriving at times 1..=count; every `step`th one is unread.
+fn mailbox_with_some_unread(inbox: MailboxId, count: i64, step: i64) -> Vec<NewMessage> {
+    (1..=count)
+        .map(|arrival| NewMessage {
+            unread: arrival % step == 0,
+            ..message(arrival, &[inbox])
+        })
+        .collect()
+}
+
+async fn assert_unread_pages_are_filtered_and_counted(
+    store: &AccountStore,
+    expected: &[i64],
+    unread_total: usize,
+) -> TestResult {
+    let page_of_two = |position| PageRequest::new(position, 2).map(|page| page.unread_only(true));
+
+    let first = store
+        .inbox_page(ACCOUNT, page_of_two(PagePosition::Newest)?)
+        .await?;
+    assert_eq!(arrivals(&first), expected[..2]);
+    assert_eq!(usize::try_from(first.total)?, unread_total, "unread total");
+    assert_eq!(first.newer, None);
+    let older = first.older.ok_or("a second unread page")?;
+    let second = store
+        .inbox_page(ACCOUNT, page_of_two(PagePosition::OlderThan(older))?)
+        .await?;
+    assert_eq!(arrivals(&second), expected[2..4]);
+    let newer = second.newer.ok_or("a way back to the first page")?;
+    let back = store
+        .inbox_page(ACCOUNT, page_of_two(PagePosition::NewerThan(newer))?)
+        .await?;
+    assert_eq!(arrivals(&back), expected[..2]);
+    assert!(
+        first
+            .messages
+            .iter()
+            .chain(&second.messages)
+            .all(|message| message.state.unread)
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_unread_page_holds_and_counts_only_unread_messages_in_a_small_mailbox() -> TestResult {
+    let directory = DisposableDirectory::new("unread-small")?;
+    let (store, [inbox, ..]) = labelled_store(&directory.0).await?;
+    store
+        .add_messages(&mailbox_with_some_unread(inbox, 30, 3))
+        .await?;
+
+    // 10 unread messages: 30, 27, ... 3.
+    assert_unread_pages_are_filtered_and_counted(&store, &[30, 27, 24, 21], 10).await?;
+
+    let everything = store.inbox_page(ACCOUNT, first_page()?).await?;
+    assert_eq!(everything.total, 30, "the unfiltered list is unchanged");
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_unread_page_holds_and_counts_only_unread_messages_in_a_large_mailbox() -> TestResult {
+    let directory = DisposableDirectory::new("unread-large")?;
+    let (store, [inbox, ..]) = labelled_store(&directory.0).await?;
+    // Past SMALL_MAILBOX, so pages walk arrival order instead of membership.
+    store
+        .add_messages(&mailbox_with_some_unread(inbox, 2_100, 50))
+        .await?;
+
+    assert_unread_pages_are_filtered_and_counted(&store, &[2_100, 2_050, 2_000, 1_950], 42).await?;
     Ok(())
 }

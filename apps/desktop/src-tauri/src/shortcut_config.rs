@@ -17,7 +17,9 @@ pub enum ShortcutCommandId {
     Settings,
     Shortcuts,
     Inbox,
-    Filter,
+    /// Focuses the search box. Settings saved while this was the page filter name
+    /// it `filter`; see [`ShortcutConfig::from_stored_json`].
+    Search,
     Next,
     Previous,
     First,
@@ -69,7 +71,31 @@ pub struct ShortcutConfig {
     pub overrides: ShortcutOverrides,
 }
 
+/// The command that focused the page filter before search existed. Saved settings
+/// still use this name for it.
+const RETIRED_FILTER_COMMAND: &str = "filter";
+
 impl ShortcutConfig {
+    /// Reads saved settings, moving bindings saved under the retired `filter`
+    /// command to `search` so a person's choice for the `/` key survives.
+    pub fn from_stored_json(json: &str) -> Result<Self, ShortcutStorageError> {
+        let mut stored: serde_json::Value =
+            serde_json::from_str(json).map_err(|_| ShortcutStorageError::InvalidConfig)?;
+        let presets = stored
+            .get_mut("overrides")
+            .and_then(serde_json::Value::as_object_mut);
+        for overrides in presets.into_iter().flat_map(|presets| presets.values_mut()) {
+            let Some(commands) = overrides.as_object_mut() else {
+                continue;
+            };
+            if let Some(bindings) = commands.remove(RETIRED_FILTER_COMMAND) {
+                // An explicit `search` entry wins over the retired name.
+                commands.entry("search").or_insert(bindings);
+            }
+        }
+        serde_json::from_value(stored).map_err(|_| ShortcutStorageError::InvalidConfig)
+    }
+
     /// Validate persisted schema invariants independently of the browser.
     /// Conflicts remain editable: UI resolution disables ambiguous bindings.
     pub fn validate(&self) -> Result<(), ShortcutStorageError> {
@@ -265,6 +291,35 @@ mod tests {
         ] {
             assert!(serde_json::from_str::<ShortcutConfig>(json).is_err());
         }
+    }
+
+    #[test]
+    fn settings_saved_for_the_old_page_filter_apply_to_search()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let saved = r#"{"version":1,"preset":"gmail","singleKeys":true,"overrides":{"superhuman":{},"gmail":{"filter":["f"]},"outlook":{}}}"#;
+
+        let config = ShortcutConfig::from_stored_json(saved).map_err(|_| "saved settings")?;
+
+        assert_eq!(
+            config.overrides.gmail.get(&ShortcutCommandId::Search),
+            Some(&vec!["f".to_owned()])
+        );
+        assert!(serde_json::to_string(&config)?.contains(r#""search":["f"]"#));
+        Ok(())
+    }
+
+    #[test]
+    fn a_saved_search_binding_wins_over_the_retired_filter_name()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let saved = r#"{"version":1,"preset":"gmail","singleKeys":true,"overrides":{"superhuman":{},"gmail":{"filter":["f"],"search":["x"]},"outlook":{}}}"#;
+
+        let config = ShortcutConfig::from_stored_json(saved).map_err(|_| "saved settings")?;
+
+        assert_eq!(
+            config.overrides.gmail.get(&ShortcutCommandId::Search),
+            Some(&vec!["x".to_owned()])
+        );
+        Ok(())
     }
 
     #[test]

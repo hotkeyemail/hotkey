@@ -44,7 +44,7 @@ const actionIcons: Record<ActionId, ComponentType<IconProps>> = {
   settings: SettingsIcon,
   shortcuts: KeyboardIcon,
   inbox: InboxIcon,
-  filter: SearchIcon,
+  search: SearchIcon,
   next: ChevronDownIcon,
   previous: ChevronUpIcon,
   first: ChevronUpIcon,

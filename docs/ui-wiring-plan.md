@@ -32,8 +32,8 @@ drafts with autosave and the Drafts view.
 
 ## Real but incomplete
 
-1. **"Search" and the Unread tab filter only the loaded page** (`inbox/mailbox.tsx`,
-   `inbox/index.tsx`). `Engine::search` (FTS5, coverage-aware) has no IPC or UI.
+1. ~~**"Search" and the Unread tab filter only the loaded page.**~~ Done: see
+   "Search in the desktop" in `decisions.md`.
 2. **List rows carry whole bodies** (`commands.rs`); there is no snippet field and
    no single-message command (`Engine::message` is not exposed).
 3. **Sync visibility:** only a coarse activity label. Coverage, first-sync
@@ -49,7 +49,7 @@ drafts with autosave and the Drafts view.
    an incomplete body shows "Waiting to download…" with no retry or on-demand
    fetch; opening a message does not mark it read (*intent unverified*).
 7. **Per-account only:** no unified inbox, unread counts or default account.
-8. **Keyboard catalog gaps:** no commands for search, go-to-mailbox, labels,
+8. **Keyboard catalog gaps:** no commands for go-to-mailbox, labels,
    switching accounts, sync, spam, or navigating the drafts list.
 9. **Undo state for organizing is React-only** (`lastChange`) and is lost when the
    inbox remounts; the durable receipt remains in Mail changes.
@@ -69,7 +69,7 @@ drafts with autosave and the Drafts view.
 
 ## Engine capabilities without UI or IPC
 
-Search and rebuild, single-message read, structured sender, recipients on messages,
+Search index rebuild (command exists, no UI), single-message read, structured sender, recipients on messages,
 sync detail and control, `unsent_work`, label create/rename/delete (also missing in
 the provider contract), attachments, sanitized HTML and remote-content controls,
 unread counts, thread queries, cross-account queries, permanent delete, Spam move.
@@ -96,8 +96,8 @@ unread counts, thread queries, cross-account queries, permanent delete, Spam mov
 
 **P0 — blocks daily dogfooding of Gmail**
 
-1. Search: IPC for `Engine::search` with coverage, a real search route and UI,
-   replacing the page filters and the page-local Unread tab. (L)
+1. ~~Search: IPC for `Engine::search` with coverage, a real search route and UI,
+   replacing the page filters and the page-local Unread tab.~~ Done. (L)
 2. Persist UI preferences in Rust. (M)
 3. Sync visibility and control: per-account sync now, pause/resume, coverage and
    progress snapshot, first-sync banner, search-coverage warning, a command and

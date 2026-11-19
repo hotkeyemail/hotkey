@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT messages.message_id AS \"message_id!\", thread_id, received_at,\n                              sender, subject, body, body_complete, unread,\n                              (SELECT group_concat(mailbox_id) FROM message_mailboxes AS membership\n                               WHERE membership.message_id = messages.message_id)\n                                  AS \"mailbox_ids?: String\"\n                       FROM messages\n                       WHERE EXISTS (SELECT 1 FROM message_mailboxes AS member\n                                     WHERE member.message_id = messages.message_id\n                                       AND member.mailbox_id = ?)\n                         AND (received_at, messages.message_id) > (?, ?)\n                       ORDER BY received_at ASC, messages.message_id ASC\n                       LIMIT ?",
+  "query": "SELECT messages.message_id AS \"message_id!\", thread_id, received_at,\n                              sender, subject, body, body_complete, unread,\n                              (SELECT group_concat(mailbox_id) FROM message_mailboxes AS membership\n                               WHERE membership.message_id = messages.message_id)\n                                  AS \"mailbox_ids?: String\"\n                       FROM message_mailboxes AS member\n                       JOIN messages ON messages.message_id = member.message_id\n                       WHERE member.mailbox_id = ?\n                         AND (received_at, messages.message_id) > (?, ?)\n                         AND (? = 0 OR messages.unread)\n                       ORDER BY received_at ASC, messages.message_id ASC\n                       LIMIT ?",
   "describe": {
     "columns": [
       {
@@ -99,7 +99,7 @@
       }
     ],
     "parameters": {
-      "Right": 4
+      "Right": 5
     },
     "nullable": [
       false,
@@ -113,5 +113,5 @@
       true
     ]
   },
-  "hash": "f1422933f7d565974461c895e8687d97f3e539fb11d884499af97a64d1217804"
+  "hash": "07b3d1a82e82e937f473ec64416a77624ee243ba4f91cd75fdf4dec6fb4dbb2e"
 }

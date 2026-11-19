@@ -13,6 +13,7 @@ mod persistence;
 mod preference_storage;
 mod preferences;
 mod reply;
+mod search;
 mod shortcut_config;
 mod shortcuts;
 #[cfg(test)]
@@ -54,6 +55,8 @@ pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             reply::draft_reply,
             preference_storage::load_preferences,
             preference_storage::save_preferences,
+            search::search_mail,
+            search::rebuild_search_index,
             shortcuts::load_shortcuts,
             shortcuts::save_shortcuts,
             window_chrome::set_window_chrome,

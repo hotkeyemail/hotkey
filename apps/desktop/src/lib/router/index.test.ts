@@ -1,7 +1,14 @@
 import { beforeEach, expect, mock, test } from "bun:test";
 import { createMemoryHistory } from "@tanstack/react-router";
 
-let requests: { accountId: number; position: unknown; limit: number }[] = [];
+let requests: {
+  accountId: number;
+  position: unknown;
+  limit: number;
+  unreadOnly: boolean;
+}[] = [];
+let searchRequests: unknown[] = [];
+let searchFails = false;
 let mailboxRequests: unknown[] = [];
 let draftRequests: unknown[] = [];
 let commandCalls: string[] = [];
@@ -47,6 +54,13 @@ mock.module("@tauri-apps/api/core", () => ({
       mailboxRequests.push(args.request);
       return { messages: [], total: 0 };
     }
+    if (command === "search_mail" && args) {
+      searchRequests.push(args.request);
+      if (searchFails) {
+        throw { kind: "sourceUnavailable" };
+      }
+      return { messages: [], coverage: "history", complete: false, moreAvailable: false };
+    }
     if (command === "inbox" && args) {
       requests.push(args.request);
       inboxStarted?.();
@@ -71,6 +85,8 @@ beforeEach(() => {
   requests = [];
   mailboxRequests = [];
   draftRequests = [];
+  searchRequests = [];
+  searchFails = false;
   commandCalls = [];
   unavailable = false;
   noAccounts = false;
@@ -91,7 +107,9 @@ test("inbox loader validates URL state and uses the first Rust account by defaul
   const router = routerAt("/?account=invalid&page=%7B%22kind%22%3A%22sideways%22%7D");
   await router.load();
   expect(router.state.matches.at(-1)?.status).toBe("success");
-  expect(requests).toEqual([{ accountId: 1, position: { kind: "newest" }, limit: 25 }]);
+  expect(requests).toEqual([
+    { accountId: 1, position: { kind: "newest" }, limit: 25, unreadOnly: false },
+  ]);
 });
 
 test("the inbox opens its account connection state without asking Rust for mail", async () => {
@@ -110,7 +128,12 @@ test("account and page search state select the IPC request and survive history n
   await router.load();
   const olderPage = { kind: "olderThan", cursor: "50.9" } as const;
   await router.navigate({ to: "/", search: { account: 2, page: olderPage } });
-  expect(requests.at(-1)).toEqual({ accountId: 2, position: olderPage, limit: 25 });
+  expect(requests.at(-1)).toEqual({
+    accountId: 2,
+    position: olderPage,
+    limit: 25,
+    unreadOnly: false,
+  });
   await router.navigate({ to: "/settings", search: { account: 2, section: "shortcuts" } });
   expect(router.state.location.search.section).toBe("shortcuts");
   router.history.back();
@@ -149,7 +172,7 @@ test("a mailbox in the URL selects that mailbox's pages instead of the inbox", a
 
   expect(router.state.matches.at(-1)?.status).toBe("success");
   expect(mailboxRequests).toEqual([
-    { accountId: 2, mailboxId: 7, position: { kind: "newest" }, limit: 25 },
+    { accountId: 2, mailboxId: 7, position: { kind: "newest" }, limit: 25, unreadOnly: false },
   ]);
   expect(requests).toEqual([]);
   expect(router.state.matches.at(-1)?.search.mailbox).toBe(7);
@@ -182,8 +205,8 @@ test("returning to a recently loaded page reuses its cached snapshot", async () 
   await router.navigate({ to: "/", search: { page: olderPage } });
   await router.navigate({ to: "/", search: { page: { kind: "newest" } } });
   expect(requests).toEqual([
-    { accountId: 1, position: { kind: "newest" }, limit: 25 },
-    { accountId: 1, position: olderPage, limit: 25 },
+    { accountId: 1, position: { kind: "newest" }, limit: 25, unreadOnly: false },
+    { accountId: 1, position: olderPage, limit: 25, unreadOnly: false },
   ]);
 });
 
@@ -253,7 +276,9 @@ test("a fresh app session opens the inbox when Rust has a saved account", async 
 
   expect(router.state.location.pathname).toBe("/");
   expect(router.state.matches.at(-1)?.status).toBe("success");
-  expect(requests).toEqual([{ accountId: 1, position: { kind: "newest" }, limit: 25 }]);
+  expect(requests).toEqual([
+    { accountId: 1, position: { kind: "newest" }, limit: 25, unreadOnly: false },
+  ]);
 });
 
 test("setup steps are reachable before completion and do not request mail", async () => {
@@ -275,5 +300,48 @@ test("after setup completes the inbox opens without another redirect", async () 
   completeOnboarding();
   await router.navigate({ to: "/" });
   expect(router.state.location.pathname).toBe("/");
-  expect(requests).toEqual([{ accountId: 1, position: { kind: "newest" }, limit: 25 }]);
+  expect(requests).toEqual([
+    { accountId: 1, position: { kind: "newest" }, limit: 25, unreadOnly: false },
+  ]);
+});
+
+test("search text in the address asks Rust to search and replaces the mailbox page", async () => {
+  const router = routerAt("/?q=%20invoice%20");
+  await router.load();
+
+  expect(router.state.matches.at(-1)?.status).toBe("success");
+  expect(router.state.matches.at(-1)?.search.q).toBe("invoice");
+  expect(searchRequests).toEqual([
+    { accountId: 1, query: "invoice", limit: 50, unreadOnly: false },
+  ]);
+  expect(requests).toHaveLength(0);
+});
+
+test("blank or oversized search text and a stray unread value are not searches", async () => {
+  const router = routerAt("/?q=%20%20&unread=yes");
+  await router.load();
+  expect(router.state.matches.at(-1)?.search.q).toBeUndefined();
+  expect(router.state.matches.at(-1)?.search.unread).toBeUndefined();
+  expect(searchRequests).toHaveLength(0);
+
+  await router.navigate({ to: "/", search: { q: "a".repeat(257) } });
+  expect(router.state.matches.at(-1)?.search.q).toBeUndefined();
+  expect(searchRequests).toHaveLength(0);
+});
+
+test("the unread filter reaches Rust for a mailbox page and for a search", async () => {
+  const router = routerAt("/?unread=true");
+  await router.load();
+  expect(requests.at(-1)).toMatchObject({ unreadOnly: true });
+
+  await router.navigate({ to: "/", search: { q: "invoice", unread: true } });
+  expect(searchRequests.at(-1)).toMatchObject({ query: "invoice", unreadOnly: true });
+});
+
+test("a failed search keeps the mail layout and the screen, which explains the failure itself", async () => {
+  searchFails = true;
+  const router = routerAt("/?q=invoice");
+  await router.load();
+
+  expect(router.state.matches.at(-1)?.status).toBe("success");
 });
