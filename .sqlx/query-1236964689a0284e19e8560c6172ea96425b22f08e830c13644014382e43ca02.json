@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT location.reference AS \"reference!\"\n                       FROM message_locations AS location JOIN messages USING (message_id)\n                       WHERE location.scope = ? AND location.remote_missing = 0\n                         AND messages.body_complete = 0 AND messages.body_requested = 0\n                       ORDER BY messages.received_at DESC, messages.message_id DESC\n                       LIMIT ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "reference!",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "message_locations",
+            "name": "reference"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "1236964689a0284e19e8560c6172ea96425b22f08e830c13644014382e43ca02"
+}

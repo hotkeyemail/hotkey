@@ -15,6 +15,7 @@ mod outbox;
 mod outgoing;
 mod paging;
 mod search;
+mod snippet;
 mod sync_state;
 
 pub(crate) use drafts::{DraftRecord, DraftThreading, ImportedDraft, LinkedDraft};

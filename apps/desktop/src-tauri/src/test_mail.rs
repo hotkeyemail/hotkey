@@ -83,7 +83,10 @@ pub async fn engine_with_mail(
         let messages: Vec<NewMessage> = (1..=message_count)
             .map(|index| NewMessage {
                 received_at: -i64::from(index),
-                sender: format!("Sender {index}"),
+                sender: hotkey_engine::mime::Address {
+                    name: Some(format!("Sender {index}")),
+                    address: format!("sender{index}@example.test"),
+                },
                 subject: format!("Subject {index}"),
                 body: "Synthetic body".into(),
                 unread: true,

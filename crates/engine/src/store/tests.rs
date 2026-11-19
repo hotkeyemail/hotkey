@@ -61,7 +61,10 @@ fn mailbox(name: &str, role: Option<Role>, provider_ref: &str) -> NewMailbox {
 fn message(received_at: i64, mailboxes: &[MailboxId]) -> NewMessage {
     NewMessage {
         received_at,
-        sender: format!("Sender {received_at}"),
+        sender: crate::mime::Address {
+            name: Some(format!("Sender {received_at}")),
+            address: format!("sender{received_at}@example.test"),
+        },
         subject: format!("Subject {received_at}"),
         body: "Synthetic body".into(),
         unread: true,
@@ -688,7 +691,10 @@ async fn a_body_downloaded_later_becomes_searchable_and_the_old_text_is_forgotte
     );
 
     let downloaded = crate::mime::ParsedMessage {
-        sender: "Ana".into(),
+        sender: crate::mime::Address {
+            name: Some("Ana".into()),
+            address: "ana@example.test".into(),
+        },
         subject: "Contract renewal".into(),
         body: "The warranty clause changed.".into(),
         sent_at: None,

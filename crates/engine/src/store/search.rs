@@ -1,8 +1,8 @@
 //! The full-text index over stored messages.
 use super::mailboxes::role_mailboxes;
-use super::messages::{MessageRow, message_from_row};
+use super::messages::{SummaryRow, summary_from_row};
 use super::{AccountStore, StoreError, open_writer};
-use crate::Message;
+use crate::MessageSummary;
 
 impl AccountStore {
     /// Messages matching the FTS5 `expression`, newest first, leaving out Trash
@@ -11,7 +11,7 @@ impl AccountStore {
         &self,
         expression: &str,
         limit: u32,
-    ) -> Result<Vec<Message>, StoreError> {
+    ) -> Result<Vec<MessageSummary>, StoreError> {
         let mut reader = self.readers.acquire().await?;
         let roles = role_mailboxes(&mut reader).await?;
         // No Trash mailbox yet: no message can be in it. IDs start at 1.
@@ -22,10 +22,11 @@ impl AccountStore {
         // tens of kilobytes each, through the sorter before the limit applies:
         // 330 ms against 2,000 matches at 100,000 messages.
         let rows = sqlx::query_as!(
-            MessageRow,
+            SummaryRow,
             r#"SELECT messages.message_id AS "message_id!", messages.thread_id,
-                      messages.received_at, messages.sender, messages.subject,
-                      messages.body, messages.body_complete, messages.unread,
+                      messages.received_at, messages.sender_name,
+                      messages.sender_address, messages.subject, messages.snippet,
+                      messages.body_complete, messages.unread,
                       (SELECT group_concat(mailbox_id) FROM message_mailboxes AS membership
                        WHERE membership.message_id = messages.message_id)
                           AS "mailbox_ids?: String"
@@ -50,7 +51,7 @@ impl AccountStore {
         .fetch_all(&mut *reader)
         .await?;
         rows.into_iter()
-            .map(|row| message_from_row(row, &roles))
+            .map(|row| summary_from_row(row, &roles))
             .collect()
     }
 

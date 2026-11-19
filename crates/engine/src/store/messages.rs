@@ -3,22 +3,57 @@
 use std::collections::BTreeSet;
 
 use super::mailboxes::{mailbox_exists, role_mailboxes};
+use super::snippet::snippet_of;
 use super::{AccountStore, StoreError, WriteTransaction, id_from_column, open_writer};
+use crate::mime::{Address, parse_address_list};
 use crate::organize::RoleMailboxes;
-use crate::{Error, MailboxId, Message, MessageId, MessageState, NewMessage, ThreadId};
+use crate::{
+    Error, MailboxId, Message, MessageId, MessageState, MessageSummary, NewMessage, ThreadId,
+};
 use sqlx::Connection;
 
-pub(super) struct MessageRow {
+/// A list row: a message without its body.
+pub(super) struct SummaryRow {
     pub(super) message_id: i64,
     pub(super) thread_id: i64,
     pub(super) received_at: i64,
-    pub(super) sender: String,
+    pub(super) sender_name: String,
+    pub(super) sender_address: String,
     pub(super) subject: String,
-    pub(super) body: String,
+    pub(super) snippet: String,
     pub(super) body_complete: i64,
     pub(super) unread: i64,
     /// Comma-separated mailbox IDs, or `None` when the message is in none.
     pub(super) mailbox_ids: Option<String>,
+}
+
+/// One whole message, as the reader needs it.
+struct FullRow {
+    message_id: i64,
+    thread_id: i64,
+    received_at: i64,
+    sender_name: String,
+    sender_address: String,
+    subject: String,
+    body: String,
+    body_complete: i64,
+    to_recipients: String,
+    cc_recipients: String,
+    unread: i64,
+    mailbox_ids: Option<String>,
+}
+
+fn sender_of(name: String, address: String) -> Address {
+    Address {
+        name: Some(name).filter(|name| !name.is_empty()),
+        address,
+    }
+}
+
+/// Reads a stored address list. Stored lists were written by the engine, so they
+/// always read back; an unreadable one is shown as no recipients.
+fn recipients_of(column: &str) -> Vec<Address> {
+    parse_address_list(column).unwrap_or_default()
 }
 
 fn mailbox_ids_from_column(column: Option<&str>) -> Result<BTreeSet<MailboxId>, StoreError> {
@@ -35,26 +70,47 @@ fn mailbox_ids_from_column(column: Option<&str>) -> Result<BTreeSet<MailboxId>, 
         .collect()
 }
 
-pub(super) fn message_from_row(
-    row: MessageRow,
+pub(super) fn summary_from_row(
+    row: SummaryRow,
     roles: &RoleMailboxes,
-) -> Result<Message, StoreError> {
+) -> Result<MessageSummary, StoreError> {
+    let mailboxes = mailbox_ids_from_column(row.mailbox_ids.as_deref())?;
+    Ok(MessageSummary {
+        id: MessageId(id_from_column(row.message_id)?),
+        thread_id: ThreadId(id_from_column(row.thread_id)?),
+        received_at: row.received_at,
+        sender: sender_of(row.sender_name, row.sender_address),
+        subject: row.subject,
+        snippet: row.snippet,
+        body_complete: row.body_complete != 0,
+        state: state_of(&mailboxes, row.unread, roles),
+        mailboxes: mailboxes.into_iter().collect(),
+    })
+}
+
+fn message_from_row(row: FullRow, roles: &RoleMailboxes) -> Result<Message, StoreError> {
     let mailboxes = mailbox_ids_from_column(row.mailbox_ids.as_deref())?;
     Ok(Message {
         id: MessageId(id_from_column(row.message_id)?),
         thread_id: ThreadId(id_from_column(row.thread_id)?),
         received_at: row.received_at,
-        sender: row.sender,
+        sender: sender_of(row.sender_name, row.sender_address),
         subject: row.subject,
         body: row.body,
         body_complete: row.body_complete != 0,
-        state: MessageState {
-            starred: roles.is_starred(&mailboxes),
-            folder: roles.folder_of(&mailboxes),
-            unread: row.unread != 0,
-        },
+        to: recipients_of(&row.to_recipients),
+        cc: recipients_of(&row.cc_recipients),
+        state: state_of(&mailboxes, row.unread, roles),
         mailboxes: mailboxes.into_iter().collect(),
     })
+}
+
+fn state_of(mailboxes: &BTreeSet<MailboxId>, unread: i64, roles: &RoleMailboxes) -> MessageState {
+    MessageState {
+        starred: roles.is_starred(mailboxes),
+        folder: roles.folder_of(mailboxes),
+        unread: unread != 0,
+    }
 }
 
 /// The ID of the thread with `provider_ref`, creating it when new. Without a
@@ -109,9 +165,10 @@ impl AccountStore {
         let mut reader = self.readers.acquire().await?;
         let roles = role_mailboxes(&mut reader).await?;
         let row = sqlx::query_as!(
-            MessageRow,
-            r#"SELECT message_id AS "message_id!", thread_id, received_at, sender, subject,
-                      body, body_complete, unread,
+            FullRow,
+            r#"SELECT message_id AS "message_id!", thread_id, received_at, sender_name,
+                      sender_address, subject, body, body_complete, to_recipients,
+                      cc_recipients, unread,
                       (SELECT group_concat(mailbox_id) FROM message_mailboxes AS membership
                        WHERE membership.message_id = messages.message_id) AS "mailbox_ids?: String"
                FROM messages WHERE message_id = ?"#,
@@ -122,6 +179,22 @@ impl AccountStore {
         row.map(|row| message_from_row(row, &roles)).transpose()
     }
 
+    /// Puts a message whose body is missing at the front of the download queue.
+    /// Returns whether the message exists and still lacks its body.
+    pub(crate) async fn request_body(&self, id: MessageId) -> Result<bool, StoreError> {
+        let message_id = i64::from(id.0);
+        let mut guard = self.writer.lock().await;
+        let writer = open_writer(&mut guard)?;
+        let requested = sqlx::query!(
+            "UPDATE messages SET body_requested = 1
+             WHERE message_id = ? AND body_complete = 0",
+            message_id
+        )
+        .execute(writer)
+        .await?;
+        Ok(requested.rows_affected() > 0)
+    }
+
     /// What replying to or forwarding a message needs, or `None` when it is gone.
     pub(crate) async fn reply_context(
         &self,
@@ -130,7 +203,8 @@ impl AccountStore {
         let message_id = i64::from(id.0);
         Ok(sqlx::query_as!(
             ReplyContext,
-            r#"SELECT messages.sender, messages.subject, messages.body,
+            r#"SELECT messages.sender_name, messages.sender_address, messages.subject,
+                      messages.body,
                       messages.rfc_message_id, messages.reply_to, messages.reply_recipients,
                       messages.thread_references, threads.provider_ref AS thread_ref
                FROM messages JOIN threads ON threads.thread_id = messages.thread_id
@@ -169,21 +243,31 @@ impl AccountStore {
         parsed: &crate::mime::ParsedMessage,
     ) -> Result<(), StoreError> {
         let reply = StoredReplyHeaders::of(&crate::ReplyHeaders::of(parsed));
+        let search_line = sender_search_line(&parsed.sender);
+        let sender_name = parsed.sender.name.as_deref().unwrap_or_default();
+        let snippet = snippet_of(&parsed.body);
         let mut guard = self.writer.lock().await;
         let writer = open_writer(&mut guard)?;
         let completed = sqlx::query!(
             "UPDATE messages
-             SET sender = ?, subject = ?, body = ?, rfc_message_id = ?, body_complete = 1,
-                 reply_to = ?, reply_recipients = ?, thread_references = ?
+             SET sender = ?, sender_name = ?, sender_address = ?, subject = ?, body = ?,
+                 snippet = ?, rfc_message_id = ?, body_complete = 1, body_requested = 0,
+                 reply_to = ?, reply_recipients = ?, thread_references = ?,
+                 to_recipients = ?, cc_recipients = ?
              WHERE message_id = (SELECT message_id FROM message_locations
                                  WHERE scope = ? AND reference = ?)",
-            parsed.sender,
+            search_line,
+            sender_name,
+            parsed.sender.address,
             parsed.subject,
             parsed.body,
+            snippet,
             parsed.message_id,
             reply.reply_to,
             reply.recipients,
             reply.references,
+            reply.to,
+            reply.cc,
             scope,
             reference
         )
@@ -199,7 +283,8 @@ impl AccountStore {
 
 /// A stored message as a reply or forward sees it. Message content: no `Debug`.
 pub(crate) struct ReplyContext {
-    pub sender: String,
+    pub sender_name: String,
+    pub sender_address: String,
     pub subject: String,
     pub body: String,
     pub rfc_message_id: Option<String>,
@@ -217,6 +302,8 @@ struct StoredReplyHeaders {
     reply_to: String,
     recipients: String,
     references: String,
+    to: String,
+    cc: String,
 }
 
 impl StoredReplyHeaders {
@@ -226,7 +313,21 @@ impl StoredReplyHeaders {
             recipients: crate::mime::format_address_list(&headers.recipients),
             // Parsed identifiers never contain whitespace, so a space separates them.
             references: headers.references.join(" "),
+            to: crate::mime::format_address_list(&headers.to),
+            cc: crate::mime::format_address_list(&headers.cc),
         }
+    }
+}
+
+/// The sender as one searchable line, `Name · address`, or whichever part exists.
+/// The search index covers this column; readers use the separate name and address.
+fn sender_search_line(sender: &Address) -> String {
+    match sender.name.as_deref() {
+        Some(name) if !sender.address.is_empty() && name != sender.address => {
+            format!("{name} · {}", sender.address)
+        }
+        Some(name) => name.to_owned(),
+        None => sender.address.clone(),
     }
 }
 
@@ -272,23 +373,32 @@ pub(super) async fn add_message(
     let unread = i64::from(message.unread);
     let body_complete = body.as_column();
     let reply = StoredReplyHeaders::of(&message.reply_headers);
+    let search_line = sender_search_line(&message.sender);
+    let sender_name = message.sender.name.as_deref().unwrap_or_default();
+    let snippet = snippet_of(&message.body);
     let message_id = sqlx::query_scalar!(
         r#"INSERT INTO messages
-               (thread_id, received_at, sender, subject, body, unread, rfc_message_id,
-                body_complete, reply_to, reply_recipients, thread_references)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+               (thread_id, received_at, sender, sender_name, sender_address, subject, body,
+                snippet, unread, rfc_message_id, body_complete, reply_to, reply_recipients,
+                thread_references, to_recipients, cc_recipients)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            RETURNING message_id AS "message_id!""#,
         thread_id,
         message.received_at,
-        message.sender,
+        search_line,
+        sender_name,
+        message.sender.address,
         message.subject,
         message.body,
+        snippet,
         unread,
         message.rfc_message_id,
         body_complete,
         reply.reply_to,
         reply.recipients,
-        reply.references
+        reply.references,
+        reply.to,
+        reply.cc
     )
     .fetch_one(&mut **transaction)
     .await?;

@@ -16,8 +16,19 @@ const ACCOUNT: AccountId = AccountId(1);
 const INBOX: MailboxId = MailboxId(1);
 
 fn message(arrival: u32, sender: &str, subject: &str, body: &str) -> NewMessage {
+    // `sender` is written as `Name · address`, or just a name.
+    let sender = match sender.split_once(" · ") {
+        Some((name, address)) => hotkey_engine::mime::Address {
+            name: Some(name.to_owned()),
+            address: address.to_owned(),
+        },
+        None => hotkey_engine::mime::Address {
+            name: Some(sender.to_owned()),
+            address: String::new(),
+        },
+    };
     NewMessage {
-        sender: sender.into(),
+        sender,
         subject: subject.into(),
         body: body.into(),
         ..synthetic_message(arrival, "Search", &[INBOX])

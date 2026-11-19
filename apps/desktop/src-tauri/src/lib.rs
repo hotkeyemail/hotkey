@@ -5,6 +5,7 @@ mod commands;
 mod developer;
 mod drafts;
 mod mailboxes;
+mod message;
 mod organize;
 mod outbox;
 mod outgoing;
@@ -33,6 +34,8 @@ pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             developer::open_developer_tools,
             commands::inbox,
             commands::request_mail_sync,
+            message::message,
+            message::request_message_body,
             mailboxes::mailboxes,
             mailboxes::mailbox_page,
             organize::organize_message,

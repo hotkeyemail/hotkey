@@ -14,6 +14,8 @@ fn main() {
             "developer_tools_available",
             "open_developer_tools",
             "inbox",
+            "message",
+            "request_message_body",
             "mailboxes",
             "mailbox_page",
             "organize_message",

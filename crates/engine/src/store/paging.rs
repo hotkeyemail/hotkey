@@ -14,10 +14,10 @@
 use sqlx::SqliteConnection;
 
 use super::mailboxes::role_mailboxes;
-use super::messages::{MessageRow, message_from_row};
+use super::messages::{SummaryRow, summary_from_row};
 use super::{AccountStore, StoreError};
 use crate::organize::RoleMailboxes;
-use crate::{AccountId, MailboxId, Message, Page, PageCursor, PagePosition, PageRequest};
+use crate::{AccountId, MailboxId, MessageSummary, Page, PageCursor, PagePosition, PageRequest};
 
 /// Up to this many messages, a mailbox is paged by sorting its members.
 const SMALL_MAILBOX: i64 = 2_000;
@@ -118,7 +118,7 @@ async fn page_of(
     }
     let mut messages = rows
         .into_iter()
-        .map(|row| message_from_row(row, roles))
+        .map(|row| summary_from_row(row, roles))
         .collect::<Result<Vec<_>, _>>()?;
     let (older, newer) = pages.neighbors(reader, position, &mut messages).await?;
     Ok(Page {
@@ -154,7 +154,7 @@ impl MailboxPages {
         i64::from(self.limit) + 1
     }
 
-    fn cursor_of(&self, message: &Message) -> PageCursor {
+    fn cursor_of(&self, message: &MessageSummary) -> PageCursor {
         PageCursor {
             received_at: message.received_at,
             account_id: self.account,
@@ -169,7 +169,7 @@ impl MailboxPages {
         reader: &mut SqliteConnection,
         position: PagePosition,
         limit: i64,
-    ) -> Result<Vec<MessageRow>, StoreError> {
+    ) -> Result<Vec<SummaryRow>, StoreError> {
         let mailbox_id = self.mailbox_id;
         let rows = match (position, self.walk) {
             (PagePosition::Newest | PagePosition::OlderThan(_), walk) => {
@@ -182,9 +182,10 @@ impl MailboxPages {
                 };
                 if walk == Walk::ArrivalOrder {
                     sqlx::query_as!(
-                        MessageRow,
+                        SummaryRow,
                         r#"SELECT messages.message_id AS "message_id!", thread_id, received_at,
-                                  sender, subject, body, body_complete, unread,
+                                  sender_name, sender_address, subject, snippet, body_complete,
+                                  unread,
                                   (SELECT group_concat(mailbox_id) FROM message_mailboxes AS membership
                                    WHERE membership.message_id = messages.message_id)
                                       AS "mailbox_ids?: String"
@@ -204,9 +205,10 @@ impl MailboxPages {
                     .await?
                 } else {
                     sqlx::query_as!(
-                        MessageRow,
+                        SummaryRow,
                         r#"SELECT messages.message_id AS "message_id!", thread_id, received_at,
-                                  sender, subject, body, body_complete, unread,
+                                  sender_name, sender_address, subject, snippet, body_complete,
+                                  unread,
                                   (SELECT group_concat(mailbox_id) FROM message_mailboxes AS membership
                                    WHERE membership.message_id = messages.message_id)
                                       AS "mailbox_ids?: String"
@@ -228,9 +230,10 @@ impl MailboxPages {
             (PagePosition::NewerThan(cursor), Walk::ArrivalOrder) => {
                 let message_id = i64::from(cursor.message_id.0);
                 sqlx::query_as!(
-                    MessageRow,
+                    SummaryRow,
                     r#"SELECT messages.message_id AS "message_id!", thread_id, received_at,
-                              sender, subject, body, body_complete, unread,
+                              sender_name, sender_address, subject, snippet, body_complete,
+                                  unread,
                               (SELECT group_concat(mailbox_id) FROM message_mailboxes AS membership
                                WHERE membership.message_id = messages.message_id)
                                   AS "mailbox_ids?: String"
@@ -252,9 +255,10 @@ impl MailboxPages {
             (PagePosition::NewerThan(cursor), Walk::Membership) => {
                 let message_id = i64::from(cursor.message_id.0);
                 sqlx::query_as!(
-                    MessageRow,
+                    SummaryRow,
                     r#"SELECT messages.message_id AS "message_id!", thread_id, received_at,
-                              sender, subject, body, body_complete, unread,
+                              sender_name, sender_address, subject, snippet, body_complete,
+                                  unread,
                               (SELECT group_concat(mailbox_id) FROM message_mailboxes AS membership
                                WHERE membership.message_id = messages.message_id)
                                   AS "mailbox_ids?: String"
@@ -282,7 +286,7 @@ impl MailboxPages {
         &self,
         reader: &mut SqliteConnection,
         position: PagePosition,
-        messages: &mut Vec<Message>,
+        messages: &mut Vec<MessageSummary>,
     ) -> Result<(Option<PageCursor>, Option<PageCursor>), StoreError> {
         let has_extra = messages.len() > self.page_size();
         messages.truncate(self.page_size());

@@ -1,7 +1,7 @@
 //! Keyset pages: each page is found from the position of a message rather than by
 //! counting, so pages stay stable while synchronization inserts mail and pages
 //! from several accounts can be merged.
-use crate::{AccountId, Error, Message, MessageId};
+use crate::{AccountId, Error, MessageId, MessageSummary};
 
 /// The position of one message in newest-first order. Messages are ordered by
 /// arrival time, then account, then message ID, so every position is distinct.
@@ -73,7 +73,7 @@ impl PageRequest {
 /// Messages newest first, with the positions to continue from in either direction.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Page {
-    pub messages: Vec<Message>,
+    pub messages: Vec<MessageSummary>,
     /// How many messages the whole list holds.
     pub total: u32,
     /// Continue with `OlderThan(older)` for the next page; `None` at the end.

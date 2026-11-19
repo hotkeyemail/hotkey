@@ -16,8 +16,10 @@ use super::compose::is_valid_message_id;
 /// when replying: entries that are malformed or could break a header are dropped.
 #[derive(Clone, PartialEq, Eq)]
 pub struct ParsedMessage {
-    /// The sender's display name, else their address, else empty.
-    pub sender: String,
+    /// The first `From` mailbox. Unlike the address lists below, the address is kept
+    /// as written even when it is not valid, because it is only shown; it is empty
+    /// when the message has no `From`.
+    pub sender: Address,
     pub subject: String,
     /// The text body, converted from HTML when the message has no text part.
     pub body: String,
@@ -43,7 +45,10 @@ pub struct ParsedMessage {
 impl ParsedMessage {
     fn empty() -> Self {
         Self {
-            sender: String::new(),
+            sender: Address {
+                name: None,
+                address: String::new(),
+            },
             subject: String::new(),
             body: String::new(),
             sent_at: None,
@@ -76,7 +81,9 @@ pub fn parse(raw: &[u8]) -> ParsedMessage {
         .chain(in_reply_to)
         .collect();
     ParsedMessage {
-        sender: from.map(|from| sender_name(&from)).unwrap_or_default(),
+        sender: from
+            .map(|from| sender_mailbox(&from))
+            .unwrap_or_else(|| ParsedMessage::empty().sender),
         subject: message.subject().unwrap_or_default().to_owned(),
         body: message
             .body_text(0)
@@ -141,21 +148,21 @@ fn unique_identifiers(lists: &[TextList<'_>]) -> Vec<String> {
     identifiers
 }
 
-fn sender_name(from: &AddressList<'_>) -> String {
+fn sender_mailbox(from: &AddressList<'_>) -> Address {
     let Some(first) = from.first() else {
-        return String::new();
+        return ParsedMessage::empty().sender;
     };
-    let name = first.name().map(str::trim).filter(|name| !name.is_empty());
+    let name = first
+        .name()
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned);
     let address = first
         .address()
         .map(str::trim)
-        .filter(|addr| !addr.is_empty());
-    match (name, address) {
-        (Some(name), Some(address)) if name != address => format!("{name} · {address}"),
-        (Some(name), _) => name.to_owned(),
-        (None, Some(address)) => address.to_owned(),
-        (None, None) => String::new(),
-    }
+        .unwrap_or_default()
+        .to_owned();
+    Address { name, address }
 }
 
 #[cfg(test)]
@@ -172,7 +179,7 @@ Message-ID: <plans-1@example.test>\r\n\
 \r\n\
 See you at ten.\r\n";
         let parsed = parse(raw);
-        assert_eq!(parsed.sender, "Ana Silva · ana@example.test");
+        assert_eq!(parsed.sender, named("Ana Silva", "ana@example.test"));
         assert_eq!(parsed.subject, "Plans for Thursday");
         assert_eq!(parsed.body.trim_end(), "See you at ten.");
         assert_eq!(parsed.sent_at, Some(1_700_000_000_000));
@@ -186,7 +193,7 @@ Subject: =?UTF-8?B?Q2Fmw6kgbWHDsWFuYQ==?=\r\n\
 \r\n\
 Body\r\n";
         let parsed = parse(raw);
-        assert_eq!(parsed.sender, "ben@example.test");
+        assert_eq!(parsed.sender, bare("ben@example.test"));
         assert_eq!(parsed.subject, "Caf\u{e9} ma\u{f1}ana");
     }
 

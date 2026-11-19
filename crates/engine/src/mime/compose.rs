@@ -684,7 +684,7 @@ mod tests {
 
         let parsed = parse(&compose(&message));
 
-        assert_eq!(parsed.sender, "Ana Silva · ana@example.test");
+        assert_eq!(parsed.sender, from);
         assert_eq!(parsed.subject, "Plans for Thursday");
         assert_eq!(normalised(&parsed.body), "See you at ten.");
         assert_eq!(parsed.sent_at, Some(1_700_000_000_000));

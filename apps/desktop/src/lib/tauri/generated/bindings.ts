@@ -35,6 +35,13 @@ export const commands = {
 	inbox: (request: InboxRequest, options?: InvokeOptions) => typedError<Page_Serialize, CommandError>(__TAURI_INVOKE("inbox", { request }, options)),
 	/**  Requests an early poll from each running worker. */
 	requestMailSync: (options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("request_mail_sync", undefined, options)),
+	/**  Reads one message from the account's local database. Never touches the network. */
+	message: (request: MessageRequest, options?: InvokeOptions) => typedError<MessageDetail_Serialize, CommandError>(__TAURI_INVOKE("message", { request }, options)),
+	/**
+	 *  Asks for a message's missing body now. The download runs in the background;
+	 *  the reader sees the body when the mail-changed event arrives.
+	 */
+	requestMessageBody: (request: MessageRequest, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("request_message_body", { request }, options)),
 	mailboxes: (accountId: number, options?: InvokeOptions) => typedError<Mailbox_Serialize[], CommandError>(__TAURI_INVOKE("mailboxes", { accountId }, options)),
 	mailboxPage: (request: MailboxPageRequest, options?: InvokeOptions) => typedError<Page_Serialize, CommandError>(__TAURI_INVOKE("mailbox_page", { request }, options)),
 	organizeMessage: (request: OrganizeRequest, options?: InvokeOptions) => typedError<OrganizeOutcome, CommandError>(__TAURI_INVOKE("organize_message", { request }, options)),
@@ -209,6 +216,34 @@ export type Draft_Serialize = {
 	inReplyTo: number | null,
 };
 
+/**
+ *  One mailbox of a message: who sent it, or who it went to. Personal data: no
+ *  `Debug`.
+ */
+export type EmailAddress = EmailAddress_Serialize | EmailAddress_Deserialize;
+
+/**
+ *  One mailbox of a message: who sent it, or who it went to. Personal data: no
+ *  `Debug`.
+ */
+export type EmailAddress_Deserialize = {
+	/**  The display name, when the sender gave one. */
+	name?: string | null,
+	/**  Empty only for a message with no readable sender. */
+	address: string,
+};
+
+/**
+ *  One mailbox of a message: who sent it, or who it went to. Personal data: no
+ *  `Debug`.
+ */
+export type EmailAddress_Serialize = {
+	/**  The display name, when the sender gave one. */
+	name: string | null,
+	/**  Empty only for a message with no readable sender. */
+	address: string,
+};
+
 export type Folder = "inbox" | "archive" | "trash";
 
 export type InboxRequest = {
@@ -258,11 +293,74 @@ export type Mailbox_Serialize = {
 	role: MailboxRole | null,
 };
 
-export type Message = {
+/**  A list row. It never carries the body: the reader asks for one message by ID. */
+export type Message = Message_Serialize | Message_Deserialize;
+
+/**  One whole message for the reader. Message content: no `Debug`. */
+export type MessageDetail = MessageDetail_Serialize | MessageDetail_Deserialize;
+
+/**  One whole message for the reader. Message content: no `Debug`. */
+export type MessageDetail_Deserialize = {
 	id: number,
-	sender: string,
+	sender: EmailAddress_Deserialize,
+	to: EmailAddress_Deserialize[],
+	cc: EmailAddress_Deserialize[],
 	subject: string,
+	/**  Plain text. Empty while `body_complete` is false. */
 	body: string,
+	bodyComplete: boolean,
+	/**  Unix milliseconds, carried as a string to preserve the engine's integer. */
+	receivedAt: string,
+	unread: boolean,
+	starred: boolean,
+	mailboxIds: number[],
+};
+
+/**  One whole message for the reader. Message content: no `Debug`. */
+export type MessageDetail_Serialize = {
+	id: number,
+	sender: EmailAddress_Serialize,
+	to: EmailAddress_Serialize[],
+	cc: EmailAddress_Serialize[],
+	subject: string,
+	/**  Plain text. Empty while `body_complete` is false. */
+	body: string,
+	bodyComplete: boolean,
+	/**  Unix milliseconds, carried as a string to preserve the engine's integer. */
+	receivedAt: string,
+	unread: boolean,
+	starred: boolean,
+	mailboxIds: number[],
+};
+
+export type MessageRequest = {
+	accountId: number,
+	messageId: number,
+};
+
+/**  A list row. It never carries the body: the reader asks for one message by ID. */
+export type Message_Deserialize = {
+	id: number,
+	sender: EmailAddress_Deserialize,
+	subject: string,
+	/**  A short plain-text preview of the body; empty until the body downloads. */
+	snippet: string,
+	bodyComplete: boolean,
+	/**  Unix milliseconds, carried as a string to preserve the engine's integer. */
+	receivedAt: string,
+	unread: boolean,
+	starred: boolean,
+	/**  Every mailbox the message is in, including its folder, Starred and labels. */
+	mailboxIds: number[],
+};
+
+/**  A list row. It never carries the body: the reader asks for one message by ID. */
+export type Message_Serialize = {
+	id: number,
+	sender: EmailAddress_Serialize,
+	subject: string,
+	/**  A short plain-text preview of the body; empty until the body downloads. */
+	snippet: string,
 	bodyComplete: boolean,
 	/**  Unix milliseconds, carried as a string to preserve the engine's integer. */
 	receivedAt: string,
@@ -360,7 +458,7 @@ export type PagePosition = { kind: "newest" } |
 { kind: "newerThan"; cursor: string };
 
 export type Page_Deserialize = {
-	messages: Message[],
+	messages: Message_Deserialize[],
 	total: number,
 	coverage: MailCoverage,
 	/**  The cursor for the next (older) page; `null` on the last page. */
@@ -370,7 +468,7 @@ export type Page_Deserialize = {
 };
 
 export type Page_Serialize = {
-	messages: Message[],
+	messages: Message_Serialize[],
 	total: number,
 	coverage: MailCoverage,
 	/**  The cursor for the next (older) page; `null` on the last page. */

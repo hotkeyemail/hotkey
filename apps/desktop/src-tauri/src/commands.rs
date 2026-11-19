@@ -41,13 +41,35 @@ pub struct InboxRequest {
     limit: u32,
 }
 
+/// One mailbox of a message: who sent it, or who it went to. Personal data: no
+/// `Debug`.
+#[derive(Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct EmailAddress {
+    /// The display name, when the sender gave one.
+    name: Option<String>,
+    /// Empty only for a message with no readable sender.
+    address: String,
+}
+
+impl From<hotkey_engine::mime::Address> for EmailAddress {
+    fn from(address: hotkey_engine::mime::Address) -> Self {
+        Self {
+            name: address.name,
+            address: address.address,
+        }
+    }
+}
+
+/// A list row. It never carries the body: the reader asks for one message by ID.
 #[derive(Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Message {
     pub(crate) id: u32,
-    sender: String,
+    sender: EmailAddress,
     subject: String,
-    body: String,
+    /// A short plain-text preview of the body; empty until the body downloads.
+    snippet: String,
     body_complete: bool,
     /// Unix milliseconds, carried as a string to preserve the engine's integer.
     received_at: String,
@@ -227,13 +249,13 @@ pub(crate) async fn page_response(
     })
 }
 
-impl From<hotkey_engine::Message> for Message {
-    fn from(message: hotkey_engine::Message) -> Self {
+impl From<hotkey_engine::MessageSummary> for Message {
+    fn from(message: hotkey_engine::MessageSummary) -> Self {
         Self {
             id: message.id.0,
-            sender: message.sender,
+            sender: message.sender.into(),
             subject: message.subject,
-            body: message.body,
+            snippet: message.snippet,
             body_complete: message.body_complete,
             received_at: message.received_at.to_string(),
             unread: message.state.unread,

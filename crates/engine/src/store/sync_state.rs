@@ -96,24 +96,44 @@ impl AccountStore {
         })
     }
 
+    /// Up to `limit` references whose bodies are still missing: the ones the person
+    /// asked for first, then the rest newest first.
     pub(crate) async fn pending_bodies(
         &self,
         scope: &str,
         limit: u32,
     ) -> Result<Vec<String>, StoreError> {
         let limit = i64::from(limit);
-        Ok(sqlx::query_scalar!(
+        let mut references = sqlx::query_scalar!(
             r#"SELECT location.reference AS "reference!"
                FROM message_locations AS location JOIN messages USING (message_id)
                WHERE location.scope = ? AND location.remote_missing = 0
-                 AND messages.body_complete = 0
-               ORDER BY messages.received_at DESC, messages.message_id DESC
+                 AND messages.body_complete = 0 AND messages.body_requested = 1
+               ORDER BY messages.message_id
                LIMIT ?"#,
             scope,
             limit
         )
         .fetch_all(&self.readers)
-        .await?)
+        .await?;
+        let remaining = limit - i64::try_from(references.len()).unwrap_or(limit);
+        if remaining > 0 {
+            references.extend(
+                sqlx::query_scalar!(
+                    r#"SELECT location.reference AS "reference!"
+                       FROM message_locations AS location JOIN messages USING (message_id)
+                       WHERE location.scope = ? AND location.remote_missing = 0
+                         AND messages.body_complete = 0 AND messages.body_requested = 0
+                       ORDER BY messages.received_at DESC, messages.message_id DESC
+                       LIMIT ?"#,
+                    scope,
+                    remaining
+                )
+                .fetch_all(&self.readers)
+                .await?,
+            );
+        }
+        Ok(references)
     }
 
     /// Which of `references` in `scope` are already stored.
