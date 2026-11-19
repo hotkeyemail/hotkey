@@ -77,9 +77,7 @@ What the acceptance tests establish:
 - **The first-run timing is arithmetic over the real budget,** not an end-to-end timing:
   SQLite runs on its own threads, so a paused clock cannot drive the store. The
   scheduling tests run in real time with the allowance scaled up.
-- **The inspector does not show lanes** or the time spent waiting for the budget. The
-  adapter counts them (`budget_wait_ms` on the provider's metrics); the IPC is unchanged.
-- **Backoff time is summed over lanes,** so lanes that back off together count twice.
+- **Addendum (later 2026-11-19):** the inspector now shows lanes and budget wait, and shared backoff is charged once; see the decision record.
 - **Counts are still requested one mailbox at a time** on every incremental check, and
   the foreground lane lists drafts on each of its runs (5 units): both are small and were
   left alone.

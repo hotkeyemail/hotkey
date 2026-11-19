@@ -172,6 +172,12 @@ for automated tests. Follows build steps 1–5 of the
 - [x] First-run phases: the newest 1,000 Inbox messages listed with snippets, the newest
   500 fully downloaded, then the rest of the history fetched once as raw in the
   provider's order (Inbox, Sent, the rest, Spam and Trash last).
+- [x] Phase 2 inspector items: per-lane requests, units and budget wait are in the
+  debug-only sync inspector, shared backoff is counted once, and changed poll,
+  re-check and draft-delay settings reach running workers without a restart.
+- [x] Engine gaps: a label deleted elsewhere is removed locally on the next sync (its
+  messages keep their other mailboxes), the last viewed account is stored in the
+  preference file, and search pages with "Show more".
 - [ ] Phase 2 live acceptance: time a first synchronization of a real account against
   the 5 and 10 minute targets and record the request counters. The timing is proven on
   the budget and the request mix, not yet on Gmail.
@@ -240,9 +246,12 @@ before dogfooding.
   (80,000,000 units per project) and request a quota increase if needed. Which
   per-user quota the development project enforces (6,000 or an earlier 15,000) is
   unconfirmed until the live baseline.
-- [x] Actions: archive, move, label, read state, star, trash. Permanent delete is
-  deferred: it is not reversible, so it needs its own confirmed command path
-  (see decisions).
+- [x] Actions: archive, move (to Inbox, Archive, Trash, Spam or one of the account's own
+  mailboxes), label, read state, star, trash, each a typed command with a receipt and an
+  engine-side capability check (audit in
+  [engine-remaining-plan](engine-remaining-plan.md#w6-audit-of-the-core-actions)).
+  Permanent delete is deferred: it is not reversible, so it needs its own confirmed
+  command path (see decisions).
 - [x] Sending through `messages.send`, undo-send window and uncertain-send
   recovery through `rfc822msgid:` lookup.
 - [ ] Attachment fetching, keep-offline and raw MIME completion.
