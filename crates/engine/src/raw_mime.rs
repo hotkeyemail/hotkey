@@ -56,6 +56,17 @@ impl RawCopy {
     }
 }
 
+impl RawCopy {
+    /// Like [`RawCopy::of`] for a copy completed on demand, which may be as large as
+    /// [`MAX_RAW_BYTES`].
+    pub(crate) fn of_complete(raw: &[u8]) -> Self {
+        if raw.len() > MAX_RAW_BYTES {
+            return Self::Partial;
+        }
+        compress(raw).map_or(Self::Partial, Self::Stored)
+    }
+}
+
 fn compress(raw: &[u8]) -> Option<CompressedRaw> {
     let mut encoder = ZlibEncoder::new(Vec::with_capacity(raw.len() / 3), Compression::new(LEVEL));
     encoder.write_all(raw).ok()?;

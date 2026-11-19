@@ -22,6 +22,12 @@ pub(crate) struct AttachmentRow {
     pub size: i64,
     pub content_id: Option<String>,
     pub inline: i64,
+    /// The bytes are stored as a file on this device.
+    pub downloaded: bool,
+    pub keep_offline: bool,
+    /// The message's raw copy holds the bytes, so they are available without the
+    /// provider.
+    pub in_raw_copy: bool,
 }
 
 /// What reading a message's raw copy found.
@@ -195,6 +201,21 @@ impl AccountStore {
         Ok(expanded.map_or(RawRead::Damaged, RawRead::Bytes))
     }
 
+    /// Stores a complete raw copy for a message that had only parsed fields.
+    pub(crate) async fn complete_raw(
+        &self,
+        id: MessageId,
+        raw: &RawCopy,
+    ) -> Result<(), StoreError> {
+        let message_id = i64::from(id.0);
+        let mut guard = self.writer.lock().await;
+        let mut transaction = open_writer(&mut guard)?.begin().await?;
+        save_raw(&mut transaction, message_id, raw).await?;
+        transaction.commit().await?;
+        self.notify_change();
+        Ok(())
+    }
+
     /// The message's attachments, in part order.
     pub(crate) async fn message_attachments(
         &self,
@@ -203,9 +224,15 @@ impl AccountStore {
         let message_id = i64::from(id.0);
         Ok(sqlx::query_as!(
             AttachmentRow,
-            r#"SELECT attachment_id AS "attachment_id!", message_id, file_name,
-                      content_type, size, content_id, inline
-               FROM message_attachments WHERE message_id = ? ORDER BY part"#,
+            r#"SELECT attachment.attachment_id AS "attachment_id!", attachment.message_id,
+                      attachment.file_name, attachment.content_type, attachment.size,
+                      attachment.content_id, attachment.inline,
+                      (attachment.file_hash IS NOT NULL) AS "downloaded!: bool",
+                      (attachment.keep_offline <> 0) AS "keep_offline!: bool",
+                      (messages.raw_partial = 0) AS "in_raw_copy!: bool"
+               FROM message_attachments AS attachment
+               JOIN messages ON messages.message_id = attachment.message_id
+               WHERE attachment.message_id = ? ORDER BY attachment.part"#,
             message_id
         )
         .fetch_all(&self.readers)

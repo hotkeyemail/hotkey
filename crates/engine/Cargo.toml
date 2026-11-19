@@ -16,8 +16,10 @@ tokio = { version = "=1.54.1", default-features = false, features = ["rt", "sync
 # Approved 2026-11-18 (docs/dependency-approvals.md): MIME parsing shared by every
 # provider. `full_encoding` decodes legacy CJK charsets through encoding_rs.
 mail-parser = { version = "=1.0.1", features = ["full_encoding"] }
-# Approved 2026-11-19 (docs/dependency-approvals.md): deflate (pure-Rust backend, no
-# C compiler) compresses raw MIME. The version is already in the desktop graph.
+# Approved 2026-11-19 (docs/dependency-approvals.md): SHA-256 names attachment files
+# by their content, and deflate (pure-Rust backend, no C compiler) compresses raw
+# MIME. Both versions are already in the desktop graph.
+sha2 = "=0.11.1"
 flate2 = { version = "=1.1.11", default-features = false, features = ["rust_backend"] }
 
 [dev-dependencies]

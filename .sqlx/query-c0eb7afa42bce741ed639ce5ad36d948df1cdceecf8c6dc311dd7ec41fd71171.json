@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT size FROM attachment_files WHERE file_hash = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "size",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "attachment_files",
+            "name": "size"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "c0eb7afa42bce741ed639ce5ad36d948df1cdceecf8c6dc311dd7ec41fd71171"
+}

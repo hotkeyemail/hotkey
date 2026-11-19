@@ -11,6 +11,7 @@ mod attachments;
 pub mod budget;
 mod conversations;
 mod drafts;
+mod file_store;
 mod labels;
 mod mailbox;
 pub mod mime;
@@ -28,7 +29,10 @@ mod store;
 mod sync;
 mod threads;
 
-pub use attachments::{Attachment, AttachmentId};
+pub use attachments::{
+    Attachment, AttachmentId, DEFAULT_ATTACHMENT_CACHE_BYTES, EvictionReport, MAX_ATTACHMENT_BYTES,
+    SweepSummary,
+};
 pub use conversations::{Conversation, ConversationPage, ConversationScope, MailboxUnreadCount};
 pub use drafts::{DraftEntry, DraftId};
 pub use mailbox::{Mailbox, MailboxId, NewMailbox, Role};
@@ -285,6 +289,8 @@ pub struct Engine {
     /// Running synchronization workers, at most one per account.
     workers: tokio::sync::Mutex<BTreeMap<AccountId, sync::Worker>>,
     mail_revisions: tokio::sync::watch::Sender<BTreeMap<AccountId, u64>>,
+    /// The size budget, in bytes, for downloaded attachments that may be evicted.
+    attachment_cache_limit: std::sync::atomic::AtomicU64,
 }
 
 impl Engine {
@@ -298,6 +304,9 @@ impl Engine {
             membership: tokio::sync::Mutex::default(),
             workers: tokio::sync::Mutex::default(),
             mail_revisions,
+            attachment_cache_limit: std::sync::atomic::AtomicU64::new(
+                DEFAULT_ATTACHMENT_CACHE_BYTES,
+            ),
         }
     }
 

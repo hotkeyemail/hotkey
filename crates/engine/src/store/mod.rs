@@ -9,6 +9,7 @@
 mod conversations;
 pub mod database;
 mod drafts;
+mod files;
 mod initial_inbox;
 mod locations;
 mod mailboxes;
@@ -26,6 +27,7 @@ pub(crate) use conversations::{
     ConversationRecord, ConversationWalk, ListedMailbox, MailboxUnread,
 };
 pub(crate) use drafts::{DraftRecord, DraftThreading, ImportedDraft, LinkedDraft};
+pub(crate) use files::{FileFailure, FileSource, Link, ReceivedTarget};
 pub(crate) use messages::ReplyContext;
 pub(crate) use outgoing::{
     DraftRestore, DraftVersion, QueuedMessage, RestoredDraft, SendResolution, StoredDraft,
@@ -42,6 +44,8 @@ use tokio::sync::{Mutex, MutexGuard};
 use crate::{Error, MailboxId};
 
 const DATABASE_FILE: &str = "mail.sqlite";
+/// Where an account keeps its attachment files, beside its database.
+const ATTACHMENT_DIRECTORY: &str = "attachments";
 static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!();
 
 /// Storage failures inside the engine. Callers outside the store only learn that
@@ -87,6 +91,12 @@ pub(crate) struct AccountStore {
     change_notifier: std::sync::Mutex<Option<std::sync::Arc<dyn Fn() + Send + Sync>>>,
     /// The account's own address, which drafts are written from.
     sender: std::sync::Mutex<Option<String>>,
+    /// The account's attachment files. `None` when the directory could not be
+    /// created: mail still works, and attachment operations fail.
+    files: Option<std::sync::Arc<crate::file_store::FileStore>>,
+    /// Held while attachment files and their rows change together, so eviction and
+    /// the sweep never delete a file that is being stored.
+    file_gate: Mutex<()>,
     readers: SqlitePool,
 }
 
@@ -124,12 +134,22 @@ impl AccountStore {
         let database = database::open(directory, DATABASE_FILE, &MIGRATOR)
             .await
             .map_err(|_| StoreError::Unavailable)?;
+        let files_directory = directory.join(ATTACHMENT_DIRECTORY);
+        let files = tokio::task::spawn_blocking(move || {
+            crate::file_store::FileStore::open(&files_directory)
+        })
+        .await
+        .map_err(|_| StoreError::Unavailable)?
+        .ok()
+        .map(std::sync::Arc::new);
         Ok(Self {
             writer: Mutex::new(Some(database.writer.into_inner())),
             synchronization: Mutex::new(()),
             provider_counts: std::sync::Mutex::default(),
             change_notifier: std::sync::Mutex::new(None),
             sender: std::sync::Mutex::new(None),
+            files,
+            file_gate: Mutex::new(()),
             readers: database.readers,
         })
     }

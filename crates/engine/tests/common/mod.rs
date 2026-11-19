@@ -6,6 +6,7 @@
 
 pub mod bulk_provider;
 pub mod fake_provider;
+pub mod lane_probe;
 pub mod sim_gmail;
 
 use std::error::Error as StdError;
@@ -133,4 +134,59 @@ impl Drop for TestEngine {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.accounts_directory);
     }
+}
+
+const BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+/// Standard base64 with 76-character lines, for building attachments in raw messages.
+pub fn base64_lines(bytes: &[u8]) -> String {
+    let mut text = String::with_capacity(bytes.len() * 4 / 3 + bytes.len() / 57 * 2 + 4);
+    let mut column = 0;
+    for chunk in bytes.chunks(3) {
+        let triple = [
+            chunk[0],
+            chunk.get(1).copied().unwrap_or(0),
+            chunk.get(2).copied().unwrap_or(0),
+        ];
+        let value =
+            (u32::from(triple[0]) << 16) | (u32::from(triple[1]) << 8) | u32::from(triple[2]);
+        for position in 0..4 {
+            if position <= chunk.len() {
+                let index = usize::try_from((value >> (18 - 6 * position)) & 63).unwrap_or(0);
+                text.push(char::from(BASE64[index]));
+            } else {
+                text.push('=');
+            }
+        }
+        column += 4;
+        if column == 76 {
+            text.push_str("\r\n");
+            column = 0;
+        }
+    }
+    text
+}
+
+/// A raw message with a text part and one attachment.
+pub fn message_with_attachment(subject: &str, file_name: &str, content: &[u8]) -> Vec<u8> {
+    format!(
+        "From: Fixture Sender <sender@example.test>\r\n\
+Subject: {subject}\r\n\
+MIME-Version: 1.0\r\n\
+Content-Type: multipart/mixed; boundary=\"BOUNDARY\"\r\n\
+\r\n\
+--BOUNDARY\r\n\
+Content-Type: text/plain\r\n\
+\r\n\
+Body of {subject}.\r\n\
+--BOUNDARY\r\n\
+Content-Type: application/octet-stream\r\n\
+Content-Disposition: attachment; filename=\"{file_name}\"\r\n\
+Content-Transfer-Encoding: base64\r\n\
+\r\n\
+{}\r\n\
+--BOUNDARY--\r\n",
+        base64_lines(content)
+    )
+    .into_bytes()
 }

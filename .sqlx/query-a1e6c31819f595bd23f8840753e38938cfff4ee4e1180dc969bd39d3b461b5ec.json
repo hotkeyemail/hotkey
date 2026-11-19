@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO attachment_files (file_hash, size, last_access) VALUES (?, ?, ?)\n                     ON CONFLICT (file_hash) DO UPDATE SET last_access = excluded.last_access",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "a1e6c31819f595bd23f8840753e38938cfff4ee4e1180dc969bd39d3b461b5ec"
+}

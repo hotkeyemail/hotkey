@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT attachment_id AS \"attachment_id!\", message_id, file_name,\n                      content_type, size, content_id, inline\n               FROM message_attachments WHERE message_id = ? ORDER BY part",
+  "query": "SELECT attachment.attachment_id AS \"attachment_id!\", attachment.message_id,\n                      attachment.file_name, attachment.content_type, attachment.size,\n                      attachment.content_id, attachment.inline,\n                      (attachment.file_hash IS NOT NULL) AS \"downloaded!: bool\",\n                      (attachment.keep_offline <> 0) AS \"keep_offline!: bool\",\n                      (messages.raw_partial = 0) AS \"in_raw_copy!: bool\"\n               FROM message_attachments AS attachment\n               JOIN messages ON messages.message_id = attachment.message_id\n               WHERE attachment.message_id = ? ORDER BY attachment.part",
   "describe": {
     "columns": [
       {
@@ -79,6 +79,24 @@
             "name": "inline"
           }
         }
+      },
+      {
+        "name": "downloaded!: bool",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "keep_offline!: bool",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "in_raw_copy!: bool",
+        "ordinal": 9,
+        "type_info": "Integer",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -91,8 +109,11 @@
       false,
       false,
       true,
+      false,
+      false,
+      false,
       false
     ]
   },
-  "hash": "f845b9ff244e07665b9e1eed70a90e6acc22ac93d7eff1859e0e6fe9b26131d8"
+  "hash": "201acc33ad42e50d8886153d8a506d0782cd9b5b8783aa7419abf869f4349766"
 }

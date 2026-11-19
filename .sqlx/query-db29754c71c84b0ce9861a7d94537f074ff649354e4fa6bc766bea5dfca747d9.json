@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE attachment_files SET last_access = ? WHERE file_hash = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "db29754c71c84b0ce9861a7d94537f074ff649354e4fa6bc766bea5dfca747d9"
+}

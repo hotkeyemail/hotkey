@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE message_attachments SET keep_offline = ?\n             WHERE attachment_id = ? AND (? = 0 OR file_hash IS NOT NULL)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "3e31df2978f4554154a0fe0bdb2d396c311548ea1e150e691f39e78b7541accc"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE message_attachments SET file_hash = NULL, keep_offline = 0\n                 WHERE file_hash = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "9de3c3e28ef470fbe197259366479dede0235f23b9c9008921c77356bf0374ea"
+}

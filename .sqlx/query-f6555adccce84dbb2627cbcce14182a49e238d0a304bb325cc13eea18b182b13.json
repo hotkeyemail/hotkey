@@ -1,0 +1,122 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT attachment.attachment_id AS \"attachment_id!\", attachment.message_id,\n                      attachment.part, attachment.file_name, attachment.content_type,\n                      attachment.size, attachment.file_hash,\n                      (SELECT scope FROM message_locations AS location\n                       WHERE location.message_id = attachment.message_id\n                         AND location.remote_missing = 0\n                       ORDER BY location.scope, location.reference LIMIT 1) AS scope,\n                      (SELECT reference FROM message_locations AS location\n                       WHERE location.message_id = attachment.message_id\n                         AND location.remote_missing = 0\n                       ORDER BY location.scope, location.reference LIMIT 1) AS reference\n               FROM message_attachments AS attachment\n               WHERE attachment.attachment_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "attachment_id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "message_attachments",
+            "name": "attachment_id"
+          }
+        }
+      },
+      {
+        "name": "message_id",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "message_attachments",
+            "name": "message_id"
+          }
+        }
+      },
+      {
+        "name": "part",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "message_attachments",
+            "name": "part"
+          }
+        }
+      },
+      {
+        "name": "file_name",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "message_attachments",
+            "name": "file_name"
+          }
+        }
+      },
+      {
+        "name": "content_type",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "message_attachments",
+            "name": "content_type"
+          }
+        }
+      },
+      {
+        "name": "size",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "message_attachments",
+            "name": "size"
+          }
+        }
+      },
+      {
+        "name": "file_hash",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "message_attachments",
+            "name": "file_hash"
+          }
+        }
+      },
+      {
+        "name": "scope",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "message_locations",
+            "name": "scope"
+          }
+        }
+      },
+      {
+        "name": "reference",
+        "ordinal": 8,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "message_locations",
+            "name": "reference"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "f6555adccce84dbb2627cbcce14182a49e238d0a304bb325cc13eea18b182b13"
+}

@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT (EXISTS (SELECT 1 FROM draft_attachments WHERE file_hash = ?1)\n                        OR EXISTS (SELECT 1 FROM outgoing_attachments WHERE file_hash = ?1))\n                       AS \"held!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "held!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "4e3d00fc88287f2f7afb06d0411eecf336de869c4927844809539569edbc89ba"
+}

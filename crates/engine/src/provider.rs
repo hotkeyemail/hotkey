@@ -181,6 +181,22 @@ pub enum SendOutcome {
     NotSent,
 }
 
+/// Which attachment of a message to fetch, as the engine stored it from the message's
+/// structure. Attachment names are sender content: no `Debug`.
+#[derive(Clone, Copy)]
+pub struct AttachmentRequest<'a> {
+    /// The part's number within the message (document order), as
+    /// [`crate::mime::AttachmentInfo::part`] reports it.
+    pub part: u32,
+    pub file_name: &'a str,
+    pub content_type: &'a str,
+    /// The decoded size the message structure declares.
+    pub size: u64,
+    /// The most bytes the engine will accept. An adapter must not return more, and
+    /// should refuse before downloading when the declared size is over it.
+    pub limit: u64,
+}
+
 /// A draft's copy on the provider.
 ///
 /// `revision` changes whenever the stored content changes (Gmail replaces a
@@ -481,6 +497,25 @@ pub trait MailProvider: Send + Sync {
                 state,
                 raw: self.raw(scope, reference).await?,
             })
+        })
+    }
+
+    /// The decoded bytes of one attachment, fetched for the person (a foreground
+    /// request). Adapters with a cheaper way than the whole message override this;
+    /// the default reads the raw message and cuts the part out of it.
+    ///
+    /// `MessageMissing` when the message is gone; `Failed` when it has no such
+    /// attachment or the attachment is over the limit.
+    fn attachment<'a>(
+        &'a self,
+        scope: &'a str,
+        reference: &'a str,
+        request: AttachmentRequest<'a>,
+    ) -> ProviderFuture<'a, Vec<u8>> {
+        Box::pin(async move {
+            let raw = self.raw(scope, reference).await?;
+            let limit = usize::try_from(request.limit).unwrap_or(usize::MAX);
+            crate::mime::extract_attachment(&raw, request.part, limit).ok_or(ProviderError::Failed)
         })
     }
 

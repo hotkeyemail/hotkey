@@ -83,6 +83,7 @@ impl Engine {
             .find_account(id)
             .ok()
             .and_then(|open| open.store.clone());
+        let first_open = existing_store.is_none();
         let store = match existing_store {
             Some(store) => Some(store),
             None => AccountStore::open(&self.account_directory(id))
@@ -91,6 +92,11 @@ impl Engine {
                 .map(Arc::new),
         };
         let opened = store.is_some();
+        if let (Some(store), true) = (&store, first_open) {
+            // Files a crash left behind, and downloads whose file went missing.
+            // Best effort: an account whose files cannot be swept still works.
+            let _ = store.sweep_files().await;
+        }
         if let Some(store) = &store {
             store.set_sender(profile.address.clone());
             let revisions = self.mail_revisions.clone();

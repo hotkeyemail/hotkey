@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT file_hash AS \"file_hash!\", size\n               FROM attachment_files AS file\n               WHERE NOT EXISTS (SELECT 1 FROM message_attachments AS received\n                                 WHERE received.file_hash = file.file_hash AND received.keep_offline = 1)\n                 AND NOT EXISTS (SELECT 1 FROM draft_attachments AS draft\n                                 WHERE draft.file_hash = file.file_hash)\n                 AND NOT EXISTS (SELECT 1 FROM outgoing_attachments AS unsent\n                                 WHERE unsent.file_hash = file.file_hash)\n               ORDER BY EXISTS (SELECT 1 FROM message_attachments AS received\n                                WHERE received.file_hash = file.file_hash),\n                        last_access, file_hash",
+  "describe": {
+    "columns": [
+      {
+        "name": "file_hash!",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "attachment_files",
+            "name": "file_hash"
+          }
+        }
+      },
+      {
+        "name": "size",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "attachment_files",
+            "name": "size"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "c13db8757b1c3a1c65532f5a84e3c64c20d0df407f663957cdbb127bf7b4a632"
+}
