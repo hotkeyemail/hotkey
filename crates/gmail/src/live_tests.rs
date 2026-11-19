@@ -8,8 +8,8 @@ use std::{
 use hotkey_engine::{
     RemoteLocation,
     provider::{
-        ApplyResult, MailProvider, Outgoing, ProviderError, ProviderFuture, RemoteDelta,
-        RemoteOperation, SendOutcome,
+        ApplyResult, DraftSave, DraftSaveOutcome, MailProvider, Outgoing, ProviderError,
+        ProviderFuture, RemoteDelta, RemoteOperation, SendOutcome,
     },
 };
 use serde::Deserialize;
@@ -128,5 +128,103 @@ async fn live_gmail_sends_finds_and_organizes() -> TestResult {
         .await?;
     assert!(states[0].mailboxes.iter().any(|label| label == "TRASH"));
     println!("moved to Trash");
+    Ok(())
+}
+
+/// Creates, updates, lists, reads and deletes a synthetic draft in the
+/// development account. Run it like the check above; the draft is deleted at the
+/// end, and nothing is printed except step names.
+#[tokio::test]
+#[ignore = "writes a real draft and needs a Gmail development account's access token"]
+async fn live_gmail_stores_lists_reads_and_deletes_a_draft() -> TestResult {
+    let token = std::env::var(ACCESS_TOKEN_VARIABLE)
+        .map_err(|_| format!("set {ACCESS_TOKEN_VARIABLE} to run this check"))?;
+    let gmail = Gmail::new(Arc::new(EnvironmentToken(token)));
+    assert!(gmail.supports_drafts());
+
+    let unique = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+    let message = |body: &str| {
+        format!(
+            "To: draft-check@hotkey.invalid\r\nSubject: Hotkey draft check {unique}\r\n\
+             Message-ID: <hotkey-draft-{unique}@hotkey.invalid>\r\nMIME-Version: 1.0\r\n\
+             Content-Type: text/plain; charset=utf-8\r\n\r\n{body}\r\n"
+        )
+    };
+
+    let first = message("First version of the synthetic draft.");
+    let created = gmail
+        .save_draft(DraftSave {
+            raw: first.as_bytes(),
+            thread: None,
+            replaces: None,
+        })
+        .await?;
+    let DraftSaveOutcome::Saved(created) = created else {
+        return Err("creating a draft reported it gone".into());
+    };
+    println!("draft created");
+
+    // Everything after creation runs before cleanup so a failure still deletes it.
+    let checked =
+        check_created_draft(&gmail, &created.reference, &created.revision, &message).await;
+    gmail.delete_draft(&created.reference).await?;
+    // Deleting twice shows that a replay after a lost reply is harmless.
+    gmail.delete_draft(&created.reference).await?;
+    println!("draft deleted");
+    checked?;
+
+    assert!(gmail.read_draft(&created.reference).await?.is_none());
+    let replacement = message("Replacement for a draft that is gone.");
+    let outcome = gmail
+        .save_draft(DraftSave {
+            raw: replacement.as_bytes(),
+            thread: None,
+            replaces: Some(&created.reference),
+        })
+        .await?;
+    assert_eq!(outcome, DraftSaveOutcome::Gone);
+    println!("updating a deleted draft reports it gone");
+    Ok(())
+}
+
+async fn check_created_draft(
+    gmail: &Gmail,
+    reference: &str,
+    first_revision: &str,
+    message: &dyn Fn(&str) -> String,
+) -> TestResult {
+    let second = message("Second version of the synthetic draft.");
+    let updated = gmail
+        .save_draft(DraftSave {
+            raw: second.as_bytes(),
+            thread: None,
+            replaces: Some(reference),
+        })
+        .await?;
+    let DraftSaveOutcome::Saved(updated) = updated else {
+        return Err("updating a draft reported it gone".into());
+    };
+    assert_eq!(updated.reference, reference);
+    assert_ne!(
+        updated.revision, first_revision,
+        "an update changes the revision"
+    );
+    println!("draft updated");
+
+    let listed = gmail.list_drafts().await?;
+    assert!(
+        listed.contains(&updated),
+        "the list holds the current revision"
+    );
+    println!("draft listed");
+
+    let content = gmail
+        .read_draft(reference)
+        .await?
+        .ok_or("the draft is readable")?;
+    assert_eq!(content.draft, updated);
+    let text = String::from_utf8(content.raw)?;
+    assert!(text.contains("Second version of the synthetic draft."));
+    println!("draft read back");
     Ok(())
 }

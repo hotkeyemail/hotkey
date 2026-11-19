@@ -73,6 +73,11 @@ enum Method {
     Post {
         json_body: Option<Vec<u8>>,
     },
+    /// Replaces a resource with the serialized JSON body.
+    Put {
+        json_body: Vec<u8>,
+    },
+    Delete,
 }
 
 impl Gmail {
@@ -124,6 +129,37 @@ impl Gmail {
             .await
     }
 
+    /// Replaces a resource with a serialized JSON body. Shares the request path and
+    /// status classification of [`Gmail::post`].
+    pub(crate) async fn put<T, ReadSuccess>(
+        &self,
+        path: String,
+        json_body: Vec<u8>,
+        read_success: ReadSuccess,
+    ) -> Result<T, RequestFailure>
+    where
+        T: Send + 'static,
+        ReadSuccess: FnOnce(&[u8]) -> T + Send + 'static,
+    {
+        self.execute(Method::Put { json_body }, path, Vec::new(), read_success)
+            .await
+    }
+
+    /// Deletes a resource. Gmail answers with an empty body, which `read_success`
+    /// receives as an empty slice.
+    pub(crate) async fn delete<T, ReadSuccess>(
+        &self,
+        path: String,
+        read_success: ReadSuccess,
+    ) -> Result<T, RequestFailure>
+    where
+        T: Send + 'static,
+        ReadSuccess: FnOnce(&[u8]) -> T + Send + 'static,
+    {
+        self.execute(Method::Delete, path, Vec::new(), read_success)
+            .await
+    }
+
     /// Sends one request with the account's token, bounded by the shared limiter,
     /// the agent's 30 second global timeout and the response size limit.
     async fn execute<T, ReadSuccess>(
@@ -164,11 +200,17 @@ impl Gmail {
                     let request = agent.post(&url).header("Authorization", &authorization);
                     let request = with_query(request, &query);
                     match json_body {
-                        Some(body) => request
-                            .header("Content-Type", "application/json")
-                            .send(body),
+                        Some(body) => send_json(request, body),
                         None => request.send_empty(),
                     }
+                }
+                Method::Put { json_body } => {
+                    let request = agent.put(&url).header("Authorization", &authorization);
+                    send_json(with_query(request, &query), json_body)
+                }
+                Method::Delete => {
+                    let request = agent.delete(&url).header("Authorization", &authorization);
+                    with_query(request, &query).call()
                 }
             };
             let mut response = sent.map_err(|_| RequestFailure::NoResponse)?;
@@ -184,6 +226,15 @@ impl Gmail {
         .await
         .map_err(|_| RequestFailure::NoResponse)?
     }
+}
+
+fn send_json(
+    request: ureq::RequestBuilder<ureq::typestate::WithBody>,
+    body: Vec<u8>,
+) -> Result<ureq::http::Response<ureq::Body>, ureq::Error> {
+    request
+        .header("Content-Type", "application/json")
+        .send(body)
 }
 
 fn with_query<Body>(

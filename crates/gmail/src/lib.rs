@@ -1,6 +1,7 @@
 //! Gmail's translation of the engine's provider contract: reading, organizing
-//! with labels, and sending. HTTP and OAuth credentials stay outside the
+//! with labels, sending and drafts. HTTP and OAuth credentials stay outside the
 //! framework-independent engine.
+mod drafts;
 mod http;
 #[cfg(test)]
 mod live_tests;
@@ -22,8 +23,9 @@ use base64::{
 use hotkey_engine::{
     Capabilities, Role,
     provider::{
-        ApplyResult, Changes, ChangesPage, ListedPage, MailProvider, Outgoing, PriorityPage,
-        ProviderError, ProviderFuture, RemoteMailbox, RemoteOperation, RemoteState, SendOutcome,
+        ApplyResult, Changes, ChangesPage, DraftSave, DraftSaveOutcome, ListedPage, MailProvider,
+        Outgoing, PriorityPage, ProviderError, ProviderFuture, RemoteDraft, RemoteDraftContent,
+        RemoteMailbox, RemoteOperation, RemoteState, SendOutcome,
     },
 };
 use serde::Deserialize;
@@ -223,6 +225,29 @@ impl MailProvider for Gmail {
 
     fn find_sent<'a>(&'a self, rfc_message_id: &'a str) -> ProviderFuture<'a, bool> {
         Box::pin(self.find_sent_message(rfc_message_id))
+    }
+
+    fn supports_drafts(&self) -> bool {
+        true
+    }
+
+    fn save_draft<'a>(&'a self, draft: DraftSave<'a>) -> ProviderFuture<'a, DraftSaveOutcome> {
+        Box::pin(self.save_remote_draft(draft))
+    }
+
+    fn delete_draft<'a>(&'a self, reference: &'a str) -> ProviderFuture<'a, ()> {
+        Box::pin(self.delete_remote_draft(reference))
+    }
+
+    fn list_drafts(&self) -> ProviderFuture<'_, Vec<RemoteDraft>> {
+        Box::pin(self.list_remote_drafts())
+    }
+
+    fn read_draft<'a>(
+        &'a self,
+        reference: &'a str,
+    ) -> ProviderFuture<'a, Option<RemoteDraftContent>> {
+        Box::pin(self.read_remote_draft(reference))
     }
 
     fn mailboxes(&self) -> ProviderFuture<'_, Vec<RemoteMailbox>> {

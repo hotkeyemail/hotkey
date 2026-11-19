@@ -12,11 +12,11 @@ use crate::{Gmail, MessageList, http::RequestFailure, is_gmail_id};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct SendRequest {
+pub(crate) struct SendRequest {
     /// The RFC 5322 message, base64url encoded. Gmail reads and removes `Bcc` itself.
-    raw: String,
+    pub(crate) raw: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    thread_id: Option<String>,
+    pub(crate) thread_id: Option<String>,
 }
 
 #[derive(Deserialize)]
