@@ -29,7 +29,7 @@ export function GeneralSettings() {
         <div className="setting-row">
           <div>
             <strong>Viewed account</strong>
-            <p>Choose the account shown when you return to the inbox.</p>
+            <p>The account whose mail the window shows. It is not remembered between launches.</p>
           </div>
           <Select
             items={accounts.map((account) => ({

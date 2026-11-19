@@ -42,8 +42,9 @@ drafts with autosave and the Drafts view.
    are empty for messages stored before they were kept, until their body is
    downloaded again.
 7. **Per-account only:** no unified inbox, unread counts or default account.
-8. **Keyboard catalog gaps:** no commands for go-to-mailbox, labels,
-   switching accounts, sync, spam, or navigating the drafts list.
+8. **Keyboard catalog gaps (mostly done, 2026-11-19):** go-to Starred, Sent, Drafts and
+   Trash, switch account, the label picker and drafts-list navigation exist (sync came
+   earlier). Still open: a Spam go-to, with the Spam work.
 9. **Undo state for organizing (done, 2026-11-19):** held in the query cache, so it
    survives inbox remounts; Rust's durable receipt stays the source of truth.
 10. **Preferences the UI cannot reach:** the undo window (UI always passes the
@@ -51,12 +52,14 @@ drafts with autosave and the Drafts view.
 11. **Loading and errors (partly done, 2026-11-19):** an account whose store failed
     to open shows an inline "mailbox unavailable" state. Other failed page reads still
     use the route error screen.
-12. **Composer:** no sending-account choice (it uses the viewed account); an edit
-    made in the last 600 ms before quitting can be lost (no flush on quit).
-13. **Accessibility (static reading):** the message list, unread text and the
-    reasons for disabled reader buttons were fixed with the reader work (still not
-    checked with VoiceOver); the active settings section is marked by class only,
-    and whether the dialog fires `onClose` twice is *unverified*.
+12. **Composer (done, 2026-11-19):** a new message can choose its sending account, and
+    the last edits are saved when the window closes or the app quits (a live quit was not
+    exercised by hand).
+13. **Accessibility (static reading, done 2026-11-19):** the message list, unread text and
+    the reasons for disabled reader buttons were fixed with the reader work; the active
+    settings section and sidebar entry now set `aria-current`, and the dialog no longer
+    forwards the native `close` event (it could only report a close twice). None of it
+    is checked with VoiceOver.
 14. **Account-status watcher cleanup (fixed, 2026-11-19):** the leak was real; the
     command now returns a listener ID and the layout stops it with
     `unwatch_account_status`.
@@ -70,21 +73,14 @@ unread counts, thread queries, cross-account queries, permanent delete, Spam mov
 
 ## Dead code and stale docs
 
-- CSS with no references in `style.css`: `.tiny-status`, `.workspace-note`,
-  `.message-category`, `.category-dot`, `.large-monogram`, `.dialog-symbol`,
-  `.provider-choice`, `.provider-monogram`, `.privacy-note`, `.skeleton-list`,
-  `.skeleton-row`, `.loading-caption`, `.reply-preview kbd`, a duplicated
-  `.your-avatar`.
-- Unused `packages/ui` exports: `Text`/`textVariants`, `SidebarGroupContent`,
-  several `Select*` parts, `buttonVariants`, `spinnerVariants`, `@hotkey/ui/lib`,
-  and the Bell and Laptop icons once the placeholders go.
-- `credentials_rejected` (`accounts/lifecycle.rs`) is `expect(dead_code)` outside
-  tests; test-only exports `clearIconCache`, `resetOnboarding`.
-- `examples/storage_probe` and its SQL in `sqlx-prepare.sh`: keep or archive (the
-  gate has passed).
-- Stale statements: `apps/desktop/README.md` (provider cards are mockups),
-  `docs/roadmap.md` (simulated sign-in; "active channel"),
-  `docs/code-organization-plan.md` state table.
+Done on 2026-11-19 (see "Composer flush and sender, keyboard navigation, cleanup" in
+`decisions.md`): the unused CSS rules, the unused `packages/ui` exports and icons, the
+`examples/storage_probe` example with its SQL and `.sqlx` entries (removed, not
+archived), and the stale statements in `apps/desktop/README.md`, `docs/roadmap.md`, the
+organization plan state table and the onboarding copy. `clearIconCache` was already
+gone and `resetOnboarding` is used by tests. `credentials_rejected` keeps its
+`expect(dead_code)` outside tests: nothing calls it until sync surfaces a provider
+authorization failure.
 
 ## Ordered work
 
@@ -133,3 +129,9 @@ unread counts, thread queries, cross-account queries, permanent delete, Spam mov
   and 20 (debug-only developer surfaces) are done; see "Rust-owned preferences and
   honest Settings" in `decisions.md`. Still open from item 16: flush the composer on
   quit and a sending-account choice.
+- 2026-11-19 (second pass): items 12, 13 (accessibility), 16 (composer flush and sending
+  account), 17 and 23 are done, and item 13's keyboard part except a Spam go-to; see the
+  same decision record. A sweep of `apps/desktop/src` for mock, placeholder and
+  hard-coded copy found only the About text, the onboarding "connected" copy and the
+  Viewed account description, now corrected. Still open here: items 6 to 12, 14, 18 to 22
+  (other branches), and the manual passes in item 8.
