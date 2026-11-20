@@ -45,6 +45,7 @@ pub(crate) struct ConversationRecord {
 
 /// The conversations of one read, and how many the mailbox holds in all.
 pub(crate) struct ConversationSlice {
+    pub mailbox: Option<MailboxId>,
     pub records: Vec<ConversationRecord>,
     pub total: u32,
 }
@@ -93,6 +94,7 @@ impl AccountStore {
         };
         let Some(mailbox) = mailbox else {
             return Ok(Some(ConversationSlice {
+                mailbox: None,
                 records: Vec::new(),
                 total: 0,
             }));
@@ -106,7 +108,11 @@ impl AccountStore {
             .into_iter()
             .map(|row| record_from_row(row, &roles))
             .collect::<Result<Vec<_>, _>>()?;
-        Ok(Some(ConversationSlice { records, total }))
+        Ok(Some(ConversationSlice {
+            mailbox: Some(mailbox),
+            records,
+            total,
+        }))
     }
 
     /// For each mailbox holding unread mail, the number of conversations with unread

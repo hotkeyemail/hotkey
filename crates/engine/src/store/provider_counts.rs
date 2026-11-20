@@ -19,14 +19,41 @@ impl AccountStore {
         }
     }
     pub(crate) fn set_provider_counts(&self, mailbox: MailboxId, counts: RemoteMailboxCounts) {
-        self.provider_counts
+        let previous = self
+            .provider_counts
             .lock()
             .unwrap_or_else(|error| error.into_inner())
             .insert(mailbox, counts);
-        // Provider-only changes must invalidate lists/sidebar queries too. The
-        // callback runs after releasing the cache lock.
-        self.notify_change();
+        // A repeat of the same count does not invalidate the client.
+        if previous != Some(counts) {
+            self.notify_change();
+        }
     }
+    /// Provider totals for unread sidebar rows while local history is incomplete.
+    pub(crate) async fn provider_unread_conversations(
+        &self,
+    ) -> Result<Vec<(MailboxId, u32)>, StoreError> {
+        let cached: Vec<_> = self
+            .provider_counts
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .iter()
+            .filter_map(|(&mailbox, counts)| {
+                counts.conversations_unread.map(|total| (mailbox, total))
+            })
+            .collect();
+        if cached.is_empty() || self.sync_coverage().await? == SyncCoverage::Complete {
+            return Ok(Vec::new());
+        }
+        let mut projected = Vec::with_capacity(cached.len());
+        for (mailbox, total) in cached {
+            if let Some(count) = self.projected_count(mailbox, true, total).await? {
+                projected.push((mailbox, count));
+            }
+        }
+        Ok(projected)
+    }
+
     pub(crate) async fn provider_conversations(
         &self,
         mailbox: MailboxId,
@@ -52,23 +79,46 @@ impl AccountStore {
         if self.sync_coverage().await? == SyncCoverage::Complete {
             return Ok(None);
         }
-        // Confirmed membership comes from the outbox baseline for edited messages.
-        // Count distinct threads so archiving one of several copies does not
-        // incorrectly remove the conversation from the count.
-        let (visible, confirmed): (i64, i64) = sqlx::query_as(
-            "SELECT
-              (SELECT COUNT(DISTINCT m.thread_id) FROM messages m
-               JOIN message_mailboxes mm USING (message_id)
-               WHERE mm.mailbox_id = ?1 AND (?2 = 0 OR m.unread = 1)),
-              (SELECT COUNT(DISTINCT m.thread_id) FROM messages m
-               LEFT JOIN outbox_base b USING (message_id)
-               WHERE (?2 = 0 OR COALESCE(b.unread, m.unread) = 1) AND
-                ((b.message_id IS NULL AND EXISTS (SELECT 1 FROM message_mailboxes mm WHERE mm.message_id = m.message_id AND mm.mailbox_id = ?1)) OR
-                 (b.message_id IS NOT NULL AND EXISTS (SELECT 1 FROM outbox_base_mailboxes bm WHERE bm.message_id = m.message_id AND bm.mailbox_id = ?1))))"
-        ).bind(i64::from(mailbox.0)).bind(unread).fetch_one(&self.readers).await?;
-        Ok(Some(
-            u32::try_from((i64::from(total) + visible - confirmed).clamp(0, i64::from(u32::MAX)))
-                .map_err(|_| StoreError::Corrupt)?,
-        ))
+        self.projected_count(mailbox, unread, total).await
+    }
+
+    async fn projected_count(
+        &self,
+        mailbox: MailboxId,
+        unread: bool,
+        total: u32,
+    ) -> Result<Option<u32>, StoreError> {
+        // Read the named mailbox first. Only edited messages need the outbox
+        // baseline, and UNION deduplicates threads across the two confirmed paths.
+        let counts: Option<(i64, i64)> = sqlx::query_as(
+            "WITH visible AS (
+                SELECT m.message_id, m.thread_id, m.unread
+                FROM message_mailboxes mm JOIN messages m USING (message_id)
+                WHERE mm.mailbox_id = ?1
+             ), confirmed AS (
+                SELECT v.thread_id FROM visible v
+                WHERE (?2 = 0 OR v.unread = 1)
+                  AND NOT EXISTS (SELECT 1 FROM outbox_base b WHERE b.message_id = v.message_id)
+                UNION
+                SELECT m.thread_id FROM outbox_base_mailboxes bm
+                JOIN outbox_base b USING (message_id) JOIN messages m USING (message_id)
+                WHERE bm.mailbox_id = ?1 AND (?2 = 0 OR b.unread = 1)
+             )
+             SELECT (SELECT COUNT(DISTINCT thread_id) FROM visible WHERE ?2 = 0 OR unread = 1),
+                    (SELECT COUNT(*) FROM confirmed)
+             WHERE EXISTS (SELECT 1 FROM mailboxes WHERE mailbox_id = ?1)",
+        )
+        .bind(i64::from(mailbox.0))
+        .bind(unread)
+        .fetch_optional(&self.readers)
+        .await?;
+        counts
+            .map(|(visible, confirmed)| {
+                u32::try_from(
+                    (i64::from(total) + visible - confirmed).clamp(0, i64::from(u32::MAX)),
+                )
+                .map_err(|_| StoreError::Corrupt)
+            })
+            .transpose()
     }
 }

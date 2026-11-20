@@ -62,7 +62,7 @@ pub struct RemoteMailbox {
 
 /// Provider counts name their unit: folder message counts are never presented
 /// as conversation counts. Missing conversation counts use local values.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RemoteMailboxCounts {
     pub messages: u32,
     pub messages_unread: u32,
