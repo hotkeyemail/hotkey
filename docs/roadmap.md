@@ -406,7 +406,7 @@ Design: [update-server-design.md](update-server-design.md). It depends on the
 packaging and signing decision under Release preparation.
 
 - [x] Design the update protocol, offer rules and release metadata.
-- [ ] `apps/update-server` catalog model: versions, channels, platforms and offer
+- [x] `apps/update-server` catalog model: versions, channels, platforms and offer
   rules, with no I/O and no dependencies.
 - [ ] Manifest decoding and wire response (JSON dependencies are already approved).
 - [ ] HTTP serving, reload and no-logging tests (framework needs approval).

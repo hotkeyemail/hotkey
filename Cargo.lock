@@ -1889,6 +1889,10 @@ name = "hotkey-relay"
 version = "0.0.0"
 
 [[package]]
+name = "hotkey-update-server"
+version = "0.0.0"
+
+[[package]]
 name = "hotkey-window-chrome"
 version = "0.0.0"
 dependencies = [
