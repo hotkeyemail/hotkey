@@ -11,11 +11,12 @@ const MAX_INLINE_IMAGE_BYTES: usize = 1024 * 1024;
 const MAX_INLINE_TOTAL_BYTES: usize = 4 * 1024 * 1024;
 const INLINE_IMAGE_TYPES: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 
-/// Formatting and HTTPS image/stylesheet references for the isolated desktop renderer.
-/// This output requires a sandbox and a resource-policy CSP; it is never app DOM.
+/// Formatting, HTTPS image/stylesheet references and web or mail links for the isolated
+/// desktop renderer. This output requires a sandbox and a resource-policy CSP; it is never
+/// app DOM. Links are only addresses: the renderer hands a clicked one to the app.
 fn sanitize(html: &str) -> String {
     ammonia::Builder::default()
-        .url_schemes(HashSet::from(["https", "cid"]))
+        .url_schemes(HashSet::from(["https", "http", "mailto", "cid"]))
         .url_relative(ammonia::UrlRelative::Deny)
         // A document title would otherwise surface as stray text above the message.
         .clean_content_tags(HashSet::from(["script", "title"]))
@@ -48,6 +49,7 @@ fn sanitize(html: &str) -> String {
             ("img", "src") | ("link", "href") if value.starts_with("https://") => {
                 Some(value.into())
             }
+            ("a", "href") => Some(value.into()),
             ("link", "rel") => Some("stylesheet".into()),
             (_, "src" | "href" | "background" | "srcset") => None,
             _ => Some(value.into()),
@@ -161,7 +163,8 @@ mod tests {
             r#"<script>alert(1)</script><style>p{background:url(https://tracker)}</style>
 <iframe src="https://tracker"></iframe><form action="https://tracker"><input></form>
 <img src="//tracker" srcset="https://tracker 2x" onerror="alert(1)" style="background:URL(https://tracker)" alt="Blocked image">
-<a href="javascript:alert(1)">Link</a><a href="https://tracker">Remote</a>
+<a href="javascript:alert(1)">Link</a><a href="data:text/html,evil">Data</a><a href="file:///etc">File</a>
+<link rel="stylesheet" href="http://tracker/mail.css"><img src="http://tracker/pixel.gif">
 <svg><animate onbegin="alert(1)"/></svg><math><mi>x</mi></math><p>Readable</p>"#,
         );
         for forbidden in [
@@ -207,6 +210,24 @@ mod tests {
             assert!(cleaned.contains(kept), "{kept}: {cleaned}");
         }
         assert!(!cleaned.contains("Weekly digest"), "{cleaned}");
+    }
+
+    #[test]
+    fn keeps_web_and_mail_links_as_inert_addresses() {
+        let cleaned = sanitize(
+            r#"<a href="https://example.test/a?b=1&amp;c=2" target="_blank" onclick="evil()">Web</a>
+<a href="http://example.test/">Plain</a><a href="mailto:a@example.test?subject=Hi">Mail</a>"#,
+        );
+        for kept in [
+            r#"href="https://example.test/a?b=1&amp;c=2""#,
+            r#"href="http://example.test/""#,
+            r#"href="mailto:a@example.test?subject=Hi""#,
+        ] {
+            assert!(cleaned.contains(kept), "{kept}: {cleaned}");
+        }
+        assert!(!cleaned.contains("target="), "{cleaned}");
+        assert!(!cleaned.contains("onclick"), "{cleaned}");
+        assert_eq!(sanitize(&cleaned), cleaned);
     }
 
     #[test]
