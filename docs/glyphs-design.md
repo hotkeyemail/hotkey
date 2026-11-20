@@ -1,0 +1,365 @@
+# Glyphs design
+
+Status: design for review, 2026-11-20. It records the decisions in
+[the decision record](decisions.md#glyphs-the-sender-icon-server--2026-11-20) and
+specifies `apps/glyphs`. It approves no dependency: the exact additions are in
+[the dependency proposal](glyphs-dependencies.md) and wait for explicit approval.
+Nothing here is deployed or hosted; a provider, host and domain are open.
+
+## Purpose and scope
+
+Glyphs is a small, public, open-source server that turns a sender's domain into a
+128×128 PNG logo for the message list and reader, so the desktop can replace the
+monogram avatar without contacting any sender and without telling a third party
+anything but a domain. It follows the removal of the Google favicon lookup (see
+[2026-11-18](decisions.md#sender-icons--2026-11-18) and the
+[2026-11-19 removal](decisions.md#structured-senders-snippets-and-the-reader--2026-11-19)).
+
+This design covers the **server** only. The desktop client (a Rust fetcher, a cache,
+the Privacy toggle, the avatar UI and the CSP or IPC path) are separate work that
+needs its own decisions. A server that is useless without a hosted account would
+break the [local-ownership principle](project-spec.md#principles), so Glyphs is
+runnable locally with no credentials and the client's base URL is configurable.
+
+## Decisions
+
+| Topic | Decision |
+| --- | --- |
+| Name and place | `apps/glyphs`, one crate (library and thin binary) like `apps/relay`; no shared crate until something outside it needs the code. Separate from the relay: the relay holds verified mailbox sessions and must not also be an outbound fetcher exposed to arbitrary hosts. |
+| Source | BIMI first, then the domain's own site icon, else nothing (the client keeps the monogram). The server fetches from sender domains so the desktop never does. |
+| BIMI trust | The domain must publish DMARC `quarantine` or `reject` and the logo must pass strict SVG validation. No certificate (VMC/CMC) check in v1. See [Trust and limits](#trust-and-limits). |
+| Lookup key | Exact domain, then the registrable domain from the Public Suffix List, as BIMI specifies. The response names the domain it resolved. |
+| Output | One fixed 128×128 PNG, transparent padding, never cropped. No SVG or script reaches the client. |
+| Opt-out | The desktop feature is on by default with a plain-language Privacy toggle. The server needs no identity either way. |
+| Client wall | Requests must carry a `Hotkey Email/<version>` User-Agent. A courtesy filter, not security. |
+| Mailbox providers | `gmail.com`, `outlook.com` and similar answer `404` without a lookup. |
+| State | In-memory only: no database, no disk cache, no persisted metrics. |
+| Operations | A separate ops listener serves health, aggregate metrics and an anonymous dashboard. |
+| Future | Gravatar for personal addresses is parked with its own privacy decision. |
+
+## Request flow
+
+```text
+GET /v1/{domain}
+  reject unless the User-Agent names a Hotkey Email client      -> 403
+  rate-limit the client (in-memory counters only)               -> 429
+  validate and normalize the domain                             -> 400
+  consult the answer cache (hit, stale hit or known miss)
+  mailbox-provider domain                                       -> 404
+  single-flight lookup per domain:
+    for each of {exact domain, registrable domain}:
+      BIMI: DMARC policy, TXT record, fetch, validate, rasterize
+    site icon on the registrable domain: page, icon candidates, decode
+    normalize to 128x128 PNG, or record a miss
+  200 image/png + Content-Location | 404 | 503
+```
+
+## API
+
+`GET /v1/{domain}` is unauthenticated and takes no query. All responses carry
+`X-Content-Type-Options: nosniff`; none carries a cookie or a CORS header.
+
+| Status | When | Caching headers |
+| --- | --- | --- |
+| `200` | An icon was found. The body is the PNG; `Content-Location: /v1/<resolved domain>` names the domain it came from (the registrable domain when the exact one has no icon). | `public, max-age=604800` |
+| `404` | No icon (nothing found, a provider domain, NXDOMAIN, a bitmap under the size floor, a decode failure). The client uses the monogram. | `public, max-age=86400` |
+| `400` | Not a valid public DNS name. | `no-store` |
+| `403` | Missing or wrong client User-Agent. | `no-store` |
+| `429` | Client rate limit. | `no-store` |
+| `503` | A transient upstream failure (timeout, 5xx, connection refused) or server overload. | `no-store` |
+
+Errors carry no body detail. A fronting CDN must not cache `403` or `429`; the wall
+and limiter act on requests that reach the origin.
+
+### Domain validation
+
+Lowercase and convert to ASCII with IDNA (the approved `idna`), at most 253 bytes,
+labels of 1 to 63 bytes, no trailing dot, port, userinfo, path or IP literal. The
+name must end in a suffix the Public Suffix List knows (an unknown TLD would
+otherwise be treated as a suffix) and must not end in a reserved suffix (`.local`,
+`.localhost`, `.internal`, `.test`, `.invalid`, `.example`, `.arpa`).
+
+## Resolution pipeline
+
+### Eligibility
+
+A small embedded, sorted list of consumer mailbox and ISP domains (Gmail and
+Googlemail, Outlook, Hotmail and Live, Yahoo, iCloud and `me.com`, Proton, AOL, GMX and
+similar) answers `404` immediately. A message from `someone@gmail.com` must not show
+Google's logo as though Google sent it. The list is checked against the exact and the
+registrable domain, is documented and is easy to extend.
+
+### Lookup key
+
+Candidates are the exact domain, then the registrable domain when it differs.
+BIMI is tried at both, so `mail.stripe.com` can use a record published at
+`stripe.com`. **Refinement of the "exact then registrable" decision:** the site-icon
+step runs only on the registrable domain. Fetching the home page of every sender
+subdomain (`e.newsletter.example.co.uk`, `bounce.mail.example.com`) would multiply
+outbound requests for no better icon, because those hosts rarely serve a page at all.
+The response's `Content-Location` carries the domain the icon was found for, so the
+client can cache by the registrable domain.
+
+### BIMI
+
+1. Read `_dmarc.<domain>` TXT, falling back to `_dmarc.<registrable domain>`. Require
+   `p` (or `sp` for a subdomain when present) of `quarantine` or `reject`, with `pct`
+   absent or `100`. Otherwise BIMI does not apply.
+2. Read `default._bimi.<domain>` TXT, then the registrable domain's. Parse
+   `v=BIMI1; l=<https URL>`. Only the `default` selector is used. An empty `l=` is
+   the domain declining BIMI, so the pipeline falls through to the site icon. `a=`
+   (the certificate location) is ignored in v1.
+3. Fetch the `l=` URL, which must be HTTPS, with the same outbound safety as any
+   fetch and a 32 KiB body cap.
+4. Validate the SVG against the SVG Tiny PS profile BIMI requires (below), then
+   rasterize to 128×128.
+
+### SVG validation and rasterization
+
+The file is parsed with a strict XML parser and walked against an allowlist of
+Tiny PS elements and attributes; anything outside it rejects the whole file. Always
+rejected, whatever the allowlist: a DOCTYPE or entity declaration, `script`,
+`foreignObject`, `style`, `image`, `a`, animation elements, event attributes, and any
+`href` or `url()` that is not a same-document fragment. Required: `version="1.2"` and
+`baseProfile="tiny-ps"`. A node-count cap bounds work. The rasterizer is built
+without text, fonts, raster-image or file-system support, so even an allowlist
+mistake cannot load a font, a file or a URL; the output size is fixed so rendering
+cost is bounded. Rasterization runs on a blocking thread under the global
+outbound-work limit.
+
+### Site icon
+
+On the registrable domain:
+
+1. Fetch `https://<domain>/`, falling back to `http://` only if the HTTPS connection
+   fails. Read at most 256 KiB and tokenize it for `<link rel>` values containing
+   `icon` (`icon`, `shortcut icon`, `apple-touch-icon`, `apple-touch-icon-precomposed`)
+   and a `<base href>`. Resolve each `href` against the final page URL.
+2. Order candidates by declared `sizes` (largest first; `apple-touch-icon` assumed
+   180), then add `/apple-touch-icon.png` and `/favicon.ico` when the page did not.
+   Try at most four candidates, each through the same safe fetcher with a 1 MiB cap.
+3. Decode with the image codec (PNG, ICO, JPEG, WebP). **SVG site icons are
+   not used in v1**; only BIMI sources are vector. The decoded bitmap decides: a
+   short side under 64 px is rejected, as is anything over a pixel cap
+   (decompression bombs). The first candidate that decodes and meets the floor wins.
+
+A page that is not HTML, has no candidate or only fails the quality floor is a
+definitive miss.
+
+### Normalization
+
+Fit the image inside 128×128 preserving aspect ratio with transparent padding
+(Lanczos resampling), never crop, and always re-encode to PNG. The server never
+forwards a source's bytes, metadata or format.
+
+### Trust and limits
+
+BIMI normally requires a certificate (VMC or CMC) and the receiving provider's DMARC
+check on a specific message. v1 does neither:
+
+- The logo is keyed to the domain, and whoever controls that domain's DNS chose it, so
+  an unverified logo can only misrepresent that domain's own brand. Requiring DMARC
+  enforcement keeps the policy at least as strict as BIMI's own prerequisite.
+- The server never sees a message. **The client must show an icon only for a message
+  that passed authentication**; otherwise a forged `From:` address would borrow a real
+  brand's logo. This is the client's responsibility and part of its design.
+- A VMC/CMC check is a later upgrade and does not change the API.
+
+## Caching and failure
+
+State is in memory, bounded by entry count and bytes, and a restart simply refills it.
+
+- **One in-flight lookup per domain:** a burst for one domain makes one upstream
+  attempt; later waiters share its result. The lock is released before awaiting.
+- **Answer cache:** a bounded LRU of PNGs and known misses. Hits live 7 days and
+  misses 1 day, matching the `Cache-Control` the client sees.
+- **Transient failures** (timeout, 5xx, connection refused, overload) are held
+  internally for about 5 minutes so a flaky site is not hammered, and answer `503`
+  with no caching headers.
+- **Stale on error:** when a refresh of an expired hit fails, serve the stale PNG for
+  up to 30 days past expiry.
+- **Definitive misses** are NXDOMAIN, no icon, a decode failure and a bitmap under the
+  floor. Provider domains are never looked up.
+
+## Outbound safety
+
+The server fetches from attacker-chosen domains. Every fetch, including BIMI logos,
+page loads, icon candidates and each redirect, passes the same policy:
+
+- Only `http` and `https` on ports 80 and 443; hosts must be DNS names, never IP
+  literals; no userinfo.
+- The server resolves the name itself and rejects every address in a non-global
+  range (loopback, private, link-local, CGNAT, multicast, documentation, benchmarking,
+  IPv4-mapped and 6to4 forms of these, and the cloud metadata addresses) before
+  connecting, then connects to the validated address. A hostname that resolves to a
+  mix is rejected if any address is not global.
+- At most three redirects. Each is followed manually and re-validated from scratch,
+  with no downgrade to other schemes. The client does not honor proxy environment
+  variables.
+- About 3 s to connect and 5 s total per fetch, a 256 KiB cap on pages, 1 MiB on
+  images and 32 KiB on BIMI logos, enforced while reading rather than after.
+- Decoded images are capped by pixel count before allocation; output is always
+  re-encoded.
+- Global and per-domain concurrency limits on outbound work and rasterization. Excess
+  work is refused with `503`, not queued without bound.
+- No cookies; an identifying User-Agent such as `HotkeyGlyphs/<version> (+<contact URL>)`
+  with the operator's configurable contact URL; no `robots.txt` check, which matches
+  how favicon and logo fetchers behave and costs a domain at most one lookup a week.
+
+## Client wall and rate limit
+
+Clients must send `Hotkey Email/<semver> (...)`. The server matches the configured
+product token as a prefix (default `Hotkey Email/`) and answers `403` before any DNS or
+outbound work. A fork or self-hosted build changes the expected token through
+configuration. A User-Agent is trivially spoofable, so this is a **courtesy wall, not a
+security boundary**: it stops browsers, scrapers and misconfigured bots from causing
+outbound fetches. Abuse resistance comes from the rate limiter, the cache and the
+outbound limits. No identity, account or token binds a request, because that would
+contradict the [privacy posture](#privacy).
+
+The rate limiter keeps per-client counters in memory with a bounded table and drops
+them under pressure. The client key is the connection's peer address, or the value of a
+configured trusted-proxy header when the server runs behind a TLS-terminating proxy.
+The server speaks plain HTTP and expects TLS at the proxy.
+
+## Privacy
+
+- The operator can observe which domains a client asks about and the client's IP at the
+  network layer. Glyphs **never logs domains or client addresses**, never records them in
+  metrics, and holds no account or mailbox. Tests assert that neither appears in log
+  output or in serialized metrics.
+- Responses are cacheable by domain, so a CDN or the client's own cache absorbs repeats
+  and the server sees each domain rarely.
+- The desktop feature is **opt-out**: on by default, with a Privacy toggle and an
+  onboarding disclosure that says a sender's domain is sent to a Hotkey-operated service.
+  The user chose convenience over the strictest default; remote message images are
+  already on by default under the
+  [2026-11-19 decision](decisions.md#next-desktop-features-and-remote-content-defaults--2026-11-19).
+  That toggle belongs to the client work.
+- The client is asked to send no `Referer`, and requests carry no cookies or identity.
+
+## Operations
+
+A second listener, loopback by default, serves operator endpoints. It never shares the
+public listener's address:
+
+| Path | Content |
+| --- | --- |
+| `/healthz` | `200` when the process serves, with no body detail. |
+| `/metrics` | JSON snapshot of the aggregates below and their recent history. |
+| `/` | A self-contained dashboard page. |
+
+The server refuses to start with a non-loopback ops address unless a bearer token is
+configured, compares it in constant time, and sets no cookie or CORS header.
+
+### Anonymous metrics
+
+Metrics are a closed set of types: there are no free-form string labels, so a domain,
+address or header value cannot be recorded even by mistake. The only dimensions are:
+
+- request outcome (`hit`, `miss`, `invalid`, `blocked_client`, `rate_limited`,
+  `upstream_failure`);
+- source kind (`bimi`, `site`, `none`);
+- failure category (DNS, timeout, blocked address, decode failure, below the size floor);
+- cache result (`hit`, `stale`, `miss`);
+- latency in fixed histogram buckets;
+- cache entry and byte counts, and in-flight work;
+- client major version.
+
+There are no top-N lists, no per-domain or per-client series and no per-request
+timestamps. History is a ring of 5-minute aggregate buckets over 7 days in memory,
+reset on restart; a scraper may read the same JSON for longer retention.
+
+### Dashboard
+
+The page is a single embedded HTML file that polls `/metrics`, draws inline SVG charts
+and loads no script, font or style from outside. It shows request rate and outcome mix,
+cache hit ratio, source mix, failure categories, latency distribution, cache size and
+client versions. It adds no dependency.
+
+### Logging
+
+Only startup, shutdown and fatal-error lines are written, each from a closed set of
+messages with no request-derived text.
+
+## Configuration
+
+Validated flags or environment variables, with defaults that are safe locally and no
+secret in the repository:
+
+| Setting | Default |
+| --- | --- |
+| Public bind address | `127.0.0.1:8080` |
+| Ops bind address and bearer token | `127.0.0.1:8081`, no token |
+| Client product token | `Hotkey Email/` |
+| Outbound contact URL | none (the User-Agent omits it) |
+| Cache bounds | entries and bytes, with conservative defaults |
+| Trusted-proxy header | none (peer address) |
+| Rate, concurrency, timeout and size limits | the values above, overridable |
+
+## Modules and seams
+
+```text
+apps/glyphs/
+  Cargo.toml
+  src/
+    main.rs        # config, signal wiring, exit
+    lib.rs         # composition and run lifecycle
+    config.rs      # validated configuration and limits
+    domain.rs      # validation, registrable domain, eligibility list
+    lookup.rs      # the pipeline and single-flight
+    dmarc.rs       # DMARC policy parsing
+    bimi.rs        # BIMI record parsing
+    svg.rs         # Tiny PS validation and rasterization
+    site.rs        # page tokenizing and icon candidate selection
+    raster.rs      # decode, quality floor, fit and PNG encode
+    fetch.rs       # fetcher seam, safe production fetcher, address policy
+    dns.rs         # TXT resolver seam and production resolver
+    cache.rs       # bounded answer and failure cache
+    limits.rs      # rate limiter and concurrency limits
+    http.rs        # public listener, wall and routing
+    ops.rs         # ops listener, token check and dashboard
+    metrics.rs     # closed metric types and bucket history
+    clock.rs       # time seam
+  assets/dashboard.html
+  tests/
+```
+
+Three seams carry fake providers: the **TXT resolver** (DMARC and BIMI records), the
+**fetcher** (HTTP bodies, redirects and failures) and the **clock** (expiry, stale
+windows and buckets). The address policy and every parser are pure and tested directly.
+The production fetcher and resolver are thin adapters over the approved dependencies.
+All lookup, cache, caching-header and wall behavior is tested through the fakes; live
+network checks are opt-in and not run by default.
+
+## Verification
+
+Each risky rule has a regression test using fakes:
+
+- the address policy for every blocked range, mixed answers and IPv4-in-IPv6 forms;
+- redirects that hop to a private address, to a non-80/443 port, to another scheme and
+  past the redirect limit;
+- body caps enforced mid-stream, slow responses, oversized images and decompression
+  bombs;
+- BIMI and DMARC parsing, the opt-out `l=`, and SVG samples that must be accepted or
+  rejected (script, entities, external references, text, raster images);
+- the size floor, transparent padding of non-square sources and the PNG-only output;
+- cache expiry, single-flight, stale-on-error and bounded eviction;
+- the wall, the rate limiter, ops-listener refusal to start unsafe and constant-time
+  token comparison;
+- that no domain, address or request header appears in logs or serialized metrics.
+
+Root `bun run verify` and `bun run test` cover the crate once it is in the workspace.
+
+## Not decided here
+
+- Deployment: host, TLS proxy, CDN and the public domain (for example
+  `glyphs.hotkey.email`) need their own approval, like the relay's.
+- The desktop client, its Privacy toggle and onboarding disclosure, and where the
+  client fetches from (Rust or webview, CSP or IPC).
+- VMC/CMC verification, SVG site icons and a persisted cache, if measurement shows a
+  need.
+- Gravatar: it hashes the **full address**, so a third party would learn a per-person
+  identifier and not only a company domain. That breaks the domain-only privacy story
+  above and needs its own decision, its own setting and probably a different path from
+  this server. Parked in the [roadmap](roadmap.md).
