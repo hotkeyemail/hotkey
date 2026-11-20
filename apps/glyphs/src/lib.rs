@@ -8,3 +8,5 @@ pub mod dmarc;
 pub mod dns;
 pub mod domain;
 mod providers;
+pub mod raster;
+pub mod svg;
