@@ -1,5 +1,11 @@
 # Working in Hotkey
 
+## Start a thread
+
+- Before editing any tracked file, give each new change thread its own branch and worktree. Reuse the thread's existing branch and worktree for follow-up work. Keep the primary checkout on the default branch for coordination.
+- Inspect the current branch, worktree list and working-tree status first. For independent work, fetch the remote and branch from its default branch. For dependent work, use the required branch as the base and identify that dependency in the PR. Honor an explicitly requested base.
+- Keep all edits, checks and Git operations in the thread's worktree. Preserve unrelated changes and other threads' worktrees; stage only files and hunks owned by the task.
+
 ## Before changing code
 
 - Read the [product spec](docs/project-spec.md), [decision record](docs/decisions.md), relevant [milestone](docs/roadmap.md), and any more specific `AGENTS.md` in the affected directories. Use the latest applicable decision when reading older plans. Raise unresolved product tradeoffs and record the resolution.
@@ -28,8 +34,11 @@
 - For code changes, run the applicable checks in [development](docs/development.md). Use root `bun run verify` for workspace verification and `bun run test` for the Cargo-backed script. Keep Biome strict and use its safe fixes. Add regression coverage for fixes and consequential failure or recovery paths using fake providers. Keep live-provider checks opt-in.
 - Report checks run, their outcomes and any skips. Record native keyboard, composing, accessibility, HTML isolation and performance evidence when claiming production acceptance. Documentation-only changes need no builds.
 
-## Commits
+## Commits and pull requests
 
-- Commit only when requested. Push, publish or release only with authorization.
-- Stage and inspect each commit separately. Each commit should make one independently reviewable change. Split unrelated fixes, refactors or cleanup into separate commits, even within one module. Include tests, generated outputs and lockfile changes with the change they verify or support.
+- Requests to change this repository authorize commits, branch pushes and PR creation by default. Honor explicit instructions to keep work local or uncommitted. Merging, publishing releases and deploying require explicit authorization.
+- Commit each small, independently reviewable change as it is completed. Split unrelated fixes, refactors or cleanup into separate commits, even within one module. Include tests, generated outputs and lockfile changes with the change they verify or support.
+- Before each commit, run the checks applicable to that change, inspect the staged diff and confirm it contains only the intended change. Complete workspace verification for code changes before marking the PR ready for review.
 - Use Conventional Commits with an imperative, lowercase subject of about 72 characters and no trailing period. Include a body when the reason needs explanation. Omit AI attribution and AI co-author trailers.
+- Push completed commits to the thread's remote branch and open a PR against its base. Keep one PR per coherent task, using a draft while work or required checks remain incomplete. Keep the title, description and verification evidence current as the scope changes.
+- Apply review fixes and refactors as further small commits on the same branch and push them to the existing PR. If checks, pushing or PR creation fail, report the blocker and remaining work; hand off with the PR link and verification results when ready for review.
