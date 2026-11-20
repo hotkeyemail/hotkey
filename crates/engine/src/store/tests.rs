@@ -1052,3 +1052,39 @@ async fn provider_only_count_refresh_and_fallback_notify_mail_observers() -> Tes
     assert_eq!(store.provider_conversations(inbox, false).await?, None);
     Ok(())
 }
+
+#[tokio::test]
+async fn a_failed_thread_edit_leaves_no_receipts_or_projection() -> TestResult {
+    let directory = DisposableDirectory::new("atomic-thread-edit")?;
+    let (store, [inbox, ..]) = labelled_store(&directory.0).await?;
+    let mut first = located(1, &[inbox], "first");
+    first.provider_thread = Some("shared-thread".into());
+    let mut second = located(2, &[inbox], "second");
+    second.provider_thread = first.provider_thread.clone();
+    let messages = store.add_messages(&[first, second]).await?;
+    let thread = store
+        .message(messages[0])
+        .await?
+        .expect("first message")
+        .thread_id;
+    {
+        let mut writer = store.writer.lock().await;
+        sqlx::query("UPDATE message_locations SET remote_missing = 1 WHERE reference = 'second'")
+            .execute(super::open_writer(&mut writer)?)
+            .await?;
+    }
+    let receipt = store
+        .record_thread(thread, &Change::SetUnread(false), MembershipModel::Labels)
+        .await;
+    assert_eq!(receipt, Err(Error::OperationUnavailable));
+    assert_eq!(store.pending_operation_count().await?, 0);
+    assert!(store.pending_deltas().await?.is_empty());
+    assert!(
+        store
+            .thread_messages(thread)
+            .await?
+            .iter()
+            .all(|message| message.state.unread)
+    );
+    Ok(())
+}

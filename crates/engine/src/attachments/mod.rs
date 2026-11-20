@@ -123,7 +123,7 @@ impl Engine {
     ) -> Result<Vec<Attachment>, Error> {
         let store = self.readable(account)?;
         let rows = store.message_attachments(message).await?;
-        if rows.is_empty() && store.message(message).await?.is_none() {
+        if rows.is_empty() && !store.message_exists(message).await? {
             return Err(Error::MessageNotFound);
         }
         rows.into_iter().map(Attachment::from_row).collect()

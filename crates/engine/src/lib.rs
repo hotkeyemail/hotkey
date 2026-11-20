@@ -408,11 +408,11 @@ impl Engine {
             return Ok(());
         }
         // Either the body is stored already, or there is no such message.
-        store
-            .message(message)
-            .await?
-            .map(|_| ())
-            .ok_or(Error::MessageNotFound)
+        if store.message_exists(message).await? {
+            Ok(())
+        } else {
+            Err(Error::MessageNotFound)
+        }
     }
 
     /// The account's mailboxes, in ID order.

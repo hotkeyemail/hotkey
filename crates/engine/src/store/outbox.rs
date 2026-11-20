@@ -5,8 +5,8 @@ use super::{
 };
 use crate::{
     Change, Error, MailboxId, MessageId, OperationId, OperationKind, OperationState, OutboxEntry,
-    OutboxPage, RemoteLocation, conflict,
-    organize::{Delta, MembershipModel, Organizable, plan},
+    OutboxPage, RecordedChange, RemoteLocation, ThreadId, conflict,
+    organize::{Delta, MembershipModel, Organizable, RoleMailboxes, plan},
     provider::{ApplyResult, RemoteDelta, RemoteOperation},
 };
 use sqlx::Connection;
@@ -130,24 +130,37 @@ pub(super) async fn write_projection(
         .fetch_one(&mut **tx)
         .await?;
     let old_membership = membership_of(tx, message_id).await?;
-    if unread == visible.unread && old_membership == visible.membership {
+    let before = Organizable {
+        unread,
+        membership: old_membership,
+    };
+    write_projection_from(tx, message_id, &before, visible).await
+}
+
+async fn write_projection_from(
+    tx: &mut WriteTransaction<'_>,
+    message_id: i64,
+    before: &Organizable,
+    visible: &Organizable,
+) -> Result<bool, StoreError> {
+    if before == visible {
         return Ok(false);
     }
-    if unread != visible.unread {
+    if before.unread != visible.unread {
         sqlx::query("UPDATE messages SET unread = ? WHERE message_id = ?")
             .bind(visible.unread)
             .bind(message_id)
             .execute(&mut **tx)
             .await?;
     }
-    for mailbox in old_membership.difference(&visible.membership) {
+    for mailbox in before.membership.difference(&visible.membership) {
         sqlx::query("DELETE FROM message_mailboxes WHERE message_id = ? AND mailbox_id = ?")
             .bind(message_id)
             .bind(i64::from(mailbox.0))
             .execute(&mut **tx)
             .await?;
     }
-    for mailbox in visible.membership.difference(&old_membership) {
+    for mailbox in visible.membership.difference(&before.membership) {
         sqlx::query("INSERT INTO message_mailboxes (message_id, mailbox_id) VALUES (?, ?)")
             .bind(message_id)
             .bind(i64::from(mailbox.0))
@@ -611,54 +624,70 @@ impl AccountStore {
         change: &Change,
         model: MembershipModel,
     ) -> Result<Option<OperationId>, Error> {
-        let message_id = i64::from(id.0);
         let mut guard = self.writer.lock().await;
         let mut transaction = open_writer(&mut guard)?.begin().await?;
-        let unread = sqlx::query_scalar!(
-            "SELECT unread FROM messages WHERE message_id = ?",
-            message_id
+        let unread = message_unread(&mut transaction, id).await?;
+        validate_mailboxes(&mut transaction, change).await?;
+        let roles = role_mailboxes(&mut transaction).await?;
+        let receipt = record_change(&mut transaction, id, unread, change, &roles, model).await?;
+        transaction.commit().await?;
+        if receipt.is_some() {
+            self.notify_change();
+        }
+        Ok(receipt)
+    }
+
+    /// Records all applicable changes to a thread in the same transaction.
+    pub(crate) async fn record_thread(
+        &self,
+        thread: ThreadId,
+        change: &Change,
+        model: MembershipModel,
+    ) -> Result<Vec<RecordedChange>, Error> {
+        let mut guard = self.writer.lock().await;
+        let mut transaction = open_writer(&mut guard)?.begin().await?;
+        let thread_id = i64::from(thread.0);
+        let rows = sqlx::query!(
+            r#"SELECT message_id AS "message_id!", unread FROM messages
+               WHERE thread_id = ? ORDER BY received_at, message_id"#,
+            thread_id
         )
-        .fetch_optional(&mut *transaction)
+        .fetch_all(&mut *transaction)
         .await?;
-        let Some(unread) = unread else {
+        if rows.is_empty() {
             return Err(Error::MessageNotFound);
+        }
+        validate_mailboxes(&mut transaction, change).await?;
+        let roles = role_mailboxes(&mut transaction).await?;
+        let messages = if matches!(change, Change::SetUnread(true) | Change::SetStarred(_)) {
+            &rows[rows.len() - 1..]
+        } else {
+            &rows
         };
-        let named_mailboxes: &[MailboxId] = match change {
-            Change::RestoreMailboxes(mailboxes) => mailboxes,
-            Change::AddLabel(mailbox)
-            | Change::RemoveLabel(mailbox)
-            | Change::MoveToMailbox(mailbox) => std::slice::from_ref(mailbox),
-            _ => &[],
-        };
-        for &mailbox in named_mailboxes {
-            if !mailbox_exists(&mut transaction, mailbox).await? {
-                return Err(Error::MailboxNotFound);
+        let mut recorded = Vec::new();
+        for row in messages {
+            let message_id = MessageId(id_from_column(row.message_id)?);
+            if let Some(operation_id) = record_change(
+                &mut transaction,
+                message_id,
+                row.unread != 0,
+                change,
+                &roles,
+                model,
+            )
+            .await?
+            {
+                recorded.push(RecordedChange {
+                    message_id,
+                    operation_id,
+                });
             }
         }
-
-        let before = Organizable {
-            membership: membership_of(&mut transaction, message_id).await?,
-            unread: unread != 0,
-        };
-        let roles = role_mailboxes(&mut transaction).await?;
-        let (after, deltas) = plan(change, &before, &roles, model)?;
-        if deltas.is_empty() {
-            // Dropping the transaction rolls it back; nothing was written.
-            return Ok(None);
-        }
-        let deleted: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM message_locations WHERE message_id = ?)
-                AND NOT EXISTS(SELECT 1 FROM message_locations WHERE message_id = ? AND remote_missing = 0)",
-        ).bind(message_id).bind(message_id).fetch_one(&mut *transaction).await?;
-        if deleted {
-            return Err(Error::OperationUnavailable);
-        }
-        save_initial_base(&mut transaction, message_id, &before).await?;
-        let id = record_deltas(&mut transaction, message_id, &deltas, true).await?;
-        write_projection(&mut transaction, message_id, &after).await?;
         transaction.commit().await?;
-        self.notify_change();
-        Ok(Some(id))
+        if !recorded.is_empty() {
+            self.notify_change();
+        }
+        Ok(recorded)
     }
 
     /// Operations the provider refused, which only the person can retry or discard.
@@ -678,4 +707,65 @@ impl AccountStore {
                 .await?;
         u32::try_from(count).map_err(|_| StoreError::Corrupt)
     }
+}
+
+async fn message_unread(tx: &mut WriteTransaction<'_>, id: MessageId) -> Result<bool, Error> {
+    let message_id = i64::from(id.0);
+    let unread = sqlx::query_scalar!(
+        "SELECT unread FROM messages WHERE message_id = ?",
+        message_id
+    )
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some(unread) = unread else {
+        return Err(Error::MessageNotFound);
+    };
+    Ok(unread != 0)
+}
+
+async fn validate_mailboxes(tx: &mut WriteTransaction<'_>, change: &Change) -> Result<(), Error> {
+    let named_mailboxes: &[MailboxId] = match change {
+        Change::RestoreMailboxes(mailboxes) => mailboxes,
+        Change::AddLabel(mailbox)
+        | Change::RemoveLabel(mailbox)
+        | Change::MoveToMailbox(mailbox) => std::slice::from_ref(mailbox),
+        _ => &[],
+    };
+    for &mailbox in named_mailboxes {
+        if !mailbox_exists(tx, mailbox).await? {
+            return Err(Error::MailboxNotFound);
+        }
+    }
+
+    Ok(())
+}
+
+async fn record_change(
+    tx: &mut WriteTransaction<'_>,
+    id: MessageId,
+    unread: bool,
+    change: &Change,
+    roles: &RoleMailboxes,
+    model: MembershipModel,
+) -> Result<Option<OperationId>, Error> {
+    let message_id = i64::from(id.0);
+    let before = Organizable {
+        membership: membership_of(tx, message_id).await?,
+        unread,
+    };
+    let (after, deltas) = plan(change, &before, roles, model)?;
+    if deltas.is_empty() {
+        return Ok(None);
+    }
+    let deleted: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM message_locations WHERE message_id = ?)
+                AND NOT EXISTS(SELECT 1 FROM message_locations WHERE message_id = ? AND remote_missing = 0)",
+        ).bind(message_id).bind(message_id).fetch_one(&mut **tx).await?;
+    if deleted {
+        return Err(Error::OperationUnavailable);
+    }
+    save_initial_base(tx, message_id, &before).await?;
+    let id = record_deltas(tx, message_id, &deltas, true).await?;
+    write_projection_from(tx, message_id, &before, &after).await?;
+    Ok(Some(id))
 }

@@ -206,22 +206,13 @@ impl AccountStore {
             .collect()
     }
 
-    /// The IDs of a thread's messages, oldest first.
-    pub(crate) async fn thread_message_ids(
-        &self,
-        thread: ThreadId,
-    ) -> Result<Vec<MessageId>, StoreError> {
-        let thread_id = i64::from(thread.0);
-        let rows = sqlx::query_scalar!(
-            r#"SELECT message_id AS "message_id!" FROM messages
-               WHERE thread_id = ? ORDER BY received_at, message_id"#,
-            thread_id
-        )
-        .fetch_all(&self.readers)
-        .await?;
-        rows.into_iter()
-            .map(|id| id_from_column(id).map(MessageId))
-            .collect()
+    pub(crate) async fn message_exists(&self, id: MessageId) -> Result<bool, StoreError> {
+        let exists =
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM messages WHERE message_id = ?)")
+                .bind(i64::from(id.0))
+                .fetch_one(&self.readers)
+                .await?;
+        Ok(exists)
     }
 
     /// Puts a message whose body is missing at the front of the download queue.
