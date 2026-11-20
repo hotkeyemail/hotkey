@@ -1,5 +1,18 @@
 # Decision record
 
+## Update server — 2026-11-20
+
+The user chose to build the update server as a Rust service in `apps/update-server`,
+beside the relay, rather than a static manifest or a custom protocol, and to write
+the [design](update-server-design.md) first and then scaffold the dependency-free
+catalog model. The server answers Tauri-updater requests from CI-produced release
+metadata; it holds no signing key and serves no binaries, and the app verifies
+signatures. Rollback is a roll-forward by default, and update checks are not logged.
+Nothing is adopted beyond that: the artifact host, minimum macOS version, staged
+rollout, rollback policy, channels and the HTTP/updater dependencies remain open
+(design, "Open questions" and "Dependency approval proposal"). The desktop's
+disabled "Check for updates" command stays disabled until the updater is integrated.
+
 ## Isolated threads and PR review — 2026-11-20
 
 The user chose an isolated, PR-based workflow so multiple threads can work in
@@ -129,6 +142,7 @@ The bare scaffold uses Node 24.6.0, Bun 1.2.20, Rust 1.100.0, and Turbo 2.11.11.
 - Memory/CPU budgets: production measurements.
 - Minimum macOS version and supported hardware: production requirements, finalized before release.
 - Signing, packaging, updates, rollback, and diagnostics policy: before public binary distribution.
+  The [update server design](update-server-design.md) lists the open update questions.
 - Outlook account types: before the Outlook adapter.
 - Extension runtime, sandboxing, and permission enforcement: before public extension support.
 - Local model/runtime selection and distribution licenses: before AI implementation.
