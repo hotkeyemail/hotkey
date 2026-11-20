@@ -1964,7 +1964,10 @@ user chose each point below on 2026-11-20.
   end can reuse them. It has no Tauri and no async runtime: blocking I/O, plain
   mutexes never held across an await. Desktop Rust keeps the IPC commands, the
   `spawn_blocking` wrappers and the mapping to the engine's sync settings.
-  `AGENTS.md` says so. Generated TypeScript types come from an optional `specta`
+  `AGENTS.md` says so. The crate does not depend on the engine, which would pull its
+  storage stack into a reusable crate: it keeps the engine's defaults and the undo cap as
+  constants, and a desktop test pins each one to the engine's own value. Generated
+  TypeScript types come from an optional `specta`
   feature on the crate that the desktop app enables, so there is one schema and no
   mirrored copy to drift.
 - **Symlinks.** A symlink to a regular file is followed, and the temporary file is
