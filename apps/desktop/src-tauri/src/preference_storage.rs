@@ -137,7 +137,11 @@ impl PreferencesStore {
 
 fn read_saved(path: &Path) -> Option<Preferences> {
     let json = crate::shortcuts::load(path).ok()??;
-    let preferences: Preferences = serde_json::from_str(&json).ok()?;
+    let mut preferences: Preferences = serde_json::from_str(&json).ok()?;
+    // A hand-edited file may repeat or misorder the folded accounts; `set_account_collapsed`
+    // relies on a sorted, unique list.
+    preferences.collapsed_accounts.sort_unstable();
+    preferences.collapsed_accounts.dedup();
     preferences.validate().ok()?;
     Some(preferences)
 }
@@ -327,6 +331,23 @@ mod tests {
             .set_account_collapsed(9, false)
             .await
             .expect("unfolding an unknown account changes nothing");
+        assert_eq!(store.current().collapsed_accounts, vec![5]);
+        remove(&path);
+    }
+
+    #[tokio::test]
+    async fn a_hand_edited_list_of_folded_accounts_is_sorted_and_deduplicated_on_load() {
+        let path = temporary_path("collapsed-unsorted");
+        std::fs::create_dir_all(path.parent().expect("directory")).expect("create directory");
+        let mut value = serde_json::to_value(Preferences::default()).expect("serialize");
+        value["collapsedAccounts"] = serde_json::json!([5, 2, 5, 2]);
+        value["compact"] = true.into();
+        std::fs::write(&path, value.to_string()).expect("write file");
+
+        let store = PreferencesStore::open(path.clone());
+        assert_eq!(store.current().collapsed_accounts, vec![2, 5]);
+        assert!(store.current().compact, "the other settings are kept");
+        store.set_account_collapsed(2, false).await.expect("unfold");
         assert_eq!(store.current().collapsed_accounts, vec![5]);
         remove(&path);
     }
