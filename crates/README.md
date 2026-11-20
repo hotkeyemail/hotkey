@@ -4,6 +4,14 @@
 independent of Tauri and external dependencies. Create further crates only when
 real responsibilities justify a separate boundary.
 
+`dotfiles/` (package `hotkey-dotfiles`) owns the files a person edits by hand and
+keeps in a dotfiles repository, `config.toml` and `shortcuts.toml`: their schemas,
+validation, the symlink-following atomic file store, comment-preserving edits, the
+configuration directory rules and the commented default files, plus the
+machine-local `state.json`. It has no Tauri and no async runtime so another front
+end can reuse it; the desktop app enables its `specta` feature for generated types.
+See the [decision](../docs/decisions.md#user-editable-config-files--2026-11-20).
+
 `window-chrome/` is a small platform adapter, not part of the engine: it is the
 workspace's only unsafe code (three AppKit calls: hiding the macOS window buttons, resizing a window around its center in one step, and setting its opacity)
 behind safe functions, and depends on Tauri.

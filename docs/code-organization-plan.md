@@ -132,7 +132,7 @@ generated calls where no extra policy is needed.
 | Accounts, messages, capabilities, mail mutations | Rust engine | Render generated query snapshots; issue typed commands |
 | Account being viewed, starred view, page offset, settings section | Router | Validate search state; pass references to Rust queries |
 | Persistent default account | Rust application preference, if implemented | Distinguish preference from the currently viewed account |
-| Theme, density, motion, undo window, sync intervals | Rust preference store (`preferences.json`) | Edit through generated commands; apply the returned snapshot |
+| Theme, density, motion, undo window, sync intervals | Rust preference store (`config.toml`; folded sections and last account in `state.json`) | Edit through generated commands; apply the returned snapshot |
 | Sidebar open state | React presentation state | Local state first; a narrowly scoped provider only for real shared consumers |
 | Developer surfaces | Debug builds only | Hidden in release builds |
 | Dialog visibility, focused message, the search box draft, recording state | React interaction state | Keep near the presentation that uses it; search results come from the engine |
