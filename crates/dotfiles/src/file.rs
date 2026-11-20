@@ -148,7 +148,40 @@ impl Drop for TemporaryFile {
 /// filesystem refuses, and [`FileError::CommitUncertain`] when the directory could not
 /// be synchronized after the rename.
 pub fn write(path: &Path, contents: &str) -> Result<FileStamp, FileError> {
-    if contents.len() > MAX_BYTES {
+    write_bytes(path, contents.as_bytes(), MAX_BYTES)
+}
+
+/// The most bytes [`backup`] copies. A file the app refused for its size may still be
+/// worth keeping, so this is larger than [`MAX_BYTES`].
+pub const MAX_BACKUP_BYTES: usize = 1024 * 1024;
+
+/// Copies the file at `path` to a sibling named `<file name>.bak`, replacing an earlier
+/// copy, and says whether there was a file to copy. The copy is made before a reset
+/// overwrites a file the person wrote by hand, so it does not require UTF-8.
+///
+/// # Errors
+///
+/// [`FileError::Unavailable`] when the path is not a regular file or a link to one,
+/// [`FileError::TooLarge`] past [`MAX_BACKUP_BYTES`], and the failures of [`write`].
+pub fn backup(path: &Path) -> Result<bool, FileError> {
+    let target = resolve(path)?;
+    if regular_file(&target)?.is_none() {
+        return Ok(false);
+    }
+    let mut bytes = Vec::new();
+    File::open(&target)
+        .map_err(|_| FileError::Unavailable)?
+        .take(MAX_BACKUP_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| FileError::Unavailable)?;
+    let name = path.file_name().ok_or(FileError::Unavailable)?;
+    let mut copy_name = name.to_os_string();
+    copy_name.push(".bak");
+    write_bytes(&path.with_file_name(copy_name), &bytes, MAX_BACKUP_BYTES).map(|_| true)
+}
+
+fn write_bytes(path: &Path, contents: &[u8], limit: usize) -> Result<FileStamp, FileError> {
+    if contents.len() > limit {
         return Err(FileError::TooLarge);
     }
     let target = resolve(path)?;
@@ -183,7 +216,7 @@ pub fn write(path: &Path, contents: &str) -> Result<FileStamp, FileError> {
         file.set_permissions(metadata.permissions())
             .map_err(|_| FileError::WriteFailed)?;
     }
-    file.write_all(contents.as_bytes())
+    file.write_all(contents)
         .and_then(|()| file.sync_all())
         .map_err(|_| FileError::WriteFailed)?;
     // Renaming keeps the modified time, so this is the stamp of the committed file.
@@ -271,6 +304,23 @@ mod tests {
         assert_eq!(read(&path).expect("read").map(|c| c.stamp), Some(written));
         fs::write(&path, "longer contents").expect("outside edit");
         assert_ne!(stamp(&path), Ok(Some(written)));
+    }
+
+    #[test]
+    fn a_backup_copies_any_bytes_beside_the_file_and_replaces_an_older_copy() {
+        let dir = TestDirectory::new();
+        let path = dir.path().join("config.toml");
+        assert_eq!(backup(&path), Ok(false), "nothing to copy");
+        fs::write(&path, [255, 0, 1]).expect("not UTF-8");
+        assert_eq!(backup(&path), Ok(true));
+        let copy = dir.path().join("config.toml.bak");
+        assert_eq!(fs::read(&copy).expect("backup"), vec![255, 0, 1]);
+        fs::write(&path, "newer").expect("edit");
+        assert_eq!(backup(&path), Ok(true));
+        assert_eq!(fs::read_to_string(&copy).expect("backup"), "newer");
+        fs::write(&path, vec![b'x'; MAX_BACKUP_BYTES + 1]).expect("huge");
+        assert_eq!(backup(&path), Err(FileError::TooLarge));
+        assert_eq!(fs::read_to_string(&copy).expect("backup"), "newer");
     }
 
     #[cfg(unix)]

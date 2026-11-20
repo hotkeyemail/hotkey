@@ -3,7 +3,7 @@
 //! A person owns their file: its comments, key order and spacing. [`merge`] copies
 //! changed values from a freshly serialized document into the person's document and
 //! leaves everything else as written, including keys it does not know.
-use serde::de::DeserializeOwned;
+use serde::{Serialize, de::DeserializeOwned};
 use toml_edit::{DocumentMut, Item, TableLike, Value};
 
 /// A document that cannot be used, with the line to look at when there is one. Parser
@@ -55,6 +55,24 @@ pub fn deserialize<T: DeserializeOwned>(text: &str) -> Result<T, InvalidDocument
     toml_edit::de::from_str(text).map_err(|error| InvalidDocument {
         line: error.span().map(|span| line_at(text, span.start)),
     })
+}
+
+/// Serializes `value` as a TOML document. A `None` is left out, since TOML has no null.
+///
+/// # Errors
+///
+/// [`InvalidDocument`] without a line when `value` has no TOML form.
+pub fn to_document<T: Serialize>(value: &T) -> Result<DocumentMut, InvalidDocument> {
+    let mut json = serde_json::to_value(value).map_err(|_| InvalidDocument { line: None })?;
+    strip_nulls(&mut json);
+    toml_edit::ser::to_document(&json).map_err(|_| InvalidDocument { line: None })
+}
+
+fn strip_nulls(value: &mut serde_json::Value) {
+    if let serde_json::Value::Object(map) = value {
+        map.retain(|_, entry| !entry.is_null());
+        map.values_mut().for_each(strip_nulls);
+    }
 }
 
 /// What a table may contain, for [`unknown_keys`] and [`merge`].
@@ -109,13 +127,29 @@ fn collect_unknown(table: &dyn TableLike, schema: &[Entry], prefix: &str, found:
 /// Makes `document` hold the values in `updated` for every key `schema` names, and
 /// nothing else changes. A key `updated` no longer has is removed. A value that did
 /// not change keeps its exact text, and a value that did keeps its spacing and
-/// trailing comment.
-pub fn merge(document: &mut DocumentMut, updated: &DocumentMut, schema: &[Entry]) {
-    merge_table(document.as_table_mut(), updated.as_table(), Some(schema));
+/// trailing comment. A key the file lacks is added only when its value differs from the
+/// one in `defaults`, so a short file stays short and follows the defaults of the day.
+pub fn merge(
+    document: &mut DocumentMut,
+    updated: &DocumentMut,
+    defaults: &DocumentMut,
+    schema: &[Entry],
+) {
+    merge_table(
+        document.as_table_mut(),
+        updated.as_table(),
+        Some(defaults.as_table()),
+        Some(schema),
+    );
 }
 
 /// `schema` is `None` inside an open table, where every key of either side is managed.
-fn merge_table(current: &mut dyn TableLike, updated: &dyn TableLike, schema: Option<&[Entry]>) {
+fn merge_table(
+    current: &mut dyn TableLike,
+    updated: &dyn TableLike,
+    defaults: Option<&dyn TableLike>,
+    schema: Option<&[Entry]>,
+) {
     let keys: Vec<(String, Option<Kind>)> = match schema {
         Some(entries) => entries
             .iter()
@@ -136,20 +170,40 @@ fn merge_table(current: &mut dyn TableLike, updated: &dyn TableLike, schema: Opt
             current.remove(&key);
             continue;
         };
+        let default = defaults.and_then(|table| table.get(&key));
         let Some(old) = current.get_mut(&key) else {
+            if default.is_some_and(|default| same_item(new, default)) {
+                continue;
+            }
             let separate = !current.is_empty();
             current.insert(&key, added(new, separate));
             continue;
         };
+        let default_table = default.and_then(Item::as_table_like);
         match (old.as_table_like_mut(), new.as_table_like(), kind) {
             (Some(old_table), Some(new_table), Some(Kind::Table(children))) => {
-                merge_table(old_table, new_table, Some(children));
+                merge_table(old_table, new_table, default_table, Some(children));
             }
             (Some(old_table), Some(new_table), Some(Kind::Open) | None) => {
-                merge_table(old_table, new_table, None);
+                merge_table(old_table, new_table, default_table, None);
             }
             _ => replace(old, new),
         }
+    }
+}
+
+/// Whether two items mean the same, tables key by key.
+fn same_item(first: &Item, second: &Item) -> bool {
+    match (first, second) {
+        (Item::Value(a), Item::Value(b)) => same_value(a, b),
+        _ => match (first.as_table_like(), second.as_table_like()) {
+            (Some(a), Some(b)) => {
+                a.len() == b.len()
+                    && a.iter()
+                        .all(|(key, x)| b.get(key).is_some_and(|y| same_item(x, y)))
+            }
+            _ => false,
+        },
     }
 }
 
@@ -243,6 +297,23 @@ mod tests {
     }
 
     #[test]
+    fn a_value_is_written_as_a_document_without_its_nulls() {
+        #[derive(serde::Serialize)]
+        struct Settings {
+            theme: &'static str,
+            account: Option<u32>,
+            folded: Vec<u32>,
+        }
+        let document = to_document(&Settings {
+            theme: "dark",
+            account: None,
+            folded: vec![2, 5],
+        })
+        .expect("serializable");
+        assert_eq!(document.to_string(), "folded = [2, 5]\ntheme = \"dark\"\n");
+    }
+
+    #[test]
     fn a_syntax_error_names_its_line_and_nothing_else() {
         let error = parse("theme = \"dark\"\ncompact = = true\n").expect_err("invalid");
         assert_eq!(error.line, Some(2));
@@ -279,7 +350,7 @@ mod tests {
         let mut document =
             doc("# how it looks\ntheme   =   \"light\"   # my favourite\ncompact = false\n");
         let updated = doc("theme = \"dark\"\ncompact = false\n");
-        merge(&mut document, &updated, SCHEMA);
+        merge(&mut document, &updated, &doc(""), SCHEMA);
         assert_eq!(
             document.to_string(),
             "# how it looks\ntheme   =   \"dark\"   # my favourite\ncompact = false\n"
@@ -290,7 +361,7 @@ mod tests {
     fn an_unchanged_value_keeps_the_way_it_was_written() {
         let mut document = doc("undo = 1_0  # ten\ncompact = false\n");
         let updated = doc("undo = 10\ncompact = true\n");
-        merge(&mut document, &updated, SCHEMA);
+        merge(&mut document, &updated, &doc(""), SCHEMA);
         assert_eq!(document.to_string(), "undo = 1_0  # ten\ncompact = true\n");
     }
 
@@ -299,7 +370,7 @@ mod tests {
         let text = "# mine\nnote = \"keep\"\n\n[extra]\nx = 1 # keep too\n";
         let mut document = doc(text);
         let updated = doc("theme = \"dark\"\n");
-        merge(&mut document, &updated, SCHEMA);
+        merge(&mut document, &updated, &doc(""), SCHEMA);
         let merged = document.to_string();
         assert!(merged.contains("# mine\nnote = \"keep\""));
         assert!(merged.contains("[extra]\nx = 1 # keep too"));
@@ -310,7 +381,7 @@ mod tests {
     fn a_key_the_update_no_longer_has_is_removed_and_a_new_one_is_added() {
         let mut document = doc("theme = \"dark\"\ncompact = true\n");
         let updated = doc("theme = \"dark\"\nundo = 5\n");
-        merge(&mut document, &updated, SCHEMA);
+        merge(&mut document, &updated, &doc(""), SCHEMA);
         assert_eq!(document.to_string(), "theme = \"dark\"\nundo = 5\n");
     }
 
@@ -320,6 +391,7 @@ mod tests {
         merge(
             &mut document,
             &doc("[sidebar]\nlayout = \"grouped\"\n"),
+            &doc(""),
             SCHEMA,
         );
         assert_eq!(
@@ -329,7 +401,7 @@ mod tests {
 
         let mut empty = doc("theme = \"dark\"\n");
         let updated = doc("theme = \"dark\"\n[sidebar]\nlayout = \"grouped\"\n");
-        merge(&mut empty, &updated, SCHEMA);
+        merge(&mut empty, &updated, &doc(""), SCHEMA);
         assert_eq!(
             empty.to_string(),
             "theme = \"dark\"\n\n[sidebar]\nlayout = \"grouped\"\n"
@@ -342,7 +414,7 @@ mod tests {
             "[overrides.default]\n# mine\narchive = [\"e\"]\ntrash = [\"#\"]\n\n[overrides.vim]\nreply = [\"r\"]\n",
         );
         let updated = doc("[overrides.default]\narchive = [\"y\"]\n");
-        merge(&mut document, &updated, SCHEMA);
+        merge(&mut document, &updated, &doc(""), SCHEMA);
         let merged = document.to_string();
         assert!(merged.contains("# mine\narchive = [\"y\"]"));
         assert!(!merged.contains("trash"), "a removed override is removed");
@@ -355,6 +427,7 @@ mod tests {
         merge(
             &mut document,
             &doc("[sidebar]\nlayout = \"grouped\"\n"),
+            &doc(""),
             SCHEMA,
         );
         assert_eq!(document.to_string(), "sidebar = { layout = \"grouped\" }\n");
@@ -363,6 +436,7 @@ mod tests {
         merge(
             &mut dotted,
             &doc("theme = \"dark\"\n[sidebar]\nlayout = \"grouped\"\n"),
+            &doc(""),
             SCHEMA,
         );
         assert_eq!(
