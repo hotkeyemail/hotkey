@@ -10,6 +10,7 @@ import { INBOX_PAGE_SIZE, mailKeys, organizeMutationScope, pageCachePolicy } fro
 import type { MailListing, SearchSummary } from "../search";
 import {
   type Change,
+  type ConversationScope,
   commands,
   type MailboxUnreadCount,
   type MailCoverage,
@@ -28,10 +29,18 @@ import { readCommand } from "../tauri/result";
  * several undos behind.
  */
 
-/** What a list covers: one account's mailbox (its Inbox without `mailboxId`), or every Inbox. */
+/** The roles the grouped sidebar merges across accounts. Drafts stay per account. */
+export const unifiedRoles = ["inbox", "starred", "sent", "spam", "trash", "archive"] as const;
+export type UnifiedRole = (typeof unifiedRoles)[number];
+
+/**
+ * What a list covers: one account's mailbox (its Inbox without `mailboxId`), every Inbox, or
+ * one other role of every account.
+ */
 export type ListScope =
   | { kind: "mailbox"; accountId: number; mailboxId: number | undefined }
-  | { kind: "unifiedInbox" };
+  | { kind: "unifiedInbox" }
+  | { kind: "unifiedRole"; role: Exclude<UnifiedRole, "inbox"> };
 
 /** One row of the message list, whether it came from a mailbox or from a search. */
 export type ListEntry = {
@@ -62,9 +71,42 @@ export function threadKey(accountId: number, threadId: number): string {
   return `${accountId}:${threadId}`;
 }
 
-/** Reads the unified-inbox flag from untrusted URL state. Absent means one account. */
-export function unifiedFromParam(value: unknown): true | undefined {
-  return value === true ? true : undefined;
+/**
+ * Reads the merged role from untrusted URL state. Absent means one account. `true` is the
+ * earlier spelling of the unified Inbox.
+ */
+export function unifiedFromParam(value: unknown): UnifiedRole | undefined {
+  if (value === true) {
+    return "inbox";
+  }
+  return unifiedRoles.find((role) => role === value);
+}
+
+/** The list scope that merges `role` across accounts. */
+export function unifiedScope(role: UnifiedRole): ListScope {
+  return role === "inbox" ? { kind: "unifiedInbox" } : { kind: "unifiedRole", role };
+}
+
+function conversationPageKey(scope: ListScope, view: object): readonly unknown[] {
+  switch (scope.kind) {
+    case "unifiedInbox":
+      return [...mailKeys.unified, "conversations", view];
+    case "unifiedRole":
+      return [...mailKeys.unified, "conversations", scope.role, view];
+    case "mailbox":
+      return [...mailKeys.account(scope.accountId), "conversations", scope.mailboxId ?? null, view];
+  }
+}
+
+function conversationScopeRequest(scope: ListScope): ConversationScope {
+  switch (scope.kind) {
+    case "unifiedInbox":
+      return { kind: "unifiedInbox" };
+    case "unifiedRole":
+      return { kind: "unifiedRole", role: scope.role };
+    case "mailbox":
+      return { kind: "mailbox", accountId: scope.accountId, mailboxId: scope.mailboxId ?? null };
+  }
 }
 
 /**
@@ -79,19 +121,9 @@ export function conversationPageQuery(
 ) {
   const view = { position, limit, unreadOnly };
   return queryOptions({
-    queryKey:
-      scope.kind === "unifiedInbox"
-        ? [...mailKeys.unified, "conversations", view]
-        : [...mailKeys.account(scope.accountId), "conversations", scope.mailboxId ?? null, view],
+    queryKey: conversationPageKey(scope, view),
     queryFn: async (): Promise<Listing> => {
-      const request =
-        scope.kind === "unifiedInbox"
-          ? ({ kind: "unifiedInbox" } as const)
-          : ({
-              kind: "mailbox",
-              accountId: scope.accountId,
-              mailboxId: scope.mailboxId ?? null,
-            } as const);
+      const request = conversationScopeRequest(scope);
       const page = await readCommand(
         commands.conversationPage({ scope: request, position, limit, unreadOnly }),
         describeCommandError,
@@ -165,10 +197,10 @@ export function unreadCountOf(
   return counts.find((count) => count.mailboxId === mailboxId)?.conversations ?? 0;
 }
 
-/** Conversations with unread mail across every account's Inbox. */
-export function unifiedUnreadQuery() {
+/** Conversations with unread mail in `role` across every account; the Inbox by default. */
+export function unifiedUnreadQuery(role: UnifiedRole = "inbox") {
   return {
-    ...conversationPageQuery({ kind: "unifiedInbox" }, { kind: "newest" }, true, 1),
+    ...conversationPageQuery(unifiedScope(role), { kind: "newest" }, true, 1),
     select: (listing: Listing) => listing.total,
   };
 }

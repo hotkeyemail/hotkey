@@ -7,12 +7,14 @@ import {
   type Listing,
   type ListScope,
   listingFromSearch,
+  type UnifiedRole,
+  unifiedScope,
   useOrganizeThread,
 } from "../../lib/conversations";
 import { describeError } from "../../lib/error";
 import { useCreateLabel } from "../../lib/labels";
 import { useAccounts, useOrganizeMessage } from "../../lib/mail";
-import { mailboxesQuery, mailboxNavigation, viewTitle } from "../../lib/mailboxes";
+import { mailboxesQuery, mailboxNavigation, unifiedTitle, viewTitle } from "../../lib/mailboxes";
 import { useLastChange } from "../../lib/organize-undo";
 import { searchQuery } from "../../lib/search";
 import type { CommandId } from "../../lib/shortcuts/core";
@@ -54,7 +56,7 @@ export function InboxRoute() {
   // filter stay within one.
   return (
     <Inbox
-      key={page.unified ? "unified" : `${page.accountId}:${page.mailboxId}`}
+      key={page.unified ? `unified:${page.unified}` : `${page.accountId}:${page.mailboxId}`}
       accountId={page.accountId}
       mailboxId={page.mailboxId}
       unified={page.unified}
@@ -73,8 +75,8 @@ type InboxProps = {
   accountId: number;
   /** The mailbox being shown, or `undefined` for the Inbox. */
   mailboxId: number | undefined;
-  /** Shows every account's Inbox together instead of one account's mailbox. */
-  unified: boolean;
+  /** Shows this role of every account together instead of one account's mailbox. */
+  unified: UnifiedRole | undefined;
   page: PagePosition;
   /** Search text. While set, the list shows results from the whole account. */
   searchText: string | undefined;
@@ -106,15 +108,14 @@ function Inbox({
   const { accounts } = useAccounts();
   const mailboxes = useQuery(mailboxesQuery(accountId)).data ?? noMailboxes;
   let title = "Search";
-  if (unified) {
-    title = "All inboxes";
+  if (unified !== undefined) {
+    title = unifiedTitle(unified);
   } else if (searchText === undefined) {
     title = viewTitle(mailboxes, mailboxId);
   }
   const searching = searchText !== undefined;
-  const scope: ListScope = unified
-    ? { kind: "unifiedInbox" }
-    : { kind: "mailbox", accountId, mailboxId };
+  const scope: ListScope =
+    unified === undefined ? { kind: "mailbox", accountId, mailboxId } : unifiedScope(unified);
   const conversationPage = useQuery({
     ...conversationPageQuery(scope, position, unreadOnly),
     enabled: !searching,
@@ -175,6 +176,12 @@ function Inbox({
   // Each conversation acts on its own account, which differs from the view's in the unified
   // Inbox.
   const selectedAccountId = selected?.accountId ?? accountId;
+  // Rows and the reader name their account when a merged list mixes several. With one account
+  // the name would only repeat what the sidebar says.
+  const accountLabelFor =
+    unified !== undefined && accounts.length > 1
+      ? (id: number) => accounts.find((item) => item.id === id)?.label
+      : undefined;
   const account = accounts.find((item) => item.id === selectedAccountId);
   const selectedMailboxes = useQuery(mailboxesQuery(selectedAccountId)).data ?? noMailboxes;
   const { labels } = mailboxNavigation(selectedMailboxes);
@@ -442,13 +449,11 @@ function Inbox({
       <Mailbox
         page={page}
         title={title}
-        account={unified ? { label: "All accounts" } : account}
+        account={unified === undefined ? account : { label: "All accounts" }}
         entries={entries}
         selected={selected}
-        accountLabelFor={
-          unified ? (id) => accounts.find((item) => item.id === id)?.label : undefined
-        }
-        searchUnavailable={unified ? UNIFIED_SEARCH_NOTE : undefined}
+        accountLabelFor={accountLabelFor}
+        searchUnavailable={unified === undefined ? undefined : UNIFIED_SEARCH_NOTE}
         searchText={searchText}
         searchFor={searchFor}
         searching={searching && inbox.isFetching}
@@ -466,6 +471,7 @@ function Inbox({
         message={message}
         unread={(selected?.unreadCount ?? 0) > 0}
         accountId={selectedAccountId}
+        accountLabel={accountLabelFor?.(selectedAccountId)}
         emptyMessage={readerEmptyMessage}
         organizeUnavailable={organizeUnavailable}
         labelsUnavailable={labelsUnavailable}

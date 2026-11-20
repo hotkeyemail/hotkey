@@ -29,6 +29,8 @@ type ReaderProps = {
   unread: boolean;
   /** The account the conversation belongs to. */
   accountId: number;
+  /** The account's name, shown when the list merges several accounts. */
+  accountLabel?: string;
   /** What the reader says when no message is open. */
   emptyMessage: string;
   /** Why archive, trash and read changes are disabled, if they are. */
@@ -58,6 +60,7 @@ export function MessageReader({
   message,
   unread,
   accountId,
+  accountLabel,
   emptyMessage,
   organizeUnavailable,
   labelsUnavailable,
@@ -194,6 +197,7 @@ export function MessageReader({
       {message ? (
         <>
           <div className="reader-scroll">
+            {accountLabel && <p className="reader-account">{`In ${accountLabel}`}</p>}
             <ThreadView
               key={`${accountId}:${message.threadId}`}
               accountId={accountId}

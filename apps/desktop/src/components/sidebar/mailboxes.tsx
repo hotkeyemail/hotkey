@@ -20,15 +20,15 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { ComponentType } from "react";
-import { unreadCountOf, unreadCountsQuery } from "../lib/conversations";
+import { unreadCountOf, unreadCountsQuery } from "../../lib/conversations";
 import {
   mailboxesQuery,
   mailboxNavigation,
   mailboxTitle,
   showsUnreadCount,
-} from "../lib/mailboxes";
-import type { Account, MailboxRole } from "../lib/tauri/generated/bindings";
-import { UnreadCount } from "./sidebar-unified";
+} from "../../lib/mailboxes";
+import type { Account, MailboxRole } from "../../lib/tauri/generated/bindings";
+import { UnreadCount } from "./unread-count";
 
 // Exhaustive so a new role must choose its icon. The Inbox has no entry of its own in
 // this list, but the record keeps the choice in one place.
