@@ -80,7 +80,7 @@ def run():
                 print(result.stderr)
                 raise SystemExit(result.returncode)
             lines = result.stdout.strip().splitlines()
-            assert len(lines) == 6, "Each resource-policy combination and layout case must finish"
+            assert len(lines) == 8, "Each resource-policy combination, layout and color case must finish"
             states = {}
             for line in lines:
                 key, state = line.split(" ", 1)
@@ -90,6 +90,22 @@ def run():
                 assert state["heights"] > 0, "the frame must report its height"
             assert abs(states["layout"]["lastHeight"] - 2000 / 3) <= 2, states["layout"]
             assert 40 <= states["image-height"]["lastHeight"] <= 50, states["image-height"]
+            link = "https://example.test/path"
+            light, dark = states["light-colors"], states["dark-colors"]
+            for state in (light, dark):
+                probe = state["probe"]
+                assert probe and probe["prevented"] and probe["title"] == link, state
+                assert state["links"] == [link] and state["framePresent"], state
+                assert state["keys"] == [{"key": "k", "code": "KeyK", "metaKey": True, "ctrlKey": False,
+                                          "altKey": False, "shiftKey": False, "repeat": False}], state
+            assert light["probe"]["background"] == "rgb(255, 255, 255)", light
+            assert light["probe"]["text"] == "rgb(0, 0, 0)", light
+            assert dark["probe"]["background"] == "rgb(10, 10, 10)", dark
+            assert dark["probe"]["text"] == "rgb(235, 235, 235)", dark
+            assert dark["probe"]["border"] not in ("rgb(221, 221, 221)", light["probe"]["border"]), dark
+            assert dark["probe"]["link"] != light["probe"]["link"], dark
+            assert dark["probe"]["kept"] == "rgb(17, 34, 51)", dark
+            assert dark["probe"]["overImage"] == "rgb(0, 0, 0)", dark
             for images in [False, True]:
                 for styles in [False, True]:
                     key = f"{str(images).lower()}-{str(styles).lower()}"
@@ -102,7 +118,7 @@ def run():
                     assert ("/css-background" in paths) == (images and styles), (key, paths)
                     assert "/fetch" not in paths and "/font" not in paths, (key, paths)
             assert all(request["referer"] is None for request in REQUESTS)
-            print("PASS: WebKit resource matrix, redirects, CSS imports/backgrounds, hostile script/font denial, hashed height reporter, fit-to-width content height, attribute image sizes, opaque origin and no-referrer")
+            print("PASS: WebKit resource matrix, redirects, CSS imports/backgrounds, hostile script/font denial, hashed height reporter, fit-to-width content height, attribute image sizes, dark-mode recoloring, link clicks reported without navigation, key presses reported to the app, opaque origin and no-referrer")
         finally:
             server.shutdown()
             server.server_close()

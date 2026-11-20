@@ -1,10 +1,13 @@
 import { Button } from "@hotkey/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
+import { draftFromMailto } from "../../lib/composer";
 import { expansionFor, threadQuery } from "../../lib/conversations";
+import { useOpenLink } from "../../lib/desktop-integration";
 import { describeError } from "../../lib/error";
 import { useRequestMessageBody } from "../../lib/mail";
 import type { EmailAddress, MessageDetail } from "../../lib/tauri/generated/bindings";
+import { useComposerControls } from "../composer/provider";
 import { useUiPreferences } from "../ui-preferences";
 import { MessageAttachments } from "./attachments";
 import { EmailHtml } from "./email-html";
@@ -137,6 +140,20 @@ function MessageBody({ accountId, message }: { accountId: number; message: Messa
   const bodyMissing = !message.bodyComplete;
   const { mutate: requestBodyDownload } = requestBody;
   const messageId = message.id;
+  const { startMessage } = useComposerControls();
+  const openLink = useOpenLink();
+  const [linkProblem, setLinkProblem] = useState<string | null>(null);
+
+  /** A `mailto:` link starts a message here; any other link goes to the browser. */
+  async function followLink(href: string) {
+    setLinkProblem(null);
+    const fields = draftFromMailto(href);
+    if (fields) {
+      setLinkProblem(await startMessage(fields));
+      return;
+    }
+    openLink.mutate(href, { onError: (error) => setLinkProblem(describeError(error)) });
+  }
 
   useEffect(() => {
     if (!bodyMissing || requestedBody.current) {
@@ -153,8 +170,10 @@ function MessageBody({ accountId, message }: { accountId: number; message: Messa
           html={message.html}
           remoteImages={stored.values.remoteImages}
           remoteStyles={stored.values.remoteStyles}
+          onOpenLink={followLink}
         />
       )}
+      {linkProblem && <p role="alert">{linkProblem}</p>}
       {message.bodyComplete &&
         !message.html &&
         message.body.split("\n\n").map((paragraph, index) => (

@@ -601,6 +601,11 @@ blocked, the frame had an opaque origin, its hashed height reporter delivered me
 A layout fixture stretches the page to the viewport with content three times wider than
 its frame; the reported height must be the zoomed-out content height. Another sizes an
 image only by its `height` attribute, which must be kept.
+A light-mode mail with a link renders in both appearances: in dark mode its white
+background, light border and black text must be recolored while a dark block and text over
+a background image keep their colors, and in both a link click must reach the parent
+without navigating the frame. The checks read colors and click from a separate script
+world inside the frame.
 Both disabled produced no resource requests. The initial harness compiler/SDK
 mismatch was resolved by selecting the matching Xcode compiler and SDK explicitly.
 

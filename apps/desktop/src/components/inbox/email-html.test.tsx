@@ -14,7 +14,12 @@ test("the height reporter's hash matches the script and both content policies", 
 
 test("mail is confined to a frame with only the hashed height script, no origin, navigation or network", () => {
   const markup = renderToStaticMarkup(
-    <EmailHtml html="<p>Message</p>" remoteImages={false} remoteStyles={false} />,
+    <EmailHtml
+      html="<p>Message</p>"
+      remoteImages={false}
+      remoteStyles={false}
+      onOpenLink={() => {}}
+    />,
   );
   expect(markup).toContain('sandbox="allow-scripts"');
   expect(markup).toContain(`script-src &#x27;${FRAME_SCRIPT_HASH}&#x27;`);
@@ -35,6 +40,7 @@ for (const remoteImages of [false, true]) {
           html="<style>p{color:red}</style><p>Mail</p>"
           remoteImages={remoteImages}
           remoteStyles={remoteStyles}
+          onOpenLink={() => {}}
         />,
       );
       expect(markup).toContain(remoteImages ? "img-src data: https:" : "img-src data:;");

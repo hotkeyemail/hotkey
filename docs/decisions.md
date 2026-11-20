@@ -1780,12 +1780,34 @@ First implementation batch from the next desktop backlog:
   scrolls with the reader as one page.
   Privacy copy describes tracking exposure and settings show sanitized save errors.
   HTML bodies have no plain-text switch; plain text remains the fallback when a message has no HTML.
+- **Mail links (2026-11-20):** the sanitizer keeps `href` on anchors for `https`, `http`
+  and `mailto` addresses only. The frame never navigates (and the app CSP's
+  `frame-src 'none'` would block it): the hashed script reports a clicked link's address
+  to the parent, which accepts a bounded string only from that frame. A `mailto:` link
+  opens the composer from the viewed account with its recipients, subject and body; any
+  other address goes to the `open_link` command, which re-checks that it is an `http(s)`
+  address with a host, at most 8 KiB, with no whitespace or control characters, and hands
+  it to the system browser through the already-approved `open` crate. A test requires
+  every generated command to be in the app manifest and the main window's capability,
+  since a command missing there is denied only at runtime. Hovering a link shows its
+  address. The frame turns off DNS prefetching so link hosts are not resolved just
+  because a message was opened.
+- **Keyboard in mail (2026-11-20):** a focused mail frame would swallow key presses, so
+  the hashed script reports each key press (key, code, modifiers and repeat only) and the
+  parent replays it on the frame element, where shortcuts and the command palette treat it
+  like any key press in the reader. The frame keeps its own handling, so copying works.
 - **HTML presentation:** mail renders on a white canvas in the column under the message
   header, with no added gutter, so its text lines up with the header at every window
-  width and template backgrounds stay inside the column. In dark mode the canvas is an
-  inset light sheet; recoloring mail for dark mode is not implemented. The document
+  width and template backgrounds stay inside the column. In dark mode (2026-11-20, replacing
+  the inset light sheet) the canvas is the reader's background and the frame script
+  recolors mail written for light mode, as Gmail and Outlook do: backgrounds and borders
+  with luminance above 0.25 are darkened, text below 0.18 is lightened, keeping hue and
+  saturation, so colors that already suit a dark page, including a message's own
+  dark-mode styles and colored buttons, stay. Anything over a background image is left
+  alone so its text stays readable, and images are not altered; a transparent dark logo
+  can still be hard to see. Switching theme restores or reapplies the colors. The document
   always takes its content height, including for templates that set `height:100%`, and
-  inert anchors keep a link color and underline so messages read as they do elsewhere.
+  anchors keep a link color and underline so messages read as they do elsewhere.
   Only images outside tables are fitted to the frame, and a lone `height` attribute is
   honored; templates size icons and logos that way.
 - **Notices:** organizing reminders expire after eight seconds, including across
