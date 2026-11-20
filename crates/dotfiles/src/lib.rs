@@ -9,9 +9,11 @@
 //! - [`document`] parses TOML and merges a changed value into the person's document
 //!   without dropping their comments, ordering or unrelated keys.
 //! - [`paths`] decides which directory holds the files.
+//! - [`preferences`] is the settings schema, its limits and its store.
 pub mod document;
 pub mod file;
 pub mod paths;
+pub mod preferences;
 
 #[cfg(test)]
 mod test_support;

@@ -16,7 +16,6 @@ mod organize;
 mod outbox;
 mod outgoing;
 mod preference_storage;
-mod preferences;
 mod quit_flush;
 mod reply;
 mod search;
@@ -263,7 +262,7 @@ pub fn run() -> Result<(), &'static str> {
                 provider_from_environment(),
                 // Running workers receive changed intervals when preferences are
                 // saved; these are the settings they start with.
-                preferences.current().sync_settings(),
+                preference_storage::sync_settings(&preferences.current()),
             ))?;
             forward_mail_changes(app.handle().clone(), mail.engine());
             storage_events::forward_storage_events(app.handle().clone(), mail.engine());

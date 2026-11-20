@@ -1,19 +1,15 @@
-//! Durable storage and IPC for [`Preferences`]. The file is replaced atomically
-//! (the same routine as shortcut settings) and the saved value is kept in memory,
-//! so Rust code such as `send_draft` reads the current preferences without I/O.
-use std::{
-    path::{Path, PathBuf},
-    sync::{Arc, Mutex, PoisonError},
-};
+//! IPC for [`Preferences`]. The schema, its limits and the durable store live in
+//! `hotkey-dotfiles`; this module runs the store's blocking calls off the interface
+//! thread, maps its failures to the generated error type and gives the running sync
+//! workers the saved intervals.
+use std::sync::Arc;
 
-use hotkey_engine::{AccountId, Engine};
+pub use hotkey_dotfiles::preferences::PreferencesStore;
+use hotkey_dotfiles::preferences::{PreferenceLimits, Preferences, PreferencesError as StoreError};
+use hotkey_engine::{AccountId, Engine, SyncSettings};
 use hotkey_mail::MailRuntime;
 use serde::Serialize;
 use specta::Type;
-use tokio::sync::Mutex as AsyncMutex;
-
-use crate::preferences::{PreferenceLimits, Preferences};
-use crate::shortcuts::ShortcutStorageError;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -27,123 +23,39 @@ pub enum PreferencesError {
     CommitUncertain,
 }
 
-impl From<ShortcutStorageError> for PreferencesError {
-    fn from(error: ShortcutStorageError) -> Self {
+impl From<StoreError> for PreferencesError {
+    fn from(error: StoreError) -> Self {
         match error {
-            ShortcutStorageError::WriteFailed => Self::WriteFailed,
-            ShortcutStorageError::CommitUncertain => Self::CommitUncertain,
-            ShortcutStorageError::TooLarge
-            | ShortcutStorageError::InvalidEncoding
-            | ShortcutStorageError::InvalidConfig => Self::InvalidPreferences,
-            ShortcutStorageError::Busy | ShortcutStorageError::Unavailable => Self::Unavailable,
+            StoreError::Unavailable => Self::Unavailable,
+            StoreError::Invalid => Self::InvalidPreferences,
+            StoreError::WriteFailed => Self::WriteFailed,
+            StoreError::CommitUncertain => Self::CommitUncertain,
         }
     }
 }
 
-pub struct PreferencesStore {
-    path: PathBuf,
-    saved: Mutex<Preferences>,
-    /// Serializes writes so the file and the in-memory value cannot diverge.
-    writing: AsyncMutex<()>,
+/// The engine's synchronization settings with these preferences applied. Settings the
+/// person cannot change keep the engine's values.
+pub fn sync_settings(preferences: &Preferences) -> SyncSettings {
+    SyncSettings {
+        poll_interval: preferences.poll_interval(),
+        uncertain_recheck_interval: preferences.uncertain_recheck_interval(),
+        draft_push_delay: preferences.draft_push_delay(),
+        ..SyncSettings::default()
+    }
 }
 
-impl PreferencesStore {
-    /// Reads the saved preferences. A missing, unreadable or invalid file starts from
-    /// the defaults: preferences must never keep the application from opening, and
-    /// the next save replaces the bad file. Runs once at startup, on a tiny file.
-    pub fn open(path: PathBuf) -> Self {
-        let saved = read_saved(&path).unwrap_or_default();
-        Self {
-            path,
-            saved: Mutex::new(saved),
-            writing: AsyncMutex::new(()),
-        }
-    }
-
-    pub fn current(&self) -> Preferences {
-        // A poisoned lock still holds a whole value: writes replace it in one assignment.
-        self.saved
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
-    }
-
-    /// Validates and stores `preferences`; the in-memory value changes only once the
-    /// file is replaced. The last viewed account and the folded sections are not
-    /// settings: they stay as they were.
-    pub async fn replace(&self, preferences: Preferences) -> Result<(), PreferencesError> {
-        let _writing = self.writing.lock().await;
-        let current = self.current();
-        let preferences = Preferences {
-            last_viewed_account_id: current.last_viewed_account_id,
-            collapsed_accounts: current.collapsed_accounts,
-            ..preferences
-        };
-        self.write(preferences).await
-    }
-
-    /// Remembers the account to open next time. Nothing else changes.
-    pub async fn remember_account(&self, account_id: Option<u32>) -> Result<(), PreferencesError> {
-        let _writing = self.writing.lock().await;
-        let current = self.current();
-        if current.last_viewed_account_id == account_id {
-            return Ok(());
-        }
-        self.write(Preferences {
-            last_viewed_account_id: account_id,
-            ..current
-        })
+/// Runs a blocking store call on a blocking thread, so the file system never stalls the
+/// interface. The store's own locks are released before this returns.
+async fn blocking(
+    store: &Arc<PreferencesStore>,
+    work: impl FnOnce(&PreferencesStore) -> Result<(), StoreError> + Send + 'static,
+) -> Result<(), PreferencesError> {
+    let store = Arc::clone(store);
+    tauri::async_runtime::spawn_blocking(move || work(&store))
         .await
-    }
-
-    /// Folds or unfolds an account's sidebar section. Nothing else changes.
-    pub async fn set_account_collapsed(
-        &self,
-        account_id: u32,
-        collapsed: bool,
-    ) -> Result<(), PreferencesError> {
-        let _writing = self.writing.lock().await;
-        let current = self.current();
-        let mut collapsed_accounts = current.collapsed_accounts.clone();
-        match (collapsed_accounts.binary_search(&account_id), collapsed) {
-            (Err(position), true) => collapsed_accounts.insert(position, account_id),
-            (Ok(position), false) => {
-                collapsed_accounts.remove(position);
-            }
-            _ => return Ok(()),
-        }
-        self.write(Preferences {
-            collapsed_accounts,
-            ..current
-        })
-        .await
-    }
-
-    /// Writes the file, then the in-memory value. The caller holds `writing`.
-    async fn write(&self, preferences: Preferences) -> Result<(), PreferencesError> {
-        preferences
-            .validate()
-            .map_err(|_| PreferencesError::InvalidPreferences)?;
-        let json = serde_json::to_string(&preferences)
-            .map_err(|_| PreferencesError::InvalidPreferences)?;
-        let path = self.path.clone();
-        tauri::async_runtime::spawn_blocking(move || crate::shortcuts::save(&path, &json))
-            .await
-            .map_err(|_| PreferencesError::CommitUncertain)??;
-        *self.saved.lock().unwrap_or_else(PoisonError::into_inner) = preferences;
-        Ok(())
-    }
-}
-
-fn read_saved(path: &Path) -> Option<Preferences> {
-    let json = crate::shortcuts::load(path).ok()??;
-    let mut preferences: Preferences = serde_json::from_str(&json).ok()?;
-    // A hand-edited file may repeat or misorder the folded accounts; `set_account_collapsed`
-    // relies on a sorted, unique list.
-    preferences.collapsed_accounts.sort_unstable();
-    preferences.collapsed_accounts.dedup();
-    preferences.validate().ok()?;
-    Some(preferences)
+        .map_err(|_| PreferencesError::CommitUncertain)?
+        .map_err(PreferencesError::from)
 }
 
 /// The saved preferences with the limits the interface may offer.
@@ -171,7 +83,7 @@ pub async fn save_preferences(
     mail: tauri::State<'_, Arc<MailRuntime>>,
 ) -> Result<(), PreferencesError> {
     let engine = mail.engine();
-    store.replace(preferences).await?;
+    blocking(store.inner(), move |store| store.replace(preferences)).await?;
     apply_sync_settings(&store, engine).await;
     Ok(())
 }
@@ -180,7 +92,7 @@ pub async fn save_preferences(
 /// without a restart. The saved value was validated, so the engine accepts it.
 async fn apply_sync_settings(store: &PreferencesStore, engine: &Engine) {
     let _ = engine
-        .update_sync_settings(store.current().sync_settings())
+        .update_sync_settings(sync_settings(&store.current()))
         .await;
 }
 
@@ -202,7 +114,10 @@ pub async fn set_last_viewed_account(
     {
         return Err(PreferencesError::AccountUnavailable);
     }
-    store.remember_account(account_id).await
+    blocking(store.inner(), move |store| {
+        store.remember_account(account_id)
+    })
+    .await
 }
 
 /// Remembers whether an account's sidebar section is folded. An account the engine does
@@ -223,204 +138,71 @@ pub async fn set_account_collapsed(
     if collapsed && !known {
         return Err(PreferencesError::AccountUnavailable);
     }
-    store.set_account_collapsed(account_id, collapsed).await
+    blocking(store.inner(), move |store| {
+        store.set_account_collapsed(account_id, collapsed)
+    })
+    .await
 }
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
+    use hotkey_dotfiles::preferences::{
+        DEFAULT_DRAFT_PUSH_DELAY_SECONDS, DEFAULT_POLL_INTERVAL_SECONDS,
+        DEFAULT_UNCERTAIN_RECHECK_SECONDS, DEFAULT_UNDO_WINDOW_SECONDS, MAX_UNDO_WINDOW_SECONDS,
+    };
+    use hotkey_engine::{DEFAULT_UNDO_WINDOW, MAX_UNDO_WINDOW};
+
     use super::*;
-    use crate::preferences::{MAX_COLLAPSED_ACCOUNTS, SidebarLayout, Theme};
 
-    fn temporary_path(name: &str) -> PathBuf {
-        std::env::temp_dir().join(format!(
-            "hotkey-preferences-{}-{name}/preferences.json",
-            std::process::id()
-        ))
-    }
-
-    fn remove(path: &Path) {
-        if let Some(directory) = path.parent() {
-            let _ = std::fs::remove_dir_all(directory);
-        }
+    #[test]
+    fn the_defaults_and_the_cap_match_the_engines() {
+        let engine = SyncSettings::default();
+        let seconds = |duration: Duration| u32::try_from(duration.as_secs()).expect("small");
+        assert_eq!(DEFAULT_UNDO_WINDOW_SECONDS, seconds(DEFAULT_UNDO_WINDOW));
+        assert_eq!(MAX_UNDO_WINDOW_SECONDS, seconds(MAX_UNDO_WINDOW));
+        assert_eq!(DEFAULT_POLL_INTERVAL_SECONDS, seconds(engine.poll_interval));
+        assert_eq!(
+            DEFAULT_UNCERTAIN_RECHECK_SECONDS,
+            seconds(engine.uncertain_recheck_interval)
+        );
+        assert_eq!(
+            DEFAULT_DRAFT_PUSH_DELAY_SECONDS,
+            seconds(engine.draft_push_delay)
+        );
+        assert_eq!(Preferences::default().undo_window(), DEFAULT_UNDO_WINDOW);
+        assert_eq!(sync_settings(&Preferences::default()), engine);
     }
 
     #[test]
-    fn a_missing_file_starts_from_the_defaults() {
-        let path = temporary_path("missing");
-        assert_eq!(
-            PreferencesStore::open(path).current(),
-            Preferences::default()
-        );
-    }
-
-    #[tokio::test]
-    async fn saved_preferences_survive_a_restart() {
-        let path = temporary_path("restart");
-        let store = PreferencesStore::open(path.clone());
-        let changed = Preferences {
-            theme: Theme::Dark,
-            compact: true,
-            undo_window_seconds: 30,
-            poll_interval_seconds: 120,
+    fn preferences_are_applied_to_the_engines_sync_settings() {
+        let preferences = Preferences {
+            poll_interval_seconds: 300,
+            uncertain_recheck_seconds: 120,
+            draft_push_delay_seconds: 20,
             ..Preferences::default()
         };
-        store
-            .replace(changed.clone())
-            .await
-            .expect("save preferences");
-        assert_eq!(store.current(), changed);
-        assert_eq!(PreferencesStore::open(path.clone()).current(), changed);
-        remove(&path);
-    }
-
-    #[tokio::test]
-    async fn the_last_viewed_account_survives_restarts_and_settings_saves() {
-        let path = temporary_path("last-account");
-        let store = PreferencesStore::open(path.clone());
-        store.remember_account(Some(7)).await.expect("remember");
+        let settings = sync_settings(&preferences);
+        assert_eq!(settings.poll_interval, Duration::from_secs(300));
         assert_eq!(
-            PreferencesStore::open(path.clone())
-                .current()
-                .last_viewed_account_id,
-            Some(7)
+            settings.uncertain_recheck_interval,
+            Duration::from_secs(120)
         );
-
-        // The settings screen sends what it loaded earlier, which may be stale.
-        let changed = Preferences {
-            compact: true,
-            last_viewed_account_id: None,
-            ..Preferences::default()
-        };
-        store.replace(changed).await.expect("save preferences");
-        let saved = store.current();
-        assert!(saved.compact);
-        assert_eq!(saved.last_viewed_account_id, Some(7));
-
-        store.remember_account(None).await.expect("forget");
-        assert_eq!(store.current().last_viewed_account_id, None);
-        remove(&path);
-    }
-
-    #[tokio::test]
-    async fn folded_accounts_are_kept_sorted_and_survive_restarts_and_settings_saves() {
-        let path = temporary_path("collapsed");
-        let store = PreferencesStore::open(path.clone());
-        store.set_account_collapsed(5, true).await.expect("fold 5");
-        store.set_account_collapsed(2, true).await.expect("fold 2");
-        store.set_account_collapsed(5, true).await.expect("again");
-        assert_eq!(store.current().collapsed_accounts, vec![2, 5]);
-        assert_eq!(
-            PreferencesStore::open(path.clone())
-                .current()
-                .collapsed_accounts,
-            vec![2, 5]
-        );
-
-        // The settings screen sends what it loaded earlier, which may be stale.
-        let changed = Preferences {
-            sidebar_layout: SidebarLayout::Grouped,
-            collapsed_accounts: Vec::new(),
-            ..Preferences::default()
-        };
-        store.replace(changed).await.expect("save preferences");
-        assert_eq!(store.current().sidebar_layout, SidebarLayout::Grouped);
-        assert_eq!(store.current().collapsed_accounts, vec![2, 5]);
-
-        store.set_account_collapsed(2, false).await.expect("unfold");
-        store
-            .set_account_collapsed(9, false)
-            .await
-            .expect("unfolding an unknown account changes nothing");
-        assert_eq!(store.current().collapsed_accounts, vec![5]);
-        remove(&path);
-    }
-
-    #[tokio::test]
-    async fn a_hand_edited_list_of_folded_accounts_is_sorted_and_deduplicated_on_load() {
-        let path = temporary_path("collapsed-unsorted");
-        std::fs::create_dir_all(path.parent().expect("directory")).expect("create directory");
-        let mut value = serde_json::to_value(Preferences::default()).expect("serialize");
-        value["collapsedAccounts"] = serde_json::json!([5, 2, 5, 2]);
-        value["compact"] = true.into();
-        std::fs::write(&path, value.to_string()).expect("write file");
-
-        let store = PreferencesStore::open(path.clone());
-        assert_eq!(store.current().collapsed_accounts, vec![2, 5]);
-        assert!(store.current().compact, "the other settings are kept");
-        store.set_account_collapsed(2, false).await.expect("unfold");
-        assert_eq!(store.current().collapsed_accounts, vec![5]);
-        remove(&path);
-    }
-
-    #[tokio::test]
-    async fn only_a_bounded_number_of_folded_accounts_is_remembered() {
-        let path = temporary_path("collapsed-cap");
-        let store = PreferencesStore::open(path.clone());
-        let limit = u32::try_from(MAX_COLLAPSED_ACCOUNTS).expect("small limit");
-        for id in 0..limit {
-            store.set_account_collapsed(id, true).await.expect("fold");
-        }
-        assert_eq!(
-            store.set_account_collapsed(limit, true).await,
-            Err(PreferencesError::InvalidPreferences)
-        );
-        assert_eq!(
-            store.current().collapsed_accounts.len(),
-            MAX_COLLAPSED_ACCOUNTS
-        );
-        remove(&path);
+        assert_eq!(settings.draft_push_delay, Duration::from_secs(20));
+        // Settings the person cannot change keep the engine's values.
+        assert_eq!(settings.page_size, SyncSettings::default().page_size);
     }
 
     #[test]
-    fn preferences_saved_before_the_last_account_existed_still_load() {
-        let path = temporary_path("older-file");
-        std::fs::create_dir_all(path.parent().expect("directory")).expect("create directory");
-        let mut value = serde_json::to_value(Preferences::default()).expect("serialize");
-        value
-            .as_object_mut()
-            .expect("object")
-            .remove("lastViewedAccountId");
-        std::fs::write(&path, value.to_string()).expect("write file");
+    fn every_store_failure_has_a_generated_error() {
         assert_eq!(
-            PreferencesStore::open(path.clone()).current(),
-            Preferences::default()
+            PreferencesError::from(StoreError::Invalid),
+            PreferencesError::InvalidPreferences
         );
-        remove(&path);
-    }
-
-    #[tokio::test]
-    async fn invalid_preferences_are_refused_and_change_nothing() {
-        let path = temporary_path("invalid");
-        let store = PreferencesStore::open(path.clone());
-        let invalid = Preferences {
-            undo_window_seconds: 3600,
-            ..Preferences::default()
-        };
         assert_eq!(
-            store.replace(invalid).await,
-            Err(PreferencesError::InvalidPreferences)
+            PreferencesError::from(StoreError::CommitUncertain),
+            PreferencesError::CommitUncertain
         );
-        assert_eq!(store.current(), Preferences::default());
-        assert!(!path.exists());
-        remove(&path);
-    }
-
-    #[test]
-    fn a_corrupt_or_out_of_range_file_falls_back_to_the_defaults() {
-        let path = temporary_path("corrupt");
-        std::fs::create_dir_all(path.parent().expect("directory")).expect("create directory");
-        let out_of_range = Preferences {
-            poll_interval_seconds: 1,
-            ..Preferences::default()
-        };
-        let out_of_range_json = serde_json::to_string(&out_of_range).expect("serialize");
-        for contents in ["not json", r#"{"version":1}"#, out_of_range_json.as_str()] {
-            std::fs::write(&path, contents).expect("write file");
-            assert_eq!(
-                PreferencesStore::open(path.clone()).current(),
-                Preferences::default()
-            );
-        }
-        remove(&path);
     }
 }

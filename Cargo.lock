@@ -1823,6 +1823,7 @@ name = "hotkey-desktop"
 version = "0.0.0"
 dependencies = [
  "base64 0.23.1",
+ "hotkey-dotfiles",
  "hotkey-engine",
  "hotkey-mail",
  "hotkey-window-chrome",
@@ -1844,6 +1845,8 @@ name = "hotkey-dotfiles"
 version = "0.0.0"
 dependencies = [
  "serde",
+ "serde_json",
+ "specta",
  "toml_edit 0.25.19+spec-1.1.0",
 ]
 

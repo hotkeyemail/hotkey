@@ -859,7 +859,7 @@ export type Page_Serialize = {
 
 /**
  *  The accepted range of every engine setting, sent to the interface so it only
- *  offers values Rust will accept.
+ *  offers values the store will accept.
  */
 export type PreferenceLimits = {
 	undoWindow: SecondsRange,
@@ -909,8 +909,8 @@ export type Preferences_Deserialize = {
 	mailNotifications?: boolean,
 	sidebarLayout?: SidebarLayout,
 	/**
-	 *  Accounts whose sidebar section is folded, sorted. Set by `set_account_collapsed`;
-	 *  saving the settings never changes it.
+	 *  Accounts whose sidebar section is folded, sorted. Only folding or unfolding a
+	 *  section changes it; saving the settings never does.
 	 */
 	collapsedAccounts?: number[],
 	undoWindowSeconds: number,
@@ -918,8 +918,8 @@ export type Preferences_Deserialize = {
 	uncertainRecheckSeconds: number,
 	draftPushDelaySeconds: number,
 	/**
-	 *  The account the person last had open, so the next launch starts there. Set by
-	 *  `set_last_viewed_account`; saving the settings never changes it.
+	 *  The account the person last had open, so the next launch starts there. Only
+	 *  opening an account changes it; saving the settings never does.
 	 */
 	lastViewedAccountId?: number | null,
 };
@@ -942,8 +942,8 @@ export type Preferences_Serialize = {
 	mailNotifications: boolean,
 	sidebarLayout: SidebarLayout,
 	/**
-	 *  Accounts whose sidebar section is folded, sorted. Set by `set_account_collapsed`;
-	 *  saving the settings never changes it.
+	 *  Accounts whose sidebar section is folded, sorted. Only folding or unfolding a
+	 *  section changes it; saving the settings never does.
 	 */
 	collapsedAccounts: number[],
 	undoWindowSeconds: number,
@@ -951,8 +951,8 @@ export type Preferences_Serialize = {
 	uncertainRecheckSeconds: number,
 	draftPushDelaySeconds: number,
 	/**
-	 *  The account the person last had open, so the next launch starts there. Set by
-	 *  `set_last_viewed_account`; saving the settings never changes it.
+	 *  The account the person last had open, so the next launch starts there. Only
+	 *  opening an account changes it; saving the settings never does.
 	 */
 	lastViewedAccountId: number | null,
 };

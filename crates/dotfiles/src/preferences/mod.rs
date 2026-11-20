@@ -1,13 +1,25 @@
-//! Desktop preferences: the interface choices and the engine settings a person can
-//! change, with the limits Rust enforces. The interface reads and writes them
-//! through IPC; it never decides what is acceptable.
+//! The settings a person can change: the interface choices and the engine settings,
+//! with the limits this crate enforces. A front end reads and writes them through the
+//! [`PreferencesStore`]; it never decides what is acceptable.
 use std::time::Duration;
 
-use hotkey_engine::{DEFAULT_UNDO_WINDOW, MAX_UNDO_WINDOW, SyncSettings};
 use serde::{Deserialize, Serialize};
-use specta::Type;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+mod store;
+
+pub use store::{PreferencesError, PreferencesStore};
+
+/// The engine's defaults and caps, in whole seconds. The desktop app pins each to the
+/// engine's own constant in a test, so this crate does not depend on the engine.
+pub const DEFAULT_UNDO_WINDOW_SECONDS: u32 = 10;
+/// The longest undo window; a longer wait would be a scheduled send.
+pub const MAX_UNDO_WINDOW_SECONDS: u32 = 60;
+pub const DEFAULT_POLL_INTERVAL_SECONDS: u32 = 60;
+pub const DEFAULT_UNCERTAIN_RECHECK_SECONDS: u32 = 60;
+pub const DEFAULT_DRAFT_PUSH_DELAY_SECONDS: u32 = 5;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub enum Theme {
     System,
@@ -16,7 +28,8 @@ pub enum Theme {
 }
 
 /// How the sidebar lists mail: one section per account, or every account's folders merged.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub enum SidebarLayout {
     #[default]
@@ -29,7 +42,8 @@ pub enum SidebarLayout {
 pub const MAX_COLLAPSED_ACCOUNTS: usize = 64;
 
 /// An inclusive range of whole seconds a setting may take.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct SecondsRange {
     pub min: u32,
@@ -43,8 +57,9 @@ impl SecondsRange {
 }
 
 /// The accepted range of every engine setting, sent to the interface so it only
-/// offers values Rust will accept.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
+/// offers values the store will accept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct PreferenceLimits {
     pub undo_window: SecondsRange,
@@ -56,10 +71,9 @@ pub struct PreferenceLimits {
 impl PreferenceLimits {
     pub fn current() -> Self {
         Self {
-            // The engine caps the undo window; a longer wait would be a scheduled send.
             undo_window: SecondsRange {
                 min: 0,
-                max: whole_seconds(MAX_UNDO_WINDOW),
+                max: MAX_UNDO_WINDOW_SECONDS,
             },
             // Polling a provider more often than every 15 seconds risks its rate limits.
             poll_interval: SecondsRange { min: 15, max: 3600 },
@@ -69,7 +83,8 @@ impl PreferenceLimits {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Preferences {
     pub version: u8,
@@ -92,16 +107,16 @@ pub struct Preferences {
     pub mail_notifications: bool,
     #[serde(default)]
     pub sidebar_layout: SidebarLayout,
-    /// Accounts whose sidebar section is folded, sorted. Set by `set_account_collapsed`;
-    /// saving the settings never changes it.
+    /// Accounts whose sidebar section is folded, sorted. Only folding or unfolding a
+    /// section changes it; saving the settings never does.
     #[serde(default)]
     pub collapsed_accounts: Vec<u32>,
     pub undo_window_seconds: u32,
     pub poll_interval_seconds: u32,
     pub uncertain_recheck_seconds: u32,
     pub draft_push_delay_seconds: u32,
-    /// The account the person last had open, so the next launch starts there. Set by
-    /// `set_last_viewed_account`; saving the settings never changes it.
+    /// The account the person last had open, so the next launch starts there. Only
+    /// opening an account changes it; saving the settings never does.
     #[serde(default)]
     pub last_viewed_account_id: Option<u32>,
 }
@@ -111,7 +126,6 @@ pub struct InvalidPreferences;
 
 impl Default for Preferences {
     fn default() -> Self {
-        let sync = SyncSettings::default();
         Self {
             version: 1,
             theme: Theme::System,
@@ -124,10 +138,10 @@ impl Default for Preferences {
             mail_notifications: false,
             sidebar_layout: SidebarLayout::default(),
             collapsed_accounts: Vec::new(),
-            undo_window_seconds: whole_seconds(DEFAULT_UNDO_WINDOW),
-            poll_interval_seconds: whole_seconds(sync.poll_interval),
-            uncertain_recheck_seconds: whole_seconds(sync.uncertain_recheck_interval),
-            draft_push_delay_seconds: whole_seconds(sync.draft_push_delay),
+            undo_window_seconds: DEFAULT_UNDO_WINDOW_SECONDS,
+            poll_interval_seconds: DEFAULT_POLL_INTERVAL_SECONDS,
+            uncertain_recheck_seconds: DEFAULT_UNCERTAIN_RECHECK_SECONDS,
+            draft_push_delay_seconds: DEFAULT_DRAFT_PUSH_DELAY_SECONDS,
             last_viewed_account_id: None,
         }
     }
@@ -135,10 +149,6 @@ impl Default for Preferences {
 
 fn enabled_by_default() -> bool {
     true
-}
-
-fn whole_seconds(duration: Duration) -> u32 {
-    u32::try_from(duration.as_secs()).unwrap_or(u32::MAX)
 }
 
 fn seconds(whole_seconds: u32) -> Duration {
@@ -170,14 +180,19 @@ impl Preferences {
         seconds(self.undo_window_seconds)
     }
 
-    /// The engine's synchronization settings with these preferences applied.
-    pub fn sync_settings(&self) -> SyncSettings {
-        SyncSettings {
-            poll_interval: seconds(self.poll_interval_seconds),
-            uncertain_recheck_interval: seconds(self.uncertain_recheck_seconds),
-            draft_push_delay: seconds(self.draft_push_delay_seconds),
-            ..SyncSettings::default()
-        }
+    /// How often a provider is polled for new mail.
+    pub fn poll_interval(&self) -> Duration {
+        seconds(self.poll_interval_seconds)
+    }
+
+    /// How long to wait before checking again whether an uncertain send went through.
+    pub fn uncertain_recheck_interval(&self) -> Duration {
+        seconds(self.uncertain_recheck_seconds)
+    }
+
+    /// How long a draft edit waits before it is uploaded to the provider.
+    pub fn draft_push_delay(&self) -> Duration {
+        seconds(self.draft_push_delay_seconds)
     }
 }
 
@@ -186,11 +201,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn defaults_match_the_engine_and_are_valid() {
-        let preferences = Preferences::default();
-        assert_eq!(preferences.validate(), Ok(()));
-        assert_eq!(preferences.undo_window(), DEFAULT_UNDO_WINDOW);
-        assert_eq!(preferences.sync_settings(), SyncSettings::default());
+    fn defaults_are_valid() {
+        assert_eq!(Preferences::default().validate(), Ok(()));
     }
 
     #[test]
@@ -214,12 +226,12 @@ mod tests {
     }
 
     #[test]
-    fn the_undo_window_may_be_turned_off_and_never_exceeds_the_engine_cap() {
+    fn the_undo_window_may_be_turned_off_and_never_exceeds_the_cap() {
         let with_undo_window = |undo_window_seconds| Preferences {
             undo_window_seconds,
             ..Preferences::default()
         };
-        let cap = whole_seconds(MAX_UNDO_WINDOW);
+        let cap = MAX_UNDO_WINDOW_SECONDS;
         assert_eq!(with_undo_window(0).validate(), Ok(()));
         assert_eq!(with_undo_window(cap).validate(), Ok(()));
         assert_eq!(
@@ -229,22 +241,21 @@ mod tests {
     }
 
     #[test]
-    fn preferences_are_applied_to_the_engines_sync_settings() {
+    fn settings_are_read_back_as_durations() {
         let preferences = Preferences {
+            undo_window_seconds: 30,
             poll_interval_seconds: 300,
             uncertain_recheck_seconds: 120,
             draft_push_delay_seconds: 20,
             ..Preferences::default()
         };
-        let settings = preferences.sync_settings();
-        assert_eq!(settings.poll_interval, Duration::from_secs(300));
+        assert_eq!(preferences.undo_window(), Duration::from_secs(30));
+        assert_eq!(preferences.poll_interval(), Duration::from_secs(300));
         assert_eq!(
-            settings.uncertain_recheck_interval,
+            preferences.uncertain_recheck_interval(),
             Duration::from_secs(120)
         );
-        assert_eq!(settings.draft_push_delay, Duration::from_secs(20));
-        // Settings the person cannot change keep the engine's values.
-        assert_eq!(settings.page_size, SyncSettings::default().page_size);
+        assert_eq!(preferences.draft_push_delay(), Duration::from_secs(20));
     }
 
     #[test]
@@ -254,21 +265,17 @@ mod tests {
             ..Preferences::default()
         })
         .expect("valid test preferences");
-        old.as_object_mut()
-            .expect("valid test preferences")
-            .remove("remoteImages");
-        old.as_object_mut()
-            .expect("valid test preferences")
-            .remove("remoteStyles");
-        old.as_object_mut()
-            .expect("valid test preferences")
-            .remove("mailNotifications");
-        old.as_object_mut()
-            .expect("valid test preferences")
-            .remove("sidebarLayout");
-        old.as_object_mut()
-            .expect("valid test preferences")
-            .remove("collapsedAccounts");
+        for key in [
+            "remoteImages",
+            "remoteStyles",
+            "mailNotifications",
+            "sidebarLayout",
+            "collapsedAccounts",
+        ] {
+            old.as_object_mut()
+                .expect("valid test preferences")
+                .remove(key);
+        }
         let restored: Preferences = serde_json::from_value(old).expect("valid test preferences");
         assert!(restored.compact && restored.remote_images && restored.remote_styles);
         assert!(!restored.mail_notifications);
