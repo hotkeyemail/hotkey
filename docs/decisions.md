@@ -1941,8 +1941,8 @@ earlier "unified is the default for multiple accounts".**
 
 Accepted after a design interview. It resolves the sidebar for accounts with many
 labels (Superhuman namespaces, Gmail categories, star variants) without hiding
-anything from the person. Nothing is implemented yet; the work is split into the
-pull requests listed at the end.
+anything from the person. Implemented in the same pull request as this record
+(see "Implementation" at the end).
 
 - **A label is a folder.** Every Gmail user label is a folder and `/` nests them.
   Chips for labels are not part of the product; rows show only the star colour.
@@ -1989,7 +1989,51 @@ pull requests listed at the end.
   Google's documentation names only `STARRED`, and the colour names appear there only as
   search operators. Check it against a development account with `users.labels.list` and
   a few starred messages before the Starred query is written.
-- **Delivery.** (1) This decision and the roadmap items. (2) Engine and Gmail adapter:
-  neutral kinds, label paths, read-only colours, the filtered category query and the
-  unified category scope. (3) Desktop folder tree, bracket rule, icon table and
-  persisted overrides. (4) Palette and label picker with full-path search.
+- **Delivery.** One pull request, in commits: this record, the engine and Gmail
+  adapter, the desktop IPC and preferences, the folder tree and the other screens.
+
+### Implementation
+
+- **Engine.** `mailboxes` gains `kind` (NULL for a plain label; `category:<name>`,
+  `star:<color>`, `important`, `chat`) and `color` (migration 0019, filled by the next
+  mailbox synchronization). The label path is the label's name: providers write it with
+  `/`, so the engine carries no separate path. A label lists itself and the labels whose
+  names start with `name/` (matched ignoring case, so `a` does not list `ab`); a
+  category lists the mailboxes' members that are also in the Inbox. Both go through one
+  query that takes a set of member mailboxes (`json_each`) and an optional second
+  mailbox the message must also be in. `Engine::folder_conversation_page` lists a path
+  with no label of its own, and `ConversationScope::UnifiedCategory` merges a category
+  across accounts. Kinds are provider bookkeeping, so they count with the role mailboxes:
+  adding or moving to one is refused (`OrganizeUnavailable`).
+- **Gmail adapter.** `CATEGORY_*` map to categories, `IMPORTANT` and `CHAT` to their
+  kinds and the superstar labels to a star color. The glyph variants (`RED_BANG`,
+  `BLUE_INFO`, `GREEN_CHECK`, …) take their color's star, because the interface has one
+  star shape. A label's `backgroundColor` is read as its color; Rust keeps it only
+  when it is `#rrggbb`.
+- **Desktop.** `lib/folders` holds the bracket rule, the visibility defaults, tree
+  building, search, star colors and the category tab names as tested pure functions;
+  the icon and color table is `components/sidebar/folder-icons.tsx` with `--folder-*`
+  and `--star-*` tokens in `style.css`. Preferences gain `labelVisibility` (keyed by
+  account and mailbox ID, which the engine keeps per provider label, so a rename keeps
+  the choice) and `expandedFolders` (by path), each set by its own command so a stale
+  Settings save cannot undo them. A folder with no label of its own is addressed by the
+  `folder` search parameter; a merged category by `category`.
+- **Differences from the interview.** A parent's unread count sums the per-label counts
+  of the folders below it, so a conversation labelled in two sibling folders counts
+  in both, as it already did in each label's own count. The palette finds a folder by
+  typing its path (or "Starred: Red"); it has no `star:red` operator syntax. "Move to" is
+  a mode of the label picker, not a new shortcut: the shortcut schema is Rust-owned and a
+  command needs a binding decision of its own. A row shows a star when the message
+  carries a colored star even if the provider did not also mark it starred.
+- **Icons.** Social, Promotions, Updates and Forums use original users, tag, bell and
+  messages icons (`packages/ui`), authored for Hotkey so no vendored source was added.
+- **Performance.** The 100,000-message storage gate (`measure_mixed_load`, release)
+  measured the conversation page at p50 75.7 ms against 69.3 ms in the earlier
+  measurement; the unread-count query, which this change did not touch, moved from 64.5
+  to 74.3 ms in the same run, so the difference is machine noise at the median. Builds
+  were running beside it, so its tail (p95 859 ms) says nothing and the run must be
+  repeated on an idle machine before a production performance claim.
+- **Not done.** Editing label colors; the open star fact above (a message that only
+  carries a colored star label is shown with its color but is not in the Starred
+  folder if Gmail does not also add `STARRED`); and manual keyboard, VoiceOver and
+  live Gmail checks of the folder tree, Hidden list, picker and palette.

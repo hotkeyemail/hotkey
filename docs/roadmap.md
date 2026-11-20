@@ -225,14 +225,16 @@ for automated tests. Follows build steps 1–5 of the
 - [x] Desktop navigation for other unified roles and a sidebar layout preference
   (2026-11-20): by account (default) or grouped. Unified search is still not exposed.
 - [x] Delete a label locally when it is deleted in another client.
-- [ ] Labels as folders, accepted 2026-11-20 (see
+- [x] Labels as folders, accepted and implemented 2026-11-20 (see
   [decisions](decisions.md#labels-as-folders-and-gmail-system-labels--2026-11-20)):
-  - [ ] Engine and Gmail adapter: neutral category and star kinds, label paths, read-only
-    label colours, the filtered category query and the unified category scope.
-  - [ ] Desktop: nested folder tree, the `[...]` hiding rule, category icons and
+  - [x] Engine and Gmail adapter: neutral category and star kinds, label colors, nested
+    and filtered category lists, folders by path and a merged category.
+  - [x] Desktop: nested folder tree, the `[...]` hiding rule, category icons and
     persisted show or hide overrides in Settings → Labels.
-  - [ ] Palette and label picker with full-path search.
-  - [ ] Editing label colours (not started).
+  - [x] Palette and label picker with full-path search, and Move to in the picker.
+  - [ ] Verify the colored-star label behavior and run keyboard, VoiceOver and live Gmail
+    checks of the folder tree, Hidden list, picker and palette.
+  - [ ] Editing label colors (not started).
 - [x] Measure conversation lists against the 100,000-message storage-gate database;
   fixed the thread lookup plan and recorded conversation, unread and search timings
   in [storage design](storage-design.md#phase-1-conversation-query-measurement--2026-11-19).

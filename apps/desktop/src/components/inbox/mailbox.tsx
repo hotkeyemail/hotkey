@@ -304,7 +304,8 @@ function MessageRow({ entry, accountLabel, starColor, selected, select }: Messag
       </div>
       <div className="row-subject">
         {item.subject}
-        {item.starred && (
+        {/* A colored star shows even if the provider did not also mark the message starred. */}
+        {(item.starred || starColor) && (
           <>
             <Star
               size={12}
