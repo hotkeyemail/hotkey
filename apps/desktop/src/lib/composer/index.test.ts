@@ -5,6 +5,7 @@ import {
   type ComposerSnapshot,
   type DiscardDraft,
   DraftSaver,
+  draftFromMailto,
   EMPTY_DRAFT,
   type SaveDraft,
   type Schedule,
@@ -348,4 +349,26 @@ test("drafts are equal only when every field, including the threaded message, ma
   expect(sameDraft(reply, { ...reply })).toBe(true);
   expect(sameDraft(reply, { ...reply, inReplyTo: null })).toBe(false);
   expect(sameDraft(reply, { ...reply, bcc: "hidden@example.test" })).toBe(false);
+});
+
+test("a mailto link fills in the recipients, subject and body it carries", () => {
+  expect(
+    draftFromMailto(
+      "MAILTO:a@example.test,b@example.test?to=c%40example.test&CC=d@example.test&cc=e@example.test&bcc=f@example.test&subject=Hello%20there&body=Line%201%0D%0ALine%202&in-reply-to=x",
+    ),
+  ).toEqual({
+    to: "a@example.test,b@example.test, c@example.test",
+    cc: "d@example.test, e@example.test",
+    bcc: "f@example.test",
+    subject: "Hello there",
+    body: "Line 1\nLine 2",
+  });
+  expect(draftFromMailto("mailto:?subject=%E0%A4%A&body=Hi")).toEqual({
+    to: "",
+    cc: "",
+    bcc: "",
+    subject: "",
+    body: "Hi",
+  });
+  expect(draftFromMailto("https://example.test/mailto:a@example.test")).toBeNull();
 });

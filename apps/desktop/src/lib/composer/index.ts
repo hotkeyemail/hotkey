@@ -20,6 +20,53 @@ export const EMPTY_DRAFT: Draft_Serialize = {
   inReplyTo: null,
 };
 
+/** The `mailto:` fields a message can start from (RFC 6068); other headers are ignored. */
+const MAILTO_FIELDS = ["to", "cc", "bcc", "subject", "body"] as const;
+
+/**
+ * The fields a `mailto:` link fills in, or `null` when the address is not one. Addresses
+ * in the path and in `to` headers are combined, as are repeated `cc` and `bcc` headers.
+ * Parts that are not valid percent-encoding are left out.
+ */
+export function draftFromMailto(href: string): Partial<Draft_Serialize> | null {
+  if (!/^mailto:/i.test(href)) {
+    return null;
+  }
+  const decode = (value: string) => {
+    try {
+      return decodeURIComponent(value).replace(/\r\n?/g, "\n");
+    } catch {
+      return "";
+    }
+  };
+  const address = href.slice("mailto:".length);
+  const queryStart = address.indexOf("?");
+  const values: Record<(typeof MAILTO_FIELDS)[number], string[]> = {
+    to: [decode(queryStart < 0 ? address : address.slice(0, queryStart))],
+    cc: [],
+    bcc: [],
+    subject: [],
+    body: [],
+  };
+  const query = queryStart < 0 ? "" : address.slice(queryStart + 1);
+  for (const header of query.split("&")) {
+    const separator = header.indexOf("=");
+    const name = decode(separator < 0 ? header : header.slice(0, separator)).toLowerCase();
+    const field = MAILTO_FIELDS.find((candidate) => candidate === name);
+    if (field && separator >= 0) {
+      values[field].push(decode(header.slice(separator + 1)));
+    }
+  }
+  const list = (parts: string[]) => parts.filter((part) => part.trim()).join(", ");
+  return {
+    to: list(values.to),
+    cc: list(values.cc),
+    bcc: list(values.bcc),
+    subject: values.subject[0] ?? "",
+    body: values.body[0] ?? "",
+  };
+}
+
 /** How long after the last keystroke an edit is saved. */
 export const AUTOSAVE_DELAY_MS = 600;
 

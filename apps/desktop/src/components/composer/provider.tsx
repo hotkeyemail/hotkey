@@ -61,6 +61,8 @@ type Start = { accountId: number; draftId: string | null; draft: Draft_Serialize
 type ComposerControls = {
   /** Opens the composer on the message being written, or a blank one for the viewed account. */
   startNewMessage: () => void;
+  /** Opens a new message from the viewed account with these fields filled in. */
+  startMessage: (fields: Partial<Draft_Serialize>) => Promise<string | null>;
   startReply: (accountId: number, messageId: number, mode: ReplyMode) => Promise<string | null>;
   /** Opens a stored draft in the composer. */
   openDraft: (accountId: number, draftId: string) => Promise<string | null>;
@@ -201,6 +203,18 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
           return;
         }
         install({ accountId, draftId: null, draft: EMPTY_DRAFT });
+      },
+
+      startMessage(fields) {
+        const accountId = latestViewedAccount.current;
+        if (accountId === null) {
+          setOverlay("connect");
+          return Promise.resolve(null);
+        }
+        return startFrom(
+          async () => ({ accountId, draftId: null, draft: { ...EMPTY_DRAFT, ...fields } }),
+          describeError,
+        );
       },
 
       startReply(accountId, messageId, mode) {
