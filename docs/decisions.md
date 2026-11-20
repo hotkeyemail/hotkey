@@ -1983,8 +1983,8 @@ a proposal in [glyphs-dependencies.md](glyphs-dependencies.md) and none is appro
   non-loopback address without a bearer token) serves health, a JSON metrics snapshot and
   a self-contained, anonymous dashboard over 5-minute buckets for 7 days.
 - **Delivery.** One draft PR carries the design, the dependency proposal, these records
-  and then the implementation. **Implementation waits for approval of the dependency
-  table.** Deployment and hosting are not decided and need their own approval, like the
+  and then the implementation. The user approved the dependency table on 2026-11-21 and
+  the implementation followed. Deployment and hosting are not decided and need their own approval, like the
   relay's.
 - **Parked: Gravatar for personal addresses.** The user wants it considered later. It
   keys on a hash of the full address, so it would tell a third party a per-person

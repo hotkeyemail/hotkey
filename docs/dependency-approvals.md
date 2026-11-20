@@ -493,6 +493,6 @@ package, so the file was written by hand. Verification: `bun run verify`.
 
 ## Glyphs sender icon server — 2026-11-20
 
-Status: **proposed, awaiting explicit approval.** Exact pins, scope changes to approved
-crates, footprint, advisory check and alternatives are in
-[glyphs-dependencies.md](glyphs-dependencies.md). Nothing is added until approved.
+Status: **approved by the user on 2026-11-21 as proposed and adopted.** Exact pins,
+scope changes to approved crates, footprint, advisory check and alternatives are in
+[glyphs-dependencies.md](glyphs-dependencies.md).

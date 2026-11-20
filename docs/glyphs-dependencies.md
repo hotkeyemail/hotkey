@@ -1,7 +1,8 @@
 # Glyphs dependency proposal
 
-Status: **proposed, awaiting explicit approval.** Nothing below is added to a
-manifest or lockfile until the user approves it. It serves the
+Status: **approved by the user on 2026-11-21 as proposed, and adopted at exactly
+these pins.** The lockfile gained 62 packages across all platforms (the estimate below
+was 66). Nothing was upgraded. It serves the
 [glyphs design](glyphs-design.md) and the
 [decision](decisions.md#glyphs-the-sender-icon-server--2026-11-20). Facts were read on
 2026-11-20 from crates.io, the RustSec advisory database (shallow clone dated
