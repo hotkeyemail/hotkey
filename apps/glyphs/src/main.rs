@@ -13,7 +13,8 @@ Prefer the environment for GLYPHS_OPS_TOKEN: flags are visible to other users.
   --bind, --ops-bind, --ops-token, --client-product, --contact-url,
   --trusted-proxy-header, --cache-max-entries, --cache-max-mb,
   --max-concurrent-lookups, --rate-per-minute, --rate-tracked-clients,
-  --max-connections, --fetch-connect-secs, --fetch-total-secs, --dns-timeout-secs
+  --max-connections, --fetch-connect-secs, --fetch-total-secs, --dns-timeout-secs,
+  --dns-servers
 
 See docs/glyphs-design.md for the meaning and defaults of each setting.
 ";

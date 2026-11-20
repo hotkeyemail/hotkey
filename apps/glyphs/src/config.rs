@@ -5,7 +5,7 @@
 //! bearer token.
 
 use std::fmt;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
 
 use url::Url;
@@ -74,6 +74,8 @@ pub struct Config {
     pub fetch_timeout: Duration,
     /// DNS timeout.
     pub dns_timeout: Duration,
+    /// Name servers to query; empty means the system configuration.
+    pub dns_servers: Vec<IpAddr>,
 }
 
 impl fmt::Debug for Config {
@@ -184,6 +186,22 @@ impl Config {
                     Some(value.to_ascii_lowercase())
                 }
             };
+        let dns_servers = match get("GLYPHS_DNS_SERVERS").filter(|value| !value.trim().is_empty()) {
+            None => Vec::new(),
+            Some(value) => {
+                let servers: Result<Vec<IpAddr>, _> =
+                    value.split(',').map(|part| part.trim().parse()).collect();
+                match servers {
+                    Ok(servers) if servers.len() <= 8 => servers,
+                    _ => {
+                        return Err(ConfigError::Invalid {
+                            name: "GLYPHS_DNS_SERVERS",
+                            reason: "must be up to 8 comma-separated IP addresses",
+                        });
+                    }
+                }
+            }
+        };
         let defaults = CachePolicy::default();
         let max_entries = number(
             &get,
@@ -240,6 +258,7 @@ impl Config {
             dns_timeout: Duration::from_secs(number(&get, "GLYPHS_DNS_TIMEOUT_SECS", 3, |v| {
                 (1..=30).contains(v)
             })?),
+            dns_servers,
         })
     }
 
@@ -334,6 +353,8 @@ mod tests {
             ("GLYPHS_CACHE_MAX_ENTRIES", "0"),
             ("GLYPHS_RATE_PER_MINUTE", "-1"),
             ("GLYPHS_FETCH_TOTAL_SECS", "9999"),
+            ("GLYPHS_DNS_SERVERS", "not-an-ip"),
+            ("GLYPHS_DNS_SERVERS", "1.1.1.1,"),
         ] {
             let error = config(&[(name, value)]).expect_err(name);
             assert!(
@@ -351,8 +372,10 @@ mod tests {
             ("GLYPHS_TRUSTED_PROXY_HEADER", "X-Forwarded-For"),
             ("GLYPHS_CACHE_MAX_MB", "8"),
             ("GLYPHS_RATE_PER_MINUTE", "30"),
+            ("GLYPHS_DNS_SERVERS", "10.0.0.2, 2001:db8::53"),
         ])
         .expect("valid");
+        assert_eq!(config.dns_servers.len(), 2);
         assert_eq!(config.client_product, "Fork Mail/");
         assert_eq!(
             config.trusted_proxy_header.as_deref(),

@@ -6,6 +6,8 @@ use std::net::IpAddr;
 use std::time::Duration;
 
 use hickory_resolver::TokioResolver;
+use hickory_resolver::config::{NameServerConfig, ResolverConfig};
+use hickory_resolver::net::runtime::TokioRuntimeProvider;
 use hickory_resolver::proto::rr::RData;
 
 /// Why a lookup produced no records.
@@ -59,12 +61,24 @@ pub struct SystemDns {
 }
 
 impl SystemDns {
-    /// Builds a resolver from the system configuration.
+    /// Builds a resolver. With no `servers` it reads the system configuration;
+    /// otherwise it queries exactly those name servers over UDP and TCP.
     ///
     /// # Errors
-    /// Returns [`DnsError::Transient`] when the system configuration cannot be read.
-    pub fn new(timeout: Duration) -> Result<Self, DnsError> {
-        let mut builder = TokioResolver::builder_tokio().map_err(|_| DnsError::Transient)?;
+    /// Returns [`DnsError::Transient`] when the configuration cannot be read.
+    pub fn new(timeout: Duration, servers: &[IpAddr]) -> Result<Self, DnsError> {
+        let mut builder = if servers.is_empty() {
+            TokioResolver::builder_tokio().map_err(|_| DnsError::Transient)?
+        } else {
+            let name_servers = servers
+                .iter()
+                .map(|ip| NameServerConfig::udp_and_tcp(*ip))
+                .collect();
+            TokioResolver::builder_with_config(
+                ResolverConfig::from_name_servers(name_servers),
+                TokioRuntimeProvider::default(),
+            )
+        };
         builder.options_mut().timeout = timeout;
         builder.options_mut().attempts = 2;
         let resolver = builder.build().map_err(|_| DnsError::Transient)?;

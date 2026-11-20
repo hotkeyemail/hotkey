@@ -35,7 +35,9 @@ pub enum StartError {
 impl std::fmt::Display for StartError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Dns => f.write_str("cannot read the system dns configuration"),
+            Self::Dns => f.write_str(
+                "cannot set up dns; the system configuration could not be read, so set GLYPHS_DNS_SERVERS to the resolvers to use",
+            ),
             Self::Bind(kind) => write!(f, "cannot bind a listener ({kind})"),
         }
     }
@@ -129,7 +131,9 @@ fn log(line: &str) {
 /// # Errors
 /// Returns a [`StartError`] when DNS or a listener cannot be set up.
 pub async fn run(config: Config, shutdown: impl Future<Output = ()>) -> Result<(), StartError> {
-    let dns = Arc::new(SystemDns::new(config.dns_timeout).map_err(|_| StartError::Dns)?);
+    let dns = Arc::new(
+        SystemDns::new(config.dns_timeout, &config.dns_servers).map_err(|_| StartError::Dns)?,
+    );
     let transport = UreqTransport::new(TransportConfig {
         connect_timeout: config.connect_timeout,
         total_timeout: config.fetch_timeout,
