@@ -78,6 +78,9 @@ closed_enum! {
     }
 }
 
+/// Columns in a history row: outcomes, cache results, sources, failures, latency, clients.
+const FIELD_COUNT: usize = 6 + 3 + 3 + 7 + 9 + 17;
+
 /// Upper bounds of the latency histogram, in milliseconds; the last bucket is open.
 const LATENCY_BOUNDS_MS: [u64; 8] = [10, 50, 100, 250, 500, 1_000, 2_500, 5_000];
 const LATENCY_LABELS: [&str; 9] = [
@@ -210,22 +213,27 @@ impl Metrics {
         self.with_bucket(now, |counters| counters.failures[failure.index()] += 1);
     }
 
-    /// A serializable view of the totals and recent history.
-    pub fn snapshot(&self, now: Duration, gauges: Gauges) -> Snapshot {
+    /// A serializable view of the totals and the most recent `max_buckets` buckets
+    /// of history (at most [`BUCKETS`]).
+    pub fn snapshot(&self, now: Duration, gauges: Gauges, max_buckets: usize) -> Snapshot {
         let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let wanted = max_buckets.clamp(1, BUCKETS) as u64;
         let rows = match state.newest {
             None => Vec::new(),
             Some(newest) => {
                 let bucket_count = BUCKETS as u64;
-                let oldest = newest.saturating_sub(bucket_count - 1);
+                let oldest = newest.saturating_sub(wanted - 1);
                 (oldest..=newest)
                     .map(|index| {
                         let counters =
                             &state.ring[usize::try_from(index % bucket_count).unwrap_or(0)];
-                        let mut row = Vec::with_capacity(12);
+                        let mut row = Vec::with_capacity(FIELD_COUNT);
                         row.extend_from_slice(&counters.outcomes);
                         row.extend_from_slice(&counters.cache);
                         row.extend_from_slice(&counters.sources);
+                        row.extend_from_slice(&counters.failures);
+                        row.extend_from_slice(&counters.latency);
+                        row.extend_from_slice(&counters.clients);
                         row
                     })
                     .collect()
@@ -244,9 +252,20 @@ impl Metrics {
                     .iter()
                     .map(|value| format!("source:{}", value.label())),
             )
+            .chain(
+                Failure::ALL
+                    .iter()
+                    .map(|value| format!("failure:{}", value.label())),
+            )
+            .chain(
+                LATENCY_LABELS
+                    .iter()
+                    .map(|label| format!("latency:{label}")),
+            )
+            .chain(CLIENT_LABELS.iter().map(|label| format!("client:{label}")))
             .collect();
         Snapshot {
-            schema: 1,
+            schema: 2,
             bucket_seconds: BUCKET_SECONDS,
             uptime_seconds: now.as_secs(),
             seconds_into_newest_bucket: now.as_secs() % BUCKET_SECONDS,
@@ -366,7 +385,8 @@ mod tests {
     }
 
     fn json(metrics: &Metrics, now: Duration) -> serde_json::Value {
-        serde_json::to_value(metrics.snapshot(now, Gauges::default())).expect("snapshot serializes")
+        serde_json::to_value(metrics.snapshot(now, Gauges::default(), BUCKETS))
+            .expect("snapshot serializes")
     }
 
     #[test]
@@ -446,6 +466,39 @@ mod tests {
         assert_eq!(
             total, 1,
             "a request without a version is not attributed to any"
+        );
+    }
+
+    #[test]
+    fn a_window_returns_only_the_newest_buckets_with_every_column() {
+        let metrics = Metrics::new();
+        for step in 0..10_u64 {
+            metrics.record_request(Duration::from_secs(step * 300), record(Outcome::Hit));
+        }
+        metrics.record_failure(Duration::from_secs(9 * 300), Failure::Dns);
+        let now = Duration::from_secs(9 * 300);
+        let view = serde_json::to_value(metrics.snapshot(now, Gauges::default(), 3)).expect("json");
+        let rows = view["series"]["rows"].as_array().expect("rows");
+        assert_eq!(rows.len(), 3);
+        let fields = view["series"]["fields"].as_array().expect("fields");
+        assert!(
+            rows.iter()
+                .all(|row| row.as_array().map(Vec::len) == Some(fields.len()))
+        );
+        let column = |name: &str| {
+            fields
+                .iter()
+                .position(|field| field == name)
+                .expect("known column")
+        };
+        assert_eq!(rows[2][column("failure:dns")], 1);
+        assert_eq!(rows[2][column("client:1")], 1);
+        assert_eq!(rows[2][column("latency:<=50ms")], 1);
+        let zero = serde_json::to_value(metrics.snapshot(now, Gauges::default(), 0)).expect("json");
+        assert_eq!(
+            zero["series"]["rows"].as_array().map(Vec::len),
+            Some(1),
+            "a window is at least one bucket"
         );
     }
 

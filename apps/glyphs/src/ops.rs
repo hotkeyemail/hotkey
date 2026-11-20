@@ -13,6 +13,20 @@ use crate::serve::{Handler, Reply};
 
 const DASHBOARD: &str = include_str!("../assets/dashboard.html");
 
+/// The history buckets a `window=<seconds>` query asks for; all history without one.
+fn window_buckets(query: Option<&str>) -> usize {
+    query
+        .into_iter()
+        .flat_map(|query| query.split('&'))
+        .filter_map(|pair| pair.strip_prefix("window="))
+        .find_map(|value| value.parse::<u64>().ok())
+        .map_or(crate::metrics::BUCKETS, |seconds| {
+            usize::try_from(seconds.div_ceil(crate::metrics::BUCKET_SECONDS))
+                .unwrap_or(crate::metrics::BUCKETS)
+        })
+        .clamp(1, crate::metrics::BUCKETS)
+}
+
 /// What the ops listener reads from the running server.
 pub trait GaugeSource: Send + Sync + 'static {
     /// Time on the server's monotonic clock.
@@ -69,7 +83,11 @@ impl<S: GaugeSource> OpsApp<S> {
                 reply
             }
             "/metrics" => {
-                let snapshot = self.source.metrics().snapshot(self.source.now(), self.source.gauges());
+                let buckets = window_buckets(request.uri.query());
+                let snapshot = self
+                    .source
+                    .metrics()
+                    .snapshot(self.source.now(), self.source.gauges(), buckets);
                 match serde_json::to_vec(&snapshot) {
                     Ok(body) => Reply {
                         status: 200,
@@ -194,6 +212,30 @@ mod tests {
         let view: serde_json::Value = serde_json::from_slice(&ok.body).expect("json");
         assert_eq!(view["gauges"]["cache_entries"], 3);
         assert_eq!(view["uptime_seconds"], 100);
+    }
+
+    #[test]
+    fn the_window_parameter_limits_the_history_returned() {
+        assert_eq!(super::window_buckets(None), crate::metrics::BUCKETS);
+        assert_eq!(super::window_buckets(Some("window=3600")), 12);
+        assert_eq!(super::window_buckets(Some("x=1&window=301")), 2);
+        assert_eq!(super::window_buckets(Some("window=0")), 1);
+        assert_eq!(
+            super::window_buckets(Some("window=99999999999")),
+            crate::metrics::BUCKETS
+        );
+        assert_eq!(
+            super::window_buckets(Some("window=abc")),
+            crate::metrics::BUCKETS
+        );
+        let app = app(None);
+        let reply = app.respond(&parts("GET", "/metrics?window=600", None));
+        let view: serde_json::Value = serde_json::from_slice(&reply.body).expect("json");
+        assert!(
+            view["series"]["rows"]
+                .as_array()
+                .is_some_and(|rows| rows.len() <= 2)
+        );
     }
 
     #[test]

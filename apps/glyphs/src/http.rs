@@ -436,7 +436,7 @@ mod tests {
             &[("user-agent", AGENT), ("x-forwarded-for", "203.0.113.77")],
         );
         app.respond(&request, peer()).await;
-        let snapshot = app.metrics().snapshot(app.now(), Gauges::default());
+        let snapshot = app.metrics().snapshot(app.now(), Gauges::default(), 12);
         let json = serde_json::to_string(&snapshot).expect("snapshot serializes");
         for forbidden in [
             "brand",
