@@ -31,7 +31,12 @@ does. If the system DNS configuration cannot be read (a scoped link-local resolv
 `GET /v1/{domain}` returns the PNG (`200`, with `Content-Location` naming the domain it was
 found for), `404` for no icon, `400` for a name that is not a public DNS name, `403` for a
 wrong User-Agent, `429` over the rate limit, and `503` for a transient failure. Only the
-`200` and `404` answers are cacheable.
+`200` and `404` answers are cacheable. Send internationalized names in their ASCII
+(punycode) form; percent-encoded names are refused.
+
+Behind a reverse proxy, every request arrives from the proxy's address. Set
+`GLYPHS_TRUSTED_PROXY_HEADER` (for example `X-Forwarded-For`, whose last value the proxy
+appends) or the rate limit will treat all clients as one.
 
 ## Configuration
 
