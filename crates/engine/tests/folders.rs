@@ -1,0 +1,301 @@
+//! Labels as folders: nested labels list their descendants, a path can name a folder
+//! that has no label of its own, and an inbox category lists only Inbox mail.
+mod common;
+
+use common::{FULL_ACCESS, TestEngine, TestResult, label_mailboxes, profile, synthetic_message};
+use hotkey_engine::{
+    AccountId, Category, ConversationPage, ConversationScope, Engine, Error, MailboxId,
+    MailboxKind, NewMailbox, NewMessage, PageRequest, StarColor,
+};
+
+const ACCOUNT: AccountId = AccountId(1);
+const OTHER_ACCOUNT: AccountId = AccountId(2);
+
+fn label(name: &str, reference: &str) -> NewMailbox {
+    NewMailbox {
+        name: name.into(),
+        provider_ref: Some(reference.into()),
+        ..NewMailbox::default()
+    }
+}
+
+fn category(category: Category, reference: &str) -> NewMailbox {
+    NewMailbox {
+        name: reference.into(),
+        provider_ref: Some(reference.into()),
+        kind: MailboxKind::Category(category),
+        ..NewMailbox::default()
+    }
+}
+
+fn message(received_at: i64, mailboxes: &[MailboxId]) -> NewMessage {
+    NewMessage {
+        received_at,
+        subject: format!("Subject {received_at}"),
+        ..synthetic_message(1, "Test", mailboxes)
+    }
+}
+
+fn arrivals(page: &ConversationPage) -> Vec<i64> {
+    page.conversations
+        .iter()
+        .map(|conversation| conversation.latest.received_at)
+        .collect()
+}
+
+async fn list(engine: &Engine, scope: ConversationScope) -> Result<ConversationPage, Error> {
+    engine
+        .conversation_page(scope, PageRequest::newest(20)?)
+        .await
+}
+
+fn mailbox_scope(account: AccountId, mailbox: MailboxId) -> ConversationScope {
+    ConversationScope::Mailbox {
+        account,
+        mailbox: Some(mailbox),
+    }
+}
+
+/// The Inbox and Trash, then the given mailboxes; returns every ID in that order.
+async fn open_with(
+    test: &TestEngine,
+    account: AccountId,
+    extra: &[NewMailbox],
+) -> Result<Vec<MailboxId>, Error> {
+    test.engine
+        .open_account(account, profile("Test", FULL_ACCESS))
+        .await?;
+    let mut mailboxes = label_mailboxes();
+    mailboxes.extend_from_slice(extra);
+    test.engine.add_mailboxes(account, &mailboxes).await
+}
+
+#[tokio::test]
+async fn a_label_lists_the_labels_nested_under_it() -> TestResult {
+    let test = TestEngine::new();
+    let ids = open_with(
+        &test,
+        ACCOUNT,
+        &[
+            label("Clients", "Label_1"),
+            label("Clients/Acme", "Label_2"),
+            label("clients/acme/Invoices", "Label_3"),
+            label("Clients Archive", "Label_4"),
+            label("Personal", "Label_5"),
+        ],
+    )
+    .await?;
+    let [_, _, clients, acme, invoices, lookalike, personal] = ids[..] else {
+        return Err("seven mailboxes".into());
+    };
+    test.engine
+        .add_messages(
+            ACCOUNT,
+            &[
+                message(10, &[clients]),
+                message(20, &[acme]),
+                message(30, &[invoices]),
+                message(40, &[lookalike]),
+                message(50, &[personal]),
+            ],
+        )
+        .await?;
+
+    let top = list(&test.engine, mailbox_scope(ACCOUNT, clients)).await?;
+    // A name that merely starts with the same letters is not below it.
+    assert_eq!(arrivals(&top), [30, 20, 10]);
+    assert_eq!(top.total, 3);
+    let middle = list(&test.engine, mailbox_scope(ACCOUNT, acme)).await?;
+    assert_eq!(arrivals(&middle), [30, 20]);
+    let leaf = list(&test.engine, mailbox_scope(ACCOUNT, invoices)).await?;
+    assert_eq!(arrivals(&leaf), [30]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_thread_in_two_nested_labels_is_one_row() -> TestResult {
+    let test = TestEngine::new();
+    let ids = open_with(
+        &test,
+        ACCOUNT,
+        &[
+            label("Clients", "Label_1"),
+            label("Clients/Acme", "Label_2"),
+        ],
+    )
+    .await?;
+    let [_, _, clients, acme] = ids[..] else {
+        return Err("four mailboxes".into());
+    };
+    test.engine
+        .add_messages(ACCOUNT, &[message(10, &[clients, acme])])
+        .await?;
+
+    let page = list(&test.engine, mailbox_scope(ACCOUNT, clients)).await?;
+    assert_eq!(arrivals(&page), [10]);
+    assert_eq!(page.total, 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_path_without_a_label_of_its_own_lists_its_descendants() -> TestResult {
+    let test = TestEngine::new();
+    let ids = open_with(
+        &test,
+        ACCOUNT,
+        &[
+            label("Clients/Acme", "Label_1"),
+            label("Clients/Globex", "Label_2"),
+            label("Other", "Label_3"),
+        ],
+    )
+    .await?;
+    let [_, _, acme, globex, other] = ids[..] else {
+        return Err("five mailboxes".into());
+    };
+    test.engine
+        .add_messages(
+            ACCOUNT,
+            &[
+                message(10, &[acme]),
+                message(20, &[globex]),
+                message(30, &[other]),
+            ],
+        )
+        .await?;
+
+    let folder = test
+        .engine
+        .folder_conversation_page(ACCOUNT, "Clients", PageRequest::newest(20)?)
+        .await?;
+    assert_eq!(arrivals(&folder), [20, 10]);
+    let missing = test
+        .engine
+        .folder_conversation_page(ACCOUNT, "Nowhere", PageRequest::newest(20)?)
+        .await;
+    assert!(matches!(missing, Err(Error::MailboxNotFound)));
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_category_lists_only_the_inbox_mail_that_carries_it() -> TestResult {
+    let test = TestEngine::new();
+    let ids = open_with(
+        &test,
+        ACCOUNT,
+        &[category(Category::Promotions, "CATEGORY_PROMOTIONS")],
+    )
+    .await?;
+    let [inbox, _, promotions] = ids[..] else {
+        return Err("three mailboxes".into());
+    };
+    test.engine
+        .add_messages(
+            ACCOUNT,
+            &[
+                message(10, &[inbox, promotions]),
+                message(20, &[promotions]),
+                message(30, &[inbox]),
+            ],
+        )
+        .await?;
+
+    let page = list(&test.engine, mailbox_scope(ACCOUNT, promotions)).await?;
+    // The archived message (20) keeps its label but has left the Inbox.
+    assert_eq!(arrivals(&page), [10]);
+    assert_eq!(page.total, 1);
+    let unread = test
+        .engine
+        .conversation_page(
+            mailbox_scope(ACCOUNT, promotions),
+            PageRequest::newest(20)?.unread_only(true),
+        )
+        .await?;
+    assert_eq!(arrivals(&unread), [10]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_category_merges_across_the_accounts_that_have_it() -> TestResult {
+    let test = TestEngine::new();
+    let first = open_with(
+        &test,
+        ACCOUNT,
+        &[category(Category::Social, "CATEGORY_SOCIAL")],
+    )
+    .await?;
+    let second = open_with(&test, OTHER_ACCOUNT, &[]).await?;
+    let [inbox, _, social] = first[..] else {
+        return Err("three mailboxes".into());
+    };
+    test.engine
+        .add_messages(
+            ACCOUNT,
+            &[message(10, &[inbox, social]), message(20, &[inbox])],
+        )
+        .await?;
+    test.engine
+        .add_messages(OTHER_ACCOUNT, &[message(30, &[second[0]])])
+        .await?;
+
+    let page = list(
+        &test.engine,
+        ConversationScope::UnifiedCategory(Category::Social),
+    )
+    .await?;
+    // The second account has no Social category, so it is left out.
+    assert_eq!(arrivals(&page), [10]);
+    assert_eq!(page.conversations[0].account_id, ACCOUNT);
+    Ok(())
+}
+
+#[tokio::test]
+async fn kinds_and_colors_are_stored_and_updated_by_provider_reference() -> TestResult {
+    let test = TestEngine::new();
+    open_with(
+        &test,
+        ACCOUNT,
+        &[
+            NewMailbox {
+                name: "Clients".into(),
+                provider_ref: Some("Label_1".into()),
+                color: Some("#16a765".into()),
+                ..NewMailbox::default()
+            },
+            NewMailbox {
+                name: "RED_STAR".into(),
+                provider_ref: Some("RED_STAR".into()),
+                kind: MailboxKind::Star(StarColor::Red),
+                ..NewMailbox::default()
+            },
+        ],
+    )
+    .await?;
+    // An older database listed the same label with no kind; the next sync updates it.
+    test.engine
+        .add_mailboxes(
+            ACCOUNT,
+            &[NewMailbox {
+                name: "Clients".into(),
+                provider_ref: Some("Label_1".into()),
+                color: Some("#4986e7".into()),
+                ..NewMailbox::default()
+            }],
+        )
+        .await?;
+
+    let mailboxes = test.engine.mailboxes(ACCOUNT).await?;
+    let clients = mailboxes
+        .iter()
+        .find(|mailbox| mailbox.name == "Clients")
+        .ok_or("the label")?;
+    assert_eq!(clients.kind, MailboxKind::Label);
+    assert_eq!(clients.color.as_deref(), Some("#4986e7"));
+    let star = mailboxes
+        .iter()
+        .find(|mailbox| mailbox.name == "RED_STAR")
+        .ok_or("the star")?;
+    assert_eq!(star.kind, MailboxKind::Star(StarColor::Red));
+    assert_eq!(star.color, None);
+    Ok(())
+}

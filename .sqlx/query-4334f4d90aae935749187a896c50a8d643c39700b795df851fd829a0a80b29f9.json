@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT provider_ref FROM mailboxes WHERE mailbox_id = ? AND role IS NULL",
+  "query": "SELECT provider_ref FROM mailboxes\n             WHERE mailbox_id = ? AND role IS NULL AND kind IS NULL",
   "describe": {
     "columns": [
       {
@@ -22,5 +22,5 @@
       true
     ]
   },
-  "hash": "33ba5bca87d3bfecef80d554da9b312ecf31fd8ff3bb8f3d844cdcc18da46f08"
+  "hash": "4334f4d90aae935749187a896c50a8d643c39700b795df851fd829a0a80b29f9"
 }

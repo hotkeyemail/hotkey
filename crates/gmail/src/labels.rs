@@ -82,6 +82,7 @@ impl Gmail {
             reference: created.id,
             name: created.name,
             role: None,
+            ..RemoteMailbox::default()
         })
     }
 
@@ -131,6 +132,7 @@ mod tests {
                 reference: "Label_7".into(),
                 name: "Receipts".into(),
                 role: None,
+                ..RemoteMailbox::default()
             })
         );
         let requests = fake.finish();

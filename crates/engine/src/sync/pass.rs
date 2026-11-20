@@ -18,6 +18,7 @@ use super::lanes::Lanes;
 use super::page_walk::PageWalk;
 use super::{SyncActivity, SyncFailure, SyncSettings};
 use crate::NewMailbox;
+use crate::mailbox::is_label_color;
 use crate::provider::{MailProvider, ProviderError};
 use crate::store::{AccountStore, SyncState};
 
@@ -165,6 +166,8 @@ async fn store_mailboxes(
             name: mailbox.name,
             role: mailbox.role,
             provider_ref: Some(mailbox.reference),
+            kind: mailbox.kind,
+            color: mailbox.color.filter(|color| is_label_color(color)),
         })
         .collect();
     store.add_mailboxes(&mailboxes).await?;

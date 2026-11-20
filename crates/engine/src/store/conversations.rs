@@ -4,6 +4,10 @@
 //! message in that mailbox, so a thread whose newest message is in Sent still shows
 //! in the Inbox as long as an earlier message is there.
 //!
+//! A label lists its descendants too (`a` lists `a/b`), the way Gmail's own search does,
+//! and an inbox category lists only the Inbox mail that carries it, so archiving a
+//! message takes it out of the category.
+//!
 //! Rows are found by walking `messages` through `messages_by_arrival`, newest first,
 //! like the arrival-order page walk in `paging`. That is quick for the Inbox and
 //! other large mailboxes; a sparse mailbox walks past most mail. It has been
@@ -14,15 +18,132 @@ use sqlx::SqliteConnection;
 use super::mailboxes::role_mailboxes;
 use super::messages::{SummaryRow, summary_from_row};
 use super::{AccountStore, StoreError, id_from_column};
+use crate::MailboxKind;
 use crate::organize::RoleMailboxes;
 use crate::{MailboxId, MessageSummary};
 
 /// Which mailbox a conversation list shows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ListedMailbox {
     /// The mailbox with the Inbox role; an account that has none lists nothing.
     Inbox,
     Specific(MailboxId),
+    /// A label by path, which may have no mailbox of its own: its descendants alone
+    /// make a folder. Matched ignoring case, as providers treat label names.
+    Folder(String),
+}
+
+/// The mailboxes a list reads, resolved from [`ListedMailbox`] inside one snapshot.
+struct Selection {
+    /// A message is listed when it is in any of these.
+    members: Vec<i64>,
+    /// And, when set, also in this mailbox (the Inbox, for a category).
+    within: Option<i64>,
+}
+
+impl Selection {
+    fn empty() -> Self {
+        Self {
+            members: Vec::new(),
+            within: None,
+        }
+    }
+
+    /// The members as the JSON array SQLite's `json_each` reads: integers only.
+    fn members_json(&self) -> String {
+        let ids: Vec<String> = self.members.iter().map(i64::to_string).collect();
+        format!("[{}]", ids.join(","))
+    }
+
+    /// The mailbox whose provider counts describe this list exactly.
+    fn single_mailbox(&self) -> Option<i64> {
+        match (self.members.as_slice(), self.within) {
+            ([only], None) => Some(*only),
+            _ => None,
+        }
+    }
+}
+
+struct LabelRow {
+    mailbox_id: i64,
+    name: String,
+    role: Option<String>,
+    kind: Option<String>,
+}
+
+/// Whether `name` is `path` or below it, ignoring case.
+fn in_folder(name: &str, path: &str) -> bool {
+    let name = name.to_lowercase();
+    let path = path.to_lowercase();
+    name == path
+        || name
+            .strip_prefix(&path)
+            .is_some_and(|rest| rest.starts_with('/'))
+}
+
+async fn resolve_selection(
+    reader: &mut SqliteConnection,
+    listed: &ListedMailbox,
+    roles: &RoleMailboxes,
+) -> Result<Option<Selection>, StoreError> {
+    let labels = sqlx::query_as!(
+        LabelRow,
+        "SELECT mailbox_id, name, role, kind FROM mailboxes ORDER BY mailbox_id"
+    )
+    .fetch_all(reader)
+    .await?;
+    let is_label = |label: &LabelRow| label.role.is_none() && label.kind.is_none();
+    let selection = match listed {
+        ListedMailbox::Inbox => match roles.inbox {
+            Some(inbox) => Selection {
+                members: vec![i64::from(inbox.0)],
+                within: None,
+            },
+            None => Selection::empty(),
+        },
+        ListedMailbox::Specific(mailbox) => {
+            let id = i64::from(mailbox.0);
+            let Some(label) = labels.iter().find(|label| label.mailbox_id == id) else {
+                return Ok(None);
+            };
+            match MailboxKind::from_column(label.kind.as_deref()) {
+                MailboxKind::Category(_) => match roles.inbox {
+                    Some(inbox) => Selection {
+                        members: vec![id],
+                        within: Some(i64::from(inbox.0)),
+                    },
+                    None => Selection::empty(),
+                },
+                _ if label.role.is_none() && label.kind.is_none() => Selection {
+                    members: labels
+                        .iter()
+                        .filter(|other| is_label(other) && in_folder(&other.name, &label.name))
+                        .map(|other| other.mailbox_id)
+                        .collect(),
+                    within: None,
+                },
+                _ => Selection {
+                    members: vec![id],
+                    within: None,
+                },
+            }
+        }
+        ListedMailbox::Folder(path) => {
+            let members: Vec<i64> = labels
+                .iter()
+                .filter(|label| is_label(label) && in_folder(&label.name, path))
+                .map(|label| label.mailbox_id)
+                .collect();
+            if members.is_empty() {
+                return Ok(None);
+            }
+            Selection {
+                members,
+                within: None,
+            }
+        }
+    };
+    Ok(Some(selection))
 }
 
 /// Rows strictly beyond a position in `(arrival time, message ID)` order.
@@ -76,40 +197,37 @@ impl AccountStore {
     /// count, from one snapshot. `None` when a specific mailbox does not exist.
     pub(crate) async fn conversations(
         &self,
-        listed: ListedMailbox,
+        listed: &ListedMailbox,
         walk: ConversationWalk,
         unread_only: bool,
         limit: i64,
     ) -> Result<Option<ConversationSlice>, StoreError> {
         let mut reader = self.readers.begin().await?;
         let roles = role_mailboxes(&mut reader).await?;
-        let mailbox = match listed {
-            ListedMailbox::Inbox => roles.inbox,
-            ListedMailbox::Specific(mailbox) => {
-                if !mailbox_exists(&mut reader, mailbox).await? {
-                    return Ok(None);
-                }
-                Some(mailbox)
-            }
+        let Some(selection) = resolve_selection(&mut reader, listed, &roles).await? else {
+            return Ok(None);
         };
-        let Some(mailbox) = mailbox else {
+        if selection.members.is_empty() {
             return Ok(Some(ConversationSlice {
                 mailbox: None,
                 records: Vec::new(),
                 total: 0,
             }));
-        };
-        let mailbox_id = i64::from(mailbox.0);
-        let rows = conversation_rows(&mut reader, mailbox_id, walk, unread_only, limit).await?;
-        let total = conversation_total(&mut reader, mailbox_id, unread_only).await?;
+        }
+        let rows = conversation_rows(&mut reader, &selection, walk, unread_only, limit).await?;
+        let total = conversation_total(&mut reader, &selection, unread_only).await?;
         reader.commit().await?;
+        let mailbox = selection
+            .single_mailbox()
+            .map(|id| id_from_column(id).map(MailboxId))
+            .transpose()?;
 
         let records = rows
             .into_iter()
             .map(|row| record_from_row(row, &roles))
             .collect::<Result<Vec<_>, _>>()?;
         Ok(Some(ConversationSlice {
-            mailbox: Some(mailbox),
+            mailbox,
             records,
             total,
         }))
@@ -139,19 +257,6 @@ impl AccountStore {
             })
             .collect()
     }
-}
-
-async fn mailbox_exists(
-    reader: &mut SqliteConnection,
-    mailbox: MailboxId,
-) -> Result<bool, StoreError> {
-    let mailbox_id = i64::from(mailbox.0);
-    Ok(sqlx::query_scalar!(
-        r#"SELECT EXISTS(SELECT 1 FROM mailboxes WHERE mailbox_id = ?) AS "exists!: bool""#,
-        mailbox_id
-    )
-    .fetch_one(reader)
-    .await?)
 }
 
 fn record_from_row(
@@ -184,17 +289,24 @@ fn record_from_row(
 
 async fn conversation_total(
     reader: &mut SqliteConnection,
-    mailbox_id: i64,
+    selection: &Selection,
     unread_only: bool,
 ) -> Result<u32, StoreError> {
+    let members = selection.members_json();
+    let within = selection.within.unwrap_or(0);
     let unread_only = i64::from(unread_only);
     let total = sqlx::query_scalar!(
         r#"SELECT COUNT(DISTINCT messages.thread_id) AS "total!: i64"
            FROM message_mailboxes AS member
            JOIN messages ON messages.message_id = member.message_id
-           WHERE member.mailbox_id = ? AND (? = 0 OR messages.unread)"#,
-        mailbox_id,
-        unread_only
+           WHERE member.mailbox_id IN (SELECT value FROM json_each(?1))
+             AND (?3 = 0 OR EXISTS (SELECT 1 FROM message_mailboxes AS within
+                                    WHERE within.message_id = member.message_id
+                                      AND within.mailbox_id = ?3))
+             AND (?2 = 0 OR messages.unread)"#,
+        members,
+        unread_only,
+        within
     )
     .fetch_one(reader)
     .await?;
@@ -203,16 +315,19 @@ async fn conversation_total(
 
 // The two walks differ only in comparison and order, which a prepared statement cannot
 // parameterize. The "newest message in the mailbox" test and the unread filter are
-// the same text in both. Keep each thread lookup outside its membership EXISTS:
+// the same text in both. A message is "in the mailbox" when it is in any mailbox of
+// the JSON array `?1` and, if `?6` is set, also in that mailbox. Keep each thread lookup outside its membership EXISTS:
 // a join lets SQLite start at every mailbox member for every candidate row,
 // instead of searching messages_by_thread and checking just those messages.
 async fn conversation_rows(
     reader: &mut SqliteConnection,
-    mailbox_id: i64,
+    selection: &Selection,
     walk: ConversationWalk,
     unread_only: bool,
     limit: i64,
 ) -> Result<Vec<ConversationRow>, StoreError> {
+    let members = selection.members_json();
+    let within = selection.within.unwrap_or(0);
     let unread_only = i64::from(unread_only);
     let rows = match walk {
         ConversationWalk::OlderThan {
@@ -235,13 +350,19 @@ async fn conversation_rows(
                    FROM messages
                    WHERE EXISTS (SELECT 1 FROM message_mailboxes AS member
                                  WHERE member.message_id = messages.message_id
-                                   AND member.mailbox_id = ?1)
+                                   AND member.mailbox_id IN (SELECT value FROM json_each(?1))
+                                   AND (?6 = 0 OR EXISTS (SELECT 1 FROM message_mailboxes AS member_within
+                                        WHERE member_within.message_id = member.message_id
+                                          AND member_within.mailbox_id = ?6)))
                      AND NOT EXISTS (
                          SELECT 1 FROM messages AS newer
                          WHERE newer.thread_id = messages.thread_id
                            AND EXISTS (SELECT 1 FROM message_mailboxes AS newer_member
                                        WHERE newer_member.message_id = newer.message_id
-                                         AND newer_member.mailbox_id = ?1)
+                                         AND newer_member.mailbox_id IN (SELECT value FROM json_each(?1))
+                                   AND (?6 = 0 OR EXISTS (SELECT 1 FROM message_mailboxes AS newer_member_within
+                                        WHERE newer_member_within.message_id = newer_member.message_id
+                                          AND newer_member_within.mailbox_id = ?6)))
                            AND (newer.received_at, newer.message_id)
                                > (messages.received_at, messages.message_id))
                      AND (messages.received_at, messages.message_id) < (?2, ?3)
@@ -250,14 +371,18 @@ async fn conversation_rows(
                          WHERE sibling.thread_id = messages.thread_id AND sibling.unread
                            AND EXISTS (SELECT 1 FROM message_mailboxes AS sibling_member
                                        WHERE sibling_member.message_id = sibling.message_id
-                                         AND sibling_member.mailbox_id = ?1)))
+                                         AND sibling_member.mailbox_id IN (SELECT value FROM json_each(?1))
+                                   AND (?6 = 0 OR EXISTS (SELECT 1 FROM message_mailboxes AS sibling_member_within
+                                        WHERE sibling_member_within.message_id = sibling_member.message_id
+                                          AND sibling_member_within.mailbox_id = ?6)))))
                    ORDER BY messages.received_at DESC, messages.message_id DESC
                    LIMIT ?5"#,
-                mailbox_id,
+                members,
                 received_at,
                 message_id,
                 unread_only,
-                limit
+                limit,
+                within
             )
             .fetch_all(reader)
             .await?
@@ -282,13 +407,19 @@ async fn conversation_rows(
                    FROM messages
                    WHERE EXISTS (SELECT 1 FROM message_mailboxes AS member
                                  WHERE member.message_id = messages.message_id
-                                   AND member.mailbox_id = ?1)
+                                   AND member.mailbox_id IN (SELECT value FROM json_each(?1))
+                                   AND (?6 = 0 OR EXISTS (SELECT 1 FROM message_mailboxes AS member_within
+                                        WHERE member_within.message_id = member.message_id
+                                          AND member_within.mailbox_id = ?6)))
                      AND NOT EXISTS (
                          SELECT 1 FROM messages AS newer
                          WHERE newer.thread_id = messages.thread_id
                            AND EXISTS (SELECT 1 FROM message_mailboxes AS newer_member
                                        WHERE newer_member.message_id = newer.message_id
-                                         AND newer_member.mailbox_id = ?1)
+                                         AND newer_member.mailbox_id IN (SELECT value FROM json_each(?1))
+                                   AND (?6 = 0 OR EXISTS (SELECT 1 FROM message_mailboxes AS newer_member_within
+                                        WHERE newer_member_within.message_id = newer_member.message_id
+                                          AND newer_member_within.mailbox_id = ?6)))
                            AND (newer.received_at, newer.message_id)
                                > (messages.received_at, messages.message_id))
                      AND (messages.received_at, messages.message_id) > (?2, ?3)
@@ -297,14 +428,18 @@ async fn conversation_rows(
                          WHERE sibling.thread_id = messages.thread_id AND sibling.unread
                            AND EXISTS (SELECT 1 FROM message_mailboxes AS sibling_member
                                        WHERE sibling_member.message_id = sibling.message_id
-                                         AND sibling_member.mailbox_id = ?1)))
+                                         AND sibling_member.mailbox_id IN (SELECT value FROM json_each(?1))
+                                   AND (?6 = 0 OR EXISTS (SELECT 1 FROM message_mailboxes AS sibling_member_within
+                                        WHERE sibling_member_within.message_id = sibling_member.message_id
+                                          AND sibling_member_within.mailbox_id = ?6)))))
                    ORDER BY messages.received_at ASC, messages.message_id ASC
                    LIMIT ?5"#,
-                mailbox_id,
+                members,
                 received_at,
                 message_id,
                 unread_only,
-                limit
+                limit,
+                within
             )
             .fetch_all(reader)
             .await?

@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "INSERT INTO mailboxes (name, role, provider_ref) VALUES (?, ?, ?)\n                           RETURNING mailbox_id AS \"mailbox_id!\"",
+  "query": "INSERT INTO mailboxes (name, role, provider_ref, kind, color)\n                           VALUES (?, ?, ?, ?, ?)\n                           RETURNING mailbox_id AS \"mailbox_id!\"",
   "describe": {
     "columns": [
       {
@@ -16,11 +16,11 @@
       }
     ],
     "parameters": {
-      "Right": 3
+      "Right": 5
     },
     "nullable": [
       false
     ]
   },
-  "hash": "c2d0f0d19be7acb3605c49f00af494be379864cb8c2a3299e751a0c4e39c7f45"
+  "hash": "f89e404e37f8c4155329f88103020f4487a8b182e39fc0d83b10607e3b78288c"
 }

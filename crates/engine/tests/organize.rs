@@ -143,6 +143,7 @@ async fn folder_accounts_move_between_folders_and_undo_to_the_original_folder() 
         name: name.into(),
         role,
         provider_ref: Some(name.into()),
+        ..NewMailbox::default()
     };
     let ids = engine
         .add_mailboxes(

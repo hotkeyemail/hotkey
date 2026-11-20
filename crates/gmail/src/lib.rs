@@ -27,7 +27,7 @@ use base64::{
     engine::general_purpose::{URL_SAFE, URL_SAFE_NO_PAD},
 };
 use hotkey_engine::{
-    Capabilities, Role,
+    Capabilities, Category, MailboxKind, Role, StarColor,
     budget::Lane,
     provider::{
         ApplyResult, AttachmentRequest, Changes, ChangesPage, DraftSave, DraftSaveOutcome,
@@ -135,6 +135,12 @@ struct Labels {
 struct Label {
     id: String,
     name: String,
+    color: Option<LabelColor>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LabelColor {
+    background_color: Option<String>,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -246,6 +252,43 @@ fn role(id: &str) -> Option<Role> {
     }
 }
 
+/// What Gmail's own bookkeeping labels are. Its inbox tabs, importance marker, chat
+/// and the colored stars of "superstars" have no role; the person's labels (`Label_…`)
+/// are plain.
+fn kind(id: &str) -> MailboxKind {
+    match id {
+        "CATEGORY_PERSONAL" => MailboxKind::Category(Category::Personal),
+        "CATEGORY_SOCIAL" => MailboxKind::Category(Category::Social),
+        "CATEGORY_PROMOTIONS" => MailboxKind::Category(Category::Promotions),
+        "CATEGORY_UPDATES" => MailboxKind::Category(Category::Updates),
+        "CATEGORY_FORUMS" => MailboxKind::Category(Category::Forums),
+        "IMPORTANT" => MailboxKind::Important,
+        "CHAT" => MailboxKind::Chat,
+        _ => star_color(id).map_or(MailboxKind::Label, MailboxKind::Star),
+    }
+}
+
+/// The color of a superstar label. The glyph variants (`RED_BANG`, `BLUE_INFO`, …)
+/// are shown as a star of their color: the interface has one star shape.
+fn star_color(id: &str) -> Option<StarColor> {
+    let (color, glyph) = id.split_once('_')?;
+    if !matches!(
+        glyph,
+        "STAR" | "BANG" | "INFO" | "GUILLEMET" | "CHECK" | "QUESTION"
+    ) {
+        return None;
+    }
+    Some(match color {
+        "YELLOW" => StarColor::Yellow,
+        "ORANGE" => StarColor::Orange,
+        "RED" => StarColor::Red,
+        "PURPLE" => StarColor::Purple,
+        "BLUE" => StarColor::Blue,
+        "GREEN" => StarColor::Green,
+        _ => return None,
+    })
+}
+
 impl MailProvider for Gmail {
     fn request_metrics(&self) -> hotkey_engine::provider::RequestMetrics {
         let mut snapshot = self.metrics.snapshot();
@@ -351,6 +394,8 @@ impl MailProvider for Gmail {
                 .filter(|label| label.id != UNREAD_LABEL)
                 .map(|label| RemoteMailbox {
                     role: role(&label.id),
+                    kind: kind(&label.id),
+                    color: label.color.and_then(|color| color.background_color),
                     reference: label.id,
                     name: label.name,
                 })
@@ -765,6 +810,48 @@ impl MailProvider for Gmail {
 mod tests {
     use super::*;
     use crate::test_support::FakeGmail;
+
+    #[test]
+    fn gmail_bookkeeping_labels_get_neutral_kinds() {
+        assert_eq!(
+            kind("CATEGORY_SOCIAL"),
+            MailboxKind::Category(Category::Social)
+        );
+        assert_eq!(
+            kind("CATEGORY_PROMOTIONS"),
+            MailboxKind::Category(Category::Promotions)
+        );
+        assert_eq!(kind("IMPORTANT"), MailboxKind::Important);
+        assert_eq!(kind("CHAT"), MailboxKind::Chat);
+        assert_eq!(kind("YELLOW_STAR"), MailboxKind::Star(StarColor::Yellow));
+        assert_eq!(kind("RED_BANG"), MailboxKind::Star(StarColor::Red));
+        assert_eq!(kind("GREEN_CHECK"), MailboxKind::Star(StarColor::Green));
+        // The person's labels, folders without a kind and unknown shapes stay plain.
+        assert_eq!(kind("Label_12"), MailboxKind::Label);
+        assert_eq!(kind("INBOX"), MailboxKind::Label);
+        assert_eq!(kind("YELLOW_DOG"), MailboxKind::Label);
+        assert_eq!(kind("PINK_STAR"), MailboxKind::Label);
+    }
+
+    #[tokio::test]
+    async fn lists_label_kinds_and_colors() {
+        let fake = FakeGmail::start(vec![(
+            "200 OK",
+            r##"{"labels":[{"id":"CATEGORY_SOCIAL","name":"CATEGORY_SOCIAL"},{"id":"Label_3","name":"Clients/Acme","color":{"textColor":"#ffffff","backgroundColor":"#16a765"}},{"id":"RED_STAR","name":"RED_STAR"}]}"##,
+        )]);
+        let labels = fake.gmail.mailboxes().await.expect("labels");
+        assert_eq!(
+            labels.iter().map(|label| label.kind).collect::<Vec<_>>(),
+            [
+                MailboxKind::Category(Category::Social),
+                MailboxKind::Label,
+                MailboxKind::Star(StarColor::Red)
+            ]
+        );
+        assert_eq!(labels[1].color.as_deref(), Some("#16a765"));
+        assert_eq!(labels[0].color, None);
+        fake.finish();
+    }
 
     #[tokio::test]
     async fn lists_labels_and_reads_a_message() {

@@ -55,6 +55,7 @@ fn mailbox(name: &str, role: Option<Role>, provider_ref: &str) -> NewMailbox {
         name: name.into(),
         role,
         provider_ref: Some(provider_ref.into()),
+        ..NewMailbox::default()
     }
 }
 
@@ -124,6 +125,7 @@ async fn mailboxes_are_matched_by_provider_reference_or_role() -> TestResult {
                 name: "Inbox".into(),
                 role: Some(Role::Inbox),
                 provider_ref: None,
+                ..NewMailbox::default()
             },
         ])
         .await?;

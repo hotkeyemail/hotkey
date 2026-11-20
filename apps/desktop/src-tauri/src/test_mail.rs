@@ -63,6 +63,7 @@ pub async fn engine_with_mail(
             name: name.into(),
             role: Some(role),
             provider_ref: None,
+            ..NewMailbox::default()
         };
         test.engine
             .add_mailboxes(
@@ -75,6 +76,7 @@ pub async fn engine_with_mail(
                         name: "Receipts".into(),
                         role: None,
                         provider_ref: Some("Label_receipts".into()),
+                        ..NewMailbox::default()
                     },
                 ],
             )
