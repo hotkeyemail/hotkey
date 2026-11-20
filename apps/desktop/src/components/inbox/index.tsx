@@ -20,6 +20,7 @@ import { searchQuery } from "../../lib/search";
 import type { CommandId } from "../../lib/shortcuts/core";
 import type {
   Change,
+  Folder,
   Mailbox_Serialize,
   OrganizeThreadOutcome,
   PagePosition,
@@ -92,6 +93,21 @@ const emptyListing: Listing = {
   older: null,
   newer: null,
 };
+
+/**
+ * The folder a move can take a conversation out of: the Inbox or Spam, whether one account's
+ * or merged across accounts. Any other view does not lose a conversation to a move.
+ */
+function viewedMoveFolder(
+  unified: UnifiedRole | undefined,
+  mailboxId: number | undefined,
+  spamMailboxId: number | undefined,
+): Folder | false {
+  if (unified !== undefined) {
+    return unified === "inbox" || unified === "spam" ? unified : false;
+  }
+  return mailboxId === undefined ? "inbox" : mailboxId === spamMailboxId && "spam";
+}
 
 const UNIFIED_SEARCH_NOTE = "Search covers one account at a time. Choose an account to search it.";
 
@@ -253,7 +269,7 @@ function Inbox({
       return;
     }
     setLastChange({ summary, undo: outcome.undo, threadKey: selected.key });
-    const viewedFolder = mailboxId === undefined ? "inbox" : mailboxId === spamMailboxId && "spam";
+    const viewedFolder = viewedMoveFolder(unified, mailboxId, spamMailboxId);
     const leftView =
       change.kind === "move" && viewedFolder !== false && change.folder !== viewedFolder;
     if (leftView && neighbor) {
