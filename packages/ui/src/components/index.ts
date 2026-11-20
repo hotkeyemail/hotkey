@@ -12,6 +12,7 @@ export {
 export { Dialog, type DialogProps } from "./dialog";
 export { Input } from "./input";
 export { Label } from "./label";
+export { Notice } from "./notice";
 export * from "./select";
 export * from "./sidebar";
 export { Spinner } from "./spinner";

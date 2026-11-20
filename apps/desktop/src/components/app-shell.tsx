@@ -22,6 +22,7 @@ import { resolveAccountId, useViewedAccount } from "../lib/viewed-account";
 import { AttentionIndicator } from "./attention-indicator";
 import { useComposerControls } from "./composer/provider";
 import { SendStatus } from "./composer/send-status";
+import { ConfigFileNotices } from "./config-files";
 import { Dialogs } from "./dialogs";
 import { PerformanceMetrics } from "./performance-metrics";
 import { useShortcuts } from "./shortcuts/provider";
@@ -177,6 +178,7 @@ export function AppShell() {
       <Outlet />
       <Dialogs />
       <SendStatus />
+      <ConfigFileNotices />
       {developerMetrics && <PerformanceMetrics />}
     </div>
   );

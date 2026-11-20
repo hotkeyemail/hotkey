@@ -1,6 +1,7 @@
 import type {
   AccountError,
   CommandError,
+  ConfigFileError,
   DeveloperError,
   IntegrationError,
   PreferencesError,
@@ -55,6 +56,13 @@ const preferenceMessages = {
   commitUncertain: "Storage could not confirm this save. Restart Hotkey before trying again.",
 } satisfies Record<PreferencesError["kind"], string>;
 
+const configFileMessages = {
+  unavailable: "The file could not be reached. Nothing was changed.",
+  tooLarge: "The file is too large to keep a copy of, so it was left as it is.",
+  writeFailed: "The file could not be replaced. Nothing was changed.",
+  commitUncertain: "Storage could not confirm this change. Restart Hotkey before trying again.",
+} satisfies Record<ConfigFileError["kind"], string>;
+
 const accountMessages = {
   accountNotFound: "This account is no longer available.",
   identityMismatch:
@@ -103,6 +111,10 @@ export function describeShortcutError(error: ShortcutStorageError): string {
 
 export function describePreferencesError(error: PreferencesError): string {
   return preferenceMessages[error.kind];
+}
+
+export function describeConfigFileError(error: ConfigFileError): string {
+  return configFileMessages[error.kind];
 }
 
 export function describeAccountError(error: AccountError): string {
