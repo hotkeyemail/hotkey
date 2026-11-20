@@ -20,6 +20,7 @@ fn main() {
             "desktop_settings",
             "set_launch_at_login",
             "open_notification_settings",
+            "open_link",
             "app_info",
             "load_preferences",
             "save_preferences",

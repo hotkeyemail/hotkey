@@ -50,6 +50,7 @@ pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             desktop_integration::desktop_settings,
             desktop_integration::set_launch_at_login,
             desktop_integration::open_notification_settings,
+            desktop_integration::open_link,
             app_info::app_info,
             developer::open_developer_tools,
             commands::inbox,

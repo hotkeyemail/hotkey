@@ -44,3 +44,10 @@ export function useOpenNotificationSettings() {
     mutationFn: () => readCommand(commands.openNotificationSettings(), describeIntegrationError),
   });
 }
+
+/** Opens a web link from a message in the default browser. */
+export function useOpenLink() {
+  return useMutation({
+    mutationFn: (url: string) => readCommand(commands.openLink(url), describeIntegrationError),
+  });
+}

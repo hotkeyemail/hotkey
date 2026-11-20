@@ -1,4 +1,5 @@
 //! Typed desktop integration boundary. Native diagnostics never cross IPC.
+mod links;
 mod notifications;
 mod startup;
 
@@ -18,6 +19,9 @@ pub enum IntegrationError {
     StartupUpdateFailed,
     StartupUnconfirmed,
     NotificationSettingsUnavailable,
+    /// The address is not a web link, so it is not handed to the system.
+    LinkNotOpenable,
+    BrowserUnavailable,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
@@ -115,4 +119,17 @@ pub async fn open_notification_settings() -> Result<(), IntegrationError> {
     })
     .await
     .map_err(|_| IntegrationError::NotificationSettingsUnavailable)?
+}
+
+/// Opens a link the person clicked in a message in the default browser.
+#[tauri::command]
+#[specta::specta]
+pub async fn open_link(url: String) -> Result<(), IntegrationError> {
+    if !links::is_web_link(&url) {
+        return Err(IntegrationError::LinkNotOpenable);
+    }
+    tauri::async_runtime::spawn_blocking(move || open::that_detached(url))
+        .await
+        .map_err(|_| IntegrationError::BrowserUnavailable)?
+        .map_err(|_| IntegrationError::BrowserUnavailable)
 }

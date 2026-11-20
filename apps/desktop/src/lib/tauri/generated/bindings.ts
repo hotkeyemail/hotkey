@@ -53,6 +53,8 @@ export const commands = {
 	desktopSettings: (options?: InvokeOptions) => typedError<DesktopSettings_Serialize, IntegrationError>(__TAURI_INVOKE("desktop_settings", undefined, options)),
 	setLaunchAtLogin: (enabled: boolean, options?: InvokeOptions) => typedError<DesktopSettings_Serialize, IntegrationError>(__TAURI_INVOKE("set_launch_at_login", { enabled }, options)),
 	openNotificationSettings: (options?: InvokeOptions) => typedError<null, IntegrationError>(__TAURI_INVOKE("open_notification_settings", undefined, options)),
+	/**  Opens a link the person clicked in a message in the default browser. */
+	openLink: (url: string, options?: InvokeOptions) => typedError<null, IntegrationError>(__TAURI_INVOKE("open_link", { url }, options)),
 	appInfo: (options?: InvokeOptions) => __TAURI_INVOKE<AppInfo>("app_info", undefined, options),
 	openDeveloperTools: (options?: InvokeOptions) => typedError<null, DeveloperError>(__TAURI_INVOKE("open_developer_tools", undefined, options)),
 	inbox: (request: InboxRequest, options?: InvokeOptions) => typedError<Page_Serialize, CommandError>(__TAURI_INVOKE("inbox", { request }, options)),
@@ -571,7 +573,9 @@ export type InboxRequest = {
 	unreadOnly: boolean,
 };
 
-export type IntegrationError = { kind: "installedAppRequired" } | { kind: "startupUnavailable" } | { kind: "startupUpdateFailed" } | { kind: "startupUnconfirmed" } | { kind: "notificationSettingsUnavailable" };
+export type IntegrationError = { kind: "installedAppRequired" } | { kind: "startupUnavailable" } | { kind: "startupUpdateFailed" } | { kind: "startupUnconfirmed" } | { kind: "notificationSettingsUnavailable" } | 
+/**  The address is not a web link, so it is not handed to the system. */
+{ kind: "linkNotOpenable" } | { kind: "browserUnavailable" };
 
 /**
  *  What the three lanes of the request budget have done: the person's own work,

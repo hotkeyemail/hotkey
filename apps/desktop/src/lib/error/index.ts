@@ -84,6 +84,8 @@ const integrationMessages = {
     "Hotkey could not confirm the launch-at-login change. Refresh the setting before trying again.",
   notificationSettingsUnavailable:
     "System notification settings could not be opened. Open them from your system settings.",
+  linkNotOpenable: "Hotkey only opens web links from messages, so this link was not opened.",
+  browserUnavailable: "The link could not be opened in your browser. Try again.",
 } satisfies Record<IntegrationError["kind"], string>;
 
 export function describeIntegrationError(error: IntegrationError): string {

@@ -71,6 +71,7 @@
     "core:window:allow-internal-toggle-maximize",
     "allow-desktop-settings",
     "allow-set-launch-at-login",
-    "allow-open-notification-settings"
+    "allow-open-notification-settings",
+    "allow-open-link"
   ]
 }
