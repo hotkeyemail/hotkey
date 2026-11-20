@@ -13,6 +13,7 @@ export * from "./draft";
 export * from "./error";
 export * from "./folder";
 export * from "./forward";
+export * from "./google";
 export * from "./inbox";
 export * from "./info";
 export * from "./keyboard";
