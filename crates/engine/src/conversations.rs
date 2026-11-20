@@ -112,12 +112,13 @@ impl Engine {
                 let mut sources = self.readable_inboxes();
                 let mut selected = Vec::new();
                 for mut source in sources.drain(..) {
-                    if let Some(mailbox) = source
-                        .store
-                        .mailboxes()
-                        .await?
-                        .iter()
-                        .find(|mailbox| mailbox.role == Some(role))
+                    // An account that cannot read its mailboxes is left out of the page,
+                    // like one that cannot read mail at all.
+                    let Ok(mailboxes) = source.store.mailboxes().await else {
+                        continue;
+                    };
+                    if let Some(mailbox) =
+                        mailboxes.iter().find(|mailbox| mailbox.role == Some(role))
                     {
                         source.listed = ListedMailbox::Specific(mailbox.id);
                         selected.push(source);
