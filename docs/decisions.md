@@ -1768,9 +1768,11 @@ First implementation batch from the next desktop backlog:
   preferences default to true, including when reading an older preference file.
   Disabling images blocks image requests including CSS backgrounds; disabling
   remote styles blocks external stylesheets/imports while keeping embedded CSS.
-  The frame remounts when either policy changes. Parent CSP permits HTTPS images
-  and styles because `srcdoc` inherits it; the frame applies the tighter policy.
-  Scripts, connections, nested frames, forms, media and fonts remain denied in the
+  The frame remounts when either policy changes. Parent CSP permits HTTPS images,
+  styles and fonts because `srcdoc` inherits it; the frame applies the tighter policy.
+  Fonts embedded as `data:` are always allowed; HTTPS fonts (2026-11-20) load with
+  remote styles, since the stylesheets that declare them come from the same place.
+  Scripts, connections, nested frames, forms and media remain denied in the
   frame. The sandbox grants only `allow-scripts`, so one constant script can zoom mail
   wider than the frame out to fit and report the content height; it is allowed by
   SHA-256 in both the frame CSP and the app CSP,

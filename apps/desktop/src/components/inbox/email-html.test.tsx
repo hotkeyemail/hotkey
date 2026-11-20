@@ -49,6 +49,7 @@ for (const remoteImages of [false, true]) {
           ? "style-src &#x27;unsafe-inline&#x27; https:"
           : "style-src &#x27;unsafe-inline&#x27;&quot;",
       );
+      expect(markup).toContain(remoteStyles ? "font-src data: https:;" : "font-src data:;");
       expect(markup).toContain(`script-src &#x27;${FRAME_SCRIPT_HASH}&#x27;`);
       expect(markup).toContain("connect-src &#x27;none&#x27;");
       expect(markup).not.toContain("allow-same-origin");

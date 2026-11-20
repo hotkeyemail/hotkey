@@ -116,9 +116,10 @@ def run():
                     for css_path in ("/css", "/nested"):
                         assert (css_path in paths) == styles, (key, paths)
                     assert ("/css-background" in paths) == (images and styles), (key, paths)
-                    assert "/fetch" not in paths and "/font" not in paths, (key, paths)
+                    assert ("/font" in paths) == styles, (key, paths)
+                    assert "/fetch" not in paths, (key, paths)
             assert all(request["referer"] is None for request in REQUESTS)
-            print("PASS: WebKit resource matrix, redirects, CSS imports/backgrounds, hostile script/font denial, hashed height reporter, fit-to-width content height, attribute image sizes, dark-mode recoloring, link clicks reported without navigation, key presses reported to the app, opaque origin and no-referrer")
+            print("PASS: WebKit resource matrix, redirects, CSS imports/backgrounds, hostile script denial, fonts only with remote styles, hashed height reporter, fit-to-width content height, attribute image sizes, dark-mode recoloring, link clicks reported without navigation, key presses reported to the app, opaque origin and no-referrer")
         finally:
             server.shutdown()
             server.server_close()

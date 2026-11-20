@@ -155,8 +155,10 @@ export function EmailHtml({
   // Images embedded in the message arrive as data: URLs and are never remote requests.
   const images = remoteImages ? "data: https:" : "data:";
   const styles = remoteStyles ? "'unsafe-inline' https:" : "'unsafe-inline'";
+  // Remote fonts come with remote styles; fonts embedded in the message are always allowed.
+  const fonts = remoteStyles ? "data: https:" : "data:";
   const document = `<!doctype html><html><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src '${FRAME_SCRIPT_HASH}'; connect-src 'none'; img-src ${images}; media-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; font-src 'none'; style-src ${styles}">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src '${FRAME_SCRIPT_HASH}'; connect-src 'none'; img-src ${images}; media-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; font-src ${fonts}; style-src ${styles}">
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="x-dns-prefetch-control" content="off">
 <style>${FRAME_BASE_STYLE}</style>

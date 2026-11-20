@@ -41,7 +41,8 @@ export function PrivacySettings() {
           <div>
             <strong>Remote styles</strong>
             <p>
-              Load external stylesheets. Embedded formatting remains available when this is off.
+              Load external stylesheets and fonts. Embedded formatting remains available when this
+              is off.
             </p>
           </div>
           <Toggle
