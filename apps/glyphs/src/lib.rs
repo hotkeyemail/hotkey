@@ -3,18 +3,23 @@
 //! See `docs/glyphs-design.md`. Request domains and client addresses must never
 //! be logged or recorded in metrics.
 
+pub mod app;
 pub mod bimi;
 pub mod cache;
 pub mod clock;
+pub mod config;
 pub mod dmarc;
 pub mod dns;
 pub mod domain;
 pub mod fetch;
+pub mod http;
 pub mod limits;
 pub mod lookup;
 pub mod metrics;
+pub mod ops;
 mod providers;
 pub mod raster;
+pub mod serve;
 pub mod site;
 pub mod svg;
 #[doc(hidden)]
