@@ -7,6 +7,7 @@ pub mod bimi;
 pub mod dmarc;
 pub mod dns;
 pub mod domain;
+pub mod fetch;
 mod providers;
 pub mod raster;
 pub mod svg;
