@@ -1,5 +1,5 @@
-//! Transport for conversations: lists with one row per thread (for one mailbox or the
-//! unified Inbox), a thread's messages, thread-wide organizing and unread counts.
+//! Transport for conversations: lists with one row per thread (for one mailbox or a
+//! role merged across accounts), a thread's messages, thread-wide organizing and unread counts.
 //!
 //! Message content crosses here only in the shapes the list and the reader already
 //! use. The thread changes are the engine's ordinary per-message operations; the
@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use crate::commands::{CommandError, MailCoverage, Message, PagePosition};
+use crate::mailboxes::MailboxRole;
 use crate::message::MessageDetail;
 use crate::organize::{Change, OrganizeRequest};
 
@@ -27,6 +28,9 @@ pub enum ConversationScope {
     },
     /// The Inbox of every account, merged.
     UnifiedInbox,
+    /// One role of every account that has it, merged: the grouped sidebar's folders.
+    #[serde(rename_all = "camelCase")]
+    UnifiedRole { role: MailboxRole },
 }
 
 #[derive(Deserialize, Type)]
@@ -203,6 +207,9 @@ async fn query_conversation_page(
             mailbox: mailbox_id.map(MailboxId),
         },
         ConversationScope::UnifiedInbox => hotkey_engine::ConversationScope::UnifiedInbox,
+        ConversationScope::UnifiedRole { role } => {
+            hotkey_engine::ConversationScope::UnifiedRole(role.into())
+        }
     };
     let page = engine.conversation_page(engine_scope, page_request).await?;
     let coverage = scope_coverage(engine, request.scope).await?;
@@ -231,7 +238,7 @@ async fn scope_coverage(
 ) -> Result<SyncCoverage, CommandError> {
     let accounts = match scope {
         ConversationScope::Mailbox { account_id, .. } => vec![AccountId(account_id)],
-        ConversationScope::UnifiedInbox => engine
+        ConversationScope::UnifiedInbox | ConversationScope::UnifiedRole { .. } => engine
             .accounts()
             .into_iter()
             .filter(|account| account.capabilities.read_inbox)
@@ -321,6 +328,33 @@ mod tests {
             scope: ConversationScope::UnifiedInbox,
             ..inbox_request(0, limit)
         }
+    }
+
+    #[tokio::test]
+    async fn a_unified_role_merges_that_role_across_accounts()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mail = engine_with_mail(&[(1, 3), (2, 2)]).await?;
+        let engine = &mail.engine;
+        let by_role = |role| ConversationPageRequest {
+            scope: ConversationScope::UnifiedRole { role },
+            ..unified_request(10)
+        };
+
+        let inbox = query_conversation_page(engine, by_role(MailboxRole::Inbox))
+            .await
+            .map_err(|_| "the unified Inbox by role")?;
+        let unified = query_conversation_page(engine, unified_request(10))
+            .await
+            .map_err(|_| "the unified Inbox")?;
+        let trash = query_conversation_page(engine, by_role(MailboxRole::Trash))
+            .await
+            .map_err(|_| "the unified Trash")?;
+
+        assert_eq!(inbox.total, 5);
+        assert_eq!(inbox.total, unified.total);
+        assert_eq!(trash.total, 0);
+        assert!(trash.conversations.is_empty());
+        Ok(())
     }
 
     #[tokio::test]
@@ -481,6 +515,14 @@ mod tests {
     fn scopes_use_the_documented_wire_format() -> Result<(), serde_json::Error> {
         let unified: ConversationScope = serde_json::from_str(r#"{"kind":"unifiedInbox"}"#)?;
         assert_eq!(unified, ConversationScope::UnifiedInbox);
+        let by_role: ConversationScope =
+            serde_json::from_str(r#"{"kind":"unifiedRole","role":"sent"}"#)?;
+        assert_eq!(
+            by_role,
+            ConversationScope::UnifiedRole {
+                role: MailboxRole::Sent
+            }
+        );
         let mailbox: ConversationScope =
             serde_json::from_str(r#"{"kind":"mailbox","accountId":2,"mailboxId":null}"#)?;
         assert_eq!(

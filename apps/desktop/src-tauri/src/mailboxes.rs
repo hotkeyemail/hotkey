@@ -11,7 +11,7 @@ use specta::Type;
 
 use crate::commands::{CommandError, Page, PagePosition, page_response};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Type)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub enum MailboxRole {
     Inbox,
@@ -36,6 +36,21 @@ impl From<Role> for MailboxRole {
             Role::Archive => Self::Archive,
             Role::All => Self::All,
             Role::Starred => Self::Starred,
+        }
+    }
+}
+
+impl From<MailboxRole> for Role {
+    fn from(role: MailboxRole) -> Self {
+        match role {
+            MailboxRole::Inbox => Self::Inbox,
+            MailboxRole::Sent => Self::Sent,
+            MailboxRole::Drafts => Self::Drafts,
+            MailboxRole::Trash => Self::Trash,
+            MailboxRole::Spam => Self::Spam,
+            MailboxRole::Archive => Self::Archive,
+            MailboxRole::All => Self::All,
+            MailboxRole::Starred => Self::Starred,
         }
     }
 }

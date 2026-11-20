@@ -414,14 +414,18 @@ export type ConversationScope_Deserialize =
 /**  One account's mailbox; its Inbox when `mailbox_id` is absent. */
 { kind: "mailbox"; accountId: number; mailboxId?: number | null } | 
 /**  The Inbox of every account, merged. */
-{ kind: "unifiedInbox" };
+{ kind: "unifiedInbox" } | 
+/**  One role of every account that has it, merged: the grouped sidebar's folders. */
+{ kind: "unifiedRole"; role: MailboxRole };
 
 /**  Which conversations a list shows. */
 export type ConversationScope_Serialize = 
 /**  One account's mailbox; its Inbox when `mailbox_id` is absent. */
 { kind: "mailbox"; accountId: number; mailboxId: number | null } | 
 /**  The Inbox of every account, merged. */
-{ kind: "unifiedInbox" };
+{ kind: "unifiedInbox" } | 
+/**  One role of every account that has it, merged: the grouped sidebar's folders. */
+{ kind: "unifiedRole"; role: MailboxRole };
 
 /**
  *  A list row for a thread: its newest message in the listed mailbox and the thread's
@@ -1108,7 +1112,9 @@ export type ShortcutCommandId = "exitSettings" | "listTop" | "toggleSidebar" | "
  */
 "search" | "next" | "previous" | "first" | "last" | "reply" | "replyAll" | "forward" | "star" | "archive" | "trash" | 
 /**  Reports the selected message as spam, or, in Spam, marks it as not spam. */
-"spam" | "toggleRead" | "markRead" | "markUnread" | "undo" | "syncNow" | "send" | "toggleBold" | "toggleItalic" | "insertLink" | "toggleInlineCode" | "toggleBulletedList" | "toggleNumberedList" | "toggleQuote" | "indentListItem" | "outdentListItem";
+"spam" | "toggleRead" | "markRead" | "markUnread" | "undo" | "syncNow" | 
+/**  Pauses background downloading, or resumes it. */
+"toggleDownloads" | "send" | "toggleBold" | "toggleItalic" | "insertLink" | "toggleInlineCode" | "toggleBulletedList" | "toggleNumberedList" | "toggleQuote" | "indentListItem" | "outdentListItem";
 
 export type ShortcutConfig = {
 	version: number,

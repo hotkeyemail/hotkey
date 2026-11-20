@@ -127,6 +127,13 @@ export const catalog: Command[] = [
     repeat: false,
   },
   {
+    id: "toggleDownloads",
+    title: "Pause or resume downloading",
+    aliases: ["pause", "resume", "downloads"],
+    contexts: ["global"],
+    repeat: false,
+  },
+  {
     id: "send",
     title: "Send message",
     contexts: ["compose"],
