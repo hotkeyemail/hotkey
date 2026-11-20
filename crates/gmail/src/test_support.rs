@@ -91,6 +91,8 @@ enum Reply {
     },
     /// Reads the request, then closes the connection without answering.
     Disconnect,
+    /// Lets a test cancel the caller before a pending response reaches the adapter.
+    HoldThrottle(mpsc::Receiver<()>),
 }
 
 /// A [`Gmail`] pointed at a scripted local server.
@@ -226,14 +228,22 @@ fn answer(
     };
     let reply = if limited { &limited_reply } else { reply };
     sender.send(request).expect("receiver is open");
-    if let Reply::Respond { status, body } = reply {
-        write!(
-            stream,
-            "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-            body.len()
-        )
-        .expect("test response");
-    }
+    let (status, body) = match reply {
+        Reply::Respond { status, body } => (*status, *body),
+        Reply::HoldThrottle(release) => {
+            release
+                .recv_timeout(Duration::from_secs(5))
+                .expect("throttle released");
+            ("429 Too Many Requests", "{}")
+        }
+        Reply::Disconnect => return,
+    };
+    write!(
+        stream,
+        "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )
+    .expect("test response");
 }
 
 /// Records, without answering, any connection made shortly after the script ends.
@@ -357,6 +367,30 @@ mod emulator_tests {
         assert!(!quota.admit(Duration::from_secs(59), 1));
         assert!(quota.admit(Duration::from_secs(60), 20));
     }
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_cancelled_request_still_reports_throttling_to_the_budget() {
+        let (release, held) = mpsc::channel();
+        let fake = FakeGmail::start_with(true, vec![Reply::HoldThrottle(held)]);
+        let gmail = fake.gmail.clone();
+        let request = tokio::spawn(async move { gmail.current_cursor("account").await });
+        fake.requests
+            .recv_timeout(Duration::from_secs(5))
+            .expect("request is in flight");
+        request.abort();
+        assert!(request.await.expect_err("request cancelled").is_cancelled());
+        release.send(()).expect("server waiting");
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while fake.gmail.request_metrics().throttled == 0 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("blocking request finished");
+        assert_eq!(fake.gmail.limits.budget.snapshot().throttles, 1);
+        assert!(fake.gmail.limits.budget.snapshot().paused);
+        assert!(fake.finish().is_empty(), "read retry was cancelled");
+    }
+
     /// The emulated quota answers 429 once it is spent, and a throttled read is
     /// attempted four times in all, so the counters see every attempt.
     #[tokio::test(start_paused = true)]

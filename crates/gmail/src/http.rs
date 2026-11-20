@@ -288,7 +288,8 @@ impl Gmail {
         let url = format!("{}{path}", self.root);
         let metrics = Arc::clone(&self.metrics);
         // Blocking HTTP stays off the async workers.
-        let completed = tokio::task::spawn_blocking(move || {
+        let limits = Arc::clone(&self.limits);
+        tokio::task::spawn_blocking(move || {
             // A cancelled caller can drop its future while this call finishes, so the
             // places live with the HTTP call rather than with the caller.
             let _slots = slots;
@@ -334,6 +335,11 @@ impl Gmail {
                         Err(RequestFailure::Forbidden(ProviderError::Temporary))
                     ));
             measurement.throttled = throttled;
+            // The request can outlive its caller, including when a sync lane is
+            // preempted. Record throttling before releasing the request slots.
+            if throttled {
+                limits.budget.report_throttled(retry_after);
+            }
             if let Err(failure) = classified {
                 return Completed {
                     result: Err(failure),
@@ -354,11 +360,7 @@ impl Gmail {
             }
         })
         .await
-        .unwrap_or_else(|_| Completed::failed(RequestFailure::NoResponse));
-        if let Some(throttled) = &completed.throttle {
-            self.limits.budget.report_throttled(throttled.retry_after);
-        }
-        completed
+        .unwrap_or_else(|_| Completed::failed(RequestFailure::NoResponse))
     }
 }
 
