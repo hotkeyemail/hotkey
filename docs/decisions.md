@@ -1936,3 +1936,60 @@ earlier "unified is the default for multiple accounts".**
   Base Lyra registry snapshots (see
   [dependency approvals](dependency-approvals.md#shadcn-tooltip-and-collapsible--2026-11-20)).
 
+
+## Labels as folders and Gmail system labels — 2026-11-20
+
+Accepted after a design interview. It resolves the sidebar for accounts with many
+labels (Superhuman namespaces, Gmail categories, star variants) without hiding
+anything from the person. Nothing is implemented yet; the work is split into the
+pull requests listed at the end.
+
+- **A label is a folder.** Every Gmail user label is a folder and `/` nests them.
+  Chips for labels are not part of the product; rows show only the star colour.
+- **Order and names.** Basic folders (Inbox, Starred, Sent, Drafts, Spam, Trash), then
+  the categories, then the user folders. The tree shows leaf names, nested levels start
+  collapsed and the expand state is remembered per account. The label picker and the
+  palette show full paths (`Clients/Acme/Invoices`) with fuzzy matching, and the palette
+  reaches every folder, hidden ones included.
+- **A parent includes its descendants**, matching Gmail's `label:a` search. A parent
+  with no label of its own is shown virtually and opens the union of its children.
+- **Unread counts** appear on the Inbox and on user folders when above zero, and a
+  parent counts its descendants. Categories show no count.
+- **Hidden labels.** A path segment that starts with `[` and ends with `]`
+  (`[Superhuman]/AI/Respond`) is hidden from the sidebar and the label picker. Whole
+  segments only, so `Work [old]` stays. `IMPORTANT` and `CHAT` start hidden, and star
+  labels are never folders. Hidden labels stay synchronized and reachable through the
+  palette. Settings → Labels splits into Folders and Hidden with a show or hide toggle
+  per label and "Show all hidden". Overrides are saved per account, keyed by the
+  provider's label reference so a rename keeps them, in the Rust-owned preferences.
+- **Categories.** Social, Promotions, Updates and Forums use Gmail's tab names and
+  order. There is no Personal or Primary entry: the Inbox plays that role and stays the
+  full `INBOX` label. A category folder is a filtered Inbox view (the category label
+  **and** in the Inbox), so archiving a message removes it from its category. User
+  folders remain plain label membership and keep archived mail; do not align the two.
+  Defaults: Social is a green people icon, Promotions a blue tag, Updates an orange bell
+  and Forums purple chat bubbles, with theme-token colours and icons from the existing
+  set in `packages/ui`. Category folders are views only: they are not offered as
+  "Move to" or "Add label" targets, which keeps the existing rule that only `Label_`
+  labels are written.
+- **Stars and colours.** One Starred folder includes every star variant and rows show
+  the star's colour. Colour filtering is a palette action (`star:red`). Choosing a star
+  colour is a later feature. User labels show their Gmail colour on the folder icon,
+  read-only; editing label colours stays open.
+- **Move versus add.** "Move to" applies the label and archives from the Inbox; "Add
+  label" keeps the message in the Inbox. Both use the label picker.
+- **Boundaries.** The Gmail adapter maps `CATEGORY_*` and the star labels to neutral
+  kinds, and the engine carries the kind, the label path and the colour. Desktop `lib/`
+  owns the icon and colour table, the bracket rule and the tree building as tested pure
+  functions. Preferences persist overrides and expand state.
+- **Accounts.** Categories merge across Gmail accounts in the grouped layout the way
+  Spam does. User folders never merge, because the same name can mean different things
+  in two accounts, so they stay in the by-account layout only.
+- **Open fact.** Whether starring with a colour also applies `STARRED` is unverified:
+  Google's documentation names only `STARRED`, and the colour names appear there only as
+  search operators. Check it against a development account with `users.labels.list` and
+  a few starred messages before the Starred query is written.
+- **Delivery.** (1) This decision and the roadmap items. (2) Engine and Gmail adapter:
+  neutral kinds, label paths, read-only colours, the filtered category query and the
+  unified category scope. (3) Desktop folder tree, bracket rule, icon table and
+  persisted overrides. (4) Palette and label picker with full-path search.
