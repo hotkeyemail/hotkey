@@ -19,7 +19,6 @@ mod preference_storage;
 mod quit_flush;
 mod reply;
 mod search;
-mod shortcut_config;
 mod shortcuts;
 mod storage_events;
 mod sync_control;

@@ -1,12 +1,15 @@
-//! Desktop shortcut preference schema. Keyboard context and resolution stay in the UI.
+//! The shortcut settings schema and its validation. Keyboard context and resolution
+//! stay in the interface.
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
-use specta::Type;
 
-use crate::shortcuts::ShortcutStorageError;
+mod store;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, Type)]
+pub use store::{ShortcutError, load, save};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub enum ShortcutCommandId {
     ExitSettings,
@@ -60,7 +63,8 @@ pub enum ShortcutCommandId {
     OutdentListItem,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub enum ShortcutPreset {
     Superhuman,
@@ -68,7 +72,8 @@ pub enum ShortcutPreset {
     Outlook,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(deny_unknown_fields)]
 pub struct ShortcutOverrides {
     pub superhuman: BTreeMap<ShortcutCommandId, Vec<String>>,
@@ -76,7 +81,8 @@ pub struct ShortcutOverrides {
     pub outlook: BTreeMap<ShortcutCommandId, Vec<String>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ShortcutConfig {
     pub version: u8,
@@ -92,9 +98,9 @@ const RETIRED_FILTER_COMMAND: &str = "filter";
 impl ShortcutConfig {
     /// Reads saved settings, moving bindings saved under the retired `filter`
     /// command to `search` so a person's choice for the `/` key survives.
-    pub fn from_stored_json(json: &str) -> Result<Self, ShortcutStorageError> {
+    pub fn from_stored_json(json: &str) -> Result<Self, ShortcutError> {
         let mut stored: serde_json::Value =
-            serde_json::from_str(json).map_err(|_| ShortcutStorageError::InvalidConfig)?;
+            serde_json::from_str(json).map_err(|_| ShortcutError::InvalidConfig)?;
         let presets = stored
             .get_mut("overrides")
             .and_then(serde_json::Value::as_object_mut);
@@ -107,14 +113,14 @@ impl ShortcutConfig {
                 commands.entry("search").or_insert(bindings);
             }
         }
-        serde_json::from_value(stored).map_err(|_| ShortcutStorageError::InvalidConfig)
+        serde_json::from_value(stored).map_err(|_| ShortcutError::InvalidConfig)
     }
 
     /// Validate persisted schema invariants independently of the browser.
     /// Conflicts remain editable: UI resolution disables ambiguous bindings.
-    pub fn validate(&self) -> Result<(), ShortcutStorageError> {
+    pub fn validate(&self) -> Result<(), ShortcutError> {
         if self.version != 1 {
-            return Err(ShortcutStorageError::InvalidConfig);
+            return Err(ShortcutError::InvalidConfig);
         }
         for overrides in [
             &self.overrides.superhuman,
@@ -123,7 +129,7 @@ impl ShortcutConfig {
         ] {
             for bindings in overrides.values() {
                 if bindings.len() > 8 || bindings.iter().any(|binding| !valid_binding(binding)) {
-                    return Err(ShortcutStorageError::InvalidConfig);
+                    return Err(ShortcutError::InvalidConfig);
                 }
             }
         }
@@ -235,10 +241,7 @@ mod tests {
     fn rejects_unsupported_versions_and_unbounded_or_malformed_bindings() {
         let mut preferences = config();
         preferences.version = 2;
-        assert_eq!(
-            preferences.validate(),
-            Err(ShortcutStorageError::InvalidConfig)
-        );
+        assert_eq!(preferences.validate(), Err(ShortcutError::InvalidConfig));
         preferences.version = 1;
         for invalid in [
             "",
@@ -256,7 +259,7 @@ mod tests {
                 .insert(ShortcutCommandId::Compose, vec![invalid.into()]);
             assert_eq!(
                 preferences.validate(),
-                Err(ShortcutStorageError::InvalidConfig),
+                Err(ShortcutError::InvalidConfig),
                 "{invalid}"
             );
         }
@@ -264,10 +267,7 @@ mod tests {
             .overrides
             .superhuman
             .insert(ShortcutCommandId::Compose, vec!["c".into(); 9]);
-        assert_eq!(
-            preferences.validate(),
-            Err(ShortcutStorageError::InvalidConfig)
-        );
+        assert_eq!(preferences.validate(), Err(ShortcutError::InvalidConfig));
     }
 
     #[test]

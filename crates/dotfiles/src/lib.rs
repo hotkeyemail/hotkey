@@ -10,10 +10,12 @@
 //!   without dropping their comments, ordering or unrelated keys.
 //! - [`paths`] decides which directory holds the files.
 //! - [`preferences`] is the settings schema, its limits and its store.
+//! - [`shortcuts`] is the shortcut settings schema and its storage.
 pub mod document;
 pub mod file;
 pub mod paths;
 pub mod preferences;
+pub mod shortcuts;
 
 #[cfg(test)]
 mod test_support;
