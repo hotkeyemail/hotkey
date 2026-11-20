@@ -4,8 +4,8 @@ mod common;
 
 use common::{FULL_ACCESS, TestEngine, TestResult, label_mailboxes, profile, synthetic_message};
 use hotkey_engine::{
-    AccountId, Category, ConversationPage, ConversationScope, Engine, Error, MailboxId,
-    MailboxKind, NewMailbox, NewMessage, PageRequest, StarColor,
+    AccountId, Category, Change, Command, ConversationPage, ConversationScope, Engine, Error,
+    MailboxId, MailboxKind, MessageTarget, NewMailbox, NewMessage, Outcome, PageRequest, StarColor,
 };
 
 const ACCOUNT: AccountId = AccountId(1);
@@ -297,5 +297,55 @@ async fn kinds_and_colors_are_stored_and_updated_by_provider_reference() -> Test
         .ok_or("the star")?;
     assert_eq!(star.kind, MailboxKind::Star(StarColor::Red));
     assert_eq!(star.color, None);
+    Ok(())
+}
+
+#[tokio::test]
+async fn categories_and_colored_stars_are_not_labels_a_person_applies() -> TestResult {
+    let test = TestEngine::new();
+    let ids = open_with(
+        &test,
+        ACCOUNT,
+        &[
+            category(Category::Promotions, "CATEGORY_PROMOTIONS"),
+            NewMailbox {
+                name: "RED_STAR".into(),
+                provider_ref: Some("RED_STAR".into()),
+                kind: MailboxKind::Star(StarColor::Red),
+                ..NewMailbox::default()
+            },
+            label("Receipts", "Label_1"),
+        ],
+    )
+    .await?;
+    let [inbox, _, promotions, red_star, receipts] = ids[..] else {
+        return Err("five mailboxes".into());
+    };
+    let message_id = test
+        .engine
+        .add_messages(ACCOUNT, &[message(10, &[inbox])])
+        .await?[0];
+    let target = MessageTarget {
+        account_id: ACCOUNT,
+        message_id,
+    };
+
+    for refused in [promotions, red_star] {
+        for change in [Change::AddLabel(refused), Change::MoveToMailbox(refused)] {
+            let result = test.engine.execute(Command { target, change }).await;
+            assert!(matches!(result, Err(Error::OrganizeUnavailable)));
+        }
+    }
+    // An ordinary label still works, and moving to it leaves the Inbox.
+    let outcome = test
+        .engine
+        .execute(Command {
+            target,
+            change: Change::MoveToMailbox(receipts),
+        })
+        .await?;
+    assert!(matches!(outcome, Outcome::Recorded { .. }));
+    let moved = test.engine.message(ACCOUNT, message_id).await?;
+    assert_eq!(moved.mailboxes, [receipts]);
     Ok(())
 }

@@ -18,6 +18,7 @@ struct MailboxRow {
 struct RoleRow {
     mailbox_id: i64,
     role: Option<String>,
+    kind: Option<String>,
 }
 
 fn role_mailboxes_from_rows(rows: Vec<RoleRow>) -> Result<RoleMailboxes, StoreError> {
@@ -33,6 +34,11 @@ fn role_mailboxes_from_rows(rows: Vec<RoleRow>) -> Result<RoleMailboxes, StoreEr
             Some(Role::Sent | Role::Drafts | Role::All) => {
                 roles.other_roles.insert(id);
             }
+            // A provider's own bookkeeping label (a category, a colored star) is not
+            // one the person applies, whatever the provider would accept.
+            None if row.kind.is_some() => {
+                roles.other_roles.insert(id);
+            }
             None => {}
         }
     }
@@ -44,7 +50,8 @@ pub(super) async fn role_mailboxes(
 ) -> Result<RoleMailboxes, StoreError> {
     let rows = sqlx::query_as!(
         RoleRow,
-        "SELECT mailbox_id, role FROM mailboxes WHERE role IS NOT NULL"
+        "SELECT mailbox_id, role, kind FROM mailboxes
+         WHERE role IS NOT NULL OR kind IS NOT NULL"
     )
     .fetch_all(connection)
     .await?;

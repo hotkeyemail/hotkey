@@ -90,8 +90,8 @@ pub(crate) struct RoleMailboxes {
     pub trash: Option<MailboxId>,
     pub spam: Option<MailboxId>,
     pub starred: Option<MailboxId>,
-    /// Mailboxes with any other role (Sent, Drafts, All). They are the
-    /// provider's own, never labels a person applies.
+    /// Mailboxes with any other role (Sent, Drafts, All) or a kind (categories, colored
+    /// stars). They are the provider's own, never labels a person applies.
     pub other_roles: BTreeSet<MailboxId>,
 }
 
