@@ -410,13 +410,15 @@ polling. Record remaining limitations before inviting testers.
 Design: [glyphs-design.md](glyphs-design.md). Dependencies are proposed in
 [glyphs-dependencies.md](glyphs-dependencies.md) and need explicit approval first.
 
-- [ ] `apps/glyphs` in Rust: domain validation, mailbox-provider list, DMARC and BIMI
+- [x] `apps/glyphs` in Rust: domain validation, mailbox-provider list, DMARC and BIMI
   lookup, SVG Tiny PS validation and rasterization, site-icon discovery, 128×128 PNG
   normalization, bounded in-memory cache, outbound SSRF limits, the `Hotkey Email/`
-  User-Agent wall and rate limiting, tested with fake DNS, fetcher and clock.
-- [ ] Ops listener: health, anonymous aggregate metrics and the dashboard, loopback by
+  User-Agent wall and rate limiting, tested with fake DNS, fetcher and clock. Implemented
+  on 2026-11-21; a manual run against real sites worked for BIMI and site icons.
+- [x] Ops listener: health, anonymous aggregate metrics and the dashboard, loopback by
   default and token-protected otherwise.
-- [ ] Document the privacy cost, configuration and local run instructions.
+- [x] Document the privacy cost, configuration and local run instructions
+  ([app README](../apps/glyphs/README.md)).
 - [ ] Desktop client: fetcher and cache, an opt-out Privacy toggle with onboarding
   disclosure, showing an icon only for messages that passed authentication, and the
   avatar UI. Needs its own decisions (where it fetches from, the CSP or IPC path).

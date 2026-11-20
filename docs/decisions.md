@@ -1990,3 +1990,30 @@ a proposal in [glyphs-dependencies.md](glyphs-dependencies.md) and none is appro
   keys on a hash of the full address, so it would tell a third party a per-person
   identifier and not only a company domain. It needs its own decision and setting and
   probably a different path from Glyphs.
+
+### Glyphs implementation notes — 2026-11-21
+
+The server is implemented in `apps/glyphs` (see the [app README](../apps/glyphs/README.md)).
+Decisions made while building it:
+
+- **Dashboard access.** The dashboard page is static and holds no data, so it and `/healthz`
+  are open on the ops listener; the bearer token protects `/metrics`, and the page asks for
+  it (kept in memory only) when the server answers `401`. `/metrics?window=<seconds>`
+  limits the history returned, and every history row carries every column so the single
+  range control can scope all panels.
+- **Pages are cut, not refused.** A page longer than 256 KiB is read up to the cap and
+  searched for icon links; images and logos over their caps are still refused.
+- **Site results are shared across subdomains** through a second cache keyed by the
+  registrable domain, so a sender's many subdomains cost one page fetch.
+- **DNS.** The system configuration is the default. `GLYPHS_DNS_SERVERS` names resolvers
+  explicitly; there is deliberately no silent fallback to a third-party resolver, which
+  would see every sender domain.
+- **Live run.** A manual run against real sites on 2026-11-21 produced correct icons for
+  github.com, paypal.com and linear.app (two through BIMI, one through a site icon) and
+  for stripe.com, cnn.com, slack.com and dropbox.com (one through BIMI, the rest through
+  site icons), mapped `mail.stripe.com` to `stripe.com`, and answered `404` for gmail.com
+  and a nonexistent domain. The split by source comes from the anonymous metrics, which
+  by design do not say which domain used which. It also found three defects the fakes could not
+  (native TLS not selected, large pages refused, subdomains refetching), all fixed with
+  regression tests. This is a development check, not production acceptance: no deployment,
+  load, hostile-site or long-running evidence exists yet.

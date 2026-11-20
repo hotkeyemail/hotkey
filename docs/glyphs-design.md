@@ -132,7 +132,7 @@ outbound-work limit.
 On the registrable domain:
 
 1. Fetch `https://<domain>/`, falling back to `http://` only if the HTTPS connection
-   fails. Read at most 256 KiB and tokenize it for `<link rel>` values containing
+   fails. Read the first 256 KiB (a longer page is cut, not refused) and tokenize it for `<link rel>` values containing
    `icon` (`icon`, `shortcut icon`, `apple-touch-icon`, `apple-touch-icon-precomposed`)
    and a `<base href>`. Resolve each `href` against the final page URL.
 2. Order candidates by declared `sizes` (largest first; `apple-touch-icon` assumed
@@ -169,6 +169,8 @@ check on a specific message. v1 does neither:
 
 State is in memory, bounded by entry count and bytes, and a restart simply refills it.
 
+- **Site results by registrable domain:** the site-icon step is remembered separately per
+  registrable domain, so the many subdomains one sender uses cost a single page fetch.
 - **One in-flight lookup per domain:** a burst for one domain makes one upstream
   attempt; later waiters share its result. The lock is released before awaiting.
 - **Answer cache:** a bounded LRU of PNGs and known misses. Hits live 7 days and
@@ -196,8 +198,10 @@ page loads, icon candidates and each redirect, passes the same policy:
 - At most three redirects. Each is followed manually and re-validated from scratch,
   with no downgrade to other schemes. The client does not honor proxy environment
   variables.
-- About 3 s to connect and 5 s total per fetch, a 256 KiB cap on pages, 1 MiB on
-  images and 32 KiB on BIMI logos, enforced while reading rather than after.
+- About 3 s to connect and 5 s total per fetch, a 256 KiB cap on pages (the prefix is
+  kept), 1 MiB on images and 32 KiB on BIMI logos (a larger body is refused), enforced
+  while reading rather than after. TLS is OpenSSL or the platform's own through
+  `native-tls`, selected explicitly.
 - Decoded images are capped by pixel count before allocation; output is always
   re-encoded.
 - Global and per-domain concurrency limits on outbound work and rasterization. Excess
@@ -246,11 +250,14 @@ public listener's address:
 | Path | Content |
 | --- | --- |
 | `/healthz` | `200` when the process serves, with no body detail. |
-| `/metrics` | JSON snapshot of the aggregates below and their recent history. |
-| `/` | A self-contained dashboard page. |
+| `/metrics` | JSON snapshot of the aggregates below and their recent history. `?window=<seconds>` limits the history returned (default and maximum 7 days). |
+| `/` | A self-contained dashboard page. It is static and holds no data. |
 
 The server refuses to start with a non-loopback ops address unless a bearer token is
-configured, compares it in constant time, and sets no cookie or CORS header.
+configured, compares it in constant time, and sets no cookie or CORS header. The token
+protects `/metrics`, the only path that returns data. `/healthz` and the static
+dashboard page are open, so a browser can load the page and then ask for the token,
+which it keeps only in memory.
 
 ### Anonymous metrics
 
@@ -273,9 +280,12 @@ reset on restart; a scraper may read the same JSON for longer retention.
 ### Dashboard
 
 The page is a single embedded HTML file that polls `/metrics`, draws inline SVG charts
-and loads no script, font or style from outside. It shows request rate and outcome mix,
-cache hit ratio, source mix, failure categories, latency distribution, cache size and
-client versions. It adds no dependency.
+and loads no script, font or style from outside (its content security policy allows
+none). One range control (1 hour, 6 hours, 24 hours, 7 days) scopes every panel: summary
+tiles (requests, icons served, cache hit rate, answers within 250 ms, current cache
+size), requests over time stacked by outcome, and bars for response time, answer source,
+lookup problems and client versions. Each panel has a table view, text is built with
+`textContent`, and the palette is validated for light and dark. It adds no dependency.
 
 ### Logging
 
@@ -293,9 +303,15 @@ secret in the repository:
 | Ops bind address and bearer token | `127.0.0.1:8081`, no token |
 | Client product token | `Hotkey Email/` |
 | Outbound contact URL | none (the User-Agent omits it) |
-| Cache bounds | entries and bytes, with conservative defaults |
+| DNS servers | the system configuration (`GLYPHS_DNS_SERVERS` names explicit resolvers; there is deliberately no silent fallback to a third-party resolver, which would see every domain) |
+| Cache bounds | 50,000 entries and 256 MiB, per cache (answers and site results) |
 | Trusted-proxy header | none (peer address) |
-| Rate, concurrency, timeout and size limits | the values above, overridable |
+| Rate limit | 120 requests per client per minute, 100,000 clients tracked |
+| Lookups and connections | 32 concurrent upstream lookups, 1,024 connections per listener |
+| Fetch and DNS timeouts | 3 s connect, 5 s total, 3 s DNS |
+
+Every setting is a `GLYPHS_*` environment variable with a matching `--flag`; see the
+[app README](../apps/glyphs/README.md).
 
 ## Modules and seams
 
@@ -318,6 +334,9 @@ apps/glyphs/
     cache.rs       # bounded answer and failure cache
     limits.rs      # rate limiter and concurrency limits
     http.rs        # public listener, wall and routing
+    serve.rs       # shared HTTP/1.1 server loop, limits and shutdown
+    app.rs         # composition of the production providers and both listeners
+    testing.rs     # fake DNS and fetch providers
     ops.rs         # ops listener, token check and dashboard
     metrics.rs     # closed metric types and bucket history
     clock.rs       # time seam

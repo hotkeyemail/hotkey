@@ -8,6 +8,16 @@ was 66). Nothing was upgraded. It serves the
 2026-11-20 from crates.io, the RustSec advisory database (shallow clone dated
 2026-11-20) and a throwaway project outside the repository on the pinned Rust 1.100.0.
 
+## Adoption notes (2026-11-21)
+
+Adopted at exactly the pins below. Measured on the real lockfile: **62 packages added**
+across all platforms and **169 crates** in the macOS compiled graph, as estimated. Two
+facts the proposal could not show: `ureq` must be told to use native TLS explicitly (it
+defaults to Rustls, which is not compiled in, so every HTTPS fetch failed until a live
+run exposed it), and `hickory-resolver`'s system-configuration reader fails on hosts whose
+resolvers use scoped link-local addresses, so the server also takes an explicit
+`GLYPHS_DNS_SERVERS` list. Neither changes the dependency set.
+
 ## Need
 
 Glyphs turns a sender domain into a safe 128×128 PNG. The workspace already has an
