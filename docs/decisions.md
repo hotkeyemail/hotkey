@@ -1771,14 +1771,23 @@ First implementation batch from the next desktop backlog:
   The frame remounts when either policy changes. Parent CSP permits HTTPS images
   and styles because `srcdoc` inherits it; the frame applies the tighter policy.
   Scripts, connections, nested frames, forms, media and fonts remain denied in the
-  frame. The sandbox grants only `allow-scripts`, so one constant script can report
-  the content height; it is allowed by SHA-256 in both the frame CSP and the app CSP,
+  frame. The sandbox grants only `allow-scripts`, so one constant script can zoom mail
+  wider than the frame out to fit and report the content height; it is allowed by
+  SHA-256 in both the frame CSP and the app CSP,
   and every other script, including a hostile one in the message, is denied. The frame
   stays opaque-origin; no same-origin, popup, form or navigation grants. The parent
   accepts a bounded numeric height only from that frame's window, so a long message
   scrolls with the reader as one page.
   Privacy copy describes tracking exposure and settings show sanitized save errors.
   HTML bodies have no plain-text switch; plain text remains the fallback when a message has no HTML.
+- **HTML presentation:** mail renders on a white canvas in the column under the message
+  header, with no added gutter, so its text lines up with the header at every window
+  width and template backgrounds stay inside the column. In dark mode the canvas is an
+  inset light sheet; recoloring mail for dark mode is not implemented. The document
+  always takes its content height, including for templates that set `height:100%`, and
+  inert anchors keep a link color and underline so messages read as they do elsewhere.
+  Only images outside tables are fitted to the frame, and a lone `height` attribute is
+  honored; templates size icons and logos that way.
 - **Notices:** organizing reminders expire after eight seconds, including across
   mailbox remounts. Replacement cancels the older timer and a generation guard
   prevents stale timers clearing a repeated identical action. Archive and send

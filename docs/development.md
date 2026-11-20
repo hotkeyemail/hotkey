@@ -598,6 +598,9 @@ Xcode's macOS 15.5 SDK and Swift 6.1.2. All four image/style combinations enforc
 image loads, image redirects, embedded CSS backgrounds, external stylesheets,
 CSS imports and external CSS backgrounds independently. Hostile scripts and fonts were
 blocked, the frame had an opaque origin, its hashed height reporter delivered messages to the parent, and no observed request sent a referrer.
+A layout fixture stretches the page to the viewport with content three times wider than
+its frame; the reported height must be the zoomed-out content height. Another sizes an
+image only by its `height` attribute, which must be kept.
 Both disabled produced no resource requests. The initial harness compiler/SDK
 mismatch was resolved by selecting the matching Xcode compiler and SDK explicitly.
 

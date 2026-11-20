@@ -80,12 +80,16 @@ def run():
                 print(result.stderr)
                 raise SystemExit(result.returncode)
             lines = result.stdout.strip().splitlines()
-            assert len(lines) == 4, "Each resource-policy combination must finish"
+            assert len(lines) == 6, "Each resource-policy combination and layout case must finish"
+            states = {}
             for line in lines:
-                _key, state = line.split(" ", 1)
+                key, state = line.split(" ", 1)
                 state = json.loads(state)
+                states[key] = state
                 assert state["isolated"] and not state["scriptRan"] and state["framePresent"]
                 assert state["heights"] > 0, "the frame must report its height"
+            assert abs(states["layout"]["lastHeight"] - 2000 / 3) <= 2, states["layout"]
+            assert 40 <= states["image-height"]["lastHeight"] <= 50, states["image-height"]
             for images in [False, True]:
                 for styles in [False, True]:
                     key = f"{str(images).lower()}-{str(styles).lower()}"
@@ -98,7 +102,7 @@ def run():
                     assert ("/css-background" in paths) == (images and styles), (key, paths)
                     assert "/fetch" not in paths and "/font" not in paths, (key, paths)
             assert all(request["referer"] is None for request in REQUESTS)
-            print("PASS: WebKit resource matrix, redirects, CSS imports/backgrounds, hostile script/font denial, hashed height reporter, opaque origin and no-referrer")
+            print("PASS: WebKit resource matrix, redirects, CSS imports/backgrounds, hostile script/font denial, hashed height reporter, fit-to-width content height, attribute image sizes, opaque origin and no-referrer")
         finally:
             server.shutdown()
             server.server_close()

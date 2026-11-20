@@ -10,7 +10,7 @@ struct Fixture: Decodable { let key: String; let html: String }
         self.fixtures = fixtures
         super.init()
         let config = WKWebViewConfiguration()
-        config.userContentController.addUserScript(WKUserScript(source: "window.scriptRan=false;addEventListener('message',(e)=>{if(!(e.data&&typeof e.data==='object'&&typeof e.data.hotkeyEmailHeight==='number'))window.scriptRan=true;else window.heights=(window.heights||0)+1})", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        config.userContentController.addUserScript(WKUserScript(source: "window.scriptRan=false;addEventListener('message',(e)=>{if(!(e.data&&typeof e.data==='object'&&typeof e.data.hotkeyEmailHeight==='number'))window.scriptRan=true;else{window.heights=(window.heights||0)+1;window.lastHeight=e.data.hotkeyEmailHeight}})", injectionTime: .atDocumentStart, forMainFrameOnly: true))
         web = WKWebView(frame: NSRect(x: 0, y: 0, width: 900, height: 700), configuration: config)
         web.navigationDelegate = self
     }
@@ -27,7 +27,7 @@ struct Fixture: Decodable { let key: String; let html: String }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
             webView.evaluateJavaScript("""
-                (()=>{let isolated=false;try{document.querySelector('iframe').contentWindow.document.body}catch(e){isolated=true}return JSON.stringify({isolated,scriptRan:window.scriptRan,heights:window.heights||0,framePresent:!!document.querySelector('iframe')})})()
+                (()=>{let isolated=false;try{document.querySelector('iframe').contentWindow.document.body}catch(e){isolated=true}return JSON.stringify({isolated,scriptRan:window.scriptRan,heights:window.heights||0,lastHeight:window.lastHeight,framePresent:!!document.querySelector('iframe')})})()
             """) { result, error in
                 guard error == nil, let value = result as? String else { print("evaluation-failed"); exit(1) }
                 print(self.fixtures[self.index].key + " " + value)

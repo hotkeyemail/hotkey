@@ -3,28 +3,34 @@ import { useEffect, useRef, useState } from "react";
 export type EmailResourcePolicy = { remoteImages: boolean; remoteStyles: boolean };
 
 /**
- * The only script a frame runs: it reports the content height so the frame can grow to fit
- * and the reader scrolls as one page. Both CSPs allow it by hash; any other script is denied.
+ * The only script a frame runs. Mail wider than the frame is zoomed out to fit, as other
+ * clients do, and the document height is reported so the frame can grow to fit and the reader
+ * scrolls as one page. Both CSPs allow it by hash; any other script is denied.
  */
-export const FRAME_SCRIPT = `(()=>{const s=()=>parent.postMessage({hotkeyEmailHeight:Math.ceil(document.body.getBoundingClientRect().height)},"*");addEventListener("load",s);new ResizeObserver(s).observe(document.body);s()})()`;
+export const FRAME_SCRIPT = `(()=>{const d=document.documentElement,b=document.body,s=()=>{b.style.zoom="";for(let i=0;i<3&&d.scrollWidth>d.clientWidth;i++)b.style.zoom=(+b.style.zoom||1)*d.clientWidth/d.scrollWidth;parent.postMessage({hotkeyEmailHeight:Math.ceil(d.getBoundingClientRect().height)},"*")};addEventListener("load",s);new ResizeObserver(s).observe(d);s()})()`;
 /** `sha256-` + base64 digest of FRAME_SCRIPT; a test compares it with the script and the app CSP. */
-export const FRAME_SCRIPT_HASH = "sha256-22CQU+ECtggwtdOtayZclhVBU128DBRb+51HyklEtjA=";
+export const FRAME_SCRIPT_HASH = "sha256-I1MtpZEBH8NfF6X+xeeQLmh7hFidW9lpB27BgLCv/ho=";
 
 /**
- * Defaults a mail client supplies before the message's own CSS: a neutral font, a gutter for
- * loose text, and fitting for images that sit outside table cells. Images inside cells keep
- * the size the message gives them; a percentage max-width there resolves against an
- * auto-sized cell and shrinks them.
+ * Defaults a mail client supplies before the message's own CSS. The canvas is white and has
+ * no gutter, so text lines up with the message header; in dark mode it becomes an inset light
+ * sheet. Templates that stretch the page to the viewport height would pin the frame at its
+ * current height, so the document always takes its content height. Images outside tables fit
+ * the frame, keeping their proportions only when the message gives both dimensions: a lone
+ * height attribute is the size the message wants. Images inside tables keep the size the
+ * message gives them, because a percentage max-width there resolves against auto-sized cells
+ * and shrinks them. Anchors are inert but keep looking like links.
  */
 const FRAME_BASE_STYLE = [
   ":root{color-scheme:light}",
-  "html{overflow-y:hidden}",
-  'body{display:flow-root;background:#fff;color:#1b1b1f;font:14px/1.4 -apple-system,"Helvetica Neue",Arial,sans-serif;overflow-wrap:anywhere;margin:0;padding:16px 0}',
-  // Layout tables and wrappers keep their backgrounds edge to edge; loose text gets the gutter.
-  "body>:is(p,h1,h2,h3,h4,h5,h6,ul,ol,blockquote,pre){margin-inline:32px}",
-  "img{border:0}",
-  ":not(td,th)>img{max-width:100%;height:auto}",
-  "table{max-width:100%}",
+  "html:root{overflow-y:hidden;height:auto!important;min-height:0!important}",
+  "html:root>body{height:auto!important;min-height:0!important}",
+  'body{display:flow-root;margin:0;background:#fff;color:#1b1b1f;font:14px/1.4 -apple-system,"Helvetica Neue",Helvetica,Arial,sans-serif;overflow-wrap:break-word;-webkit-text-size-adjust:none}',
+  "@media (prefers-color-scheme:dark){body{padding:20px}}",
+  "a{color:#15c;text-decoration:underline}",
+  "pre{white-space:pre-wrap}",
+  "img:not(table img){max-width:100%}",
+  "img[width][height]:not(table img){height:auto}",
 ].join("");
 
 const MAX_FRAME_HEIGHT = 100_000;
