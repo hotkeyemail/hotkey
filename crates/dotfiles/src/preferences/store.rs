@@ -126,9 +126,8 @@ impl PreferencesStore {
     /// # Errors
     ///
     /// The failures of the copy or of the write.
-    pub fn reset(&self) -> Result<(), PreferencesError> {
-        self.config.reset()?;
-        Ok(())
+    pub fn reset(&self) -> Result<(), ConfigError> {
+        self.config.reset()
     }
 
     /// Remembers the account to open next time. Nothing else changes.

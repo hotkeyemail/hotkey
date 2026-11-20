@@ -5,6 +5,7 @@ mod app_info;
 mod attachments;
 mod attention;
 mod commands;
+mod config_files;
 mod conversations;
 mod desktop_integration;
 mod developer;
@@ -91,6 +92,8 @@ pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             preference_storage::save_preferences,
             preference_storage::set_last_viewed_account,
             preference_storage::set_account_collapsed,
+            config_files::reload_config,
+            config_files::reset_config_file,
             search::search_mail,
             search::rebuild_search_index,
             shortcuts::load_shortcuts,

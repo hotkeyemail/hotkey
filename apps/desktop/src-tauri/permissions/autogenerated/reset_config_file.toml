@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-reset-config-file"
+description = "Enables the reset_config_file command without any pre-configured scope."
+commands.allow = ["reset_config_file"]
+
+[[permission]]
+identifier = "deny-reset-config-file"
+description = "Denies the reset_config_file command without any pre-configured scope."
+commands.deny = ["reset_config_file"]

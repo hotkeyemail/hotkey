@@ -108,9 +108,8 @@ impl ShortcutStore {
     /// # Errors
     ///
     /// The failures of the copy or of the write.
-    pub fn reset(&self) -> Result<(), ShortcutError> {
-        self.config.reset()?;
-        Ok(())
+    pub fn reset(&self) -> Result<(), ConfigError> {
+        self.config.reset()
     }
 }
 

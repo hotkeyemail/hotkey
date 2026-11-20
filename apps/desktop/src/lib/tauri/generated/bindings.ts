@@ -172,6 +172,16 @@ export const commands = {
 	 *  not know is refused, except to unfold it, so a removed account's entry can be cleared.
 	 */
 	setAccountCollapsed: (accountId: number, collapsed: boolean, options?: InvokeOptions) => typedError<null, PreferencesError>(__TAURI_INVOKE("set_account_collapsed", { accountId, collapsed }, options)),
+	/**
+	 *  Takes in any edit made to `config.toml` or `shortcuts.toml` since they were last
+	 *  looked at. Cheap when nothing changed: it compares each file's modified time and size.
+	 */
+	reloadConfig: (options?: InvokeOptions) => typedError<ConfigReload_Serialize, ConfigFileError>(__TAURI_INVOKE("reload_config", undefined, options)),
+	/**
+	 *  Replaces a file with the commented default one after copying it to `<file>.bak`.
+	 *  This is how a person gets out of a file Hotkey cannot use without editing it by hand.
+	 */
+	resetConfigFile: (file: ConfigFileKind, options?: InvokeOptions) => typedError<null, ConfigFileError>(__TAURI_INVOKE("reset_config_file", { file }, options)),
 	searchMail: (request: SearchRequest_Deserialize, options?: InvokeOptions) => typedError<SearchResponse_Serialize, CommandError>(__TAURI_INVOKE("search_mail", { request }, options)),
 	/**
 	 *  Recreates the account's search index from its stored messages. The index is
@@ -354,6 +364,18 @@ export type CommandError = { kind: "invalidPage" } |
  */
 { kind: "attachmentNotOpenable" };
 
+export type ConfigFileError = { kind: "unavailable" } | 
+/**  The file is too large to keep a copy of, so it was left as it is. */
+{ kind: "tooLarge" } | { kind: "writeFailed" } | 
+/**
+ *  The file was replaced but the directory could not be synchronized: restart to
+ *  reconcile.
+ */
+{ kind: "commitUncertain" };
+
+/**  The file a reset applies to. */
+export type ConfigFileKind = "settings" | "shortcuts";
+
 /**  Why a file is not in use. */
 export type ConfigProblem = ConfigProblem_Serialize | ConfigProblem_Deserialize;
 
@@ -384,6 +406,30 @@ export type ConfigProblem_Serialize =
 { kind: "invalidValue"; key: string | null; line: number | null } | 
 /**  The default file could not be written, so the app runs on the defaults. */
 { kind: "notCreated" };
+
+/**
+ *  What an outside edit changed. A file that did not change is absent, so the interface
+ *  replaces only what it was given and says nothing when there is nothing to say.
+ */
+export type ConfigReload = ConfigReload_Serialize | ConfigReload_Deserialize;
+
+/**
+ *  What an outside edit changed. A file that did not change is absent, so the interface
+ *  replaces only what it was given and says nothing when there is nothing to say.
+ */
+export type ConfigReload_Deserialize = {
+	preferences?: PreferencesState_Deserialize | null,
+	shortcuts?: ShortcutsState_Deserialize | null,
+};
+
+/**
+ *  What an outside edit changed. A file that did not change is absent, so the interface
+ *  replaces only what it was given and says nothing when there is nothing to say.
+ */
+export type ConfigReload_Serialize = {
+	preferences: PreferencesState_Serialize | null,
+	shortcuts: ShortcutsState_Serialize | null,
+};
 
 /**
  *  The health of a file: what, if anything, keeps it from being used, and the keys it

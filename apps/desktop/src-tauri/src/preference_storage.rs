@@ -72,14 +72,18 @@ pub struct PreferencesState {
     file: ConfigStatus,
 }
 
-#[tauri::command]
-#[specta::specta]
-pub fn load_preferences(store: tauri::State<'_, Arc<PreferencesStore>>) -> PreferencesState {
+pub fn preferences_state(store: &PreferencesStore) -> PreferencesState {
     PreferencesState {
         values: store.current(),
         limits: PreferenceLimits::current(),
         file: store.status(),
     }
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn load_preferences(store: tauri::State<'_, Arc<PreferencesStore>>) -> PreferencesState {
+    preferences_state(&store)
 }
 
 #[tauri::command]
@@ -97,7 +101,7 @@ pub async fn save_preferences(
 
 /// Gives the running sync workers the saved intervals, so a saved change applies
 /// without a restart. The saved value was validated, so the engine accepts it.
-async fn apply_sync_settings(store: &PreferencesStore, engine: &Engine) {
+pub async fn apply_sync_settings(store: &PreferencesStore, engine: &Engine) {
     let _ = engine
         .update_sync_settings(sync_settings(&store.current()))
         .await;

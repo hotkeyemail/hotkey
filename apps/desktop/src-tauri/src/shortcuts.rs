@@ -67,13 +67,17 @@ pub struct ShortcutsState {
     file: ConfigStatus,
 }
 
-#[tauri::command]
-#[specta::specta]
-pub fn load_shortcuts(store: tauri::State<'_, Arc<ShortcutStore>>) -> ShortcutsState {
+pub fn shortcuts_state(store: &ShortcutStore) -> ShortcutsState {
     ShortcutsState {
         config: store.current(),
         file: store.status(),
     }
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn load_shortcuts(store: tauri::State<'_, Arc<ShortcutStore>>) -> ShortcutsState {
+    shortcuts_state(&store)
 }
 
 #[tauri::command]
