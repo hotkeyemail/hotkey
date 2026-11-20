@@ -60,6 +60,9 @@ export function setAccountCollapsed(
   accountId: number,
   collapsed: boolean,
 ): void {
+  // A refetch still running (after an earlier failed change) would otherwise land after this
+  // write and bring back the list from before it.
+  void queryClient.cancelQueries({ queryKey: preferencesQuery.queryKey });
   queryClient.setQueryData(preferencesQuery.queryKey, (state) =>
     state
       ? {

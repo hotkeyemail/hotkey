@@ -1,5 +1,10 @@
-import { expect, test } from "bun:test";
-import { isAccountCollapsed, sidebarLayoutOptions, withAccountCollapsed } from "./index";
+import { expect, mock, test } from "bun:test";
+
+mock.module("@tauri-apps/api/core", () => ({ invoke: async () => null }));
+const { createQueryClient } = await import("../query");
+const { preferencesQuery } = await import("../preferences");
+const { isAccountCollapsed, setAccountCollapsed, sidebarLayoutOptions, withAccountCollapsed } =
+  await import("./index");
 
 test("account sections start unfolded", () => {
   expect(isAccountCollapsed([], 3)).toBe(false);
@@ -18,4 +23,24 @@ test("unfolding removes only that account", () => {
 
 test("both layouts are offered, with the per-account layout first", () => {
   expect(sidebarLayoutOptions.map((option) => option.value)).toEqual(["accounts", "grouped"]);
+});
+
+test("a refetch still running does not undo a fold made after it started", async () => {
+  const queryClient = createQueryClient();
+  const stored = { values: { collapsedAccounts: [3] }, limits: {} };
+  queryClient.setQueryData(preferencesQuery.queryKey, stored as never);
+  let release: (value: unknown) => void = () => undefined;
+  void queryClient
+    .fetchQuery({
+      ...preferencesQuery,
+      staleTime: 0,
+      queryFn: () => new Promise((resolve) => (release = resolve)),
+    })
+    .catch(() => undefined);
+
+  setAccountCollapsed(queryClient, 3, false);
+  release(stored);
+  await Bun.sleep(0);
+
+  expect(queryClient.getQueryData(preferencesQuery.queryKey)?.values.collapsedAccounts).toEqual([]);
 });
