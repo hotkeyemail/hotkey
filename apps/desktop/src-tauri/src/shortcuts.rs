@@ -6,12 +6,11 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
-use hotkey_dotfiles::{
-    config::ConfigStatus,
-    shortcuts::{ShortcutConfig, ShortcutError, ShortcutStore},
-};
+use hotkey_dotfiles::shortcuts::{ShortcutConfig, ShortcutError, ShortcutStore};
 use serde::Serialize;
 use specta::Type;
+
+use crate::config_files::ConfigFileStatus;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -64,13 +63,13 @@ impl ShortcutStorage {
 #[serde(rename_all = "camelCase")]
 pub struct ShortcutsState {
     config: ShortcutConfig,
-    file: ConfigStatus,
+    file: ConfigFileStatus,
 }
 
 pub fn shortcuts_state(store: &ShortcutStore) -> ShortcutsState {
     ShortcutsState {
         config: store.current(),
-        file: store.status(),
+        file: ConfigFileStatus::new(store.path(), store.status()),
     }
 }
 

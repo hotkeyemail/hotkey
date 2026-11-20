@@ -4,7 +4,10 @@
 //!
 //! Every method blocks on the file system; an async caller runs the writing methods on a
 //! blocking thread.
-use std::{fmt, path::PathBuf};
+use std::{
+    fmt,
+    path::{Path, PathBuf},
+};
 
 use super::ShortcutConfig;
 use crate::config::{ConfigError, ConfigFile, ConfigStatus};
@@ -66,6 +69,11 @@ impl ShortcutStore {
         Self {
             config: ConfigFile::open(path),
         }
+    }
+
+    /// The shortcut settings file.
+    pub fn path(&self) -> &Path {
+        self.config.path()
     }
 
     /// Writes the commented default file when there is none.

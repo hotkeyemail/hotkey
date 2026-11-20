@@ -376,6 +376,32 @@ export type ConfigFileError = { kind: "unavailable" } |
 /**  The file a reset applies to. */
 export type ConfigFileKind = "settings" | "shortcuts";
 
+/**
+ *  The health of one config file for the interface: where it is, what keeps it from
+ *  being used (if anything) and the keys in it that Hotkey ignores.
+ */
+export type ConfigFileStatus = ConfigFileStatus_Serialize | ConfigFileStatus_Deserialize;
+
+/**
+ *  The health of one config file for the interface: where it is, what keeps it from
+ *  being used (if anything) and the keys in it that Hotkey ignores.
+ */
+export type ConfigFileStatus_Deserialize = {
+	path: string,
+	problem?: ConfigProblem_Deserialize | null,
+	ignoredKeys: string[],
+};
+
+/**
+ *  The health of one config file for the interface: where it is, what keeps it from
+ *  being used (if anything) and the keys in it that Hotkey ignores.
+ */
+export type ConfigFileStatus_Serialize = {
+	path: string,
+	problem: ConfigProblem_Serialize | null,
+	ignoredKeys: string[],
+};
+
 /**  Why a file is not in use. */
 export type ConfigProblem = ConfigProblem_Serialize | ConfigProblem_Deserialize;
 
@@ -429,30 +455,6 @@ export type ConfigReload_Deserialize = {
 export type ConfigReload_Serialize = {
 	preferences: PreferencesState_Serialize | null,
 	shortcuts: ShortcutsState_Serialize | null,
-};
-
-/**
- *  The health of a file: what, if anything, keeps it from being used, and the keys it
- *  has that the app does not know.
- */
-export type ConfigStatus = ConfigStatus_Serialize | ConfigStatus_Deserialize;
-
-/**
- *  The health of a file: what, if anything, keeps it from being used, and the keys it
- *  has that the app does not know.
- */
-export type ConfigStatus_Deserialize = {
-	problem?: ConfigProblem_Deserialize | null,
-	ignoredKeys: string[],
-};
-
-/**
- *  The health of a file: what, if anything, keeps it from being used, and the keys it
- *  has that the app does not know.
- */
-export type ConfigStatus_Serialize = {
-	problem: ConfigProblem_Serialize | null,
-	ignoredKeys: string[],
 };
 
 export type Connection = "checking" | "online" | "offline";
@@ -998,7 +1000,7 @@ export type PreferencesState = PreferencesState_Serialize | PreferencesState_Des
 export type PreferencesState_Deserialize = {
 	values: Preferences_Deserialize,
 	limits: PreferenceLimits,
-	file: ConfigStatus_Deserialize,
+	file: ConfigFileStatus_Deserialize,
 };
 
 /**
@@ -1008,7 +1010,7 @@ export type PreferencesState_Deserialize = {
 export type PreferencesState_Serialize = {
 	values: Preferences_Serialize,
 	limits: PreferenceLimits,
-	file: ConfigStatus_Serialize,
+	file: ConfigFileStatus_Serialize,
 };
 
 /**
@@ -1308,13 +1310,13 @@ export type ShortcutsState = ShortcutsState_Serialize | ShortcutsState_Deseriali
 /**  The shortcut settings in use and the health of the file they came from. */
 export type ShortcutsState_Deserialize = {
 	config: ShortcutConfig_Deserialize,
-	file: ConfigStatus_Deserialize,
+	file: ConfigFileStatus_Deserialize,
 };
 
 /**  The shortcut settings in use and the health of the file they came from. */
 export type ShortcutsState_Serialize = {
 	config: ShortcutConfig_Serialize,
-	file: ConfigStatus_Serialize,
+	file: ConfigFileStatus_Serialize,
 };
 
 /**  How the sidebar lists mail: one section per account, or every account's folders merged. */

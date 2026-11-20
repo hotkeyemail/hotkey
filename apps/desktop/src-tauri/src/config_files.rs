@@ -1,9 +1,12 @@
 //! IPC for the files a person edits by hand, `config.toml` and `shortcuts.toml`: taking
 //! in an outside edit when the window regains focus, and resetting a file that cannot be
 //! used. The stores, their schemas and the file rules live in `hotkey-dotfiles`.
-use std::sync::Arc;
+use std::{path::Path, sync::Arc};
 
-use hotkey_dotfiles::{config::ConfigError, shortcuts::ShortcutStore};
+use hotkey_dotfiles::{
+    config::{ConfigError, ConfigProblem, ConfigStatus},
+    shortcuts::ShortcutStore,
+};
 use hotkey_mail::MailRuntime;
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -12,6 +15,26 @@ use crate::{
     preference_storage::{self, PreferencesState, PreferencesStore},
     shortcuts::ShortcutsState,
 };
+
+/// The health of one config file for the interface: where it is, what keeps it from
+/// being used (if anything) and the keys in it that Hotkey ignores.
+#[derive(Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ConfigFileStatus {
+    path: String,
+    problem: Option<ConfigProblem>,
+    ignored_keys: Vec<String>,
+}
+
+impl ConfigFileStatus {
+    pub fn new(path: &Path, status: ConfigStatus) -> Self {
+        Self {
+            path: path.display().to_string(),
+            problem: status.problem,
+            ignored_keys: status.ignored_keys,
+        }
+    }
+}
 
 /// What an outside edit changed. A file that did not change is absent, so the interface
 /// replaces only what it was given and says nothing when there is nothing to say.
@@ -118,6 +141,22 @@ pub async fn reset_config_file(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_status_names_the_file_it_describes() {
+        let status = ConfigStatus {
+            problem: Some(ConfigProblem::Syntax { line: Some(4) }),
+            ignored_keys: vec!["extra".into()],
+        };
+        let described =
+            ConfigFileStatus::new(Path::new("/home/a/.config/hotkey/config.toml"), status);
+        assert_eq!(described.path, "/home/a/.config/hotkey/config.toml");
+        assert_eq!(
+            described.problem,
+            Some(ConfigProblem::Syntax { line: Some(4) })
+        );
+        assert_eq!(described.ignored_keys, vec!["extra"]);
+    }
 
     #[test]
     fn every_failure_of_the_crate_has_a_generated_error() {

@@ -4,13 +4,14 @@
 //! workers the saved intervals.
 use std::sync::Arc;
 
-use hotkey_dotfiles::config::ConfigStatus;
 pub use hotkey_dotfiles::preferences::PreferencesStore;
 use hotkey_dotfiles::preferences::{PreferenceLimits, Preferences, PreferencesError as StoreError};
 use hotkey_engine::{AccountId, Engine, SyncSettings};
 use hotkey_mail::MailRuntime;
 use serde::Serialize;
 use specta::Type;
+
+use crate::config_files::ConfigFileStatus;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -69,14 +70,14 @@ async fn blocking(
 pub struct PreferencesState {
     values: Preferences,
     limits: PreferenceLimits,
-    file: ConfigStatus,
+    file: ConfigFileStatus,
 }
 
 pub fn preferences_state(store: &PreferencesStore) -> PreferencesState {
     PreferencesState {
         values: store.current(),
         limits: PreferenceLimits::current(),
-        file: store.status(),
+        file: ConfigFileStatus::new(store.config_path(), store.status()),
     }
 }
 

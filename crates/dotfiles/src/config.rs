@@ -80,9 +80,7 @@ impl ConfigProblem {
 
 /// The health of a file: what, if anything, keeps it from being used, and the keys it
 /// has that the app does not know.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ConfigStatus {
     pub problem: Option<ConfigProblem>,
     pub ignored_keys: Vec<String>,

@@ -5,7 +5,10 @@
 //!
 //! Every method blocks on the file system. An async caller runs the write methods on a
 //! blocking thread; no lock is ever held across a wait.
-use std::{fmt, path::PathBuf};
+use std::{
+    fmt,
+    path::{Path, PathBuf},
+};
 
 use super::{Preferences, state::StateStore};
 use crate::{
@@ -78,6 +81,11 @@ impl PreferencesStore {
             config: ConfigFile::open(config_path),
             state: StateStore::open(state_path),
         }
+    }
+
+    /// The settings file.
+    pub fn config_path(&self) -> &Path {
+        self.config.path()
     }
 
     /// Writes the commented default settings file when there is none.
