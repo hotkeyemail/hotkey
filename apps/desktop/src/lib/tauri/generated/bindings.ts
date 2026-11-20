@@ -354,6 +354,61 @@ export type CommandError = { kind: "invalidPage" } |
  */
 { kind: "attachmentNotOpenable" };
 
+/**  Why a file is not in use. */
+export type ConfigProblem = ConfigProblem_Serialize | ConfigProblem_Deserialize;
+
+/**  Why a file is not in use. */
+export type ConfigProblem_Deserialize = 
+/**  The path is not a readable regular file. */
+{ kind: "unreadable" } | { kind: "tooLarge" } | { kind: "notUtf8" } | 
+/**  The text is not TOML. The line is where the parser stopped, when it says. */
+{ kind: "syntax"; line?: number | null } | 
+/**
+ *  A value is the wrong kind or outside its limits. The key and line are given when
+ *  they are known.
+ */
+{ kind: "invalidValue"; key?: string | null; line?: number | null } | 
+/**  The default file could not be written, so the app runs on the defaults. */
+{ kind: "notCreated" };
+
+/**  Why a file is not in use. */
+export type ConfigProblem_Serialize = 
+/**  The path is not a readable regular file. */
+{ kind: "unreadable" } | { kind: "tooLarge" } | { kind: "notUtf8" } | 
+/**  The text is not TOML. The line is where the parser stopped, when it says. */
+{ kind: "syntax"; line: number | null } | 
+/**
+ *  A value is the wrong kind or outside its limits. The key and line are given when
+ *  they are known.
+ */
+{ kind: "invalidValue"; key: string | null; line: number | null } | 
+/**  The default file could not be written, so the app runs on the defaults. */
+{ kind: "notCreated" };
+
+/**
+ *  The health of a file: what, if anything, keeps it from being used, and the keys it
+ *  has that the app does not know.
+ */
+export type ConfigStatus = ConfigStatus_Serialize | ConfigStatus_Deserialize;
+
+/**
+ *  The health of a file: what, if anything, keeps it from being used, and the keys it
+ *  has that the app does not know.
+ */
+export type ConfigStatus_Deserialize = {
+	problem?: ConfigProblem_Deserialize | null,
+	ignoredKeys: string[],
+};
+
+/**
+ *  The health of a file: what, if anything, keeps it from being used, and the keys it
+ *  has that the app does not know.
+ */
+export type ConfigStatus_Serialize = {
+	problem: ConfigProblem_Serialize | null,
+	ignoredKeys: string[],
+};
+
 export type Connection = "checking" | "online" | "offline";
 
 /**
@@ -868,62 +923,95 @@ export type PreferenceLimits = {
 	draftPushDelay: SecondsRange,
 };
 
+/**
+ *  Every setting, read from `config.toml`, plus the two pieces of machine-local state
+ *  that `state.json` holds. A key missing from the file takes its default, so a short
+ *  hand-written file is enough; a key the file has that this struct does not name is
+ *  ignored and reported.
+ */
 export type Preferences = Preferences_Serialize | Preferences_Deserialize;
 
 export type PreferencesError = { kind: "unavailable" } | { kind: "invalidPreferences" } | 
+/**  `config.toml` is not valid, so nothing was saved and the file is as the person left it. */
+{ kind: "fileInvalid" } | 
 /**  The account to remember is not one the engine has open. */
 { kind: "accountUnavailable" } | { kind: "writeFailed" } | 
 /**  Rename succeeded but directory synchronization failed: restart to reconcile. */
 { kind: "commitUncertain" };
 
-/**  The saved preferences with the limits the interface may offer. */
+/**
+ *  The saved preferences with the limits the interface may offer and the health of
+ *  the file they came from.
+ */
 export type PreferencesState = PreferencesState_Serialize | PreferencesState_Deserialize;
 
-/**  The saved preferences with the limits the interface may offer. */
+/**
+ *  The saved preferences with the limits the interface may offer and the health of
+ *  the file they came from.
+ */
 export type PreferencesState_Deserialize = {
 	values: Preferences_Deserialize,
 	limits: PreferenceLimits,
+	file: ConfigStatus_Deserialize,
 };
 
-/**  The saved preferences with the limits the interface may offer. */
+/**
+ *  The saved preferences with the limits the interface may offer and the health of
+ *  the file they came from.
+ */
 export type PreferencesState_Serialize = {
 	values: Preferences_Serialize,
 	limits: PreferenceLimits,
+	file: ConfigStatus_Serialize,
 };
 
+/**
+ *  Every setting, read from `config.toml`, plus the two pieces of machine-local state
+ *  that `state.json` holds. A key missing from the file takes its default, so a short
+ *  hand-written file is enough; a key the file has that this struct does not name is
+ *  ignored and reported.
+ */
 export type Preferences_Deserialize = {
-	version: number,
-	theme: Theme,
+	version?: number,
+	theme?: Theme,
 	/**  A denser message list. */
-	compact: boolean,
+	compact?: boolean,
 	/**  Optional interface movement. The system's reduced-motion setting still wins. */
-	animations: boolean,
+	animations?: boolean,
 	/**  Debug builds only: frame rate readout in the reader. */
-	performanceMetrics: boolean,
+	performanceMetrics?: boolean,
 	/**  Debug builds only: live account and worker state. */
-	syncInspector: boolean,
+	syncInspector?: boolean,
 	/**  Remote message resources are independently controlled in the isolated frame. */
 	remoteImages?: boolean,
 	remoteStyles?: boolean,
 	/**  Opt-in generic incoming-mail alerts while the app is running. */
 	mailNotifications?: boolean,
 	sidebarLayout?: SidebarLayout,
+	undoWindowSeconds?: number,
+	pollIntervalSeconds?: number,
+	uncertainRecheckSeconds?: number,
+	draftPushDelaySeconds?: number,
 	/**
-	 *  Accounts whose sidebar section is folded, sorted. Only folding or unfolding a
-	 *  section changes it; saving the settings never does.
+	 *  Accounts whose sidebar section is folded, sorted. Machine-local state, never in
+	 *  `config.toml`: only folding or unfolding a section changes it, and saving the
+	 *  settings never does.
 	 */
 	collapsedAccounts?: number[],
-	undoWindowSeconds: number,
-	pollIntervalSeconds: number,
-	uncertainRecheckSeconds: number,
-	draftPushDelaySeconds: number,
 	/**
-	 *  The account the person last had open, so the next launch starts there. Only
-	 *  opening an account changes it; saving the settings never does.
+	 *  The account the person last had open, so the next launch starts there.
+	 *  Machine-local state, never in `config.toml`: only opening an account changes it,
+	 *  and saving the settings never does.
 	 */
 	lastViewedAccountId?: number | null,
 };
 
+/**
+ *  Every setting, read from `config.toml`, plus the two pieces of machine-local state
+ *  that `state.json` holds. A key missing from the file takes its default, so a short
+ *  hand-written file is enough; a key the file has that this struct does not name is
+ *  ignored and reported.
+ */
 export type Preferences_Serialize = {
 	version: number,
 	theme: Theme,
@@ -941,18 +1029,20 @@ export type Preferences_Serialize = {
 	/**  Opt-in generic incoming-mail alerts while the app is running. */
 	mailNotifications: boolean,
 	sidebarLayout: SidebarLayout,
-	/**
-	 *  Accounts whose sidebar section is folded, sorted. Only folding or unfolding a
-	 *  section changes it; saving the settings never does.
-	 */
-	collapsedAccounts: number[],
 	undoWindowSeconds: number,
 	pollIntervalSeconds: number,
 	uncertainRecheckSeconds: number,
 	draftPushDelaySeconds: number,
 	/**
-	 *  The account the person last had open, so the next launch starts there. Only
-	 *  opening an account changes it; saving the settings never does.
+	 *  Accounts whose sidebar section is folded, sorted. Machine-local state, never in
+	 *  `config.toml`: only folding or unfolding a section changes it, and saving the
+	 *  settings never does.
+	 */
+	collapsedAccounts: number[],
+	/**
+	 *  The account the person last had open, so the next launch starts there.
+	 *  Machine-local state, never in `config.toml`: only opening an account changes it,
+	 *  and saving the settings never does.
 	 */
 	lastViewedAccountId: number | null,
 };

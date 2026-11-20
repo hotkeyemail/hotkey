@@ -13,6 +13,14 @@ use std::{
 /// The variable that names the directory outright, in every build.
 pub const OVERRIDE_VARIABLE: &str = "HOTKEY_CONFIG_DIR";
 
+/// The settings a person edits, in the configuration directory.
+pub const CONFIG_FILE: &str = "config.toml";
+/// The shortcut settings a person edits, in the configuration directory.
+pub const SHORTCUTS_FILE: &str = "shortcuts.toml";
+/// Machine-local state, kept next to the application's other private data, not in the
+/// configuration directory a person may keep in a repository.
+pub const STATE_FILE: &str = "state.json";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Build {
     Release,

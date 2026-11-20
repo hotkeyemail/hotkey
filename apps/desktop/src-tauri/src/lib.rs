@@ -247,9 +247,22 @@ pub fn run() -> Result<(), &'static str> {
             use tauri::Manager;
             event_bindings.mount_events(app);
             let data_directory = app.path().app_data_dir()?;
+            // The settings a person edits live in a dotfiles-friendly directory; the
+            // machine-local state stays with the application's own data. A development
+            // build uses its own directory so it never rewrites a real dotfiles repository.
+            let build = if cfg!(debug_assertions) {
+                hotkey_dotfiles::paths::Build::Development
+            } else {
+                hotkey_dotfiles::paths::Build::Release
+            };
+            let config_directory = hotkey_dotfiles::paths::config_dir(build)?;
             let preferences = std::sync::Arc::new(preference_storage::PreferencesStore::open(
-                app.path().app_config_dir()?.join("preferences.json"),
+                config_directory.join(hotkey_dotfiles::paths::CONFIG_FILE),
+                app.path()
+                    .app_config_dir()?
+                    .join(hotkey_dotfiles::paths::STATE_FILE),
             ));
+            preferences.create_missing();
             attachments::remove_opened_copies(&app.path().app_cache_dir()?);
             let credentials = credential_store(&data_directory, &app.config().identifier);
             // Startup is the one place that waits for storage: the window needs the

@@ -5,6 +5,12 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use crate::{
+    config::{ConfigSchema, InvalidValue},
+    document::{Entry, Kind},
+};
+
+mod state;
 mod store;
 
 pub use store::{PreferencesError, PreferencesStore};
@@ -83,9 +89,13 @@ impl PreferenceLimits {
     }
 }
 
+/// Every setting, read from `config.toml`, plus the two pieces of machine-local state
+/// that `state.json` holds. A key missing from the file takes its default, so a short
+/// hand-written file is enough; a key the file has that this struct does not name is
+/// ignored and reported.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(default, rename_all = "camelCase")]
 pub struct Preferences {
     pub version: u8,
     pub theme: Theme,
@@ -98,31 +108,93 @@ pub struct Preferences {
     /// Debug builds only: live account and worker state.
     pub sync_inspector: bool,
     /// Remote message resources are independently controlled in the isolated frame.
-    #[serde(default = "enabled_by_default")]
     pub remote_images: bool,
-    #[serde(default = "enabled_by_default")]
     pub remote_styles: bool,
     /// Opt-in generic incoming-mail alerts while the app is running.
-    #[serde(default)]
     pub mail_notifications: bool,
-    #[serde(default)]
     pub sidebar_layout: SidebarLayout,
-    /// Accounts whose sidebar section is folded, sorted. Only folding or unfolding a
-    /// section changes it; saving the settings never does.
-    #[serde(default)]
-    pub collapsed_accounts: Vec<u32>,
     pub undo_window_seconds: u32,
     pub poll_interval_seconds: u32,
     pub uncertain_recheck_seconds: u32,
     pub draft_push_delay_seconds: u32,
-    /// The account the person last had open, so the next launch starts there. Only
-    /// opening an account changes it; saving the settings never does.
-    #[serde(default)]
+    /// Accounts whose sidebar section is folded, sorted. Machine-local state, never in
+    /// `config.toml`: only folding or unfolding a section changes it, and saving the
+    /// settings never does.
+    pub collapsed_accounts: Vec<u32>,
+    /// The account the person last had open, so the next launch starts there.
+    /// Machine-local state, never in `config.toml`: only opening an account changes it,
+    /// and saving the settings never does.
     pub last_viewed_account_id: Option<u32>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct InvalidPreferences;
+/// The keys `config.toml` holds. The two machine-local ones are not among them.
+const KEYS: &[Entry] = &[
+    Entry {
+        key: "version",
+        kind: Kind::Value,
+    },
+    Entry {
+        key: "theme",
+        kind: Kind::Value,
+    },
+    Entry {
+        key: "compact",
+        kind: Kind::Value,
+    },
+    Entry {
+        key: "animations",
+        kind: Kind::Value,
+    },
+    Entry {
+        key: "performanceMetrics",
+        kind: Kind::Value,
+    },
+    Entry {
+        key: "syncInspector",
+        kind: Kind::Value,
+    },
+    Entry {
+        key: "remoteImages",
+        kind: Kind::Value,
+    },
+    Entry {
+        key: "remoteStyles",
+        kind: Kind::Value,
+    },
+    Entry {
+        key: "mailNotifications",
+        kind: Kind::Value,
+    },
+    Entry {
+        key: "sidebarLayout",
+        kind: Kind::Value,
+    },
+    Entry {
+        key: "undoWindowSeconds",
+        kind: Kind::Value,
+    },
+    Entry {
+        key: "pollIntervalSeconds",
+        kind: Kind::Value,
+    },
+    Entry {
+        key: "uncertainRecheckSeconds",
+        kind: Kind::Value,
+    },
+    Entry {
+        key: "draftPushDelaySeconds",
+        kind: Kind::Value,
+    },
+];
+
+impl ConfigSchema for Preferences {
+    const KEYS: &'static [Entry] = KEYS;
+    const TEMPLATE: &'static str = include_str!("../../templates/config.toml");
+
+    fn validate(&self) -> Result<(), InvalidValue> {
+        Preferences::validate(self)
+    }
+}
 
 impl Default for Preferences {
     fn default() -> Self {
@@ -137,18 +209,14 @@ impl Default for Preferences {
             remote_styles: true,
             mail_notifications: false,
             sidebar_layout: SidebarLayout::default(),
-            collapsed_accounts: Vec::new(),
             undo_window_seconds: DEFAULT_UNDO_WINDOW_SECONDS,
             poll_interval_seconds: DEFAULT_POLL_INTERVAL_SECONDS,
             uncertain_recheck_seconds: DEFAULT_UNCERTAIN_RECHECK_SECONDS,
             draft_push_delay_seconds: DEFAULT_DRAFT_PUSH_DELAY_SECONDS,
+            collapsed_accounts: Vec::new(),
             last_viewed_account_id: None,
         }
     }
-}
-
-fn enabled_by_default() -> bool {
-    true
 }
 
 fn seconds(whole_seconds: u32) -> Duration {
@@ -157,21 +225,44 @@ fn seconds(whole_seconds: u32) -> Duration {
 
 impl Preferences {
     /// Checks the schema version and every engine setting against its limits.
-    pub fn validate(&self) -> Result<(), InvalidPreferences> {
+    ///
+    /// # Errors
+    ///
+    /// The key of the first value outside its limits.
+    pub fn validate(&self) -> Result<(), InvalidValue> {
         let limits = PreferenceLimits::current();
-        let in_range = limits.undo_window.contains(self.undo_window_seconds)
-            && limits.poll_interval.contains(self.poll_interval_seconds)
-            && limits
-                .uncertain_recheck_interval
-                .contains(self.uncertain_recheck_seconds)
-            && limits
-                .draft_push_delay
-                .contains(self.draft_push_delay_seconds);
-        let remembered = self.collapsed_accounts.len() <= MAX_COLLAPSED_ACCOUNTS;
-        if self.version == 1 && in_range && remembered {
-            Ok(())
-        } else {
-            Err(InvalidPreferences)
+        let checks = [
+            ("version", self.version == 1),
+            (
+                "undoWindowSeconds",
+                limits.undo_window.contains(self.undo_window_seconds),
+            ),
+            (
+                "pollIntervalSeconds",
+                limits.poll_interval.contains(self.poll_interval_seconds),
+            ),
+            (
+                "uncertainRecheckSeconds",
+                limits
+                    .uncertain_recheck_interval
+                    .contains(self.uncertain_recheck_seconds),
+            ),
+            (
+                "draftPushDelaySeconds",
+                limits
+                    .draft_push_delay
+                    .contains(self.draft_push_delay_seconds),
+            ),
+            (
+                "collapsedAccounts",
+                self.collapsed_accounts.len() <= MAX_COLLAPSED_ACCOUNTS,
+            ),
+        ];
+        match checks.iter().find(|(_, accepted)| !accepted) {
+            Some((key, _)) => Err(InvalidValue {
+                key: (*key).to_owned(),
+            }),
+            None => Ok(()),
         }
     }
 
@@ -199,29 +290,54 @@ impl Preferences {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::document;
+
+    /// The keys that `state.json` holds instead of `config.toml`.
+    const STATE_KEYS: [&str; 2] = ["collapsedAccounts", "lastViewedAccountId"];
 
     #[test]
     fn defaults_are_valid() {
         assert_eq!(Preferences::default().validate(), Ok(()));
     }
 
+    /// A change that breaks one limit, and the key it should be reported under.
+    type InvalidEdit = (&'static str, fn(&mut Preferences, PreferenceLimits));
+
     #[test]
-    fn engine_settings_outside_their_limits_are_rejected() {
+    fn settings_outside_their_limits_are_rejected_by_key() {
         let limits = PreferenceLimits::current();
-        let invalid_edits: [fn(&mut Preferences, PreferenceLimits); 8] = [
-            |p, l| p.undo_window_seconds = l.undo_window.max + 1,
-            |p, l| p.poll_interval_seconds = l.poll_interval.min - 1,
-            |p, l| p.poll_interval_seconds = l.poll_interval.max + 1,
-            |p, l| p.uncertain_recheck_seconds = l.uncertain_recheck_interval.min - 1,
-            |p, _| p.draft_push_delay_seconds = 0,
-            |p, l| p.draft_push_delay_seconds = l.draft_push_delay.max + 1,
-            |p, _| p.poll_interval_seconds = 0,
-            |p, _| p.version = 2,
+        let invalid_edits: [InvalidEdit; 9] = [
+            ("undoWindowSeconds", |p, l| {
+                p.undo_window_seconds = l.undo_window.max + 1;
+            }),
+            ("pollIntervalSeconds", |p, l| {
+                p.poll_interval_seconds = l.poll_interval.min - 1;
+            }),
+            ("pollIntervalSeconds", |p, l| {
+                p.poll_interval_seconds = l.poll_interval.max + 1;
+            }),
+            ("uncertainRecheckSeconds", |p, l| {
+                p.uncertain_recheck_seconds = l.uncertain_recheck_interval.min - 1;
+            }),
+            ("draftPushDelaySeconds", |p, _| {
+                p.draft_push_delay_seconds = 0
+            }),
+            ("draftPushDelaySeconds", |p, l| {
+                p.draft_push_delay_seconds = l.draft_push_delay.max + 1;
+            }),
+            ("pollIntervalSeconds", |p, _| p.poll_interval_seconds = 0),
+            ("version", |p, _| p.version = 2),
+            ("collapsedAccounts", |p, _| {
+                p.collapsed_accounts = (0..=MAX_COLLAPSED_ACCOUNTS as u32).collect();
+            }),
         ];
-        for edit in invalid_edits {
+        for (key, edit) in invalid_edits {
             let mut preferences = Preferences::default();
             edit(&mut preferences, limits);
-            assert_eq!(preferences.validate(), Err(InvalidPreferences));
+            assert_eq!(
+                preferences.validate(),
+                Err(InvalidValue { key: key.into() })
+            );
         }
     }
 
@@ -236,7 +352,9 @@ mod tests {
         assert_eq!(with_undo_window(cap).validate(), Ok(()));
         assert_eq!(
             with_undo_window(cap + 1).validate(),
-            Err(InvalidPreferences)
+            Err(InvalidValue {
+                key: "undoWindowSeconds".into()
+            })
         );
     }
 
@@ -259,50 +377,72 @@ mod tests {
     }
 
     #[test]
-    fn older_preferences_keep_existing_choices_and_default_remote_content_on() {
-        let mut old = serde_json::to_value(Preferences {
-            compact: true,
-            ..Preferences::default()
-        })
-        .expect("valid test preferences");
-        for key in [
-            "remoteImages",
-            "remoteStyles",
-            "mailNotifications",
-            "sidebarLayout",
-            "collapsedAccounts",
-        ] {
-            old.as_object_mut()
-                .expect("valid test preferences")
-                .remove(key);
-        }
-        let restored: Preferences = serde_json::from_value(old).expect("valid test preferences");
-        assert!(restored.compact && restored.remote_images && restored.remote_styles);
-        assert!(!restored.mail_notifications);
-        assert_eq!(restored.sidebar_layout, SidebarLayout::Accounts);
-        assert!(restored.collapsed_accounts.is_empty());
-        let disabled = Preferences {
-            remote_images: false,
-            remote_styles: false,
-            ..restored
-        };
-        let round_trip = serde_json::from_str::<Preferences>(
-            &serde_json::to_string(&disabled).expect("valid test preferences"),
-        )
-        .expect("valid test preferences");
-        assert_eq!(round_trip, disabled);
+    fn a_short_object_keeps_the_defaults_and_other_keys_are_ignored() {
+        let restored: Preferences =
+            serde_json::from_str(r#"{"compact":true,"somethingNew":1}"#).expect("valid");
+        assert_eq!(
+            restored,
+            Preferences {
+                compact: true,
+                ..Preferences::default()
+            }
+        );
+        assert!(serde_json::from_str::<Preferences>(r#"{"theme":"sepia"}"#).is_err());
+        let valid = serde_json::to_value(Preferences::default()).expect("serialize");
+        assert_eq!(valid["theme"], "system");
+        assert_eq!(valid["undoWindowSeconds"], 10);
     }
 
     #[test]
-    fn unknown_fields_and_themes_are_rejected_when_reading() {
-        let valid = serde_json::to_value(Preferences::default()).expect("serialize");
-        let mut with_extra = valid.clone();
-        with_extra["unexpected"] = true.into();
-        assert!(serde_json::from_value::<Preferences>(with_extra).is_err());
-        let mut with_theme = valid.clone();
-        with_theme["theme"] = "sepia".into();
-        assert!(serde_json::from_value::<Preferences>(with_theme).is_err());
-        assert_eq!(valid["theme"], "system");
-        assert_eq!(valid["undoWindowSeconds"], 10);
+    fn the_schema_names_every_key_of_the_struct_except_the_machine_state() {
+        let serialized = serde_json::to_value(Preferences::default()).expect("serialize");
+        let mut fields: Vec<&str> = serialized
+            .as_object()
+            .expect("object")
+            .keys()
+            .map(String::as_str)
+            .collect();
+        fields.sort_unstable();
+        let mut named: Vec<&str> = KEYS.iter().map(|entry| entry.key).collect();
+        named.extend(STATE_KEYS);
+        named.sort_unstable();
+        assert_eq!(fields, named);
+    }
+
+    #[test]
+    fn the_default_file_shows_every_setting_and_parses_to_the_defaults() {
+        let template = Preferences::TEMPLATE;
+        let read: Preferences = document::deserialize(template).expect("the template is valid");
+        assert_eq!(read, Preferences::default());
+        let parsed = document::parse(template).expect("the template is TOML");
+        assert!(document::unknown_keys(&parsed, KEYS).is_empty());
+        for entry in KEYS {
+            assert!(
+                template
+                    .lines()
+                    .any(|line| line.starts_with(&format!("{} =", entry.key))),
+                "{} is shown",
+                entry.key
+            );
+        }
+        for key in STATE_KEYS {
+            assert!(!template.contains(key), "{key} is not a setting");
+        }
+    }
+
+    #[test]
+    fn the_default_file_states_the_limits_the_store_enforces() {
+        let limits = PreferenceLimits::current();
+        for range in [
+            limits.undo_window,
+            limits.poll_interval,
+            limits.draft_push_delay,
+        ] {
+            let text = format!("{}-{}", range.min, range.max);
+            assert!(Preferences::TEMPLATE.contains(&text), "{text}");
+        }
+        let recheck = limits.uncertain_recheck_interval;
+        let text = format!("{}-{}", recheck.min, recheck.max);
+        assert!(Preferences::TEMPLATE.contains(&text), "{text}");
     }
 }

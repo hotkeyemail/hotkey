@@ -4,6 +4,7 @@
 //! workers the saved intervals.
 use std::sync::Arc;
 
+use hotkey_dotfiles::config::ConfigStatus;
 pub use hotkey_dotfiles::preferences::PreferencesStore;
 use hotkey_dotfiles::preferences::{PreferenceLimits, Preferences, PreferencesError as StoreError};
 use hotkey_engine::{AccountId, Engine, SyncSettings};
@@ -16,6 +17,8 @@ use specta::Type;
 pub enum PreferencesError {
     Unavailable,
     InvalidPreferences,
+    /// `config.toml` is not valid, so nothing was saved and the file is as the person left it.
+    FileInvalid,
     /// The account to remember is not one the engine has open.
     AccountUnavailable,
     WriteFailed,
@@ -28,6 +31,7 @@ impl From<StoreError> for PreferencesError {
         match error {
             StoreError::Unavailable => Self::Unavailable,
             StoreError::Invalid => Self::InvalidPreferences,
+            StoreError::FileInvalid => Self::FileInvalid,
             StoreError::WriteFailed => Self::WriteFailed,
             StoreError::CommitUncertain => Self::CommitUncertain,
         }
@@ -58,12 +62,14 @@ async fn blocking(
         .map_err(PreferencesError::from)
 }
 
-/// The saved preferences with the limits the interface may offer.
+/// The saved preferences with the limits the interface may offer and the health of
+/// the file they came from.
 #[derive(Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct PreferencesState {
     values: Preferences,
     limits: PreferenceLimits,
+    file: ConfigStatus,
 }
 
 #[tauri::command]
@@ -72,6 +78,7 @@ pub fn load_preferences(store: tauri::State<'_, Arc<PreferencesStore>>) -> Prefe
     PreferencesState {
         values: store.current(),
         limits: PreferenceLimits::current(),
+        file: store.status(),
     }
 }
 
@@ -199,6 +206,10 @@ mod tests {
         assert_eq!(
             PreferencesError::from(StoreError::Invalid),
             PreferencesError::InvalidPreferences
+        );
+        assert_eq!(
+            PreferencesError::from(StoreError::FileInvalid),
+            PreferencesError::FileInvalid
         );
         assert_eq!(
             PreferencesError::from(StoreError::CommitUncertain),
