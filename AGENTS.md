@@ -40,14 +40,6 @@
 - Commit each small, independently reviewable change as it is completed. Split unrelated fixes, refactors or cleanup into separate commits, even within one module. Include tests, generated outputs and lockfile changes with the change they verify or support.
 - Before each commit, run the checks applicable to that change, inspect the staged diff and confirm it contains only the intended change. Complete workspace verification for code changes before marking the PR ready for review.
 - Use Conventional Commits with an imperative, lowercase subject of about 72 characters and no trailing period. Include a body when the reason needs explanation. Omit AI attribution and AI co-author trailers.
-- Before opening a PR or pushing updates to one, read and apply the `pr` skill at `~/.agents/skills/pr/SKILL.md`. Keep the PR description in its required format.
+- Before opening a PR or pushing updates to one, read and apply the [repository-local PR skill](.agents/skills/pr/SKILL.md). Keep the PR description in its required format.
 - Push completed commits to the thread's remote branch and open a PR against its base. Keep one PR per coherent task, using a draft while work or required checks remain incomplete. Keep the title, description and verification evidence current as the scope changes.
 - Apply review fixes and refactors as further small commits on the same branch and push them to the existing PR. If checks, pushing or PR creation fail, report the blocker and remaining work; hand off with the PR link and verification results when ready for review.
-
-<!-- coderabbit-ai-generated:v1 -->
-
-<!-- coderabbit-ai-generated-section:v1:f41d9ada85f520cedb6f50c57c9e29579fc718b95be2213cfcd7087c6f697c7a -->
-
-Supported agent environments must provision the `pr` skill at `~/.agents/skills/pr/SKILL.md`; this repository does not include it. If it cannot be read, continue local work but do not open a PR or push updates to one. Report that the skill and its required PR format could not be read, and ask the environment owner to provide the skill.
-
-<!-- /coderabbit-ai-generated:v1 -->
