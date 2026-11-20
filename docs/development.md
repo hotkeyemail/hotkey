@@ -437,7 +437,7 @@ IME checks were not performed.
 
 ## Preferences and debug-only surfaces — 2026-11-19
 
-Preferences (theme, density, animations, developer toggles, undo window,
+Preferences (theme, density, animations, sidebar layout, developer toggles, undo window,
 poll interval, uncertain re-check and draft upload delay) are stored by Rust in
 `preferences.json` in the app config directory, next to `shortcuts.json`. Delete the
 file to return to the defaults. An unreadable file is ignored on launch. Sync interval

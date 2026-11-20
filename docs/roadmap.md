@@ -46,8 +46,8 @@ and speed targets separate from this completion.
   with Gmail. Not yet exercised against a live Gmail account.
 - **Reading and queries:** attachments, structured search filters, conversation
   search, derived sanitized HTML and header-based threading are implemented.
-  Unified roles/search are engine APIs; desktop navigation remains Inbox-only for
-  unified views. Native HTML isolation, configurable remote loading, live recovery and
+  Unified roles/search are engine APIs; the grouped sidebar layout lists the merged
+  roles, and unified search is not exposed to the desktop. Native HTML isolation, configurable remote loading, live recovery and
   daily-use acceptance remain open.
 - **Later:** permanent delete, the relay (`apps/relay` has in-memory routing only)
   and IMAP/SMTP.
@@ -220,8 +220,8 @@ for automated tests. Follows build steps 1–5 of the
 - [x] Persisting the last viewed account (a preference field, 2026-11-19).
 - [x] Engine unified queries beyond the Inbox: `UnifiedRole` conversation pages and
   `search_unified` with per-account coverage and stable cross-account paging.
-- [ ] Desktop navigation for other unified roles/search, unified as the multi-account
-  default and a sidebar layout preference.
+- [x] Desktop navigation for other unified roles and a sidebar layout preference
+  (2026-11-20): by account (default) or grouped. Unified search is still not exposed.
 - [x] Delete a label locally when it is deleted in another client.
 - [ ] Manage nested labels and label colors.
 - [x] Measure conversation lists against the 100,000-message storage-gate database;
