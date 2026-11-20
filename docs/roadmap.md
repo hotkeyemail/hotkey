@@ -150,7 +150,9 @@ for automated tests. Follows build steps 1–5 of the
   (W3; verified with fakes, see
   [decisions](decisions.md#w3-conflict-rules-notification-channels-and-suspension--2026-11-19)).
   Wiring system sleep or network loss to suspension waits for those events.
-- [ ] Show the removal disclosure in an account-removal UI (none exists yet).
+- [x] Show the removal disclosure in an account-removal UI (2026-11-19; Settings →
+  Accounts reads `Engine::unsent_work` before removal, see
+  [decisions](decisions.md#sync-visibility-stuck-work-and-account-removal-in-the-desktop--2026-11-19)).
 - [x] Access-token interface backed by the stored refresh token, with the Gmail
   read adapter as its first consumer.
 - [x] Per-account sync activity reported by the engine and shown in the sidebar.
