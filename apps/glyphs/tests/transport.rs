@@ -6,7 +6,7 @@
 use std::net::SocketAddr;
 use std::time::Duration;
 
-use glyphs::fetch::{FetchError, Hop, Transport, TransportConfig, UreqTransport};
+use glyphs::fetch::{BodyLimit, FetchError, Hop, Transport, TransportConfig, UreqTransport};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use url::Url;
@@ -65,7 +65,7 @@ fn url(addr: SocketAddr) -> Url {
 async fn connects_to_the_pinned_address_and_identifies_itself() {
     let (addr, server) = serve(vec![Some(http("200 OK", "", b"icon-bytes"))]).await;
     let hop = transport(Duration::from_secs(5))
-        .get(&url(addr), &[addr], 1024)
+        .get(&url(addr), &[addr], BodyLimit::Reject(1024))
         .await
         .expect("fetched");
     assert_eq!(hop, Hop::Body(b"icon-bytes".to_vec()));
@@ -88,7 +88,7 @@ async fn reports_redirects_without_following_them() {
     ))])
     .await;
     let hop = transport(Duration::from_secs(5))
-        .get(&url(addr), &[addr], 1024)
+        .get(&url(addr), &[addr], BodyLimit::Reject(1024))
         .await
         .expect("redirect is a result");
     assert_eq!(hop, Hop::Redirect("http://127.0.0.1:9/secret".to_owned()));
@@ -98,7 +98,7 @@ async fn reports_redirects_without_following_them() {
 async fn reports_other_statuses() {
     let (addr, _server) = serve(vec![Some(http("404 Not Found", "", b"nope"))]).await;
     let hop = transport(Duration::from_secs(5))
-        .get(&url(addr), &[addr], 1024)
+        .get(&url(addr), &[addr], BodyLimit::Reject(1024))
         .await
         .expect("status is a result");
     assert_eq!(hop, Hop::Status(404));
@@ -108,9 +108,22 @@ async fn reports_other_statuses() {
 async fn enforces_the_body_cap_while_reading() {
     let (addr, _server) = serve(vec![Some(http("200 OK", "", &[7_u8; 4096]))]).await;
     let result = transport(Duration::from_secs(5))
-        .get(&url(addr), &[addr], 1024)
+        .get(&url(addr), &[addr], BodyLimit::Reject(1024))
         .await;
     assert_eq!(result, Err(FetchError::TooLarge));
+}
+
+#[tokio::test]
+async fn truncate_mode_returns_exactly_the_prefix_of_a_long_body() {
+    let body: Vec<u8> = (0..4096_u32)
+        .map(|index| u8::try_from(index % 251).unwrap_or(0))
+        .collect();
+    let (addr, _server) = serve(vec![Some(http("200 OK", "", &body))]).await;
+    let hop = transport(Duration::from_secs(5))
+        .get(&url(addr), &[addr], BodyLimit::Truncate(1000))
+        .await
+        .expect("a long page is cut, not refused");
+    assert_eq!(hop, Hop::Body(body[..1000].to_vec()));
 }
 
 #[tokio::test]
@@ -118,7 +131,7 @@ async fn gives_up_on_a_server_that_never_answers() {
     let (addr, _server) = serve(vec![None]).await;
     let started = std::time::Instant::now();
     let result = transport(Duration::from_millis(500))
-        .get(&url(addr), &[addr], 1024)
+        .get(&url(addr), &[addr], BodyLimit::Reject(1024))
         .await;
     assert_eq!(result, Err(FetchError::Transient));
     assert!(started.elapsed() < Duration::from_secs(3));
@@ -133,7 +146,7 @@ async fn a_refused_connection_is_transient() {
         listener.local_addr().expect("local address")
     };
     let result = transport(Duration::from_secs(2))
-        .get(&url(closed), &[closed], 1024)
+        .get(&url(closed), &[closed], BodyLimit::Reject(1024))
         .await;
     assert_eq!(result, Err(FetchError::Transient));
 }

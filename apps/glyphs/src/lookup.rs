@@ -13,7 +13,7 @@ use crate::clock::Clock;
 use crate::dmarc::{self, Dmarc};
 use crate::dns::{DnsError, TxtResolver};
 use crate::domain::Domain;
-use crate::fetch::{FetchError, Fetcher};
+use crate::fetch::{BodyLimit, FetchError, Fetcher};
 use crate::metrics::{CacheResult, Failure, Gauges, Metrics, Source};
 use crate::raster::{self, RasterError};
 use crate::{site, svg};
@@ -122,6 +122,8 @@ pub struct Service<D, F, C> {
     fetcher: F,
     clock: C,
     cache: AnswerCache,
+    /// Site-icon results by registrable domain, shared by all its subdomains.
+    site_cache: AnswerCache,
     flights: Flights,
     permits: Arc<Semaphore>,
     metrics: Arc<Metrics>,
@@ -147,6 +149,7 @@ impl<D: TxtResolver, F: Fetcher, C: Clock> Service<D, F, C> {
             fetcher,
             clock,
             cache: AnswerCache::new(policy),
+            site_cache: AnswerCache::new(policy),
             flights: Mutex::new(HashMap::new()),
             permits: Arc::new(Semaphore::new(config.max_concurrent.max(1))),
             metrics,
@@ -167,10 +170,10 @@ impl<D: TxtResolver, F: Fetcher, C: Clock> Service<D, F, C> {
 
     /// Cache and flight sizes for the operator's gauges.
     pub fn gauges(&self, clients_tracked: usize) -> Gauges {
-        let size = self.cache.size();
+        let (answers, sites) = (self.cache.size(), self.site_cache.size());
         Gauges {
-            cache_entries: size.entries,
-            cache_bytes: size.bytes,
+            cache_entries: answers.entries + sites.entries,
+            cache_bytes: answers.bytes + sites.bytes,
             lookups_in_flight: self
                 .flights
                 .lock()
@@ -391,7 +394,7 @@ impl<D: TxtResolver, F: Fetcher, C: Clock> Service<D, F, C> {
         };
         let body = match self
             .fetcher
-            .get(&location, self.config.bimi_max_bytes)
+            .get(&location, BodyLimit::Reject(self.config.bimi_max_bytes))
             .await
         {
             Ok(fetched) => fetched.body,
@@ -432,14 +435,50 @@ impl<D: TxtResolver, F: Fetcher, C: Clock> Service<D, F, C> {
         }
     }
 
+    /// The site-icon step, remembered per registrable domain so that the many
+    /// subdomains a sender uses cost one page fetch, not one each.
     async fn site(&self, org: &Domain) -> Step {
+        let now = self.clock.now();
+        match self.site_cache.get(org, now) {
+            Read::Fresh {
+                entry: Entry::Icon { png, .. },
+                ..
+            } => return Step::Found(png),
+            Read::Fresh {
+                entry: Entry::Miss, ..
+            } => return Step::Nothing,
+            Read::Fresh {
+                entry: Entry::Transient,
+                ..
+            } => return Step::Transient,
+            Read::Stale(_) | Read::Absent => {}
+        }
+        let step = self.site_uncached(org).await;
+        let now = self.clock.now();
+        match &step {
+            Step::Found(png) => self.site_cache.put(
+                org,
+                Entry::Icon {
+                    png: Arc::clone(png),
+                    resolved: org.clone(),
+                    source: Source::Site,
+                },
+                now,
+            ),
+            Step::Nothing => self.site_cache.put(org, Entry::Miss, now),
+            Step::Transient => self.site_cache.put(org, Entry::Transient, now),
+        }
+        step
+    }
+
+    async fn site_uncached(&self, org: &Domain) -> Step {
         let (Ok(secure), Ok(plain)) = (
             Url::parse(&format!("https://{org}/")),
             Url::parse(&format!("http://{org}/")),
         ) else {
             return Step::Nothing;
         };
-        let page_cap = self.config.page_max_bytes;
+        let page_cap = BodyLimit::Truncate(self.config.page_max_bytes);
         let page = match self.fetcher.get(&secure, page_cap).await {
             Ok(page) => Some(page),
             Err(FetchError::Blocked) => return self.fetch_failed(FetchError::Blocked),
@@ -458,7 +497,7 @@ impl<D: TxtResolver, F: Fetcher, C: Clock> Service<D, F, C> {
         for candidate in site::candidates(html, &page_url) {
             let body = match self
                 .fetcher
-                .get(&candidate, self.config.image_max_bytes)
+                .get(&candidate, BodyLimit::Reject(self.config.image_max_bytes))
                 .await
             {
                 Ok(fetched) => fetched.body,
@@ -671,6 +710,60 @@ mod tests {
             "the subdomain's own page is never fetched: {:?}",
             rig.fetcher.calls()
         );
+    }
+
+    #[tokio::test]
+    async fn a_page_larger_than_the_cap_is_still_searched_for_icon_links() {
+        let mut page = br#"<html><head><link rel="apple-touch-icon" href="/touch.png">"#.to_vec();
+        page.resize(LookupConfig::default().page_max_bytes * 2, b' ');
+        let fetcher = FakeFetcher::new()
+            .with_body("https://brand.com/", &page)
+            .with_body("https://brand.com/touch.png", &png(180));
+        let rig = rig(FakeDns::new(), fetcher);
+        let answer = rig.service.lookup(&domain("brand.com")).await;
+        assert_eq!(icon(&answer).1, Source::Site);
+    }
+
+    #[tokio::test]
+    async fn sibling_subdomains_share_one_site_icon_fetch() {
+        let fetcher = FakeFetcher::new()
+            .with_body(
+                "https://brand.com/",
+                br#"<link rel="icon" href="/i.png" sizes="128x128">"#,
+            )
+            .with_body("https://brand.com/i.png", &png(128));
+        let rig = rig(FakeDns::new(), fetcher);
+        for sender in [
+            "mail.brand.com",
+            "email.brand.com",
+            "bounce.brand.com",
+            "brand.com",
+        ] {
+            let answer = rig.service.lookup(&domain(sender)).await;
+            assert_eq!(icon(&answer).0.as_str(), "brand.com", "{sender}");
+        }
+        assert_eq!(
+            rig.fetcher.calls().len(),
+            2,
+            "one page and one icon fetch in total"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_site_without_an_icon_is_not_refetched_for_each_subdomain() {
+        let rig = rig(FakeDns::new(), FakeFetcher::new());
+        for sender in ["a.brand.com", "b.brand.com", "c.brand.com"] {
+            assert!(matches!(
+                rig.service.lookup(&domain(sender)).await.kind,
+                AnswerKind::Miss { .. }
+            ));
+        }
+        let calls = rig.fetcher.calls();
+        let pages = calls
+            .iter()
+            .filter(|call| call.as_str() == "https://brand.com/")
+            .count();
+        assert_eq!(pages, 1, "{calls:?}");
     }
 
     #[tokio::test]

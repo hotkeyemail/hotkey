@@ -7,6 +7,7 @@
 
 use std::fmt;
 use std::future::Future;
+use std::io::Read;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::time::Duration;
 
@@ -53,13 +54,32 @@ impl fmt::Display for FetchError {
 
 impl std::error::Error for FetchError {}
 
+/// What to do with a body that is larger than the cap.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BodyLimit {
+    /// Fail with [`FetchError::TooLarge`]: an image or logo that big is not usable.
+    Reject(usize),
+    /// Keep the first bytes and ignore the rest: enough of a page to find its links.
+    Truncate(usize),
+}
+
+impl BodyLimit {
+    /// The most bytes that will be returned.
+    #[must_use]
+    pub fn max(self) -> usize {
+        match self {
+            Self::Reject(max) | Self::Truncate(max) => max,
+        }
+    }
+}
+
 /// Fetches a URL over HTTP(S) within a body cap.
 pub trait Fetcher: Send + Sync {
     /// Returns the body of `url`, following safe redirects.
     fn get(
         &self,
         url: &Url,
-        max_body: usize,
+        limit: BodyLimit,
     ) -> impl Future<Output = Result<Fetched, FetchError>> + Send;
 }
 
@@ -67,9 +87,9 @@ impl<T: Fetcher + ?Sized> Fetcher for std::sync::Arc<T> {
     fn get(
         &self,
         url: &Url,
-        max_body: usize,
+        limit: BodyLimit,
     ) -> impl Future<Output = Result<Fetched, FetchError>> + Send {
-        (**self).get(url, max_body)
+        (**self).get(url, limit)
     }
 }
 
@@ -86,12 +106,12 @@ pub enum Hop {
 
 /// Performs one request to already validated socket addresses.
 pub trait Transport: Send + Sync {
-    /// Requests `url`, connecting only to `addrs`, reading at most `max_body` bytes.
+    /// Requests `url`, connecting only to `addrs`, reading within `limit`.
     fn get(
         &self,
         url: &Url,
         addrs: &[SocketAddr],
-        max_body: usize,
+        limit: BodyLimit,
     ) -> impl Future<Output = Result<Hop, FetchError>> + Send;
 }
 
@@ -220,17 +240,22 @@ impl<R: HostResolver, T: Transport> SafeFetcher<R, T> {
 }
 
 impl<R: HostResolver, T: Transport> Fetcher for SafeFetcher<R, T> {
-    async fn get(&self, url: &Url, max_body: usize) -> Result<Fetched, FetchError> {
+    async fn get(&self, url: &Url, limit: BodyLimit) -> Result<Fetched, FetchError> {
         let mut current = url.clone();
         let mut redirects = 0;
         loop {
             let (domain, port) = check_url(&current)?;
             let addrs = self.validated_addrs(&domain, port).await?;
-            match self.transport.get(&current, &addrs, max_body).await? {
-                Hop::Body(body) if body.len() <= max_body => {
+            match self.transport.get(&current, &addrs, limit).await? {
+                Hop::Body(mut body) => {
+                    if body.len() > limit.max() {
+                        if matches!(limit, BodyLimit::Reject(_)) {
+                            return Err(FetchError::TooLarge);
+                        }
+                        body.truncate(limit.max());
+                    }
                     return Ok(Fetched { url: current, body });
                 }
-                Hop::Body(_) => return Err(FetchError::TooLarge),
                 Hop::Redirect(location) => {
                     redirects += 1;
                     if redirects > self.max_redirects {
@@ -310,21 +335,34 @@ fn map_ureq_error(error: &ureq::Error) -> FetchError {
     }
 }
 
-fn blocking_get(
-    config: &TransportConfig,
-    url: &Url,
-    addrs: Vec<SocketAddr>,
-    max_body: usize,
-) -> Result<Hop, FetchError> {
-    let agent_config = ureq::Agent::config_builder()
+/// The agent settings: no proxy, no redirects, native TLS and the configured limits.
+///
+/// `ureq` defaults to Rustls, which is not compiled in, so native TLS must be
+/// selected explicitly or the first HTTPS request panics or fails.
+fn agent_config(config: &TransportConfig) -> ureq::config::Config {
+    ureq::Agent::config_builder()
         .http_status_as_error(false)
         .max_redirects(0)
         .proxy(None)
+        .tls_config(
+            ureq::tls::TlsConfig::builder()
+                .provider(ureq::tls::TlsProvider::NativeTls)
+                .build(),
+        )
         .user_agent(config.user_agent.clone())
         .timeout_connect(Some(config.connect_timeout))
         .timeout_global(Some(config.total_timeout))
         .max_response_header_size(16 * 1024)
-        .build();
+        .build()
+}
+
+fn blocking_get(
+    config: &TransportConfig,
+    url: &Url,
+    addrs: Vec<SocketAddr>,
+    limit: BodyLimit,
+) -> Result<Hop, FetchError> {
+    let agent_config = agent_config(config);
     let agent = ureq::Agent::with_parts(
         agent_config,
         ureq::unversioned::transport::DefaultConnector::default(),
@@ -347,13 +385,25 @@ fn blocking_get(
     if !(200..300).contains(&status) {
         return Ok(Hop::Status(status));
     }
-    let limit = u64::try_from(max_body).unwrap_or(u64::MAX);
-    let body = response
-        .body_mut()
-        .with_config()
-        .limit(limit)
-        .read_to_vec()
-        .map_err(|error| map_ureq_error(&error))?;
+    let max = u64::try_from(limit.max()).unwrap_or(u64::MAX);
+    let body = match limit {
+        BodyLimit::Reject(_) => response
+            .body_mut()
+            .with_config()
+            .limit(max)
+            .read_to_vec()
+            .map_err(|error| map_ureq_error(&error))?,
+        BodyLimit::Truncate(_) => {
+            let mut body = Vec::new();
+            response
+                .body_mut()
+                .as_reader()
+                .take(max)
+                .read_to_end(&mut body)
+                .map_err(|_| FetchError::Transient)?;
+            body
+        }
+    };
     Ok(Hop::Body(body))
 }
 
@@ -362,12 +412,12 @@ impl Transport for UreqTransport {
         &self,
         url: &Url,
         addrs: &[SocketAddr],
-        max_body: usize,
+        limit: BodyLimit,
     ) -> Result<Hop, FetchError> {
         let config = self.config.clone();
         let url = url.clone();
         let addrs = addrs.to_vec();
-        tokio::task::spawn_blocking(move || blocking_get(&config, &url, addrs, max_body))
+        tokio::task::spawn_blocking(move || blocking_get(&config, &url, addrs, limit))
             .await
             .map_err(|_| FetchError::Transient)?
     }
@@ -381,7 +431,10 @@ mod tests {
 
     use url::Url;
 
-    use super::{FetchError, Fetcher, Hop, SafeFetcher, Transport, is_global};
+    use super::{
+        BodyLimit, FetchError, Fetcher, Hop, SafeFetcher, Transport, TransportConfig, agent_config,
+        is_global,
+    };
     use crate::dns::{DnsError, HostResolver};
 
     fn ip(text: &str) -> IpAddr {
@@ -453,6 +506,22 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_agent_uses_native_tls_and_never_follows_redirects_or_proxies() {
+        let config = agent_config(&TransportConfig {
+            connect_timeout: std::time::Duration::from_secs(3),
+            total_timeout: std::time::Duration::from_secs(5),
+            user_agent: "HotkeyGlyphs/test".to_owned(),
+        });
+        assert_eq!(
+            config.tls_config().provider(),
+            ureq::tls::TlsProvider::NativeTls
+        );
+        assert_eq!(config.max_redirects(), 0);
+        assert!(config.proxy().is_none());
+        assert!(!config.http_status_as_error());
+    }
+
     struct FakeHosts(HashMap<&'static str, Result<Vec<IpAddr>, DnsError>>);
 
     impl HostResolver for FakeHosts {
@@ -485,7 +554,7 @@ mod tests {
             &self,
             url: &Url,
             addrs: &[SocketAddr],
-            _max_body: usize,
+            _limit: BodyLimit,
         ) -> Result<Hop, FetchError> {
             self.connected
                 .lock()
@@ -521,7 +590,7 @@ mod tests {
 
     async fn fetch(transport: &FakeTransport, target: &str) -> Result<super::Fetched, FetchError> {
         SafeFetcher::new(hosts(), transport, 3)
-            .get(&url(target), 1024)
+            .get(&url(target), BodyLimit::Reject(1024))
             .await
     }
 
@@ -635,6 +704,21 @@ mod tests {
             fetch(&transport, "https://example.com/").await,
             Err(FetchError::Invalid)
         );
+    }
+
+    #[tokio::test]
+    async fn truncate_mode_keeps_the_prefix_instead_of_failing() {
+        let transport =
+            FakeTransport::new(&[("https://example.com/page", Hop::Body(vec![9; 4096]))]);
+        let fetched = SafeFetcher::new(hosts(), &transport, 3)
+            .get(&url("https://example.com/page"), BodyLimit::Truncate(1024))
+            .await
+            .expect("a long page is cut, not refused");
+        assert_eq!(fetched.body.len(), 1024);
+        let refused = SafeFetcher::new(hosts(), &transport, 3)
+            .get(&url("https://example.com/page"), BodyLimit::Reject(1024))
+            .await;
+        assert_eq!(refused, Err(FetchError::TooLarge));
     }
 
     #[tokio::test]

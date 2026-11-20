@@ -10,7 +10,7 @@ use tokio::sync::Notify;
 use url::Url;
 
 use crate::dns::{DnsError, TxtResolver};
-use crate::fetch::{FetchError, Fetched, Fetcher};
+use crate::fetch::{BodyLimit, FetchError, Fetched, Fetcher};
 
 fn guard<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -119,7 +119,7 @@ impl FakeFetcher {
 }
 
 impl Fetcher for FakeFetcher {
-    async fn get(&self, url: &Url, max_body: usize) -> Result<Fetched, FetchError> {
+    async fn get(&self, url: &Url, limit: BodyLimit) -> Result<Fetched, FetchError> {
         guard(&self.calls).push(url.as_str().to_owned());
         let delay = *guard(&self.delay);
         if !delay.is_zero() {
@@ -131,11 +131,16 @@ impl Fetcher for FakeFetcher {
         }
         let response = guard(&self.responses).get(url.as_str()).cloned();
         match response {
-            Some(Ok(body)) if body.len() > max_body => Err(FetchError::TooLarge),
-            Some(Ok(body)) => Ok(Fetched {
-                url: url.clone(),
-                body,
-            }),
+            Some(Ok(body)) if body.len() > limit.max() && matches!(limit, BodyLimit::Reject(_)) => {
+                Err(FetchError::TooLarge)
+            }
+            Some(Ok(mut body)) => {
+                body.truncate(limit.max());
+                Ok(Fetched {
+                    url: url.clone(),
+                    body,
+                })
+            }
             Some(Err(error)) => Err(error),
             None => Err(FetchError::NotFound),
         }

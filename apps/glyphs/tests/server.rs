@@ -208,7 +208,10 @@ async fn ops_metrics_are_anonymous_and_token_protected() {
     let view: serde_json::Value = serde_json::from_str(&text).expect("json");
     assert_eq!(view["totals"]["outcomes"]["hit"], 1);
     assert_eq!(view["totals"]["outcomes"]["miss"], 1);
-    assert_eq!(view["gauges"]["cache_entries"], 2);
+    assert!(
+        view["gauges"]["cache_entries"].as_u64() >= Some(2),
+        "answers and site results are cached"
+    );
     server.stop().await;
 }
 
