@@ -854,7 +854,8 @@ see the user's IP address when they read a message.
   page changes. Results live in memory for the session only.
 - Open: this should move behind a Hotkey relay endpoint (see M3) so a third party
   does not see per-user sender domains. BIMI remains a later, provider-trusted
-  source that would take priority.
+  source that would take priority. Taken up on 2026-11-20 by
+  [Glyphs](#glyphs-the-sender-icon-server--2026-11-20).
 
 ## Storage gate passed; engine robustness — 2026-11-18
 
@@ -1936,3 +1937,56 @@ earlier "unified is the default for multiple accounts".**
   Base Lyra registry snapshots (see
   [dependency approvals](dependency-approvals.md#shadcn-tooltip-and-collapsible--2026-11-20)).
 
+
+## Glyphs: the sender icon server — 2026-11-20
+
+The user chose to build the sender-logo source as a separate open-source server,
+**Glyphs** (`apps/glyphs`), settling the "Revisit with a relay or BIMI" notes in
+[Sender icons — 2026-11-18](#sender-icons--2026-11-18) and in
+[Structured senders, snippets and the reader](#structured-senders-snippets-and-the-reader--2026-11-19).
+The full design is in [glyphs-design.md](glyphs-design.md); the dependencies it needs are
+a proposal in [glyphs-dependencies.md](glyphs-dependencies.md) and none is approved.
+
+- **Source.** BIMI first, then the domain's own site icon, else nothing (the client
+  keeps its monogram). The server fetches from sender domains so the desktop never
+  does, which is why the removed direct `favicon.ico` fetching stays removed. Google's
+  favicon service is not used again.
+- **Trust.** BIMI is served when the domain publishes DMARC `quarantine` or `reject` and
+  the SVG passes strict SVG Tiny PS validation; there is **no certificate (VMC/CMC)
+  check in v1**. The logo is keyed to a domain whose DNS owner chose it, so an unverified
+  logo can only misrepresent that domain's own brand. The server never sees a message, so
+  the **client must show an icon only for a message that passed authentication**. A
+  certificate check is a later upgrade with no API change.
+- **Key.** The exact domain, then the registrable domain from the Public Suffix List, as
+  BIMI specifies. The site-icon step runs only on the registrable domain, a refinement
+  that avoids fetching pages from sender subdomains.
+- **Output.** One fixed 128×128 PNG with transparent padding, never cropped; bitmaps under
+  64 px are rejected so a crisp monogram wins over a blurry favicon. SVG is never sent to
+  the client, and SVG site icons are not used in v1.
+- **Mailbox providers.** Consumer mailbox and ISP domains (Gmail, Outlook and similar)
+  answer `404` without a lookup, so a person's address never borrows the provider's logo.
+- **Privacy.** The server learns a domain and a network address and nothing else: no
+  account, mailbox or identity. It never logs domains or client addresses, and its
+  metrics are a closed set of types with no per-domain or per-client series. Responses
+  are cacheable by domain. **The desktop feature will be opt-out** (on by default) with a
+  Privacy toggle and an onboarding disclosure that a sender's domain is sent to a
+  Hotkey-operated service. This is a user choice for convenience over the strictest
+  default and is the one place this feature departs from the opt-in posture used for
+  telemetry. The toggle and disclosure belong to the client work.
+- **Client wall.** Requests must carry a `Hotkey Email/<version>` User-Agent or get
+  `403`. It is a courtesy filter, not a security boundary; the rate limiter, cache and
+  outbound limits provide the actual protection. No identity or token binds a request.
+- **State and failure.** In-memory only. Hits are cached for 7 days, misses for 1 day,
+  transient failures for about 5 minutes internally, and a stale hit is served for up to
+  30 days past expiry when a refresh fails.
+- **Operations.** A separate ops listener (loopback by default; it refuses to start on a
+  non-loopback address without a bearer token) serves health, a JSON metrics snapshot and
+  a self-contained, anonymous dashboard over 5-minute buckets for 7 days.
+- **Delivery.** One draft PR carries the design, the dependency proposal, these records
+  and then the implementation. **Implementation waits for approval of the dependency
+  table.** Deployment and hosting are not decided and need their own approval, like the
+  relay's.
+- **Parked: Gravatar for personal addresses.** The user wants it considered later. It
+  keys on a hash of the full address, so it would tell a third party a per-person
+  identifier and not only a company domain. It needs its own decision and setting and
+  probably a different path from Glyphs.
