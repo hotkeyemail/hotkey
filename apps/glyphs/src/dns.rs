@@ -40,6 +40,18 @@ pub trait HostResolver: Send + Sync {
     fn ips(&self, host: &str) -> impl Future<Output = Result<Vec<IpAddr>, DnsError>> + Send;
 }
 
+impl<T: TxtResolver + ?Sized> TxtResolver for std::sync::Arc<T> {
+    fn txt(&self, name: &str) -> impl Future<Output = Result<Vec<String>, DnsError>> + Send {
+        (**self).txt(name)
+    }
+}
+
+impl<T: HostResolver + ?Sized> HostResolver for std::sync::Arc<T> {
+    fn ips(&self, host: &str) -> impl Future<Output = Result<Vec<IpAddr>, DnsError>> + Send {
+        (**self).ips(host)
+    }
+}
+
 /// The production resolver, using the system's name servers.
 pub struct SystemDns {
     resolver: TokioResolver,

@@ -1,0 +1,908 @@
+//! The lookup pipeline: cache, single flight, BIMI, site icon, normalization.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use tokio::sync::{OnceCell, Semaphore};
+use url::Url;
+
+use crate::bimi::{self, Bimi};
+use crate::cache::{AnswerCache, CachePolicy, Entry, Read};
+use crate::clock::Clock;
+use crate::dmarc::{self, Dmarc};
+use crate::dns::{DnsError, TxtResolver};
+use crate::domain::Domain;
+use crate::fetch::{FetchError, Fetcher};
+use crate::metrics::{CacheResult, Failure, Gauges, Metrics, Source};
+use crate::raster::{self, RasterError};
+use crate::{site, svg};
+
+/// Limits on one lookup's upstream work.
+#[derive(Clone, Copy, Debug)]
+pub struct LookupConfig {
+    /// Lookups allowed to run upstream at once; more are refused, not queued.
+    pub max_concurrent: usize,
+    /// Time allowed for one lookup end to end.
+    pub max_lookup_time: Duration,
+    /// Cap on a BIMI logo.
+    pub bimi_max_bytes: usize,
+    /// Cap on a page read for icon links.
+    pub page_max_bytes: usize,
+    /// Cap on an icon image.
+    pub image_max_bytes: usize,
+}
+
+impl Default for LookupConfig {
+    fn default() -> Self {
+        Self {
+            max_concurrent: 32,
+            max_lookup_time: Duration::from_secs(20),
+            bimi_max_bytes: 32 * 1024,
+            page_max_bytes: 256 * 1024,
+            image_max_bytes: 1024 * 1024,
+        }
+    }
+}
+
+/// What a lookup concluded.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum AnswerKind {
+    /// A 128x128 PNG.
+    Icon {
+        /// The image bytes.
+        png: Arc<[u8]>,
+        /// The domain the icon was found for.
+        resolved: Domain,
+        /// Which source produced it.
+        source: Source,
+        /// How long a client may cache it.
+        max_age: Duration,
+    },
+    /// No icon; the client keeps its monogram.
+    Miss {
+        /// How long a client may cache the miss.
+        max_age: Duration,
+    },
+    /// A transient failure or overload; clients should not cache it.
+    Unavailable,
+}
+
+/// A lookup result and how the cache served it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Answer {
+    /// The conclusion.
+    pub kind: AnswerKind,
+    /// What the answer cache did, when it was consulted.
+    pub cache: Option<CacheResult>,
+}
+
+#[derive(Clone)]
+enum Resolution {
+    Icon {
+        png: Arc<[u8]>,
+        resolved: Domain,
+        source: Source,
+    },
+    Miss,
+    Transient,
+    Overloaded,
+}
+
+enum Step {
+    Found(Arc<[u8]>),
+    Nothing,
+    Transient,
+}
+
+type Flights = Mutex<HashMap<Domain, Arc<OnceCell<Resolution>>>>;
+
+/// Removes a lookup's flight entry when the caller finishes or is cancelled.
+struct FlightGuard<'a> {
+    flights: &'a Flights,
+    domain: &'a Domain,
+    cell: Arc<OnceCell<Resolution>>,
+}
+
+impl Drop for FlightGuard<'_> {
+    fn drop(&mut self) {
+        let mut flights = self.flights.lock().unwrap_or_else(PoisonError::into_inner);
+        if flights
+            .get(self.domain)
+            .is_some_and(|cell| Arc::ptr_eq(cell, &self.cell))
+        {
+            flights.remove(self.domain);
+        }
+    }
+}
+
+/// Turns domains into icons over the DNS, fetch and clock seams.
+pub struct Service<D, F, C> {
+    dns: D,
+    fetcher: F,
+    clock: C,
+    cache: AnswerCache,
+    flights: Flights,
+    permits: Arc<Semaphore>,
+    metrics: Arc<Metrics>,
+    config: LookupConfig,
+}
+
+async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    tokio::task::spawn_blocking(work).await.ok()
+}
+
+impl<D: TxtResolver, F: Fetcher, C: Clock> Service<D, F, C> {
+    /// Builds a service over the given providers.
+    pub fn new(
+        dns: D,
+        fetcher: F,
+        clock: C,
+        policy: CachePolicy,
+        config: LookupConfig,
+        metrics: Arc<Metrics>,
+    ) -> Self {
+        Self {
+            dns,
+            fetcher,
+            clock,
+            cache: AnswerCache::new(policy),
+            flights: Mutex::new(HashMap::new()),
+            permits: Arc::new(Semaphore::new(config.max_concurrent.max(1))),
+            metrics,
+            config,
+        }
+    }
+
+    /// The shared metrics.
+    #[must_use]
+    pub fn metrics(&self) -> &Arc<Metrics> {
+        &self.metrics
+    }
+
+    /// The service's clock.
+    pub fn clock(&self) -> &C {
+        &self.clock
+    }
+
+    /// Cache and flight sizes for the operator's gauges.
+    pub fn gauges(&self, clients_tracked: usize) -> Gauges {
+        let size = self.cache.size();
+        Gauges {
+            cache_entries: size.entries,
+            cache_bytes: size.bytes,
+            lookups_in_flight: self
+                .flights
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .len(),
+            clients_tracked,
+        }
+    }
+
+    /// Finds the icon for `domain`, from the cache or upstream.
+    pub async fn lookup(&self, domain: &Domain) -> Answer {
+        let policy = *self.cache.policy();
+        if domain.is_mailbox_provider() {
+            return Answer {
+                kind: AnswerKind::Miss {
+                    max_age: policy.miss_ttl,
+                },
+                cache: None,
+            };
+        }
+        let stale = match self.cache.get(domain, self.clock.now()) {
+            Read::Fresh { entry, remaining } => {
+                return Self::from_entry(entry, remaining, CacheResult::Hit);
+            }
+            Read::Stale(entry) => Some(entry),
+            Read::Absent => None,
+        };
+        let resolution = self.resolve_shared(domain).await;
+        let now = self.clock.now();
+        match resolution {
+            Resolution::Icon {
+                png,
+                resolved,
+                source,
+            } => {
+                let entry = Entry::Icon {
+                    png: Arc::clone(&png),
+                    resolved: resolved.clone(),
+                    source,
+                };
+                self.cache.put(domain, entry, now);
+                Answer {
+                    kind: AnswerKind::Icon {
+                        png,
+                        resolved,
+                        source,
+                        max_age: policy.hit_ttl,
+                    },
+                    cache: Some(CacheResult::Miss),
+                }
+            }
+            Resolution::Miss => {
+                self.cache.put(domain, Entry::Miss, now);
+                Answer {
+                    kind: AnswerKind::Miss {
+                        max_age: policy.miss_ttl,
+                    },
+                    cache: Some(CacheResult::Miss),
+                }
+            }
+            Resolution::Transient | Resolution::Overloaded => {
+                if let Some(Entry::Icon {
+                    png,
+                    resolved,
+                    source,
+                }) = stale
+                {
+                    // Serve the stale icon, and do not retry upstream for a while.
+                    self.cache.extend_fresh(domain, now, policy.transient_ttl);
+                    return Answer {
+                        kind: AnswerKind::Icon {
+                            png,
+                            resolved,
+                            source,
+                            max_age: policy.transient_ttl,
+                        },
+                        cache: Some(CacheResult::Stale),
+                    };
+                }
+                if matches!(resolution, Resolution::Transient) {
+                    self.cache.put(domain, Entry::Transient, now);
+                }
+                Answer {
+                    kind: AnswerKind::Unavailable,
+                    cache: Some(CacheResult::Miss),
+                }
+            }
+        }
+    }
+
+    fn from_entry(entry: Entry, remaining: Duration, cache: CacheResult) -> Answer {
+        let kind = match entry {
+            Entry::Icon {
+                png,
+                resolved,
+                source,
+            } => AnswerKind::Icon {
+                png,
+                resolved,
+                source,
+                max_age: remaining,
+            },
+            Entry::Miss => AnswerKind::Miss { max_age: remaining },
+            Entry::Transient => AnswerKind::Unavailable,
+        };
+        Answer {
+            kind,
+            cache: Some(cache),
+        }
+    }
+
+    async fn resolve_shared(&self, domain: &Domain) -> Resolution {
+        let cell = {
+            let mut flights = self.flights.lock().unwrap_or_else(PoisonError::into_inner);
+            Arc::clone(flights.entry(domain.clone()).or_default())
+        };
+        let _guard = FlightGuard {
+            flights: &self.flights,
+            domain,
+            cell: Arc::clone(&cell),
+        };
+        cell.get_or_init(|| self.resolve(domain)).await.clone()
+    }
+
+    async fn resolve(&self, domain: &Domain) -> Resolution {
+        let Ok(_permit) = Arc::clone(&self.permits).try_acquire_owned() else {
+            self.metrics
+                .record_failure(self.clock.now(), Failure::Overload);
+            return Resolution::Overloaded;
+        };
+        if let Ok(resolution) =
+            tokio::time::timeout(self.config.max_lookup_time, self.pipeline(domain)).await
+        {
+            resolution
+        } else {
+            self.fail(Failure::Deadline);
+            Resolution::Transient
+        }
+    }
+
+    fn fail(&self, failure: Failure) {
+        self.metrics.record_failure(self.clock.now(), failure);
+    }
+
+    async fn pipeline(&self, domain: &Domain) -> Resolution {
+        let org = domain.registrable();
+        let mut names = vec![domain.clone()];
+        if org != *domain {
+            names.push(org.clone());
+        }
+        let mut transient = false;
+        for name in &names {
+            match self.bimi(name, &org).await {
+                Step::Found(png) => {
+                    return Resolution::Icon {
+                        png,
+                        resolved: name.clone(),
+                        source: Source::Bimi,
+                    };
+                }
+                Step::Transient => transient = true,
+                Step::Nothing => {}
+            }
+        }
+        match self.site(&org).await {
+            Step::Found(png) => Resolution::Icon {
+                png,
+                resolved: org,
+                source: Source::Site,
+            },
+            Step::Transient => Resolution::Transient,
+            Step::Nothing if transient => Resolution::Transient,
+            Step::Nothing => Resolution::Miss,
+        }
+    }
+
+    async fn txt(&self, name: &str) -> Result<Option<Vec<String>>, ()> {
+        match self.dns.txt(name).await {
+            Ok(records) => Ok(Some(records)),
+            Err(DnsError::NotFound) => Ok(None),
+            Err(DnsError::Transient) => {
+                self.fail(Failure::Dns);
+                Err(())
+            }
+        }
+    }
+
+    /// Whether `name` publishes an enforcing DMARC policy, falling back to the
+    /// organizational domain as DMARC specifies.
+    async fn dmarc_enforced(&self, name: &Domain, org: &Domain) -> Result<bool, ()> {
+        let own = match self.txt(&format!("_dmarc.{name}")).await? {
+            Some(records) => dmarc::policy(&records, false),
+            None => Dmarc::Absent,
+        };
+        if own != Dmarc::Absent || name == org {
+            return Ok(own == Dmarc::Enforcing);
+        }
+        let parent = match self.txt(&format!("_dmarc.{org}")).await? {
+            Some(records) => dmarc::policy(&records, true),
+            None => Dmarc::Absent,
+        };
+        Ok(parent == Dmarc::Enforcing)
+    }
+
+    async fn bimi(&self, name: &Domain, org: &Domain) -> Step {
+        match self.dmarc_enforced(name, org).await {
+            Ok(true) => {}
+            Ok(false) => return Step::Nothing,
+            Err(()) => return Step::Transient,
+        }
+        let records = match self.txt(&format!("default._bimi.{name}")).await {
+            Ok(Some(records)) => records,
+            Ok(None) => return Step::Nothing,
+            Err(()) => return Step::Transient,
+        };
+        let Bimi::Logo(location) = bimi::parse(&records) else {
+            return Step::Nothing;
+        };
+        let body = match self
+            .fetcher
+            .get(&location, self.config.bimi_max_bytes)
+            .await
+        {
+            Ok(fetched) => fetched.body,
+            Err(error) => return self.fetch_failed(error),
+        };
+        let rendered = blocking(move || {
+            svg::rasterize(&body)
+                .ok()
+                .and_then(|image| raster::encode_png(&image).ok())
+        })
+        .await
+        .flatten();
+        match rendered {
+            Some(png) => Step::Found(Arc::from(png)),
+            None => {
+                self.fail(Failure::Decode);
+                Step::Nothing
+            }
+        }
+    }
+
+    /// Records and classifies a failed fetch.
+    fn fetch_failed(&self, error: FetchError) -> Step {
+        match error {
+            FetchError::Transient => {
+                self.fail(Failure::Upstream);
+                Step::Transient
+            }
+            FetchError::Blocked => {
+                self.fail(Failure::Blocked);
+                Step::Nothing
+            }
+            FetchError::TooLarge | FetchError::Invalid => {
+                self.fail(Failure::Decode);
+                Step::Nothing
+            }
+            FetchError::NotFound => Step::Nothing,
+        }
+    }
+
+    async fn site(&self, org: &Domain) -> Step {
+        let (Ok(secure), Ok(plain)) = (
+            Url::parse(&format!("https://{org}/")),
+            Url::parse(&format!("http://{org}/")),
+        ) else {
+            return Step::Nothing;
+        };
+        let page_cap = self.config.page_max_bytes;
+        let page = match self.fetcher.get(&secure, page_cap).await {
+            Ok(page) => Some(page),
+            Err(FetchError::Blocked) => return self.fetch_failed(FetchError::Blocked),
+            Err(FetchError::NotFound | FetchError::TooLarge) => None,
+            Err(_) => match self.fetcher.get(&plain, page_cap).await {
+                Ok(page) => Some(page),
+                Err(FetchError::Transient) => return self.fetch_failed(FetchError::Transient),
+                Err(_) => None,
+            },
+        };
+        let (html, page_url) = match &page {
+            Some(page) => (page.body.as_slice(), page.url.clone()),
+            None => (&[][..], secure),
+        };
+        let mut transient = false;
+        for candidate in site::candidates(html, &page_url) {
+            let body = match self
+                .fetcher
+                .get(&candidate, self.config.image_max_bytes)
+                .await
+            {
+                Ok(fetched) => fetched.body,
+                Err(error) => {
+                    transient |= matches!(self.fetch_failed(error), Step::Transient);
+                    continue;
+                }
+            };
+            match blocking(move || raster::normalize_bitmap(&body)).await {
+                Some(Ok(png)) => return Step::Found(Arc::from(png)),
+                Some(Err(RasterError::TooSmall)) => self.fail(Failure::BelowFloor),
+                Some(Err(_)) | None => self.fail(Failure::Decode),
+            }
+        }
+        if transient {
+            Step::Transient
+        } else {
+            Step::Nothing
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use image::{Rgba, RgbaImage};
+    use tokio::sync::Notify;
+
+    use super::{Answer, AnswerKind, LookupConfig, Service};
+    use crate::cache::CachePolicy;
+    use crate::clock::ManualClock;
+    use crate::dns::DnsError;
+    use crate::domain::Domain;
+    use crate::fetch::FetchError;
+    use crate::metrics::{CacheResult, Metrics, Source};
+    use crate::raster::encode_png;
+    use crate::testing::{FakeDns, FakeFetcher};
+
+    const LOGO: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" version="1.2" baseProfile="tiny-ps" viewBox="0 0 100 100"><title>Logo</title><rect x="10" y="10" width="80" height="80" fill="#336699"/></svg>"##;
+
+    type Harness = Service<Arc<FakeDns>, Arc<FakeFetcher>, Arc<ManualClock>>;
+
+    struct Rig {
+        service: Arc<Harness>,
+        dns: Arc<FakeDns>,
+        fetcher: Arc<FakeFetcher>,
+        clock: Arc<ManualClock>,
+        policy: CachePolicy,
+    }
+
+    fn rig_with(dns: FakeDns, fetcher: FakeFetcher, config: LookupConfig) -> Rig {
+        let (dns, fetcher, clock) = (
+            Arc::new(dns),
+            Arc::new(fetcher),
+            Arc::new(ManualClock::new()),
+        );
+        let policy = CachePolicy::default();
+        let service = Service::new(
+            Arc::clone(&dns),
+            Arc::clone(&fetcher),
+            Arc::clone(&clock),
+            policy,
+            config,
+            Arc::new(Metrics::new()),
+        );
+        Rig {
+            service: Arc::new(service),
+            dns,
+            fetcher,
+            clock,
+            policy,
+        }
+    }
+
+    fn rig(dns: FakeDns, fetcher: FakeFetcher) -> Rig {
+        rig_with(dns, fetcher, LookupConfig::default())
+    }
+
+    fn domain(name: &str) -> Domain {
+        Domain::parse(name).expect("synthetic domain")
+    }
+
+    fn png(side: u32) -> Vec<u8> {
+        encode_png(&RgbaImage::from_pixel(side, side, Rgba([30, 120, 60, 255])))
+            .expect("synthetic png")
+    }
+
+    fn bimi_dns(name: &str) -> FakeDns {
+        FakeDns::new()
+            .with_txt(&format!("_dmarc.{name}"), &["v=DMARC1; p=reject"])
+            .with_txt(
+                &format!("default._bimi.{name}"),
+                &["v=BIMI1; l=https://assets.example.net/logo.svg"],
+            )
+    }
+
+    fn icon(answer: &Answer) -> (&Domain, Source) {
+        match &answer.kind {
+            AnswerKind::Icon {
+                resolved, source, ..
+            } => (resolved, *source),
+            other => panic!("expected an icon, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn serves_a_bimi_logo_when_dmarc_enforces() {
+        let rig = rig(
+            bimi_dns("brand.com"),
+            FakeFetcher::new().with_body("https://assets.example.net/logo.svg", LOGO.as_bytes()),
+        );
+        let answer = rig.service.lookup(&domain("brand.com")).await;
+        let (resolved, source) = icon(&answer);
+        assert_eq!((resolved.as_str(), source), ("brand.com", Source::Bimi));
+        let AnswerKind::Icon { png, max_age, .. } = &answer.kind else {
+            unreachable!()
+        };
+        assert!(png.starts_with(b"\x89PNG"));
+        assert_eq!(*max_age, rig.policy.hit_ttl);
+        assert_eq!(
+            rig.fetcher.calls(),
+            vec!["https://assets.example.net/logo.svg"],
+            "no site fetch needed"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_subdomain_uses_the_parents_bimi_and_dmarc() {
+        let dns = FakeDns::new()
+            .with_txt("_dmarc.brand.com", &["v=DMARC1; p=quarantine"])
+            .with_txt(
+                "default._bimi.brand.com",
+                &["v=BIMI1; l=https://assets.example.net/logo.svg"],
+            );
+        let rig = rig(
+            dns,
+            FakeFetcher::new().with_body("https://assets.example.net/logo.svg", LOGO.as_bytes()),
+        );
+        let answer = rig.service.lookup(&domain("mail.brand.com")).await;
+        let (resolved, source) = icon(&answer);
+        assert_eq!((resolved.as_str(), source), ("brand.com", Source::Bimi));
+    }
+
+    #[tokio::test]
+    async fn bimi_is_skipped_without_an_enforcing_policy_or_when_declined() {
+        for dmarc in ["v=DMARC1; p=none", "v=DMARC1; p=reject; pct=10"] {
+            let dns = FakeDns::new()
+                .with_txt("_dmarc.brand.com", &[dmarc])
+                .with_txt(
+                    "default._bimi.brand.com",
+                    &["v=BIMI1; l=https://assets.example.net/logo.svg"],
+                );
+            let rig = rig(
+                dns,
+                FakeFetcher::new()
+                    .with_body("https://assets.example.net/logo.svg", LOGO.as_bytes()),
+            );
+            let answer = rig.service.lookup(&domain("brand.com")).await;
+            assert!(matches!(answer.kind, AnswerKind::Miss { .. }), "{dmarc}");
+            assert!(
+                !rig.fetcher
+                    .calls()
+                    .contains(&"https://assets.example.net/logo.svg".to_owned())
+            );
+        }
+        let declined = FakeDns::new()
+            .with_txt("_dmarc.brand.com", &["v=DMARC1; p=reject"])
+            .with_txt("default._bimi.brand.com", &["v=BIMI1; l=;"]);
+        let rig = rig(declined, FakeFetcher::new());
+        assert!(matches!(
+            rig.service.lookup(&domain("brand.com")).await.kind,
+            AnswerKind::Miss { .. }
+        ));
+    }
+
+    #[tokio::test]
+    async fn an_invalid_or_hostile_bimi_logo_falls_through_to_the_site() {
+        let hostile = r#"<svg xmlns="http://www.w3.org/2000/svg" version="1.2" baseProfile="tiny-ps"><script>alert(1)</script></svg>"#;
+        let fetcher = FakeFetcher::new()
+            .with_body("https://assets.example.net/logo.svg", hostile.as_bytes())
+            .with_body(
+                "https://brand.com/",
+                br#"<link rel="icon" href="/logo.png" sizes="128x128">"#,
+            )
+            .with_body("https://brand.com/logo.png", &png(128));
+        let rig = rig(bimi_dns("brand.com"), fetcher);
+        let answer = rig.service.lookup(&domain("brand.com")).await;
+        assert_eq!(icon(&answer).1, Source::Site);
+    }
+
+    #[tokio::test]
+    async fn finds_a_site_icon_on_the_registrable_domain_only() {
+        let fetcher = FakeFetcher::new()
+            .with_body(
+                "https://brand.com/",
+                br#"<link rel="apple-touch-icon" href="/touch.png">"#,
+            )
+            .with_body("https://brand.com/touch.png", &png(180));
+        let rig = rig(FakeDns::new(), fetcher);
+        let answer = rig.service.lookup(&domain("e.news.brand.com")).await;
+        let (resolved, source) = icon(&answer);
+        assert_eq!((resolved.as_str(), source), ("brand.com", Source::Site));
+        assert!(
+            rig.fetcher
+                .calls()
+                .iter()
+                .all(|call| call.contains("//brand.com/")),
+            "the subdomain's own page is never fetched: {:?}",
+            rig.fetcher.calls()
+        );
+    }
+
+    #[tokio::test]
+    async fn small_icons_are_a_miss_not_a_blurry_logo() {
+        let fetcher = FakeFetcher::new()
+            .with_body(
+                "https://brand.com/",
+                br#"<link rel="icon" href="/fav.png">"#,
+            )
+            .with_body("https://brand.com/fav.png", &png(32));
+        let rig = rig(FakeDns::new(), fetcher);
+        assert!(matches!(
+            rig.service.lookup(&domain("brand.com")).await.kind,
+            AnswerKind::Miss { .. }
+        ));
+    }
+
+    #[tokio::test]
+    async fn mailbox_providers_answer_without_any_upstream_work() {
+        let rig = rig(FakeDns::new(), FakeFetcher::new());
+        let answer = rig.service.lookup(&domain("gmail.com")).await;
+        assert!(matches!(answer.kind, AnswerKind::Miss { .. }));
+        assert!(rig.dns.queries().is_empty() && rig.fetcher.calls().is_empty());
+    }
+
+    #[tokio::test]
+    async fn repeat_lookups_hit_the_cache_until_it_expires() {
+        let fetcher = FakeFetcher::new()
+            .with_body(
+                "https://brand.com/",
+                br#"<link rel="icon" href="/i.png" sizes="128x128">"#,
+            )
+            .with_body("https://brand.com/i.png", &png(128));
+        let rig = rig(FakeDns::new(), fetcher);
+        let brand = domain("brand.com");
+        let first = rig.service.lookup(&brand).await;
+        assert_eq!(first.cache, Some(CacheResult::Miss));
+        let calls = rig.fetcher.calls().len();
+        rig.clock.advance(Duration::from_secs(3600));
+        let second = rig.service.lookup(&brand).await;
+        assert_eq!(second.cache, Some(CacheResult::Hit));
+        assert_eq!(rig.fetcher.calls().len(), calls, "served from the cache");
+        let AnswerKind::Icon { max_age, .. } = second.kind else {
+            panic!("expected an icon")
+        };
+        assert_eq!(max_age, rig.policy.hit_ttl - Duration::from_secs(3600));
+        rig.clock.advance(rig.policy.hit_ttl);
+        let third = rig.service.lookup(&brand).await;
+        assert_eq!(third.cache, Some(CacheResult::Miss));
+        assert!(
+            rig.fetcher.calls().len() > calls,
+            "an expired entry is refreshed"
+        );
+    }
+
+    #[tokio::test]
+    async fn misses_are_remembered_for_a_day() {
+        let rig = rig(FakeDns::new(), FakeFetcher::new());
+        let nowhere = domain("nowhere.com");
+        assert!(matches!(
+            rig.service.lookup(&nowhere).await.kind,
+            AnswerKind::Miss { .. }
+        ));
+        let calls = rig.fetcher.calls().len();
+        let again = rig.service.lookup(&nowhere).await;
+        assert_eq!(again.cache, Some(CacheResult::Hit));
+        assert_eq!(rig.fetcher.calls().len(), calls);
+        rig.clock.advance(rig.policy.miss_ttl);
+        rig.service.lookup(&nowhere).await;
+        assert!(rig.fetcher.calls().len() > calls);
+    }
+
+    #[tokio::test]
+    async fn transient_failures_are_not_hammered_and_retry_after_five_minutes() {
+        let fetcher = FakeFetcher::new()
+            .with_error("https://flaky.com/", FetchError::Transient)
+            .with_error("http://flaky.com/", FetchError::Transient);
+        let rig = rig(FakeDns::new(), fetcher);
+        let flaky = domain("flaky.com");
+        assert_eq!(
+            rig.service.lookup(&flaky).await.kind,
+            AnswerKind::Unavailable
+        );
+        let calls = rig.fetcher.calls().len();
+        assert_eq!(
+            rig.service.lookup(&flaky).await.kind,
+            AnswerKind::Unavailable
+        );
+        assert_eq!(
+            rig.fetcher.calls().len(),
+            calls,
+            "the failure is held briefly"
+        );
+        rig.clock.advance(rig.policy.transient_ttl);
+        rig.service.lookup(&flaky).await;
+        assert!(rig.fetcher.calls().len() > calls, "retried after the hold");
+    }
+
+    #[tokio::test]
+    async fn dns_failures_are_transient_not_misses() {
+        let dns = FakeDns::new().with_error("_dmarc.brand.com", DnsError::Transient);
+        let rig = rig(dns, FakeFetcher::new());
+        assert_eq!(
+            rig.service.lookup(&domain("brand.com")).await.kind,
+            AnswerKind::Unavailable
+        );
+    }
+
+    #[tokio::test]
+    async fn serves_a_stale_icon_when_a_refresh_fails_then_retries_later() {
+        let fetcher = FakeFetcher::new()
+            .with_body(
+                "https://brand.com/",
+                br#"<link rel="icon" href="/i.png" sizes="128x128">"#,
+            )
+            .with_body("https://brand.com/i.png", &png(128));
+        let rig = rig(FakeDns::new(), fetcher);
+        let brand = domain("brand.com");
+        rig.service.lookup(&brand).await;
+
+        // The icon expires and the site goes down.
+        rig.clock
+            .advance(rig.policy.hit_ttl + Duration::from_secs(1));
+        rig.fetcher
+            .fail("https://brand.com/", FetchError::Transient);
+        rig.fetcher.fail("http://brand.com/", FetchError::Transient);
+        let served = rig.service.lookup(&brand).await;
+        assert_eq!(served.cache, Some(CacheResult::Stale));
+        let AnswerKind::Icon { max_age, .. } = served.kind else {
+            panic!("expected the stale icon")
+        };
+        assert_eq!(
+            max_age, rig.policy.transient_ttl,
+            "clients may cache the stale copy only briefly"
+        );
+        let attempts = rig.fetcher.calls().len();
+
+        let again = rig.service.lookup(&brand).await;
+        assert_eq!(
+            again.cache,
+            Some(CacheResult::Hit),
+            "no retry while the extension lasts"
+        );
+        assert_eq!(rig.fetcher.calls().len(), attempts);
+
+        // Past the grace period the stale copy is gone and the failure shows.
+        rig.clock
+            .advance(rig.policy.hit_ttl + rig.policy.stale_grace);
+        assert_eq!(
+            rig.service.lookup(&brand).await.kind,
+            AnswerKind::Unavailable
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_burst_for_one_domain_makes_one_upstream_attempt() {
+        let fetcher = FakeFetcher::new()
+            .with_body(
+                "https://brand.com/",
+                br#"<link rel="icon" href="/i.png" sizes="128x128">"#,
+            )
+            .with_body("https://brand.com/i.png", &png(128))
+            .with_delay(Duration::from_millis(50));
+        let rig = rig(FakeDns::new(), fetcher);
+        let brand = domain("brand.com");
+        let mut tasks = tokio::task::JoinSet::new();
+        for _ in 0..12 {
+            let service = Arc::clone(&rig.service);
+            let brand = brand.clone();
+            tasks.spawn(async move { service.lookup(&brand).await });
+        }
+        let mut answers = Vec::new();
+        while let Some(answer) = tasks.join_next().await {
+            answers.push(answer.expect("lookup task"));
+        }
+        assert!(
+            answers
+                .iter()
+                .all(|answer| matches!(answer.kind, AnswerKind::Icon { .. }))
+        );
+        assert_eq!(
+            rig.fetcher.calls().len(),
+            2,
+            "one page and one icon fetch for twelve callers"
+        );
+        assert_eq!(
+            rig.service.gauges(0).lookups_in_flight,
+            0,
+            "flights are cleaned up"
+        );
+    }
+
+    #[tokio::test]
+    async fn refuses_extra_lookups_when_the_upstream_budget_is_used() {
+        let gate = Arc::new(Notify::new());
+        let fetcher = FakeFetcher::new().with_gate(Arc::clone(&gate));
+        let config = LookupConfig {
+            max_concurrent: 1,
+            ..LookupConfig::default()
+        };
+        let rig = Arc::new(rig_with(FakeDns::new(), fetcher, config));
+        let first = {
+            let rig = Arc::clone(&rig);
+            tokio::spawn(async move { rig.service.lookup(&domain("one.com")).await })
+        };
+        while rig.fetcher.calls().is_empty() {
+            tokio::task::yield_now().await;
+        }
+        let refused = rig.service.lookup(&domain("two.com")).await;
+        assert_eq!(refused.kind, AnswerKind::Unavailable);
+        assert!(
+            rig.fetcher
+                .calls()
+                .iter()
+                .all(|call| call.contains("one.com")),
+            "no work started for the refused domain"
+        );
+        gate.notify_waiters();
+        first.abort();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_lookup_that_overruns_its_deadline_is_transient() {
+        let fetcher = FakeFetcher::new().with_delay(Duration::from_secs(60));
+        let config = LookupConfig {
+            max_lookup_time: Duration::from_secs(5),
+            ..LookupConfig::default()
+        };
+        let rig = rig_with(FakeDns::new(), fetcher, config);
+        assert_eq!(
+            rig.service.lookup(&domain("slow.com")).await.kind,
+            AnswerKind::Unavailable
+        );
+    }
+}

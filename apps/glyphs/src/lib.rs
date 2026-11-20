@@ -11,8 +11,11 @@ pub mod dns;
 pub mod domain;
 pub mod fetch;
 pub mod limits;
+pub mod lookup;
 pub mod metrics;
 mod providers;
 pub mod raster;
 pub mod site;
 pub mod svg;
+#[doc(hidden)]
+pub mod testing;

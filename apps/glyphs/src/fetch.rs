@@ -63,6 +63,16 @@ pub trait Fetcher: Send + Sync {
     ) -> impl Future<Output = Result<Fetched, FetchError>> + Send;
 }
 
+impl<T: Fetcher + ?Sized> Fetcher for std::sync::Arc<T> {
+    fn get(
+        &self,
+        url: &Url,
+        max_body: usize,
+    ) -> impl Future<Output = Result<Fetched, FetchError>> + Send {
+        (**self).get(url, max_body)
+    }
+}
+
 /// The result of a single request, before any redirect is followed.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Hop {
