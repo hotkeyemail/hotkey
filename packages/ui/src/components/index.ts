@@ -1,4 +1,5 @@
 export { Button } from "./button";
+export * from "./collapsible";
 export {
   Command,
   CommandEmpty,
@@ -15,3 +16,4 @@ export * from "./select";
 export * from "./sidebar";
 export { Spinner } from "./spinner";
 export { Toggle, type ToggleProps } from "./toggle";
+export * from "./tooltip";

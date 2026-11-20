@@ -471,3 +471,22 @@ Status: **proposed, awaiting explicit approval**. Exact Rust-only additions:
 Rust. No dependencies have been installed for these features. Scope, sources,
 licenses, maintenance, costs, risks, alternatives and verification are in the
 [proposal](desktop-integration-dependencies.md).
+
+## shadcn tooltip and collapsible — 2026-11-20
+
+Status: **approved by the user on 2026-11-20 and adopted.** The user asked for the
+sidebar layouts to use registry components through the shadcn CLI instead of
+hand-written primitives. Scope is two Base Lyra registry snapshots from
+`https://ui.shadcn.com/r/styles/base-lyra/`, added with the already approved
+`shadcn 4.23.0` (`bunx --no-install shadcn add tooltip collapsible`):
+
+```text
+tooltip      865ab7806455ec56117ad293470b8fb5ef0c767c0f4abbee11efc2fd1683f193
+collapsible  804c4f88bd8babb75cc04aa4c5c394334358fc0765240b13ff2e9544017a9da1
+```
+
+Neither declares a package beyond the approved `@base-ui/react 1.9.0` and `cn 0.5.2`, so
+no dependency or lockfile entry is added. Both are MIT, copied into `packages/ui` and
+adapted to its folder layout and relative `cn` import. `packages/ui/components.json`
+records the CLI configuration; `shadcn init` cannot detect a framework in the source-only
+package, so the file was written by hand. Verification: `bun run verify`.

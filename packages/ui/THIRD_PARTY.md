@@ -28,6 +28,14 @@ command registry snapshots from `https://ui.shadcn.com/r/styles/base-lyra/`:
 
 - sidebar.json: `74a5c0e72817f96807016cbac8b135804778235f5013e2f9c1c21824d23311e5`
 - command.json: `9e018bbc843b9e7547d92c8c8c254fdb52d348dc6d309c501f1b80cdb8b8d9ae`
+- tooltip.json: `865ab7806455ec56117ad293470b8fb5ef0c767c0f4abbee11efc2fd1683f193`
+- collapsible.json: `804c4f88bd8babb75cc04aa4c5c394334358fc0765240b13ff2e9544017a9da1`
+
+`components.json` configures the pinned shadcn 4.23.0 CLI for the base-lyra style, so further
+components arrive with `bunx --no-install shadcn add <name>` and are then adapted to the
+local folder layout and relative imports. `shadcn init` cannot detect a framework in this
+source-only package, so the file was written by hand following the manual installation guide.
+`GoogleIcon` is a single-colour Google "G" mark added by the maintainer.
 
 ## Font provenance
 
