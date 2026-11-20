@@ -5,6 +5,7 @@
 use std::sync::Arc;
 
 use hotkey_engine::{AccountId, Engine, MailboxId, PageRequest, Role};
+use hotkey_mail::MailRuntime;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
@@ -76,9 +77,10 @@ pub struct MailboxPageRequest {
 #[specta::specta]
 pub async fn mailboxes(
     account_id: u32,
-    engine: tauri::State<'_, Arc<Engine>>,
+    mail: tauri::State<'_, Arc<MailRuntime>>,
 ) -> Result<Vec<Mailbox>, CommandError> {
-    list_mailboxes(&engine, AccountId(account_id)).await
+    let engine = mail.engine();
+    list_mailboxes(engine, AccountId(account_id)).await
 }
 
 // A bounded page read from the account's local database; like the inbox it never
@@ -87,9 +89,10 @@ pub async fn mailboxes(
 #[specta::specta]
 pub async fn mailbox_page(
     request: MailboxPageRequest,
-    engine: tauri::State<'_, Arc<Engine>>,
+    mail: tauri::State<'_, Arc<MailRuntime>>,
 ) -> Result<Page, CommandError> {
-    query_mailbox_page(&engine, request).await
+    let engine = mail.engine();
+    query_mailbox_page(engine, request).await
 }
 
 async fn list_mailboxes(engine: &Engine, account: AccountId) -> Result<Vec<Mailbox>, CommandError> {

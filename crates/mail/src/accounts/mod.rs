@@ -23,14 +23,17 @@ mod tests;
 
 use std::fmt;
 
-pub use credentials::{CredentialStore, Credentials};
+pub use credentials::{CredentialStore, CredentialStoreError, Credentials, Secret};
 #[cfg(unix)]
 pub use development_store::DevelopmentCredentialStore;
 pub use google::GoogleProvider;
 pub use keychain::KeychainCredentialStore;
 pub use lifecycle::{AccountLifecycle, LifecycleConfig};
-pub use provider::{IdentityProvider, ProviderError, UnavailableProvider};
-pub use status::StatusSnapshot;
+pub use provider::{
+    AuthorizationRequest, AuthorizedAccount, IdentityProvider, ProviderError, ProviderFuture,
+    UnavailableProvider,
+};
+pub use status::{StatusHub, StatusSnapshot};
 
 /// Sanitized account-operation failures, safe to show and to send over IPC.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

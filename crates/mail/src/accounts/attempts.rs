@@ -1,7 +1,7 @@
 //! Active connection attempts: at most one per target, each cancellable.
 //!
 //! Removing an attempt from the registry is what cancels it. The driver sees its
-//! cancellation signal fire and any late result fails the `is_current` check, so a
+//! cancellation signal fire and any late result fails the `begin_commit` check, so a
 //! callback that arrives after cancel, timeout or disconnect cannot connect anything.
 use std::{
     collections::BTreeMap,
@@ -25,6 +25,7 @@ pub type AttemptOutcome = Result<AccountId, LifecycleError>;
 
 struct ActiveAttempt {
     generation: u64,
+    committing: bool,
     // Held so the driver's receiver resolves when this entry is removed.
     _cancel: oneshot::Sender<()>,
     outcome: watch::Sender<Option<AttemptOutcome>>,
@@ -70,6 +71,7 @@ impl Attempts {
             target,
             ActiveAttempt {
                 generation,
+                committing: false,
                 _cancel: cancel_sender,
                 outcome,
             },
@@ -86,18 +88,37 @@ impl Attempts {
     /// Cancels the running attempt, if any. Its driver and followers observe
     /// `Cancelled`.
     pub fn cancel(&self, target: AttemptTarget) {
-        // Dropping the entry fires the driver's cancellation and closes followers.
-        drop(self.remove(target, None));
+        let mut registry = self.lock();
+        if registry
+            .active
+            .get(&target)
+            .is_some_and(|attempt| !attempt.committing)
+        {
+            // Dropping the entry fires the driver's cancellation and closes followers.
+            registry.active.remove(&target);
+            self.status.set_attempt_in_progress(target, false);
+        }
+    }
+
+    /// Releases every pending authorization during shutdown.
+    pub(super) fn cancel_all(&self) {
+        let mut registry = self.lock();
+        registry.active.retain(|&target, attempt| {
+            if attempt.committing {
+                return true;
+            }
+            self.status.set_attempt_in_progress(target, false);
+            false
+        });
     }
 
     /// Removes the attempt, but only if it is the one identified by `generation`
-    /// (or any attempt, when `generation` is `None`).
-    fn remove(&self, target: AttemptTarget, generation: Option<u64>) -> Option<ActiveAttempt> {
+    fn remove(&self, target: AttemptTarget, generation: u64) -> Option<ActiveAttempt> {
         let mut registry = self.lock();
         let matches = registry
             .active
             .get(&target)
-            .is_some_and(|active| generation.is_none_or(|expected| active.generation == expected));
+            .is_some_and(|active| active.generation == generation);
         if !matches {
             return None;
         }
@@ -122,14 +143,18 @@ pub struct AttemptGuard {
 }
 
 impl AttemptGuard {
-    /// False once the attempt was cancelled, replaced or finished. Check this
-    /// before applying any result that arrived from the provider.
-    pub fn is_current(&self) -> bool {
-        self.attempts
-            .lock()
-            .active
-            .get(&self.target)
-            .is_some_and(|active| active.generation == self.generation)
+    /// Claims the right to store the result. Cancellation before this point wins;
+    /// once the durable writes start, followers wait for the same outcome.
+    pub fn begin_commit(&self) -> bool {
+        let mut registry = self.attempts.lock();
+        let Some(attempt) = registry.active.get_mut(&self.target) else {
+            return false;
+        };
+        if attempt.generation != self.generation {
+            return false;
+        }
+        attempt.committing = true;
+        true
     }
 
     /// Resolves when the attempt is cancelled.
@@ -141,7 +166,7 @@ impl AttemptGuard {
 
     /// Publishes the outcome to followers and ends the attempt.
     pub fn finish(self, outcome: AttemptOutcome) {
-        if let Some(active) = self.attempts.remove(self.target, Some(self.generation)) {
+        if let Some(active) = self.attempts.remove(self.target, self.generation) {
             active.outcome.send_replace(Some(outcome));
         }
     }
@@ -149,6 +174,6 @@ impl AttemptGuard {
 
 impl Drop for AttemptGuard {
     fn drop(&mut self) {
-        drop(self.attempts.remove(self.target, Some(self.generation)));
+        drop(self.attempts.remove(self.target, self.generation));
     }
 }

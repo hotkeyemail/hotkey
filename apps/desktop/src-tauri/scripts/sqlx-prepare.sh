@@ -8,7 +8,7 @@
 set -eu
 
 repository_root=$(cd "$(dirname "$0")/../../../.." && pwd)
-manifest_directory="$repository_root/apps/desktop/src-tauri"
+manifest_directory="$repository_root/crates/mail"
 scratch_directory="$repository_root/target/sqlx-dev"
 database="$scratch_directory/schema.sqlite"
 

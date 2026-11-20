@@ -63,7 +63,7 @@ apps/desktop/src-tauri/scripts/sqlx-prepare.sh --check  # drift check
 ```
 
 The script builds a disposable database under `target/sqlx-dev` from the application
-migrations (`apps/desktop/src-tauri/migrations`), the per-account mail migrations
+migrations (`crates/mail/migrations`), the per-account mail migrations
 (`crates/engine/migrations`), and needs the `sqlite3` command-line tool. It runs SQLx from the workspace root so every crate's test-only queries are included. Commit `.sqlx/` with the query or
 migration change. Never point `DATABASE_URL` at user mail. The CLI's own SQLite is
 unrelated to the application's linked engine.
@@ -80,8 +80,9 @@ bun run --cwd apps/desktop frontend
 
 ## Ownership and generated files
 
-The framework-independent engine owns mailbox/session behavior. Desktop Rust
-owns transport, OS integration and preference persistence. Routes compose screens
+The framework-independent engine owns mailbox behavior. The shared `hotkey-mail`
+runtime owns the account lifecycle and starts mail storage and synchronization.
+Desktop Rust owns transport, OS integration and preference persistence. Routes compose screens
 and own navigation/loading. Components present query snapshots and editing buffers.
 See the [organization plan and implementation record](code-organization-plan.md).
 The composer's text is an unacknowledged React buffer until Rust acknowledges a
@@ -146,10 +147,48 @@ Opt-in checks (they touch real machine state and are excluded from `bun run test
 
 ```sh
 # Real macOS Keychain, throwaway service names, cleaned up afterwards.
-cargo test -p hotkey-desktop keychain -- --ignored
+cargo test -p hotkey-mail keychain -- --ignored
 # Real Google development account: opens a browser, connects, restarts, removes.
-cargo test -p hotkey-desktop live_google -- --ignored --nocapture
+cargo test -p hotkey-mail live_google -- --ignored --nocapture
 ```
+
+## Run Hotkey headless
+
+Build and run this binary with Cargo. It uses the same profile format, account
+recovery and synchronization as desktop. It can open the system browser for Gmail
+consent and uses the OS credential store by default.
+
+```sh
+cargo run --locked -p hotkey-mail --bin hotkey-headless -- --help
+hotkey_profile="$HOME/.local/share/hotkey-headless"
+cargo run --locked -p hotkey-mail --bin hotkey-headless -- "$hotkey_profile" connect
+cargo run --locked -p hotkey-mail --bin hotkey-headless -- "$hotkey_profile" sync 30
+cargo run --locked -p hotkey-mail --bin hotkey-headless -- "$hotkey_profile" inbox
+```
+
+Use the same Google OAuth configuration as desktop. `sync <seconds>` runs the
+background workers for the supplied interval, including queued edits and sends.
+It prints account status and shuts down. `accounts`, `inbox`, `message` and
+`search` print JSON from local storage without starting synchronization. `inbox`
+and `search` return up to 50 matching entries. Redirect their output only to
+destinations where you want mail to be stored.
+
+Use a separate directory for a new headless profile. The default credential
+namespace is derived from its canonical path. To open an existing desktop profile,
+close the desktop first and set `HOTKEY_KEYCHAIN_SERVICE=dev.hotkey.desktop` when
+that profile uses Keychain. For an existing owner-only development store, use a
+debug build with `HOTKEY_DEV_CREDENTIALS=1`. Use the profile's original credential
+store when reopening it. A file lock prevents current Hotkey runtimes from opening
+the same directory simultaneously.
+
+For a Rust client, open `hotkey_mail::MailRuntime` with a profile directory,
+credential store, identity provider and `LifecycleConfig`. `accounts()` exposes
+setup, account management and pushed status snapshots. `engine()` exposes typed
+read, search, organization, draft, attachment, sending and sync commands, plus
+mail change and storage event subscriptions. Host preferences can be passed in
+`LifecycleConfig` or applied to the engine during the session. Stop accepting
+commands and await `shutdown` before releasing the profile. Clients in different
+processes need a transport owned by one host to share a live profile.
 
 ## UI and native verification
 
@@ -435,7 +474,7 @@ To measure the first header batch with a fresh Google sign-in, without changing
 normal Hotkey accounts:
 
 ```sh
-cargo test -p hotkey-desktop live_google_sync_baseline --locked -- --ignored --nocapture
+cargo test -p hotkey-mail live_google_sync_baseline --locked -- --ignored --nocapture
 ```
 
 It reads the configured development OAuth client, opens Google sign-in, keeps tokens
@@ -470,7 +509,7 @@ in [storage design](storage-design.md#phase-1-conversation-query-measurement--20
 For an isolated quota observation, close other Hotkey instances and run:
 
 ```sh
-cargo test -p hotkey-desktop live_google_quota_observation --locked -- --ignored --nocapture
+cargo test -p hotkey-mail live_google_quota_observation --locked -- --ignored --nocapture
 ```
 
 This opens fresh Google sign-in, keeps credentials in memory, lists one message,

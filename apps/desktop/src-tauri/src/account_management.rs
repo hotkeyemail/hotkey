@@ -13,7 +13,8 @@ use serde::Serialize;
 use specta::Type;
 use tauri::{State, ipc::Channel};
 
-use crate::accounts::{AccountLifecycle, LifecycleError, StatusSnapshot as EngineSnapshot};
+use hotkey_mail::{LifecycleError, MailRuntime, StatusSnapshot as EngineSnapshot};
+use std::sync::Arc;
 
 #[derive(Debug, Clone, Copy, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -190,9 +191,9 @@ impl From<LifecycleError> for AccountError {
 #[tauri::command]
 #[specta::specta]
 pub async fn account_status(
-    accounts: State<'_, AccountLifecycle>,
+    mail: State<'_, Arc<MailRuntime>>,
 ) -> Result<StatusSnapshot, AccountError> {
-    Ok(StatusSnapshot::from(&accounts.status().snapshot()))
+    Ok(StatusSnapshot::from(&mail.accounts().status().snapshot()))
 }
 
 /// The running status listeners, so each can be stopped when its webview listener
@@ -249,12 +250,12 @@ fn is_finished(task: &tauri::async_runtime::JoinHandle<()>) -> bool {
 #[specta::specta]
 pub async fn watch_account_status(
     on_update: Channel<StatusSnapshot>,
-    accounts: State<'_, AccountLifecycle>,
+    mail: State<'_, Arc<MailRuntime>>,
     watchers: State<'_, StatusWatchers>,
 ) -> Result<u32, AccountError> {
     // Subscribing before sending guarantees no change falls between the first
     // snapshot and later updates.
-    let mut receiver = accounts.status().subscribe();
+    let mut receiver = mail.accounts().status().subscribe();
     let task = tauri::async_runtime::spawn(async move {
         loop {
             let snapshot = StatusSnapshot::from(&*receiver.borrow_and_update());
@@ -286,9 +287,9 @@ pub async fn unwatch_account_status(
 #[specta::specta]
 pub async fn connect_account(
     account_id: Option<u32>,
-    accounts: State<'_, AccountLifecycle>,
+    mail: State<'_, Arc<MailRuntime>>,
 ) -> Result<u32, AccountError> {
-    let connected = accounts.connect(account_id.map(AccountId)).await?;
+    let connected = mail.accounts().connect(account_id.map(AccountId)).await?;
     Ok(connected.0)
 }
 
@@ -296,9 +297,9 @@ pub async fn connect_account(
 #[specta::specta]
 pub async fn cancel_connect_account(
     account_id: Option<u32>,
-    accounts: State<'_, AccountLifecycle>,
+    mail: State<'_, Arc<MailRuntime>>,
 ) -> Result<(), AccountError> {
-    accounts.cancel_connect(account_id.map(AccountId));
+    mail.accounts().cancel_connect(account_id.map(AccountId));
     Ok(())
 }
 
@@ -307,9 +308,13 @@ pub async fn cancel_connect_account(
 #[specta::specta]
 pub async fn disconnect_account(
     account_id: u32,
-    accounts: State<'_, AccountLifecycle>,
+    mail: State<'_, Arc<MailRuntime>>,
 ) -> Result<RemoteRevocation, AccountError> {
-    Ok(accounts.disconnect(AccountId(account_id)).await?.into())
+    Ok(mail
+        .accounts()
+        .disconnect(AccountId(account_id))
+        .await?
+        .into())
 }
 
 /// Permanently removes the account. Destructive: the UI must confirm first.
@@ -317,9 +322,9 @@ pub async fn disconnect_account(
 #[specta::specta]
 pub async fn remove_account(
     account_id: u32,
-    accounts: State<'_, AccountLifecycle>,
+    mail: State<'_, Arc<MailRuntime>>,
 ) -> Result<RemoteRevocation, AccountError> {
-    Ok(accounts.remove(AccountId(account_id)).await?.into())
+    Ok(mail.accounts().remove(AccountId(account_id)).await?.into())
 }
 
 /// Local work that removing an account would destroy.
@@ -341,8 +346,9 @@ pub struct UnsentWork {
 #[specta::specta]
 pub async fn unsent_work(
     account_id: u32,
-    engine: State<'_, std::sync::Arc<hotkey_engine::Engine>>,
+    mail: State<'_, Arc<MailRuntime>>,
 ) -> Result<UnsentWork, crate::commands::CommandError> {
+    let engine = mail.engine();
     let work = engine.unsent_work(AccountId(account_id)).await?;
     Ok(UnsentWork {
         pending_operations: work.pending_operations,
@@ -354,7 +360,7 @@ pub async fn unsent_work(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::accounts::StatusSnapshot as HubSnapshot;
+    use hotkey_mail::StatusSnapshot as HubSnapshot;
 
     /// A stand-in for a listener: it holds a subscription the way the real one does.
     fn listener_holding(

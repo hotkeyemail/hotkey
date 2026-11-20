@@ -1823,28 +1823,20 @@ name = "hotkey-desktop"
 version = "0.0.0"
 dependencies = [
  "base64 0.23.1",
- "getrandom 0.4.3",
  "hotkey-engine",
- "hotkey-gmail",
+ "hotkey-mail",
  "hotkey-window-chrome",
- "keyring",
- "libsqlite3-sys",
  "open",
  "serde",
  "serde_json",
- "sha2 0.11.1",
  "specta",
  "specta-typescript",
- "sqlx",
  "tauri",
  "tauri-build",
  "tauri-plugin-autostart",
  "tauri-plugin-notification",
  "tauri-specta",
  "tokio",
- "ureq",
- "url",
- "zeroize",
 ]
 
 [[package]]
@@ -1869,6 +1861,27 @@ dependencies = [
  "serde_json",
  "tokio",
  "ureq",
+]
+
+[[package]]
+name = "hotkey-mail"
+version = "0.0.0"
+dependencies = [
+ "base64 0.23.1",
+ "getrandom 0.4.3",
+ "hotkey-engine",
+ "hotkey-gmail",
+ "keyring",
+ "libsqlite3-sys",
+ "open",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "sqlx",
+ "tokio",
+ "ureq",
+ "url",
+ "zeroize",
 ]
 
 [[package]]

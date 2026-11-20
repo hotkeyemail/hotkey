@@ -35,6 +35,9 @@ and speed targets separate from this completion.
   lists (one row per thread, per mailbox or every account's Inbox merged) with
   thread reads and per-message thread actions; Spam as a folder; label
   create, rename and delete through the provider.
+- **Headless:** the desktop and the Cargo CLI open the same mail runtime. Rust
+  clients can embed the runtime and use typed engine commands and subscriptions.
+  See [headless development](development.md#run-hotkey-headless).
 - **Storage gate:** passed at 100,000 messages with recorded limits; see
   [storage-design.md](storage-design.md#storage-gate-results--2026-11-18).
 - **Gmail actions, sending and drafts:** organizing changes (archive, move, labels,

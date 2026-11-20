@@ -731,7 +731,7 @@ async fn a_google_account_connects_survives_restart_and_disconnects_with_revocat
 /// Opt-in check against a real Google development account. It opens your browser.
 ///
 /// ```sh
-/// cargo test -p hotkey-desktop live_google -- --ignored --nocapture
+/// cargo test -p hotkey-mail live_google -- --ignored --nocapture
 /// ```
 ///
 /// The client comes from `.env` or the environment (see docs/development.md).

@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use hotkey_engine::{AccountId, Engine, OutgoingEntry, OutgoingId, OutgoingState};
+use hotkey_mail::MailRuntime;
 use serde::Serialize;
 use specta::Type;
 
@@ -99,11 +100,12 @@ fn parse_outgoing_id(value: &str) -> Result<OutgoingId, CommandError> {
 pub async fn send_draft(
     account_id: u32,
     draft_id: String,
-    engine: tauri::State<'_, Arc<Engine>>,
+    mail: tauri::State<'_, Arc<MailRuntime>>,
     preferences: tauri::State<'_, Arc<PreferencesStore>>,
 ) -> Result<OutgoingMessage, CommandError> {
+    let engine = mail.engine();
     queue_draft(
-        &engine,
+        engine,
         account_id,
         &draft_id,
         preferences.current().undo_window(),
@@ -127,8 +129,9 @@ async fn queue_draft(
 #[specta::specta]
 pub async fn outgoing_messages(
     account_id: u32,
-    engine: tauri::State<'_, Arc<Engine>>,
+    mail: tauri::State<'_, Arc<MailRuntime>>,
 ) -> Result<Vec<OutgoingMessage>, CommandError> {
+    let engine = mail.engine();
     let entries = engine.outgoing(AccountId(account_id)).await?;
     Ok(entries.into_iter().map(OutgoingMessage::from).collect())
 }
@@ -140,8 +143,9 @@ pub async fn outgoing_messages(
 pub async fn undo_send(
     account_id: u32,
     outgoing_id: String,
-    engine: tauri::State<'_, Arc<Engine>>,
+    mail: tauri::State<'_, Arc<MailRuntime>>,
 ) -> Result<RestoredDraft, CommandError> {
+    let engine = mail.engine();
     let id = parse_outgoing_id(&outgoing_id)?;
     Ok(engine.cancel_send(AccountId(account_id), id).await?.into())
 }
@@ -153,8 +157,9 @@ pub async fn undo_send(
 pub async fn send_again(
     account_id: u32,
     outgoing_id: String,
-    engine: tauri::State<'_, Arc<Engine>>,
+    mail: tauri::State<'_, Arc<MailRuntime>>,
 ) -> Result<(), CommandError> {
+    let engine = mail.engine();
     let id = parse_outgoing_id(&outgoing_id)?;
     Ok(engine.send_again(AccountId(account_id), id).await?)
 }
@@ -165,8 +170,9 @@ pub async fn send_again(
 pub async fn mark_sent(
     account_id: u32,
     outgoing_id: String,
-    engine: tauri::State<'_, Arc<Engine>>,
+    mail: tauri::State<'_, Arc<MailRuntime>>,
 ) -> Result<(), CommandError> {
+    let engine = mail.engine();
     let id = parse_outgoing_id(&outgoing_id)?;
     Ok(engine.mark_sent(AccountId(account_id), id).await?)
 }
@@ -178,8 +184,9 @@ pub async fn mark_sent(
 pub async fn discard_outgoing(
     account_id: u32,
     outgoing_id: String,
-    engine: tauri::State<'_, Arc<Engine>>,
+    mail: tauri::State<'_, Arc<MailRuntime>>,
 ) -> Result<RestoredDraft, CommandError> {
+    let engine = mail.engine();
     let id = parse_outgoing_id(&outgoing_id)?;
     let restored = engine.discard_outgoing(AccountId(account_id), id).await?;
     Ok(restored.into())

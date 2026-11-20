@@ -7,6 +7,7 @@ use std::{
 };
 
 use hotkey_engine::{AccountId, Engine};
+use hotkey_mail::MailRuntime;
 use serde::Serialize;
 use specta::Type;
 use tokio::sync::Mutex as AsyncMutex;
@@ -134,10 +135,11 @@ pub fn load_preferences(store: tauri::State<'_, Arc<PreferencesStore>>) -> Prefe
 pub async fn save_preferences(
     preferences: Preferences,
     store: tauri::State<'_, Arc<PreferencesStore>>,
-    engine: tauri::State<'_, Arc<Engine>>,
+    mail: tauri::State<'_, Arc<MailRuntime>>,
 ) -> Result<(), PreferencesError> {
+    let engine = mail.engine();
     store.replace(preferences).await?;
-    apply_sync_settings(&store, &engine).await;
+    apply_sync_settings(&store, engine).await;
     Ok(())
 }
 
@@ -156,8 +158,9 @@ async fn apply_sync_settings(store: &PreferencesStore, engine: &Engine) {
 pub async fn set_last_viewed_account(
     account_id: Option<u32>,
     store: tauri::State<'_, Arc<PreferencesStore>>,
-    engine: tauri::State<'_, Arc<Engine>>,
+    mail: tauri::State<'_, Arc<MailRuntime>>,
 ) -> Result<(), PreferencesError> {
+    let engine = mail.engine();
     if let Some(id) = account_id
         && !engine
             .accounts()

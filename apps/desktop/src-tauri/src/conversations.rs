@@ -7,6 +7,7 @@
 use std::sync::Arc;
 
 use hotkey_engine::{AccountId, Engine, MailboxId, MessageId, PageRequest, SyncCoverage, ThreadId};
+use hotkey_mail::MailRuntime;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
@@ -101,9 +102,10 @@ pub struct MailboxUnreadCount {
 #[specta::specta]
 pub async fn conversation_page(
     request: ConversationPageRequest,
-    engine: tauri::State<'_, Arc<Engine>>,
+    mail: tauri::State<'_, Arc<MailRuntime>>,
 ) -> Result<ConversationPage, CommandError> {
-    query_conversation_page(&engine, request).await
+    let engine = mail.engine();
+    query_conversation_page(engine, request).await
 }
 
 /// Every message of a thread with its text, oldest first.
@@ -111,8 +113,9 @@ pub async fn conversation_page(
 #[specta::specta]
 pub async fn thread_messages(
     request: ThreadRequest,
-    engine: tauri::State<'_, Arc<Engine>>,
+    mail: tauri::State<'_, Arc<MailRuntime>>,
 ) -> Result<Vec<MessageDetail>, CommandError> {
+    let engine = mail.engine();
     let messages = engine
         .thread(AccountId(request.account_id), ThreadId(request.thread_id))
         .await?;
@@ -133,9 +136,10 @@ pub async fn thread_messages(
 #[specta::specta]
 pub async fn organize_thread(
     request: OrganizeThreadRequest,
-    engine: tauri::State<'_, Arc<Engine>>,
+    mail: tauri::State<'_, Arc<MailRuntime>>,
 ) -> Result<OrganizeThreadOutcome, CommandError> {
-    organize_whole_thread(&engine, request).await
+    let engine = mail.engine();
+    organize_whole_thread(engine, request).await
 }
 
 /// For each mailbox of an account with unread mail, the conversations that have some.
@@ -143,8 +147,9 @@ pub async fn organize_thread(
 #[specta::specta]
 pub async fn unread_counts(
     account_id: u32,
-    engine: tauri::State<'_, Arc<Engine>>,
+    mail: tauri::State<'_, Arc<MailRuntime>>,
 ) -> Result<Vec<MailboxUnreadCount>, CommandError> {
+    let engine = mail.engine();
     let counts = engine.unread_counts(AccountId(account_id)).await?;
     Ok(counts
         .into_iter()

@@ -6,6 +6,7 @@
 use std::sync::Arc;
 
 use hotkey_engine::{AccountId, Engine, MAX_SEARCH_RESULTS, MessageId, SearchCursor};
+use hotkey_mail::MailRuntime;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
@@ -69,9 +70,10 @@ fn decode_cursor(cursor: &str) -> Result<SearchCursor, CommandError> {
 #[specta::specta]
 pub async fn search_mail(
     request: SearchRequest,
-    engine: tauri::State<'_, Arc<Engine>>,
+    mail: tauri::State<'_, Arc<MailRuntime>>,
 ) -> Result<SearchResponse, CommandError> {
-    run_search(&engine, request).await
+    let engine = mail.engine();
+    run_search(engine, request).await
 }
 
 /// Recreates the account's search index from its stored messages. The index is
@@ -80,9 +82,10 @@ pub async fn search_mail(
 #[specta::specta]
 pub async fn rebuild_search_index(
     account_id: u32,
-    engine: tauri::State<'_, Arc<Engine>>,
+    mail: tauri::State<'_, Arc<MailRuntime>>,
 ) -> Result<(), CommandError> {
-    rebuild_index(&engine, account_id).await
+    let engine = mail.engine();
+    rebuild_index(engine, account_id).await
 }
 
 async fn rebuild_index(engine: &Engine, account_id: u32) -> Result<(), CommandError> {

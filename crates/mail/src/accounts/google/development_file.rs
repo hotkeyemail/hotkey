@@ -18,9 +18,9 @@ pub(super) fn lookup(_name: &str) -> Option<String> {
 mod reader {
     use std::path::Path;
 
-    /// The workspace root, three levels above the desktop crate. A compile-time path is
+    /// The workspace root, two levels above this crate. A compile-time path is
     /// acceptable because only debug builds, run from a checkout, ever read it.
-    const DEVELOPMENT_FILE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../.env");
+    const DEVELOPMENT_FILE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.env");
 
     /// The value of `name` in the development file, if the file exists and sets it.
     pub(in crate::accounts::google) fn lookup(name: &str) -> Option<String> {

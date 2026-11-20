@@ -51,7 +51,7 @@ impl CredentialStore for KeychainCredentialStore {
 }
 
 /// These tests use the machine's real credential store, so they are opt-in:
-/// `cargo test -p hotkey-desktop keychain -- --ignored`. Each run uses its own
+/// `cargo test -p hotkey-mail keychain -- --ignored`. Each run uses its own
 /// service name and removes what it created.
 #[cfg(test)]
 mod tests {

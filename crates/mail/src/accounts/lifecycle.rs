@@ -32,7 +32,7 @@ use tokio::sync::{Mutex, watch};
 use super::{
     LifecycleError,
     attempts::{AttemptGuard, AttemptOutcome, AttemptTarget, Attempts, Participation},
-    credentials::Credentials,
+    credentials::{Credentials, Secret},
     provider::{AuthorizationRequest, AuthorizedAccount, IdentityProvider},
     status::StatusHub,
 };
@@ -44,7 +44,9 @@ pub struct LifecycleConfig {
     pub attempt_timeout: Duration,
     /// How long to wait for the provider to confirm a revocation.
     pub revocation_timeout: Duration,
-    /// How synchronization workers behave; fixed for this run of the app.
+    /// Whether to launch workers on startup and after connecting an account.
+    pub start_workers: bool,
+    /// Initial worker settings, until the host updates them.
     pub sync_settings: SyncSettings,
 }
 
@@ -53,6 +55,7 @@ impl Default for LifecycleConfig {
         Self {
             attempt_timeout: Duration::from_secs(5 * 60),
             revocation_timeout: Duration::from_secs(10),
+            start_workers: true,
             sync_settings: SyncSettings::default(),
         }
     }
@@ -77,7 +80,7 @@ impl AccountLifecycle {
     ///
     /// # Errors
     /// Returns `StorageUnavailable` if accounts cannot be read or repaired.
-    pub async fn start(
+    pub(crate) async fn start(
         persistence: Arc<Persistence>,
         engine: Arc<Engine>,
         credentials: Credentials,
@@ -103,6 +106,15 @@ impl AccountLifecycle {
 
     pub fn status(&self) -> &StatusHub {
         &self.status
+    }
+
+    pub(crate) async fn shutdown(&self, grace: Duration) {
+        self.attempts.cancel_all();
+        let _commit = self.commit.lock().await;
+        if let Ok(mut generations) = self.sync_generations.lock() {
+            generations.clear();
+        }
+        self.engine.shutdown(grace).await;
     }
 
     async fn recover_accounts(&self) -> Result<(), LifecycleError> {
@@ -144,7 +156,9 @@ impl AccountLifecycle {
             known.insert(record.id);
             if record.authentication != StoredAuthentication::Pending {
                 self.open_mail(&record).await;
-                if record.authentication == StoredAuthentication::Authenticated {
+                if self.config.start_workers
+                    && record.authentication == StoredAuthentication::Authenticated
+                {
                     self.start_mail_sync(record.id).await;
                 }
             }
@@ -304,7 +318,8 @@ impl AccountLifecycle {
         let _commit = self.commit.lock().await;
         // A cancel, timeout or disconnect can land between the provider answering and
         // this point. Its result must not connect the account.
-        if !guard.is_current() {
+        if !guard.begin_commit() {
+            drop(_commit);
             self.discard_authorization(authorized).await;
             return Err(LifecycleError::Cancelled);
         }
@@ -377,7 +392,9 @@ impl AccountLifecycle {
         self.persistence.mark_authenticated(id, &email).await?;
         let record = self.show_stored(id).await?;
         self.open_mail(&record).await;
-        self.start_mail_sync(id).await;
+        if self.config.start_workers {
+            self.start_mail_sync(id).await;
+        }
         Ok(id)
     }
 
@@ -396,45 +413,71 @@ impl AccountLifecycle {
     /// Returns `CredentialStoreUnavailable` if credentials could not be read or
     /// deleted. The account is still marked disconnected in that case.
     pub async fn disconnect(&self, id: AccountId) -> Result<RemoteRevocation, LifecycleError> {
-        // Invalidate any authorization in flight so a late result cannot reconnect.
         self.attempts.cancel(AttemptTarget::Existing(id));
-
-        let credentials = {
+        let (credentials, generation) = {
             let _commit = self.commit.lock().await;
-            let record = self.acknowledged_account(id).await?;
-            self.next_sync_generation(id);
-            self.engine.stop_sync(id).await;
-            let read = self.credentials.read(id).await;
-            // An unreadable store may still hold credentials, so revocation stays owed.
-            let revocation_owed = record.remote_revocation_pending || !matches!(read, Ok(None));
-            self.persistence
-                .mark_disconnected(id, revocation_owed)
-                .await?;
-            self.show_stored(id).await?;
-
-            let credentials = read?;
-            if credentials.is_some() {
-                self.credentials.delete(id).await?;
-            }
-            credentials
+            self.disconnect_local(id).await?
         };
-
-        let Some(credentials) = credentials else {
-            return Ok(RemoteRevocation::NotNeeded);
-        };
-        let revoke = self.provider.revoke(&credentials);
-        match tokio::time::timeout(self.config.revocation_timeout, revoke).await {
-            Ok(Ok(())) => {
-                let _commit = self.commit.lock().await;
+        let revocation = self.revoke_disconnected(credentials.as_ref()).await;
+        if revocation == RemoteRevocation::Revoked {
+            let _commit = self.commit.lock().await;
+            // A later disconnect or reconnect owns the record now. A delayed
+            // receipt can only clear the obligation that initiated the request.
+            if self.is_sync_generation(id, generation) {
                 self.persistence.clear_revocation_pending(id).await?;
                 self.show_stored(id).await?;
-                Ok(RemoteRevocation::Revoked)
             }
-            Ok(Err(_)) | Err(_) => Ok(RemoteRevocation::Failed),
+        }
+        Ok(revocation)
+    }
+
+    /// Stops provider access and deletes credentials while the commit lock is held.
+    async fn disconnect_local(
+        &self,
+        id: AccountId,
+    ) -> Result<(Option<Secret>, u64), LifecycleError> {
+        self.attempts.cancel(AttemptTarget::Existing(id));
+        let record = self.acknowledged_account(id).await?;
+        let read = self.credentials.read(id).await;
+        if record.authentication == StoredAuthentication::Disconnected && matches!(read, Ok(None)) {
+            // A duplicate disconnect has no new revocation to record. Let the
+            // original request clear its obligation when it returns.
+            return Ok((None, 0));
+        }
+        let generation = self.next_sync_generation(id);
+        self.engine.stop_sync(id).await;
+        // An unreadable store may still hold credentials, so revocation stays owed.
+        let revocation_owed = record.remote_revocation_pending || !matches!(read, Ok(None));
+        self.persistence
+            .mark_disconnected(id, revocation_owed)
+            .await?;
+        self.show_stored(id).await?;
+
+        let credentials = read?;
+        if credentials.is_some() {
+            self.credentials.delete(id).await?;
+        }
+        Ok((credentials, generation))
+    }
+
+    async fn revoke_disconnected(&self, credentials: Option<&Secret>) -> RemoteRevocation {
+        let Some(credentials) = credentials else {
+            return RemoteRevocation::NotNeeded;
+        };
+        let revoke = self.provider.revoke(credentials);
+        match tokio::time::timeout(self.config.revocation_timeout, revoke).await {
+            Ok(Ok(())) => RemoteRevocation::Revoked,
+            Ok(Err(_)) | Err(_) => RemoteRevocation::Failed,
         }
     }
 
-    /// Permanently removes the account record after disconnecting it, then its mail.
+    fn is_sync_generation(&self, id: AccountId, generation: u64) -> bool {
+        self.sync_generations
+            .lock()
+            .is_ok_and(|current| current.get(&id) == Some(&generation))
+    }
+
+    /// Permanently removes the account, credentials and its local mail.
     ///
     /// This is destructive: callers must have shown the user that local data tied to
     /// the account, especially unsent drafts and pending operations, will be lost
@@ -444,14 +487,21 @@ impl AccountLifecycle {
     /// The account is kept if its credentials cannot be deleted, so they are not
     /// orphaned in the credential store.
     pub async fn remove(&self, id: AccountId) -> Result<RemoteRevocation, LifecycleError> {
-        let revocation = self.disconnect(id).await?;
-        let _commit = self.commit.lock().await;
-        self.persistence.delete_account(id).await?;
-        self.status.hide(id);
-        // The record is the authority and is already gone. Mail that fails to delete
-        // now is deleted by the next startup's sweep.
-        let _ = self.engine.remove_account(id).await;
-        Ok(revocation)
+        self.attempts.cancel(AttemptTarget::Existing(id));
+        let credentials = {
+            let _commit = self.commit.lock().await;
+            let (credentials, _) = self.disconnect_local(id).await?;
+            self.persistence.delete_account(id).await?;
+            self.status.hide(id);
+            if let Ok(mut generations) = self.sync_generations.lock() {
+                generations.remove(&id);
+            }
+            // The record is the authority and is already gone. Mail that fails to
+            // delete now is deleted by the next startup's sweep.
+            let _ = self.engine.remove_account(id).await;
+            credentials
+        };
+        Ok(self.revoke_disconnected(credentials.as_ref()).await)
     }
 
     /// Records that the provider rejected an account's credentials. Cached mail and
@@ -459,19 +509,14 @@ impl AccountLifecycle {
     ///
     /// # Errors
     /// Returns `UnknownAccount` or `StorageUnavailable`.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "called when a provider request is rejected, which needs a real provider adapter"
-        )
-    )]
     pub async fn credentials_rejected(&self, id: AccountId) -> Result<(), LifecycleError> {
         let _commit = self.commit.lock().await;
         let record = self.acknowledged_account(id).await?;
         if record.authentication != StoredAuthentication::Authenticated {
             return Ok(());
         }
+        self.next_sync_generation(id);
+        self.engine.stop_sync(id).await;
         self.persistence
             .set_authentication(id, StoredAuthentication::ReconnectRequired)
             .await?;

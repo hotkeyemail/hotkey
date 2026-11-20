@@ -123,6 +123,7 @@ struct ScriptedProvider {
     revoked: Mutex<Vec<Vec<u8>>>,
     login_hints: Mutex<Vec<Option<String>>>,
     revocation_fails: Mutex<bool>,
+    revocation_gate: Mutex<Option<oneshot::Receiver<()>>>,
     mail: Mutex<Option<Arc<dyn hotkey_engine::provider::MailProvider>>>,
 }
 
@@ -212,7 +213,15 @@ impl IdentityProvider for ScriptedProvider {
         if let Ok(mut revoked) = self.revoked.lock() {
             revoked.push(credentials.expose().to_vec());
         }
+        let held = self
+            .revocation_gate
+            .lock()
+            .ok()
+            .and_then(|mut gate| gate.take());
         Box::pin(async move {
+            if let Some(held) = held {
+                held.await.map_err(|_| ProviderError::Failed)?;
+            }
             if failing {
                 Err(ProviderError::Failed)
             } else {
@@ -940,6 +949,71 @@ async fn disconnecting_twice_does_not_hide_an_unconfirmed_revocation() -> TestRe
 
     assert_eq!(second, RemoteRevocation::NotNeeded);
     assert!(harness.status_of(id)?.remote_revocation_pending);
+    Ok(())
+}
+
+#[tokio::test]
+async fn removal_releases_no_window_for_reconnect_while_revocation_is_pending() -> TestResult {
+    let harness = Harness::new("remove-during-revocation").await?;
+    let id = harness
+        .connect_new("subject-1", "one@example.invalid")
+        .await?;
+    let (release, held) = oneshot::channel();
+    *harness
+        .provider
+        .revocation_gate
+        .lock()
+        .expect("revocation gate") = Some(held);
+    let lifecycle = Arc::clone(&harness.lifecycle);
+    let removal = tokio::spawn(async move { lifecycle.remove(id).await });
+
+    wait_for_revocation_start(&harness.provider).await?;
+    harness
+        .provider
+        .succeed_with("subject-1", "one@example.invalid")?;
+    assert_eq!(
+        harness.lifecycle.connect(Some(id)).await,
+        Err(LifecycleError::UnknownAccount)
+    );
+    assert!(!harness.credentials.contains(id));
+    assert!(release.send(()).is_ok());
+    assert_eq!(removal.await??, RemoteRevocation::Revoked);
+    Ok(())
+}
+
+#[tokio::test]
+async fn disconnecting_again_while_revoke_is_pending_can_still_clear_the_receipt() -> TestResult {
+    let harness = Harness::new("duplicate-disconnect-pending").await?;
+    let id = harness
+        .connect_new("subject-1", "one@example.invalid")
+        .await?;
+    let (release, held) = oneshot::channel();
+    *harness
+        .provider
+        .revocation_gate
+        .lock()
+        .expect("revocation gate") = Some(held);
+    let lifecycle = Arc::clone(&harness.lifecycle);
+    let disconnect = tokio::spawn(async move { lifecycle.disconnect(id).await });
+
+    wait_for_revocation_start(&harness.provider).await?;
+    assert_eq!(
+        harness.lifecycle.disconnect(id).await?,
+        RemoteRevocation::NotNeeded
+    );
+    assert!(release.send(()).is_ok());
+    assert_eq!(disconnect.await??, RemoteRevocation::Revoked);
+    assert!(!harness.status_of(id)?.remote_revocation_pending);
+    Ok(())
+}
+
+async fn wait_for_revocation_start(provider: &ScriptedProvider) -> TestResult {
+    tokio::time::timeout(Duration::from_secs(1), async {
+        while provider.revoked().is_empty() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await?;
     Ok(())
 }
 

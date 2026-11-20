@@ -3,7 +3,8 @@
 //! leaves everything as it was.
 use std::sync::Arc;
 
-use hotkey_engine::{AccountId, Engine, MailboxId};
+use hotkey_engine::{AccountId, MailboxId};
+use hotkey_mail::MailRuntime;
 use serde::Deserialize;
 use specta::Type;
 
@@ -30,8 +31,9 @@ pub struct RenameLabelRequest {
 #[specta::specta]
 pub async fn create_label(
     request: CreateLabelRequest,
-    engine: tauri::State<'_, Arc<Engine>>,
+    mail: tauri::State<'_, Arc<MailRuntime>>,
 ) -> Result<u32, CommandError> {
+    let engine = mail.engine();
     let created = engine
         .create_label(AccountId(request.account_id), &request.name)
         .await?;
@@ -42,8 +44,9 @@ pub async fn create_label(
 #[specta::specta]
 pub async fn rename_label(
     request: RenameLabelRequest,
-    engine: tauri::State<'_, Arc<Engine>>,
+    mail: tauri::State<'_, Arc<MailRuntime>>,
 ) -> Result<(), CommandError> {
+    let engine = mail.engine();
     engine
         .rename_label(
             AccountId(request.account_id),
@@ -60,8 +63,9 @@ pub async fn rename_label(
 pub async fn delete_label(
     account_id: u32,
     mailbox_id: u32,
-    engine: tauri::State<'_, Arc<Engine>>,
+    mail: tauri::State<'_, Arc<MailRuntime>>,
 ) -> Result<(), CommandError> {
+    let engine = mail.engine();
     engine
         .delete_label(AccountId(account_id), MailboxId(mailbox_id))
         .await?;

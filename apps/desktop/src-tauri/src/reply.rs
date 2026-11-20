@@ -5,6 +5,7 @@
 use std::sync::Arc;
 
 use hotkey_engine::{AccountId, Engine, MessageId, MessageTarget};
+use hotkey_mail::MailRuntime;
 use serde::Deserialize;
 use specta::Type;
 
@@ -35,9 +36,10 @@ pub async fn draft_reply(
     account_id: u32,
     message_id: u32,
     mode: ReplyMode,
-    engine: tauri::State<'_, Arc<Engine>>,
+    mail: tauri::State<'_, Arc<MailRuntime>>,
 ) -> Result<Draft, CommandError> {
-    start_draft(&engine, account_id, message_id, mode).await
+    let engine = mail.engine();
+    start_draft(engine, account_id, message_id, mode).await
 }
 
 async fn start_draft(

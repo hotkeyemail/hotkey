@@ -1,7 +1,8 @@
 //! Transport for engine-owned outbox snapshots and recovery commands.
 use std::sync::Arc;
 
-use hotkey_engine::{AccountId, Engine, OperationKind, OperationState};
+use hotkey_engine::{AccountId, OperationKind, OperationState};
+use hotkey_mail::MailRuntime;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::State;
@@ -79,8 +80,9 @@ pub enum OutboxResolution {
 pub async fn mail_outbox(
     account_id: u32,
     before: Option<String>,
-    engine: State<'_, Arc<Engine>>,
+    mail: State<'_, Arc<MailRuntime>>,
 ) -> Result<OutboxPage, CommandError> {
+    let engine = mail.engine();
     let before = before.as_deref().map(parse_operation_id).transpose()?;
     let account = AccountId(account_id);
     let page = engine.outbox(account, before).await?;
@@ -109,8 +111,9 @@ pub async fn resolve_mail_operation(
     account_id: u32,
     operation_id: String,
     resolution: OutboxResolution,
-    engine: State<'_, Arc<Engine>>,
+    mail: State<'_, Arc<MailRuntime>>,
 ) -> Result<(), CommandError> {
+    let engine = mail.engine();
     let account = AccountId(account_id);
     let operation = parse_operation_id(&operation_id)?;
     match resolution {

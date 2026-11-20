@@ -5,7 +5,8 @@
 //! provider has applied it.
 use std::sync::Arc;
 
-use hotkey_engine::{AccountId, Engine, MailboxId, MessageId, MessageTarget, OperationId};
+use hotkey_engine::{AccountId, MailboxId, MessageId, MessageTarget, OperationId};
+use hotkey_mail::MailRuntime;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
@@ -168,8 +169,9 @@ impl From<hotkey_engine::Outcome> for OrganizeOutcome {
 #[specta::specta]
 pub async fn organize_message(
     request: OrganizeRequest,
-    engine: tauri::State<'_, Arc<Engine>>,
+    mail: tauri::State<'_, Arc<MailRuntime>>,
 ) -> Result<OrganizeOutcome, CommandError> {
+    let engine = mail.engine();
     let outcome = engine.execute(request.try_into()?).await?;
     Ok(outcome.into())
 }
@@ -177,6 +179,7 @@ pub async fn organize_message(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use hotkey_engine::Engine;
 
     fn archive(account_id: u32, message_id: u32) -> OrganizeRequest {
         OrganizeRequest {

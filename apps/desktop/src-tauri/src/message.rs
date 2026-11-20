@@ -7,6 +7,7 @@
 use std::sync::Arc;
 
 use hotkey_engine::{AccountId, Engine, MessageId};
+use hotkey_mail::MailRuntime;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
@@ -63,9 +64,10 @@ impl From<hotkey_engine::Message> for MessageDetail {
 #[specta::specta]
 pub async fn message(
     request: MessageRequest,
-    engine: tauri::State<'_, Arc<Engine>>,
+    mail: tauri::State<'_, Arc<MailRuntime>>,
 ) -> Result<MessageDetail, CommandError> {
-    read_message(&engine, request).await
+    let engine = mail.engine();
+    read_message(engine, request).await
 }
 
 async fn read_message(
@@ -88,8 +90,9 @@ async fn read_message(
 #[specta::specta]
 pub async fn request_message_body(
     request: MessageRequest,
-    engine: tauri::State<'_, Arc<Engine>>,
+    mail: tauri::State<'_, Arc<MailRuntime>>,
 ) -> Result<(), CommandError> {
+    let engine = mail.engine();
     engine
         .request_body(AccountId(request.account_id), MessageId(request.message_id))
         .await?;

@@ -1,7 +1,7 @@
 //! Framework-independent mail behavior: accounts' local mail storage, queries and
 //! organizing commands.
 //!
-//! The account lifecycle (desktop Rust) decides which accounts exist and opens or
+//! The account lifecycle (`hotkey-mail`) decides which accounts exist and opens or
 //! removes them here; the engine owns everything about their mail. Queries read
 //! local state; synchronization with providers will run off the UI thread rather
 //! than putting network I/O in these methods.

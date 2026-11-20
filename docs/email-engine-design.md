@@ -40,7 +40,8 @@ start so the shared design is not Gmail-shaped.
 | --- | --- |
 | `crates/engine` | Domain model, per-account mail storage (SQLite + FTS5), attachment file store, synchronization loops, outbox, scheduler, commands, undo, conflict rules, change events, content parsing and sanitization. |
 | Provider adapter crates (`crates/gmail`, later `crates/imap`) | Translate between the engine's adapter contract and one provider: authentication use, identifiers, wire formats, capability declaration. Created when each adapter is implemented, not as placeholders. |
-| `apps/desktop` (Rust) | Tauri, IPC and generated bindings, OS credential store (Keychain), shared `app.sqlite` account metadata, preferences, OS network/focus signals, build configuration. |
+| `crates/mail` | Shared runtime for profile startup, account recovery, `app.sqlite` account metadata, credential adapters and Google sign-in. Includes the headless CLI. |
+| `apps/desktop` (Rust) | Tauri, IPC and generated bindings, preferences, OS network/focus signals, notifications and build configuration. |
 | `apps/desktop` (frontend) | Presentation, keyboard workflow, query snapshots and unacknowledged editing buffers. Never an authoritative mail store. |
 | `apps/relay` | Optional Gmail change-notification relay (see [below](#change-notifications-and-the-gmail-relay)). Built after Gmail works with polling. |
 
@@ -340,7 +341,7 @@ deleted after a successful send.
 
 - One SQLite database (WAL, FTS5) per account, owned by the engine, with checked
   SQLx queries and committed offline metadata.
-- The shared `app.sqlite` keeps account metadata, owned by desktop Rust.
+- The shared `app.sqlite` keeps account metadata, owned by the mail runtime.
 - Durability settings follow [storage-design.md](storage-design.md)
   (`synchronous=FULL`, macOS full fsync).
 - Search index updates commit in the same transactions as message data initially.
@@ -529,7 +530,7 @@ the engine owns its mail.
 | Remove | Engine reports unsent drafts and pending operations for the confirmation; the row is deleted first (it is the authority), then `accounts/<id>/`; the startup sweep deletes mail whose row is gone, so no separate pending-removal flag is needed. |
 
 Sign-in requests `openid email https://mail.google.com/`. The engine obtains
-access tokens through an interface implemented by desktop Rust from the Keychain
+access tokens through an interface implemented by the Google credential adapter from the Keychain
 refresh token; tokens stay in memory.
 
 ## Dependency candidates

@@ -11,7 +11,7 @@ workspace = true
 
 [dependencies]
 hotkey-engine = { path = "../../../crates/engine" }
-hotkey-gmail = { path = "../../../crates/gmail" }
+hotkey-mail = { path = "../../../crates/mail" }
 hotkey-window-chrome = { path = "../../../crates/window-chrome" }
 # `macos-private-api` is what lets the macOS webview be transparent; without it
 # Tauri ignores `transparent: true` there. See docs/decisions.md.
@@ -24,17 +24,9 @@ serde = { version = "=1.0.229", features = ["derive"] }
 specta = { version = "=2.0.0-rc.28", features = ["derive", "function"] }
 specta-typescript = "=0.0.15"
 tauri-specta = { version = "=2.0.0-rc.29", features = ["typescript"] }
-sqlx = { version = "=0.9.0", default-features = false, features = ["sqlite-bundled", "macros", "migrate", "runtime-tokio"] }
-tokio = { version = "=1.54.1", default-features = false, features = ["rt-multi-thread", "sync", "time", "macros", "net", "io-util"] }
-libsqlite3-sys = { version = "=0.37.0", features = ["bundled"] }
-keyring = "=4.2.0"
-ureq = { version = "=3.5.2", default-features = false, features = ["native-tls"] }
+tokio = { version = "=1.54.1", default-features = false, features = ["rt-multi-thread", "sync", "time", "macros"] }
 open = "=5.4.5"
-zeroize = "=1.9.2"
-sha2 = "=0.11.1"
-getrandom = "=0.4.3"
 base64 = "=0.23.1"
-url = "=2.5.8"
 
 [build-dependencies]
 tauri-build = { version = "=2.7.5", features = [] }

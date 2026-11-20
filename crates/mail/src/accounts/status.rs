@@ -112,7 +112,7 @@ impl StatusHub {
 
     /// Shows an acknowledged account, keeping its runtime-only connection and
     /// attempt state. Unacknowledged (`Pending`) setup is never shown.
-    pub fn show(&self, record: &AccountRecord, credentials_unavailable: bool) {
+    pub(crate) fn show(&self, record: &AccountRecord, credentials_unavailable: bool) {
         self.change(|state| {
             if record.authentication == StoredAuthentication::Pending {
                 state.accounts.remove(&record.id);
@@ -138,14 +138,14 @@ impl StatusHub {
         });
     }
 
-    pub fn hide(&self, id: AccountId) {
+    pub(crate) fn hide(&self, id: AccountId) {
         self.change(|state| {
             state.accounts.remove(&id);
         });
     }
 
     /// Records reachability learned from a real provider request or network change.
-    pub fn set_connection(&self, id: AccountId, connection: Connection) {
+    pub(crate) fn set_connection(&self, id: AccountId, connection: Connection) {
         self.change(|state| {
             if let Some(entry) = state.accounts.get_mut(&id) {
                 entry.connection = connection;
@@ -169,6 +169,7 @@ impl StatusHub {
         self.change(|state| {
             if let Some(entry) = state.accounts.get_mut(&id) {
                 entry.connection = Connection::Online;
+                entry.credentials_unavailable = false;
                 entry.last_synced_at = Some(completed_at);
             }
         });
@@ -209,14 +210,17 @@ impl StatusHub {
     /// difference. Publishing happens under the lock so revisions arrive in order.
     fn change(&self, apply: impl FnOnce(&mut State)) {
         let mut state = self.lock();
-        let accounts_before = state.visible_accounts();
-        let attempt_before = state.new_account_attempt_active;
 
         apply(&mut state);
 
         let accounts_after = state.visible_accounts();
-        if accounts_after == accounts_before && state.new_account_attempt_active == attempt_before {
-            return;
+        {
+            let previous = self.sender.borrow();
+            if accounts_after == previous.accounts
+                && state.new_account_attempt_active == previous.new_account_attempt_active
+            {
+                return;
+            }
         }
         state.revision += 1;
         self.sender.send_replace(StatusSnapshot {

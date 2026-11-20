@@ -7,6 +7,7 @@
 use std::sync::Arc;
 
 use hotkey_engine::{AccountId, DraftEntry, DraftId, Engine, MessageId};
+use hotkey_mail::MailRuntime;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
@@ -120,9 +121,10 @@ pub async fn save_draft(
     account_id: u32,
     draft_id: Option<String>,
     draft: Draft,
-    engine: tauri::State<'_, Arc<Engine>>,
+    mail: tauri::State<'_, Arc<MailRuntime>>,
 ) -> Result<String, CommandError> {
-    store_draft(&engine, account_id, draft_id.as_deref(), draft).await
+    let engine = mail.engine();
+    store_draft(engine, account_id, draft_id.as_deref(), draft).await
 }
 
 async fn store_draft(
@@ -143,8 +145,9 @@ async fn store_draft(
 #[specta::specta]
 pub async fn list_drafts(
     account_id: u32,
-    engine: tauri::State<'_, Arc<Engine>>,
+    mail: tauri::State<'_, Arc<MailRuntime>>,
 ) -> Result<Vec<DraftSummary>, CommandError> {
+    let engine = mail.engine();
     let entries = engine.drafts(AccountId(account_id)).await?;
     Ok(entries.into_iter().map(DraftSummary::from).collect())
 }
@@ -155,8 +158,9 @@ pub async fn list_drafts(
 pub async fn get_draft(
     account_id: u32,
     draft_id: String,
-    engine: tauri::State<'_, Arc<Engine>>,
+    mail: tauri::State<'_, Arc<MailRuntime>>,
 ) -> Result<Draft, CommandError> {
+    let engine = mail.engine();
     let id = parse_draft_id(&draft_id)?;
     Ok(engine.draft(AccountId(account_id), id).await?.into())
 }
@@ -167,8 +171,9 @@ pub async fn get_draft(
 pub async fn discard_draft(
     account_id: u32,
     draft_id: String,
-    engine: tauri::State<'_, Arc<Engine>>,
+    mail: tauri::State<'_, Arc<MailRuntime>>,
 ) -> Result<(), CommandError> {
+    let engine = mail.engine();
     let id = parse_draft_id(&draft_id)?;
     Ok(engine
         .discard_draft_by_id(AccountId(account_id), id)

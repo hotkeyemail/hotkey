@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use hotkey_engine::Engine;
+use hotkey_mail::MailRuntime;
 use serde::Serialize;
 use specta::Type;
 use tauri::State;
@@ -48,9 +49,10 @@ async fn accounts_needing_attention(engine: &Engine) -> Vec<AccountAttention> {
 #[tauri::command]
 #[specta::specta]
 pub async fn needs_attention(
-    engine: State<'_, Arc<Engine>>,
+    mail: State<'_, Arc<MailRuntime>>,
 ) -> Result<Vec<AccountAttention>, CommandError> {
-    Ok(accounts_needing_attention(&engine).await)
+    let engine = mail.engine();
+    Ok(accounts_needing_attention(engine).await)
 }
 
 #[cfg(test)]

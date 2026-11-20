@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/engine", "crates/gmail", "crates/window-chrome", "apps/desktop/src-tauri", "apps/relay"]
+members = ["crates/engine", "crates/gmail", "crates/mail", "crates/window-chrome", "apps/desktop/src-tauri", "apps/relay"]
 resolver = "3"
 
 [workspace.package]

@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use hotkey_engine::budget::Lane;
 use hotkey_engine::{AccountId, Engine, Error};
+use hotkey_mail::MailRuntime;
 use serde::Serialize;
 use specta::Type;
 use tauri::State;
@@ -105,9 +106,10 @@ fn ensure_account_exists(engine: &Engine, account: AccountId) -> Result<(), Comm
 #[specta::specta]
 pub async fn sync_snapshot(
     account_id: u32,
-    engine: State<'_, Arc<Engine>>,
+    mail: State<'_, Arc<MailRuntime>>,
 ) -> Result<SyncSnapshot, CommandError> {
-    Ok(snapshot(&engine, AccountId(account_id)).await?)
+    let engine = mail.engine();
+    Ok(snapshot(engine, AccountId(account_id)).await?)
 }
 
 /// Asks the account's worker to check for mail now instead of waiting.
@@ -115,10 +117,11 @@ pub async fn sync_snapshot(
 #[specta::specta]
 pub async fn sync_account_now(
     account_id: u32,
-    engine: State<'_, Arc<Engine>>,
+    mail: State<'_, Arc<MailRuntime>>,
 ) -> Result<(), CommandError> {
+    let engine = mail.engine();
     let account = AccountId(account_id);
-    ensure_account_exists(&engine, account)?;
+    ensure_account_exists(engine, account)?;
     engine.sync_now(account).await;
     Ok(())
 }
@@ -130,10 +133,11 @@ pub async fn sync_account_now(
 pub async fn set_downloads_paused(
     account_id: u32,
     paused: bool,
-    engine: State<'_, Arc<Engine>>,
+    mail: State<'_, Arc<MailRuntime>>,
 ) -> Result<(), CommandError> {
+    let engine = mail.engine();
     let account = AccountId(account_id);
-    ensure_account_exists(&engine, account)?;
+    ensure_account_exists(engine, account)?;
     engine.set_backfill_paused(account, paused).await;
     Ok(())
 }

@@ -1,7 +1,7 @@
 //! One cancellable poller coalesces durable incremental-arrival hints into generic
 //! alerts. A consumed hint is never retried as if OS delivery were transactional.
 use super::{DesktopIntegration, NotificationProblem, PreferencesStore};
-use hotkey_engine::Engine;
+use hotkey_mail::MailRuntime;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri_plugin_notification::NotificationExt;
@@ -53,7 +53,7 @@ fn now_milliseconds() -> i64 {
 impl NotificationWorker {
     pub fn start(
         app: tauri::AppHandle,
-        engine: Arc<Engine>,
+        mail: Arc<MailRuntime>,
         preferences: Arc<PreferencesStore>,
         integration: Arc<DesktopIntegration>,
     ) -> Self {
@@ -61,6 +61,7 @@ impl NotificationWorker {
         let started = now_milliseconds();
         let task = tauri::async_runtime::spawn(async move {
             let sink = NativeSink(app);
+            let engine = mail.engine();
             let mut interval = tokio::time::interval(Duration::from_secs(5));
             interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {

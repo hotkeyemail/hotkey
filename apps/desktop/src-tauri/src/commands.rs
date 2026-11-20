@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use hotkey_engine::{AccountId, Engine, MessageId, PageRequest};
+use hotkey_mail::MailRuntime;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
@@ -225,7 +226,10 @@ impl From<hotkey_engine::Error> for CommandError {
 
 #[tauri::command]
 #[specta::specta]
-pub async fn accounts(engine: tauri::State<'_, Arc<Engine>>) -> Result<Vec<Account>, CommandError> {
+pub async fn accounts(
+    mail: tauri::State<'_, Arc<MailRuntime>>,
+) -> Result<Vec<Account>, CommandError> {
+    let engine = mail.engine();
     Ok(engine
         .accounts()
         .into_iter()
@@ -251,15 +255,19 @@ pub async fn accounts(engine: tauri::State<'_, Arc<Engine>>) -> Result<Vec<Accou
 #[specta::specta]
 pub async fn inbox(
     request: InboxRequest,
-    engine: tauri::State<'_, Arc<Engine>>,
+    mail: tauri::State<'_, Arc<MailRuntime>>,
 ) -> Result<Page, CommandError> {
-    query_inbox(&engine, request).await
+    let engine = mail.engine();
+    query_inbox(engine, request).await
 }
 
 /// Requests an early poll from each running worker.
 #[tauri::command]
 #[specta::specta]
-pub async fn request_mail_sync(engine: tauri::State<'_, Arc<Engine>>) -> Result<(), CommandError> {
+pub async fn request_mail_sync(
+    mail: tauri::State<'_, Arc<MailRuntime>>,
+) -> Result<(), CommandError> {
+    let engine = mail.engine();
     engine.sync_active_accounts().await;
     Ok(())
 }

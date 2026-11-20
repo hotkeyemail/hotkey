@@ -17,6 +17,7 @@ use hotkey_engine::{
     AccountId, Attachment, AttachmentId, AttachmentSource, DraftAttachment, DraftAttachmentId,
     Engine, MessageId,
 };
+use hotkey_mail::MailRuntime;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::Manager;
@@ -125,8 +126,9 @@ fn parse_draft_attachment_id(value: &str) -> Result<DraftAttachmentId, CommandEr
 pub async fn message_attachments(
     account_id: u32,
     message_id: u32,
-    engine: tauri::State<'_, Arc<Engine>>,
+    mail: tauri::State<'_, Arc<MailRuntime>>,
 ) -> Result<Vec<AttachmentSummary>, CommandError> {
+    let engine = mail.engine();
     let attachments = engine
         .attachments(AccountId(account_id), MessageId(message_id))
         .await?;
@@ -143,8 +145,9 @@ pub async fn message_attachments(
 pub async fn download_attachment(
     account_id: u32,
     attachment_id: String,
-    engine: tauri::State<'_, Arc<Engine>>,
+    mail: tauri::State<'_, Arc<MailRuntime>>,
 ) -> Result<(), CommandError> {
+    let engine = mail.engine();
     let id = parse_attachment_id(&attachment_id)?;
     Ok(engine
         .download_attachment(AccountId(account_id), id)
@@ -159,8 +162,9 @@ pub async fn keep_attachment_offline(
     account_id: u32,
     attachment_id: String,
     keep: bool,
-    engine: tauri::State<'_, Arc<Engine>>,
+    mail: tauri::State<'_, Arc<MailRuntime>>,
 ) -> Result<(), CommandError> {
+    let engine = mail.engine();
     let id = parse_attachment_id(&attachment_id)?;
     Ok(engine
         .keep_attachment_offline(AccountId(account_id), id, keep)
@@ -174,16 +178,17 @@ pub async fn keep_attachment_offline(
 pub async fn open_attachment(
     account_id: u32,
     attachment_id: String,
-    engine: tauri::State<'_, Arc<Engine>>,
+    mail: tauri::State<'_, Arc<MailRuntime>>,
     app: tauri::AppHandle,
 ) -> Result<(), CommandError> {
+    let engine = mail.engine();
     let id = parse_attachment_id(&attachment_id)?;
     let directory = app
         .path()
         .app_cache_dir()
         .map_err(|_| CommandError::AttachmentStorageUnavailable)?
         .join(OPENED_DIRECTORY);
-    let path = export_for_opening(&engine, AccountId(account_id), id, &directory).await?;
+    let path = export_for_opening(engine, AccountId(account_id), id, &directory).await?;
     // Handing the file over is not a request to the provider and does not wait for the
     // application to quit.
     tokio::task::spawn_blocking(move || open::that_detached(path))
@@ -229,8 +234,9 @@ pub fn remove_opened_copies(cache_directory: &std::path::Path) {
 pub async fn list_draft_attachments(
     account_id: u32,
     draft_id: String,
-    engine: tauri::State<'_, Arc<Engine>>,
+    mail: tauri::State<'_, Arc<MailRuntime>>,
 ) -> Result<Vec<DraftAttachmentSummary>, CommandError> {
+    let engine = mail.engine();
     let draft = parse_draft_id(&draft_id)?;
     let files = engine
         .draft_attachments(AccountId(account_id), draft)
@@ -247,9 +253,10 @@ pub async fn list_draft_attachments(
 #[specta::specta]
 pub async fn add_draft_attachment(
     request: AddDraftAttachmentRequest,
-    engine: tauri::State<'_, Arc<Engine>>,
+    mail: tauri::State<'_, Arc<MailRuntime>>,
 ) -> Result<DraftAttachmentSummary, CommandError> {
-    attach(&engine, request).await
+    let engine = mail.engine();
+    attach(engine, request).await
 }
 
 async fn attach(
@@ -288,8 +295,9 @@ pub async fn remove_draft_attachment(
     account_id: u32,
     draft_id: String,
     attachment_id: String,
-    engine: tauri::State<'_, Arc<Engine>>,
+    mail: tauri::State<'_, Arc<MailRuntime>>,
 ) -> Result<(), CommandError> {
+    let engine = mail.engine();
     let draft = parse_draft_id(&draft_id)?;
     let attachment = parse_draft_attachment_id(&attachment_id)?;
     Ok(engine

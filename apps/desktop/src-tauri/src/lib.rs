@@ -1,6 +1,6 @@
-//! Thin Tauri transport adapter. Application behavior belongs to hotkey-engine.
+//! Tauri transport and operating system integration.
+use hotkey_mail::{self as accounts, MailRuntime};
 mod account_management;
-mod accounts;
 mod app_info;
 mod attachments;
 mod attention;
@@ -15,7 +15,6 @@ mod message;
 mod organize;
 mod outbox;
 mod outgoing;
-mod persistence;
 mod preference_storage;
 mod preferences;
 mod quit_flush;
@@ -140,40 +139,19 @@ fn forward_mail_changes(app: tauri::AppHandle, engine: &hotkey_engine::Engine) {
     });
 }
 
-/// Each account's mail lives in `<data directory>/accounts/<account id>/`.
-const ACCOUNTS_DIRECTORY: &str = "accounts";
-
 /// Synthetic demo databases written by earlier development builds. They held only
 /// generated content and are no longer used.
 const RETIRED_FIXTURE_DIRECTORY: &str = "fixture-mail";
 
-/// Opens account metadata, starts the lifecycle (repairing interrupted work) and
-/// opens the mail of every kept account in the engine.
-///
-/// Credentials go to the OS credential store. Google sign-in needs an OAuth client
-/// in the environment (see development.md); without one the provider reports
-/// itself unavailable and no account can be connected.
 async fn start_accounts(
     data_directory: std::path::PathBuf,
     credentials: std::sync::Arc<dyn accounts::CredentialStore>,
     provider: std::sync::Arc<dyn accounts::IdentityProvider>,
     sync_settings: hotkey_engine::SyncSettings,
-) -> Result<
-    (
-        std::sync::Arc<hotkey_engine::Engine>,
-        accounts::AccountLifecycle,
-    ),
-    Box<dyn std::error::Error>,
-> {
-    remove_retired_fixture_mail(&data_directory).await;
-    let persistence = std::sync::Arc::new(persistence::Persistence::open(&data_directory).await?);
-    let engine = std::sync::Arc::new(hotkey_engine::Engine::new(
-        data_directory.join(ACCOUNTS_DIRECTORY),
-    ));
-    let lifecycle = accounts::AccountLifecycle::start(
-        persistence,
-        std::sync::Arc::clone(&engine),
-        accounts::Credentials::new(credentials),
+) -> Result<std::sync::Arc<MailRuntime>, hotkey_mail::StartupError> {
+    let mail = MailRuntime::open(
+        data_directory.clone(),
+        credentials,
         provider,
         accounts::LifecycleConfig {
             sync_settings,
@@ -181,7 +159,8 @@ async fn start_accounts(
         },
     )
     .await?;
-    Ok((engine, lifecycle))
+    remove_retired_fixture_mail(&data_directory).await;
+    Ok(std::sync::Arc::new(mail))
 }
 
 async fn remove_retired_fixture_mail(data_directory: &std::path::Path) {
@@ -276,7 +255,7 @@ pub fn run() -> Result<(), &'static str> {
             // Startup is the one place that waits for storage: the window needs the
             // account and mailbox snapshots, and opening plus migrating takes
             // milliseconds per database.
-            let (engine, lifecycle) = tauri::async_runtime::block_on(start_accounts(
+            let mail = tauri::async_runtime::block_on(start_accounts(
                 data_directory,
                 credentials,
                 provider_from_environment(),
@@ -284,20 +263,19 @@ pub fn run() -> Result<(), &'static str> {
                 // saved; these are the settings they start with.
                 preferences.current().sync_settings(),
             ))?;
-            forward_mail_changes(app.handle().clone(), &engine);
-            storage_events::forward_storage_events(app.handle().clone(), &engine);
+            forward_mail_changes(app.handle().clone(), mail.engine());
+            storage_events::forward_storage_events(app.handle().clone(), mail.engine());
             let integration = std::sync::Arc::new(desktop_integration::DesktopIntegration::new());
             let notifications = desktop_integration::NotificationWorker::start(
                 app.handle().clone(),
-                std::sync::Arc::clone(&engine),
+                std::sync::Arc::clone(&mail),
                 std::sync::Arc::clone(&preferences),
                 std::sync::Arc::clone(&integration),
             );
             app.manage(integration);
             app.manage(notifications);
             app.manage(preferences);
-            app.manage(engine);
-            app.manage(lifecycle);
+            app.manage(mail);
             prepare_setup_window(app);
             Ok(())
         })
@@ -350,8 +328,8 @@ fn shut_down_mail(app: &tauri::AppHandle) {
     if let Some(notifications) = app.try_state::<desktop_integration::NotificationWorker>() {
         tauri::async_runtime::block_on(notifications.shutdown());
     }
-    if let Some(engine) = app.try_state::<std::sync::Arc<hotkey_engine::Engine>>() {
-        tauri::async_runtime::block_on(engine.shutdown(SHUTDOWN_GRACE));
+    if let Some(mail) = app.try_state::<std::sync::Arc<MailRuntime>>() {
+        tauri::async_runtime::block_on(mail.shutdown(SHUTDOWN_GRACE));
     }
 }
 
@@ -367,7 +345,7 @@ mod tests {
         let retired = directory.join(RETIRED_FIXTURE_DIRECTORY).join("1");
         std::fs::create_dir_all(&retired)?;
 
-        let (engine, lifecycle) = start_accounts(
+        let mail = start_accounts(
             directory.clone(),
             credential_store(&directory, "dev.hotkey.desktop.test-startup"),
             std::sync::Arc::new(accounts::UnavailableProvider),
@@ -375,12 +353,14 @@ mod tests {
         )
         .await?;
 
-        let snapshot = lifecycle.status().snapshot();
+        let snapshot = mail.accounts().status().snapshot();
         assert!(snapshot.accounts.is_empty());
         assert!(!snapshot.new_account_attempt_active);
-        assert!(engine.accounts().is_empty(), "no demo accounts");
-        assert!(directory.join(persistence::DATABASE_FILE).is_file());
+        assert!(mail.engine().accounts().is_empty(), "no demo accounts");
+        assert!(directory.join("app.sqlite").is_file());
         assert!(!directory.join(RETIRED_FIXTURE_DIRECTORY).exists());
+        mail.shutdown(SHUTDOWN_GRACE).await;
+        drop(mail);
         let _ = std::fs::remove_dir_all(&directory);
         Ok(())
     }
