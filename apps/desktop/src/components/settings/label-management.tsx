@@ -1,7 +1,17 @@
 import { Button, Dialog } from "@hotkey/ui";
-import { useQuery } from "@tanstack/react-query";
-import { type FormEvent, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { type FormEvent, useMemo, useState } from "react";
 import { describeError } from "../../lib/error";
+import {
+  hiddenLabels,
+  isOwnLabel,
+  isShownByDefault,
+  pickerLabels,
+  setLabelVisibility,
+  systemFolders,
+  systemFolderTitle,
+  visibilityChoices,
+} from "../../lib/folders";
 import {
   MAX_LABEL_NAME_LENGTH,
   useCreateLabel,
@@ -9,10 +19,15 @@ import {
   useRenameLabel,
 } from "../../lib/labels";
 import { useAccounts } from "../../lib/mail";
-import { mailboxesQuery, mailboxNavigation } from "../../lib/mailboxes";
+import { mailboxesQuery } from "../../lib/mailboxes";
 import type { Account, Mailbox_Serialize } from "../../lib/tauri/generated/bindings";
+import { useUiPreferences } from "../ui-preferences";
 
-/** Labels of every account that has them, with create, rename and delete. */
+/**
+ * Labels of every account that has them, with create, rename and delete, and which of them the
+ * sidebar shows as folders. Hidden labels stay in the account and in search; this is where they
+ * are found again.
+ */
 export function LabelSettings() {
   const { accounts, error } = useAccounts();
   const labelAccounts = accounts.filter((account) => account.supportsLabels);
@@ -32,8 +47,41 @@ export function LabelSettings() {
 
 function AccountLabels({ account }: { account: Account }) {
   const mailboxes = useQuery(mailboxesQuery(account.id));
-  const labels = mailboxNavigation(mailboxes.data ?? []).labels;
+  const queryClient = useQueryClient();
+  const { stored } = useUiPreferences();
+  const choices = useMemo(
+    () => visibilityChoices(stored.values.labelVisibility ?? [], account.id),
+    [stored.values.labelVisibility, account.id],
+  );
+  const all = mailboxes.data;
+  const shown = useMemo(
+    () => [...systemFolders(all ?? [], choices), ...pickerLabels(all ?? [], choices)],
+    [all, choices],
+  );
+  const hidden = useMemo(() => hiddenLabels(all ?? [], choices), [all, choices]);
   const [deleting, setDeleting] = useState<Mailbox_Serialize | null>(null);
+
+  // A choice equal to the default rule is not stored, so the list stays small.
+  const choose = (mailbox: Mailbox_Serialize, show: boolean) => ({
+    mailboxId: mailbox.id,
+    shown: show === isShownByDefault(mailbox) ? null : show,
+  });
+  const showAllHidden = () =>
+    setLabelVisibility(
+      queryClient,
+      account.id,
+      hidden.map((mailbox) => choose(mailbox, true)),
+    );
+  const renderRow = (label: Mailbox_Serialize, show: boolean) => (
+    <LabelRow
+      key={label.id}
+      accountId={account.id}
+      label={label}
+      shown={show}
+      onToggleShown={() => setLabelVisibility(queryClient, account.id, [choose(label, !show)])}
+      onDelete={() => setDeleting(label)}
+    />
+  );
 
   return (
     <section aria-label={`Labels of ${account.label}`}>
@@ -42,17 +90,29 @@ function AccountLabels({ account }: { account: Account }) {
       </div>
       {mailboxes.isPending && <p role="status">Loading labels…</p>}
       {mailboxes.isError && <p role="alert">{describeError(mailboxes.error)}</p>}
-      {mailboxes.isSuccess && labels.length === 0 && <p>No labels yet.</p>}
-      <ul className="label-manager">
-        {labels.map((label) => (
-          <LabelRow
-            key={label.id}
-            accountId={account.id}
-            label={label}
-            onDelete={() => setDeleting(label)}
-          />
-        ))}
-      </ul>
+      {mailboxes.isSuccess && shown.length === 0 && hidden.length === 0 && <p>No labels yet.</p>}
+      {shown.length > 0 && (
+        <>
+          <h4 className="label-subheading">Folders</h4>
+          <p className="label-hint">
+            Labels the sidebar shows. A label named with slashes, like Clients/Acme, is nested.
+          </p>
+          <ul className="label-manager">{shown.map((label) => renderRow(label, true))}</ul>
+        </>
+      )}
+      {hidden.length > 0 && (
+        <details className="label-hidden">
+          <summary>Hidden ({hidden.length})</summary>
+          <p className="label-hint">
+            Not in the sidebar or the label picker, but still in your account and in the command
+            palette. Names in square brackets, like those made by Superhuman, start here.
+          </p>
+          <ul className="label-manager">{hidden.map((label) => renderRow(label, false))}</ul>
+          <Button variant="outline" size="sm" onClick={showAllHidden}>
+            Show all hidden
+          </Button>
+        </details>
+      )}
       <CreateLabelForm accountId={account.id} />
       {deleting && (
         <DeleteLabelDialog
@@ -106,10 +166,13 @@ function CreateLabelForm({ accountId }: { accountId: number }) {
 type LabelRowProps = {
   accountId: number;
   label: Mailbox_Serialize;
+  /** Whether the sidebar shows it. */
+  shown: boolean;
+  onToggleShown: () => void;
   onDelete: () => void;
 };
 
-function LabelRow({ accountId, label, onDelete }: LabelRowProps) {
+function LabelRow({ accountId, label, shown, onToggleShown, onDelete }: LabelRowProps) {
   const rename = useRenameLabel();
   const [editedName, setEditedName] = useState<string | null>(null);
 
@@ -128,11 +191,33 @@ function LabelRow({ accountId, label, onDelete }: LabelRowProps) {
     );
   }
 
+  const visibilityButton = (
+    <Button
+      variant="ghost"
+      size="sm"
+      aria-label={`${shown ? "Hide" : "Show"} ${systemFolderTitle(label)}`}
+      onClick={onToggleShown}
+    >
+      {shown ? "Hide" : "Show"}
+    </Button>
+  );
+  // The provider's own labels (inbox categories, importance, chat) can be shown or hidden but
+  // not renamed or deleted.
+  if (!isOwnLabel(label)) {
+    return (
+      <li>
+        <span className="label-name">{systemFolderTitle(label)}</span>
+        <div className="account-card-actions">{visibilityButton}</div>
+      </li>
+    );
+  }
+
   if (editedName === null) {
     return (
       <li>
         <span className="label-name">{label.name}</span>
         <div className="account-card-actions">
+          {visibilityButton}
           <Button
             variant="outline"
             size="sm"

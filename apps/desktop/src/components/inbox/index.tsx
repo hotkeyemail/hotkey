@@ -1,9 +1,11 @@
 import { Button } from "@hotkey/ui";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQueries, useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  categoryScope,
   conversationPageQuery,
+  type ListEntry,
   type Listing,
   type ListScope,
   listingFromSearch,
@@ -12,10 +14,20 @@ import {
   useOrganizeThread,
 } from "../../lib/conversations";
 import { describeError } from "../../lib/error";
+import {
+  categoryTitles,
+  type FolderCategory,
+  noChoices,
+  pickerLabels,
+  starColorOf,
+  starColors,
+  visibilityChoices,
+} from "../../lib/folders";
 import { useCreateLabel } from "../../lib/labels";
 import { useAccounts, useOrganizeMessage } from "../../lib/mail";
-import { mailboxesQuery, mailboxNavigation, unifiedTitle, viewTitle } from "../../lib/mailboxes";
+import { mailboxesQuery, unifiedTitle, viewTitle } from "../../lib/mailboxes";
 import { useLastChange } from "../../lib/organize-undo";
+import { preferencesQuery } from "../../lib/preferences";
 import { searchQuery } from "../../lib/search";
 import type { CommandId } from "../../lib/shortcuts/core";
 import type {
@@ -57,9 +69,17 @@ export function InboxRoute() {
   // filter stay within one.
   return (
     <Inbox
-      key={page.unified ? `unified:${page.unified}` : `${page.accountId}:${page.mailboxId}`}
+      key={
+        page.unified
+          ? `unified:${page.unified}`
+          : page.category
+            ? `category:${page.category}`
+            : `${page.accountId}:${page.mailboxId}:${page.folder}`
+      }
       accountId={page.accountId}
       mailboxId={page.mailboxId}
+      folder={page.folder}
+      category={page.category}
       unified={page.unified}
       page={page.page}
       searchText={page.searchText}
@@ -76,6 +96,10 @@ type InboxProps = {
   accountId: number;
   /** The mailbox being shown, or `undefined` for the Inbox. */
   mailboxId: number | undefined;
+  /** A folder named by path, with the labels below it, instead of a mailbox of its own. */
+  folder: string | undefined;
+  /** Shows this inbox category of every account together instead of one account's mailbox. */
+  category: FolderCategory | undefined;
   /** Shows this role of every account together instead of one account's mailbox. */
   unified: UnifiedRole | undefined;
   page: PagePosition;
@@ -102,9 +126,18 @@ function viewedMoveFolder(
   unified: UnifiedRole | undefined,
   mailboxId: number | undefined,
   spamMailboxId: number | undefined,
+  inCategory: boolean,
+  inFolder: boolean,
 ): Folder | false {
   if (unified !== undefined) {
     return unified === "inbox" || unified === "spam" ? unified : false;
+  }
+  // An inbox category lists the Inbox mail that carries it, so leaving the Inbox leaves it.
+  if (inCategory) {
+    return "inbox";
+  }
+  if (inFolder) {
+    return false;
   }
   return mailboxId === undefined ? "inbox" : mailboxId === spamMailboxId && "spam";
 }
@@ -114,6 +147,8 @@ const UNIFIED_SEARCH_NOTE = "Search covers one account at a time. Choose an acco
 function Inbox({
   accountId,
   mailboxId,
+  folder,
+  category,
   unified,
   page: position,
   searchText,
@@ -123,15 +158,26 @@ function Inbox({
   const composer = useComposerControls();
   const { accounts } = useAccounts();
   const mailboxes = useQuery(mailboxesQuery(accountId)).data ?? noMailboxes;
+  // Several accounts' mail in one list: a merged role or a merged inbox category.
+  const merged = unified !== undefined || category !== undefined;
   let title = "Search";
   if (unified !== undefined) {
     title = unifiedTitle(unified);
+  } else if (category !== undefined) {
+    title = categoryTitles[category];
   } else if (searchText === undefined) {
-    title = viewTitle(mailboxes, mailboxId);
+    title =
+      folder !== undefined && mailboxId === undefined ? folder : viewTitle(mailboxes, mailboxId);
   }
   const searching = searchText !== undefined;
-  const scope: ListScope =
-    unified === undefined ? { kind: "mailbox", accountId, mailboxId } : unifiedScope(unified);
+  let scope: ListScope = { kind: "mailbox", accountId, mailboxId };
+  if (unified !== undefined) {
+    scope = unifiedScope(unified);
+  } else if (category !== undefined) {
+    scope = categoryScope(category);
+  } else if (folder !== undefined && mailboxId === undefined) {
+    scope = { kind: "folder", accountId, path: folder };
+  }
   const conversationPage = useQuery({
     ...conversationPageQuery(scope, position, unreadOnly),
     enabled: !searching,
@@ -195,12 +241,28 @@ function Inbox({
   // Rows and the reader name their account when a merged list mixes several. With one account
   // the name would only repeat what the sidebar says.
   const accountLabelFor =
-    unified !== undefined && accounts.length > 1
+    merged && accounts.length > 1
       ? (id: number) => accounts.find((item) => item.id === id)?.label
       : undefined;
   const account = accounts.find((item) => item.id === selectedAccountId);
   const selectedMailboxes = useQuery(mailboxesQuery(selectedAccountId)).data ?? noMailboxes;
-  const { labels } = mailboxNavigation(selectedMailboxes);
+  const labelChoices = useQuery(preferencesQuery).data?.values.labelVisibility;
+  const labels = pickerLabels(
+    selectedMailboxes,
+    labelChoices ? visibilityChoices(labelChoices, selectedAccountId) : noChoices,
+  );
+  // The color of each row's star comes from the colored-star labels of the row's own account.
+  const rowAccounts = [...new Set(entries.map((entry) => entry.accountId))];
+  const accountMailboxes = useQueries({
+    queries: rowAccounts.map((id) => mailboxesQuery(id)),
+  });
+  const starColorFor = (entry: ListEntry) => {
+    const index = rowAccounts.indexOf(entry.accountId);
+    const mailboxesOfRow = accountMailboxes[index]?.data;
+    return mailboxesOfRow
+      ? starColorOf(entry.message.mailboxIds, starColors(mailboxesOfRow))
+      : undefined;
+  };
   const organizeMutation = useOrganizeMessage();
   const organizeThread = useOrganizeThread();
   const createLabel = useCreateLabel();
@@ -269,9 +331,19 @@ function Inbox({
       return;
     }
     setLastChange({ summary, undo: outcome.undo, threadKey: selected.key });
-    const viewedFolder = viewedMoveFolder(unified, mailboxId, spamMailboxId);
+    const viewedFolder = viewedMoveFolder(
+      unified,
+      mailboxId,
+      spamMailboxId,
+      category !== undefined ||
+        mailboxes.find((item) => item.id === mailboxId)?.kind.kind === "category",
+      folder !== undefined && mailboxId === undefined,
+    );
+    // Moving to a label leaves the Inbox, Spam and Trash, whichever of them is on screen.
     const leftView =
-      change.kind === "move" && viewedFolder !== false && change.folder !== viewedFolder;
+      viewedFolder !== false &&
+      ((change.kind === "move" && change.folder !== viewedFolder) ||
+        change.kind === "moveToMailbox");
     if (leftView && neighbor) {
       setSelectedKey(neighbor.key);
     }
@@ -337,6 +409,8 @@ function Inbox({
       return describeError(error);
     }
   };
+  const moveToLabel = (label: Pick<Mailbox_Serialize, "id" | "name">) =>
+    void organizeSelected({ kind: "moveToMailbox", mailboxId: label.id }, `Moved to ${label.name}`);
   const toggleLabel = (label: Pick<Mailbox_Serialize, "id" | "name">, apply: boolean) =>
     void organizeSelected(
       apply
@@ -465,11 +539,12 @@ function Inbox({
       <Mailbox
         page={page}
         title={title}
-        account={unified === undefined ? account : { label: "All accounts" }}
+        account={merged ? { label: "All accounts" } : account}
         entries={entries}
         selected={selected}
         accountLabelFor={accountLabelFor}
-        searchUnavailable={unified === undefined ? undefined : UNIFIED_SEARCH_NOTE}
+        searchUnavailable={merged ? UNIFIED_SEARCH_NOTE : undefined}
+        starColorFor={starColorFor}
         searchText={searchText}
         searchFor={searchFor}
         searching={searching && inbox.isFetching}
@@ -492,6 +567,7 @@ function Inbox({
         organizeUnavailable={organizeUnavailable}
         labelsUnavailable={labelsUnavailable}
         labels={labels}
+        starColor={selected ? starColorFor(selected) : undefined}
         organizing={organizeThread.isPending || organizeMutation.isPending}
         archive={() => void archive()}
         trash={() => void trash()}
@@ -502,6 +578,7 @@ function Inbox({
         toggleRead={() => void toggleRead()}
         toggleStar={() => void toggleStar()}
         toggleLabel={toggleLabel}
+        moveToLabel={moveToLabel}
         reply={(mode) => void reply(mode)}
         openCommands={() => ui.setOverlay("commands")}
       />
