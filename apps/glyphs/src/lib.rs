@@ -10,4 +10,5 @@ pub mod domain;
 pub mod fetch;
 mod providers;
 pub mod raster;
+pub mod site;
 pub mod svg;
