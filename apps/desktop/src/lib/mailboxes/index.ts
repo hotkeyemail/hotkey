@@ -1,4 +1,5 @@
 import { queryOptions } from "@tanstack/react-query";
+import type { UnifiedRole } from "../conversations";
 import { describeCommandError } from "../error";
 import { INBOX_PAGE_SIZE, inboxQuery, mailKeys, pageCachePolicy } from "../mail";
 import {
@@ -141,6 +142,11 @@ export function showsUnreadCount(role: MailboxRole | null): boolean {
 /** The heading of a mailbox: its role's name, or the label's own name. */
 export function mailboxTitle(mailbox: Mailbox_Serialize): string {
   return mailbox.role === null ? mailbox.name : roleTitles[mailbox.role];
+}
+
+/** The heading of a role merged across accounts: "All inboxes", else the role's name. */
+export function unifiedTitle(role: UnifiedRole): string {
+  return role === "inbox" ? "All inboxes" : roleTitles[role];
 }
 
 /** The heading of the page being shown: the Inbox when no mailbox is chosen. */

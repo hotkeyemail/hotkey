@@ -11,6 +11,8 @@ const storedValues = {
   remoteImages: true,
   remoteStyles: true,
   mailNotifications: false,
+  sidebarLayout: "accounts",
+  collapsedAccounts: [] as number[],
   undoWindowSeconds: 10,
   pollIntervalSeconds: 60,
   uncertainRecheckSeconds: 60,

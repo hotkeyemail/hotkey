@@ -237,7 +237,9 @@ test("unread counts are looked up by mailbox and absent mailboxes have none", ()
 
 test("thread keys and the unified flag read untrusted state strictly", () => {
   expect(threadKey(2, 9)).toBe("2:9");
-  expect(unifiedFromParam(true)).toBe(true);
+  expect(unifiedFromParam(true)).toBe("inbox");
+  expect(unifiedFromParam("sent")).toBe("sent");
+  expect(unifiedFromParam("drafts")).toBeUndefined();
   for (const value of [false, "true", 1, null, undefined]) {
     expect(unifiedFromParam(value)).toBeUndefined();
   }

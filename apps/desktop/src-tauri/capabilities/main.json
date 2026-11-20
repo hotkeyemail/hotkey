@@ -22,6 +22,7 @@
     "allow-load-preferences",
     "allow-save-preferences",
     "allow-set-last-viewed-account",
+    "allow-set-account-collapsed",
     "allow-search-mail",
     "allow-rebuild-search-index",
     "allow-inbox",

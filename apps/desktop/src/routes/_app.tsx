@@ -3,7 +3,7 @@ import { useEffect } from "react";
 import { AppShell } from "../components/app-shell";
 import { ComposerProvider } from "../components/composer/provider";
 import { ShortcutsProvider } from "../components/shortcuts/provider";
-import { unifiedFromParam } from "../lib/conversations";
+import { type UnifiedRole, unifiedFromParam } from "../lib/conversations";
 import { accountsQuery, observeAccountStatus, observeMailSync } from "../lib/mail";
 import { mailboxIdFromSearch } from "../lib/mailboxes";
 import { isOnboardingComplete } from "../lib/onboarding";
@@ -15,9 +15,9 @@ import { enterAppWindow } from "../lib/window";
 export const Route = createFileRoute("/_app")({
   validateSearch: (
     search: Record<string, unknown>,
-  ): { account?: number; mailbox?: number; unified?: true } => ({
-    // The Inbox of every account together. It is a view of the Inbox, so a mailbox and an
-    // account named beside it are ignored by that view.
+  ): { account?: number; mailbox?: number; unified?: UnifiedRole } => ({
+    // One role of every account together, the Inbox by default. A mailbox named beside it wins,
+    // and an account named beside it only anchors the view.
     unified: unifiedFromParam(search.unified),
     account:
       typeof search.account === "number" &&

@@ -11,10 +11,12 @@ let searchRequests: unknown[] = [];
 let searchFails = false;
 let mailboxRequests: unknown[] = [];
 let unifiedRequests = 0;
+let unifiedRoleRequests: string[] = [];
 type ConversationRequest = {
   scope:
     | { kind: "mailbox"; accountId: number; mailboxId: number | null }
-    | { kind: "unifiedInbox" };
+    | { kind: "unifiedInbox" }
+    | { kind: "unifiedRole"; role: string };
   position: unknown;
   limit: number;
   unreadOnly: boolean;
@@ -89,6 +91,9 @@ mock.module("@tauri-apps/api/core", () => ({
         return emptyConversations(0);
       }
       unifiedRequests += scope.kind === "unifiedInbox" ? 1 : 0;
+      if (scope.kind === "unifiedRole") {
+        unifiedRoleRequests.push(scope.role);
+      }
       if (scope.kind === "mailbox") {
         requests.push({ accountId: scope.accountId, position, limit, unreadOnly });
       }
@@ -114,6 +119,7 @@ beforeEach(() => {
   requests = [];
   mailboxRequests = [];
   unifiedRequests = 0;
+  unifiedRoleRequests = [];
   draftRequests = [];
   searchRequests = [];
   searchFails = false;
@@ -383,9 +389,19 @@ test("the unified inbox reads every account's Inbox and ignores a mailbox or sea
   // Search covers one account at a time, so the unified view does not run one.
   expect(searchRequests).toHaveLength(searchesBefore);
   expect(unified.state.matches.at(-1)?.loaderData).toMatchObject({
-    unified: true,
+    unified: "inbox",
     searchText: undefined,
   });
+});
+
+test("another role of every account is read as its own merged view", async () => {
+  const router = routerAt("/?unified=sent");
+  await router.load();
+
+  expect(router.state.matches.at(-1)?.status).toBe("success");
+  expect(unifiedRoleRequests).toEqual(["sent"]);
+  expect(unifiedRequests).toBe(0);
+  expect(router.state.matches.at(-1)?.loaderData).toMatchObject({ unified: "sent" });
 });
 
 test("an inbox opened without an account returns to the account viewed last", async () => {

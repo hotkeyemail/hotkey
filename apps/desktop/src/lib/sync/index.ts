@@ -1,7 +1,12 @@
 import { type QueryClient, queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 import { describeCommandError } from "../error";
 import { mailKeys } from "../mail";
-import { type AccountStatus, commands, type SyncSnapshot } from "../tauri/generated/bindings";
+import {
+  type AccountStatus,
+  commands,
+  type SyncActivity,
+  type SyncSnapshot,
+} from "../tauri/generated/bindings";
 import { readCommand } from "../tauri/result";
 
 /**
@@ -50,11 +55,14 @@ export function useSetDownloadsPaused() {
   });
 }
 
-export type SyncPhase = "error" | "needsSignIn" | "offline" | "paused" | "syncing" | "upToDate";
+/** What the account icon shows: the account's own mark at rest, or the reason it is not. */
+export type SyncIndicatorState = "idle" | "working" | "offline" | "error";
 
-export type SyncDescription = {
-  phase: SyncPhase;
-  /** One short line for the sidebar. */
+export type SyncIndicator = {
+  state: SyncIndicatorState;
+  /** A short sentence that changes only when the state does, for assistive technology. */
+  summary: string;
+  /** The tooltip's fuller sentence, which may carry progress or the time of the last pass. */
   label: string;
 };
 
@@ -76,39 +84,86 @@ export function describeElapsed(completedAt: string, now: number): string {
   return new Date(Number(completedAt)).toLocaleDateString();
 }
 
+const activityLabel = {
+  checkingMailboxes: "Checking folders and labels",
+  checkingForChanges: "Looking for new mail and changes",
+  downloadingInbox: "Downloading the first batch of Inbox mail",
+  reconcilingMailbox: "Comparing saved mail with Gmail",
+  downloadingRecentHeaders: "Fetching senders and subjects for recent mail",
+  downloadingBodies: "Downloading full message text",
+  downloadingOlderMail: "Downloading older message details",
+  waitingForNextCheck: "Waiting for the next mail check",
+  downloadsPaused: "Background downloads paused",
+} satisfies Record<SyncActivity, string>;
+
+function indicator(state: SyncIndicatorState, summary: string, label = summary): SyncIndicator {
+  return { state, summary, label };
+}
+
 /**
- * The one line the sidebar shows. Failures outrank everything, then a pause the person
- * chose, then work in progress; otherwise the time of the last completed pass.
+ * Where one account's synchronization stands, for its icon in the sidebar. Failures outrank
+ * everything, then a pause the person chose, then work in progress; otherwise the time of the
+ * last completed pass. `statusUnavailable` says reading the status itself failed.
  */
-export function describeSync(
-  status: AccountStatus,
+export function describeAccountSync(
+  status: AccountStatus | undefined,
   snapshot: SyncSnapshot | undefined,
   now: number,
-): SyncDescription {
-  if (status.authentication === "reconnectRequired") {
-    return { phase: "needsSignIn", label: "Sign in again to sync" };
+  statusUnavailable = false,
+): SyncIndicator {
+  if (!status) {
+    return statusUnavailable
+      ? indicator("error", "Sync status unavailable")
+      : indicator("idle", "Reading sync status…");
   }
-  if (status.authentication !== "authenticated") {
-    return { phase: "needsSignIn", label: "Not syncing: account disconnected" };
+  switch (status.authentication) {
+    case "disconnected":
+      return indicator("offline", "Disconnected", "Disconnected. Saved mail is available.");
+    case "connecting":
+      return indicator("offline", "Signing in", "Waiting for Google sign-in");
+    case "reconnectRequired":
+      return indicator(
+        "error",
+        "Sign-in needed",
+        "Google needs you to sign in again. Reconnect in Accounts settings.",
+      );
+    case "credentialsUnavailable":
+      return indicator("error", "Sign-in unavailable", "Saved sign-in is unavailable");
+    case "authenticated":
+      break;
   }
   if (status.syncFailed) {
-    return { phase: "error", label: "Sync stopped" };
+    return indicator("error", "Sync stopped", "Sync stopped. Open Accounts settings.");
   }
   if (status.connection === "offline") {
-    return { phase: "offline", label: "Can't reach Gmail · retrying" };
+    return indicator("offline", "Offline", "Can't reach Gmail. Waiting to retry.");
   }
   if (snapshot?.downloadsPaused) {
-    return { phase: "paused", label: "Downloads paused" };
+    return indicator(
+      "idle",
+      "Downloads paused",
+      "Downloads paused. Resume them from the command menu.",
+    );
   }
-  if (status.syncActivity === "downloadingOlderMail") {
-    return { phase: "syncing", label: "Downloading older mail…" };
+  if (isFirstSync(status, snapshot) && snapshot) {
+    return indicator(
+      "working",
+      "Setting up your mailbox",
+      `Setting up your mailbox. ${describeFirstSync(snapshot)}. Recent mail comes first; older mail follows in the background.`,
+    );
   }
-  const lastSyncedAt = status.lastSyncedAt;
-  const idle = status.syncActivity === "waitingForNextCheck" || !status.syncActivity;
-  if (lastSyncedAt && idle) {
-    return { phase: "upToDate", label: `Up to date · ${describeElapsed(lastSyncedAt, now)}` };
+  const activity = status.syncActivity;
+  if (activity && activity !== "waitingForNextCheck" && activity !== "downloadsPaused") {
+    return indicator("working", "Syncing", `Syncing: ${activityLabel[activity]}`);
   }
-  return { phase: "syncing", label: "Syncing…" };
+  if (status.lastSyncedAt) {
+    return indicator(
+      "idle",
+      "Up to date",
+      `Up to date. Last checked ${describeElapsed(status.lastSyncedAt, now)}.`,
+    );
+  }
+  return indicator("idle", "Preparing to check mail");
 }
 
 /**

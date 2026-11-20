@@ -167,6 +167,11 @@ export const commands = {
 	 *  account the engine does not know is refused.
 	 */
 	setLastViewedAccount: (accountId: number | null, options?: InvokeOptions) => typedError<null, PreferencesError>(__TAURI_INVOKE("set_last_viewed_account", { accountId }, options)),
+	/**
+	 *  Remembers whether an account's sidebar section is folded. An account the engine does
+	 *  not know is refused, except to unfold it, so a removed account's entry can be cleared.
+	 */
+	setAccountCollapsed: (accountId: number, collapsed: boolean, options?: InvokeOptions) => typedError<null, PreferencesError>(__TAURI_INVOKE("set_account_collapsed", { accountId, collapsed }, options)),
 	searchMail: (request: SearchRequest_Deserialize, options?: InvokeOptions) => typedError<SearchResponse_Serialize, CommandError>(__TAURI_INVOKE("search_mail", { request }, options)),
 	/**
 	 *  Recreates the account's search index from its stored messages. The index is
@@ -409,14 +414,18 @@ export type ConversationScope_Deserialize =
 /**  One account's mailbox; its Inbox when `mailbox_id` is absent. */
 { kind: "mailbox"; accountId: number; mailboxId?: number | null } | 
 /**  The Inbox of every account, merged. */
-{ kind: "unifiedInbox" };
+{ kind: "unifiedInbox" } | 
+/**  One role of every account that has it, merged: the grouped sidebar's folders. */
+{ kind: "unifiedRole"; role: MailboxRole };
 
 /**  Which conversations a list shows. */
 export type ConversationScope_Serialize = 
 /**  One account's mailbox; its Inbox when `mailbox_id` is absent. */
 { kind: "mailbox"; accountId: number; mailboxId: number | null } | 
 /**  The Inbox of every account, merged. */
-{ kind: "unifiedInbox" };
+{ kind: "unifiedInbox" } | 
+/**  One role of every account that has it, merged: the grouped sidebar's folders. */
+{ kind: "unifiedRole"; role: MailboxRole };
 
 /**
  *  A list row for a thread: its newest message in the listed mailbox and the thread's
@@ -898,6 +907,12 @@ export type Preferences_Deserialize = {
 	remoteStyles?: boolean,
 	/**  Opt-in generic incoming-mail alerts while the app is running. */
 	mailNotifications?: boolean,
+	sidebarLayout?: SidebarLayout,
+	/**
+	 *  Accounts whose sidebar section is folded, sorted. Set by `set_account_collapsed`;
+	 *  saving the settings never changes it.
+	 */
+	collapsedAccounts?: number[],
 	undoWindowSeconds: number,
 	pollIntervalSeconds: number,
 	uncertainRecheckSeconds: number,
@@ -925,6 +940,12 @@ export type Preferences_Serialize = {
 	remoteStyles: boolean,
 	/**  Opt-in generic incoming-mail alerts while the app is running. */
 	mailNotifications: boolean,
+	sidebarLayout: SidebarLayout,
+	/**
+	 *  Accounts whose sidebar section is folded, sorted. Set by `set_account_collapsed`;
+	 *  saving the settings never changes it.
+	 */
+	collapsedAccounts: number[],
 	undoWindowSeconds: number,
 	pollIntervalSeconds: number,
 	uncertainRecheckSeconds: number,
@@ -1091,7 +1112,9 @@ export type ShortcutCommandId = "exitSettings" | "listTop" | "toggleSidebar" | "
  */
 "search" | "next" | "previous" | "first" | "last" | "reply" | "replyAll" | "forward" | "star" | "archive" | "trash" | 
 /**  Reports the selected message as spam, or, in Spam, marks it as not spam. */
-"spam" | "toggleRead" | "markRead" | "markUnread" | "undo" | "syncNow" | "send" | "toggleBold" | "toggleItalic" | "insertLink" | "toggleInlineCode" | "toggleBulletedList" | "toggleNumberedList" | "toggleQuote" | "indentListItem" | "outdentListItem";
+"spam" | "toggleRead" | "markRead" | "markUnread" | "undo" | "syncNow" | 
+/**  Pauses background downloading, or resumes it. */
+"toggleDownloads" | "send" | "toggleBold" | "toggleItalic" | "insertLink" | "toggleInlineCode" | "toggleBulletedList" | "toggleNumberedList" | "toggleQuote" | "indentListItem" | "outdentListItem";
 
 export type ShortcutConfig = {
 	version: number,
@@ -1111,6 +1134,9 @@ export type ShortcutPreset = "superhuman" | "gmail" | "outlook";
 export type ShortcutStorageError = { kind: "busy" } | { kind: "unavailable" } | { kind: "tooLarge" } | { kind: "invalidEncoding" } | { kind: "invalidConfig" } | { kind: "writeFailed" } | 
 /**  Rename succeeded but directory synchronization failed: reload to reconcile. */
 { kind: "commitUncertain" };
+
+/**  How the sidebar lists mail: one section per account, or every account's folders merged. */
+export type SidebarLayout = "accounts" | "grouped";
 
 export type StatusSnapshot = StatusSnapshot_Serialize | StatusSnapshot_Deserialize;
 

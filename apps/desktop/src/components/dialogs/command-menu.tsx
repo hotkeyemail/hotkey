@@ -14,6 +14,7 @@ import {
   ChevronLeftIcon,
   ChevronUpIcon,
   CircleIcon,
+  CloudOffIcon,
   DraftIcon,
   FolderIcon,
   ForwardIcon,
@@ -74,6 +75,7 @@ const actionIcons: Record<ActionId, ComponentType<IconProps>> = {
   undo: ChevronLeftIcon,
   send: SentIcon,
   syncNow: RefreshCwIcon,
+  toggleDownloads: CloudOffIcon,
   openDeveloperTools: TerminalIcon,
   // Composer formatting commands are hidden from the palette (`hideFromPalette`), so
   // these icons are never rendered; they only satisfy the exhaustive record.

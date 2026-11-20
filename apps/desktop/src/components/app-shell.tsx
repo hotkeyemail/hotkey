@@ -1,17 +1,23 @@
-import { Button, Sidebar, SidebarContent, SidebarFooter, SidebarHeader } from "@hotkey/ui";
 import {
-  ArrowUpRightIcon as ArrowUpRight,
+  Button,
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarHeader,
+  TooltipProvider,
+} from "@hotkey/ui";
+import {
   CircleIcon as Circle,
   PencilIcon as Pencil,
   SettingsIcon as Settings,
   TerminalIcon as Terminal,
 } from "@hotkey/ui/icons";
 import { useQuery } from "@tanstack/react-query";
-import { getRouteApi, Link, Outlet, useLocation } from "@tanstack/react-router";
+import { getRouteApi, Link, Outlet, useLocation, useNavigate } from "@tanstack/react-router";
 import { type CSSProperties, useEffect, useState } from "react";
-import { useAccounts } from "../lib/mail";
+import { useAccountStatus, useAccounts } from "../lib/mail";
 import { appInfoQuery } from "../lib/preferences";
-import { useSyncNow } from "../lib/sync";
+import { isFirstSync, syncSnapshotQuery, useSetDownloadsPaused, useSyncNow } from "../lib/sync";
 import { resolveAccountId, useViewedAccount } from "../lib/viewed-account";
 import { AttentionIndicator } from "./attention-indicator";
 import { useComposerControls } from "./composer/provider";
@@ -19,16 +25,13 @@ import { SendStatus } from "./composer/send-status";
 import { Dialogs } from "./dialogs";
 import { PerformanceMetrics } from "./performance-metrics";
 import { useShortcuts } from "./shortcuts/provider";
-import { SidebarAccounts } from "./sidebar-accounts";
+import { AccountSyncList, SidebarNavigation } from "./sidebar";
 import {
   clampSidebarWidth,
   DEFAULT_SIDEBAR_WIDTH,
   SidebarResizeHandle,
   SidebarToggle,
 } from "./sidebar-controls";
-import { SidebarMailboxes } from "./sidebar-mailboxes";
-import { SidebarUnified } from "./sidebar-unified";
-import { SyncStatus } from "./sync-status";
 import { useUiPreferences } from "./ui-preferences";
 
 const Route = getRouteApi("/_app");
@@ -73,12 +76,44 @@ export function AppShell() {
       unavailable: accountId === null ? "No account is connected." : undefined,
     }),
   );
+  const status = useAccountStatus();
+  const snapshot = useQuery({ ...syncSnapshotQuery(accountId ?? 0), enabled: accountId !== null });
+  const setDownloadsPaused = useSetDownloadsPaused();
+  const accountStatus = status.data?.accounts.find((item) => item.id === accountId);
+  const downloadsPaused = snapshot.data?.downloadsPaused ?? false;
+  const downloading =
+    accountStatus !== undefined &&
+    (isFirstSync(accountStatus, snapshot.data) ||
+      accountStatus.syncActivity === "downloadingOlderMail");
+  useEffect(() =>
+    shortcuts.register("toggleDownloads", {
+      run: () => {
+        if (accountId !== null) {
+          setDownloadsPaused.mutate({ accountId, paused: !downloadsPaused });
+        }
+      },
+      unavailable:
+        accountId === null
+          ? "No account is connected."
+          : downloading || downloadsPaused
+            ? undefined
+            : "Nothing is downloading.",
+    }),
+  );
   const pathname = useLocation().pathname;
   const inInbox = pathname === "/";
   const inDrafts = pathname === "/drafts";
-  // The unified Inbox is an Inbox view with no mailbox of its own, so it has its own entry
-  // and neither an account's Inbox nor an account row is current while it shows.
-  const inUnified = inInbox && search.unified === true && search.mailbox === undefined;
+  // A role merged across accounts has no mailbox of its own, so a mailbox in the address wins.
+  const unified = inInbox && search.mailbox === undefined ? search.unified : undefined;
+  const { sidebarLayout } = useUiPreferences();
+  const navigate = useNavigate();
+  const mergedViewInAccountLayout = sidebarLayout === "accounts" && unified !== undefined;
+  // Only the grouped layout lists merged views, so leaving it returns to the viewed account.
+  useEffect(() => {
+    if (mergedViewInAccountLayout) {
+      void navigate({ to: "/", search: { account: accountId ?? undefined }, replace: true });
+    }
+  }, [mergedViewInAccountLayout, accountId, navigate]);
   return (
     <div
       className={`shell ${sidebarHidden ? "sidebar-hidden" : ""}`}
@@ -88,62 +123,56 @@ export function AppShell() {
         <SidebarToggle hidden={sidebarHidden} onToggle={toggleSidebar} />
       </div>
       <div className="sidebar-slot" inert={sidebarHidden} aria-hidden={sidebarHidden}>
-        <Sidebar id="main-sidebar" style={{ width: sidebarWidth }}>
-          <SidebarResizeHandle width={sidebarWidth} onResize={setSidebarWidth} />
-          <SidebarHeader>
-            <div className="sidebar-chrome" data-tauri-drag-region />
-            <Button className="compose-button" onClick={composer.startNewMessage}>
-              <Pencil size={15} />
-              Compose<kbd>{shortcuts.label("compose")}</kbd>
-            </Button>
-            <button
-              type="button"
-              className="command-launcher"
-              aria-label="Open command palette"
-              title={`Find and run a command · ${shortcuts.label("commands")}`}
-              onClick={() => setOverlay("commands")}
-            >
-              <Terminal size={15} />
-              <span>Commands</span>
-            </button>
-          </SidebarHeader>
-          <SidebarContent>
-            <SidebarUnified accountCount={accounts.length} active={inUnified} />
-            <SidebarMailboxes
-              account={account}
-              mailboxId={search.mailbox}
-              inInbox={inInbox && !inUnified}
-              inDrafts={inDrafts}
-            />
-            <SidebarAccounts
-              accounts={accounts}
-              selectedId={accountId}
-              inInbox={inInbox && !inUnified}
-            />
-          </SidebarContent>
-          <SidebarFooter className="sidebar-bottom">
-            <AttentionIndicator />
-            <SyncStatus accountId={accountId} />
-            <nav aria-label="Application">
-              <Link
-                to="/settings"
-                search={{ account: accountId ?? undefined, mailbox: search.mailbox }}
-                className="nav-item"
+        <TooltipProvider delay={300}>
+          <Sidebar id="main-sidebar" style={{ width: sidebarWidth }}>
+            <SidebarResizeHandle width={sidebarWidth} onResize={setSidebarWidth} />
+            <SidebarHeader>
+              <div className="sidebar-chrome" data-tauri-drag-region />
+              <Button className="compose-button" onClick={composer.startNewMessage}>
+                <Pencil size={15} />
+                Compose<kbd>{shortcuts.label("compose")}</kbd>
+              </Button>
+              <button
+                type="button"
+                className="command-launcher"
+                aria-label="Open command palette"
+                title={`Find and run a command · ${shortcuts.label("commands")}`}
+                onClick={() => setOverlay("commands")}
               >
-                <Settings />
-                <span>Settings</span>
-                <kbd>{shortcuts.label("settings")}</kbd>
-              </Link>
-            </nav>
-            <div className="build-label">
-              <Circle size={7} fill="currentColor" />
-              Hotkey
-              <span>
-                {appInfo.data ? `v${appInfo.data.version}` : null} <ArrowUpRight size={10} />
-              </span>
-            </div>
-          </SidebarFooter>
-        </Sidebar>
+                <Terminal size={15} />
+                <span>Commands</span>
+              </button>
+            </SidebarHeader>
+            <SidebarContent>
+              <SidebarNavigation
+                accounts={accounts}
+                viewedAccount={account}
+                mailboxId={search.mailbox}
+                unified={unified}
+                inInbox={inInbox}
+                inDrafts={inDrafts}
+              />
+            </SidebarContent>
+            <SidebarFooter className="sidebar-bottom">
+              <AttentionIndicator />
+              {sidebarLayout === "grouped" && <AccountSyncList accounts={accounts} />}
+              <div className="build-label">
+                <Circle size={7} fill="currentColor" />
+                Hotkey
+                <span>{appInfo.data ? `v${appInfo.data.version}` : null}</span>
+                <Link
+                  to="/settings"
+                  search={{ account: accountId ?? undefined, mailbox: search.mailbox }}
+                  className="settings-link"
+                  aria-label="Settings"
+                  title={`Settings · ${shortcuts.label("settings")}`}
+                >
+                  <Settings size={14} />
+                </Link>
+              </div>
+            </SidebarFooter>
+          </Sidebar>
+        </TooltipProvider>
       </div>
       <Outlet />
       <Dialogs />

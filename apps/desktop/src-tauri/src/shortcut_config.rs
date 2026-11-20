@@ -46,6 +46,8 @@ pub enum ShortcutCommandId {
     MarkUnread,
     Undo,
     SyncNow,
+    /// Pauses background downloading, or resumes it.
+    ToggleDownloads,
     Send,
     ToggleBold,
     ToggleItalic,

@@ -15,6 +15,19 @@ pub enum Theme {
     Dark,
 }
 
+/// How the sidebar lists mail: one section per account, or every account's folders merged.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum SidebarLayout {
+    #[default]
+    Accounts,
+    Grouped,
+}
+
+/// The most collapsed accounts remembered; a person has far fewer, and the cap keeps
+/// the file bounded.
+pub const MAX_COLLAPSED_ACCOUNTS: usize = 64;
+
 /// An inclusive range of whole seconds a setting may take.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -56,7 +69,7 @@ impl PreferenceLimits {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Preferences {
     pub version: u8,
@@ -77,6 +90,12 @@ pub struct Preferences {
     /// Opt-in generic incoming-mail alerts while the app is running.
     #[serde(default)]
     pub mail_notifications: bool,
+    #[serde(default)]
+    pub sidebar_layout: SidebarLayout,
+    /// Accounts whose sidebar section is folded, sorted. Set by `set_account_collapsed`;
+    /// saving the settings never changes it.
+    #[serde(default)]
+    pub collapsed_accounts: Vec<u32>,
     pub undo_window_seconds: u32,
     pub poll_interval_seconds: u32,
     pub uncertain_recheck_seconds: u32,
@@ -103,6 +122,8 @@ impl Default for Preferences {
             remote_images: true,
             remote_styles: true,
             mail_notifications: false,
+            sidebar_layout: SidebarLayout::default(),
+            collapsed_accounts: Vec::new(),
             undo_window_seconds: whole_seconds(DEFAULT_UNDO_WINDOW),
             poll_interval_seconds: whole_seconds(sync.poll_interval),
             uncertain_recheck_seconds: whole_seconds(sync.uncertain_recheck_interval),
@@ -136,7 +157,8 @@ impl Preferences {
             && limits
                 .draft_push_delay
                 .contains(self.draft_push_delay_seconds);
-        if self.version == 1 && in_range {
+        let remembered = self.collapsed_accounts.len() <= MAX_COLLAPSED_ACCOUNTS;
+        if self.version == 1 && in_range && remembered {
             Ok(())
         } else {
             Err(InvalidPreferences)
@@ -241,21 +263,27 @@ mod tests {
         old.as_object_mut()
             .expect("valid test preferences")
             .remove("mailNotifications");
+        old.as_object_mut()
+            .expect("valid test preferences")
+            .remove("sidebarLayout");
+        old.as_object_mut()
+            .expect("valid test preferences")
+            .remove("collapsedAccounts");
         let restored: Preferences = serde_json::from_value(old).expect("valid test preferences");
         assert!(restored.compact && restored.remote_images && restored.remote_styles);
         assert!(!restored.mail_notifications);
+        assert_eq!(restored.sidebar_layout, SidebarLayout::Accounts);
+        assert!(restored.collapsed_accounts.is_empty());
         let disabled = Preferences {
             remote_images: false,
             remote_styles: false,
             ..restored
         };
-        assert_eq!(
-            serde_json::from_str::<Preferences>(
-                &serde_json::to_string(&disabled).expect("valid test preferences")
-            )
-            .expect("valid test preferences"),
-            disabled
-        );
+        let round_trip = serde_json::from_str::<Preferences>(
+            &serde_json::to_string(&disabled).expect("valid test preferences"),
+        )
+        .expect("valid test preferences");
+        assert_eq!(round_trip, disabled);
     }
 
     #[test]
