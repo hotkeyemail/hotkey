@@ -72,6 +72,10 @@ pub fn parse(raw: &[u8]) -> ParsedMessage {
     let Some(message) = MessageParser::default().parse(raw) else {
         return ParsedMessage::empty();
     };
+    parse_message(&message)
+}
+
+pub(super) fn parse_message(message: &mail_parser::Message<'_>) -> ParsedMessage {
     let from = message.from();
     let reply_to = match message.reply_to() {
         Some(reply_to) if has_valid_mailbox(&reply_to) => vec![reply_to],
@@ -103,7 +107,7 @@ pub fn parse(raw: &[u8]) -> ParsedMessage {
         cc: unique_addresses(&message.cc().into_iter().collect::<Vec<_>>()),
         bcc: unique_addresses(&message.bcc().into_iter().collect::<Vec<_>>()),
         references: unique_identifiers(&thread_identifiers),
-        attachments: super::attachments::attachments_of(&message),
+        attachments: super::attachments::attachments_of(message),
     }
 }
 

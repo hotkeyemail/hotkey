@@ -420,28 +420,33 @@ impl AccountStore {
     pub(crate) async fn import_draft(
         &self,
         imported: &ImportedDraft<'_>,
+        files: Vec<crate::attachments::LoadedAttachment>,
         now: i64,
-    ) -> Result<i64, StoreError> {
+    ) -> Result<(), StoreError> {
+        let (_files, staged) = self.stage_draft_files(files).await?;
         let mut guard = self.writer.lock().await;
         let mut transaction = open_writer(&mut guard)?.begin().await?;
         let id = insert_imported(&mut transaction, imported, now).await?;
+        super::files::link_draft_files(&mut transaction, id, &staged, now).await?;
         transaction.commit().await?;
         self.notify_change();
-        Ok(id)
+        Ok(())
     }
 
     /// The provider's copy of a draft changed elsewhere and the local one was not
-    /// edited meanwhile: the provider's text replaces it. Skipped (`false`) when it
-    /// was edited after all.
+    /// edited meanwhile: the provider's text and attachments replace it together.
+    /// Skipped when it was edited after all.
     pub(crate) async fn replace_from_provider(
         &self,
         id: i64,
         seen_version: i64,
         imported: &ImportedDraft<'_>,
+        files: Vec<crate::attachments::LoadedAttachment>,
         now: i64,
-    ) -> Result<bool, StoreError> {
+    ) -> Result<(), StoreError> {
+        let (_files, staged) = self.stage_draft_files(files).await?;
         let mut guard = self.writer.lock().await;
-        let writer = open_writer(&mut guard)?;
+        let mut transaction = open_writer(&mut guard)?.begin().await?;
         let replaced = sqlx::query!(
             "UPDATE drafts
              SET to_text = ?, cc_text = ?, bcc_text = ?, subject = ?, body = ?,
@@ -462,13 +467,19 @@ impl AccountStore {
             id,
             seen_version
         )
-        .execute(writer)
+        .execute(&mut *transaction)
         .await?;
-        let replaced = replaced.rows_affected() > 0;
-        if replaced {
-            self.notify_change();
+        if replaced.rows_affected() == 0 {
+            return Ok(());
         }
-        Ok(replaced)
+        sqlx::query("DELETE FROM draft_attachments WHERE draft_id = ?")
+            .bind(id)
+            .execute(&mut *transaction)
+            .await?;
+        super::files::link_draft_files(&mut transaction, id, &staged, now).await?;
+        transaction.commit().await?;
+        self.notify_change();
+        Ok(())
     }
 
     /// Both copies of a draft were edited: keep both. The provider's version
@@ -478,22 +489,30 @@ impl AccountStore {
         &self,
         id: i64,
         imported: &ImportedDraft<'_>,
+        files: Vec<crate::attachments::LoadedAttachment>,
         now: i64,
-    ) -> Result<i64, StoreError> {
+    ) -> Result<(), StoreError> {
+        let (_files, staged) = self.stage_draft_files(files).await?;
         let mut guard = self.writer.lock().await;
         let mut transaction = open_writer(&mut guard)?.begin().await?;
-        // The copy moves to the new draft first: a provider copy belongs to one draft.
-        sqlx::query!(
+        // The provider copy belongs to one draft; a concurrent discard or send
+        // takes precedence over importing a copy we read before it.
+        let unlinked = sqlx::query!(
             "UPDATE drafts SET remote_ref = NULL, remote_revision = NULL, pushed_version = 0
-             WHERE draft_id = ?",
-            id
+             WHERE draft_id = ? AND remote_ref = ?",
+            id,
+            imported.remote_ref
         )
         .execute(&mut *transaction)
         .await?;
+        if unlinked.rows_affected() == 0 {
+            return Ok(());
+        }
         let kept = insert_imported(&mut transaction, imported, now).await?;
+        super::files::link_draft_files(&mut transaction, kept, &staged, now).await?;
         transaction.commit().await?;
         self.notify_change();
-        Ok(kept)
+        Ok(())
     }
 
     /// Removes a draft that was deleted elsewhere, unless it was edited since.

@@ -15,6 +15,7 @@ use sqlx::Connection;
 
 use super::{AccountStore, StoreError, open_writer};
 use crate::file_store::{FileError, FileStore, StoredFile};
+use crate::{MAX_DRAFT_ATTACHMENT_COUNT, MAX_DRAFT_ATTACHMENTS_TOTAL_BYTES};
 
 /// Where the bytes of a new file come from.
 pub(crate) enum FileSource {
@@ -27,10 +28,23 @@ pub(crate) enum FileSource {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FileFailure {
     TooLarge,
+    DraftLimit,
     /// The source could not be read, or the disk refused the write.
     Storage,
     /// The thing the file was for no longer exists (a draft that was discarded).
     Gone,
+}
+
+impl From<StoreError> for FileFailure {
+    fn from(_: StoreError) -> Self {
+        Self::Storage
+    }
+}
+
+impl From<sqlx::Error> for FileFailure {
+    fn from(_: sqlx::Error) -> Self {
+        Self::Storage
+    }
 }
 
 /// What a new file is attached to.
@@ -42,10 +56,54 @@ pub(crate) enum Link<'a> {
         draft_id: i64,
         file_name: &'a str,
         content_type: &'a str,
-        /// Whether this counts as an edit the provider must be sent. Not when the
-        /// file came from the provider's own copy of the draft.
-        edit: bool,
     },
+}
+
+pub(super) struct StagedDraftFile {
+    file: StoredFile,
+    file_name: String,
+    content_type: String,
+}
+
+pub(super) async fn link_draft_files(
+    tx: &mut super::WriteTransaction<'_>,
+    draft_id: i64,
+    files: &[StagedDraftFile],
+    now: i64,
+) -> Result<(), StoreError> {
+    for staged in files {
+        record_attachment_file(tx, &staged.file, now).await?;
+        sqlx::query(
+            "INSERT INTO draft_attachments (draft_id, file_hash, file_name, content_type, size)
+             VALUES (?, ?, ?, ?, ?)",
+        )
+        .bind(draft_id)
+        .bind(&staged.file.hash)
+        .bind(&staged.file_name)
+        .bind(&staged.content_type)
+        .bind(i64::try_from(staged.file.size).map_err(|_| StoreError::Corrupt)?)
+        .execute(&mut **tx)
+        .await?;
+    }
+    Ok(())
+}
+
+async fn record_attachment_file(
+    tx: &mut super::WriteTransaction<'_>,
+    stored: &StoredFile,
+    now: i64,
+) -> Result<(), StoreError> {
+    let size = i64::try_from(stored.size).map_err(|_| StoreError::Corrupt)?;
+    sqlx::query!(
+        "INSERT INTO attachment_files (file_hash, size, last_access) VALUES (?, ?, ?)
+         ON CONFLICT (file_hash) DO UPDATE SET last_access = excluded.last_access",
+        stored.hash,
+        size,
+        now
+    )
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }
 
 /// A received attachment with what a download needs.
@@ -93,50 +151,42 @@ impl AccountStore {
         self.files.clone().ok_or(StoreError::Unavailable)
     }
 
-    /// Stores `source` (at most `limit` bytes) and links it, atomically with respect
-    /// to eviction and the sweep. Returns the stored file.
+    /// Publishes and links the file, returning its bytes' identity and the ID of
+    /// the exact attachment row written by this call.
     pub(crate) async fn store_file(
         &self,
         source: FileSource,
         limit: u64,
         link: Link<'_>,
         now: i64,
-    ) -> Result<StoredFile, FileFailure> {
-        let _gate = self.file_gate.lock().await;
-        let store = self.file_store().map_err(|_| FileFailure::Storage)?;
-        let stored = publish(store, source, limit).await?;
-        match self.link_file(&stored, &link, now).await {
-            Ok(true) => {
-                self.notify_change();
-                Ok(stored)
-            }
-            Ok(false) => Err(FileFailure::Gone),
-            Err(_) => Err(FileFailure::Storage),
+    ) -> Result<(StoredFile, i64), FileFailure> {
+        let gate = Arc::clone(&self.file_gate).lock_owned().await;
+        if self.writer.lock().await.is_none() {
+            return Err(FileFailure::Storage);
         }
+        let store = self.file_store().map_err(|_| FileFailure::Storage)?;
+        let (_gate, stored) = publish(store, source, limit, gate).await?;
+        let attachment_id = self.link_file(&stored, &link, now).await?;
+        self.notify_change();
+        Ok((stored, attachment_id))
     }
 
-    /// Records the file and its first reference in one transaction. `false` when the
-    /// thing it was for no longer exists; nothing is recorded then.
+    /// Records the file and its reference in one transaction. Draft limits use
+    /// the stored size and the current rows, even if other callers edit the draft
+    /// while this file is being copied.
     async fn link_file(
         &self,
         stored: &StoredFile,
         link: &Link<'_>,
         now: i64,
-    ) -> Result<bool, StoreError> {
+    ) -> Result<i64, FileFailure> {
         let size = i64::try_from(stored.size).map_err(|_| StoreError::Corrupt)?;
         let mut guard = self.writer.lock().await;
         let mut transaction = open_writer(&mut guard)?.begin().await?;
-        let linked = match link {
+        record_attachment_file(&mut transaction, stored, now).await?;
+
+        let id = match *link {
             Link::Received { attachment_id } => {
-                sqlx::query!(
-                    "INSERT INTO attachment_files (file_hash, size, last_access) VALUES (?, ?, ?)
-                     ON CONFLICT (file_hash) DO UPDATE SET last_access = excluded.last_access",
-                    stored.hash,
-                    size,
-                    now
-                )
-                .execute(&mut *transaction)
-                .await?;
                 let updated = sqlx::query!(
                     "UPDATE message_attachments SET file_hash = ? WHERE attachment_id = ?",
                     stored.hash,
@@ -144,56 +194,91 @@ impl AccountStore {
                 )
                 .execute(&mut *transaction)
                 .await?;
-                updated.rows_affected() > 0
+                if updated.rows_affected() == 0 {
+                    return Err(FileFailure::Gone);
+                }
+                attachment_id
             }
             Link::Draft {
                 draft_id,
                 file_name,
                 content_type,
-                edit,
             } => {
-                let edit = i64::from(*edit);
+                let (count, total): (i64, i64) = sqlx::query_as(
+                        "SELECT COUNT(*), COALESCE(SUM(size), 0) FROM draft_attachments WHERE draft_id = ?",
+                    )
+                    .bind(draft_id)
+                    .fetch_one(&mut *transaction)
+                    .await?;
+                if usize::try_from(count).unwrap_or(usize::MAX) >= MAX_DRAFT_ATTACHMENT_COUNT
+                    || u64::try_from(total)
+                        .unwrap_or(u64::MAX)
+                        .saturating_add(stored.size)
+                        > MAX_DRAFT_ATTACHMENTS_TOTAL_BYTES
+                {
+                    return Err(FileFailure::DraftLimit);
+                }
                 let edited = sqlx::query!(
-                    "UPDATE drafts SET version = version + ?, updated_at = ? WHERE draft_id = ?",
-                    edit,
+                    "UPDATE drafts SET version = version + 1, updated_at = ? WHERE draft_id = ?",
                     now,
                     draft_id
                 )
                 .execute(&mut *transaction)
                 .await?;
                 if edited.rows_affected() == 0 {
-                    false
-                } else {
-                    sqlx::query!(
-                        "INSERT INTO attachment_files (file_hash, size, last_access)
-                         VALUES (?, ?, ?)
-                         ON CONFLICT (file_hash) DO UPDATE SET last_access = excluded.last_access",
-                        stored.hash,
-                        size,
-                        now
-                    )
-                    .execute(&mut *transaction)
-                    .await?;
-                    sqlx::query!(
-                        "INSERT INTO draft_attachments
-                             (draft_id, file_hash, file_name, content_type, size)
-                         VALUES (?, ?, ?, ?, ?)",
-                        draft_id,
-                        stored.hash,
-                        file_name,
-                        content_type,
-                        size
-                    )
-                    .execute(&mut *transaction)
-                    .await?;
-                    true
+                    return Err(FileFailure::Gone);
                 }
+                sqlx::query!(
+                    "INSERT INTO draft_attachments
+                         (draft_id, file_hash, file_name, content_type, size)
+                     VALUES (?, ?, ?, ?, ?)",
+                    draft_id,
+                    stored.hash,
+                    file_name,
+                    content_type,
+                    size
+                )
+                .execute(&mut *transaction)
+                .await?
+                .last_insert_rowid()
             }
         };
-        if linked {
-            transaction.commit().await?;
+        transaction.commit().await?;
+        Ok(id)
+    }
+
+    /// Makes every provider attachment durable before recording any part of the
+    /// draft. Keep the returned gate until the draft transaction commits.
+    pub(super) async fn stage_draft_files(
+        &self,
+        files: Vec<crate::attachments::LoadedAttachment>,
+    ) -> Result<(tokio::sync::OwnedMutexGuard<()>, Vec<StagedDraftFile>), StoreError> {
+        let gate = Arc::clone(&self.file_gate).lock_owned().await;
+        if self.writer.lock().await.is_none() {
+            return Err(StoreError::Unavailable);
         }
-        Ok(linked)
+        if files.is_empty() {
+            return Ok((gate, Vec::new()));
+        }
+        let store = self.file_store()?;
+        tokio::task::spawn_blocking(move || {
+            let staged = files
+                .into_iter()
+                .map(|file| {
+                    let stored = store
+                        .publish(Cursor::new(file.bytes), crate::MAX_DRAFT_ATTACHMENT_BYTES)
+                        .map_err(|_| StoreError::Unavailable)?;
+                    Ok(StagedDraftFile {
+                        file: stored,
+                        file_name: file.file_name,
+                        content_type: file.content_type,
+                    })
+                })
+                .collect::<Result<Vec<_>, StoreError>>()?;
+            Ok((gate, staged))
+        })
+        .await
+        .map_err(|_| StoreError::Unavailable)?
     }
 
     /// A received attachment with its download state and server copy.
@@ -250,13 +335,18 @@ impl AccountStore {
         let Some(size) = size else {
             return Ok(None);
         };
-        let intact = store.is_intact(hash, u64::try_from(size).map_err(|_| StoreError::Corrupt)?);
-        let Ok(file) = store.open_file(hash) else {
+        let expected = u64::try_from(size).map_err(|_| StoreError::Corrupt)?;
+        let owned_hash = hash.to_owned();
+        let opened = tokio::task::spawn_blocking(move || {
+            let file = store.open_file(&owned_hash).ok()?;
+            let meta = file.metadata().ok()?;
+            (meta.is_file() && meta.len() == expected).then_some(file)
+        })
+        .await
+        .map_err(|_| StoreError::Unavailable)?;
+        let Some(file) = opened else {
             return Ok(None);
         };
-        if !intact {
-            return Ok(None);
-        }
         let mut guard = self.writer.lock().await;
         sqlx::query!(
             "UPDATE attachment_files SET last_access = ? WHERE file_hash = ?",
@@ -300,7 +390,7 @@ impl AccountStore {
         budget: u64,
         spare: Option<&str>,
     ) -> Result<Evicted, StoreError> {
-        let _gate = self.file_gate.lock().await;
+        let gate = Arc::clone(&self.file_gate).lock_owned().await;
         let store = self.file_store()?;
         let spare = spare.unwrap_or_default();
         let mut guard = self.writer.lock().await;
@@ -355,20 +445,27 @@ impl AccountStore {
             removed.push(candidate);
         }
         transaction.commit().await?;
-        // The rows are gone before the files, so a crash in between leaves orphans
-        // for the sweep, never a row without a file.
-        let mut bytes = 0_u64;
-        for candidate in &removed {
-            let _ = store.remove(&candidate.file_hash);
-            bytes = bytes.saturating_add(u64::try_from(candidate.size).unwrap_or(0));
+        drop(guard);
+        if removed.is_empty() {
+            return Ok(Evicted { files: 0, bytes: 0 });
         }
-        if !removed.is_empty() {
-            self.notify_change();
-        }
-        Ok(Evicted {
-            files: u32::try_from(removed.len()).unwrap_or(u32::MAX),
-            bytes,
+        self.notify_change();
+        // The rows are gone before the files. Keep the file gate with deletion
+        // even if the caller stops waiting, so a concurrent copy stays safe.
+        tokio::task::spawn_blocking(move || {
+            let _gate = gate;
+            let mut bytes = 0_u64;
+            for candidate in &removed {
+                let _ = store.remove(&candidate.file_hash);
+                bytes = bytes.saturating_add(u64::try_from(candidate.size).unwrap_or(0));
+            }
+            Evicted {
+                files: u32::try_from(removed.len()).unwrap_or(u32::MAX),
+                bytes,
+            }
         })
+        .await
+        .map_err(|_| StoreError::Unavailable)
     }
 
     /// The files attached to a draft, in the order they were attached.
@@ -383,17 +480,13 @@ impl AccountStore {
         .await?)
     }
 
-    /// Removes one file from a draft, as one more edit of it unless `edit` is false
-    /// (the provider's own copy no longer has it). `false` when the draft or the
-    /// attachment is gone.
+    /// Removes one file as a draft edit. Returns false if it was already gone.
     pub(crate) async fn remove_draft_file(
         &self,
         draft_id: i64,
         draft_attachment_id: i64,
-        edit: bool,
         now: i64,
     ) -> Result<bool, StoreError> {
-        let edit = i64::from(edit);
         let mut guard = self.writer.lock().await;
         let mut transaction = open_writer(&mut guard)?.begin().await?;
         let removed = sqlx::query!(
@@ -407,8 +500,7 @@ impl AccountStore {
             return Ok(false);
         }
         sqlx::query!(
-            "UPDATE drafts SET version = version + ?, updated_at = ? WHERE draft_id = ?",
-            edit,
+            "UPDATE drafts SET version = version + 1, updated_at = ? WHERE draft_id = ?",
             now,
             draft_id
         )
@@ -441,29 +533,13 @@ impl AccountStore {
                 .take(size.saturating_add(1))
                 .read_to_end(&mut bytes)
                 .ok()?;
-            (u64::try_from(bytes.len()).ok() == Some(size)).then_some(bytes)
+            (u64::try_from(bytes.len()).ok() == Some(size)
+                && crate::file_store::has_content_hash(&bytes, &hash))
+            .then_some(bytes)
         })
         .await
         .map_err(|_| StoreError::Unavailable)?;
         Ok(read)
-    }
-
-    /// Marks a draft as edited without changing its text, so it is pushed again.
-    pub(crate) async fn mark_draft_edited(
-        &self,
-        draft_id: i64,
-        now: i64,
-    ) -> Result<(), StoreError> {
-        let mut guard = self.writer.lock().await;
-        sqlx::query!(
-            "UPDATE drafts SET version = version + 1, updated_at = ? WHERE draft_id = ?",
-            now,
-            draft_id
-        )
-        .execute(open_writer(&mut guard)?)
-        .await?;
-        self.notify_change();
-        Ok(())
     }
 
     /// Reconciles the file store with the database: deletes files no row refers to
@@ -473,36 +549,42 @@ impl AccountStore {
     /// A draft's or queued message's file that went missing is not forgotten: the
     /// row stays so sending that message fails loudly instead of sending without it.
     pub(crate) async fn sweep_files(&self) -> Result<SweepReport, StoreError> {
-        let _gate = self.file_gate.lock().await;
+        let gate = Arc::clone(&self.file_gate).lock_owned().await;
         let store = self.file_store()?;
         let rows = sqlx::query!(r#"SELECT file_hash AS "file_hash!", size FROM attachment_files"#)
             .fetch_all(&self.readers)
             .await?;
-        let known: HashSet<String> = rows.iter().map(|row| row.file_hash.clone()).collect();
-        let mut report = SweepReport::default();
-        let swept = {
-            let known = known.clone();
-            let files = Arc::clone(&store);
-            tokio::task::spawn_blocking(move || files.sweep(&known))
-                .await
-                .map_err(|_| StoreError::Unavailable)?
-                .map_err(|_| StoreError::Unavailable)?
-        };
-        report.orphan_files = swept.orphans;
-        let mut guard = self.writer.lock().await;
-        let writer = open_writer(&mut guard)?;
-        for row in rows {
-            let size = u64::try_from(row.size).map_err(|_| StoreError::Corrupt)?;
-            if store.is_intact(&row.file_hash, size) {
-                continue;
+        let (_gate, swept, missing) = tokio::task::spawn_blocking(move || {
+            let known: HashSet<String> = rows.iter().map(|row| row.file_hash.clone()).collect();
+            let swept = store.sweep(&known).map_err(|_| StoreError::Unavailable)?;
+            let mut missing = Vec::new();
+            for row in rows {
+                let size = u64::try_from(row.size).map_err(|_| StoreError::Corrupt)?;
+                if !store.is_intact(&row.file_hash, size) {
+                    missing.push(row.file_hash);
+                }
             }
+            Ok::<_, StoreError>((gate, swept, missing))
+        })
+        .await
+        .map_err(|_| StoreError::Unavailable)??;
+        let mut report = SweepReport {
+            orphan_files: swept.orphans,
+            forgotten_rows: 0,
+        };
+        if missing.is_empty() {
+            return Ok(report);
+        }
+        let mut guard = self.writer.lock().await;
+        let mut transaction = open_writer(&mut guard)?.begin().await?;
+        for file_hash in missing {
             let held = sqlx::query_scalar!(
                 r#"SELECT (EXISTS (SELECT 1 FROM draft_attachments WHERE file_hash = ?1)
                         OR EXISTS (SELECT 1 FROM outgoing_attachments WHERE file_hash = ?1))
                        AS "held!: bool""#,
-                row.file_hash
+                file_hash
             )
-            .fetch_one(&mut *writer)
+            .fetch_one(&mut *transaction)
             .await?;
             if held {
                 continue;
@@ -510,18 +592,19 @@ impl AccountStore {
             sqlx::query!(
                 "UPDATE message_attachments SET file_hash = NULL, keep_offline = 0
                  WHERE file_hash = ?",
-                row.file_hash
+                file_hash
             )
-            .execute(&mut *writer)
+            .execute(&mut *transaction)
             .await?;
             sqlx::query!(
                 "DELETE FROM attachment_files WHERE file_hash = ?",
-                row.file_hash
+                file_hash
             )
-            .execute(&mut *writer)
+            .execute(&mut *transaction)
             .await?;
             report.forgotten_rows += 1;
         }
+        transaction.commit().await?;
         if report.forgotten_rows > 0 {
             self.notify_change();
         }
@@ -534,7 +617,10 @@ async fn publish(
     store: Arc<FileStore>,
     source: FileSource,
     limit: u64,
-) -> Result<StoredFile, FileFailure> {
+    gate: tokio::sync::OwnedMutexGuard<()>,
+) -> Result<(tokio::sync::OwnedMutexGuard<()>, StoredFile), FileFailure> {
+    // The gate stays with the copy if its caller is cancelled, so a sweep or
+    // account removal cannot race the blocking worker.
     tokio::task::spawn_blocking(move || {
         let outcome = match source {
             FileSource::Bytes(bytes) => store.publish(Cursor::new(bytes), limit),
@@ -543,10 +629,12 @@ async fn publish(
                 Err(_) => Err(FileError::Io),
             },
         };
-        outcome.map_err(|error| match error {
-            FileError::TooLarge => FileFailure::TooLarge,
-            FileError::Io => FileFailure::Storage,
-        })
+        outcome
+            .map(|stored| (gate, stored))
+            .map_err(|error| match error {
+                FileError::TooLarge => FileFailure::TooLarge,
+                FileError::Io => FileFailure::Storage,
+            })
     })
     .await
     .map_err(|_| FileFailure::Storage)?

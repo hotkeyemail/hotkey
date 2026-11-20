@@ -67,6 +67,13 @@ impl FileStore {
         fs::create_dir_all(root.join(OBJECTS))?;
         let temporary = root.join(TEMPORARY);
         fs::create_dir_all(&temporary)?;
+        sync_directory(root)?;
+        if let Some(parent) = root
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+        {
+            sync_directory(parent)?;
+        }
         for entry in fs::read_dir(&temporary)? {
             let entry = entry?;
             // Best effort: a leftover that cannot be deleted is only disk space,
@@ -126,6 +133,7 @@ impl FileStore {
             fs::rename(path, &target)?;
         }
         sync_directory(directory)?;
+        sync_directory(&self.root.join(OBJECTS))?;
         Ok(StoredFile {
             hash,
             size: size.bytes,
@@ -241,6 +249,11 @@ fn stream(
     })
 }
 
+/// Verifies content after a caller has read a protected file into memory.
+pub(crate) fn has_content_hash(bytes: &[u8], expected: &str) -> bool {
+    hex(&Sha256::digest(bytes)) == expected
+}
+
 fn hex(digest: &[u8]) -> String {
     const DIGITS: &[u8; 16] = b"0123456789abcdef";
     let mut text = String::with_capacity(digest.len() * 2);
@@ -251,8 +264,8 @@ fn hex(digest: &[u8]) -> String {
     text
 }
 
-/// Flushes a directory so a rename in it survives a crash. Not meaningful on every
-/// platform, so a platform that refuses to open a directory is not an error.
+/// Flushes a directory so a rename in it survives a crash. Windows does not
+/// support opening a directory through std's ordinary file handle.
 fn sync_directory(directory: &Path) -> io::Result<()> {
     match File::open(directory) {
         Ok(handle) => handle.sync_all().or_else(|error| {
@@ -262,7 +275,8 @@ fn sync_directory(directory: &Path) -> io::Result<()> {
                 Err(error)
             }
         }),
-        Err(_) => Ok(()),
+        Err(error) if cfg!(windows) && error.kind() == io::ErrorKind::PermissionDenied => Ok(()),
+        Err(error) => Err(error),
     }
 }
 

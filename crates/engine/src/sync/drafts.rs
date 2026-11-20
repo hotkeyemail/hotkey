@@ -161,25 +161,20 @@ async fn settle_edited_elsewhere(
         // Deleted between the listing and now.
         return settle_missing(store, provider, local).await;
     };
-    let parsed = ParsedDraft::read(&content);
-    let imported = parsed.as_imported(&parsed.message_id, &content.draft);
+    let (copy, parsed, files) = ParsedDraft::read(content).await?;
     let now = now_ms();
     if local.in_step_with_provider {
-        let replaced = store
-            .replace_from_provider(local.draft_id, local.version, &imported, now)
+        let imported = parsed.as_imported(&parsed.message_id, &copy);
+        store
+            .replace_from_provider(local.draft_id, local.version, &imported, files, now)
             .await?;
-        if replaced {
-            crate::attachments::import_remote(store, local.draft_id, &content.raw, true, now)
-                .await?;
-        }
         return Ok(());
     }
     // Both sides were edited: keep both. The copy gets a new Message-ID, since the
     // local draft keeps the old one for the draft it pushes next.
     let copy_message_id = mime::new_message_id(&domain_of(store));
-    let kept = parsed.as_imported(&copy_message_id, &content.draft);
-    let kept_id = store.keep_both(local.draft_id, &kept, now).await?;
-    crate::attachments::import_remote(store, kept_id, &content.raw, false, now).await?;
+    let kept = parsed.as_imported(&copy_message_id, &copy);
+    store.keep_both(local.draft_id, &kept, files, now).await?;
     Ok(())
 }
 
@@ -214,26 +209,24 @@ async fn import_new(
     let Some(content) = provider.read_draft(&copy.reference).await? else {
         return Ok(());
     };
-    let parsed = ParsedDraft::read(&content);
+    let (copy, parsed, files) = ParsedDraft::read(content).await?;
     let now = now_ms();
     match store.draft_by_message_id(&parsed.message_id).await? {
         Some((draft_id, false)) => {
             store
-                .link_provider_copy(draft_id, &content.draft.reference, &content.draft.revision)
+                .link_provider_copy(draft_id, &copy.reference, &copy.revision)
                 .await?;
         }
         Some((_, true)) => {
             // Another draft holds this Message-ID (a copy made elsewhere): import
             // it under a new one.
             let message_id = mime::new_message_id(&domain_of(store));
-            let imported = parsed.as_imported(&message_id, &content.draft);
-            let id = store.import_draft(&imported, now).await?;
-            crate::attachments::import_remote(store, id, &content.raw, false, now).await?;
+            let imported = parsed.as_imported(&message_id, &copy);
+            store.import_draft(&imported, files, now).await?;
         }
         None => {
-            let imported = parsed.as_imported(&parsed.message_id, &content.draft);
-            let id = store.import_draft(&imported, now).await?;
-            crate::attachments::import_remote(store, id, &content.raw, false, now).await?;
+            let imported = parsed.as_imported(&parsed.message_id, &copy);
+            store.import_draft(&imported, files, now).await?;
         }
     }
     Ok(())
@@ -247,14 +240,25 @@ struct ParsedDraft {
 }
 
 impl ParsedDraft {
-    fn read(content: &RemoteDraftContent) -> Self {
-        let parsed = mime::parse(&content.raw);
+    async fn read(
+        content: RemoteDraftContent,
+    ) -> Result<(RemoteDraft, Self, Vec<crate::attachments::LoadedAttachment>), Stop> {
+        tokio::task::spawn_blocking(move || Self::parse(content))
+            .await
+            .map_err(|_| Stop::Later)?
+            .ok_or(Stop::Later)
+    }
+
+    fn parse(
+        content: RemoteDraftContent,
+    ) -> Option<(RemoteDraft, Self, Vec<crate::attachments::LoadedAttachment>)> {
+        let (parsed, files) = mime::parse_draft(&content.raw)?;
         let message_id = parsed
             .message_id
             .clone()
             .unwrap_or_else(|| mime::new_message_id("imported.invalid"));
         let in_reply_to_id = parsed.references.last().cloned();
-        Self {
+        let draft = Self {
             message_id,
             draft: StoredDraft {
                 to: mime::format_address_list(&parsed.to),
@@ -267,9 +271,10 @@ impl ParsedDraft {
             threading: DraftThreading {
                 in_reply_to_id,
                 references: parsed.references.join(" "),
-                thread_ref: content.thread.clone(),
+                thread_ref: content.thread,
             },
-        }
+        };
+        Some((content.draft, draft, files))
     }
 
     fn as_imported<'a>(&'a self, message_id: &'a str, copy: &'a RemoteDraft) -> ImportedDraft<'a> {

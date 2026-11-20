@@ -408,3 +408,121 @@ Message-ID: <edited@elsewhere.test>\r\n\r\nEdited elsewhere.\r\n",
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn failed_remote_attachment_import_keeps_the_old_draft_and_retries() -> TestResult {
+    let (test, provider) = setup().await?;
+    let original = bytes(1, 200);
+    let replacement = bytes(2, 200);
+    let draft_id = draft_with_file(&test, &original).await?;
+    pass(&test.engine, &provider).await?;
+    let reference = provider.remote_drafts()[0].0.clone();
+
+    let mut raw = b"To: ana@example.test\r\n".to_vec();
+    raw.extend(message_with_attachment(
+        "Edited elsewhere",
+        "contract.pdf",
+        &replacement,
+    ));
+    provider.edit_remote_draft(&reference, &raw);
+    let objects = test.accounts_directory.join("1/attachments/objects");
+    let backup = objects.with_extension("saved");
+    std::fs::rename(&objects, &backup)?;
+    std::fs::write(&objects, b"simulate an unavailable object directory")?;
+
+    pass(&test.engine, &provider).await?;
+    assert_eq!(
+        test.engine.draft(ACCOUNT, draft_id).await?.subject,
+        "Contract"
+    );
+    assert_eq!(
+        test.engine
+            .draft_attachments(ACCOUNT, draft_id)
+            .await?
+            .len(),
+        1
+    );
+    assert_eq!(provider.draft_saves(), 1, "the remote edit stays intact");
+
+    std::fs::remove_file(&objects)?;
+    std::fs::rename(&backup, &objects)?;
+    pass(&test.engine, &provider).await?;
+    assert_eq!(
+        test.engine.draft(ACCOUNT, draft_id).await?.subject,
+        "Edited elsewhere"
+    );
+
+    test.engine
+        .send_draft(ACCOUNT, draft_id, Duration::ZERO)
+        .await?;
+    pass(&test.engine, &provider).await?;
+    let sent = provider.send_attempts();
+    assert_eq!(sent.len(), 1);
+    let parsed = mime::parse(&sent[0]);
+    assert_eq!(
+        mime::extract_attachment(&sent[0], parsed.attachments[0].part, 1024),
+        Some(replacement),
+        "equal names and sizes do not imply equal contents"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn concurrent_attachments_get_distinct_receipts_and_respect_the_count_limit() -> TestResult {
+    let (test, _provider) = setup().await?;
+    let draft_id = test.engine.save_draft(ACCOUNT, None, &draft()).await?;
+    let attach = |name| {
+        test.engine.add_draft_attachment(
+            ACCOUNT,
+            draft_id,
+            name,
+            "application/octet-stream",
+            AttachmentSource::Bytes(vec![42]),
+        )
+    };
+    let (first, second) = tokio::join!(attach("first"), attach("second"));
+    let (first, second) = (first?, second?);
+    assert_ne!(first.id, second.id);
+    assert_eq!(first.file_name, "first");
+    assert_eq!(second.file_name, "second");
+
+    for _ in 2..hotkey_engine::MAX_DRAFT_ATTACHMENT_COUNT - 1 {
+        attach("filler").await?;
+    }
+    let (first, second) = tokio::join!(attach("one"), attach("two"));
+    assert_eq!(usize::from(first.is_ok()) + usize::from(second.is_ok()), 1);
+    assert_eq!(
+        first.err().or_else(|| second.err()),
+        Some(Error::MessageTooLarge)
+    );
+    assert_eq!(
+        test.engine
+            .draft_attachments(ACCOUNT, draft_id)
+            .await?
+            .len(),
+        hotkey_engine::MAX_DRAFT_ATTACHMENT_COUNT
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn same_size_corruption_cannot_be_sent_as_a_draft_attachment() -> TestResult {
+    let (test, provider) = setup().await?;
+    let id = draft_with_file(&test, b"original file").await?;
+    let objects = test.accounts_directory.join("1/attachments/objects");
+    for shard in std::fs::read_dir(&objects)? {
+        for file in std::fs::read_dir(shard?.path())? {
+            std::fs::write(file?.path(), b"damaged bytes")?;
+        }
+    }
+    assert_eq!(
+        test.engine
+            .send_draft(ACCOUNT, id, Duration::ZERO)
+            .await
+            .err(),
+        Some(Error::AttachmentStorageUnavailable)
+    );
+    assert!(provider.send_attempts().is_empty());
+    assert_eq!(test.engine.draft_attachments(ACCOUNT, id).await?.len(), 1);
+    Ok(())
+}

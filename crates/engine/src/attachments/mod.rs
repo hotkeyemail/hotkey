@@ -14,7 +14,7 @@ mod received;
 
 use crate::store::AttachmentRow;
 use crate::{AccountId, Engine, Error, MessageId};
-pub(crate) use draft::{import_remote, load};
+pub(crate) use draft::{LoadedAttachment, load};
 
 /// The largest attachment the engine downloads, stores or attaches. Fetching holds
 /// the bytes in memory once (and the adapter's encoded form briefly), so this bounds

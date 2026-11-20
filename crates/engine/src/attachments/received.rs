@@ -28,7 +28,7 @@ fn downloads() -> &'static Semaphore {
 
 fn file_error(failure: FileFailure) -> Error {
     match failure {
-        FileFailure::TooLarge => Error::AttachmentTooLarge,
+        FileFailure::TooLarge | FileFailure::DraftLimit => Error::AttachmentTooLarge,
         FileFailure::Storage => Error::AttachmentStorageUnavailable,
         FileFailure::Gone => Error::AttachmentNotFound,
     }
@@ -182,7 +182,7 @@ impl Engine {
             .await
             .map_err(|_| Error::AttachmentStorageUnavailable)?;
         let bytes = self.attachment_bytes(account, &store, &target).await?;
-        let stored = store
+        let (stored, _) = store
             .store_file(
                 FileSource::Bytes(bytes),
                 MAX_ATTACHMENT_BYTES,

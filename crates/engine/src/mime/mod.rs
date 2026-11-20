@@ -28,3 +28,5 @@ pub use compose::{
     new_message_id, reply_subject,
 };
 pub use parse::{ParsedMessage, parse};
+
+pub(crate) use attachments::parse_draft;

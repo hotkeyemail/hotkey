@@ -141,6 +141,10 @@ pub fn extract(raw: &[u8], part: u32, limit: usize) -> Option<Vec<u8>> {
     let found = message
         .attachments()
         .find(|candidate| candidate.id() == part)?;
+    extract_part(&found, limit)
+}
+
+fn extract_part(found: &MessagePart<'_>, limit: usize) -> Option<Vec<u8>> {
     if found.is_message() {
         return Some(found.raw())
             .filter(|bytes| bytes.len() <= limit)
@@ -151,6 +155,29 @@ pub fn extract(raw: &[u8], part: u32, limit: usize) -> Option<Vec<u8>> {
     }
     let decoded = found.decoded();
     (decoded.len() <= limit).then(|| decoded.into_owned())
+}
+
+/// Parses a draft and decodes its attachments in the same MIME pass.
+pub(crate) fn parse_draft(
+    raw: &[u8],
+) -> Option<(
+    super::ParsedMessage,
+    Vec<crate::attachments::LoadedAttachment>,
+)> {
+    let message = MessageParser::default().parse(raw)?;
+    let per_file = usize::try_from(crate::MAX_DRAFT_ATTACHMENT_BYTES).ok()?;
+    let mut remaining = crate::raw_mime::MAX_RAW_BYTES;
+    let mut files = Vec::new();
+    for part in message.attachments() {
+        let bytes = extract_part(&part, per_file.min(remaining))?;
+        remaining -= bytes.len();
+        files.push(crate::attachments::LoadedAttachment {
+            file_name: clean_file_name(part.attachment_name().unwrap_or_default()),
+            content_type: content_type_of(&part),
+            bytes,
+        });
+    }
+    Some((super::parse::parse_message(&message), files))
 }
 
 #[cfg(test)]

@@ -101,7 +101,7 @@ pub(crate) struct AccountStore {
     files: Option<std::sync::Arc<crate::file_store::FileStore>>,
     /// Held while attachment files and their rows change together, so eviction and
     /// the sweep never delete a file that is being stored.
-    file_gate: Mutex<()>,
+    file_gate: std::sync::Arc<Mutex<()>>,
     readers: SqlitePool,
 }
 
@@ -160,7 +160,7 @@ impl AccountStore {
             change_notifier: std::sync::Mutex::new(None),
             sender: std::sync::Mutex::new(None),
             files,
-            file_gate: Mutex::new(()),
+            file_gate: Default::default(),
             readers: database.readers,
         })
     }
@@ -223,6 +223,7 @@ impl AccountStore {
     /// Closes every connection so the database files can be deleted. Later reads
     /// and writes fail with `Unavailable`.
     pub(crate) async fn close(&self) {
+        let _files = self.file_gate.lock().await;
         let writer = self.writer.lock().await.take();
         if let Some(mut writer) = writer {
             // Fold the write-ahead log into the database so a closed account is

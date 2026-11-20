@@ -99,7 +99,7 @@ impl Engine {
         }
         let file_name = mime::clean_file_name(file_name);
         let content_type = mime::clean_content_type(content_type);
-        let stored = store
+        let (stored, attachment_id) = store
             .store_file(
                 match source {
                     AttachmentSource::Bytes(bytes) => FileSource::Bytes(bytes),
@@ -110,7 +110,6 @@ impl Engine {
                     draft_id: draft.0,
                     file_name: &file_name,
                     content_type: &content_type,
-                    edit: true,
                 },
                 now_ms(),
             )
@@ -119,16 +118,15 @@ impl Engine {
                 FileFailure::TooLarge => Error::AttachmentTooLarge,
                 FileFailure::Storage => Error::AttachmentStorageUnavailable,
                 FileFailure::Gone => Error::OperationUnavailable,
+                FileFailure::DraftLimit => Error::MessageTooLarge,
             })?;
         self.draft_edited(account).await;
-        store
-            .draft_files(draft.0)
-            .await?
-            .into_iter()
-            .rev()
-            .find(|file| file.file_hash == stored.hash)
-            .map(DraftAttachment::from_file)
-            .ok_or(Error::OperationUnavailable)?
+        Ok(DraftAttachment {
+            id: DraftAttachmentId(attachment_id),
+            file_name,
+            content_type,
+            size: stored.size,
+        })
     }
 
     /// The files attached to the draft, in the order they were attached.
@@ -167,7 +165,7 @@ impl Engine {
     ) -> Result<(), Error> {
         let store = self.find_account(account)?.store_or_unavailable()?;
         if !store
-            .remove_draft_file(draft.0, attachment.0, true, now_ms())
+            .remove_draft_file(draft.0, attachment.0, now_ms())
             .await?
         {
             return Err(Error::OperationUnavailable);
@@ -222,74 +220,4 @@ pub(crate) async fn load(
         });
     }
     Ok(loaded)
-}
-
-/// Brings the attachments of the provider's copy of a draft (`raw`) into the local
-/// draft, without counting it as a local edit. With `replace`, the draft's current
-/// files are replaced by the provider's, unless they already match.
-///
-/// If a file cannot be stored the draft is marked edited so its own files are pushed
-/// again instead of the provider's being lost silently.
-pub(crate) async fn import_remote(
-    store: &AccountStore,
-    draft_id: i64,
-    raw: &[u8],
-    replace: bool,
-    now: i64,
-) -> Result<(), StoreError> {
-    let remote = mime::parse(raw).attachments;
-    let existing = if replace {
-        store.draft_files(draft_id).await?
-    } else {
-        Vec::new()
-    };
-    let key = |name: &str, size: u64| (name.to_owned(), size);
-    let mut have: Vec<(String, u64)> = existing
-        .iter()
-        .map(|file| key(&file.file_name, u64::try_from(file.size).unwrap_or(0)))
-        .collect();
-    let mut want: Vec<(String, u64)> = remote
-        .iter()
-        .map(|part| key(&part.file_name, part.size))
-        .collect();
-    have.sort();
-    want.sort();
-    if have == want {
-        return Ok(());
-    }
-    for part in &remote {
-        let owned = raw.to_vec();
-        let number = part.part;
-        let limit = usize::try_from(MAX_DRAFT_ATTACHMENT_BYTES).unwrap_or(usize::MAX);
-        let bytes =
-            tokio::task::spawn_blocking(move || mime::extract_attachment(&owned, number, limit))
-                .await
-                .map_err(|_| StoreError::Unavailable)?;
-        let Some(bytes) = bytes else {
-            store.mark_draft_edited(draft_id, now).await?;
-            continue;
-        };
-        let stored = store
-            .store_file(
-                FileSource::Bytes(bytes),
-                MAX_DRAFT_ATTACHMENT_BYTES,
-                Link::Draft {
-                    draft_id,
-                    file_name: &part.file_name,
-                    content_type: &part.content_type,
-                    edit: false,
-                },
-                now,
-            )
-            .await;
-        if stored.is_err() {
-            store.mark_draft_edited(draft_id, now).await?;
-        }
-    }
-    for old in existing {
-        store
-            .remove_draft_file(draft_id, old.id, false, now)
-            .await?;
-    }
-    Ok(())
 }
