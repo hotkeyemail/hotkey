@@ -1,18 +1,25 @@
-//! Reading and replacing the shortcut settings file.
-use std::{fmt, path::Path};
+//! Durable storage for the shortcut settings in `shortcuts.toml`, a file a person edits
+//! and keeps in a dotfiles repository. The saved value is kept in memory, so a caller
+//! reads the current settings without I/O.
+//!
+//! Every method blocks on the file system; an async caller runs the writing methods on a
+//! blocking thread.
+use std::{fmt, path::PathBuf};
 
 use super::ShortcutConfig;
-use crate::file::{self, FileError};
+use crate::config::{ConfigError, ConfigFile, ConfigStatus};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShortcutError {
     Unavailable,
     TooLarge,
-    InvalidEncoding,
     /// The settings are not in the schema, or break one of its limits.
     InvalidConfig,
+    /// `shortcuts.toml` is not valid, so nothing was written and the file is as the
+    /// person left it. See [`ShortcutStore::status`].
+    FileInvalid,
     WriteFailed,
-    /// The file was replaced but the directory could not be synchronized: load again to
+    /// The file was replaced but the directory could not be synchronized: reload to
     /// reconcile.
     CommitUncertain,
 }
@@ -21,9 +28,9 @@ impl fmt::Display for ShortcutError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
             Self::Unavailable => "the shortcut settings file is not available",
-            Self::TooLarge => "the shortcut settings file is too large",
-            Self::InvalidEncoding => "the shortcut settings file is not valid UTF-8",
+            Self::TooLarge => "the shortcut settings file would be too large",
             Self::InvalidConfig => "the shortcut settings are not valid",
+            Self::FileInvalid => "the shortcut settings file is not valid, so it was left as it is",
             Self::WriteFailed => "the shortcut settings could not be written",
             Self::CommitUncertain => {
                 "the shortcut settings were written but could not be synchronized"
@@ -34,44 +41,77 @@ impl fmt::Display for ShortcutError {
 
 impl std::error::Error for ShortcutError {}
 
-impl From<FileError> for ShortcutError {
-    fn from(error: FileError) -> Self {
+impl From<ConfigError> for ShortcutError {
+    fn from(error: ConfigError) -> Self {
         match error {
-            FileError::Unavailable => Self::Unavailable,
-            FileError::TooLarge => Self::TooLarge,
-            FileError::InvalidEncoding => Self::InvalidEncoding,
-            FileError::WriteFailed => Self::WriteFailed,
-            FileError::CommitUncertain => Self::CommitUncertain,
+            ConfigError::Invalid => Self::InvalidConfig,
+            ConfigError::FileInvalid => Self::FileInvalid,
+            ConfigError::Unavailable => Self::Unavailable,
+            ConfigError::TooLarge => Self::TooLarge,
+            ConfigError::WriteFailed => Self::WriteFailed,
+            ConfigError::CommitUncertain => Self::CommitUncertain,
         }
     }
 }
 
-/// Reads and validates the shortcut settings, or `None` when there is no file.
-///
-/// # Errors
-///
-/// The file's failures, and [`ShortcutError::InvalidConfig`] for settings outside the
-/// schema or its limits.
-pub fn load(path: &Path) -> Result<Option<ShortcutConfig>, ShortcutError> {
-    let Some(contents) = file::read(path)? else {
-        return Ok(None);
-    };
-    let config = ShortcutConfig::from_stored_json(&contents.text)?;
-    config.validate()?;
-    Ok(Some(config))
+pub struct ShortcutStore {
+    config: ConfigFile<ShortcutConfig>,
 }
 
-/// Validates `config` and replaces the file with it.
-///
-/// # Errors
-///
-/// [`ShortcutError::InvalidConfig`] for settings outside the schema or its limits, and
-/// the file's failures.
-pub fn save(path: &Path, config: &ShortcutConfig) -> Result<(), ShortcutError> {
-    config.validate()?;
-    let json = serde_json::to_string(config).map_err(|_| ShortcutError::InvalidConfig)?;
-    file::write(path, &json)?;
-    Ok(())
+impl ShortcutStore {
+    /// Reads `path`. A missing or invalid file starts from the default shortcuts, and an
+    /// invalid one is left untouched: shortcuts must never keep the application from
+    /// opening. Runs once at startup, on a tiny file.
+    pub fn open(path: PathBuf) -> Self {
+        Self {
+            config: ConfigFile::open(path),
+        }
+    }
+
+    /// Writes the commented default file when there is none.
+    pub fn create_missing(&self) {
+        self.config.create_missing();
+    }
+
+    /// The shortcut settings in use.
+    pub fn current(&self) -> ShortcutConfig {
+        self.config.current()
+    }
+
+    /// Whether `shortcuts.toml` is in use, and the keys in it that are ignored.
+    pub fn status(&self) -> ConfigStatus {
+        self.config.status()
+    }
+
+    /// Validates and stores `config` in `shortcuts.toml`, changing only the keys that
+    /// changed; the in-memory value changes only once the file is replaced.
+    ///
+    /// # Errors
+    ///
+    /// [`ShortcutError::InvalidConfig`] for settings outside the schema or its limits,
+    /// [`ShortcutError::FileInvalid`] when the file on disk cannot be used, and the
+    /// failures of the file write.
+    pub fn save(&self, config: ShortcutConfig) -> Result<(), ShortcutError> {
+        self.config.update(|_| config)?;
+        Ok(())
+    }
+
+    /// Takes in an edit made to `shortcuts.toml` outside the app. Says whether the
+    /// settings or their status changed.
+    pub fn reload(&self) -> bool {
+        self.config.reload()
+    }
+
+    /// Replaces `shortcuts.toml` with the commented default file after copying it to
+    /// `shortcuts.toml.bak`.
+    ///
+    /// # Errors
+    ///
+    /// The failures of the copy or of the write.
+    pub fn reset(&self) -> Result<(), ShortcutError> {
+        self.config.reset()?;
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -80,55 +120,167 @@ mod tests {
 
     use super::*;
     use crate::{
-        shortcuts::{ShortcutCommandId, ShortcutOverrides, ShortcutPreset},
+        config::{ConfigProblem, ConfigSchema},
+        shortcuts::{ShortcutCommandId, ShortcutPreset},
         test_support::TestDirectory,
     };
-    use std::collections::BTreeMap;
 
-    fn config() -> ShortcutConfig {
-        ShortcutConfig {
-            version: 1,
+    fn open(dir: &TestDirectory) -> ShortcutStore {
+        ShortcutStore::open(dir.path().join("shortcuts.toml"))
+    }
+
+    fn text(dir: &TestDirectory) -> String {
+        fs::read_to_string(dir.path().join("shortcuts.toml")).expect("shortcuts.toml")
+    }
+
+    fn with_compose(binding: &str) -> ShortcutConfig {
+        let mut config = ShortcutConfig {
             preset: ShortcutPreset::Gmail,
             single_keys: false,
-            overrides: ShortcutOverrides {
-                superhuman: BTreeMap::new(),
-                gmail: BTreeMap::from([(ShortcutCommandId::Compose, vec!["Mod+k".into()])]),
-                outlook: BTreeMap::new(),
-            },
-        }
+            ..ShortcutConfig::default()
+        };
+        config
+            .overrides
+            .gmail
+            .insert(ShortcutCommandId::Compose, vec![binding.into()]);
+        config
     }
 
     #[test]
-    fn a_missing_file_loads_as_none_and_a_saved_file_roundtrips() {
+    fn a_missing_file_starts_from_the_defaults_and_the_default_file_is_written_on_request() {
         let dir = TestDirectory::new();
-        let path = dir.path().join("settings/shortcuts.json");
-        assert_eq!(load(&path), Ok(None));
-        save(&path, &config()).expect("save");
-        assert_eq!(load(&path), Ok(Some(config())));
+        let store = open(&dir);
+        assert_eq!(store.current(), ShortcutConfig::default());
+        store.create_missing();
+        assert_eq!(text(&dir), ShortcutConfig::TEMPLATE);
+        assert_eq!(store.status(), ConfigStatus::default());
     }
 
     #[test]
-    fn invalid_settings_are_refused_and_leave_the_saved_file() {
+    fn a_saved_configuration_survives_a_restart_and_keeps_the_comments_in_the_file() {
         let dir = TestDirectory::new();
-        let path = dir.path().join("shortcuts.json");
-        save(&path, &config()).expect("save");
+        let store = open(&dir);
+        store.create_missing();
+        store.save(with_compose("Mod+k")).expect("save");
+        assert_eq!(store.current(), with_compose("Mod+k"));
+        assert_eq!(open(&dir).current(), with_compose("Mod+k"));
+        let saved = text(&dir);
+        assert!(saved.starts_with("# Hotkey keyboard shortcuts."));
+        assert!(saved.contains("preset = \"gmail\""));
+        assert!(saved.contains("singleKeys = false"));
+        assert!(saved.contains("[overrides.gmail]\ncompose = [\"Mod+k\"]"));
+    }
+
+    #[test]
+    fn a_removed_override_leaves_the_file() {
+        let dir = TestDirectory::new();
+        let store = open(&dir);
+        store.create_missing();
+        store.save(with_compose("Mod+k")).expect("save");
+        store.save(ShortcutConfig::default()).expect("save");
+        assert!(!text(&dir).contains("compose = "));
+        assert_eq!(open(&dir).current(), ShortcutConfig::default());
+    }
+
+    #[test]
+    fn invalid_settings_are_refused_and_leave_the_file() {
+        let dir = TestDirectory::new();
+        let store = open(&dir);
+        store.create_missing();
         let invalid = ShortcutConfig {
             version: 2,
-            ..config()
+            ..ShortcutConfig::default()
         };
-        assert_eq!(save(&path, &invalid), Err(ShortcutError::InvalidConfig));
-        assert_eq!(load(&path), Ok(Some(config())));
+        assert_eq!(store.save(invalid), Err(ShortcutError::InvalidConfig));
+        assert_eq!(text(&dir), ShortcutConfig::TEMPLATE);
+        assert_eq!(
+            store.save(with_compose("")),
+            Err(ShortcutError::InvalidConfig)
+        );
     }
 
     #[test]
-    fn a_corrupt_oversized_or_misencoded_file_is_a_visible_failure() {
+    fn a_short_hand_written_file_works_and_unknown_commands_are_kept_and_reported() {
         let dir = TestDirectory::new();
-        let path = dir.path().join("shortcuts.json");
-        fs::write(&path, "not json").expect("fixture");
-        assert_eq!(load(&path), Err(ShortcutError::InvalidConfig));
-        fs::write(&path, [255]).expect("fixture");
-        assert_eq!(load(&path), Err(ShortcutError::InvalidEncoding));
-        fs::write(&path, vec![b'x'; file::MAX_BYTES + 1]).expect("fixture");
-        assert_eq!(load(&path), Err(ShortcutError::TooLarge));
+        fs::write(
+            dir.path().join("shortcuts.toml"),
+            "preset = \"outlook\"\n\n[overrides.outlook]\nsoar = [\"s\"]\nreply = [\"r\"]\n",
+        )
+        .expect("fixture");
+        let store = open(&dir);
+        assert_eq!(store.current().preset, ShortcutPreset::Outlook);
+        assert!(store.current().single_keys);
+        assert_eq!(store.status().ignored_keys, vec!["overrides.outlook.soar"]);
+        store
+            .save(ShortcutConfig {
+                single_keys: false,
+                ..store.current()
+            })
+            .expect("save");
+        let saved = text(&dir);
+        assert!(
+            saved.contains("soar = [\"s\"]"),
+            "the unknown command stays"
+        );
+        assert!(saved.contains("singleKeys = false"));
+    }
+
+    #[test]
+    fn an_invalid_file_runs_on_the_defaults_is_left_alone_and_replaced_only_by_a_reset() {
+        let dir = TestDirectory::new();
+        let broken = "preset = \"gmail\"\n[overrides.gmail]\ncompose = [\"Mod+Ctrl+k\"]\n";
+        fs::write(dir.path().join("shortcuts.toml"), broken).expect("fixture");
+        let store = open(&dir);
+        assert_eq!(store.current(), ShortcutConfig::default());
+        assert_eq!(
+            store.status().problem,
+            Some(ConfigProblem::InvalidValue {
+                key: Some("overrides.gmail.compose".into()),
+                line: Some(3)
+            })
+        );
+        assert_eq!(
+            store.save(with_compose("k")),
+            Err(ShortcutError::FileInvalid)
+        );
+        assert_eq!(text(&dir), broken);
+
+        store.reset().expect("reset");
+        assert_eq!(text(&dir), ShortcutConfig::TEMPLATE);
+        assert_eq!(
+            fs::read_to_string(dir.path().join("shortcuts.toml.bak")).expect("backup"),
+            broken
+        );
+        assert_eq!(store.status(), ConfigStatus::default());
+        store.save(with_compose("k")).expect("saves work again");
+    }
+
+    #[test]
+    fn a_wrong_kind_of_value_names_its_line() {
+        let dir = TestDirectory::new();
+        fs::write(
+            dir.path().join("shortcuts.toml"),
+            "version = 1\npreset = \"vim\"\n",
+        )
+        .expect("fixture");
+        assert_eq!(
+            open(&dir).status().problem,
+            Some(ConfigProblem::InvalidValue {
+                key: None,
+                line: Some(2)
+            })
+        );
+    }
+
+    #[test]
+    fn an_outside_edit_is_taken_in_on_reload() {
+        let dir = TestDirectory::new();
+        let store = open(&dir);
+        store.create_missing();
+        assert!(!store.reload());
+        let edited = text(&dir).replace("preset = \"superhuman\"", "preset = \"outlook\"");
+        fs::write(dir.path().join("shortcuts.toml"), edited).expect("edit");
+        assert!(store.reload());
+        assert_eq!(store.current().preset, ShortcutPreset::Outlook);
     }
 }

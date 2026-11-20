@@ -41,7 +41,7 @@ const shortcutMessages = {
   unavailable: "Shortcut storage is unavailable. Your active shortcuts have not changed.",
   tooLarge: "Shortcut settings exceed the storage limit.",
   invalidConfig: "Shortcut settings are invalid or use an unsupported version.",
-  invalidEncoding: "Stored shortcut settings are unreadable.",
+  fileInvalid: "The shortcuts file has an error, so nothing was saved. Fix the file and try again.",
   writeFailed: "Shortcut settings could not be saved. Your active shortcuts have not changed.",
   commitUncertain: "Storage could not confirm this save. Restart Hotkey before trying again.",
 } satisfies Record<ShortcutStorageError["kind"], string>;

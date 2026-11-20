@@ -49,7 +49,15 @@ mock.module("@tauri-apps/api/core", () => ({
       if (shortcutsUnavailable) {
         throw { kind: "unavailable" };
       }
-      return null;
+      return {
+        config: {
+          version: 1,
+          preset: "superhuman",
+          singleKeys: true,
+          overrides: { superhuman: {}, gmail: {}, outlook: {} },
+        },
+        file: { problem: null, ignoredKeys: [] },
+      };
     }
     if (command === "load_preferences") {
       return {

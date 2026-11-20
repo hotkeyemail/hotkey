@@ -57,7 +57,7 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
   const navigation = useMailNavigation(accountId);
   const location = useLocation();
   // The active configuration is what Rust has acknowledged; editors keep their own buffer.
-  const config: Config = storedShortcuts.data ?? defaults;
+  const config: Config = storedShortcuts.data?.config ?? defaults;
   const [issues, setIssues] = useState<string[]>(() => {
     if (storedShortcuts.error) {
       const loadError = describeError(storedShortcuts.error);

@@ -178,8 +178,8 @@ export const commands = {
 	 *  disposable; this repairs one that was lost or damaged.
 	 */
 	rebuildSearchIndex: (accountId: number, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("rebuild_search_index", { accountId }, options)),
-	loadShortcuts: (options?: InvokeOptions) => typedError<ShortcutConfig | null, ShortcutStorageError>(__TAURI_INVOKE("load_shortcuts", undefined, options)),
-	saveShortcuts: (config: ShortcutConfig, options?: InvokeOptions) => typedError<null, ShortcutStorageError>(__TAURI_INVOKE("save_shortcuts", { config }, options)),
+	loadShortcuts: (options?: InvokeOptions) => __TAURI_INVOKE<ShortcutsState_Serialize>("load_shortcuts", undefined, options),
+	saveShortcuts: (config: ShortcutConfig_Deserialize, options?: InvokeOptions) => typedError<null, ShortcutStorageError>(__TAURI_INVOKE("save_shortcuts", { config }, options)),
 	setWindowChrome: (chrome: WindowChrome, options?: InvokeOptions) => typedError<null, WindowChromeError>(__TAURI_INVOKE("set_window_chrome", { chrome }, options)),
 	/**
 	 *  The frontend calls this once its first screen has rendered, so the window opens
@@ -1196,24 +1196,50 @@ export type ShortcutCommandId = "exitSettings" | "listTop" | "toggleSidebar" | "
 "switchAccount" | 
 /**  Opens the label picker for the open message. */
 "openLabels" | 
-/**
- *  Focuses the search box. Settings saved while this was the page filter name
- *  it `filter`; see [`ShortcutConfig::from_stored_json`].
- */
+/**  Focuses the search box. */
 "search" | "next" | "previous" | "first" | "last" | "reply" | "replyAll" | "forward" | "star" | "archive" | "trash" | 
 /**  Reports the selected message as spam, or, in Spam, marks it as not spam. */
 "spam" | "toggleRead" | "markRead" | "markUnread" | "undo" | "syncNow" | 
 /**  Pauses background downloading, or resumes it. */
 "toggleDownloads" | "send" | "toggleBold" | "toggleItalic" | "insertLink" | "toggleInlineCode" | "toggleBulletedList" | "toggleNumberedList" | "toggleQuote" | "indentListItem" | "outdentListItem";
 
-export type ShortcutConfig = {
+/**
+ *  The shortcut settings, read from `shortcuts.toml`. A key missing from the file takes
+ *  its default, so a file with only a `preset` is enough.
+ */
+export type ShortcutConfig = ShortcutConfig_Serialize | ShortcutConfig_Deserialize;
+
+/**
+ *  The shortcut settings, read from `shortcuts.toml`. A key missing from the file takes
+ *  its default, so a file with only a `preset` is enough.
+ */
+export type ShortcutConfig_Deserialize = {
+	version?: number,
+	preset?: ShortcutPreset,
+	singleKeys?: boolean,
+	overrides?: ShortcutOverrides_Deserialize,
+};
+
+/**
+ *  The shortcut settings, read from `shortcuts.toml`. A key missing from the file takes
+ *  its default, so a file with only a `preset` is enough.
+ */
+export type ShortcutConfig_Serialize = {
 	version: number,
 	preset: ShortcutPreset,
 	singleKeys: boolean,
-	overrides: ShortcutOverrides,
+	overrides: ShortcutOverrides_Serialize,
 };
 
-export type ShortcutOverrides = {
+export type ShortcutOverrides = ShortcutOverrides_Serialize | ShortcutOverrides_Deserialize;
+
+export type ShortcutOverrides_Deserialize = {
+	superhuman?: Partial<{ [key in ShortcutCommandId]: string[] }>,
+	gmail?: Partial<{ [key in ShortcutCommandId]: string[] }>,
+	outlook?: Partial<{ [key in ShortcutCommandId]: string[] }>,
+};
+
+export type ShortcutOverrides_Serialize = {
 	superhuman: Partial<{ [key in ShortcutCommandId]: string[] }>,
 	gmail: Partial<{ [key in ShortcutCommandId]: string[] }>,
 	outlook: Partial<{ [key in ShortcutCommandId]: string[] }>,
@@ -1221,9 +1247,29 @@ export type ShortcutOverrides = {
 
 export type ShortcutPreset = "superhuman" | "gmail" | "outlook";
 
-export type ShortcutStorageError = { kind: "busy" } | { kind: "unavailable" } | { kind: "tooLarge" } | { kind: "invalidEncoding" } | { kind: "invalidConfig" } | { kind: "writeFailed" } | 
+export type ShortcutStorageError = { kind: "busy" } | { kind: "unavailable" } | { kind: "tooLarge" } | { kind: "invalidConfig" } | 
+/**
+ *  `shortcuts.toml` is not valid, so nothing was saved and the file is as the person
+ *  left it.
+ */
+{ kind: "fileInvalid" } | { kind: "writeFailed" } | 
 /**  Rename succeeded but directory synchronization failed: reload to reconcile. */
 { kind: "commitUncertain" };
+
+/**  The shortcut settings in use and the health of the file they came from. */
+export type ShortcutsState = ShortcutsState_Serialize | ShortcutsState_Deserialize;
+
+/**  The shortcut settings in use and the health of the file they came from. */
+export type ShortcutsState_Deserialize = {
+	config: ShortcutConfig_Deserialize,
+	file: ConfigStatus_Deserialize,
+};
+
+/**  The shortcut settings in use and the health of the file they came from. */
+export type ShortcutsState_Serialize = {
+	config: ShortcutConfig_Serialize,
+	file: ConfigStatus_Serialize,
+};
 
 /**  How the sidebar lists mail: one section per account, or every account's folders merged. */
 export type SidebarLayout = "accounts" | "grouped";

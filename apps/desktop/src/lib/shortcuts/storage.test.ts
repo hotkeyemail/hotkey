@@ -3,11 +3,16 @@ import { MutationObserver } from "@tanstack/react-query";
 
 let calls: string[] = [];
 let saveFails = false;
+const healthyFile = { problem: null, ignoredKeys: [] };
 mock.module("@tauri-apps/api/core", () => ({
   invoke: async (command: string) => {
     calls.push(command);
     if (command === "save_shortcuts" && saveFails) {
       throw { kind: "writeFailed" };
+    }
+    if (command === "load_shortcuts") {
+      const { defaults } = await import("./core");
+      return { config: structuredClone(defaults), file: healthyFile };
     }
     return null;
   },
@@ -30,9 +35,9 @@ test("an acknowledged save becomes the cached configuration without another read
   next.singleKeys = defaults.singleKeys;
 
   expect(calls).toEqual(["load_shortcuts", "save_shortcuts"]);
-  expect(queryClient.getQueryData(shortcutConfigQuery.queryKey)?.singleKeys).toBe(
-    !defaults.singleKeys,
-  );
+  const cached = queryClient.getQueryData(shortcutConfigQuery.queryKey);
+  expect(cached?.config.singleKeys).toBe(!defaults.singleKeys);
+  expect(cached?.file).toEqual(healthyFile);
 });
 
 test("a failed save leaves the active configuration unchanged", async () => {
@@ -45,5 +50,5 @@ test("a failed save leaves the active configuration unchanged", async () => {
   );
 
   await expect(save).rejects.toThrow("Shortcut settings could not be saved.");
-  expect(queryClient.getQueryData(shortcutConfigQuery.queryKey)).toBeNull();
+  expect(queryClient.getQueryData(shortcutConfigQuery.queryKey)?.config).toEqual(defaults);
 });

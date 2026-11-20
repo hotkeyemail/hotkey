@@ -1,0 +1,50 @@
+# Hotkey keyboard shortcuts.
+#
+# Edit this file and save it; Hotkey picks the change up when its window regains focus.
+# Anything you leave out keeps the value shown here. If a value is wrong, Hotkey keeps
+# running on the default shortcuts, tells you which file and line to look at, and never
+# overwrites the file until you fix it or choose "Reset to defaults" (which keeps a
+# shortcuts.toml.bak). Changing shortcuts in Hotkey's Settings screen edits only the lines
+# that change and keeps your comments.
+version = 1
+
+# The set of shortcuts to start from: "superhuman", "gmail" or "outlook".
+preset = "superhuman"
+
+# Allow shortcuts made of a single key, such as "e" to archive. Turn this off to require
+# a modifier or a sequence.
+singleKeys = true
+
+# Override a command in a preset with a list of bindings. The list replaces the preset's
+# own bindings for that command, and an empty list ([]) leaves the command unbound.
+#
+#   A binding is one key, such as "e", "Enter" or "F5", optionally preceded by modifiers
+#   joined with "+" in this order: Mod, Ctrl, Alt, Shift. Mod is Cmd on macOS and Ctrl
+#   elsewhere, so "Mod+Shift+r" is Cmd+Shift+R on a Mac.
+#   A sequence is up to four bindings separated by spaces, such as "g i".
+#   A command takes at most 8 bindings.
+#
+# For example, in a preset's table:
+#   archive = ["e", "Mod+e"]
+#   star = []
+#
+# Commands you can override, in every preset:
+#   Anywhere:
+#     exitSettings, listTop, toggleSidebar, commands, compose, settings, shortcuts,
+#     switchAccount, openLabels, search, syncNow, toggleDownloads, undo
+#   Go to:
+#     inbox, goStarred, goSent, goDrafts, goTrash, goSpam
+#   Lists and the reader:
+#     next, previous, first, last
+#   A message:
+#     reply, replyAll, forward, star, archive, trash, spam, toggleRead, markRead,
+#     markUnread
+#   Writing:
+#     send, toggleBold, toggleItalic, insertLink, toggleInlineCode, toggleBulletedList,
+#     toggleNumberedList, toggleQuote, indentListItem, outdentListItem
+
+[overrides.superhuman]
+
+[overrides.gmail]
+
+[overrides.outlook]

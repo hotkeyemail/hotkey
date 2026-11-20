@@ -263,6 +263,11 @@ pub fn run() -> Result<(), &'static str> {
                     .join(hotkey_dotfiles::paths::STATE_FILE),
             ));
             preferences.create_missing();
+            let shortcuts = std::sync::Arc::new(hotkey_dotfiles::shortcuts::ShortcutStore::open(
+                config_directory.join(hotkey_dotfiles::paths::SHORTCUTS_FILE),
+            ));
+            shortcuts.create_missing();
+            app.manage(shortcuts);
             attachments::remove_opened_copies(&app.path().app_cache_dir()?);
             let credentials = credential_store(&data_directory, &app.config().identifier);
             // Startup is the one place that waits for storage: the window needs the

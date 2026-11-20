@@ -2,65 +2,101 @@
 //! stay in the interface.
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
+
+use crate::{
+    config::{ConfigSchema, InvalidValue},
+    document::{Entry, Kind},
+};
 
 mod store;
 
-pub use store::{ShortcutError, load, save};
+pub use store::{ShortcutError, ShortcutStore};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
-#[serde(rename_all = "camelCase")]
-pub enum ShortcutCommandId {
-    ExitSettings,
-    ListTop,
-    ToggleSidebar,
-    Commands,
-    Compose,
-    Settings,
-    Shortcuts,
-    Inbox,
-    GoStarred,
-    GoSent,
-    GoDrafts,
-    GoTrash,
-    GoSpam,
+/// Declares [`ShortcutCommandId`] from one list of variants and the names they have in
+/// the settings file, so the enum, [`ShortcutCommandId::ALL`], the names and the keys the
+/// schema reports as known cannot drift apart.
+macro_rules! shortcut_commands {
+    ($($(#[$attribute:meta])* $variant:ident = $name:literal,)+) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+        #[cfg_attr(feature = "specta", derive(specta::Type))]
+        pub enum ShortcutCommandId {
+            $($(#[$attribute])* #[serde(rename = $name)] $variant,)+
+        }
+
+        impl ShortcutCommandId {
+            /// Every command, in the order the default file lists them.
+            pub const ALL: &'static [Self] = &[$(Self::$variant,)+];
+
+            /// The command's name in the settings file.
+            pub const fn name(self) -> &'static str {
+                match self {
+                    $(Self::$variant => $name,)+
+                }
+            }
+
+            fn from_name(name: &str) -> Option<Self> {
+                match name {
+                    $($name => Some(Self::$variant),)+
+                    _ => None,
+                }
+            }
+        }
+
+        /// The commands a preset's table may override.
+        const COMMAND_ENTRIES: &[Entry] = &[$(Entry { key: $name, kind: Kind::Value },)+];
+    };
+}
+
+shortcut_commands! {
+    ExitSettings = "exitSettings",
+    ListTop = "listTop",
+    ToggleSidebar = "toggleSidebar",
+    Commands = "commands",
+    Compose = "compose",
+    Settings = "settings",
+    Shortcuts = "shortcuts",
+    Inbox = "inbox",
+    GoStarred = "goStarred",
+    GoSent = "goSent",
+    GoDrafts = "goDrafts",
+    GoTrash = "goTrash",
+    GoSpam = "goSpam",
     /// Moves to the next connected account, wrapping after the last.
-    SwitchAccount,
+    SwitchAccount = "switchAccount",
     /// Opens the label picker for the open message.
-    OpenLabels,
-    /// Focuses the search box. Settings saved while this was the page filter name
-    /// it `filter`; see [`ShortcutConfig::from_stored_json`].
-    Search,
-    Next,
-    Previous,
-    First,
-    Last,
-    Reply,
-    ReplyAll,
-    Forward,
-    Star,
-    Archive,
-    Trash,
+    OpenLabels = "openLabels",
+    /// Focuses the search box.
+    Search = "search",
+    Next = "next",
+    Previous = "previous",
+    First = "first",
+    Last = "last",
+    Reply = "reply",
+    ReplyAll = "replyAll",
+    Forward = "forward",
+    Star = "star",
+    Archive = "archive",
+    Trash = "trash",
     /// Reports the selected message as spam, or, in Spam, marks it as not spam.
-    Spam,
-    ToggleRead,
-    MarkRead,
-    MarkUnread,
-    Undo,
-    SyncNow,
+    Spam = "spam",
+    ToggleRead = "toggleRead",
+    MarkRead = "markRead",
+    MarkUnread = "markUnread",
+    Undo = "undo",
+    SyncNow = "syncNow",
     /// Pauses background downloading, or resumes it.
-    ToggleDownloads,
-    Send,
-    ToggleBold,
-    ToggleItalic,
-    InsertLink,
-    ToggleInlineCode,
-    ToggleBulletedList,
-    ToggleNumberedList,
-    ToggleQuote,
-    IndentListItem,
-    OutdentListItem,
+    ToggleDownloads = "toggleDownloads",
+    Send = "send",
+    ToggleBold = "toggleBold",
+    ToggleItalic = "toggleItalic",
+    InsertLink = "insertLink",
+    ToggleInlineCode = "toggleInlineCode",
+    ToggleBulletedList = "toggleBulletedList",
+    ToggleNumberedList = "toggleNumberedList",
+    ToggleQuote = "toggleQuote",
+    IndentListItem = "indentListItem",
+    OutdentListItem = "outdentListItem",
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -72,18 +108,42 @@ pub enum ShortcutPreset {
     Outlook,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// A preset's overrides. A command this version does not know is skipped, so a file
+/// written for a newer version still loads; the schema reports it as ignored.
+fn known_commands<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<BTreeMap<ShortcutCommandId, Vec<String>>, D::Error> {
+    let stored = BTreeMap::<String, Vec<String>>::deserialize(deserializer)?;
+    Ok(stored
+        .into_iter()
+        .filter_map(|(name, bindings)| {
+            ShortcutCommandId::from_name(&name).map(|command| (command, bindings))
+        })
+        .collect())
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
-#[serde(deny_unknown_fields)]
+#[serde(default)]
 pub struct ShortcutOverrides {
+    // Skipping unknown commands changes how the map is read, not what the interface
+    // sends, so the generated type is the plain map.
+    #[serde(deserialize_with = "known_commands")]
+    #[cfg_attr(feature = "specta", specta(type = BTreeMap<ShortcutCommandId, Vec<String>>))]
     pub superhuman: BTreeMap<ShortcutCommandId, Vec<String>>,
+    #[serde(deserialize_with = "known_commands")]
+    #[cfg_attr(feature = "specta", specta(type = BTreeMap<ShortcutCommandId, Vec<String>>))]
     pub gmail: BTreeMap<ShortcutCommandId, Vec<String>>,
+    #[serde(deserialize_with = "known_commands")]
+    #[cfg_attr(feature = "specta", specta(type = BTreeMap<ShortcutCommandId, Vec<String>>))]
     pub outlook: BTreeMap<ShortcutCommandId, Vec<String>>,
 }
 
+/// The shortcut settings, read from `shortcuts.toml`. A key missing from the file takes
+/// its default, so a file with only a `preset` is enough.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(default, rename_all = "camelCase")]
 pub struct ShortcutConfig {
     pub version: u8,
     pub preset: ShortcutPreset,
@@ -91,45 +151,86 @@ pub struct ShortcutConfig {
     pub overrides: ShortcutOverrides,
 }
 
-/// The command that focused the page filter before search existed. Saved settings
-/// still use this name for it.
-const RETIRED_FILTER_COMMAND: &str = "filter";
+impl Default for ShortcutConfig {
+    fn default() -> Self {
+        Self {
+            version: 1,
+            preset: ShortcutPreset::Superhuman,
+            single_keys: true,
+            overrides: ShortcutOverrides::default(),
+        }
+    }
+}
+
+/// The most bindings one command may have.
+const MAX_BINDINGS: usize = 8;
+
+const KEYS: &[Entry] = &[
+    Entry {
+        key: "version",
+        kind: Kind::Value,
+    },
+    Entry {
+        key: "preset",
+        kind: Kind::Value,
+    },
+    Entry {
+        key: "singleKeys",
+        kind: Kind::Value,
+    },
+    Entry {
+        key: "overrides",
+        kind: Kind::Table(&[
+            Entry {
+                key: "superhuman",
+                kind: Kind::Table(COMMAND_ENTRIES),
+            },
+            Entry {
+                key: "gmail",
+                kind: Kind::Table(COMMAND_ENTRIES),
+            },
+            Entry {
+                key: "outlook",
+                kind: Kind::Table(COMMAND_ENTRIES),
+            },
+        ]),
+    },
+];
+
+impl ConfigSchema for ShortcutConfig {
+    const KEYS: &'static [Entry] = KEYS;
+    const TEMPLATE: &'static str = include_str!("../../templates/shortcuts.toml");
+
+    fn validate(&self) -> Result<(), InvalidValue> {
+        ShortcutConfig::validate(self)
+    }
+}
 
 impl ShortcutConfig {
-    /// Reads saved settings, moving bindings saved under the retired `filter`
-    /// command to `search` so a person's choice for the `/` key survives.
-    pub fn from_stored_json(json: &str) -> Result<Self, ShortcutError> {
-        let mut stored: serde_json::Value =
-            serde_json::from_str(json).map_err(|_| ShortcutError::InvalidConfig)?;
-        let presets = stored
-            .get_mut("overrides")
-            .and_then(serde_json::Value::as_object_mut);
-        for overrides in presets.into_iter().flat_map(|presets| presets.values_mut()) {
-            let Some(commands) = overrides.as_object_mut() else {
-                continue;
-            };
-            if let Some(bindings) = commands.remove(RETIRED_FILTER_COMMAND) {
-                // An explicit `search` entry wins over the retired name.
-                commands.entry("search").or_insert(bindings);
-            }
-        }
-        serde_json::from_value(stored).map_err(|_| ShortcutError::InvalidConfig)
-    }
-
-    /// Validate persisted schema invariants independently of the browser.
-    /// Conflicts remain editable: UI resolution disables ambiguous bindings.
-    pub fn validate(&self) -> Result<(), ShortcutError> {
+    /// Validates persisted schema invariants independently of the browser.
+    /// Conflicts remain editable: the interface's resolution disables ambiguous bindings.
+    ///
+    /// # Errors
+    ///
+    /// The key of the first value that is not accepted, such as `overrides.gmail.compose`.
+    pub fn validate(&self) -> Result<(), InvalidValue> {
         if self.version != 1 {
-            return Err(ShortcutError::InvalidConfig);
+            return Err(InvalidValue {
+                key: "version".into(),
+            });
         }
-        for overrides in [
-            &self.overrides.superhuman,
-            &self.overrides.gmail,
-            &self.overrides.outlook,
+        for (preset, overrides) in [
+            ("superhuman", &self.overrides.superhuman),
+            ("gmail", &self.overrides.gmail),
+            ("outlook", &self.overrides.outlook),
         ] {
-            for bindings in overrides.values() {
-                if bindings.len() > 8 || bindings.iter().any(|binding| !valid_binding(binding)) {
-                    return Err(ShortcutError::InvalidConfig);
+            for (command, bindings) in overrides {
+                if bindings.len() > MAX_BINDINGS
+                    || bindings.iter().any(|binding| !valid_binding(binding))
+                {
+                    return Err(InvalidValue {
+                        key: format!("overrides.{preset}.{}", command.name()),
+                    });
                 }
             }
         }
@@ -204,18 +305,14 @@ fn valid_stroke(stroke: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::document;
 
     fn config() -> ShortcutConfig {
-        ShortcutConfig {
-            version: 1,
-            preset: ShortcutPreset::Superhuman,
-            single_keys: true,
-            overrides: ShortcutOverrides {
-                superhuman: BTreeMap::new(),
-                gmail: BTreeMap::new(),
-                outlook: BTreeMap::new(),
-            },
-        }
+        ShortcutConfig::default()
+    }
+
+    fn invalid(key: &str) -> Result<(), InvalidValue> {
+        Err(InvalidValue { key: key.into() })
     }
 
     #[test]
@@ -238,12 +335,12 @@ mod tests {
     }
 
     #[test]
-    fn rejects_unsupported_versions_and_unbounded_or_malformed_bindings() {
+    fn rejects_unsupported_versions_and_unbounded_or_malformed_bindings_by_key() {
         let mut preferences = config();
         preferences.version = 2;
-        assert_eq!(preferences.validate(), Err(ShortcutError::InvalidConfig));
+        assert_eq!(preferences.validate(), invalid("version"));
         preferences.version = 1;
-        for invalid in [
+        for bad in [
             "",
             "Mod+Ctrl+k",
             "Shift+Mod+k",
@@ -256,84 +353,80 @@ mod tests {
             preferences
                 .overrides
                 .superhuman
-                .insert(ShortcutCommandId::Compose, vec![invalid.into()]);
+                .insert(ShortcutCommandId::Compose, vec![bad.into()]);
             assert_eq!(
                 preferences.validate(),
-                Err(ShortcutError::InvalidConfig),
-                "{invalid}"
+                invalid("overrides.superhuman.compose"),
+                "{bad}"
             );
         }
+        preferences.overrides.superhuman.clear();
         preferences
             .overrides
-            .superhuman
-            .insert(ShortcutCommandId::Compose, vec!["c".into(); 9]);
-        assert_eq!(preferences.validate(), Err(ShortcutError::InvalidConfig));
+            .outlook
+            .insert(ShortcutCommandId::ToggleBold, vec!["c".into(); 9]);
+        assert_eq!(
+            preferences.validate(),
+            invalid("overrides.outlook.toggleBold")
+        );
     }
 
     #[test]
-    fn stores_composer_formatting_commands_by_their_camel_case_ids() {
-        let formatting_commands = [
-            (ShortcutCommandId::ToggleBold, "toggleBold"),
-            (ShortcutCommandId::ToggleItalic, "toggleItalic"),
-            (ShortcutCommandId::InsertLink, "insertLink"),
-            (ShortcutCommandId::ToggleInlineCode, "toggleInlineCode"),
-            (ShortcutCommandId::ToggleBulletedList, "toggleBulletedList"),
-            (ShortcutCommandId::ToggleNumberedList, "toggleNumberedList"),
-            (ShortcutCommandId::ToggleQuote, "toggleQuote"),
-            (ShortcutCommandId::IndentListItem, "indentListItem"),
-            (ShortcutCommandId::OutdentListItem, "outdentListItem"),
-        ];
+    fn every_command_has_its_camel_case_name_in_the_file() {
+        for command in ShortcutCommandId::ALL {
+            let serialized = serde_json::to_value(command).expect("serialize");
+            assert_eq!(serialized, command.name());
+            assert_eq!(ShortcutCommandId::from_name(command.name()), Some(*command));
+        }
+        let mut names: Vec<_> = ShortcutCommandId::ALL.iter().map(|c| c.name()).collect();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(
+            names.len(),
+            ShortcutCommandId::ALL.len(),
+            "names are unique"
+        );
+        for (name, expected) in [
+            ("toggleBold", ShortcutCommandId::ToggleBold),
+            ("insertLink", ShortcutCommandId::InsertLink),
+            ("toggleInlineCode", ShortcutCommandId::ToggleInlineCode),
+            ("toggleBulletedList", ShortcutCommandId::ToggleBulletedList),
+            ("toggleNumberedList", ShortcutCommandId::ToggleNumberedList),
+            ("toggleQuote", ShortcutCommandId::ToggleQuote),
+            ("indentListItem", ShortcutCommandId::IndentListItem),
+            ("outdentListItem", ShortcutCommandId::OutdentListItem),
+        ] {
+            assert_eq!(expected.name(), name);
+        }
+    }
+
+    #[test]
+    fn explicit_empty_overrides_leave_a_command_unbound_and_survive_a_roundtrip() {
         let mut preferences = config();
-        for (command, _) in formatting_commands {
-            // An explicit empty override is how a command is left unbound.
+        for command in [
+            ShortcutCommandId::ToggleBold,
+            ShortcutCommandId::ToggleItalic,
+        ] {
             preferences.overrides.superhuman.insert(command, Vec::new());
         }
         let json = serde_json::to_string(&preferences).expect("serialize preferences");
-        for (_, id) in formatting_commands {
-            assert!(json.contains(&format!("\"{id}\":[]")), "{id}");
-        }
+        assert!(json.contains("\"toggleBold\":[]"));
         let restored: ShortcutConfig = serde_json::from_str(&json).expect("read preferences");
         assert_eq!(restored, preferences);
-        assert_eq!(restored.validate(), Ok(()));
     }
 
     #[test]
-    fn rejects_unknown_commands_and_presets_at_deserialization() {
-        for json in [
-            r#"{"version":1,"preset":"unknown","singleKeys":true,"overrides":{"superhuman":{},"gmail":{},"outlook":{}}}"#,
-            r#"{"version":1,"preset":"gmail","singleKeys":true,"overrides":{"superhuman":{"unknown":["x"]},"gmail":{},"outlook":{}}}"#,
-        ] {
-            assert!(serde_json::from_str::<ShortcutConfig>(json).is_err());
-        }
-    }
-
-    #[test]
-    fn settings_saved_for_the_old_page_filter_apply_to_search()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let saved = r#"{"version":1,"preset":"gmail","singleKeys":true,"overrides":{"superhuman":{},"gmail":{"filter":["f"]},"outlook":{}}}"#;
-
-        let config = ShortcutConfig::from_stored_json(saved).map_err(|_| "saved settings")?;
-
+    fn an_unknown_preset_value_is_refused_but_unknown_commands_and_keys_are_skipped() {
+        assert!(serde_json::from_str::<ShortcutConfig>(r#"{"preset":"unknown"}"#).is_err());
+        let restored: ShortcutConfig = serde_json::from_str(
+            r#"{"preset":"gmail","newOption":1,"overrides":{"gmail":{"unknown":["x"],"compose":["c"]},"vim":{}}}"#,
+        )
+        .expect("a newer file still loads");
+        assert_eq!(restored.preset, ShortcutPreset::Gmail);
         assert_eq!(
-            config.overrides.gmail.get(&ShortcutCommandId::Search),
-            Some(&vec!["f".to_owned()])
+            restored.overrides.gmail,
+            BTreeMap::from([(ShortcutCommandId::Compose, vec!["c".to_owned()])])
         );
-        assert!(serde_json::to_string(&config)?.contains(r#""search":["f"]"#));
-        Ok(())
-    }
-
-    #[test]
-    fn a_saved_search_binding_wins_over_the_retired_filter_name()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let saved = r#"{"version":1,"preset":"gmail","singleKeys":true,"overrides":{"superhuman":{},"gmail":{"filter":["f"],"search":["x"]},"outlook":{}}}"#;
-
-        let config = ShortcutConfig::from_stored_json(saved).map_err(|_| "saved settings")?;
-
-        assert_eq!(
-            config.overrides.gmail.get(&ShortcutCommandId::Search),
-            Some(&vec!["x".to_owned()])
-        );
-        Ok(())
     }
 
     #[test]
@@ -351,5 +444,57 @@ mod tests {
             .superhuman
             .insert(ShortcutCommandId::Reply, vec!["c".into()]);
         assert_eq!(preferences.validate(), Ok(()));
+    }
+
+    #[test]
+    fn the_schema_names_every_key_of_the_struct() {
+        let serialized = serde_json::to_value(ShortcutConfig::default()).expect("serialize");
+        let mut fields: Vec<&str> = serialized
+            .as_object()
+            .expect("object")
+            .keys()
+            .map(String::as_str)
+            .collect();
+        fields.sort_unstable();
+        let mut named: Vec<&str> = KEYS.iter().map(|entry| entry.key).collect();
+        named.sort_unstable();
+        assert_eq!(fields, named);
+        let overrides = serialized["overrides"].as_object().expect("object");
+        let mut presets: Vec<&str> = overrides.keys().map(String::as_str).collect();
+        presets.sort_unstable();
+        assert_eq!(presets, vec!["gmail", "outlook", "superhuman"]);
+    }
+
+    #[test]
+    fn the_default_file_shows_every_setting_and_command_and_parses_to_the_defaults() {
+        let template = ShortcutConfig::TEMPLATE;
+        let read: ShortcutConfig = document::deserialize(template).expect("the template is valid");
+        assert_eq!(read, ShortcutConfig::default());
+        let parsed = document::parse(template).expect("the template is TOML");
+        assert!(document::unknown_keys(&parsed, KEYS).is_empty());
+        for key in ["version", "preset", "singleKeys"] {
+            assert!(
+                template
+                    .lines()
+                    .any(|line| line.starts_with(&format!("{key} ="))),
+                "{key} is shown"
+            );
+        }
+        for preset in ["superhuman", "gmail", "outlook"] {
+            assert!(
+                template.contains(&format!("[overrides.{preset}]")),
+                "{preset}"
+            );
+        }
+        for command in ShortcutCommandId::ALL {
+            let listed = template.lines().any(|line| {
+                line.strip_prefix("#").is_some_and(|rest| {
+                    rest.split_whitespace().any(|word| {
+                        word.trim_matches(|c: char| !c.is_alphanumeric()) == command.name()
+                    })
+                })
+            });
+            assert!(listed, "{} is listed", command.name());
+        }
     }
 }

@@ -1,18 +1,17 @@
 //! IPC for the shortcut settings. The schema, its validation and the durable file live
-//! in `hotkey-dotfiles`; this module admits one request at a time, runs the file work on
-//! a blocking thread and maps failures to the generated error type.
-use std::{
-    path::PathBuf,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
+//! in `hotkey-dotfiles`; this module admits one save at a time, runs the file work on a
+//! blocking thread and maps failures to the generated error type.
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
 };
 
-use hotkey_dotfiles::shortcuts::{ShortcutConfig, ShortcutError};
+use hotkey_dotfiles::{
+    config::ConfigStatus,
+    shortcuts::{ShortcutConfig, ShortcutError, ShortcutStore},
+};
 use serde::Serialize;
 use specta::Type;
-use tauri::Manager;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -20,8 +19,10 @@ pub enum ShortcutStorageError {
     Busy,
     Unavailable,
     TooLarge,
-    InvalidEncoding,
     InvalidConfig,
+    /// `shortcuts.toml` is not valid, so nothing was saved and the file is as the person
+    /// left it.
+    FileInvalid,
     WriteFailed,
     /// Rename succeeded but directory synchronization failed: reload to reconcile.
     CommitUncertain,
@@ -32,8 +33,8 @@ impl From<ShortcutError> for ShortcutStorageError {
         match error {
             ShortcutError::Unavailable => Self::Unavailable,
             ShortcutError::TooLarge => Self::TooLarge,
-            ShortcutError::InvalidEncoding => Self::InvalidEncoding,
             ShortcutError::InvalidConfig => Self::InvalidConfig,
+            ShortcutError::FileInvalid => Self::FileInvalid,
             ShortcutError::WriteFailed => Self::WriteFailed,
             ShortcutError::CommitUncertain => Self::CommitUncertain,
         }
@@ -58,43 +59,39 @@ impl ShortcutStorage {
     }
 }
 
-fn config_path(app: &tauri::AppHandle) -> Result<PathBuf, ShortcutStorageError> {
-    app.path()
-        .app_config_dir()
-        .map(|dir| dir.join("shortcuts.json"))
-        .map_err(|_| ShortcutStorageError::Unavailable)
+/// The shortcut settings in use and the health of the file they came from.
+#[derive(Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ShortcutsState {
+    config: ShortcutConfig,
+    file: ConfigStatus,
 }
 
 #[tauri::command]
 #[specta::specta]
-pub async fn load_shortcuts(
-    app: tauri::AppHandle,
-    storage: tauri::State<'_, ShortcutStorage>,
-) -> Result<Option<ShortcutConfig>, ShortcutStorageError> {
-    let permit = storage.begin()?;
-    let path = config_path(&app)?;
-    tauri::async_runtime::spawn_blocking(move || {
-        // The worker owns admission until I/O finishes, even if its caller cancels.
-        let _permit = permit;
-        hotkey_dotfiles::shortcuts::load(&path).map_err(ShortcutStorageError::from)
-    })
-    .await
-    .map_err(|_| ShortcutStorageError::Unavailable)?
+pub fn load_shortcuts(store: tauri::State<'_, Arc<ShortcutStore>>) -> ShortcutsState {
+    ShortcutsState {
+        config: store.current(),
+        file: store.status(),
+    }
 }
 
 #[tauri::command]
 #[specta::specta]
 pub async fn save_shortcuts(
     config: ShortcutConfig,
-    app: tauri::AppHandle,
+    store: tauri::State<'_, Arc<ShortcutStore>>,
     storage: tauri::State<'_, ShortcutStorage>,
 ) -> Result<(), ShortcutStorageError> {
-    config.validate()?;
+    config
+        .validate()
+        .map_err(|_| ShortcutStorageError::InvalidConfig)?;
     let permit = storage.begin()?;
-    let path = config_path(&app)?;
+    let store = Arc::clone(store.inner());
     tauri::async_runtime::spawn_blocking(move || {
+        // The worker owns admission until I/O finishes, even if its caller cancels.
         let _permit = permit;
-        hotkey_dotfiles::shortcuts::save(&path, &config).map_err(ShortcutStorageError::from)
+        store.save(config).map_err(ShortcutStorageError::from)
     })
     .await
     .map_err(|_| ShortcutStorageError::CommitUncertain)?
@@ -118,6 +115,10 @@ mod tests {
         assert_eq!(
             ShortcutStorageError::from(ShortcutError::InvalidConfig),
             ShortcutStorageError::InvalidConfig
+        );
+        assert_eq!(
+            ShortcutStorageError::from(ShortcutError::FileInvalid),
+            ShortcutStorageError::FileInvalid
         );
         assert_eq!(
             ShortcutStorageError::from(ShortcutError::CommitUncertain),
