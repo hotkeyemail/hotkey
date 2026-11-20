@@ -1840,6 +1840,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "hotkey-dotfiles"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "toml_edit 0.25.19+spec-1.1.0",
+]
+
+[[package]]
 name = "hotkey-engine"
 version = "0.0.0"
 dependencies = [
@@ -5134,8 +5142,11 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dd43688c4858d7264ae1cf9a9f874a67c3feb74a883b1cd7bebd6a4ea8307218"
 dependencies = [
  "indexmap 2.14.2",
+ "serde_core",
+ "serde_spanned 1.1.3",
  "toml_datetime 1.1.3+spec-1.1.0",
  "toml_parser",
+ "toml_writer",
  "winnow 1.0.5",
 ]
 

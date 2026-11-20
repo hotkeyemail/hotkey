@@ -1,0 +1,19 @@
+[package]
+name = "hotkey-dotfiles"
+description = "Hotkey's user-editable configuration files: a bounded, symlink-following atomic file store, comment-preserving TOML edits and the config directory rules"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+# Approved 2026-11-20 (docs/dependency-approvals.md). No Tauri and no async runtime:
+# another front end can reuse this crate.
+[dependencies]
+toml_edit = { version = "=0.25.19", features = ["parse", "display", "serde"] }
+serde = "=1.0.229"
+
+[dev-dependencies]
+serde = { version = "=1.0.229", features = ["derive"] }

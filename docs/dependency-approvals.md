@@ -506,10 +506,11 @@ It has no Tauri and no Tokio dependency. Scope:
 | `specta` | `=2.0.0-rc.28`, optional feature `specta`, off by default | MIT | Derives the schema types' generated TypeScript; the desktop app enables it |
 
 `toml_edit 0.25.19` is already in `Cargo.lock` through Tauri's build tooling, so it adds
-no new source to fetch. The `serde` feature may pull in `serde_core` and
-`serde_spanned`; the crate commit records the lockfile diff. The three serde and specta
-entries are the versions already approved for desktop Rust, so they add no lockfile
-entry. Alternatives: `toml` alone (its serializer drops comments, which defeats keeping
+no new source to fetch. Adopting it added no package to `Cargo.lock`: `toml_edit`
+gained three edges to packages already locked (`serde_core`, `serde_spanned 1.1.3` and
+`toml_writer`), and the lockfile gained the `hotkey-dotfiles` entry. The serde and
+specta entries are the versions already approved for desktop Rust, so they add no
+lockfile entry. Alternatives: `toml` alone (its serializer drops comments, which defeats keeping
 a person's file), a hand-written TOML editor (more risk than a maintained crate), and
 mirrored transport types in the desktop adapter (about seventeen preference fields plus
 the nested shortcut maps, with a drift risk). Verification: `cargo tree -p
