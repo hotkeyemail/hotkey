@@ -167,6 +167,11 @@ export const commands = {
 	 *  account the engine does not know is refused.
 	 */
 	setLastViewedAccount: (accountId: number | null, options?: InvokeOptions) => typedError<null, PreferencesError>(__TAURI_INVOKE("set_last_viewed_account", { accountId }, options)),
+	/**
+	 *  Remembers whether an account's sidebar section is folded. An account the engine does
+	 *  not know is refused, except to unfold it, so a removed account's entry can be cleared.
+	 */
+	setAccountCollapsed: (accountId: number, collapsed: boolean, options?: InvokeOptions) => typedError<null, PreferencesError>(__TAURI_INVOKE("set_account_collapsed", { accountId, collapsed }, options)),
 	searchMail: (request: SearchRequest_Deserialize, options?: InvokeOptions) => typedError<SearchResponse_Serialize, CommandError>(__TAURI_INVOKE("search_mail", { request }, options)),
 	/**
 	 *  Recreates the account's search index from its stored messages. The index is
@@ -898,6 +903,12 @@ export type Preferences_Deserialize = {
 	remoteStyles?: boolean,
 	/**  Opt-in generic incoming-mail alerts while the app is running. */
 	mailNotifications?: boolean,
+	sidebarLayout?: SidebarLayout,
+	/**
+	 *  Accounts whose sidebar section is folded, sorted. Set by `set_account_collapsed`;
+	 *  saving the settings never changes it.
+	 */
+	collapsedAccounts?: number[],
 	undoWindowSeconds: number,
 	pollIntervalSeconds: number,
 	uncertainRecheckSeconds: number,
@@ -925,6 +936,12 @@ export type Preferences_Serialize = {
 	remoteStyles: boolean,
 	/**  Opt-in generic incoming-mail alerts while the app is running. */
 	mailNotifications: boolean,
+	sidebarLayout: SidebarLayout,
+	/**
+	 *  Accounts whose sidebar section is folded, sorted. Set by `set_account_collapsed`;
+	 *  saving the settings never changes it.
+	 */
+	collapsedAccounts: number[],
 	undoWindowSeconds: number,
 	pollIntervalSeconds: number,
 	uncertainRecheckSeconds: number,
@@ -1111,6 +1128,9 @@ export type ShortcutPreset = "superhuman" | "gmail" | "outlook";
 export type ShortcutStorageError = { kind: "busy" } | { kind: "unavailable" } | { kind: "tooLarge" } | { kind: "invalidEncoding" } | { kind: "invalidConfig" } | { kind: "writeFailed" } | 
 /**  Rename succeeded but directory synchronization failed: reload to reconcile. */
 { kind: "commitUncertain" };
+
+/**  How the sidebar lists mail: one section per account, or every account's folders merged. */
+export type SidebarLayout = "accounts" | "grouped";
 
 export type StatusSnapshot = StatusSnapshot_Serialize | StatusSnapshot_Deserialize;
 

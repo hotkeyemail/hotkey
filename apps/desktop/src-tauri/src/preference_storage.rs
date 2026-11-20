@@ -61,16 +61,22 @@ impl PreferencesStore {
     }
 
     pub fn current(&self) -> Preferences {
-        // A poisoned lock still holds a whole `Copy` value.
-        *self.saved.lock().unwrap_or_else(PoisonError::into_inner)
+        // A poisoned lock still holds a whole value: writes replace it in one assignment.
+        self.saved
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     /// Validates and stores `preferences`; the in-memory value changes only once the
-    /// file is replaced. The last viewed account is not a setting: it stays as it was.
+    /// file is replaced. The last viewed account and the folded sections are not
+    /// settings: they stay as they were.
     pub async fn replace(&self, preferences: Preferences) -> Result<(), PreferencesError> {
         let _writing = self.writing.lock().await;
+        let current = self.current();
         let preferences = Preferences {
-            last_viewed_account_id: self.current().last_viewed_account_id,
+            last_viewed_account_id: current.last_viewed_account_id,
+            collapsed_accounts: current.collapsed_accounts,
             ..preferences
         };
         self.write(preferences).await
@@ -85,6 +91,29 @@ impl PreferencesStore {
         }
         self.write(Preferences {
             last_viewed_account_id: account_id,
+            ..current
+        })
+        .await
+    }
+
+    /// Folds or unfolds an account's sidebar section. Nothing else changes.
+    pub async fn set_account_collapsed(
+        &self,
+        account_id: u32,
+        collapsed: bool,
+    ) -> Result<(), PreferencesError> {
+        let _writing = self.writing.lock().await;
+        let current = self.current();
+        let mut collapsed_accounts = current.collapsed_accounts.clone();
+        match (collapsed_accounts.binary_search(&account_id), collapsed) {
+            (Err(position), true) => collapsed_accounts.insert(position, account_id),
+            (Ok(position), false) => {
+                collapsed_accounts.remove(position);
+            }
+            _ => return Ok(()),
+        }
+        self.write(Preferences {
+            collapsed_accounts,
             ..current
         })
         .await
@@ -172,10 +201,31 @@ pub async fn set_last_viewed_account(
     store.remember_account(account_id).await
 }
 
+/// Remembers whether an account's sidebar section is folded. An account the engine does
+/// not know is refused, except to unfold it, so a removed account's entry can be cleared.
+#[tauri::command]
+#[specta::specta]
+pub async fn set_account_collapsed(
+    account_id: u32,
+    collapsed: bool,
+    store: tauri::State<'_, Arc<PreferencesStore>>,
+    mail: tauri::State<'_, Arc<MailRuntime>>,
+) -> Result<(), PreferencesError> {
+    let known = mail
+        .engine()
+        .accounts()
+        .iter()
+        .any(|account| account.id == AccountId(account_id));
+    if collapsed && !known {
+        return Err(PreferencesError::AccountUnavailable);
+    }
+    store.set_account_collapsed(account_id, collapsed).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::preferences::Theme;
+    use crate::preferences::{MAX_COLLAPSED_ACCOUNTS, SidebarLayout, Theme};
 
     fn temporary_path(name: &str) -> PathBuf {
         std::env::temp_dir().join(format!(
@@ -210,7 +260,10 @@ mod tests {
             poll_interval_seconds: 120,
             ..Preferences::default()
         };
-        store.replace(changed).await.expect("save preferences");
+        store
+            .replace(changed.clone())
+            .await
+            .expect("save preferences");
         assert_eq!(store.current(), changed);
         assert_eq!(PreferencesStore::open(path.clone()).current(), changed);
         remove(&path);
@@ -241,6 +294,59 @@ mod tests {
 
         store.remember_account(None).await.expect("forget");
         assert_eq!(store.current().last_viewed_account_id, None);
+        remove(&path);
+    }
+
+    #[tokio::test]
+    async fn folded_accounts_are_kept_sorted_and_survive_restarts_and_settings_saves() {
+        let path = temporary_path("collapsed");
+        let store = PreferencesStore::open(path.clone());
+        store.set_account_collapsed(5, true).await.expect("fold 5");
+        store.set_account_collapsed(2, true).await.expect("fold 2");
+        store.set_account_collapsed(5, true).await.expect("again");
+        assert_eq!(store.current().collapsed_accounts, vec![2, 5]);
+        assert_eq!(
+            PreferencesStore::open(path.clone())
+                .current()
+                .collapsed_accounts,
+            vec![2, 5]
+        );
+
+        // The settings screen sends what it loaded earlier, which may be stale.
+        let changed = Preferences {
+            sidebar_layout: SidebarLayout::Grouped,
+            collapsed_accounts: Vec::new(),
+            ..Preferences::default()
+        };
+        store.replace(changed).await.expect("save preferences");
+        assert_eq!(store.current().sidebar_layout, SidebarLayout::Grouped);
+        assert_eq!(store.current().collapsed_accounts, vec![2, 5]);
+
+        store.set_account_collapsed(2, false).await.expect("unfold");
+        store
+            .set_account_collapsed(9, false)
+            .await
+            .expect("unfolding an unknown account changes nothing");
+        assert_eq!(store.current().collapsed_accounts, vec![5]);
+        remove(&path);
+    }
+
+    #[tokio::test]
+    async fn only_a_bounded_number_of_folded_accounts_is_remembered() {
+        let path = temporary_path("collapsed-cap");
+        let store = PreferencesStore::open(path.clone());
+        let limit = u32::try_from(MAX_COLLAPSED_ACCOUNTS).expect("small limit");
+        for id in 0..limit {
+            store.set_account_collapsed(id, true).await.expect("fold");
+        }
+        assert_eq!(
+            store.set_account_collapsed(limit, true).await,
+            Err(PreferencesError::InvalidPreferences)
+        );
+        assert_eq!(
+            store.current().collapsed_accounts.len(),
+            MAX_COLLAPSED_ACCOUNTS
+        );
         remove(&path);
     }
 

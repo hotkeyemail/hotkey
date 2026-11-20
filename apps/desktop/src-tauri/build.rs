@@ -25,6 +25,7 @@ fn main() {
             "load_preferences",
             "save_preferences",
             "set_last_viewed_account",
+            "set_account_collapsed",
             "search_mail",
             "rebuild_search_index",
             "open_developer_tools",
