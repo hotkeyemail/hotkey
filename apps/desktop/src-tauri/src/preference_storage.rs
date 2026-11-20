@@ -8,11 +8,13 @@ use std::{
 
 use hotkey_engine::{AccountId, Engine};
 use hotkey_mail::MailRuntime;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use specta::Type;
 use tokio::sync::Mutex as AsyncMutex;
 
-use crate::preferences::{PreferenceLimits, Preferences};
+use crate::preferences::{
+    ExpandedFolder, LabelVisibility, PreferenceLimits, Preferences, is_folder_path,
+};
 use crate::shortcuts::ShortcutStorageError;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
@@ -77,9 +79,80 @@ impl PreferencesStore {
         let preferences = Preferences {
             last_viewed_account_id: current.last_viewed_account_id,
             collapsed_accounts: current.collapsed_accounts,
+            label_visibility: current.label_visibility,
+            expanded_folders: current.expanded_folders,
             ..preferences
         };
         self.write(preferences).await
+    }
+
+    /// Applies a person's show or hide choices for an account's labels: `Some` sets one,
+    /// `None` returns the label to the default rule. Nothing else changes.
+    pub async fn set_label_visibility(
+        &self,
+        account_id: u32,
+        changes: &[LabelVisibilityChange],
+    ) -> Result<(), PreferencesError> {
+        let _writing = self.writing.lock().await;
+        let current = self.current();
+        let mut label_visibility = current.label_visibility.clone();
+        for change in changes {
+            label_visibility.retain(|entry| {
+                entry.account_id != account_id || entry.mailbox_id != change.mailbox_id
+            });
+            if let Some(shown) = change.shown {
+                label_visibility.push(LabelVisibility {
+                    account_id,
+                    mailbox_id: change.mailbox_id,
+                    shown,
+                });
+            }
+        }
+        label_visibility.sort_by_key(|entry| (entry.account_id, entry.mailbox_id));
+        if label_visibility == current.label_visibility {
+            return Ok(());
+        }
+        self.write(Preferences {
+            label_visibility,
+            ..current
+        })
+        .await
+    }
+
+    /// Remembers whether a folder of an account's label tree is open. Nothing else
+    /// changes.
+    pub async fn set_folder_expanded(
+        &self,
+        account_id: u32,
+        path: &str,
+        expanded: bool,
+    ) -> Result<(), PreferencesError> {
+        let _writing = self.writing.lock().await;
+        let current = self.current();
+        let mut expanded_folders = current.expanded_folders.clone();
+        let position = expanded_folders
+            .iter()
+            .position(|folder| folder.account_id == account_id && folder.path == path);
+        match (position, expanded) {
+            (None, true) => {
+                if !is_folder_path(path) {
+                    return Err(PreferencesError::InvalidPreferences);
+                }
+                expanded_folders.push(ExpandedFolder {
+                    account_id,
+                    path: path.to_owned(),
+                });
+            }
+            (Some(position), false) => {
+                expanded_folders.remove(position);
+            }
+            _ => return Ok(()),
+        }
+        self.write(Preferences {
+            expanded_folders,
+            ..current
+        })
+        .await
     }
 
     /// Remembers the account to open next time. Nothing else changes.
@@ -142,6 +215,20 @@ fn read_saved(path: &Path) -> Option<Preferences> {
     // relies on a sorted, unique list.
     preferences.collapsed_accounts.sort_unstable();
     preferences.collapsed_accounts.dedup();
+    // The same for the label choices, which `set_label_visibility` keeps sorted and unique
+    // per label; a repeated entry keeps its last choice.
+    let mut choices = std::collections::BTreeMap::new();
+    for entry in &preferences.label_visibility {
+        choices.insert((entry.account_id, entry.mailbox_id), entry.shown);
+    }
+    preferences.label_visibility = choices
+        .into_iter()
+        .map(|((account_id, mailbox_id), shown)| LabelVisibility {
+            account_id,
+            mailbox_id,
+            shown,
+        })
+        .collect();
     preferences.validate().ok()?;
     Some(preferences)
 }
@@ -226,10 +313,61 @@ pub async fn set_account_collapsed(
     store.set_account_collapsed(account_id, collapsed).await
 }
 
+/// One label's show or hide choice. `shown: None` returns it to the default rule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LabelVisibilityChange {
+    pub mailbox_id: u32,
+    pub shown: Option<bool>,
+}
+
+/// Remembers which of an account's labels the person shows or hides. An account the
+/// engine does not know is refused, so a removed account leaves no stale choices behind
+/// it, except that returning labels to the default rule is always accepted.
+#[tauri::command]
+#[specta::specta]
+pub async fn set_label_visibility(
+    account_id: u32,
+    changes: Vec<LabelVisibilityChange>,
+    store: tauri::State<'_, Arc<PreferencesStore>>,
+    mail: tauri::State<'_, Arc<MailRuntime>>,
+) -> Result<(), PreferencesError> {
+    let known = mail
+        .engine()
+        .accounts()
+        .iter()
+        .any(|account| account.id == AccountId(account_id));
+    if !known && changes.iter().any(|change| change.shown.is_some()) {
+        return Err(PreferencesError::AccountUnavailable);
+    }
+    store.set_label_visibility(account_id, &changes).await
+}
+
+/// Remembers whether a folder of an account's label tree is open.
+#[tauri::command]
+#[specta::specta]
+pub async fn set_folder_expanded(
+    account_id: u32,
+    path: String,
+    expanded: bool,
+    store: tauri::State<'_, Arc<PreferencesStore>>,
+    mail: tauri::State<'_, Arc<MailRuntime>>,
+) -> Result<(), PreferencesError> {
+    let known = mail
+        .engine()
+        .accounts()
+        .iter()
+        .any(|account| account.id == AccountId(account_id));
+    if expanded && !known {
+        return Err(PreferencesError::AccountUnavailable);
+    }
+    store.set_folder_expanded(account_id, &path, expanded).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::preferences::{MAX_COLLAPSED_ACCOUNTS, SidebarLayout, Theme};
+    use crate::preferences::{MAX_COLLAPSED_ACCOUNTS, MAX_EXPANDED_FOLDERS, SidebarLayout, Theme};
 
     fn temporary_path(name: &str) -> PathBuf {
         std::env::temp_dir().join(format!(
@@ -367,6 +505,119 @@ mod tests {
         assert_eq!(
             store.current().collapsed_accounts.len(),
             MAX_COLLAPSED_ACCOUNTS
+        );
+        remove(&path);
+    }
+
+    fn change(mailbox_id: u32, shown: Option<bool>) -> LabelVisibilityChange {
+        LabelVisibilityChange { mailbox_id, shown }
+    }
+
+    #[tokio::test]
+    async fn label_choices_are_kept_per_account_survive_restarts_and_settings_saves() {
+        let path = temporary_path("label-visibility");
+        let store = PreferencesStore::open(path.clone());
+        store
+            .set_label_visibility(1, &[change(9, Some(false)), change(4, Some(true))])
+            .await
+            .expect("choose");
+        store
+            .set_label_visibility(2, &[change(4, Some(false))])
+            .await
+            .expect("choose in another account");
+        // Choosing again replaces the earlier choice for that label.
+        store
+            .set_label_visibility(1, &[change(9, Some(true))])
+            .await
+            .expect("change my mind");
+        let shown = |account_id, mailbox_id, shown| LabelVisibility {
+            account_id,
+            mailbox_id,
+            shown,
+        };
+        let expected = vec![shown(1, 4, true), shown(1, 9, true), shown(2, 4, false)];
+        assert_eq!(store.current().label_visibility, expected);
+        assert_eq!(
+            PreferencesStore::open(path.clone())
+                .current()
+                .label_visibility,
+            expected
+        );
+
+        // The settings screen sends what it loaded earlier, which may be stale.
+        store
+            .replace(Preferences {
+                compact: true,
+                ..Preferences::default()
+            })
+            .await
+            .expect("save preferences");
+        assert_eq!(store.current().label_visibility, expected);
+
+        store
+            .set_label_visibility(1, &[change(4, None), change(9, None)])
+            .await
+            .expect("back to the default rule");
+        assert_eq!(store.current().label_visibility, vec![shown(2, 4, false)]);
+        remove(&path);
+    }
+
+    #[tokio::test]
+    async fn open_folders_are_remembered_per_account_and_bounded() {
+        let path = temporary_path("expanded-folders");
+        let store = PreferencesStore::open(path.clone());
+        store
+            .set_folder_expanded(1, "Clients", true)
+            .await
+            .expect("open");
+        store
+            .set_folder_expanded(1, "Clients", true)
+            .await
+            .expect("again");
+        store
+            .set_folder_expanded(2, "Clients", true)
+            .await
+            .expect("open in another account");
+        assert_eq!(store.current().expanded_folders.len(), 2);
+        assert_eq!(
+            PreferencesStore::open(path.clone())
+                .current()
+                .expanded_folders
+                .len(),
+            2
+        );
+        store
+            .replace(Preferences::default())
+            .await
+            .expect("save preferences");
+        assert_eq!(store.current().expanded_folders.len(), 2);
+        store
+            .set_folder_expanded(1, "Clients", false)
+            .await
+            .expect("close");
+        store
+            .set_folder_expanded(1, "Never opened", false)
+            .await
+            .expect("closing an unknown folder changes nothing");
+        assert_eq!(store.current().expanded_folders.len(), 1);
+
+        assert_eq!(
+            store.set_folder_expanded(1, "", true).await,
+            Err(PreferencesError::InvalidPreferences)
+        );
+        assert_eq!(
+            store.set_folder_expanded(1, "bad\npath", true).await,
+            Err(PreferencesError::InvalidPreferences)
+        );
+        for index in 0..MAX_EXPANDED_FOLDERS - 1 {
+            store
+                .set_folder_expanded(3, &format!("Folder {index}"), true)
+                .await
+                .expect("open");
+        }
+        assert_eq!(
+            store.set_folder_expanded(3, "One too many", true).await,
+            Err(PreferencesError::InvalidPreferences)
         );
         remove(&path);
     }

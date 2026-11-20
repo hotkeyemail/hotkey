@@ -93,6 +93,8 @@ pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             preference_storage::save_preferences,
             preference_storage::set_last_viewed_account,
             preference_storage::set_account_collapsed,
+            preference_storage::set_label_visibility,
+            preference_storage::set_folder_expanded,
             search::search_mail,
             search::rebuild_search_index,
             shortcuts::load_shortcuts,

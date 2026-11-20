@@ -172,6 +172,14 @@ export const commands = {
 	 *  not know is refused, except to unfold it, so a removed account's entry can be cleared.
 	 */
 	setAccountCollapsed: (accountId: number, collapsed: boolean, options?: InvokeOptions) => typedError<null, PreferencesError>(__TAURI_INVOKE("set_account_collapsed", { accountId, collapsed }, options)),
+	/**
+	 *  Remembers which of an account's labels the person shows or hides. An account the
+	 *  engine does not know is refused, so a removed account leaves no stale choices behind
+	 *  it, except that returning labels to the default rule is always accepted.
+	 */
+	setLabelVisibility: (accountId: number, changes: LabelVisibilityChange_Deserialize[], options?: InvokeOptions) => typedError<null, PreferencesError>(__TAURI_INVOKE("set_label_visibility", { accountId, changes }, options)),
+	/**  Remembers whether a folder of an account's label tree is open. */
+	setFolderExpanded: (accountId: number, path: string, expanded: boolean, options?: InvokeOptions) => typedError<null, PreferencesError>(__TAURI_INVOKE("set_folder_expanded", { accountId, path, expanded }, options)),
 	searchMail: (request: SearchRequest_Deserialize, options?: InvokeOptions) => typedError<SearchResponse_Serialize, CommandError>(__TAURI_INVOKE("search_mail", { request }, options)),
 	/**
 	 *  Recreates the account's search index from its stored messages. The index is
@@ -413,8 +421,15 @@ export type ConversationScope = ConversationScope_Serialize | ConversationScope_
 export type ConversationScope_Deserialize = 
 /**  One account's mailbox; its Inbox when `mailbox_id` is absent. */
 { kind: "mailbox"; accountId: number; mailboxId?: number | null } | 
+/**
+ *  One account's label by path, with the labels nested under it: a folder that may
+ *  exist only because a label below it does.
+ */
+{ kind: "folder"; accountId: number; path: string } | 
 /**  The Inbox of every account, merged. */
 { kind: "unifiedInbox" } | 
+/**  One inbox category of every account that has it, merged. */
+{ kind: "unifiedCategory"; category: MailboxCategory } | 
 /**  One role of every account that has it, merged: the grouped sidebar's folders. */
 { kind: "unifiedRole"; role: MailboxRole };
 
@@ -422,8 +437,15 @@ export type ConversationScope_Deserialize =
 export type ConversationScope_Serialize = 
 /**  One account's mailbox; its Inbox when `mailbox_id` is absent. */
 { kind: "mailbox"; accountId: number; mailboxId: number | null } | 
+/**
+ *  One account's label by path, with the labels nested under it: a folder that may
+ *  exist only because a label below it does.
+ */
+{ kind: "folder"; accountId: number; path: string } | 
 /**  The Inbox of every account, merged. */
 { kind: "unifiedInbox" } | 
+/**  One inbox category of every account that has it, merged. */
+{ kind: "unifiedCategory"; category: MailboxCategory } | 
 /**  One role of every account that has it, merged: the grouped sidebar's folders. */
 { kind: "unifiedRole"; role: MailboxRole };
 
@@ -570,6 +592,12 @@ export type EmailAddress_Serialize = {
 	address: string,
 };
 
+/**  A folder of an account's label tree the person left open. Folders start closed. */
+export type ExpandedFolder = {
+	accountId: number,
+	path: string,
+};
+
 export type Folder = "inbox" | "archive" | "trash" | 
 /**  Moving to Spam; moving to the Inbox marks a message as not spam. */
 "spam";
@@ -585,6 +613,31 @@ export type InboxRequest = {
 export type IntegrationError = { kind: "installedAppRequired" } | { kind: "startupUnavailable" } | { kind: "startupUpdateFailed" } | { kind: "startupUnconfirmed" } | { kind: "notificationSettingsUnavailable" } | 
 /**  The address is not a web link, so it is not handed to the system. */
 { kind: "linkNotOpenable" } | { kind: "browserUnavailable" };
+
+/**
+ *  A person's choice to show or hide one label, against the default rule. Keyed by the
+ *  mailbox the engine keeps for the provider's label, so a rename keeps it.
+ */
+export type LabelVisibility = {
+	accountId: number,
+	mailboxId: number,
+	shown: boolean,
+};
+
+/**  One label's show or hide choice. `shown: None` returns it to the default rule. */
+export type LabelVisibilityChange = LabelVisibilityChange_Serialize | LabelVisibilityChange_Deserialize;
+
+/**  One label's show or hide choice. `shown: None` returns it to the default rule. */
+export type LabelVisibilityChange_Deserialize = {
+	mailboxId: number,
+	shown?: boolean | null,
+};
+
+/**  One label's show or hide choice. `shown: None` returns it to the default rule. */
+export type LabelVisibilityChange_Serialize = {
+	mailboxId: number,
+	shown: boolean | null,
+};
 
 /**
  *  What the three lanes of the request budget have done: the person's own work,
@@ -614,6 +667,15 @@ export type MailCoverage = "notStarted" | "recentHeaders" | "history" | "complet
 /**  A label or folder name is the person's own text: no `Debug`. */
 export type Mailbox = Mailbox_Serialize | Mailbox_Deserialize;
 
+/**  The inbox tabs a provider exposes as labels. */
+export type MailboxCategory = "personal" | "social" | "promotions" | "updates" | "forums";
+
+/**
+ *  What a mailbox without a role is: the person's own label or one of the provider's
+ *  bookkeeping labels, which the interface presents with its own icon and color.
+ */
+export type MailboxKind = { kind: "label" } | { kind: "category"; category: MailboxCategory } | { kind: "star"; color: MailboxStarColor } | { kind: "important" } | { kind: "chat" };
+
 /**
  *  Which page of which mailbox to read. Like inbox pages, cursors are opaque strings
  *  Rust returned with an earlier page of the same account.
@@ -631,6 +693,9 @@ export type MailboxRole = "inbox" | "sent" | "drafts" | "trash" | "spam" | "arch
 /**  Every message, such as Gmail's "All Mail". */
 "all" | "starred";
 
+/**  The color of a star. */
+export type MailboxStarColor = "yellow" | "orange" | "red" | "purple" | "blue" | "green";
+
 export type MailboxUnreadCount = {
 	mailboxId: number,
 	/**  Conversations with at least one unread message. */
@@ -643,6 +708,9 @@ export type Mailbox_Deserialize = {
 	name: string,
 	/**  `None` for the account's own labels and folders. */
 	role?: MailboxRole | null,
+	kind: MailboxKind,
+	/**  The provider's color for the label, as `#rrggbb`. */
+	color?: string | null,
 };
 
 /**  A label or folder name is the person's own text: no `Debug`. */
@@ -651,6 +719,9 @@ export type Mailbox_Serialize = {
 	name: string,
 	/**  `None` for the account's own labels and folders. */
 	role: MailboxRole | null,
+	kind: MailboxKind,
+	/**  The provider's color for the label, as `#rrggbb`. */
+	color: string | null,
 };
 
 /**  A list row. It never carries the body: the reader asks for one message by ID. */
@@ -913,6 +984,16 @@ export type Preferences_Deserialize = {
 	 *  saving the settings never changes it.
 	 */
 	collapsedAccounts?: number[],
+	/**
+	 *  Labels the person chose to show or hide against the default rule. Set by
+	 *  `set_label_visibility`; saving the settings never changes it.
+	 */
+	labelVisibility?: LabelVisibility[],
+	/**
+	 *  Open folders of the label tree. Set by `set_folder_expanded`; saving the
+	 *  settings never changes it.
+	 */
+	expandedFolders?: ExpandedFolder[],
 	undoWindowSeconds: number,
 	pollIntervalSeconds: number,
 	uncertainRecheckSeconds: number,
@@ -946,6 +1027,16 @@ export type Preferences_Serialize = {
 	 *  saving the settings never changes it.
 	 */
 	collapsedAccounts: number[],
+	/**
+	 *  Labels the person chose to show or hide against the default rule. Set by
+	 *  `set_label_visibility`; saving the settings never changes it.
+	 */
+	labelVisibility: LabelVisibility[],
+	/**
+	 *  Open folders of the label tree. Set by `set_folder_expanded`; saving the
+	 *  settings never changes it.
+	 */
+	expandedFolders: ExpandedFolder[],
 	undoWindowSeconds: number,
 	pollIntervalSeconds: number,
 	uncertainRecheckSeconds: number,

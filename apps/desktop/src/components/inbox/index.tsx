@@ -331,13 +331,13 @@ function Inbox({
   const createLabelFor = async (name: string): Promise<string | null> => {
     try {
       const mailboxId = await createLabel.mutateAsync({ accountId: selectedAccountId, name });
-      toggleLabel({ id: mailboxId, name: name.trim(), role: null }, true);
+      toggleLabel({ id: mailboxId, name: name.trim() }, true);
       return null;
     } catch (error) {
       return describeError(error);
     }
   };
-  const toggleLabel = (label: Mailbox_Serialize, apply: boolean) =>
+  const toggleLabel = (label: Pick<Mailbox_Serialize, "id" | "name">, apply: boolean) =>
     void organizeSelected(
       apply
         ? { kind: "addLabel", mailboxId: label.id }
