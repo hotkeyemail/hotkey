@@ -14,7 +14,7 @@
 
 ## Architecture
 
-- The framework-independent Rust engine owns mail state and rules. Keep provider identifiers and protocol behavior in adapters. Desktop Rust owns IPC, OS integration and preference persistence. Add shared crates only for concrete boundaries.
+- The framework-independent Rust engine owns mail state and rules. Keep provider identifiers and protocol behavior in adapters. Desktop Rust owns IPC, OS integration and the mapping from settings to the engine. The `dotfiles` crate owns the user-editable config files: schemas, validation, persistence and path rules, with no Tauri or async runtime. Add shared crates only for concrete boundaries.
 - Desktop `routes/` owns validated navigation, loaders and screen composition. Use TanStack Router's shared loading, error and not-found defaults in `lib/router`. Retry reloads failed data and resets render errors.
 - Desktop `components/` owns presentation. Put reusable logic in named `lib/` folders with colocated tests and helpers. Import the module folder. Organize by responsibility and keep entry points small.
 - TanStack Query caches Rust snapshots. React owns UI state and edits awaiting acknowledgment. Show drafts as saved only after `save_draft` succeeds. Rust owns the shortcut schema, and `lib/shortcuts` owns browser key-event policy.
