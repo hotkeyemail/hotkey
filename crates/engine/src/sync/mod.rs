@@ -58,10 +58,11 @@ impl Engine {
     ) -> Result<(), Error> {
         let _membership = self.membership.lock().await;
         let store = self.find_account(account)?.store_or_unavailable()?;
-        self.stop_sync(account).await;
+        self.stop_worker(account).await;
+        let mut workers = self.workers.lock().await;
         let settings = self.latest_sync_settings().unwrap_or(settings);
         let worker = Worker::spawn(account, store, provider, settings, observer);
-        self.workers.lock().await.insert(account, worker);
+        workers.insert(account, worker);
         Ok(())
     }
 
@@ -84,6 +85,12 @@ impl Engine {
 
     /// Stops the account's worker, if any, and waits for it. Local mail stays.
     pub async fn stop_sync(&self, account: AccountId) {
+        let _membership = self.membership.lock().await;
+        self.stop_worker(account).await;
+    }
+
+    /// Called with the membership lock held to serialize worker replacement.
+    pub(crate) async fn stop_worker(&self, account: AccountId) {
         let worker = self.workers.lock().await.remove(&account);
         if let Some(worker) = worker {
             worker.stop().await;
@@ -143,11 +150,12 @@ impl Engine {
     /// changes.
     pub async fn update_sync_settings(&self, settings: SyncSettings) -> Result<(), SyncFailure> {
         pass::validate(settings)?;
+        let workers = self.workers.lock().await;
         *self
             .updated_sync_settings
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(settings);
-        for worker in self.workers.lock().await.values() {
+        for worker in workers.values() {
             worker.update_settings(settings);
         }
         Ok(())

@@ -166,7 +166,7 @@ impl Engine {
     pub async fn remove_account(&self, id: AccountId) -> Result<(), Error> {
         let _membership = self.membership.lock().await;
         // Serialize worker startup with removal and stop before closing the store.
-        self.stop_sync(id).await;
+        self.stop_worker(id).await;
         let removed = self.accounts_mut()?.remove(&id);
         if let Some(store) = removed.and_then(|open| open.store.clone()) {
             let _synchronization = store.synchronization.lock().await;
@@ -186,6 +186,9 @@ impl Engine {
         let deadline = tokio::time::Instant::now() + grace;
         let _membership = self.membership.lock().await;
         let workers = std::mem::take(&mut *self.workers.lock().await);
+        for worker in workers.values() {
+            worker.request_stop();
+        }
         for worker in workers.into_values() {
             worker.stop_by(deadline).await;
         }

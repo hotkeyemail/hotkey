@@ -140,24 +140,29 @@ impl Worker {
         !self.task.is_finished()
     }
 
+    /// Signals cancellation without waiting on the worker.
+    pub(crate) fn request_stop(&self) {
+        self.stop.send_replace(true);
+    }
+
     /// Stops the worker and waits for it, so its store can be closed safely.
-    pub(crate) async fn stop(self) {
+    pub(crate) async fn stop(mut self) {
+        self.request_stop();
         // An error means the worker already ended, which is what we want.
-        let _ = self.stop.send(true);
-        let _ = self.task.await;
+        let _ = (&mut self.task).await;
     }
 
     /// Like [`Worker::stop`], but gives up at `deadline` and aborts the task. A
     /// pass interrupted this way is safe: every write is a transaction and the
     /// next start resumes from the saved checkpoints.
     pub(crate) async fn stop_by(mut self, deadline: Instant) {
-        let _ = self.stop.send(true);
+        self.request_stop();
         if tokio::time::timeout_at(deadline, &mut self.task)
             .await
             .is_err()
         {
             self.task.abort();
-            let _ = self.task.await;
+            let _ = (&mut self.task).await;
         }
     }
 
@@ -169,6 +174,14 @@ impl Worker {
         observer: SyncObserver,
     ) -> Self {
         spawn_worker(account, store, provider, settings, observer)
+    }
+}
+
+impl Drop for Worker {
+    fn drop(&mut self) {
+        // Dropping a join handle detaches its task. If a caller drops the engine
+        // or cancels a shutdown mid-wait, synchronization still has to stop.
+        self.task.abort();
     }
 }
 
