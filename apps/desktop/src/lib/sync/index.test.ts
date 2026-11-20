@@ -90,7 +90,7 @@ test("the first download explains that the mailbox is not complete yet", () => {
   );
   expect(indicator.state).toBe("working");
   expect(indicator.summary).toBe("Setting up your mailbox");
-  expect(indicator.label).toContain("1,240 messages listed so far");
+  expect(indicator.label).toContain(`${(1240).toLocaleString()} messages listed so far`);
 });
 
 test("the summary does not change as the last pass ages", () => {
