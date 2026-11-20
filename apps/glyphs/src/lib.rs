@@ -4,10 +4,14 @@
 //! be logged or recorded in metrics.
 
 pub mod bimi;
+pub mod cache;
+pub mod clock;
 pub mod dmarc;
 pub mod dns;
 pub mod domain;
 pub mod fetch;
+pub mod limits;
+pub mod metrics;
 mod providers;
 pub mod raster;
 pub mod site;
