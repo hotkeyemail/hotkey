@@ -92,12 +92,17 @@ export function ShortcutEditor() {
     next.overrides[next.preset][recording] = [
       ...new Set([...effectiveBindings(next, recording), captured]),
     ];
-    removals.current.delete(`${next.preset}:${recording}`);
     const problems = validateBindings(next);
     if (problems.length) {
       setNoticeError(true);
       setNotice(problems.join(" "));
       return;
+    }
+    removals.current.delete(`${next.preset}:${recording}`);
+    if (reassign) {
+      for (const conflict of conflicts) {
+        removals.current.delete(`${next.preset}:${conflict}`);
+      }
     }
     setNoticeError(false);
     setDraft(next);
@@ -167,6 +172,7 @@ export function ShortcutEditor() {
     try {
       const saved = await shortcuts.save(draft, [...removals.current.values()]);
       if (saved) {
+        setDraft(saved);
         removals.current.clear();
         setNotice("Shortcuts saved on this device.");
       }

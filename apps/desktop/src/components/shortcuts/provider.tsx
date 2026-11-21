@@ -40,7 +40,7 @@ type Shortcuts = {
   config: Config;
   issues: string[];
   pending: string[];
-  save: (config: Config, removals?: ShortcutOverrideRemoval[]) => Promise<boolean>;
+  save: (config: Config, removals?: ShortcutOverrideRemoval[]) => Promise<Config | null>;
   label: (id: CommandId) => string;
   execute: (id: ActionId) => void;
   context: Context;
@@ -289,26 +289,26 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
   }, [location.pathname, ui.overlay, config, accountId]);
   const save = async (next: Config, removals: ShortcutOverrideRemoval[] = []) => {
     if (saving.current) {
-      return false;
+      return null;
     }
     const errors = configurationIssues(next);
     if (errors.length) {
       setIssues(errors);
-      return false;
+      return null;
     }
     saving.current = true;
     try {
-      // On success the cached configuration, and so `config`, becomes `next`.
-      await saveShortcuts.mutateAsync({ config: next, removals });
+      // Rust may merge outside edits; return the acknowledged configuration to editors.
+      const state = await saveShortcuts.mutateAsync({ config: next, removals });
       setIssues([]);
-      return true;
+      return state.config;
     } catch (error) {
       if (error instanceof DesktopTransportError) {
         setIssues([`${error.message} Your active shortcuts have not changed.`]);
       } else {
         setIssues([describeError(error)]);
       }
-      return false;
+      return null;
     } finally {
       saving.current = false;
     }
