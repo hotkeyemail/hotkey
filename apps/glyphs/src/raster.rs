@@ -43,9 +43,14 @@ impl fmt::Display for RasterError {
 impl std::error::Error for RasterError {}
 
 fn reader(bytes: &[u8]) -> Result<ImageReader<Cursor<&[u8]>>, RasterError> {
-    let reader = ImageReader::new(Cursor::new(bytes))
+    let mut reader = ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
         .map_err(|_| RasterError::Undecodable)?;
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(MAX_SIDE);
+    limits.max_image_height = Some(MAX_SIDE);
+    limits.max_alloc = Some(MAX_ALLOC_BYTES);
+    reader.limits(limits);
     match reader.format() {
         Some(ImageFormat::Png | ImageFormat::Ico | ImageFormat::Jpeg | ImageFormat::WebP) => {
             Ok(reader)
@@ -66,13 +71,7 @@ pub fn decode_bitmap(bytes: &[u8]) -> Result<RgbaImage, RasterError> {
     if u64::from(width) * u64::from(height) > MAX_PIXELS {
         return Err(RasterError::TooLarge);
     }
-    let mut limits = Limits::default();
-    limits.max_image_width = Some(MAX_SIDE);
-    limits.max_image_height = Some(MAX_SIDE);
-    limits.max_alloc = Some(MAX_ALLOC_BYTES);
-    let mut reader = reader(bytes)?;
-    reader.limits(limits);
-    reader
+    reader(bytes)?
         .decode()
         .map(|decoded| decoded.to_rgba8())
         .map_err(|_| RasterError::Undecodable)
@@ -200,7 +199,12 @@ mod tests {
         let fitted = fit_to_canvas(&source);
         let edge_alpha_pixels = fitted
             .pixels()
-            .filter(|pixel| pixel[3] >= 64 && pixel[3] < 255);
+            .filter(|pixel| pixel[3] >= 64 && pixel[3] < 255)
+            .collect::<Vec<_>>();
+        assert!(
+            !edge_alpha_pixels.is_empty(),
+            "fixture must produce partial-alpha edges"
+        );
         for pixel in edge_alpha_pixels {
             assert!(
                 pixel[0] > 200,
