@@ -258,7 +258,13 @@ fn merge_array(old: &toml_edit::Array, new: &toml_edit::Array) -> toml_edit::Arr
         if last_old_position == old.len().checked_sub(1) && last_old_position.is_some() {
             let trailing = old.trailing().as_str().unwrap_or("");
             if trailing.contains('#') {
-                formatted.decor_mut().set_prefix(trailing);
+                let prefix = formatted
+                    .decor()
+                    .prefix()
+                    .and_then(|prefix| prefix.as_str())
+                    .unwrap_or("");
+                let combined = format!("{trailing}{prefix}");
+                formatted.decor_mut().set_prefix(combined);
                 merged.set_trailing(if trailing.contains('\n') { "\n" } else { "" });
             }
         }
@@ -329,6 +335,29 @@ mod tests {
 
     fn doc(text: &str) -> DocumentMut {
         parse(text).expect("valid fixture")
+    }
+
+    #[test]
+    fn reordering_bindings_keeps_both_the_moved_and_existing_prefix_comments() {
+        let mut document = doc(
+            "[overrides.default]\ncompose = [\n    # comment for a\n    \"a\",\n    \"b\", # comment after b\n]\n",
+        );
+        merge(
+            &mut document,
+            &doc("[overrides.default]\ncompose = [\"b\", \"a\"]\n"),
+            &doc(""),
+            SCHEMA,
+        );
+        let text = document.to_string();
+        assert!(text.contains("# comment for a"), "{text}");
+        assert!(text.contains("# comment after b"), "{text}");
+        #[derive(serde::Deserialize)]
+        struct Settings {
+            overrides:
+                std::collections::BTreeMap<String, std::collections::BTreeMap<String, Vec<String>>>,
+        }
+        let saved: Settings = deserialize(&text).expect("valid edited file");
+        assert_eq!(saved.overrides["default"]["compose"], vec!["b", "a"]);
     }
 
     #[test]
