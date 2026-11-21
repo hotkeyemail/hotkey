@@ -416,6 +416,20 @@ polling. Record remaining limitations before inviting testers.
   domains or IPs, cacheable). See
   [the decision](decisions.md#glyphs-the-sender-icon-server--2026-11-20).
 
+### Update server
+
+Design: [update-server-design.md](update-server-design.md). It depends on the
+packaging and signing decision under Release preparation.
+
+- [x] Design the update protocol, offer rules and release metadata.
+- [x] `apps/updater` catalog model: semver, channels, platforms, required intermediates
+  and offer rules.
+- [x] Bounded manifest decoding and Tauri wire response.
+- [x] HTTP serving, sequential HTTPS polling, stale-catalog handling and request limits.
+- [ ] Production proxy privacy/resource-limit acceptance and live updater verification.
+- [ ] Desktop updater integration and the "Check for updates" command.
+- [ ] Release pipeline: updater artifacts, signing and manifest publishing.
+
 ### Glyphs sender icon server
 
 Design: [glyphs-design.md](glyphs-design.md). Dependencies are proposed in
