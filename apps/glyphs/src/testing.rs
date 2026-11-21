@@ -120,14 +120,20 @@ impl FakeFetcher {
 
 impl Fetcher for FakeFetcher {
     async fn get(&self, url: &Url, limit: BodyLimit) -> Result<Fetched, FetchError> {
+        let gate = guard(&self.gate).clone();
+        let notified = gate.as_ref().map(|gate| gate.notified());
+        // Register before publishing the call so notify_waiters cannot be lost.
+        tokio::pin!(notified);
+        if let Some(wait) = notified.as_mut().as_pin_mut() {
+            wait.enable();
+        }
         guard(&self.calls).push(url.as_str().to_owned());
         let delay = *guard(&self.delay);
         if !delay.is_zero() {
             tokio::time::sleep(delay).await;
         }
-        let gate = guard(&self.gate).clone();
-        if let Some(gate) = gate {
-            gate.notified().await;
+        if let Some(wait) = notified.as_mut().as_pin_mut() {
+            wait.await;
         }
         let response = guard(&self.responses).get(url.as_str()).cloned();
         match response {
