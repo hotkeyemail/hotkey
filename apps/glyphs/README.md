@@ -1,0 +1,80 @@
+# Glyphs
+
+A small server that turns a sender's domain into a safe 128×128 PNG logo for the
+message list and reader. It looks for a BIMI logo first, then the domain's own site icon,
+and answers `404` when there is nothing good, so the client keeps its monogram. The design
+and its privacy rules are in [the design](../../docs/glyphs-design.md); the decision is in
+[the record](../../docs/decisions.md#glyphs-the-sender-icon-server--2026-11-20).
+
+This crate is the **server only**. The desktop client, its Privacy toggle and the avatar UI
+are separate work, and nothing here is deployed.
+
+## Run it locally
+
+```sh
+cargo run -p hotkey-glyphs
+curl -A "Hotkey Email/1.0" -o github.png http://127.0.0.1:8080/v1/github.com
+open http://127.0.0.1:8081/          # the anonymous metrics dashboard
+```
+
+No account or credentials are needed. By default both listeners bind to loopback. Requests
+must carry a `Hotkey Email/<version>` User-Agent; anything else gets `403`. That is a
+courtesy filter, not a security boundary.
+
+On Linux, building and running needs the OpenSSL development package, as the Gmail adapter
+does. If the system DNS configuration cannot be read (a scoped link-local resolver such as
+`fe80::1%en0` breaks the reader), name the resolvers explicitly:
+`GLYPHS_DNS_SERVERS=1.1.1.1,8.8.8.8`.
+
+## API
+
+`GET /v1/{domain}` returns the PNG (`200`, with `Content-Location` naming the domain it was
+found for), `404` for no icon, `400` for a name that is not a public DNS name, `403` for a
+wrong User-Agent, `429` over the rate limit, and `503` for a transient failure. Only the
+`200` and `404` answers are cacheable. Send internationalized names in their ASCII
+(punycode) form; percent-encoded names are refused.
+
+Behind a reverse proxy, every request arrives from the proxy's address. Set
+`GLYPHS_TRUSTED_PROXY_HEADER` (for example `X-Forwarded-For`, whose last value the proxy
+appends) or the rate limit will treat all clients as one. When enabled, the public listener
+must accept connections only from the trusted TLS proxy (use loopback or firewall
+isolation). Direct clients can spoof this header and bypass per-client limits.
+
+## Configuration
+
+Every setting is an environment variable, or the matching flag (`GLYPHS_OPS_BIND` is
+`--ops-bind`; flags win). Put secrets in the environment, because flags are visible to other
+users on the host.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `GLYPHS_BIND` | `127.0.0.1:8080` | Public listener. Run it behind a TLS proxy. |
+| `GLYPHS_OPS_BIND` | `127.0.0.1:8081` | Ops listener: `/healthz`, `/metrics`, dashboard. |
+| `GLYPHS_OPS_TOKEN` | none | Bearer token for `/metrics`, at least 16 characters. **Required** for a non-loopback ops address; the server refuses to start without it. |
+| `GLYPHS_CLIENT_PRODUCT` | `Hotkey Email/` | Required `User-Agent` prefix. Forks change it. |
+| `GLYPHS_CONTACT_URL` | none | Shown in the outbound `User-Agent`. |
+| `GLYPHS_TRUSTED_PROXY_HEADER` | none | Header whose last value is the client address. Requires public-listener isolation so only the trusted TLS proxy can connect. |
+| `GLYPHS_DNS_SERVERS` | system | Comma-separated resolver addresses. |
+| `GLYPHS_CACHE_MAX_ENTRIES`, `GLYPHS_CACHE_MAX_MB` | 50,000, 256 | Bounds of each in-memory cache. |
+| `GLYPHS_RATE_PER_MINUTE`, `GLYPHS_RATE_TRACKED_CLIENTS` | 120, 100,000 | Per-client limit. |
+| `GLYPHS_MAX_CONCURRENT_LOOKUPS`, `GLYPHS_MAX_CONNECTIONS` | 32, 1,024 | Upstream budget and connections per listener. |
+| `GLYPHS_FETCH_CONNECT_SECS`, `GLYPHS_FETCH_TOTAL_SECS`, `GLYPHS_DNS_TIMEOUT_SECS` | 3, 5, 3 | Outbound timeouts. |
+
+## Privacy cost
+
+The operator of a Glyphs server can see which sender domains a client asks about and the
+client's network address. This server never logs domains or client addresses, records
+neither in metrics, and keeps no account or mailbox. Metrics are a closed set of counters with
+no per-domain or per-client series, so they are anonymous by construction. Anyone running
+the official instance for Hotkey users must say this plainly in the client's Privacy settings.
+
+## Tests
+
+```sh
+cargo test -p hotkey-glyphs
+```
+
+All ordinary tests use fake DNS and fetch providers, a manual clock, and loopback sockets;
+none touches the internet. The production transport is covered against a local server, and
+the HTTP front end over real sockets. A live check against real sites is manual and opt-in:
+run the server as above and request a few well-known domains.

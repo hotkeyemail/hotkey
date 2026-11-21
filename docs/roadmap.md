@@ -64,9 +64,10 @@ establishing a delivery sequence.
   formatting, provide a plain-text fallback and handle inline CID images (implemented). Verify
   native rendering and isolation with representative and hostile fixtures.
 - [ ] **Sender logo / BIMI in the header:** replace the monogram when an appropriate
-  logo is available, with a monogram fallback. Decide the source, BIMI trust policy,
-  caching and Privacy control before implementation. The removed Google favicon
-  service is not approved again by this request.
+  logo is available, with a monogram fallback. The source is the Glyphs server (BIMI,
+  then the site's own icon), decided on 2026-11-20 with an opt-out Privacy control; see
+  [the design](glyphs-design.md) and the M3 Glyphs items. The removed Google favicon
+  service is not approved again. The desktop client, toggle and avatar are not built.
 - [x] **Archive and send toasts:** fix notices that never disappear. Define a
   bounded lifetime, dismiss behavior and replacement/cleanup on repeated actions
   and navigation. Preserve the engine's undo deadline; dismissing a toast must
@@ -410,10 +411,34 @@ polling. Record remaining limitations before inviting testers.
   self-hosted builds disable the relay and poll.
 - [ ] Document the relay's privacy cost and local development setup.
 - [ ] Deploy `relay.hotkey.email` as a free optional service.
-- [ ] Select a source for the requested header logos / BIMI: the Google favicon lookup was removed
-  (see "Structured senders, snippets and the reader"). A Hotkey relay endpoint (open
-  source, no logging of domains or IPs, cacheable so the relay sees each domain once)
-  or BIMI are the candidates; either needs its own decision and a Privacy setting.
+- [x] Select a source for the requested header logos / BIMI: decided on 2026-11-20 as the
+  separate open-source Glyphs server (BIMI, then the site's own icon, no logging of
+  domains or IPs, cacheable). See
+  [the decision](decisions.md#glyphs-the-sender-icon-server--2026-11-20).
+
+### Glyphs sender icon server
+
+Design: [glyphs-design.md](glyphs-design.md). Dependencies are proposed in
+[glyphs-dependencies.md](glyphs-dependencies.md) and need explicit approval first.
+
+- [x] `apps/glyphs` in Rust: domain validation, mailbox-provider list, DMARC and BIMI
+  lookup, SVG Tiny PS validation and rasterization, site-icon discovery, 128×128 PNG
+  normalization, bounded in-memory cache, outbound SSRF limits, the `Hotkey Email/`
+  User-Agent wall and rate limiting, tested with fake DNS, fetcher and clock. Implemented
+  on 2026-11-21; a manual run against real sites worked for BIMI and site icons.
+- [x] Ops listener: health, anonymous aggregate metrics and the dashboard, loopback by
+  default and token-protected otherwise.
+- [x] Document the privacy cost, configuration and local run instructions
+  ([app README](../apps/glyphs/README.md)).
+- [ ] Desktop client: fetcher and cache, an opt-out Privacy toggle with onboarding
+  disclosure, showing an icon only for messages that passed authentication, and the
+  avatar UI. Needs its own decisions (where it fetches from, the CSP or IPC path).
+- [ ] Deploy Glyphs (host, TLS proxy, optional CDN and public domain).
+- [ ] Later: VMC/CMC certificate verification, SVG site icons, a persisted cache.
+- [ ] Parked: Gravatar for personal addresses. It keys on a hash of the **full address**,
+  so a third party would learn a per-person identifier and not only a company domain.
+  It needs its own privacy decision and setting, and probably a different path from
+  Glyphs.
 
 ### Release preparation
 

@@ -1,0 +1,277 @@
+//! Finding a site's icon: tokenize the page head for `<link rel=icon>` candidates.
+
+use std::cell::RefCell;
+
+use html5ever::tendril::StrTendril;
+use html5ever::tokenizer::{
+    BufferQueue, TagKind, Token, TokenSink, TokenSinkResult, Tokenizer, TokenizerOpts,
+};
+use url::Url;
+
+/// How many candidate URLs one lookup may try.
+pub const MAX_CANDIDATES: usize = 4;
+/// `apple-touch-icon` without `sizes` is conventionally 180 px.
+const APPLE_DEFAULT_SIZE: u32 = 180;
+
+struct RawLink {
+    href: String,
+    declared: u32,
+}
+
+#[derive(Default)]
+struct Collector {
+    links: RefCell<Vec<RawLink>>,
+    base: RefCell<Option<String>>,
+}
+
+/// The largest edge declared by a `sizes` value such as `32x32 180x180`. `any` is 0.
+fn declared_size(sizes: &str) -> u32 {
+    sizes
+        .split_whitespace()
+        .filter_map(|token| {
+            let (width, height) = token.split_once(['x', 'X'])?;
+            Some(width.parse::<u32>().ok()?.min(height.parse::<u32>().ok()?))
+        })
+        .max()
+        .unwrap_or(0)
+}
+
+impl Collector {
+    fn consider_link(&self, attrs: &[(String, String)]) {
+        let get = |name: &str| {
+            attrs
+                .iter()
+                .find(|(key, _)| key == name)
+                .map(|(_, value)| value.as_str())
+        };
+        let (Some(rel), Some(href)) = (get("rel"), get("href")) else {
+            return;
+        };
+        let rel = rel.to_ascii_lowercase();
+        let tokens: Vec<&str> = rel.split_whitespace().collect();
+        let apple = tokens
+            .iter()
+            .any(|token| matches!(*token, "apple-touch-icon" | "apple-touch-icon-precomposed"));
+        let icon = tokens.contains(&"icon");
+        if !(apple || icon) || href.trim().is_empty() {
+            return;
+        }
+        // Vector icons are not used; only BIMI logos are SVG.
+        let is_svg = get("type").is_some_and(|kind| kind.eq_ignore_ascii_case("image/svg+xml"))
+            || href
+                .split(['?', '#'])
+                .next()
+                .is_some_and(|path| path.to_ascii_lowercase().ends_with(".svg"));
+        if is_svg {
+            return;
+        }
+        let declared = match (get("sizes").map(declared_size), apple) {
+            (Some(size), _) if size > 0 => size,
+            (_, true) => APPLE_DEFAULT_SIZE,
+            _ => 0,
+        };
+        self.links.borrow_mut().push(RawLink {
+            href: href.trim().to_owned(),
+            declared,
+        });
+    }
+}
+
+impl TokenSink for Collector {
+    type Handle = ();
+
+    fn process_token(&self, token: Token, _line_number: u64) -> TokenSinkResult<()> {
+        if let Token::TagToken(tag) = token
+            && tag.kind == TagKind::StartTag
+        {
+            let name: &str = &tag.name;
+            if name == "script" {
+                return TokenSinkResult::RawData(html5ever::tokenizer::states::RawKind::ScriptData);
+            }
+            if name == "style" {
+                return TokenSinkResult::RawData(html5ever::tokenizer::states::RawKind::Rawtext);
+            }
+            if name == "link" || name == "base" {
+                let attrs: Vec<(String, String)> = tag
+                    .attrs
+                    .iter()
+                    .map(|attr| {
+                        (
+                            AsRef::<str>::as_ref(&attr.name.local).to_ascii_lowercase(),
+                            attr.value.to_string(),
+                        )
+                    })
+                    .collect();
+                if name == "link" {
+                    self.consider_link(&attrs);
+                } else if self.base.borrow().is_none()
+                    && let Some((_, href)) = attrs.iter().find(|(key, _)| key == "href")
+                {
+                    *self.base.borrow_mut() = Some(href.clone());
+                }
+            }
+        }
+        TokenSinkResult::Continue
+    }
+}
+
+fn is_fetchable(url: &Url) -> bool {
+    matches!(url.scheme(), "http" | "https")
+}
+
+/// Icon URLs to try for a page, best first, at most [`MAX_CANDIDATES`].
+///
+/// Candidates are ordered by their declared size, largest first, then the
+/// conventional `/apple-touch-icon.png` and `/favicon.ico` are appended when the
+/// page did not name them. `page` is the URL the HTML was finally served from.
+#[must_use]
+pub fn candidates(html: &[u8], page: &Url) -> Vec<Url> {
+    let collector = Collector::default();
+    let tokenizer = Tokenizer::new(collector, TokenizerOpts::default());
+    let queue = BufferQueue::default();
+    queue.push_back(StrTendril::from_slice(&String::from_utf8_lossy(html)));
+    let _ = tokenizer.feed(&queue);
+    tokenizer.end();
+    let collector = tokenizer.sink;
+
+    let base = collector
+        .base
+        .borrow()
+        .as_deref()
+        .and_then(|href| page.join(href).ok())
+        .filter(is_fetchable)
+        .unwrap_or_else(|| page.clone());
+    let mut links = collector.links.into_inner();
+    links.sort_by_key(|link| std::cmp::Reverse(link.declared));
+
+    let mut urls: Vec<Url> = Vec::new();
+    let mut push = |url: Url| {
+        if is_fetchable(&url) && !urls.contains(&url) {
+            urls.push(url);
+        }
+    };
+    for link in links {
+        if let Ok(url) = base.join(&link.href) {
+            push(url);
+        }
+    }
+    for conventional in ["/apple-touch-icon.png", "/favicon.ico"] {
+        if let Ok(url) = page.join(conventional) {
+            push(url);
+        }
+    }
+    urls.truncate(MAX_CANDIDATES);
+    urls
+}
+
+#[cfg(test)]
+mod tests {
+    use url::Url;
+
+    use super::{MAX_CANDIDATES, candidates, declared_size};
+
+    fn page() -> Url {
+        Url::parse("https://www.example.com/start/").expect("synthetic url")
+    }
+
+    fn found(html: &str) -> Vec<String> {
+        candidates(html.as_bytes(), &page())
+            .into_iter()
+            .map(|url| url.to_string())
+            .collect()
+    }
+
+    #[test]
+    fn orders_by_declared_size_then_adds_the_conventional_paths() {
+        let html = r#"<html><head>
+            <link rel="icon" href="/small.png" sizes="16x16">
+            <link rel="apple-touch-icon" href="/touch.png">
+            <link rel="shortcut icon" href="big.png" sizes="32x32 192x192">
+        </head></html>"#;
+        assert_eq!(
+            found(html),
+            vec![
+                "https://www.example.com/start/big.png",
+                "https://www.example.com/touch.png",
+                "https://www.example.com/small.png",
+                "https://www.example.com/apple-touch-icon.png",
+            ]
+        );
+    }
+
+    #[test]
+    fn falls_back_to_the_conventional_paths_when_the_page_names_none() {
+        assert_eq!(
+            found("<html><head><title>x</title></head></html>"),
+            vec![
+                "https://www.example.com/apple-touch-icon.png",
+                "https://www.example.com/favicon.ico"
+            ]
+        );
+        assert_eq!(found("not html at all \u{0}\u{1}").len(), 2);
+        assert_eq!(found("").len(), 2);
+    }
+
+    #[test]
+    fn skips_vector_masks_and_unrelated_links() {
+        let html = r##"<link rel="icon" type="image/svg+xml" href="/logo.svg">
+            <link rel="icon" href="/also.svg?v=2">
+            <link rel="mask-icon" href="/mask.svg" color="#000">
+            <link rel="stylesheet" href="/site.css">
+            <link rel="icon">
+            <link href="/norel.png">"##;
+        assert_eq!(
+            found(html),
+            vec![
+                "https://www.example.com/apple-touch-icon.png",
+                "https://www.example.com/favicon.ico"
+            ]
+        );
+    }
+
+    #[test]
+    fn honors_a_base_href_and_drops_non_http_schemes() {
+        let html = r#"<base href="https://cdn.example.net/assets/">
+            <link rel="icon" href="logo.png" sizes="64x64">
+            <link rel="icon" href="data:image/png;base64,AAAA" sizes="128x128">
+            <link rel="icon" href="javascript:alert(1)" sizes="256x256">"#;
+        let urls = found(html);
+        assert_eq!(urls[0], "https://cdn.example.net/assets/logo.png");
+        assert!(urls.iter().all(|url| url.starts_with("http")));
+        assert!(urls.contains(&"https://www.example.com/favicon.ico".to_owned()));
+    }
+
+    #[test]
+    fn deduplicates_and_caps_the_candidates() {
+        let mut html = String::new();
+        for index in 0..10 {
+            html.push_str(&format!(
+                r#"<link rel="icon" href="/i{index}.png" sizes="{}x{}">"#,
+                50 + index,
+                50 + index
+            ));
+        }
+        html.push_str(r#"<link rel="icon" href="/i9.png" sizes="59x59">"#);
+        let urls = found(&html);
+        assert_eq!(urls.len(), MAX_CANDIDATES);
+        assert_eq!(urls[0], "https://www.example.com/i9.png");
+        let unique: std::collections::HashSet<_> = urls.iter().collect();
+        assert_eq!(unique.len(), urls.len());
+    }
+
+    #[test]
+    fn reads_sizes_values() {
+        assert_eq!(declared_size("16x16 32x32"), 32);
+        assert_eq!(declared_size("any"), 0);
+        assert_eq!(declared_size("180x120"), 120);
+        assert_eq!(declared_size("axb"), 0);
+    }
+    #[test]
+    fn ignores_icon_markup_in_script_and_style_text() {
+        let page = Url::parse("https://brand.com/").expect("url");
+        let html = br#"<script>const example = '<link rel="icon" href="/fake.png" sizes="512x512">';</script><style>/* <link rel="icon" href="/fake-style.png" sizes="512x512"> */</style><link rel="icon" href="/real.png" sizes="128x128">"#;
+        let found = candidates(html, &page);
+        assert_eq!(found[0].path(), "/real.png");
+        assert!(found.iter().all(|url| !url.path().contains("fake")));
+    }
+}
