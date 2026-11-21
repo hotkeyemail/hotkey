@@ -2224,6 +2224,50 @@ Decisions made while building it:
   regression tests. This is a development check, not production acceptance: no deployment,
   load, hostile-site or long-running evidence exists yet.
 
+## Sender logos in the desktop client — 2026-11-21
+
+The Glyphs server is deployed as a prototype at `https://glyphs.fly.dev`, so the desktop
+client that the [Glyphs decision](#glyphs-the-sender-icon-server--2026-11-20) left open is
+built. The user chose the authentication gate and the Privacy placement below on
+2026-11-21 and approved the `ureq` scope in the desktop crate.
+
+- **Where it fetches from.** Desktop Rust, not the webview. The service answers `403` to
+  anything but a `Hotkey Email/<version>` User-Agent, which a webview `<img>` cannot send.
+  The webview receives a `data:image/png` URL, which its existing content security policy
+  allows for images, so the policy did not change. The IPC command `sender_logo` takes an
+  account and a message, never a domain: Rust reads the stored message, so the interface
+  cannot be made to look up a domain it was not shown.
+- **Authentication gate.** A logo is looked up only for a message whose provider reported
+  a passing DMARC check for the sender's own domain. The engine reads the receiving
+  server's `Authentication-Results` when the body is downloaded and stores
+  `sender_authenticated` (migration 0021). Only the topmost field counts (the receiving
+  server writes its own above anything the sender wrote), only when it names a server the
+  provider adapter trusts (Gmail: `mx.google.com`), `header.from` must equal the sender's
+  address domain exactly, and anything that does not parse as expected is "not
+  authenticated". A message that fails the gate sends no request at all. A mail-parser
+  `get` returns the **last** header of a name, so the code iterates `all` and takes the
+  first; a regression test covers a forged field placed below the real one.
+- **Not yet authenticated.** Messages stored before migration 0021, and messages whose body
+  has not downloaded, are not authenticated, so they show the monogram until their body is
+  downloaded again. The raw copy could be re-read to backfill them; that was not built.
+- **The setting.** `senderLogos` in `config.toml`, on by default (the opt-out posture the
+  Glyphs decision chose), with a Settings > Privacy row that explains what is sent and a
+  matching switch on the onboarding Appearance step as the disclosure. Rust checks it on
+  every request, so a stale interface cannot send one.
+- **Cache and limits.** In memory only: logos 24 hours, "no logo" 6 hours, a failure 5
+  minutes, 512 domains, four lookups at once, and one lookup per domain however many
+  messages ask. The server's own cache absorbs repeats after a restart. Fetches run on the
+  blocking pool with a 3 second connect and 8 second total timeout, no redirects, no
+  proxy, a 256 KiB cap and a PNG signature check. A failure is a missing logo and never an
+  interface error.
+- **Which server.** `HOTKEY_GLYPHS_URL` replaces the default; only `https`, or `http` to
+  this machine for a local `cargo run -p hotkey-glyphs`, is accepted.
+- **Not done.** Internationalized sender domains are not looked up (the service takes
+  punycode and the desktop has no IDNA conversion). The production host and domain remain
+  undecided. No native checks of the reader, no VoiceOver check and no check against a real
+  Gmail message's header were made; the header format is the documented one, tested with
+  synthetic fixtures.
+
 ## User-editable config files — 2026-11-20
 
 Settings and shortcuts move out of `app_config_dir` JSON into two plain TOML files a

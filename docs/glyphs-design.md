@@ -374,8 +374,9 @@ Root `bun run verify` and `bun run test` cover the crate once it is in the works
 
 - Deployment: host, TLS proxy, CDN and the public domain (for example
   `glyphs.hotkey.email`) need their own approval, like the relay's.
-- The desktop client, its Privacy toggle and onboarding disclosure, and where the
-  client fetches from (Rust or webview, CSP or IPC).
+- ~~The desktop client, its Privacy toggle and onboarding disclosure, and where the
+  client fetches from.~~ Decided and built on 2026-11-21; see
+  [the decision](decisions.md#sender-logos-in-the-desktop-client--2026-11-21).
 - VMC/CMC verification, SVG site icons and a persisted cache, if measurement shows a
   need.
 - Gravatar: it hashes the **full address**, so a third party would learn a per-person

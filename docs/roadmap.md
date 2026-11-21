@@ -67,7 +67,9 @@ establishing a delivery sequence.
   logo is available, with a monogram fallback. The source is the Glyphs server (BIMI,
   then the site's own icon), decided on 2026-11-20 with an opt-out Privacy control; see
   [the design](glyphs-design.md) and the M3 Glyphs items. The removed Google favicon
-  service is not approved again. The desktop client, toggle and avatar are not built.
+  service is not approved again. The desktop client, toggle and avatar are built (see
+  [the decision](decisions.md#sender-logos-in-the-desktop-client--2026-11-21)); native,
+  accessibility and real-message verification remain open, so this stays unchecked.
 - [x] **Archive and send toasts:** fix notices that never disappear. Define a
   bounded lifetime, dismiss behavior and replacement/cleanup on repeated actions
   and navigation. Preserve the engine's undo deadline; dismissing a toast must
@@ -444,9 +446,14 @@ Design: [glyphs-design.md](glyphs-design.md). Dependencies are proposed in
   default and token-protected otherwise.
 - [x] Document the privacy cost, configuration and local run instructions
   ([app README](../apps/glyphs/README.md)).
-- [ ] Desktop client: fetcher and cache, an opt-out Privacy toggle with onboarding
-  disclosure, showing an icon only for messages that passed authentication, and the
-  avatar UI. Needs its own decisions (where it fetches from, the CSP or IPC path).
+- [x] Desktop client: a Rust fetcher and in-memory cache, an opt-out Privacy toggle with an
+  onboarding disclosure, a logo only for messages the provider authenticated, and the
+  avatar UI, implemented on 2026-11-21 with synthetic fixtures.
+- [ ] Verify sender logos natively: a real Gmail message's `Authentication-Results`, the
+  reader in the running app (light and dark), and VoiceOver.
+- [ ] Backfill `sender_authenticated` for messages stored before migration 0021 from their
+  raw copy, so older mail shows logos without a body re-download.
+- [ ] Look up internationalized sender domains (needs IDNA conversion).
 - [ ] Deploy Glyphs (host, TLS proxy, optional CDN and public domain).
 - [ ] Later: VMC/CMC certificate verification, SVG site icons, a persisted cache.
 - [ ] Parked: Gravatar for personal addresses. It keys on a hash of the **full address**,

@@ -6,8 +6,9 @@ and answers `404` when there is nothing good, so the client keeps its monogram. 
 and its privacy rules are in [the design](../../docs/glyphs-design.md); the decision is in
 [the record](../../docs/decisions.md#glyphs-the-sender-icon-server--2026-11-20).
 
-This crate is the **server only**. The desktop client, its Privacy toggle and the avatar UI
-are separate work.
+This crate is the **server only**. The desktop client that uses it (a Rust fetcher, the Privacy
+toggle and the avatar) is in `apps/desktop`; see
+[the decision](../../docs/decisions.md#sender-logos-in-the-desktop-client--2026-11-21).
 
 ## Run it locally
 

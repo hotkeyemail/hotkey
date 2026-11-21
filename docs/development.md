@@ -721,3 +721,19 @@ run the binary and request a few well-known domains. The fakes cannot reveal a T
 or a system DNS problem, and a live run did exactly that on 2026-11-21 (see the
 [decision](decisions.md#glyphs-the-sender-icon-server--2026-11-20)). Linux needs the OpenSSL
 development package, as the Gmail adapter does.
+
+## Sender logos in the desktop app — 2026-11-21
+
+The desktop asks `https://glyphs.fly.dev` for a sender's logo, but only for a message whose
+provider reported a passing DMARC check (`sender_authenticated`) and only while the
+`senderLogos` setting is on. To try it against a local server, run
+`cargo run -p hotkey-glyphs` and start the app with
+`HOTKEY_GLYPHS_URL=http://127.0.0.1:8080`; only `https`, or `http` to this machine, is
+accepted. The logo appears in the reader's message header once the message body has
+downloaded, because the authentication result is read from the downloaded message. Ordinary
+tests use fake sources and loopback sockets and never touch the network:
+
+```sh
+cargo test -p hotkey-engine -p hotkey-desktop
+bun run --cwd apps/desktop test:frontend
+```
