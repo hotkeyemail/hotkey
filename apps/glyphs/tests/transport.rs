@@ -189,9 +189,12 @@ async fn cancelled_request_keeps_its_transport_slot_until_connection_closes() {
     first.abort();
     let _ = first.await;
     assert_eq!(
-        transport
-            .get(&url(addr), &[addr], BodyLimit::Reject(1024))
-            .await,
+        tokio::time::timeout(
+            Duration::from_millis(100),
+            transport.get(&url(addr), &[addr], BodyLimit::Reject(1024))
+        )
+        .await
+        .expect("capacity rejection must precede the five-second transport timeout"),
         Err(FetchError::Transient)
     );
     release_tx.send(()).expect("release");
