@@ -491,6 +491,12 @@ adapted to its folder layout and relative `cn` import. `packages/ui/components.j
 records the CLI configuration; `shadcn init` cannot detect a framework in the source-only
 package, so the file was written by hand. Verification: `bun run verify`.
 
+## Glyphs sender icon server — 2026-11-20
+
+Status: **approved by the user on 2026-11-21 as proposed and adopted.** Exact pins,
+scope changes to approved crates, footprint, advisory check and alternatives are in
+[glyphs-dependencies.md](glyphs-dependencies.md).
+
 ## Dotfiles crate dependencies — 2026-11-20
 
 Status: **approved by the user on 2026-11-20; adopted with `crates/dotfiles`.** The

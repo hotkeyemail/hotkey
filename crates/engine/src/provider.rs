@@ -53,11 +53,14 @@ impl std::fmt::Display for ProviderError {
 impl std::error::Error for ProviderError {}
 
 /// A mailbox as the provider describes it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RemoteMailbox {
     pub reference: String,
     pub name: String,
     pub role: Option<Role>,
+    pub kind: crate::MailboxKind,
+    /// The provider's color for the label, as `#rrggbb`.
+    pub color: Option<String>,
 }
 
 /// Provider counts name their unit: folder message counts are never presented

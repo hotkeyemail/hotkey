@@ -8,7 +8,7 @@ pub use hotkey_dotfiles::preferences::PreferencesStore;
 use hotkey_dotfiles::preferences::{PreferenceLimits, Preferences, PreferencesError as StoreError};
 use hotkey_engine::{AccountId, Engine, SyncSettings};
 use hotkey_mail::MailRuntime;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use crate::config_files::ConfigFileStatus;
@@ -152,6 +152,65 @@ pub async fn set_account_collapsed(
     }
     blocking(store.inner(), move |store| {
         store.set_account_collapsed(account_id, collapsed)
+    })
+    .await
+}
+
+/// One label's show or hide choice. `None` returns it to the default rule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LabelVisibilityChange {
+    pub mailbox_id: u32,
+    pub shown: Option<bool>,
+}
+
+/// Remembers which of an account's labels the person shows or hides.
+#[tauri::command]
+#[specta::specta]
+pub async fn set_label_visibility(
+    account_id: u32,
+    changes: Vec<LabelVisibilityChange>,
+    store: tauri::State<'_, Arc<PreferencesStore>>,
+    mail: tauri::State<'_, Arc<MailRuntime>>,
+) -> Result<(), PreferencesError> {
+    let known = mail
+        .engine()
+        .accounts()
+        .iter()
+        .any(|account| account.id == AccountId(account_id));
+    if !known && changes.iter().any(|change| change.shown.is_some()) {
+        return Err(PreferencesError::AccountUnavailable);
+    }
+    let changes: Vec<(u32, Option<bool>)> = changes
+        .into_iter()
+        .map(|change| (change.mailbox_id, change.shown))
+        .collect();
+    blocking(store.inner(), move |store| {
+        store.set_label_visibility(account_id, &changes)
+    })
+    .await
+}
+
+/// Remembers whether a folder of an account's label tree is open.
+#[tauri::command]
+#[specta::specta]
+pub async fn set_folder_expanded(
+    account_id: u32,
+    path: String,
+    expanded: bool,
+    store: tauri::State<'_, Arc<PreferencesStore>>,
+    mail: tauri::State<'_, Arc<MailRuntime>>,
+) -> Result<(), PreferencesError> {
+    let known = mail
+        .engine()
+        .accounts()
+        .iter()
+        .any(|account| account.id == AccountId(account_id));
+    if expanded && !known {
+        return Err(PreferencesError::AccountUnavailable);
+    }
+    blocking(store.inner(), move |store| {
+        store.set_folder_expanded(account_id, &path, expanded)
     })
     .await
 }

@@ -46,6 +46,35 @@ pub enum SidebarLayout {
 /// The most collapsed accounts remembered; a person has far fewer, and the cap keeps
 /// the file bounded.
 pub const MAX_COLLAPSED_ACCOUNTS: usize = 64;
+/// The most label visibility overrides and remembered open folders kept.
+pub const MAX_LABEL_OVERRIDES: usize = 1024;
+pub const MAX_EXPANDED_FOLDERS: usize = 512;
+/// The longest remembered folder path, in bytes.
+pub const MAX_FOLDER_PATH_BYTES: usize = 1024;
+
+/// A person's choice to show or hide one label, against the default rule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LabelVisibility {
+    pub account_id: u32,
+    pub mailbox_id: u32,
+    pub shown: bool,
+}
+
+/// A folder of an account's label tree the person left open.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ExpandedFolder {
+    pub account_id: u32,
+    pub path: String,
+}
+
+/// Whether `path` can name a folder: non-empty, bounded, and no control characters.
+pub fn is_folder_path(path: &str) -> bool {
+    !path.is_empty() && path.len() <= MAX_FOLDER_PATH_BYTES && !path.chars().any(char::is_control)
+}
 
 /// An inclusive range of whole seconds a setting may take.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -123,6 +152,15 @@ pub struct Preferences {
     #[serde(deserialize_with = "ignore_machine_state")]
     #[cfg_attr(feature = "specta", specta(type = Vec<u32>))]
     pub collapsed_accounts: Vec<u32>,
+    /// Labels the person chose to show or hide against the default rule.
+    /// Machine-local state, never in `config.toml`.
+    #[serde(deserialize_with = "ignore_machine_state")]
+    #[cfg_attr(feature = "specta", specta(type = Vec<LabelVisibility>))]
+    pub label_visibility: Vec<LabelVisibility>,
+    /// Open folders of the label tree. Machine-local state, never in `config.toml`.
+    #[serde(deserialize_with = "ignore_machine_state")]
+    #[cfg_attr(feature = "specta", specta(type = Vec<ExpandedFolder>))]
+    pub expanded_folders: Vec<ExpandedFolder>,
     /// The account the person last had open, so the next launch starts there.
     /// Machine-local state, never in `config.toml`: only opening an account changes it,
     /// and saving the settings never does.
@@ -227,6 +265,8 @@ impl Default for Preferences {
             uncertain_recheck_seconds: DEFAULT_UNCERTAIN_RECHECK_SECONDS,
             draft_push_delay_seconds: DEFAULT_DRAFT_PUSH_DELAY_SECONDS,
             collapsed_accounts: Vec::new(),
+            label_visibility: Vec::new(),
+            expanded_folders: Vec::new(),
             last_viewed_account_id: None,
         }
     }
@@ -270,6 +310,18 @@ impl Preferences {
                 "collapsedAccounts",
                 self.collapsed_accounts.len() <= MAX_COLLAPSED_ACCOUNTS,
             ),
+            (
+                "labelVisibility",
+                self.label_visibility.len() <= MAX_LABEL_OVERRIDES,
+            ),
+            (
+                "expandedFolders",
+                self.expanded_folders.len() <= MAX_EXPANDED_FOLDERS
+                    && self
+                        .expanded_folders
+                        .iter()
+                        .all(|folder| is_folder_path(&folder.path)),
+            ),
         ];
         match checks.iter().find(|(_, accepted)| !accepted) {
             Some((key, _)) => Err(InvalidValue {
@@ -306,7 +358,12 @@ mod tests {
     use crate::document;
 
     /// The keys that `state.json` holds instead of `config.toml`.
-    const STATE_KEYS: [&str; 2] = ["collapsedAccounts", "lastViewedAccountId"];
+    const STATE_KEYS: [&str; 4] = [
+        "collapsedAccounts",
+        "expandedFolders",
+        "labelVisibility",
+        "lastViewedAccountId",
+    ];
 
     #[test]
     fn defaults_are_valid() {

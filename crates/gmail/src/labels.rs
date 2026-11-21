@@ -31,7 +31,7 @@ struct LabelResource {
     name: String,
 }
 
-fn is_user_label_id(reference: &str) -> bool {
+pub(super) fn is_user_label_id(reference: &str) -> bool {
     reference.len() <= MAX_LABEL_ID_LENGTH
         && reference.starts_with(USER_LABEL_PREFIX)
         && reference
@@ -39,7 +39,7 @@ fn is_user_label_id(reference: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
 }
 
-fn label_path(reference: &str) -> Result<String, ProviderError> {
+pub(super) fn label_path(reference: &str) -> Result<String, ProviderError> {
     if !is_user_label_id(reference) {
         return Err(ProviderError::Failed);
     }
@@ -82,6 +82,7 @@ impl Gmail {
             reference: created.id,
             name: created.name,
             role: None,
+            ..RemoteMailbox::default()
         })
     }
 
@@ -131,6 +132,7 @@ mod tests {
                 reference: "Label_7".into(),
                 name: "Receipts".into(),
                 role: None,
+                ..RemoteMailbox::default()
             })
         );
         let requests = fake.finish();

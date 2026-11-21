@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT mailbox_id, role FROM mailboxes WHERE role IS NOT NULL",
+  "query": "SELECT mailbox_id, role, kind FROM mailboxes\n         WHERE role IS NOT NULL OR kind IS NOT NULL",
   "describe": {
     "columns": [
       {
@@ -24,6 +24,17 @@
             "name": "role"
           }
         }
+      },
+      {
+        "name": "kind",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mailboxes",
+            "name": "kind"
+          }
+        }
       }
     ],
     "parameters": {
@@ -31,8 +42,9 @@
     },
     "nullable": [
       false,
+      true,
       true
     ]
   },
-  "hash": "88724e309f6e1bcdd8ced1e5783863a333a8590c6ff8df4df58e9898017a32d0"
+  "hash": "ba6d170953eb8aaf40dd122266c94f0c37a5d1591eff546ccafa824c3672f0a2"
 }

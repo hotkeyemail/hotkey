@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT mailbox_id, name, role FROM mailboxes ORDER BY mailbox_id",
+  "query": "SELECT mailbox_id, name, role, kind FROM mailboxes ORDER BY mailbox_id",
   "describe": {
     "columns": [
       {
@@ -35,6 +35,17 @@
             "name": "role"
           }
         }
+      },
+      {
+        "name": "kind",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mailboxes",
+            "name": "kind"
+          }
+        }
       }
     ],
     "parameters": {
@@ -43,8 +54,9 @@
     "nullable": [
       false,
       false,
+      true,
       true
     ]
   },
-  "hash": "14f89bd6c60f0c87e5cb9452316ef6cfccaccc02d6981fde4f40ea64d37cbedb"
+  "hash": "b934edc5ae922053de47b1a121852ec0c60524092396fa6aef5d70b664f0cf7a"
 }

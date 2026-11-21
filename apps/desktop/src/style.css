@@ -1,6 +1,38 @@
 @import "@hotkey/ui/styles.css";
 @source "./**/*.{ts,tsx}";
 @layer components {
+  /* Folder and star colors. `light-dark()` follows the theme's color-scheme. */
+  :root {
+    --folder-social: light-dark(oklch(0.58 0.15 150), oklch(0.76 0.16 150));
+    --folder-promotions: light-dark(oklch(0.55 0.17 255), oklch(0.74 0.13 250));
+    --folder-updates: light-dark(oklch(0.65 0.17 55), oklch(0.78 0.15 60));
+    --folder-forums: light-dark(oklch(0.55 0.19 305), oklch(0.74 0.15 305));
+    --folder-important: light-dark(oklch(0.68 0.15 85), oklch(0.82 0.14 90));
+    --star-yellow: light-dark(oklch(0.72 0.16 90), oklch(0.84 0.15 92));
+    --star-orange: light-dark(oklch(0.66 0.17 55), oklch(0.78 0.15 58));
+    --star-red: light-dark(oklch(0.6 0.2 25), oklch(0.72 0.17 25));
+    --star-purple: light-dark(oklch(0.55 0.19 305), oklch(0.74 0.15 305));
+    --star-blue: light-dark(oklch(0.55 0.17 255), oklch(0.74 0.13 250));
+    --star-green: light-dark(oklch(0.58 0.15 150), oklch(0.76 0.16 150));
+  }
+  [data-star-color="yellow"] {
+    color: var(--star-yellow);
+  }
+  [data-star-color="orange"] {
+    color: var(--star-orange);
+  }
+  [data-star-color="red"] {
+    color: var(--star-red);
+  }
+  [data-star-color="purple"] {
+    color: var(--star-purple);
+  }
+  [data-star-color="blue"] {
+    color: var(--star-blue);
+  }
+  [data-star-color="green"] {
+    color: var(--star-green);
+  }
   body {
     background: transparent;
   }
@@ -89,6 +121,92 @@
   }
   .label-section {
     margin-top: 18px;
+  }
+  .folder-row {
+    display: flex;
+    align-items: center;
+    padding-left: calc(var(--folder-depth, 0) * 12px);
+  }
+  .folder-row > :last-child {
+    flex: 1;
+    min-width: 0;
+  }
+  .folder-toggle {
+    flex: none;
+    width: 16px;
+    height: 24px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--muted-text);
+  }
+  button.folder-toggle:hover {
+    color: var(--text);
+  }
+  .folder-chevron {
+    transition: transform 120ms ease;
+  }
+  .folder-chevron.open {
+    transform: rotate(90deg);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .folder-chevron {
+      transition: none;
+    }
+  }
+  .folder-children {
+    margin: 0;
+    padding: 0;
+  }
+  .label-subheading {
+    margin: 14px 0 2px;
+    font-size: 11px;
+  }
+  .label-hint {
+    margin: 0 0 8px;
+    font-size: 10px;
+    color: var(--muted-text);
+  }
+  .label-hidden {
+    margin-top: 14px;
+  }
+  .label-hidden summary {
+    cursor: default;
+    font-size: 11px;
+  }
+  .label-mode {
+    display: flex;
+    gap: 6px;
+    margin: 0;
+    padding: 8px 18px 0;
+    border: 0;
+  }
+  .label-filter {
+    display: block;
+    width: calc(100% - 36px);
+    margin: 8px 18px 0;
+    padding: 6px 8px;
+    border: 1px solid var(--line);
+    background: transparent;
+    color: var(--text);
+  }
+  ul.label-list {
+    list-style: none;
+  }
+  .label-move {
+    width: 100%;
+    min-height: 32px;
+    padding: 0 4px;
+    border: 0;
+    background: none;
+    color: var(--text);
+    font-size: 12px;
+    text-align: left;
+  }
+  .label-move:hover:not(:disabled) {
+    background: var(--hover);
   }
   .label-dialog {
     width: 320px;

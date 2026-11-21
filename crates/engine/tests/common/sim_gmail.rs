@@ -333,16 +333,19 @@ impl MailProvider for SimGmail {
                     reference: "INBOX".into(),
                     name: "Inbox".into(),
                     role: Some(Role::Inbox),
+                    ..RemoteMailbox::default()
                 },
                 RemoteMailbox {
                     reference: "SENT".into(),
                     name: "Sent".into(),
                     role: Some(Role::Sent),
+                    ..RemoteMailbox::default()
                 },
                 RemoteMailbox {
                     reference: "SPAM".into(),
                     name: "Spam".into(),
                     role: Some(Role::Spam),
+                    ..RemoteMailbox::default()
                 },
             ])
         })

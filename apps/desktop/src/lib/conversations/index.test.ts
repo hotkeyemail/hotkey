@@ -47,6 +47,40 @@ function message(id: number, threadId: number, unread = true) {
   };
 }
 
+test("a folder or a merged category is requested by its own scope and cached apart from a mailbox", async () => {
+  handle = async () => ({
+    conversations: [],
+    total: 0,
+    coverage: "complete",
+    older: null,
+    newer: null,
+  });
+  const queryClient = createQueryClient();
+
+  await queryClient.fetchQuery(
+    conversationPageQuery({ kind: "folder", accountId: 2, path: "Clients" }, newest, false),
+  );
+  await queryClient.fetchQuery(
+    conversationPageQuery({ kind: "unifiedCategory", category: "social" }, newest, false),
+  );
+
+  const scopes = requests.map(
+    (request) => (request.args as { request: { scope: unknown } }).request.scope,
+  );
+  expect(scopes).toEqual([
+    { kind: "folder", accountId: 2, path: "Clients" },
+    { kind: "unifiedCategory", category: "social" },
+  ]);
+  const keys = [
+    conversationPageQuery({ kind: "folder", accountId: 2, path: "Clients" }, newest, false)
+      .queryKey,
+    conversationPageQuery({ kind: "folder", accountId: 2, path: "Other" }, newest, false).queryKey,
+    conversationPageQuery({ kind: "mailbox", accountId: 2, mailboxId: undefined }, newest, false)
+      .queryKey,
+  ].map((key) => JSON.stringify(key));
+  expect(new Set(keys).size).toBe(3);
+});
+
 test("a mailbox list asks Rust for that account's mailbox and shows its conversations", async () => {
   handle = async () => ({
     conversations: [{ accountId: 2, messageCount: 3, unreadCount: 1, latest: message(9, 4) }],

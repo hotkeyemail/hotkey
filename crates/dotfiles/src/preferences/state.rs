@@ -1,6 +1,6 @@
-//! The machine-local part of the preferences: the account last viewed and the folded
-//! sidebar sections. Both hold local account ids, so they stay out of the settings file
-//! that a person keeps in a dotfiles repository.
+//! The machine-local part of the preferences: the account last viewed, folded sidebar
+//! sections, label visibility choices and open folders. These hold local account ids,
+//! so they stay out of the settings file that a person keeps in a dotfiles repository.
 use std::{
     path::{Path, PathBuf},
     sync::{Mutex, PoisonError},
@@ -8,7 +8,10 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use super::{MAX_COLLAPSED_ACCOUNTS, PreferencesError};
+use super::{
+    ExpandedFolder, LabelVisibility, MAX_COLLAPSED_ACCOUNTS, MAX_EXPANDED_FOLDERS,
+    MAX_LABEL_OVERRIDES, PreferencesError, is_folder_path,
+};
 use crate::file;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -17,6 +20,8 @@ pub struct State {
     pub last_viewed_account_id: Option<u32>,
     /// Sorted and unique: `set_account_collapsed` relies on it.
     pub collapsed_accounts: Vec<u32>,
+    pub label_visibility: Vec<LabelVisibility>,
+    pub expanded_folders: Vec<ExpandedFolder>,
 }
 
 /// `state.json`, replaced atomically, with the saved value kept in memory.
@@ -91,6 +96,85 @@ impl StateStore {
         )
     }
 
+    pub fn set_label_visibility(
+        &self,
+        account_id: u32,
+        changes: &[(u32, Option<bool>)],
+    ) -> Result<(), PreferencesError> {
+        let mut reconcile = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
+        self.reconcile(*reconcile)?;
+        let current = self.current();
+        let mut label_visibility = current.label_visibility.clone();
+        for (mailbox_id, shown) in changes {
+            label_visibility
+                .retain(|entry| entry.account_id != account_id || entry.mailbox_id != *mailbox_id);
+            if let Some(shown) = shown {
+                label_visibility.push(LabelVisibility {
+                    account_id,
+                    mailbox_id: *mailbox_id,
+                    shown: *shown,
+                });
+            }
+        }
+        label_visibility.sort_by_key(|entry| (entry.account_id, entry.mailbox_id));
+        if label_visibility == current.label_visibility && !*reconcile {
+            return Ok(());
+        }
+        self.write(
+            State {
+                label_visibility,
+                ..current
+            },
+            &mut reconcile,
+            file::write,
+        )
+    }
+
+    pub fn set_folder_expanded(
+        &self,
+        account_id: u32,
+        path: &str,
+        expanded: bool,
+    ) -> Result<(), PreferencesError> {
+        let mut reconcile = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
+        self.reconcile(*reconcile)?;
+        let current = self.current();
+        let mut expanded_folders = current.expanded_folders.clone();
+        let position = expanded_folders.iter().position(|folder| {
+            folder.account_id == account_id && folder.path.eq_ignore_ascii_case(path)
+        });
+        match (position, expanded) {
+            (None, true) => {
+                if !is_folder_path(path) {
+                    return Err(PreferencesError::Invalid);
+                }
+                expanded_folders.push(ExpandedFolder {
+                    account_id,
+                    path: path.to_owned(),
+                });
+            }
+            (Some(position), false) => {
+                expanded_folders.remove(position);
+            }
+            _ if !*reconcile => return Ok(()),
+            _ => {}
+        }
+        expanded_folders.sort_by(|first, second| {
+            first
+                .account_id
+                .cmp(&second.account_id)
+                .then_with(|| first.path.to_lowercase().cmp(&second.path.to_lowercase()))
+        });
+        self.write(
+            State {
+                expanded_folders,
+                ..current
+            },
+            &mut reconcile,
+            file::write,
+        )
+    }
+
     /// Reconciles an uncertain replacement before accepting any later mutation.
     fn reconcile(&self, needed: bool) -> Result<(), PreferencesError> {
         if needed {
@@ -112,6 +196,15 @@ impl StateStore {
         if state.collapsed_accounts.len() > MAX_COLLAPSED_ACCOUNTS {
             return Err(PreferencesError::Invalid);
         }
+        if state.label_visibility.len() > MAX_LABEL_OVERRIDES
+            || state.expanded_folders.len() > MAX_EXPANDED_FOLDERS
+            || state
+                .expanded_folders
+                .iter()
+                .any(|folder| !is_folder_path(&folder.path))
+        {
+            return Err(PreferencesError::Invalid);
+        }
         let json = serde_json::to_string(&state).map_err(|_| PreferencesError::Invalid)?;
         if let Err(error) = write(&self.path, &json) {
             if error == file::FileError::CommitUncertain {
@@ -131,7 +224,35 @@ fn read_saved(path: &Path) -> Option<State> {
     // A hand-edited file may repeat or misorder the folded accounts.
     state.collapsed_accounts.sort_unstable();
     state.collapsed_accounts.dedup();
-    (state.collapsed_accounts.len() <= MAX_COLLAPSED_ACCOUNTS).then_some(state)
+    let mut choices = std::collections::BTreeMap::new();
+    for entry in state.label_visibility {
+        choices.insert((entry.account_id, entry.mailbox_id), entry.shown);
+    }
+    state.label_visibility = choices
+        .into_iter()
+        .map(|((account_id, mailbox_id), shown)| LabelVisibility {
+            account_id,
+            mailbox_id,
+            shown,
+        })
+        .collect();
+    state.expanded_folders.sort_by(|first, second| {
+        first
+            .account_id
+            .cmp(&second.account_id)
+            .then_with(|| first.path.to_lowercase().cmp(&second.path.to_lowercase()))
+    });
+    state.expanded_folders.dedup_by(|first, second| {
+        first.account_id == second.account_id && first.path.eq_ignore_ascii_case(&second.path)
+    });
+    (state.collapsed_accounts.len() <= MAX_COLLAPSED_ACCOUNTS
+        && state.label_visibility.len() <= MAX_LABEL_OVERRIDES
+        && state.expanded_folders.len() <= MAX_EXPANDED_FOLDERS
+        && state
+            .expanded_folders
+            .iter()
+            .all(|folder| is_folder_path(&folder.path)))
+    .then_some(state)
 }
 
 #[cfg(test)]

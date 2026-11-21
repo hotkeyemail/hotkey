@@ -98,6 +98,8 @@ impl PreferencesStore {
         let state = self.state.current();
         Preferences {
             collapsed_accounts: state.collapsed_accounts,
+            label_visibility: state.label_visibility,
+            expanded_folders: state.expanded_folders,
             last_viewed_account_id: state.last_viewed_account_id,
             ..self.config.current()
         }
@@ -204,6 +206,26 @@ impl PreferencesStore {
         collapsed: bool,
     ) -> Result<(), PreferencesError> {
         self.state.set_account_collapsed(account_id, collapsed)
+    }
+
+    /// Remembers label visibility choices for one account. `None` returns a label to
+    /// the default rule.
+    pub fn set_label_visibility(
+        &self,
+        account_id: u32,
+        changes: &[(u32, Option<bool>)],
+    ) -> Result<(), PreferencesError> {
+        self.state.set_label_visibility(account_id, changes)
+    }
+
+    /// Remembers whether one folder of an account's label tree is open.
+    pub fn set_folder_expanded(
+        &self,
+        account_id: u32,
+        path: &str,
+        expanded: bool,
+    ) -> Result<(), PreferencesError> {
+        self.state.set_folder_expanded(account_id, path, expanded)
     }
 }
 

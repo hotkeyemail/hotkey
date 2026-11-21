@@ -1,6 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 import type { UnifiedRole } from "../conversations";
 import { describeCommandError } from "../error";
+import { categoryTitles, type FolderCategory, folderTitle } from "../folders";
 import { INBOX_PAGE_SIZE, inboxQuery, mailKeys, pageCachePolicy } from "../mail";
 import {
   commands,
@@ -107,14 +108,13 @@ export type NavigationPlace = { kind: "mailbox"; mailbox: Mailbox_Serialize } | 
 export type MailboxNavigation = {
   /** The entries below the Inbox, in display order. */
   places: NavigationPlace[];
-  /** The account's own labels (or folders), by name. */
-  labels: Mailbox_Serialize[];
 };
 
 /**
- * The sidebar's view of an account's mailboxes. The Inbox has its own entry that does
- * not depend on the list, so it is left out. Drafts
- * is always present because every account keeps drafts, whatever its provider lists.
+ * The sidebar's view of an account's mailboxes with a fixed role. The Inbox has its own entry that
+ * does not depend on the list, so it is left out. Drafts is always present because every account
+ * keeps drafts, whatever its provider lists. The categories and the account's own labels are
+ * folders; see `lib/folders`.
  */
 export function mailboxNavigation(mailboxes: Mailbox_Serialize[]): MailboxNavigation {
   const places = navigationRoles.flatMap((role): NavigationPlace[] => {
@@ -124,24 +124,27 @@ export function mailboxNavigation(mailboxes: Mailbox_Serialize[]): MailboxNaviga
     const mailbox = mailboxes.find((candidate) => candidate.role === role);
     return mailbox ? [{ kind: "mailbox", mailbox }] : [];
   });
-  const labels = mailboxes
-    .filter((mailbox) => mailbox.role === null)
-    .sort((first, second) => first.name.localeCompare(second.name));
-  return { places, labels };
+  return { places };
 }
 
 /**
  * Whether the sidebar shows how many conversations in a mailbox are unread. The Inbox, Spam,
  * Starred and the account's own labels do; Sent, Drafts, Trash, Archive and All Mail hold mail
- * that is not waiting to be read, so a count there would only be noise.
+ * that is not waiting to be read, so a count there would only be noise. Categories show none:
+ * a Promotions count is mostly noise too.
  */
 export function showsUnreadCount(role: MailboxRole | null): boolean {
   return role === null || role === "inbox" || role === "starred" || role === "spam";
 }
 
-/** The heading of a mailbox: its role's name, or the label's own name. */
+/** The heading of a mailbox: its role's name, a category's tab name, or the label's own name. */
 export function mailboxTitle(mailbox: Mailbox_Serialize): string {
-  return mailbox.role === null ? mailbox.name : roleTitles[mailbox.role];
+  return mailbox.role === null ? folderTitle(mailbox) : roleTitles[mailbox.role];
+}
+
+/** The heading of an inbox category merged across accounts. */
+export function categoryTitle(category: FolderCategory): string {
+  return categoryTitles[category];
 }
 
 /** The heading of a role merged across accounts: "All inboxes", else the role's name. */

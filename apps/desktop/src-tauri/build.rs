@@ -28,6 +28,8 @@ fn main() {
             "set_account_collapsed",
             "reload_config",
             "reset_config_file",
+            "set_label_visibility",
+            "set_folder_expanded",
             "search_mail",
             "rebuild_search_index",
             "open_developer_tools",
