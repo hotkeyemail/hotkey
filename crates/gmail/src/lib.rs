@@ -388,18 +388,37 @@ impl MailProvider for Gmail {
             let labels: Labels = self
                 .get("/labels".into(), vec![], ProviderError::Failed)
                 .await?;
-            Ok(labels
+            let mut mailboxes = Vec::with_capacity(labels.labels.len());
+            for mut label in labels
                 .labels
                 .into_iter()
                 .filter(|label| label.id != UNREAD_LABEL)
-                .map(|label| RemoteMailbox {
+            {
+                // labels.list omits color. Only user labels support it; detail reads
+                // share the account budget and run one at a time, with cancellation
+                // at every await. A failed detail read aborts this mailbox snapshot.
+                if labels::is_user_label_id(&label.id) {
+                    let detail: Label = self
+                        .get(
+                            labels::label_path(&label.id)?,
+                            vec![],
+                            ProviderError::Failed,
+                        )
+                        .await?;
+                    if detail.id != label.id {
+                        return Err(ProviderError::Failed);
+                    }
+                    label = detail;
+                }
+                mailboxes.push(RemoteMailbox {
                     role: role(&label.id),
                     kind: kind(&label.id),
                     color: label.color.and_then(|color| color.background_color),
                     reference: label.id,
                     name: label.name,
-                })
-                .collect())
+                });
+            }
+            Ok(mailboxes)
         })
     }
 
@@ -835,10 +854,16 @@ mod tests {
 
     #[tokio::test]
     async fn lists_label_kinds_and_colors() {
-        let fake = FakeGmail::start(vec![(
-            "200 OK",
-            r##"{"labels":[{"id":"CATEGORY_SOCIAL","name":"CATEGORY_SOCIAL"},{"id":"Label_3","name":"Clients/Acme","color":{"textColor":"#ffffff","backgroundColor":"#16a765"}},{"id":"RED_STAR","name":"RED_STAR"}]}"##,
-        )]);
+        let fake = FakeGmail::start(vec![
+            (
+                "200 OK",
+                r#"{"labels":[{"id":"CATEGORY_SOCIAL","name":"CATEGORY_SOCIAL"},{"id":"Label_3","name":"Clients/Acme","type":"user"},{"id":"RED_STAR","name":"RED_STAR"}]}"#,
+            ),
+            (
+                "200 OK",
+                r##"{"id":"Label_3","name":"Clients/Acme","color":{"textColor":"#ffffff","backgroundColor":"#16a765"}}"##,
+            ),
+        ]);
         let labels = fake.gmail.mailboxes().await.expect("labels");
         assert_eq!(
             labels.iter().map(|label| label.kind).collect::<Vec<_>>(),
@@ -850,7 +875,23 @@ mod tests {
         );
         assert_eq!(labels[1].color.as_deref(), Some("#16a765"));
         assert_eq!(labels[0].color, None);
-        fake.finish();
+        let requests = fake.finish();
+        assert_eq!(requests.len(), 2);
+        assert_eq!(requests[0].path, "/labels");
+        assert_eq!(requests[1].path, "/labels/Label_3");
+    }
+
+    #[tokio::test]
+    async fn failed_label_details_do_not_return_an_incomplete_snapshot() {
+        let fake = FakeGmail::start(vec![
+            (
+                "200 OK",
+                r#"{"labels":[{"id":"Label_3","name":"Clients/Acme"}]}"#,
+            ),
+            ("404 Not Found", "{}"),
+        ]);
+        assert!(fake.gmail.mailboxes().await.is_err());
+        assert_eq!(fake.finish()[1].path, "/labels/Label_3");
     }
 
     #[tokio::test]

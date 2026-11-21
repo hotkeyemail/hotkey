@@ -1972,23 +1972,34 @@ anything from the person. Implemented in the same pull request as this record
   set in `packages/ui`. Category folders are views only: they are not offered as
   "Move to" or "Add label" targets, which keeps the existing rule that only `Label_`
   labels are written.
-- **Stars and colours.** One Starred folder includes every star variant and rows show
-  the star's colour. Colour filtering is a palette action (`star:red`). Choosing a star
-  colour is a later feature. User labels show their Gmail colour on the folder icon,
-  read-only; editing label colours stays open.
+- **Stars and colours.** Starred uses the provider's ordinary `STARRED` membership.
+  Colored rows and palette filters are conditional on the provider exposing distinct
+  color memberships; Gmail support is unverified and must pass the check below before
+  being advertised. Without those memberships, show the ordinary star and offer no
+  color filter. Choosing a star colour is a later feature. User labels show their Gmail
+  colour on the folder icon, read-only; editing label colours stays open.
 - **Move versus add.** "Move to" applies the label and archives from the Inbox; "Add
   label" keeps the message in the Inbox. Both use the label picker.
-- **Boundaries.** The Gmail adapter maps `CATEGORY_*` and the star labels to neutral
-  kinds, and the engine carries the kind, the label path and the colour. Desktop `lib/`
+- **Boundaries.** The Gmail adapter maps `CATEGORY_*` and any returned star labels to
+  neutral kinds; it does not infer star colors from the label's background color or
+  assume Gmail returns color memberships. The engine carries the kind, path and color. Desktop `lib/`
   owns the icon and colour table, the bracket rule and the tree building as tested pure
   functions. Preferences persist overrides and expand state.
 - **Accounts.** Categories merge across Gmail accounts in the grouped layout the way
   Spam does. User folders never merge, because the same name can mean different things
   in two accounts, so they stay in the by-account layout only.
-- **Open fact.** Whether starring with a colour also applies `STARRED` is unverified:
-  Google's documentation names only `STARRED`, and the colour names appear there only as
-  search operators. Check it against a development account with `users.labels.list` and
-  a few starred messages before the Starred query is written.
+- **Star-color verification gate.** Google's documented
+  [system labels](https://developers.google.com/workspace/gmail/api/guides/labels)
+  include `STARRED` but establish no source of per-message star color. Before claiming
+  Gmail colored rows or filters work, compare `users.labels.list` and
+  `users.messages.get` (`format=metadata`, including `labelIds`) for development-account
+  messages with different star colors, then repeat both calls after changing a color.
+  Check both distinct color membership and whether `STARRED` accompanies it. Record
+  only aggregate observations, never mail or identifiers. If neither response differs
+  by color, Gmail colored rows and color filters are unavailable: retain ordinary
+  Starred, revise the feature scope accordingly and do not invent color labels.
+  This live comparison has **not run**; the mappings below are conditional handling
+  covered by synthetic fixtures, not evidence Gmail supplies these labels.
 - **Delivery.** One pull request, in commits: this record, the engine and Gmail
   adapter, the desktop IPC and preferences, the folder tree and the other screens.
 
@@ -2008,8 +2019,13 @@ anything from the person. Implemented in the same pull request as this record
 - **Gmail adapter.** `CATEGORY_*` map to categories, `IMPORTANT` and `CHAT` to their
   kinds and the superstar labels to a star color. The glyph variants (`RED_BANG`,
   `BLUE_INFO`, `GREEN_CHECK`, …) take their color's star, because the interface has one
-  star shape. A label's `backgroundColor` is read as its color; Rust keeps it only
-  when it is `#rrggbb`.
+  star shape, if Gmail returns those memberships (not yet verified).
+  [labels.list](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.labels/list)
+  omits colors, so each user label is read with `users.labels.get`, sequentially through
+  the existing account budget (one additional read and quota unit per user label per
+  mailbox refresh). Failure aborts the snapshot rather than replacing colors with
+  missing values. A label's `backgroundColor` is its folder color, independent of star
+  color; Rust keeps it only when it is `#rrggbb`.
 - **Desktop.** `lib/folders` holds the bracket rule, the visibility defaults, tree
   building, search, star colors and the category tab names as tested pure functions;
   the icon and color table is `components/sidebar/folder-icons.tsx` with `--folder-*`
@@ -2037,3 +2053,21 @@ anything from the person. Implemented in the same pull request as this record
   carries a colored star label is shown with its color but is not in the Starred
   folder if Gmail does not also add `STARRED`); and manual keyboard, VoiceOver and
   live Gmail checks of the folder tree, Hidden list, picker and palette.
+
+
+### Folder review corrections — 2026-11-21
+
+Migration 0020 marks existing role-less, NULL-kind mailboxes as unclassified. They
+remain readable but cannot be add/move targets until the next successful mailbox sync
+classifies them. This temporarily includes ordinary labels: the engine must not guess
+provider meaning from identifiers, and the adapter clears the marker for real labels.
+Virtual folders no longer also highlight Inbox.
+
+Preferences use a separate byte bound derived from their collection caps, including
+JSON escaping, so every validated folder collection can be saved; shortcut files retain
+their 64 KiB limit. Unstarring clears ordinary and colored-star memberships in one
+undoable operation and queues both removals for the provider. A color-only membership
+counts as starred in message state. Reader and row visuals agree. Label visibility
+changes move focus to the account heading before the optimistic update removes a row.
+Unknown stored mailbox kinds use the decoded label fallback for descendant selection.
+Successful folder search scores remain nonnegative even near the maximum path length.
