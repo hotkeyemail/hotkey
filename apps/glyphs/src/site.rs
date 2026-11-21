@@ -85,6 +85,12 @@ impl TokenSink for Collector {
             && tag.kind == TagKind::StartTag
         {
             let name: &str = &tag.name;
+            if name == "script" {
+                return TokenSinkResult::RawData(html5ever::tokenizer::states::RawKind::ScriptData);
+            }
+            if name == "style" {
+                return TokenSinkResult::RawData(html5ever::tokenizer::states::RawKind::Rawtext);
+            }
             if name == "link" || name == "base" {
                 let attrs: Vec<(String, String)> = tag
                     .attrs
@@ -259,5 +265,13 @@ mod tests {
         assert_eq!(declared_size("any"), 0);
         assert_eq!(declared_size("180x120"), 120);
         assert_eq!(declared_size("axb"), 0);
+    }
+    #[test]
+    fn ignores_icon_markup_in_script_and_style_text() {
+        let page = Url::parse("https://brand.com/").expect("url");
+        let html = br#"<script>const example = '<link rel="icon" href="/fake.png" sizes="512x512">';</script><style>/* <link rel="icon" href="/fake-style.png" sizes="512x512"> */</style><link rel="icon" href="/real.png" sizes="128x128">"#;
+        let found = candidates(html, &page);
+        assert_eq!(found[0].path(), "/real.png");
+        assert!(found.iter().all(|url| !url.path().contains("fake")));
     }
 }
