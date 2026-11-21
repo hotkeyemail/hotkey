@@ -35,6 +35,27 @@ fn flags(args: impl Iterator<Item = String>) -> Result<HashMap<String, String>, 
                     .ok_or_else(|| format!("--{flag} needs a value"))?,
             ),
         };
+        if !matches!(
+            name,
+            "bind"
+                | "ops-bind"
+                | "ops-token"
+                | "client-product"
+                | "contact-url"
+                | "trusted-proxy-header"
+                | "cache-max-entries"
+                | "cache-max-mb"
+                | "max-concurrent-lookups"
+                | "rate-per-minute"
+                | "rate-tracked-clients"
+                | "max-connections"
+                | "fetch-connect-secs"
+                | "fetch-total-secs"
+                | "dns-timeout-secs"
+                | "dns-servers"
+        ) {
+            return Err(format!("unknown flag --{name}"));
+        }
         settings.insert(
             format!("GLYPHS_{}", name.to_ascii_uppercase().replace('-', "_")),
             value,
@@ -96,5 +117,22 @@ async fn main() -> ExitCode {
             eprintln!("glyphs: cannot start: {error}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::flags;
+    #[test]
+    fn validates_names_and_accepts_both_value_syntaxes() {
+        assert!(flags(["--rate-per-minut=10".to_owned()].into_iter()).is_err());
+        let settings = flags(
+            ["--rate-per-minute=10", "--bind", "127.0.0.1:9000"]
+                .map(str::to_owned)
+                .into_iter(),
+        )
+        .expect("valid flags");
+        assert_eq!(settings["GLYPHS_RATE_PER_MINUTE"], "10");
+        assert_eq!(settings["GLYPHS_BIND"], "127.0.0.1:9000");
     }
 }
