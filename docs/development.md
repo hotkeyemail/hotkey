@@ -617,3 +617,21 @@ OS notifications and launch at login are implemented behind fake-adapter tests; 
 permission, delivery and installed-app registration checks are still open. Performance collection is local to a debug
 monitoring session and stops/clears when disabled. The old Labs copy claiming that
 persisted toggles reset on quit has been corrected.
+
+## Glyphs sender icon server — 2026-11-21
+
+`apps/glyphs` is a workspace member, so the root Cargo checks cover it, and `bun run test`
+runs its tests (about 100 unit tests and two integration suites over loopback sockets). It
+needs no account and no network for ordinary checks:
+
+```sh
+cargo test -p hotkey-glyphs
+cargo clippy -p hotkey-glyphs --all-targets --locked -- -D warnings
+```
+
+See the [app README](../apps/glyphs/README.md) for running and configuring it, and the
+[design](glyphs-design.md) for what is verified. Live checks against real sites are manual:
+run the binary and request a few well-known domains. The fakes cannot reveal a TLS provider
+or a system DNS problem, and a live run did exactly that on 2026-11-21 (see the
+[decision](decisions.md#glyphs-the-sender-icon-server--2026-11-20)). Linux needs the OpenSSL
+development package, as the Gmail adapter does.
