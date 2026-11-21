@@ -135,7 +135,20 @@ export function describeReload(names: readonly string[]): string {
  * returns in the cache. Returns the message to show, or `null` when nothing changed.
  */
 export async function reloadConfig(queryClient: QueryClient): Promise<string | null> {
+  const preferencesVersion = queryClient.getQueryState(preferencesQuery.queryKey)?.dataUpdateCount;
+  const shortcutsVersion = queryClient.getQueryState(shortcutConfigQuery.queryKey)?.dataUpdateCount;
   const result = await readCommand(commands.reloadConfig(), describeConfigFileError);
+  // A save or a newer read published while IPC was pending takes precedence.
+  if (
+    queryClient.getQueryState(preferencesQuery.queryKey)?.dataUpdateCount !== preferencesVersion
+  ) {
+    result.preferences = null;
+  }
+  if (
+    queryClient.getQueryState(shortcutConfigQuery.queryKey)?.dataUpdateCount !== shortcutsVersion
+  ) {
+    result.shortcuts = null;
+  }
   const names = reloadedNames(result);
   if (result.preferences) {
     queryClient.setQueryData(preferencesQuery.queryKey, result.preferences);

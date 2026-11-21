@@ -1,7 +1,9 @@
 import { beforeEach, expect, mock, test } from "bun:test";
+import { MutationObserver } from "@tanstack/react-query";
 import type { ConfigFileStatus_Serialize as ConfigFileStatus } from "../tauri/generated/bindings";
 
 let calls: string[] = [];
+let saveResult: unknown = null;
 let reloadResult: unknown = { preferences: null, shortcuts: null };
 mock.module("@tauri-apps/api/core", () => ({
   invoke: async (command: string) => {
@@ -9,12 +11,15 @@ mock.module("@tauri-apps/api/core", () => ({
     if (command === "reload_config") {
       return reloadResult;
     }
+    if (command === "save_shortcuts") {
+      return saveResult;
+    }
     return null;
   },
 }));
 const { createQueryClient } = await import("../query");
 const { preferencesQuery } = await import("../preferences");
-const { shortcutConfigQuery } = await import("../shortcuts/storage");
+const { saveShortcutsMutation, shortcutConfigQuery } = await import("../shortcuts/storage");
 const { describeConfigFile, describeReload, reloadConfig } = await import("./index");
 
 beforeEach(() => {
@@ -109,4 +114,24 @@ test("a changed file replaces its cached state and is named in the message", asy
     config: "kept",
     file: {},
   });
+});
+
+test("a delayed reload cannot overwrite an acknowledged shortcut save", async () => {
+  const { defaults } = await import("../shortcuts/core");
+  const oldState = { config: structuredClone(defaults), file: status(null) };
+  const savedState = { ...oldState, config: { ...structuredClone(defaults), singleKeys: false } };
+  const queryClient = createQueryClient();
+  queryClient.setQueryData(shortcutConfigQuery.queryKey, oldState);
+  let release!: (value: unknown) => void;
+  reloadResult = new Promise((resolve) => {
+    release = resolve;
+  });
+  const pendingReload = reloadConfig(queryClient);
+  saveResult = savedState;
+  await new MutationObserver(queryClient, saveShortcutsMutation(queryClient)).mutate(
+    savedState.config,
+  );
+  release({ preferences: null, shortcuts: oldState });
+  expect(await pendingReload).toBeNull();
+  expect(queryClient.getQueryData(shortcutConfigQuery.queryKey)).toEqual(savedState);
 });
