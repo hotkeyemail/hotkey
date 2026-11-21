@@ -487,20 +487,26 @@
 
   /* ---- loading ---- */
   function showToken(on) { $("token-form").classList.toggle("on", on); }
+  var loadGeneration = 0;
   function load() {
+    var generation = ++loadGeneration;
     var headers = {};
     if (state.token) headers.Authorization = "Bearer " + state.token;
     document.body.classList.add("loading");
     return fetch("/metrics?window=" + state.windowSeconds, { headers: headers, cache: "no-store" }).then(function (response) {
+      if (generation !== loadGeneration) return null;
       if (response.status === 401) { showToken(true); $("status").textContent = "An ops token is required."; return null; }
       if (!response.ok) throw new Error("status " + response.status);
       showToken(false);
       return response.json();
     }).then(function (data) {
+      if (generation !== loadGeneration) return;
       if (data) { state.data = data; render(); }
     }).catch(function () {
+      if (generation !== loadGeneration) return;
       $("status").textContent = "Could not load metrics. Retrying.";
     }).then(function () {
+      if (generation !== loadGeneration) return;
       document.body.classList.remove("loading");
     });
   }
