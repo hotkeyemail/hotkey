@@ -435,7 +435,15 @@ impl<T: ConfigSchema> ConfigFile<T> {
     /// The failures of the copy or of the write; the file is untouched if the copy fails.
     pub fn reset(&self) -> Result<(), ConfigError> {
         let _writing = locked(&self.writing);
-        file::backup(&self.path)?;
+        // A retry after an uncertain commit finds the default file already in place.
+        // Copying it then would replace the copy of the person's file with the default.
+        let already_default = matches!(
+            file::read(&self.path),
+            Ok(Some(contents)) if contents.text == T::TEMPLATE
+        );
+        if !already_default {
+            file::backup(&self.path)?;
+        }
         file::write(&self.path, T::TEMPLATE)?;
         self.store(evaluate::<T>(&self.path));
         Ok(())
@@ -884,6 +892,21 @@ mod tests {
             ..value.clone()
         })
         .expect("saves work again");
+    }
+
+    #[test]
+    fn a_reset_that_runs_again_keeps_the_copy_of_the_original() {
+        let (dir, path) = setup(Some("theme = oops\n"));
+        let file = ConfigFile::<Sample>::open(path.clone());
+        file.reset().expect("reset");
+        // After an uncertain commit the caller tries again; the default file is in place.
+        file.reset().expect("reset again");
+        assert_eq!(on_disk(&path), Sample::TEMPLATE);
+        assert_eq!(
+            fs::read_to_string(dir.path().join("config.toml.bak")).expect("backup"),
+            "theme = oops\n",
+            "the copy still holds the person's file, not the default"
+        );
     }
 
     #[test]
