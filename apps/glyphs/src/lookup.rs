@@ -573,14 +573,14 @@ impl<D: TxtResolver, F: Fetcher, C: Clock> Service<D, F, C> {
             Ok(page) => Some(page),
             Err(FetchError::Blocked) => return self.fetch_failed(FetchError::Blocked),
             Err(FetchError::NotFound | FetchError::TooLarge) => None,
-            Err(secure_error) => match self.fetcher.get(&plain, page_cap).await {
-                Ok(page) => Some(page),
-                Err(FetchError::Transient) => return self.fetch_failed(FetchError::Transient),
-                Err(_) => {
-                    transient = secure_error == FetchError::Transient;
-                    None
+            Err(secure_error) => {
+                transient = secure_error == FetchError::Transient;
+                match self.fetcher.get(&plain, page_cap).await {
+                    Ok(page) => Some(page),
+                    Err(FetchError::Transient) => return self.fetch_failed(FetchError::Transient),
+                    Err(_) => None,
                 }
-            },
+            }
         };
         let (html, page_url) = match &page {
             Some(page) => (page.body.as_slice(), page.url.clone()),
@@ -1303,5 +1303,17 @@ mod tests {
         );
     }
 
-
+    #[tokio::test]
+    async fn an_empty_http_page_does_not_hide_an_https_transient() {
+        let rig = rig(
+            FakeDns::new(),
+            FakeFetcher::new()
+                .with_error("https://brand.com/", FetchError::Transient)
+                .with_body("http://brand.com/", b"<html></html>"),
+        );
+        assert_eq!(
+            rig.service.lookup(&domain("brand.com")).await.kind,
+            AnswerKind::Unavailable
+        );
+    }
 }
