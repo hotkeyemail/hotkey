@@ -35,8 +35,10 @@ pub(super) fn dmarc_passed_domain(field: &str, trusted_servers: &[&str]) -> Opti
     }
     let mut domain = None;
     for section in sections {
-        let mut tokens = section.split_whitespace();
-        let Some((method, result)) = tokens.next().and_then(|token| token.split_once('=')) else {
+        let properties = properties(section);
+        // The first property is the method and its result; a section without one
+        // (`none`) says nothing.
+        let Some((method, result)) = properties.first() else {
             continue;
         };
         if !method.eq_ignore_ascii_case("dmarc") {
@@ -45,11 +47,11 @@ pub(super) fn dmarc_passed_domain(field: &str, trusted_servers: &[&str]) -> Opti
         if !result.eq_ignore_ascii_case("pass") {
             return None;
         }
-        let from = tokens.find_map(|token| {
-            let (name, value) = token.split_once('=')?;
-            name.eq_ignore_ascii_case("header.from")
-                .then(|| value.trim_matches('"').to_ascii_lowercase())
-        });
+        let from = properties
+            .iter()
+            .skip(1)
+            .find(|(name, _)| name.eq_ignore_ascii_case("header.from"))
+            .map(|(_, value)| value.to_ascii_lowercase());
         match (domain.as_ref(), from) {
             (None, Some(from)) => domain = Some(from),
             (Some(known), Some(from)) if *known != from => return None,
@@ -57,6 +59,80 @@ pub(super) fn dmarc_passed_domain(field: &str, trusted_servers: &[&str]) -> Opti
         }
     }
     domain.filter(|domain| !domain.is_empty())
+}
+
+/// One piece of a result section: a word, a quoted string, or an `=`.
+#[derive(PartialEq)]
+enum Token {
+    Word(String),
+    /// Quoted text is a value as a whole, whatever it contains.
+    Quoted(String),
+    Equals,
+}
+
+fn tokens(section: &str) -> Vec<Token> {
+    let mut tokens = Vec::new();
+    let mut word = String::new();
+    let mut characters = section.chars();
+    let flush = |word: &mut String, tokens: &mut Vec<Token>| {
+        if !word.is_empty() {
+            tokens.push(Token::Word(std::mem::take(word)));
+        }
+    };
+    while let Some(character) = characters.next() {
+        match character {
+            '"' => {
+                flush(&mut word, &mut tokens);
+                let mut quoted = String::new();
+                while let Some(inner) = characters.next() {
+                    match inner {
+                        '"' => break,
+                        '\\' => quoted.extend(characters.next()),
+                        _ => quoted.push(inner),
+                    }
+                }
+                tokens.push(Token::Quoted(quoted));
+            }
+            '=' => {
+                flush(&mut word, &mut tokens);
+                tokens.push(Token::Equals);
+            }
+            _ if character.is_whitespace() => flush(&mut word, &mut tokens),
+            _ => word.push(character),
+        }
+    }
+    flush(&mut word, &mut tokens);
+    tokens
+}
+
+/// The `name=value` pairs of a section, with whitespace around the `=` allowed. A
+/// method's version (`dmarc/1`) is not part of its name.
+fn properties(section: &str) -> Vec<(String, String)> {
+    let tokens = tokens(section);
+    let mut properties = Vec::new();
+    let mut index = 0;
+    while index < tokens.len() {
+        let pair = match (
+            tokens.get(index),
+            tokens.get(index + 1),
+            tokens.get(index + 2),
+        ) {
+            (
+                Some(Token::Word(name)),
+                Some(Token::Equals),
+                Some(Token::Word(value) | Token::Quoted(value)),
+            ) => Some((name, value)),
+            _ => None,
+        };
+        if let Some((name, value)) = pair {
+            let name = name.split('/').next().unwrap_or(name);
+            properties.push((name.to_owned(), value.clone()));
+            index += 3;
+        } else {
+            index += 1;
+        }
+    }
+    properties
 }
 
 /// The field with its parenthesized comments removed, or `None` when parentheses
@@ -207,6 +283,43 @@ mod tests {
             )
             .as_deref(),
             Some("a.com")
+        );
+    }
+
+    #[test]
+    fn quoted_values_stay_whole_and_whitespace_around_equals_is_allowed() {
+        // A quoted reason that mentions header.from is not the property.
+        assert_eq!(
+            dmarc_passed_domain(
+                "mx.google.com; dmarc=pass reason=\"checked header.from=other.test value\" header.from=brand.test",
+                TRUSTED
+            )
+            .as_deref(),
+            Some("brand.test")
+        );
+        // Without the real property, the quoted text is not a result either.
+        assert_eq!(
+            dmarc_passed_domain(
+                "mx.google.com; dmarc=pass reason=\"header.from=other.test\"",
+                TRUSTED
+            ),
+            None
+        );
+        assert_eq!(
+            dmarc_passed_domain(
+                "mx.google.com; dmarc = pass (comment) header.from = brand.test",
+                TRUSTED
+            )
+            .as_deref(),
+            Some("brand.test")
+        );
+        // A quoted method is not a method.
+        assert_eq!(
+            dmarc_passed_domain(
+                "mx.google.com; \"dmarc\"=pass header.from=brand.test",
+                TRUSTED
+            ),
+            None
         );
     }
 
