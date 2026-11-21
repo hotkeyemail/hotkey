@@ -272,3 +272,10 @@ test("a folder path and a category from the URL are read strictly", () => {
     expect(categoryFromParam(invalid)).toBeUndefined();
   }
 });
+
+test("search keeps contiguous matches near the end of a long folder path", () => {
+  const path = "x".repeat(1001) + "z";
+  expect(matchScore("z", path)).toBe(0);
+  expect(searchBy([path], "z", (item) => item)).toEqual([path]);
+  expect(matchScore("missing", path)).toBe(-1);
+});

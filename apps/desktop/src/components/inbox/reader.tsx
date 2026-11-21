@@ -91,7 +91,7 @@ export function MessageReader({
 }: ReaderProps) {
   const shortcuts = useShortcuts();
   const [labelsOpen, setLabelsOpen] = useState(false);
-  const starred = message?.starred ?? false;
+  const starred = (message?.starred ?? false) || starColor !== undefined;
   const appliedLabelIds = new Set(message?.mailboxIds ?? []);
   // Names the action with the first of its commands that has a key bound.
   function titleWithShortcut(action: string, ...commandIds: CommandId[]): string {
@@ -176,10 +176,7 @@ export function MessageReader({
             aria-describedby={describedBy(labelsUnavailable)}
             onClick={toggleStar}
           >
-            <Star
-              style={{ opacity: starred ? 1 : 0.45 }}
-              data-star-color={starred ? starColor : undefined}
-            />
+            <Star style={{ opacity: starred ? 1 : 0.45 }} data-star-color={starColor} />
           </Button>
           <Button
             variant="ghost"

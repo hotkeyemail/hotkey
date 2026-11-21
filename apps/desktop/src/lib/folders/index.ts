@@ -386,7 +386,7 @@ export function matchScore(query: string, text: string): number {
   const contiguous = haystack.indexOf(needle);
   if (contiguous >= 0) {
     const atSegmentStart = contiguous === 0 || haystack[contiguous - 1] === "/";
-    return 1000 - contiguous + (atSegmentStart ? 100 : 0);
+    return Math.max(0, 1000 - contiguous + (atSegmentStart ? 100 : 0));
   }
   let position = 0;
   let gaps = 0;

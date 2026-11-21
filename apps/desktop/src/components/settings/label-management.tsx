@@ -1,6 +1,6 @@
 import { Button, Dialog } from "@hotkey/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type FormEvent, useMemo, useState } from "react";
+import { type FormEvent, useMemo, useRef, useState } from "react";
 import { describeError } from "../../lib/error";
 import {
   hiddenLabels,
@@ -59,6 +59,7 @@ function AccountLabels({ account }: { account: Account }) {
     [all, choices],
   );
   const hidden = useMemo(() => hiddenLabels(all ?? [], choices), [all, choices]);
+  const heading = useRef<HTMLHeadingElement>(null);
   const [deleting, setDeleting] = useState<Mailbox_Serialize | null>(null);
 
   // A choice equal to the default rule is not stored, so the list stays small.
@@ -66,19 +67,26 @@ function AccountLabels({ account }: { account: Account }) {
     mailboxId: mailbox.id,
     shown: show === isShownByDefault(mailbox) ? null : show,
   });
-  const showAllHidden = () =>
+  const showAllHidden = () => {
+    heading.current?.focus();
     setLabelVisibility(
       queryClient,
       account.id,
       hidden.map((mailbox) => choose(mailbox, true)),
     );
+  };
   const renderRow = (label: Mailbox_Serialize, show: boolean) => (
     <LabelRow
       key={label.id}
       accountId={account.id}
       label={label}
       shown={show}
-      onToggleShown={() => setLabelVisibility(queryClient, account.id, [choose(label, !show)])}
+      onToggleShown={() => {
+        // The row moves between lists and may enter closed Hidden details. Keep
+        // focus on the account heading, which survives either optimistic update.
+        heading.current?.focus();
+        setLabelVisibility(queryClient, account.id, [choose(label, !show)]);
+      }}
       onDelete={() => setDeleting(label)}
     />
   );
@@ -86,7 +94,9 @@ function AccountLabels({ account }: { account: Account }) {
   return (
     <section aria-label={`Labels of ${account.label}`}>
       <div className="group-heading">
-        <h3>{account.label}</h3>
+        <h3 ref={heading} tabIndex={-1}>
+          {account.label}
+        </h3>
       </div>
       {mailboxes.isPending && <p role="status">Loading labels…</p>}
       {mailboxes.isError && <p role="alert">{describeError(mailboxes.error)}</p>}
