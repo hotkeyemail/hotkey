@@ -47,11 +47,16 @@ pub(super) fn dmarc_passed_domain(field: &str, trusted_servers: &[&str]) -> Opti
         if !result.eq_ignore_ascii_case("pass") {
             return None;
         }
-        let from = properties
+        let mut from_values = properties
             .iter()
             .skip(1)
-            .find(|(name, _)| name.eq_ignore_ascii_case("header.from"))
+            .filter(|(name, _)| name.eq_ignore_ascii_case("header.from"))
             .map(|(_, value)| value.to_ascii_lowercase());
+        let from = from_values.next();
+        // Two different `header.from` values in one result leave no one domain vouched for.
+        if from_values.any(|other| Some(&other) != from.as_ref()) {
+            return None;
+        }
         match (domain.as_ref(), from) {
             (None, Some(from)) => domain = Some(from),
             (Some(known), Some(from)) if *known != from => return None,
@@ -332,6 +337,37 @@ mod tests {
         assert_eq!(
             dmarc_passed_domain(
                 "mx.google.com; \"dmarc\"=pass header.from=brand.test",
+                TRUSTED
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn conflicting_from_domains_within_one_result_are_not_authenticated() {
+        assert_eq!(
+            dmarc_passed_domain(
+                "mx.google.com; dmarc=pass header.from=a.com header.from=b.com",
+                TRUSTED
+            ),
+            None
+        );
+        assert_eq!(
+            dmarc_passed_domain(
+                "mx.google.com; dmarc=pass header.from=a.com header.from=A.com",
+                TRUSTED
+            )
+            .as_deref(),
+            Some("a.com")
+        );
+    }
+
+    #[test]
+    fn an_escaped_quote_cannot_move_a_result_out_of_a_quoted_value() {
+        // The quoted reason holds a fake pass; the real result after it is a failure.
+        assert_eq!(
+            dmarc_passed_domain(
+                "mx.google.com; spf=pass reason=\"x \\\" ; dmarc = pass header.from = brand.test; y\"; dmarc=fail header.from=brand.test",
                 TRUSTED
             ),
             None
