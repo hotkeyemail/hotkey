@@ -101,7 +101,7 @@ export function SidebarMailboxes({
   }).data;
   const inboxId = query.data?.find((mailbox) => mailbox.role === "inbox")?.id;
   const labelsHeading = account?.supportsLabels ? "Labels" : "Folders";
-  const showing = (id: number | undefined) => inInbox && mailboxId === id;
+  const showing = (id: number | undefined) => inInbox && folder === undefined && mailboxId === id;
 
   return (
     <>
