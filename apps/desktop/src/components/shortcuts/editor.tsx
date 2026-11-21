@@ -23,6 +23,7 @@ import {
   formatBinding,
   validateBindings,
 } from "../../lib/shortcuts/core";
+import type { ShortcutOverrideRemoval } from "../../lib/shortcuts/storage";
 import { isMac, useShortcuts } from "./provider";
 import "./editor.css";
 
@@ -44,6 +45,7 @@ export function ShortcutEditor() {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [noticeError, setNoticeError] = useState(false);
+  const removals = useRef(new Map<string, ShortcutOverrideRemoval>());
   const recorder = useRef<HTMLDivElement>(null);
   const dirty = JSON.stringify(draft) !== JSON.stringify(shortcuts.config);
   const errors = configurationIssues(draft);
@@ -90,6 +92,7 @@ export function ShortcutEditor() {
     next.overrides[next.preset][recording] = [
       ...new Set([...effectiveBindings(next, recording), captured]),
     ];
+    removals.current.delete(`${next.preset}:${recording}`);
     const problems = validateBindings(next);
     if (problems.length) {
       setNoticeError(true);
@@ -145,8 +148,10 @@ export function ShortcutEditor() {
       const next = clone(previous);
       if (bindings === undefined) {
         delete next.overrides[next.preset][id];
+        removals.current.set(`${next.preset}:${id}`, { preset: next.preset, command: id });
       } else {
         next.overrides[next.preset][id] = bindings;
+        removals.current.delete(`${next.preset}:${id}`);
       }
       return next;
     });
@@ -160,8 +165,9 @@ export function ShortcutEditor() {
     setNotice("");
     setNoticeError(false);
     try {
-      const saved = await shortcuts.save(draft);
+      const saved = await shortcuts.save(draft, [...removals.current.values()]);
       if (saved) {
+        removals.current.clear();
         setNotice("Shortcuts saved on this device.");
       }
       return saved;
@@ -296,10 +302,17 @@ export function ShortcutEditor() {
           size="sm"
           disabled={busy || !!recording}
           onClick={() => {
-            setDraft((previous) => ({
-              ...previous,
-              overrides: { ...previous.overrides, [previous.preset]: {} },
-            }));
+            setDraft((previous) => {
+              const next = clone(previous);
+              for (const command of Object.keys(next.overrides[next.preset]) as CommandId[]) {
+                removals.current.set(`${next.preset}:${command}`, {
+                  preset: next.preset,
+                  command,
+                });
+              }
+              next.overrides[next.preset] = {};
+              return next;
+            });
             setNotice("Preset defaults restored. Save to apply your changes.");
           }}
         >

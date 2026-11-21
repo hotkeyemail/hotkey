@@ -40,13 +40,16 @@ export function verifyCommandContract() {
   commands.toggleStar({ accountId: 1, messageId: 1 });
   // @ts-expect-error Replies come from the engine's draft with a typed mode.
   commands.draftReply(1, 7, "reply-ish");
-  commands.saveShortcuts({
-    version: 1,
-    // @ts-expect-error Invalid preset names are rejected before invocation.
-    preset: "unknown",
-    singleKeys: true,
-    overrides: { superhuman: {}, gmail: {}, outlook: {} },
-  });
+  commands.saveShortcuts(
+    {
+      version: 1,
+      // @ts-expect-error Invalid preset names are rejected before invocation.
+      preset: "unknown",
+      singleKeys: true,
+      overrides: { superhuman: {}, gmail: {}, outlook: {} },
+    },
+    [],
+  );
   // @ts-expect-error An unregistered command must not exist on the client.
   commands.sendRawMime();
 }

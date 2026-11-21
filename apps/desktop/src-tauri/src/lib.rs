@@ -260,7 +260,23 @@ pub fn run() -> Result<(), &'static str> {
             } else {
                 hotkey_dotfiles::paths::Build::Release
             };
-            let config_directory = hotkey_dotfiles::paths::config_dir(build)?;
+            let config_directory = match hotkey_dotfiles::paths::config_dir(build) {
+                Ok(directory) => directory,
+                Err(hotkey_dotfiles::paths::PathError::NoBaseDirectory) => {
+                    // Tauri can still resolve its private app directory in environments
+                    // without HOME/XDG (for example, a GUI launch with a minimal
+                    // environment). Keep the app usable without pretending this is a
+                    // portable dotfiles location.
+                    app.path()
+                        .app_config_dir()?
+                        .join(if cfg!(debug_assertions) {
+                            "hotkey-dev"
+                        } else {
+                            "hotkey"
+                        })
+                }
+                Err(error) => return Err(error.into()),
+            };
             let preferences = std::sync::Arc::new(preference_storage::PreferencesStore::open(
                 config_directory.join(hotkey_dotfiles::paths::CONFIG_FILE),
                 app.path()

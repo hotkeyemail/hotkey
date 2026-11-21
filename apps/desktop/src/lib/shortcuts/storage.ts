@@ -8,10 +8,22 @@ import {
 import { describeShortcutError } from "../error";
 import {
   commands,
+  type ShortcutCommandId,
+  type ShortcutPreset,
   type ShortcutsState_Serialize as ShortcutsState,
 } from "../tauri/generated/bindings";
 import { readCommand } from "../tauri/result";
 import type { Config } from "./core";
+
+export type ShortcutOverrideRemoval = {
+  preset: ShortcutPreset;
+  command: ShortcutCommandId;
+};
+
+export type ShortcutSave = {
+  config: Config;
+  removals: ShortcutOverrideRemoval[];
+};
 
 /**
  * The shortcut configuration Rust is using, with the health of the file it came from.
@@ -27,9 +39,10 @@ export const shortcutConfigQuery = queryOptions({
 
 export function saveShortcutsMutation(
   queryClient: QueryClient,
-): MutationOptions<ShortcutsState, Error, Config> {
+): MutationOptions<ShortcutsState, Error, ShortcutSave> {
   return {
-    mutationFn: (config) => readCommand(commands.saveShortcuts(config), describeShortcutError),
+    mutationFn: ({ config, removals }) =>
+      readCommand(commands.saveShortcuts(config, removals), describeShortcutError),
     onSuccess: (state) => {
       // Rust may have merged outside edits; publish its acknowledged state.
       queryClient.setQueryData(shortcutConfigQuery.queryKey, structuredClone(state));

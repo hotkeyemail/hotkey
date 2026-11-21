@@ -23,7 +23,11 @@ import {
   formatBinding,
   Resolver,
 } from "../../lib/shortcuts/core";
-import { shortcutConfigQuery, useSaveShortcuts } from "../../lib/shortcuts/storage";
+import {
+  type ShortcutOverrideRemoval,
+  shortcutConfigQuery,
+  useSaveShortcuts,
+} from "../../lib/shortcuts/storage";
 import { commands } from "../../lib/tauri/generated/bindings";
 import { useComposerControls } from "../composer/provider";
 import { useUiPreferences } from "../ui-preferences";
@@ -36,7 +40,7 @@ type Shortcuts = {
   config: Config;
   issues: string[];
   pending: string[];
-  save: (config: Config) => Promise<boolean>;
+  save: (config: Config, removals?: ShortcutOverrideRemoval[]) => Promise<boolean>;
   label: (id: CommandId) => string;
   execute: (id: ActionId) => void;
   context: Context;
@@ -283,7 +287,7 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
     cancelSequence.current();
     setNotice("");
   }, [location.pathname, ui.overlay, config, accountId]);
-  const save = async (next: Config) => {
+  const save = async (next: Config, removals: ShortcutOverrideRemoval[] = []) => {
     if (saving.current) {
       return false;
     }
@@ -295,7 +299,7 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
     saving.current = true;
     try {
       // On success the cached configuration, and so `config`, becomes `next`.
-      await saveShortcuts.mutateAsync(next);
+      await saveShortcuts.mutateAsync({ config: next, removals });
       setIssues([]);
       return true;
     } catch (error) {

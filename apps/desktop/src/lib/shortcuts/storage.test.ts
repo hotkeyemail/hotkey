@@ -36,7 +36,10 @@ test("an acknowledged save becomes the cached configuration without another read
   await queryClient.ensureQueryData(shortcutConfigQuery);
   const next = { ...structuredClone(defaults), singleKeys: !defaults.singleKeys };
 
-  await new MutationObserver(queryClient, saveShortcutsMutation(queryClient)).mutate(next);
+  await new MutationObserver(queryClient, saveShortcutsMutation(queryClient)).mutate({
+    config: next,
+    removals: [],
+  });
   next.singleKeys = defaults.singleKeys;
 
   expect(calls).toEqual(["load_shortcuts", "save_shortcuts"]);
@@ -50,9 +53,10 @@ test("a failed save leaves the active configuration unchanged", async () => {
   const queryClient = createQueryClient();
   await queryClient.ensureQueryData(shortcutConfigQuery);
 
-  const save = new MutationObserver(queryClient, saveShortcutsMutation(queryClient)).mutate(
-    structuredClone(defaults),
-  );
+  const save = new MutationObserver(queryClient, saveShortcutsMutation(queryClient)).mutate({
+    config: structuredClone(defaults),
+    removals: [],
+  });
 
   await expect(save).rejects.toThrow("Shortcut settings could not be saved.");
   expect(queryClient.getQueryData(shortcutConfigQuery.queryKey)?.config).toEqual(defaults);
@@ -65,7 +69,10 @@ test("the cache uses the merged shortcut state returned by Rust", async () => {
   const merged = structuredClone(submitted);
   merged.overrides.gmail.reply = ["r"];
   savedResponse = { config: merged, file: healthyFile };
-  await new MutationObserver(queryClient, saveShortcutsMutation(queryClient)).mutate(submitted);
+  await new MutationObserver(queryClient, saveShortcutsMutation(queryClient)).mutate({
+    config: submitted,
+    removals: [],
+  });
   expect(queryClient.getQueryData(shortcutConfigQuery.queryKey)?.config).toEqual(merged);
   expect(submitted.overrides.gmail.reply).toBeUndefined();
 });

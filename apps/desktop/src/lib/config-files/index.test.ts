@@ -128,9 +128,10 @@ test("a delayed reload cannot overwrite an acknowledged shortcut save", async ()
   });
   const pendingReload = reloadConfig(queryClient);
   saveResult = savedState;
-  await new MutationObserver(queryClient, saveShortcutsMutation(queryClient)).mutate(
-    savedState.config,
-  );
+  await new MutationObserver(queryClient, saveShortcutsMutation(queryClient)).mutate({
+    config: savedState.config,
+    removals: [],
+  });
   release({ preferences: null, shortcuts: oldState });
   expect(await pendingReload).toBeNull();
   expect(queryClient.getQueryData(shortcutConfigQuery.queryKey)).toEqual(savedState);

@@ -160,10 +160,12 @@ impl StateStore {
             _ => {}
         }
         expanded_folders.sort_by(|first, second| {
-            first
-                .account_id
-                .cmp(&second.account_id)
-                .then_with(|| first.path.to_lowercase().cmp(&second.path.to_lowercase()))
+            first.account_id.cmp(&second.account_id).then_with(|| {
+                first
+                    .path
+                    .to_ascii_lowercase()
+                    .cmp(&second.path.to_ascii_lowercase())
+            })
         });
         self.write(
             State {
@@ -237,10 +239,12 @@ fn read_saved(path: &Path) -> Option<State> {
         })
         .collect();
     state.expanded_folders.sort_by(|first, second| {
-        first
-            .account_id
-            .cmp(&second.account_id)
-            .then_with(|| first.path.to_lowercase().cmp(&second.path.to_lowercase()))
+        first.account_id.cmp(&second.account_id).then_with(|| {
+            first
+                .path
+                .to_ascii_lowercase()
+                .cmp(&second.path.to_ascii_lowercase())
+        })
     });
     state.expanded_folders.dedup_by(|first, second| {
         first.account_id == second.account_id && first.path.eq_ignore_ascii_case(&second.path)

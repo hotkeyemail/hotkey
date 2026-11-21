@@ -503,16 +503,24 @@ mod tests {
     #[test]
     fn the_default_file_states_the_limits_the_store_enforces() {
         let limits = PreferenceLimits::current();
-        for range in [
-            limits.undo_window,
-            limits.poll_interval,
-            limits.draft_push_delay,
+        for (key, range) in [
+            ("undoWindowSeconds", limits.undo_window),
+            ("pollIntervalSeconds", limits.poll_interval),
+            ("draftPushDelaySeconds", limits.draft_push_delay),
         ] {
+            let line = Preferences::TEMPLATE
+                .lines()
+                .find(|line| line.starts_with(&format!("{key} =")))
+                .expect("setting is in the template");
             let text = format!("{}-{}", range.min, range.max);
-            assert!(Preferences::TEMPLATE.contains(&text), "{text}");
+            assert!(line.contains(&text), "{key}: {text}");
         }
         let recheck = limits.uncertain_recheck_interval;
         let text = format!("{}-{}", recheck.min, recheck.max);
-        assert!(Preferences::TEMPLATE.contains(&text), "{text}");
+        let line = Preferences::TEMPLATE
+            .lines()
+            .find(|line| line.starts_with("uncertainRecheckSeconds ="))
+            .expect("recheck setting is in the template");
+        assert!(line.contains(&text), "uncertainRecheckSeconds: {text}");
     }
 }

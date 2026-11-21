@@ -90,7 +90,11 @@ export function ShortcutsStep() {
     // Focus reloads can change the active configuration while these controls retain
     // the user's choices. Compare with that current state before skipping a save.
     const config = changed ?? (loadError ? { ...current, preset, singleKeys } : null);
-    const failure = config ? await saveConfig(config, saveShortcuts.mutateAsync) : null;
+    const failure = config
+      ? await saveConfig(config, (next) =>
+          saveShortcuts.mutateAsync({ config: next, removals: [] }),
+        )
+      : null;
     if (failure) {
       setSaving(false);
       setSaveError(failure);

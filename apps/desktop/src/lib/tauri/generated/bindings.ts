@@ -193,7 +193,7 @@ export const commands = {
 	 */
 	rebuildSearchIndex: (accountId: number, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("rebuild_search_index", { accountId }, options)),
 	loadShortcuts: (options?: InvokeOptions) => __TAURI_INVOKE<ShortcutsState_Serialize>("load_shortcuts", undefined, options),
-	saveShortcuts: (config: ShortcutConfig_Deserialize, options?: InvokeOptions) => typedError<ShortcutsState_Serialize, ShortcutStorageError>(__TAURI_INVOKE("save_shortcuts", { config }, options)),
+	saveShortcuts: (config: ShortcutConfig_Deserialize, removals: ShortcutOverrideRemoval[], options?: InvokeOptions) => typedError<ShortcutsState_Serialize, ShortcutStorageError>(__TAURI_INVOKE("save_shortcuts", { config, removals }, options)),
 	setWindowChrome: (chrome: WindowChrome, options?: InvokeOptions) => typedError<null, WindowChromeError>(__TAURI_INVOKE("set_window_chrome", { chrome }, options)),
 	/**
 	 *  The frontend calls this once its first screen has rendered, so the window opens
@@ -1355,6 +1355,15 @@ export type ShortcutConfig_Serialize = {
 	preset: ShortcutPreset,
 	singleKeys: boolean,
 	overrides: ShortcutOverrides_Serialize,
+};
+
+/**
+ *  An override the editor explicitly removed. Omitted overrides are not removals:
+ *  they may have been added by an outside editor after the draft was opened.
+ */
+export type ShortcutOverrideRemoval = {
+	preset: ShortcutPreset,
+	command: ShortcutCommandId,
 };
 
 export type ShortcutOverrides = ShortcutOverrides_Serialize | ShortcutOverrides_Deserialize;

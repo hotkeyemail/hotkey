@@ -6,8 +6,10 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
-use hotkey_dotfiles::shortcuts::{ShortcutConfig, ShortcutError, ShortcutStore};
-use serde::Serialize;
+use hotkey_dotfiles::shortcuts::{
+    ShortcutCommandId, ShortcutConfig, ShortcutError, ShortcutPreset, ShortcutStore,
+};
+use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use crate::config_files::ConfigFileStatus;
@@ -66,6 +68,15 @@ pub struct ShortcutsState {
     file: ConfigFileStatus,
 }
 
+/// An override the editor explicitly removed. Omitted overrides are not removals:
+/// they may have been added by an outside editor after the draft was opened.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ShortcutOverrideRemoval {
+    pub preset: ShortcutPreset,
+    pub command: ShortcutCommandId,
+}
+
 pub fn shortcuts_state(store: &ShortcutStore) -> ShortcutsState {
     ShortcutsState {
         config: store.current(),
@@ -83,6 +94,7 @@ pub fn load_shortcuts(store: tauri::State<'_, Arc<ShortcutStore>>) -> ShortcutsS
 #[specta::specta]
 pub async fn save_shortcuts(
     config: ShortcutConfig,
+    removals: Vec<ShortcutOverrideRemoval>,
     store: tauri::State<'_, Arc<ShortcutStore>>,
     storage: tauri::State<'_, ShortcutStorage>,
 ) -> Result<ShortcutsState, ShortcutStorageError> {
@@ -94,7 +106,13 @@ pub async fn save_shortcuts(
     tauri::async_runtime::spawn_blocking(move || {
         // The worker owns admission until I/O finishes, even if its caller cancels.
         let _permit = permit;
-        store.save(config).map_err(ShortcutStorageError::from)?;
+        let removals: Vec<_> = removals
+            .iter()
+            .map(|removal| (removal.preset, removal.command))
+            .collect();
+        store
+            .save(config, &removals)
+            .map_err(ShortcutStorageError::from)?;
         Ok(shortcuts_state(&store))
     })
     .await

@@ -99,7 +99,11 @@ impl ShortcutStore {
     /// [`ShortcutError::InvalidConfig`] for settings outside the schema or its limits,
     /// [`ShortcutError::FileInvalid`] when the file on disk cannot be used, and the
     /// failures of the file write.
-    pub fn save(&self, config: ShortcutConfig) -> Result<(), ShortcutError> {
+    pub fn save(
+        &self,
+        config: ShortcutConfig,
+        removals: &[(super::ShortcutPreset, super::ShortcutCommandId)],
+    ) -> Result<(), ShortcutError> {
         self.config.update_with_previous(|fresh, previous| {
             let mut merged = fresh.clone();
             if config.version != previous.version {
@@ -115,16 +119,22 @@ impl ShortcutStore {
                 &mut merged.overrides.superhuman,
                 &previous.overrides.superhuman,
                 &config.overrides.superhuman,
+                removals,
+                super::ShortcutPreset::Superhuman,
             );
             merge_overrides(
                 &mut merged.overrides.gmail,
                 &previous.overrides.gmail,
                 &config.overrides.gmail,
+                removals,
+                super::ShortcutPreset::Gmail,
             );
             merge_overrides(
                 &mut merged.overrides.outlook,
                 &previous.overrides.outlook,
                 &config.overrides.outlook,
+                removals,
+                super::ShortcutPreset::Outlook,
             );
             merged
         })?;
@@ -148,14 +158,16 @@ impl ShortcutStore {
     }
 }
 
-/// Only removals of previously known entries are intentional; newly added disk entries stay.
+/// Only explicitly requested removals are intentional; newly added disk entries stay.
 fn merge_overrides(
     fresh: &mut std::collections::BTreeMap<super::ShortcutCommandId, Vec<String>>,
     previous: &std::collections::BTreeMap<super::ShortcutCommandId, Vec<String>>,
     submitted: &std::collections::BTreeMap<super::ShortcutCommandId, Vec<String>>,
+    removals: &[(super::ShortcutPreset, super::ShortcutCommandId)],
+    preset: super::ShortcutPreset,
 ) {
-    for key in previous.keys() {
-        if !submitted.contains_key(key) {
+    for (removal_preset, key) in removals {
+        if *removal_preset == preset {
             fresh.remove(key);
         }
     }
@@ -211,10 +223,13 @@ mod tests {
         assert_eq!(store.status().problem, None);
         assert_eq!(store.status().ignored_keys, vec!["overrides.outlook.soar"]);
         store
-            .save(ShortcutConfig {
-                single_keys: false,
-                ..store.current()
-            })
+            .save(
+                ShortcutConfig {
+                    single_keys: false,
+                    ..store.current()
+                },
+                &[],
+            )
             .expect("save");
         assert!(
             fs::read_to_string(path)
@@ -231,10 +246,13 @@ mod tests {
         let stale = store.current();
         fs::write(&path, "[overrides.gmail]\nreply = [\"r\"]\n").expect("outside edit");
         store
-            .save(ShortcutConfig {
-                single_keys: false,
-                ..stale
-            })
+            .save(
+                ShortcutConfig {
+                    single_keys: false,
+                    ..stale
+                },
+                &[],
+            )
             .expect("toggle");
         let mut saved = store.current();
         assert_eq!(
@@ -245,7 +263,9 @@ mod tests {
             Some(&vec!["r".to_owned()])
         );
         saved.overrides.gmail.clear();
-        store.save(saved).expect("explicit removal");
+        store
+            .save(saved, &[(ShortcutPreset::Gmail, ShortcutCommandId::Reply)])
+            .expect("explicit removal");
         assert!(
             ShortcutStore::open(path)
                 .current()
@@ -270,7 +290,7 @@ mod tests {
         let dir = TestDirectory::new();
         let store = open(&dir);
         store.create_missing();
-        store.save(with_compose("Mod+k")).expect("save");
+        store.save(with_compose("Mod+k"), &[]).expect("save");
         assert_eq!(store.current(), with_compose("Mod+k"));
         assert_eq!(open(&dir).current(), with_compose("Mod+k"));
         let saved = text(&dir);
@@ -285,8 +305,13 @@ mod tests {
         let dir = TestDirectory::new();
         let store = open(&dir);
         store.create_missing();
-        store.save(with_compose("Mod+k")).expect("save");
-        store.save(ShortcutConfig::default()).expect("save");
+        store.save(with_compose("Mod+k"), &[]).expect("save");
+        store
+            .save(
+                ShortcutConfig::default(),
+                &[(ShortcutPreset::Gmail, ShortcutCommandId::Compose)],
+            )
+            .expect("save");
         assert!(!text(&dir).contains("compose = "));
         assert_eq!(open(&dir).current(), ShortcutConfig::default());
     }
@@ -300,10 +325,10 @@ mod tests {
             version: 2,
             ..ShortcutConfig::default()
         };
-        assert_eq!(store.save(invalid), Err(ShortcutError::InvalidConfig));
+        assert_eq!(store.save(invalid, &[]), Err(ShortcutError::InvalidConfig));
         assert_eq!(text(&dir), ShortcutConfig::TEMPLATE);
         assert_eq!(
-            store.save(with_compose("")),
+            store.save(with_compose(""), &[]),
             Err(ShortcutError::InvalidConfig)
         );
     }
@@ -321,10 +346,13 @@ mod tests {
         assert!(store.current().single_keys);
         assert_eq!(store.status().ignored_keys, vec!["overrides.outlook.soar"]);
         store
-            .save(ShortcutConfig {
-                single_keys: false,
-                ..store.current()
-            })
+            .save(
+                ShortcutConfig {
+                    single_keys: false,
+                    ..store.current()
+                },
+                &[],
+            )
             .expect("save");
         let saved = text(&dir);
         assert!(
@@ -349,7 +377,7 @@ mod tests {
             })
         );
         assert_eq!(
-            store.save(with_compose("k")),
+            store.save(with_compose("k"), &[]),
             Err(ShortcutError::FileInvalid)
         );
         assert_eq!(text(&dir), broken);
@@ -361,7 +389,9 @@ mod tests {
             broken
         );
         assert_eq!(store.status(), ConfigStatus::default());
-        store.save(with_compose("k")).expect("saves work again");
+        store
+            .save(with_compose("k"), &[])
+            .expect("saves work again");
     }
 
     #[test]

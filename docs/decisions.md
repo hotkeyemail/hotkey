@@ -2184,8 +2184,9 @@ user chose each point below on 2026-11-20.
   are not read, moved or deleted: the app is in alpha and nothing is migrated.
 - **Location.** `HOTKEY_CONFIG_DIR`, else `$XDG_CONFIG_HOME/hotkey` when absolute, else
   `$HOME/.config/hotkey` on macOS and Linux or `%APPDATA%\hotkey` on Windows.
-  Development builds use `hotkey-dev` as the folder name, so `bun run dev` never
-  rewrites the files in a real dotfiles repository.
+  Development builds use `hotkey-dev` as the folder name, so `bun run dev` does not
+  rewrite the files in a real dotfiles repository unless `HOTKEY_CONFIG_DIR` names
+  that repository. The override applies to both builds.
 - **A crate, not the desktop app.** `crates/dotfiles` (package `hotkey-dotfiles`) owns
   the file mechanics, the `Preferences` and `ShortcutConfig` schemas with their
   validation, the stores, the path rules and the default templates, so another front
