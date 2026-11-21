@@ -220,13 +220,17 @@ impl Metrics {
         let wanted = max_buckets.clamp(1, BUCKETS) as u64;
         let rows = match state.newest {
             None => Vec::new(),
-            Some(newest) => {
+            Some(recorded) => {
+                let newest = now.as_secs() / BUCKET_SECONDS;
                 let bucket_count = BUCKETS as u64;
                 let oldest = newest.saturating_sub(wanted - 1);
                 (oldest..=newest)
                     .map(|index| {
-                        let counters =
-                            &state.ring[usize::try_from(index % bucket_count).unwrap_or(0)];
+                        let counters = if index <= recorded && recorded - index < bucket_count {
+                            &state.ring[usize::try_from(index % bucket_count).unwrap_or(0)]
+                        } else {
+                            &Counters::ZERO
+                        };
                         let mut row = Vec::with_capacity(FIELD_COUNT);
                         row.extend_from_slice(&counters.outcomes);
                         row.extend_from_slice(&counters.cache);
@@ -521,6 +525,24 @@ mod tests {
                 !view.contains(forbidden),
                 "unexpected text {forbidden:?} in {view}"
             );
+        }
+    }
+    #[test]
+    fn idle_snapshots_end_at_now_without_reusing_expired_slots() {
+        let metrics = Metrics::new();
+        metrics.record_request(Duration::from_secs(10), record(Outcome::Hit));
+        for seconds in [901, (BUCKETS as u64 + 1) * super::BUCKET_SECONDS] {
+            let snapshot = metrics.snapshot(Duration::from_secs(seconds), Gauges::default(), 1);
+            assert!(
+                snapshot
+                    .series
+                    .rows
+                    .iter()
+                    .flatten()
+                    .all(|count| *count == 0)
+            );
+            let view = serde_json::to_value(snapshot).expect("json");
+            assert_eq!(view["totals"]["outcomes"]["hit"], 1);
         }
     }
 }
