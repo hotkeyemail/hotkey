@@ -107,7 +107,12 @@ export function updatePreferences(
 ): void {
   const current = queryClient.getQueryData(preferencesQuery.queryKey);
   if (current) {
-    save({ preferences: { ...current.values, ...change }, baseline: current.values });
+    const preferences = { ...current.values, ...change };
+    // Show the choice in the cache now, not when the save starts: an edit made in the same
+    // task must build on it, or restoring a value would look unchanged against an older
+    // baseline and Rust would keep the first edit.
+    queryClient.setQueryData(preferencesQuery.queryKey, { ...current, values: preferences });
+    save({ preferences, baseline: current.values });
   }
 }
 

@@ -216,6 +216,25 @@ test("consecutive edits build on the latest cached preferences", async () => {
   ]);
 });
 
+test("edits made in the same task each build on the one before, even when one restores a value", async () => {
+  const queryClient = createQueryClient();
+  await queryClient.ensureQueryData(preferencesQuery);
+  const saved: unknown[] = [];
+
+  updatePreferences(queryClient, (next) => saved.push(next), { theme: "dark" });
+  updatePreferences(queryClient, (next) => saved.push(next), { theme: "system" });
+
+  // The second save is measured against the first's choice, so Rust sees the change back.
+  expect(saved).toEqual([
+    { preferences: { ...storedValues, theme: "dark" }, baseline: storedValues },
+    {
+      preferences: { ...storedValues, theme: "system" },
+      baseline: { ...storedValues, theme: "dark" },
+    },
+  ]);
+  expect(queryClient.getQueryData(preferencesQuery.queryKey)?.values.theme).toBe("system");
+});
+
 test("durations are described in the largest whole unit", () => {
   expect(describeSeconds(0)).toBe("Off");
   expect(describeSeconds(1)).toBe("1 second");
