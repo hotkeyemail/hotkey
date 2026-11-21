@@ -66,14 +66,24 @@ impl Domain {
         {
             return Err(DomainError::NotAName);
         }
-        let ascii = idna::domain_to_ascii_strict(input).map_err(|_| DomainError::BadIdna)?;
+        let ascii = idna::uts46::Uts46::new()
+            .to_ascii(
+                input.as_bytes(),
+                idna::uts46::AsciiDenyList::STD3,
+                idna::uts46::Hyphens::Allow,
+                idna::uts46::DnsLength::Verify,
+            )
+            .map(|name| name.into_owned())
+            .map_err(|_| DomainError::BadIdna)?;
         if ascii.is_empty() || ascii.len() > MAX_NAME_LEN || ascii.ends_with('.') {
             return Err(DomainError::BadShape);
         }
-        if ascii
-            .split('.')
-            .any(|label| label.is_empty() || label.len() > MAX_LABEL_LEN)
-        {
+        if ascii.split('.').any(|label| {
+            label.is_empty()
+                || label.len() > MAX_LABEL_LEN
+                || label.starts_with('-')
+                || label.ends_with('-')
+        }) {
             return Err(DomainError::BadShape);
         }
         if !ascii.contains('.') {
@@ -139,6 +149,7 @@ mod tests {
 
     #[test]
     fn normalizes_case_and_internationalized_names() {
+        assert_eq!(parse("ab--cd.com").as_deref(), Ok("ab--cd.com"));
         assert_eq!(parse("Example.COM").as_deref(), Ok("example.com"));
         assert_eq!(
             parse("bücher.example.de").as_deref(),
