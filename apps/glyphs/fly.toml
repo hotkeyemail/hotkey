@@ -7,7 +7,7 @@ app = 'glyphs'
 primary_region = 'iad'
 
 [build]
-  dockerfile = 'apps/glyphs/Dockerfile'
+  dockerfile = 'Dockerfile'
 [env]
   GLYPHS_BIND = '0.0.0.0:8080'
   GLYPHS_TRUSTED_PROXY_HEADER = 'Fly-Client-IP'
