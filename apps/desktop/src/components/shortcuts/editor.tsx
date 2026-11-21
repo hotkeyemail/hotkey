@@ -156,12 +156,25 @@ export function ShortcutEditor() {
     window.addEventListener("keydown", capture, true);
     return () => window.removeEventListener("keydown", capture, true);
   }, [recording]);
+  /**
+   * Asks Rust to delete an override from the file, but only one the baseline has. A removal
+   * for an override that was never saved would later delete the same key if an outside edit
+   * adds it.
+   */
+  const queueRemoval = (preset: Config["preset"], command: CommandId) => {
+    const key = `${preset}:${command}`;
+    if (baseline.overrides[preset][command] === undefined) {
+      removals.current.delete(key);
+    } else {
+      removals.current.set(key, { preset, command });
+    }
+  };
   const changeBinding = (id: CommandId, bindings: string[] | undefined) => {
     setDraft((previous) => {
       const next = clone(previous);
       if (bindings === undefined) {
         delete next.overrides[next.preset][id];
-        removals.current.set(`${next.preset}:${id}`, { preset: next.preset, command: id });
+        queueRemoval(next.preset, id);
       } else {
         next.overrides[next.preset][id] = bindings;
         removals.current.delete(`${next.preset}:${id}`);
@@ -320,10 +333,7 @@ export function ShortcutEditor() {
             setDraft((previous) => {
               const next = clone(previous);
               for (const command of Object.keys(next.overrides[next.preset]) as CommandId[]) {
-                removals.current.set(`${next.preset}:${command}`, {
-                  preset: next.preset,
-                  command,
-                });
+                queueRemoval(next.preset, command);
               }
               next.overrides[next.preset] = {};
               return next;
