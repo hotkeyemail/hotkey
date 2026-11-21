@@ -284,6 +284,14 @@ pub trait MailProvider: Send + Sync {
     /// Records actual worker time spent waiting after temporary failures.
     fn record_backoff(&self, _elapsed: std::time::Duration) {}
 
+    /// The names the provider's own servers use in the `Authentication-Results` field
+    /// they add to delivered mail. The engine believes an authentication result only
+    /// when it names one of these; a provider that adds none returns none, and no
+    /// sender is then reported as authenticated.
+    fn trusted_authentication_servers(&self) -> &'static [&'static str] {
+        &[]
+    }
+
     /// A handle to the same account whose reads belong to `lane`, so a provider that
     /// meters requests can serve the person's work before downloading history.
     /// Writes (organizing, sending, drafts, labels) are always foreground work

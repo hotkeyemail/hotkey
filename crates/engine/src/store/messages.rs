@@ -39,6 +39,7 @@ struct FullRow {
     body_complete: i64,
     to_recipients: String,
     cc_recipients: String,
+    sender_authenticated: i64,
     unread: i64,
     mailbox_ids: Option<String>,
 }
@@ -100,6 +101,7 @@ fn message_from_row(row: FullRow, roles: &RoleMailboxes) -> Result<Message, Stor
         body_complete: row.body_complete != 0,
         to: recipients_of(&row.to_recipients),
         cc: recipients_of(&row.cc_recipients),
+        sender_authenticated: row.sender_authenticated != 0,
         state: state_of(&mailboxes, row.unread, roles),
         mailboxes: mailboxes.into_iter().collect(),
     })
@@ -168,7 +170,7 @@ impl AccountStore {
             FullRow,
             r#"SELECT message_id AS "message_id!", thread_id, received_at, sender_name,
                       sender_address, subject, body, body_complete, to_recipients,
-                      cc_recipients, unread,
+                      cc_recipients, sender_authenticated, unread,
                       (SELECT group_concat(mailbox_id) FROM message_mailboxes AS membership
                        WHERE membership.message_id = messages.message_id) AS "mailbox_ids?: String"
                FROM messages WHERE message_id = ?"#,
@@ -191,7 +193,7 @@ impl AccountStore {
             FullRow,
             r#"SELECT message_id AS "message_id!", thread_id, received_at, sender_name,
                       sender_address, subject, body, body_complete, to_recipients,
-                      cc_recipients, unread,
+                      cc_recipients, sender_authenticated, unread,
                       (SELECT group_concat(mailbox_id) FROM message_mailboxes AS membership
                        WHERE membership.message_id = messages.message_id) AS "mailbox_ids?: String"
                FROM messages WHERE thread_id = ?
@@ -315,7 +317,7 @@ impl AccountStore {
              SET sender = ?, sender_name = ?, sender_address = ?, subject = ?, body = ?,
                  snippet = ?, rfc_message_id = ?, body_complete = 1, body_requested = 0,
                  reply_to = ?, reply_recipients = ?, thread_references = ?,
-                 to_recipients = ?, cc_recipients = ?
+                 to_recipients = ?, cc_recipients = ?, sender_authenticated = ?
              WHERE message_id = ?",
             search_line,
             sender_name,
@@ -329,6 +331,7 @@ impl AccountStore {
             reply.references,
             reply.to,
             reply.cc,
+            parsed.sender_authenticated,
             message_id
         )
         .execute(&mut *transaction)

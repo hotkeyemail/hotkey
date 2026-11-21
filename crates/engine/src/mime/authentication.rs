@@ -1,0 +1,233 @@
+//! Whether the receiving server vouched for a message's `From` domain.
+//!
+//! The receiving provider writes an `Authentication-Results` field (RFC 8601) naming
+//! itself and what it checked. A sender cannot be trusted to write one, so only the
+//! topmost field counts (the receiving server adds its own above everything already
+//! there) and only when it names a server the provider adapter trusts. Anything that
+//! does not parse as expected counts as "not authenticated": a logo is never shown on
+//! doubt.
+//!
+//! Parsed values are message content. Never log them.
+
+/// The longest field that is read. Real ones are a few hundred bytes; a longer one is
+/// not something a receiving server wrote.
+const MAX_FIELD_BYTES: usize = 4096;
+
+/// The domain a trusted server confirmed with a passing DMARC check, lowercase, or
+/// `None` when the field is missing, names an unknown server, or does not show a
+/// DMARC pass.
+///
+/// DMARC passing means the `From` domain was authenticated by an aligned SPF or DKIM
+/// result, which is what keeps a forged `From:` from borrowing a brand.
+pub(super) fn dmarc_passed_domain(field: &str, trusted_servers: &[&str]) -> Option<String> {
+    if field.len() > MAX_FIELD_BYTES {
+        return None;
+    }
+    let text = without_comments(field)?;
+    let mut sections = split_sections(&text).into_iter();
+    let server = sections.next()?;
+    let server_id = server.split_whitespace().next()?;
+    if !trusted_servers
+        .iter()
+        .any(|trusted| trusted.eq_ignore_ascii_case(server_id))
+    {
+        return None;
+    }
+    let mut domain = None;
+    for section in sections {
+        let mut tokens = section.split_whitespace();
+        let Some((method, result)) = tokens.next().and_then(|token| token.split_once('=')) else {
+            continue;
+        };
+        if !method.eq_ignore_ascii_case("dmarc") {
+            continue;
+        }
+        if !result.eq_ignore_ascii_case("pass") {
+            return None;
+        }
+        let from = tokens.find_map(|token| {
+            let (name, value) = token.split_once('=')?;
+            name.eq_ignore_ascii_case("header.from")
+                .then(|| value.trim_matches('"').to_ascii_lowercase())
+        });
+        match (domain.as_ref(), from) {
+            (None, Some(from)) => domain = Some(from),
+            (Some(known), Some(from)) if *known != from => return None,
+            _ => {}
+        }
+    }
+    domain.filter(|domain| !domain.is_empty())
+}
+
+/// The field with its parenthesized comments removed, or `None` when parentheses
+/// do not balance. Quoted text is left alone and may hold parentheses.
+fn without_comments(field: &str) -> Option<String> {
+    let mut text = String::with_capacity(field.len());
+    let mut depth = 0_u32;
+    let mut quoted = false;
+    let mut escaped = false;
+    for character in field.chars() {
+        if escaped {
+            escaped = false;
+            if depth == 0 {
+                text.push(character);
+            }
+            continue;
+        }
+        match character {
+            '\\' => {
+                escaped = true;
+                if depth == 0 {
+                    text.push(character);
+                }
+            }
+            '"' if depth == 0 => {
+                quoted = !quoted;
+                text.push(character);
+            }
+            '(' if !quoted => depth += 1,
+            ')' if !quoted => depth = depth.checked_sub(1)?,
+            _ if depth == 0 => text.push(character),
+            _ => {}
+        }
+    }
+    (depth == 0 && !quoted).then_some(text)
+}
+
+/// The text between semicolons that are outside quotes.
+fn split_sections(text: &str) -> Vec<&str> {
+    let mut sections = Vec::new();
+    let mut quoted = false;
+    let mut start = 0;
+    for (index, character) in text.char_indices() {
+        match character {
+            '"' => quoted = !quoted,
+            ';' if !quoted => {
+                sections.push(&text[start..index]);
+                start = index + 1;
+            }
+            _ => {}
+        }
+    }
+    sections.push(&text[start..]);
+    sections
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TRUSTED: &[&str] = &["mx.google.com"];
+
+    const GMAIL: &str = "mx.google.com;\r\n       dkim=pass header.i=@github.com header.s=pf2023 header.b=abc123;\r\n       spf=pass (google.com: domain of noreply@github.com designates 192.0.2.1 as permitted sender) smtp.mailfrom=noreply@github.com;\r\n       dmarc=pass (p=REJECT sp=REJECT dis=NONE) header.from=GitHub.com";
+
+    #[test]
+    fn a_dmarc_pass_from_a_trusted_server_names_the_from_domain_in_lowercase() {
+        assert_eq!(
+            dmarc_passed_domain(GMAIL, TRUSTED).as_deref(),
+            Some("github.com")
+        );
+    }
+
+    #[test]
+    fn a_server_that_is_not_trusted_is_ignored_whatever_it_claims() {
+        assert_eq!(dmarc_passed_domain(GMAIL, &["mx.example.net"]), None);
+        assert_eq!(dmarc_passed_domain(GMAIL, &[]), None);
+        assert_eq!(
+            dmarc_passed_domain(
+                "mx.google.com.evil.test; dmarc=pass header.from=a.com",
+                TRUSTED
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn anything_other_than_a_dmarc_pass_is_not_authenticated() {
+        for result in [
+            "fail",
+            "none",
+            "softfail",
+            "temperror",
+            "permerror",
+            "bestguesspass",
+        ] {
+            let field = format!(
+                "mx.google.com; spf=pass smtp.mailfrom=a.com; dmarc={result} header.from=a.com"
+            );
+            assert_eq!(dmarc_passed_domain(&field, TRUSTED), None, "{result}");
+        }
+        assert_eq!(
+            dmarc_passed_domain(
+                "mx.google.com; spf=pass smtp.mailfrom=a.com; dkim=pass header.i=@a.com",
+                TRUSTED
+            ),
+            None
+        );
+        assert_eq!(dmarc_passed_domain("mx.google.com; none", TRUSTED), None);
+    }
+
+    #[test]
+    fn a_pass_without_a_from_domain_or_with_conflicting_ones_is_not_authenticated() {
+        assert_eq!(
+            dmarc_passed_domain("mx.google.com; dmarc=pass", TRUSTED),
+            None
+        );
+        assert_eq!(
+            dmarc_passed_domain(
+                "mx.google.com; dmarc=pass header.from=a.com; dmarc=pass header.from=b.com",
+                TRUSTED
+            ),
+            None
+        );
+        assert_eq!(
+            dmarc_passed_domain(
+                "mx.google.com; dmarc=pass header.from=a.com; dmarc=fail header.from=a.com",
+                TRUSTED
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn a_comment_cannot_hide_or_fake_a_result() {
+        // A pass inside a comment is not a result.
+        assert_eq!(
+            dmarc_passed_domain(
+                "mx.google.com; dmarc=fail (dmarc=pass header.from=a.com) header.from=a.com",
+                TRUSTED
+            ),
+            None
+        );
+        // Nested comments and quoted parentheses are handled.
+        assert_eq!(
+            dmarc_passed_domain(
+                "mx.google.com; dmarc=pass (a (b) c) header.from=\"a.com\"",
+                TRUSTED
+            )
+            .as_deref(),
+            Some("a.com")
+        );
+    }
+
+    #[test]
+    fn malformed_or_oversized_fields_are_not_authenticated() {
+        assert_eq!(dmarc_passed_domain("", TRUSTED), None);
+        assert_eq!(
+            dmarc_passed_domain("mx.google.com; dmarc=pass (header.from=a.com", TRUSTED),
+            None
+        );
+        assert_eq!(
+            dmarc_passed_domain("mx.google.com; dmarc=pass ) header.from=a.com", TRUSTED),
+            None
+        );
+        let padding = " ".repeat(MAX_FIELD_BYTES);
+        assert_eq!(
+            dmarc_passed_domain(
+                &format!("mx.google.com; dmarc=pass header.from=a.com{padding}"),
+                TRUSTED
+            ),
+            None
+        );
+    }
+}
