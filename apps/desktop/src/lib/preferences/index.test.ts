@@ -136,6 +136,46 @@ test("a newer optimistic edit survives an earlier save's delayed refetch", async
   expect(queryClient.getQueryData(preferencesQuery.queryKey)?.values.compact).toBe(true);
 });
 
+test("saves reach Rust in order and only the last one reads its state back", async () => {
+  const queryClient = createQueryClient();
+  await queryClient.ensureQueryData(preferencesQuery);
+  const started = deferred<void>();
+  const release = deferred<void>();
+  saveRequest = async () => {
+    started.resolve();
+    await release.promise;
+  };
+  const first = new MutationObserver(queryClient, savePreferencesMutation(queryClient)).mutate({
+    ...storedValues,
+    theme: "dark",
+  });
+  await started.promise;
+  saveRequest = null;
+
+  const second = new MutationObserver(queryClient, savePreferencesMutation(queryClient)).mutate({
+    ...storedValues,
+    theme: "dark",
+    compact: true,
+  });
+  // The edit is visible at once even though its save waits for the first one.
+  await new Promise((done) => setTimeout(done, 0));
+  expect(queryClient.getQueryData(preferencesQuery.queryKey)?.values.compact).toBe(true);
+  release.resolve();
+  await first;
+  // No read between the two saves: it could return a snapshot older than the second.
+  expect(calls.filter((call) => call === "load_preferences")).toHaveLength(1);
+  expect(queryClient.getQueryData(preferencesQuery.queryKey)?.values.compact).toBe(true);
+  await second;
+
+  expect(calls).toEqual([
+    "load_preferences",
+    "save_preferences",
+    "save_preferences",
+    "load_preferences",
+  ]);
+  expect(queryClient.getQueryData(preferencesQuery.queryKey)?.values.compact).toBe(true);
+});
+
 test("a failed save is rolled back by asking Rust for what it actually stored", async () => {
   const queryClient = createQueryClient();
   await queryClient.ensureQueryData(preferencesQuery);

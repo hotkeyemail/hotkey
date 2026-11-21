@@ -45,10 +45,31 @@ export function useDebugBuild(): boolean {
   return info.data?.debugBuild ?? false;
 }
 
+const savePreferencesKey = ["save-preferences"] as const;
+
+/**
+ * Reads Rust's state back once the last pending save is done. A save still waiting will
+ * change what Rust holds, so a read now could return a snapshot that predates it and
+ * replace the newer optimistic value in the cache.
+ */
+function refreshWhenIdle(queryClient: QueryClient) {
+  // The finishing save counts itself, so more than one means another is waiting.
+  if (queryClient.isMutating({ mutationKey: savePreferencesKey }) > 1) {
+    return undefined;
+  }
+  return queryClient.invalidateQueries({
+    queryKey: preferencesQuery.queryKey,
+    refetchType: "all",
+  });
+}
+
 export function savePreferencesMutation(
   queryClient: QueryClient,
 ): MutationOptions<void, Error, Preferences> {
   return {
+    mutationKey: savePreferencesKey,
+    // Saves reach Rust in the order they were made, so an older edit never lands after a newer one.
+    scope: { id: "preferences" },
     mutationFn: async (preferences) => {
       await readCommand(commands.savePreferences(preferences), describePreferencesError);
     },
@@ -60,11 +81,9 @@ export function savePreferencesMutation(
       );
     },
     // Rust can merge an outside edit into the saved value; publish that state too.
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: preferencesQuery.queryKey, refetchType: "all" }),
+    onSuccess: () => refreshWhenIdle(queryClient),
     // Re-read even with no component watching, so the cache returns to what Rust stored.
-    onError: () =>
-      queryClient.invalidateQueries({ queryKey: preferencesQuery.queryKey, refetchType: "all" }),
+    onError: () => refreshWhenIdle(queryClient),
   };
 }
 
