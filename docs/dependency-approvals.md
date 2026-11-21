@@ -490,3 +490,62 @@ no dependency or lockfile entry is added. Both are MIT, copied into `packages/ui
 adapted to its folder layout and relative `cn` import. `packages/ui/components.json`
 records the CLI configuration; `shadcn init` cannot detect a framework in the source-only
 package, so the file was written by hand. Verification: `bun run verify`.
+
+## Updater service — 2026-11-21
+
+Status: **explicitly approved by the user in the update-server grilling and final
+shared-understanding confirmation; adopted in `apps/updater` only.** No desktop
+updater plugin is installed by this scope.
+
+| Crate | Exact version | Features | License |
+| --- | --- | --- | --- |
+| axum | 0.8.9 | defaults off; `http1`, `tokio` | MIT |
+| semver | 1.0.28 | defaults | MIT OR Apache-2.0 |
+| serde | 1.0.229 | `derive` | MIT OR Apache-2.0 |
+| serde_json | 1.0.154 | defaults | MIT OR Apache-2.0 |
+| tokio | 1.54.1 | defaults off; `rt-multi-thread`, `macros`, `net`, `signal`, `sync`, `time` | MIT |
+| ureq | 3.5.2 | defaults off; `native-tls` | MIT OR Apache-2.0 |
+| base64 | 0.23.1 | defaults | MIT OR Apache-2.0 |
+| url | 2.5.8 | defaults | MIT OR Apache-2.0 |
+
+Sources: exact crates.io releases and their cached registry manifests. Axum's
+upstream [changelog](https://github.com/tokio-rs/axum/blob/main/axum/CHANGELOG.md)
+and ureq's [3.5.2 documentation](https://docs.rs/ureq/3.5.2/ureq/)
+were inspected; release activity/documentation is not a security audit.
+
+Need: HTTP serving, async scheduling/shutdown, bounded JSON decoding/serialization,
+semver nightly ordering, HTTPS manifest polling, signature shape decoding and
+structured URL validation. Alternatives considered: tiny_http for synchronous
+serving, push/local manifest delivery without a client (contradicts agreed polling),
+and custom protocol/version/JSON code (more maintenance and parsing risk). Axum
+fits the existing Tokio runtime. Explicit serde_json serialization avoids enabling
+Axum's JSON feature. No new service, account, tool, database or vendored code.
+
+Resolution added exactly axum 0.8.9, axum-core 0.5.6 (MIT), matchit 0.8.4
+(MIT AND BSD-3-Clause), and httpdate 1.0.3 (MIT OR Apache-2.0), checked in cached
+registry manifests. Existing versions are unchanged; Cargo.lock records new
+service dependency edges, Hyper's httpdate edge and Tokio's signal-hook-registry
+edge. Other direct crates already existed in the workspace. Matchit is exactly
+pinned by Axum. Ordinary transitive resolution is included in the approved scope.
+
+Costs: compile time, Tokio tasks/HTTP connection memory and a broader server
+attack surface; ureq is blocking and runs as one sequential worker off request
+threads. Linux native TLS needs system OpenSSL development/runtime packages and
+certificate roots; macOS uses its native TLS implementation. The server explicitly
+selects `TlsProvider::NativeTls`; compiling the feature alone is insufficient.
+ureq's enabled root configuration does not establish an OS-root-store guarantee.
+No gzip/ureq-JSON features, rustls default backend or install hook is enabled here.
+
+Targeted advisory review on 2026-11-21: RustSec repository crate directories had
+no entries for axum, matchit, httpdate, ureq or semver. axum-core's
+[RUSTSEC-2022-0055](https://rustsec.org/advisories/RUSTSEC-2022-0055.html)
+is fixed by the selected 0.5.6. Linux's existing locked openssl 0.10.82 exceeds
+the patched versions for RUSTSEC-2026-0463 and RUSTSEC-2026-0473 through 0479
+(highest patch floor 0.10.80). This is a targeted check, **not a full dependency
+or system OpenSSL audit**; cargo-audit/cargo-deny are not installed and no tool was
+installed. Repeat a full resolved-graph/system-library audit before production.
+
+Verification: locked Cargo tests/Clippy, root `bun run verify`, synthetic manifest
+and request-policy tests, loopback HTTP, poll recovery/cancellation and diff review.
+Actual results and native/live skips belong in development.md. No public deployment
+or Apple signing/notarization acceptance follows from these checks.

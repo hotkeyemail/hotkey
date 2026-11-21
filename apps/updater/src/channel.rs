@@ -3,7 +3,7 @@ use std::str::FromStr;
 
 const MAX_LEN: usize = 32;
 
-/// A release stream such as `stable` or `beta`: a lowercase ASCII letter followed by
+/// A release stream such as `stable` or `nightly`: a lowercase ASCII letter followed by
 /// lowercase letters, digits or hyphens, at most 32 characters.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct Channel(String);

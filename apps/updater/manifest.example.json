@@ -1,0 +1,17 @@
+{
+  "releases": [
+    {
+      "channel": "stable",
+      "version": "0.2.0",
+      "notes": "Synthetic fixture; not an installable release.",
+      "pub_date": "2026-11-21T00:00:00Z",
+      "yanked": false,
+      "artifacts": {
+        "darwin-aarch64": {
+          "url": "https://example.test/hotkey-0.2.0.app.tar.gz",
+          "signature": "c3ludGhldGljLXNpZ25hdHVyZQ=="
+        }
+      }
+    }
+  ]
+}

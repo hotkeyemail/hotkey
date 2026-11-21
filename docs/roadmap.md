@@ -406,10 +406,11 @@ Design: [update-server-design.md](update-server-design.md). It depends on the
 packaging and signing decision under Release preparation.
 
 - [x] Design the update protocol, offer rules and release metadata.
-- [x] `apps/update-server` catalog model: versions, channels, platforms and offer
-  rules, with no I/O and no dependencies.
-- [ ] Manifest decoding and wire response (JSON dependencies are already approved).
-- [ ] HTTP serving, reload and no-logging tests (framework needs approval).
+- [x] `apps/updater` catalog model: semver, channels, platforms, required intermediates
+  and offer rules.
+- [x] Bounded manifest decoding and Tauri wire response.
+- [x] HTTP serving, sequential HTTPS polling, stale-catalog handling and request limits.
+- [ ] Production proxy privacy/resource-limit acceptance and live updater verification.
 - [ ] Desktop updater integration and the "Check for updates" command.
 - [ ] Release pipeline: updater artifacts, signing and manifest publishing.
 - [ ] Select a source for the requested header logos / BIMI: the Google favicon lookup was removed

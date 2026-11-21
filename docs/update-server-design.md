@@ -1,154 +1,163 @@
-# Update server design
+# Updater service
 
-Status: design for review, 2026-11-20. The user chose a Rust service in
-`apps/update-server`, built after this design. Signing, packaging, minimum macOS
-version and rollback policy stay open until public binary distribution (see the
-[deferred decisions](decisions.md#deferred-decisions-and-their-trigger)). No
-dependency, hosting provider, signing key or change to the desktop app is approved
-by this document; the [approval proposal](#dependency-approval-proposal) lists what
-would need it.
+Status: agreed and implemented server contract, 2026-11-21. Source:
+`apps/updater` (`hotkey-updater`). Desktop integration and public release CI are
+separate work; no live artifact or production updater is claimed here.
 
-## Purpose and constraints
+## Ownership and trust
 
-Tell an installed Hotkey whether a newer signed build exists. The server never
-holds a signing key, never builds anything and does not serve the binaries; it
-answers "what is the newest release this install should be offered" from release
-metadata that CI produces. Like the [relay](gmail-relay-design.md), it is open
-source, runs locally with no accounts, and keeps no database.
+The framework-independent catalog selects releases. The service polls public
+release metadata and answers Tauri updater requests. It has no signing key,
+accounts, database, administration endpoint, analytics or artifact-serving endpoint.
+Artifacts live on GitHub Releases. The optional service runs beside the relay as
+an independent process behind `updates.hotkey.email` and a TLS proxy. Both proxy
+and application access logging must be disabled; the connection still reveals IP,
+channel, installed version, target and architecture. No installation identifier or
+mail/account information is sent. No percentage rollouts initially.
 
-The app, not the server, decides whether an update is genuine. Every artifact is
-signed with a key held outside the server and verified by the desktop against a
-public key compiled into the app. A compromised or misconfigured server can
-withhold updates, or offer an older signed build; it cannot make an install run
-unsigned code. This is the property that makes a small unprivileged service
-acceptable.
+The app verifies artifacts against embedded public keys. The client must enable
+`requireSignedVersion` and use a signing CLI that includes the version; this binds
+the announced version to the signed artifact and prevents server relabeling of an
+old signed build. A compromised source can still withhold or misdirect offers.
+The server does shape validation, not cryptographic signature verification.
 
-Privacy: an update check reveals the requester's IP address, platform, architecture
-and installed version. The server must not log them, keep them in metrics or tie
-them to a client identifier. Hotkey sends no installation ID, so there is no
-sticky staged rollout (see [open questions](#open-questions)). Operators of a
-fronting proxy can still see addresses; document it with the relay's privacy cost.
-
-## Protocol
-
-The desktop would use Tauri's updater, which requests a configured URL with the
-target, architecture and current version substituted, and understands two answers:
+## Client contract
 
 ```text
-GET /v1/{channel}/{target}/{arch}/{current_version}
-
-204 No Content            nothing newer for this install
-200 OK  application/json  { "version", "notes", "pub_date", "url", "signature" }
-404                       unknown channel, target or architecture
-400                       malformed path segment
+GET https://updates.hotkey.email/v1/{channel}/{target}/{arch}/{current_version}
+200 application/json: {version, notes, pub_date, url, signature}
+204: no eligible newer release
+400: malformed channel or version; nonempty request body
+404: unknown route, platform or catalog channel
+405: method other than GET
+414: path exceeds configured limit
+503: no fresh catalog, or request concurrency exhausted
+GET /healthz: 200 while serving
+GET /readyz: 200 with a fresh catalog, otherwise 503
 ```
 
-`target` is `darwin` and `arch` is `aarch64` or `x86_64`; other platforms are
-rejected until they are supported. `url` points at the artifact on a static host.
-`signature` is the content of the artifact's minisign `.sig` file, passed through
-untouched. `pub_date` is RFC 3339.
+Responses carry `Cache-Control: no-store`. Never cache at the proxy/CDN. Query
+strings are ignored and never logged. Platforms understood by the protocol are
+`darwin/aarch64` and `darwin/x86_64`; only Apple silicon ships initially. An absent
+architecture artifact yields 204. No macOS-version header initially. Official
+bundles require macOS 14 via `LSMinimumSystemVersion`; add a header and
+`minimum_os` together when the floor rises.
 
-The server also offers `GET /healthz` for the deployment's liveness check.
+The selected channel is a runtime setting (`stable` by default, explicit `nightly`),
+not a separate app. Keep public keys in the app, selected by channel; never trust a
+key from a server response. A downloaded artifact can be installed only after a
+fresh request still returns the same version, URL and signature for the current
+installed version, platform and selected channel. A failed/503 check postpones
+installation; changed offers require discarding/rechecking the download. Withdrawal
+cannot stop replacement once it has begun. Its earliest effect is the next
+successful 60-second manifest poll and client recheck, not instantaneous revocation.
 
-## Offer rules
+The desktop team owns Tauri updater integration, native-tls configuration, embedded
+keys, signed-version verification, settings, downloads, shutdown and migration
+snapshots. Source builds without official keys/endpoint never contact the service.
+Stable and nightly share data, but installed nightly builds enable developer tools.
+Returning to stable waits for a newer compatible stable; never downgrade.
 
-A request is answered from the catalog, a list of releases:
+## Manifest and selection
+
+See [the synthetic example](../apps/updater/manifest.example.json). The JSON has
+`releases`, each with `channel`, `version`, optional `requires`, `notes`, `pub_date`,
+optional `yanked` (false), and an `artifacts` map keyed by `darwin-aarch64` or
+`darwin-x86_64`. Artifacts have `url` and `signature`. Unknown fields, invalid
+versions, dates, channels/platforms, duplicate channel/version releases, empty
+artifact maps, non-HTTPS URLs and malformed base64 signatures reject the whole file.
+URLs cannot contain credentials, fragments, backslashes or whitespace.
+Dates use the canonical UTC subset of RFC 3339, `YYYY-MM-DDTHH:MM:SSZ`, with real
+calendar dates and no leap seconds. Signatures are base64-encoded contents of the
+Tauri `.sig` file, passed through unchanged. Synthetic signatures are not installable.
+
+Versions use semver precedence; build metadata is excluded from release identities.
+Stable versions have no prerelease. Nightlies use `MAJOR.MINOR.PATCH-nightly.N`, with
+an increasing numeric N, below the next stable. Before relying on this packaging,
+verify a prerelease bundle launches, then notarizes when Apple membership exists.
+If Apple rejects the suffix, investigate a numeric bundle short version while
+preserving the full updater version; this fallback is not implemented or proven.
 
 ```text
-release  = channel, version, notes, pub_date, yanked, artifacts[(target, arch) -> (url, signature)]
+candidates = releases in selected channel
+             not yanked, with requested platform artifact
+             version > installed version
+             requires absent or requires <= installed version
+return highest semver candidate, or 204
 ```
 
-```text
-offer(channel, target, arch, current)
-  candidates = releases in channel
-               not yanked
-               with an artifact for (target, arch)
-               with version > current
-  none  -> 204
-  some  -> the candidate with the highest version
-```
+`requires` must be lower than the release and have no build metadata. With 0.2.0
+and 0.5.0 requiring 0.2.0, 0.1.0 receives 0.2.0 before 0.5.0. Catalog publication
+must preserve complete compatible intermediate paths for supported installations;
+the service does not invent a missing bridge. Yanking a bridge can deliberately
+pause those installations. A bad release is withdrawn and corrected with a higher
+version, including for already-updated users; it is never downgraded.
 
-- Versions are `MAJOR.MINOR.PATCH` with numeric parts. Pre-release suffixes are
-  not accepted; a beta is a release in the `beta` channel, so channel selection
-  never depends on semver pre-release ordering.
-- **Rollback is a roll-forward.** By default the Tauri updater only installs a version
-  higher than the running one, so the server cannot downgrade anyone. A bad release is
-  `yanked` (it stops being offered) and the fix ships as a higher version built
-  from the last good source. Installs that already took the bad build stay on it
-  until the fix. This is the cost of signed, monotonic updates; it needs a decision
-  before release (see [open questions](#open-questions)).
-- The highest eligible version wins, so a skipped release does not strand an install.
-- Channels are named lowercase ASCII words (`stable`, `beta`). The client's channel
-  is fixed in the endpoint URL compiled into the build; switching channel is a
-  settings change, not part of this server.
+## Refresh and limits
 
-## Release metadata
+One sequential blocking HTTPS worker fetches and decodes off request threads.
+Only a fully validated catalog atomically replaces the shared immutable snapshot.
+Failed fetch/status/validation leaves both the last good catalog and its original
+freshness timestamp untouched. No valid catalog on startup means 503 until a
+successful refresh. After 24 hours without a valid refresh, checks/readiness return
+503 instead of claiming the app is current. There is no disk fallback: process
+restart must fetch again. Redirects are bounded to five and HTTPS-only. Fetches
+must return 200 and fit within the byte limit; no compression/JSON client features.
 
-CI writes one JSON manifest next to the artifacts after signing. The server loads
-it from a configured path at start and on a reload signal, validating the whole
-file and keeping the previous catalog if the new one is invalid. Validation rejects
-duplicate `(channel, version)` pairs, an artifact URL that is not
-`https`, and a signature that is empty or is not base64 text.
+Defaults: 60-second pause between polls, 10-second global fetch timeout, 1 MiB
+manifest, 1,000 releases, 2 KiB path, 64 active requests. Nonempty GET bodies are
+rejected and body receipt has a two-second deadline. There is no request queue or
+per-IP tracking. The proxy must also bound connections, headers and idle time:
+Axum's handler semaphore bounds active handlers, not idle TCP connections.
+SIGINT/SIGTERM stops new work; HTTP drains for at most five seconds. A running
+blocking fetch completes within its configured timeout before the polling task joins.
+Only fixed failure categories are printed, never raw requests, source URLs, bodies,
+signatures, IP addresses or transport error chains. Health checks expose no catalog.
 
-```json
-{
-  "releases": [
-    {
-      "channel": "stable",
-      "version": "0.1.0",
-      "pub_date": "2026-12-01T00:00:00Z",
-      "notes": "First release.",
-      "yanked": false,
-      "artifacts": {
-        "darwin-aarch64": { "url": "https://…/Hotkey_0.1.0_aarch64.app.tar.gz", "signature": "…" }
-      }
-    }
-  ]
-}
-```
+## Operations and release pipeline
 
-Yanking is an edit to this file by the maintainer; the server has no write
-endpoint and no authentication surface.
+[Runbook](../apps/updater/README.md) contains configuration and local commands.
+No deployment or public release is performed by this change. Until paid Apple
+membership exists, use synthetic manifests; do not enable a production updater or
+publish real release artifacts.
 
-## Build order
+When membership is available:
 
-1. Catalog model: version, channel, platform, release validation and the offer rules,
-   with no I/O and no dependencies. (This is the first scaffold.)
-2. Manifest decoding and the wire response, after JSON approval.
-3. HTTP serving, `/healthz`, reload, request limits and no-logging tests, after HTTP
-   framework approval.
-4. Desktop integration: updater plugin, public key, endpoint, the settings control
-   and the "Check for updates" command that is currently disabled.
-5. Release pipeline: `createUpdaterArtifacts`, signing, notarization, manifest
-   generation and publishing. This depends on the packaging decision.
+1. Provision Developer ID signing/notarization and separate stable/nightly updater
+   signing keys in protected CI secrets. Maintain encrypted offline key backups
+   under the maintainer's control. The server receives no private keys.
+2. Verify both channel keys, signed-version enforcement, app launch, notarization,
+   interrupted update/recovery and native macOS upgrade behavior.
+3. Publish at most one nightly daily, only for changed source and passing checks.
+   Stable requires explicit selection of a tested commit and manual approval of
+   its own build, with developer tools disabled. Do not relabel a nightly artifact.
+4. Sign/notarize artifacts, publish GitHub Release assets, then publish the complete
+   validated manifest to a fixed HTTPS URL. CI needs no server credential. Test the
+   served offer and final eligibility recheck on real hardware.
+5. Keep stable assets indefinitely; list the newest 14 ordinary nightlies and delete
+   ordinary assets older than 30 days. Exempt required intermediates from both
+   limits while needed by supported upgrade paths.
+6. To withdraw, set `yanked`, republish the whole manifest and verify the next
+   refresh. Ship a higher corrective release; do not promise recall of an install
+   already replacing files or availability through a network outage.
 
-## Dependency approval proposal
+Planned key rotation: publish a transition app trusting both keys, signed with the
+old key. Keep it as a required intermediate before new-key-only releases, retaining
+its artifacts. The exact multi-key verification adapter remains a desktop task;
+channel-based key selection alone does not establish rotation support. Compromise
+of an old key cannot be fixed by trusting a transition signed solely by that key;
+manual independently verified reinstallation may be necessary.
 
-Nothing below is installed. Versions are the latest on crates.io on 2026-11-20 and
-must be re-verified, with licenses, transitive graph and maintenance, when approval
-is requested.
+## Dependencies and verification
 
-| Need | Candidate | Notes |
-| --- | --- | --- |
-| JSON manifest and response | `serde`, `serde_json` | Already approved and pinned in the workspace. Reuse the pins. |
-| HTTP serving | `axum` 0.8.9 (plus Tokio, already pinned) or `tiny_http` 0.12.0 | Two endpoints, a read-only in-memory catalog and no TLS (a proxy terminates it). A blocking `tiny_http` server would be a much smaller graph than axum. Decide with the graph in hand. |
-| App-side updating | `tauri-plugin-updater` | Latest stable 2.14.1; confirm it is compatible with the pinned `tauri =2.12.6` or approve a Tauri upgrade first. Adds the `minisign-verify` signature check. |
-| Tooling | Tauri CLI signer | Generates the key pair and signs artifacts in CI; the private key lives only in CI secrets and an offline backup. |
+Exact approved server scope and resolved additions are in
+[dependency approvals](dependency-approvals.md#updater-service--2026-11-21).
+The service uses Axum/Tokio, serde/serde_json, semver, ureq with explicitly selected
+native-tls, base64 and url. No updater plugin or desktop dependency is added here.
+Native TLS feature names alone do not promise OS trust roots; this service uses
+ureq's configured default roots and normal certificate verification.
 
-## Open questions
-
-These are product tradeoffs the user has not decided. None blocks the catalog.
-
-1. **Artifact host.** GitHub Releases, an object store with a CDN, or the update
-   server's own host. This sets the URL form and who sees download traffic.
-2. **Minimum macOS version.** The updater substitutes only the target, architecture and version, so the server cannot
-   withhold a build an old system cannot run. Options: a floor compiled into the
-   build with the app declining to offer itself, or a macOS-version path segment.
-3. **Staged rollout.** Needs a stable client identifier, which conflicts with the
-   privacy position above. The default is no staging: yank and roll forward.
-4. **Rollback.** Whether roll-forward is acceptable, or whether a signed "downgrade
-   allowed" rule is wanted. The latter weakens replay protection and needs its own
-   decision.
-5. **Release cadence and channels.** Whether `beta` exists at the first public release.
-6. **Self-hosted builds.** Whether a build without the official public key and
-   endpoint disables the updater, as the relay does for self-hosted builds.
+Synthetic tests cover semver/intermediates, yanking, validation and limits, fresh/
+stale/unavailable snapshots, refresh failure preservation, request policy and a
+real loopback HTTP response. These checks do not establish production distribution,
+notarization, native upgrade, migration recovery or operator proxy acceptance.

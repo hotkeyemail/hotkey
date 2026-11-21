@@ -37,20 +37,16 @@ impl Artifact {
     /// Checks the values only for shape. The signature is passed through to the app,
     /// which alone verifies it.
     pub fn new(url: &str, signature: &str) -> Result<Self, ArtifactError> {
-        let host = url.strip_prefix("https://").unwrap_or_default();
-        let url_is_valid = !host.is_empty()
-            && !host.starts_with('/')
-            && url.len() <= MAX_URL_LEN
-            && url.bytes().all(|byte| byte.is_ascii_graphic());
-        if !url_is_valid {
+        if url.len() > MAX_URL_LEN || !valid_https_url(url) {
             return Err(ArtifactError::Url);
         }
-        let signature_is_valid = !signature.is_empty()
-            && signature.len() <= MAX_SIGNATURE_LEN
-            && signature
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/' | b'='));
-        if !signature_is_valid {
+        use base64::Engine;
+        if signature.is_empty()
+            || signature.len() > MAX_SIGNATURE_LEN
+            || base64::engine::general_purpose::STANDARD
+                .decode(signature)
+                .is_err()
+        {
             return Err(ArtifactError::Signature);
         }
         Ok(Self {
@@ -79,6 +75,8 @@ pub struct Release {
     pub pub_date: String,
     /// A yanked release is no longer offered to anyone.
     pub yanked: bool,
+    /// Minimum installed version eligible for this release.
+    pub requires: Option<Version>,
     pub artifacts: HashMap<Platform, Artifact>,
 }
 
@@ -130,10 +128,10 @@ impl Catalog {
     pub fn new(releases: Vec<Release>) -> Result<Self, CatalogError> {
         let mut seen = HashSet::new();
         for release in &releases {
-            if !seen.insert((&release.channel, release.version)) {
+            if !seen.insert((&release.channel, release.version.clone())) {
                 return Err(CatalogError::DuplicateRelease {
                     channel: release.channel.clone(),
-                    version: release.version,
+                    version: release.version.clone(),
                 });
             }
         }
@@ -161,7 +159,13 @@ impl Catalog {
             };
             let is_newer = release.version > current
                 && newest.is_none_or(|offer| release.version > offer.release.version);
-            if !release.yanked && is_newer {
+            if !release.yanked
+                && is_newer
+                && release
+                    .requires
+                    .as_ref()
+                    .is_none_or(|minimum| &current >= minimum)
+            {
                 newest = Some(Offer { release, artifact });
             }
         }
@@ -171,6 +175,23 @@ impl Catalog {
             Err(UnknownChannel)
         }
     }
+}
+
+/// Reject credentials, fragments and malformed/ambiguous addresses at the boundary.
+pub fn valid_https_url(text: &str) -> bool {
+    text.strip_prefix("https://")
+        .is_some_and(|rest| !rest.is_empty() && !rest.starts_with('/'))
+        && !text.contains('\\')
+        && !text
+            .bytes()
+            .any(|b| b.is_ascii_whitespace() || b.is_ascii_control())
+        && url::Url::parse(text).is_ok_and(|url| {
+            url.scheme() == "https"
+                && url.host_str().is_some()
+                && url.username().is_empty()
+                && url.password().is_none()
+                && url.fragment().is_none()
+        })
 }
 
 #[cfg(test)]
@@ -214,6 +235,7 @@ mod tests {
             notes: String::new(),
             pub_date: "2026-12-01T00:00:00Z".to_owned(),
             yanked: false,
+            requires: None,
             artifacts,
         }
     }
@@ -231,7 +253,7 @@ mod tests {
         catalog
             .offer(&channel(channel_name), platform, current)
             .expect("synthetic channel is known")
-            .map(|offer| offer.release.version)
+            .map(|offer| offer.release.version.clone())
     }
 
     #[test]
@@ -286,38 +308,38 @@ mod tests {
     fn keeps_channels_apart() {
         let catalog = catalog(vec![
             release("stable", version(0, 2, 0), &[ARM]),
-            release("beta", version(0, 3, 0), &[ARM]),
+            release("nightly", version(0, 3, 0), &[ARM]),
         ]);
         assert_eq!(
             offered(&catalog, "stable", ARM, version(0, 1, 0)),
             Some(version(0, 2, 0))
         );
         assert_eq!(
-            offered(&catalog, "beta", ARM, version(0, 1, 0)),
+            offered(&catalog, "nightly", ARM, version(0, 1, 0)),
             Some(version(0, 3, 0))
         );
     }
 
     #[test]
     fn distinguishes_an_unknown_channel_from_an_up_to_date_install() {
-        let mut only_yanked = release("beta", version(0, 1, 0), &[ARM]);
+        let mut only_yanked = release("nightly", version(0, 1, 0), &[ARM]);
         only_yanked.yanked = true;
         let catalog = catalog(vec![
             release("stable", version(0, 2, 0), &[ARM]),
             only_yanked,
         ]);
         assert_eq!(
-            catalog.offer(&channel("nightly"), ARM, version(0, 0, 0)),
+            catalog.offer(&channel("unknown"), ARM, version(0, 0, 0)),
             Err(UnknownChannel)
         );
-        assert_eq!(offered(&catalog, "beta", ARM, version(0, 0, 0)), None);
+        assert_eq!(offered(&catalog, "nightly", ARM, version(0, 0, 0)), None);
     }
 
     #[test]
     fn rejects_a_channel_that_lists_a_version_twice() {
         let duplicate = Catalog::new(vec![
             release("stable", version(0, 2, 0), &[ARM]),
-            release("beta", version(0, 2, 0), &[ARM]),
+            release("nightly", version(0, 2, 0), &[ARM]),
             release("stable", version(0, 2, 0), &[INTEL]),
         ]);
         assert_eq!(
@@ -326,6 +348,51 @@ mod tests {
                 channel: channel("stable"),
                 version: version(0, 2, 0),
             })
+        );
+    }
+
+    #[test]
+    fn routes_through_an_intermediate_and_never_downgrades_nightly() {
+        let mut latest = release("stable", version(0, 5, 0), &[ARM]);
+        latest.requires = Some(version(0, 2, 0));
+        let catalog = catalog(vec![release("stable", version(0, 2, 0), &[ARM]), latest]);
+        assert_eq!(
+            offered(&catalog, "stable", ARM, version(0, 1, 0)),
+            Some(version(0, 2, 0))
+        );
+        assert_eq!(
+            offered(&catalog, "stable", ARM, version(0, 2, 0)),
+            Some(version(0, 5, 0))
+        );
+        assert_eq!(
+            offered(
+                &catalog,
+                "stable",
+                ARM,
+                "0.5.0-nightly.15"
+                    .parse()
+                    .expect("synthetic fixture or local test operation succeeds")
+            ),
+            Some(version(0, 5, 0))
+        );
+        assert_eq!(
+            offered(
+                &catalog,
+                "stable",
+                ARM,
+                "0.6.0-nightly.1"
+                    .parse()
+                    .expect("synthetic fixture or local test operation succeeds")
+            ),
+            None
+        );
+        assert!(
+            "0.5.0-nightly.9"
+                .parse::<Version>()
+                .expect("synthetic fixture or local test operation succeeds")
+                < "0.5.0-nightly.15"
+                    .parse()
+                    .expect("synthetic fixture or local test operation succeeds")
         );
     }
 

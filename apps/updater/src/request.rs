@@ -112,7 +112,7 @@ mod tests {
             RequestError::Platform
         );
         assert_eq!(
-            error("/v1/stable/darwin/aarch64/0.1.0-beta"),
+            error("/v1/stable/darwin/aarch64/0.1.invalid"),
             RequestError::Version
         );
     }
