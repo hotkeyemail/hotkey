@@ -1245,3 +1245,32 @@ async fn upgraded_unclassified_targets_are_refused_until_mailbox_sync() -> TestR
     ));
     Ok(())
 }
+
+#[tokio::test]
+async fn ordinary_provider_counts_do_not_override_the_colored_star_union() -> TestResult {
+    let directory = DisposableDirectory::new("starred-provider-count")?;
+    let (store, [inbox, ..]) = labelled_store(&directory.0).await?;
+    let star = store
+        .add_mailboxes(&[mailbox("Starred", Some(Role::Starred), "STARRED")])
+        .await?[0];
+    let counts = crate::provider::RemoteMailboxCounts {
+        messages: 100,
+        messages_unread: 30,
+        conversations: Some(40),
+        conversations_unread: Some(20),
+    };
+    store.set_provider_counts(inbox, counts);
+    store.set_provider_counts(star, counts);
+    assert_eq!(
+        store.provider_unread_conversations().await?,
+        [(inbox, 20), (star, 20)]
+    );
+    store
+        .add_mailboxes(&[NewMailbox {
+            kind: crate::MailboxKind::Star(crate::StarColor::Red),
+            ..mailbox("Red", None, "RED_STAR")
+        }])
+        .await?;
+    assert_eq!(store.provider_unread_conversations().await?, [(inbox, 20)]);
+    Ok(())
+}

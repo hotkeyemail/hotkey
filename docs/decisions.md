@@ -2075,7 +2075,11 @@ Preferences use a separate byte bound derived from their collection caps, includ
 JSON escaping, so every validated folder collection can be saved; shortcut files retain
 their 64 KiB limit. Unstarring clears ordinary and colored-star memberships in one
 undoable operation and queues both removals for the provider. A color-only membership
-counts as starred in message state. Reader and row visuals agree. Label visibility
+counts as starred in message state. Reader and row visuals agree. Starred unread
+counts use the same union, counting each conversation once even across messages in
+different star mailboxes. While history is incomplete, an ordinary provider Starred
+count cannot replace this union count; it uses local coverage like the Starred list.
+The colored-star unread union has no new 100,000-message performance measurement. Label visibility
 changes move focus to the account heading before the optimistic update removes a row.
 Unknown stored mailbox kinds use the decoded label fallback for descendant selection.
 Successful folder search scores remain nonnegative even near the maximum path length.

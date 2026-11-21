@@ -424,3 +424,76 @@ async fn starred_lists_plain_and_color_only_memberships_without_duplicates() -> 
     assert_eq!(arrivals(&inbox_page), [40, 30, 20, 10]);
     Ok(())
 }
+
+#[tokio::test]
+async fn starred_unread_counts_deduplicate_threads_across_all_star_memberships() -> TestResult {
+    let test = TestEngine::new();
+    let ids = open_with(
+        &test,
+        ACCOUNT,
+        &[
+            NewMailbox {
+                role: Some(hotkey_engine::Role::Starred),
+                ..label("Starred", "STARRED")
+            },
+            NewMailbox {
+                kind: MailboxKind::Star(StarColor::Red),
+                ..label("Red", "RED_STAR")
+            },
+        ],
+    )
+    .await?;
+    let (inbox, starred, red) = (ids[0], ids[2], ids[3]);
+    let messages = test
+        .engine
+        .add_messages(
+            ACCOUNT,
+            &[
+                message(10, &[inbox, starred]),
+                message(20, &[inbox, red]),
+                message(30, &[inbox, starred, red]),
+                NewMessage {
+                    provider_thread: Some("split".into()),
+                    ..message(40, &[inbox, starred])
+                },
+                NewMessage {
+                    provider_thread: Some("split".into()),
+                    ..message(50, &[inbox, red])
+                },
+                NewMessage {
+                    unread: false,
+                    ..message(60, &[inbox, red])
+                },
+                message(70, &[inbox]),
+            ],
+        )
+        .await?;
+    for expected in [4, 3] {
+        let counts = test.engine.unread_counts(ACCOUNT).await?;
+        let count = counts
+            .iter()
+            .find(|count| count.mailbox == starred)
+            .ok_or("Starred count")?;
+        assert_eq!(count.conversations, expected);
+        let unread = test
+            .engine
+            .conversation_page(
+                mailbox_scope(ACCOUNT, starred),
+                PageRequest::newest(20)?.unread_only(true),
+            )
+            .await?;
+        assert_eq!(unread.total, expected);
+        if expected == 4 {
+            test.engine
+                .execute(Command {
+                    target: MessageTarget {
+                        account_id: ACCOUNT,
+                        message_id: messages[1],
+                    },
+                    change: Change::SetUnread(false),
+                })
+                .await?;
+        }
+    }
+    Ok(())
+}

@@ -64,6 +64,16 @@ impl Selection {
     }
 }
 
+fn starred_selection(starred: MailboxId, roles: &RoleMailboxes) -> Selection {
+    Selection {
+        members: std::iter::once(starred)
+            .chain(roles.colored_stars.iter().copied())
+            .map(|mailbox| i64::from(mailbox.0))
+            .collect(),
+        within: None,
+    }
+}
+
 struct LabelRow {
     mailbox_id: i64,
     name: String,
@@ -120,17 +130,7 @@ async fn resolve_selection(
                     },
                     None => Selection::empty(),
                 },
-                _ if roles.starred == Some(*mailbox) => Selection {
-                    members: std::iter::once(id)
-                        .chain(
-                            roles
-                                .colored_stars
-                                .iter()
-                                .map(|mailbox| i64::from(mailbox.0)),
-                        )
-                        .collect(),
-                    within: None,
-                },
+                _ if roles.starred == Some(*mailbox) => starred_selection(*mailbox, roles),
                 _ if is_label(label) => Selection {
                     members: labels
                         .iter()
@@ -253,6 +253,8 @@ impl AccountStore {
     /// For each mailbox holding unread mail, the number of conversations with unread
     /// mail in it. Mailboxes without any are left out.
     pub(crate) async fn unread_conversations(&self) -> Result<Vec<MailboxUnread>, StoreError> {
+        let mut reader = self.readers.begin().await?;
+        let roles = role_mailboxes(&mut reader).await?;
         let rows = sqlx::query!(
             r#"SELECT member.mailbox_id AS "mailbox_id!",
                       COUNT(DISTINCT messages.thread_id) AS "conversations!: i64"
@@ -262,9 +264,10 @@ impl AccountStore {
                GROUP BY member.mailbox_id
                ORDER BY member.mailbox_id"#
         )
-        .fetch_all(&self.readers)
+        .fetch_all(&mut *reader)
         .await?;
-        rows.into_iter()
+        let mut counts = rows
+            .into_iter()
             .map(|row| {
                 Ok(MailboxUnread {
                     mailbox: MailboxId(id_from_column(row.mailbox_id)?),
@@ -272,7 +275,21 @@ impl AccountStore {
                         .map_err(|_| StoreError::Corrupt)?,
                 })
             })
-            .collect()
+            .collect::<Result<Vec<_>, StoreError>>()?;
+        if let Some(starred) = roles.starred.filter(|_| !roles.colored_stars.is_empty()) {
+            let conversations =
+                conversation_total(&mut reader, &starred_selection(starred, &roles), true).await?;
+            counts.retain(|count| count.mailbox != starred);
+            if conversations > 0 {
+                counts.push(MailboxUnread {
+                    mailbox: starred,
+                    conversations,
+                });
+                counts.sort_by_key(|count| count.mailbox);
+            }
+        }
+        reader.commit().await?;
+        Ok(counts)
     }
 }
 
