@@ -48,7 +48,7 @@ function primaryBindingLabel(preset: Preset, command: CommandId): string | null 
  */
 async function saveConfig(
   config: Config,
-  save: (config: Config) => Promise<void>,
+  save: (config: Config) => Promise<unknown>,
 ): Promise<string | null> {
   const issues = configurationIssues(config);
   if (issues.length > 0) {

@@ -27,16 +27,12 @@ export const shortcutConfigQuery = queryOptions({
 
 export function saveShortcutsMutation(
   queryClient: QueryClient,
-): MutationOptions<void, Error, Config> {
+): MutationOptions<ShortcutsState, Error, Config> {
   return {
-    mutationFn: async (config) => {
-      await readCommand(commands.saveShortcuts(config), describeShortcutError);
-    },
-    onSuccess: (_result, config) => {
-      // Rust stores what was sent; clone so later edits to the buffer cannot leak in.
-      queryClient.setQueryData(shortcutConfigQuery.queryKey, (state?: ShortcutsState) =>
-        state ? { ...state, config: structuredClone(config) } : state,
-      );
+    mutationFn: (config) => readCommand(commands.saveShortcuts(config), describeShortcutError),
+    onSuccess: (state) => {
+      // Rust may have merged outside edits; publish its acknowledged state.
+      queryClient.setQueryData(shortcutConfigQuery.queryKey, structuredClone(state));
     },
   };
 }

@@ -85,7 +85,7 @@ pub async fn save_shortcuts(
     config: ShortcutConfig,
     store: tauri::State<'_, Arc<ShortcutStore>>,
     storage: tauri::State<'_, ShortcutStorage>,
-) -> Result<(), ShortcutStorageError> {
+) -> Result<ShortcutsState, ShortcutStorageError> {
     config
         .validate()
         .map_err(|_| ShortcutStorageError::InvalidConfig)?;
@@ -94,7 +94,8 @@ pub async fn save_shortcuts(
     tauri::async_runtime::spawn_blocking(move || {
         // The worker owns admission until I/O finishes, even if its caller cancels.
         let _permit = permit;
-        store.save(config).map_err(ShortcutStorageError::from)
+        store.save(config).map_err(ShortcutStorageError::from)?;
+        Ok(shortcuts_state(&store))
     })
     .await
     .map_err(|_| ShortcutStorageError::CommitUncertain)?

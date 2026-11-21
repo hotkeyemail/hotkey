@@ -189,7 +189,7 @@ export const commands = {
 	 */
 	rebuildSearchIndex: (accountId: number, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("rebuild_search_index", { accountId }, options)),
 	loadShortcuts: (options?: InvokeOptions) => __TAURI_INVOKE<ShortcutsState_Serialize>("load_shortcuts", undefined, options),
-	saveShortcuts: (config: ShortcutConfig_Deserialize, options?: InvokeOptions) => typedError<null, ShortcutStorageError>(__TAURI_INVOKE("save_shortcuts", { config }, options)),
+	saveShortcuts: (config: ShortcutConfig_Deserialize, options?: InvokeOptions) => typedError<ShortcutsState_Serialize, ShortcutStorageError>(__TAURI_INVOKE("save_shortcuts", { config }, options)),
 	setWindowChrome: (chrome: WindowChrome, options?: InvokeOptions) => typedError<null, WindowChromeError>(__TAURI_INVOKE("set_window_chrome", { chrome }, options)),
 	/**
 	 *  The frontend calls this once its first screen has rendered, so the window opens

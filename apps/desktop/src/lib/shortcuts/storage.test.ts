@@ -3,12 +3,16 @@ import { MutationObserver } from "@tanstack/react-query";
 
 let calls: string[] = [];
 let saveFails = false;
+let savedResponse: unknown = null;
 const healthyFile = { problem: null, ignoredKeys: [] };
 mock.module("@tauri-apps/api/core", () => ({
-  invoke: async (command: string) => {
+  invoke: async (command: string, args?: { config: unknown }) => {
     calls.push(command);
     if (command === "save_shortcuts" && saveFails) {
       throw { kind: "writeFailed" };
+    }
+    if (command === "save_shortcuts") {
+      return savedResponse ?? { config: structuredClone(args?.config), file: healthyFile };
     }
     if (command === "load_shortcuts") {
       const { defaults } = await import("./core");
@@ -24,6 +28,7 @@ const { saveShortcutsMutation, shortcutConfigQuery } = await import("./storage")
 beforeEach(() => {
   calls = [];
   saveFails = false;
+  savedResponse = null;
 });
 
 test("an acknowledged save becomes the cached configuration without another read", async () => {
@@ -51,4 +56,16 @@ test("a failed save leaves the active configuration unchanged", async () => {
 
   await expect(save).rejects.toThrow("Shortcut settings could not be saved.");
   expect(queryClient.getQueryData(shortcutConfigQuery.queryKey)?.config).toEqual(defaults);
+});
+
+test("the cache uses the merged shortcut state returned by Rust", async () => {
+  const queryClient = createQueryClient();
+  await queryClient.ensureQueryData(shortcutConfigQuery);
+  const submitted = { ...structuredClone(defaults), singleKeys: false };
+  const merged = structuredClone(submitted);
+  merged.overrides.gmail.reply = ["r"];
+  savedResponse = { config: merged, file: healthyFile };
+  await new MutationObserver(queryClient, saveShortcutsMutation(queryClient)).mutate(submitted);
+  expect(queryClient.getQueryData(shortcutConfigQuery.queryKey)?.config).toEqual(merged);
+  expect(submitted.overrides.gmail.reply).toBeUndefined();
 });
