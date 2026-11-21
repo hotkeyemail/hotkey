@@ -120,6 +120,17 @@ async fn resolve_selection(
                     },
                     None => Selection::empty(),
                 },
+                _ if roles.starred == Some(*mailbox) => Selection {
+                    members: std::iter::once(id)
+                        .chain(
+                            roles
+                                .colored_stars
+                                .iter()
+                                .map(|mailbox| i64::from(mailbox.0)),
+                        )
+                        .collect(),
+                    within: None,
+                },
                 _ if is_label(label) => Selection {
                     members: labels
                         .iter()

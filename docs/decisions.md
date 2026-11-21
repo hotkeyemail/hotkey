@@ -1979,7 +1979,8 @@ anything from the person. Implemented in the same pull request as this record
   set in `packages/ui`. Category folders are views only: they are not offered as
   "Move to" or "Add label" targets, which keeps the existing rule that only `Label_`
   labels are written.
-- **Stars and colours.** Starred uses the provider's ordinary `STARRED` membership.
+- **Stars and colours.** Starred includes the provider's ordinary `STARRED` membership and any returned
+  colored-star memberships, without duplicate conversations.
   Colored rows and palette filters are conditional on the provider exposing distinct
   color memberships; Gmail support is unverified and must pass the check below before
   being advertised. Without those memberships, show the ordinary star and offer no
@@ -2056,10 +2057,10 @@ anything from the person. Implemented in the same pull request as this record
   to 74.3 ms in the same run, so the difference is machine noise at the median. Builds
   were running beside it, so its tail (p95 859 ms) says nothing and the run must be
   repeated on an idle machine before a production performance claim.
-- **Not done.** Editing label colors; the open star fact above (a message that only
-  carries a colored star label is shown with its color but is not in the Starred
-  folder if Gmail does not also add `STARRED`); and manual keyboard, VoiceOver and
-  live Gmail checks of the folder tree, Hidden list, picker and palette.
+- **Not done.** Editing label colors; the live star-color API comparison above; and
+  manual keyboard, VoiceOver and live Gmail checks of the folder tree, Hidden list,
+  picker and palette. A returned color-only membership is included in Starred even
+  without `STARRED`; this is covered by synthetic fixtures, not live Gmail evidence.
 
 
 ### Folder review corrections — 2026-11-21

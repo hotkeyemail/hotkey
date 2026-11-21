@@ -381,3 +381,46 @@ async fn categories_and_colored_stars_are_not_labels_a_person_applies() -> TestR
     assert_eq!(moved.mailboxes, [receipts]);
     Ok(())
 }
+
+#[tokio::test]
+async fn starred_lists_plain_and_color_only_memberships_without_duplicates() -> TestResult {
+    let test = TestEngine::new();
+    let ids = open_with(
+        &test,
+        ACCOUNT,
+        &[
+            NewMailbox {
+                role: Some(hotkey_engine::Role::Starred),
+                ..label("Starred", "STARRED")
+            },
+            NewMailbox {
+                kind: MailboxKind::Star(StarColor::Red),
+                ..label("Red", "RED_STAR")
+            },
+        ],
+    )
+    .await?;
+    let (inbox, starred, red) = (ids[0], ids[2], ids[3]);
+    test.engine
+        .add_messages(
+            ACCOUNT,
+            &[
+                message(10, &[inbox, starred]),
+                message(20, &[inbox, red]),
+                message(30, &[inbox, starred, red]),
+                message(40, &[inbox]),
+            ],
+        )
+        .await?;
+    for scope in [
+        mailbox_scope(ACCOUNT, starred),
+        ConversationScope::UnifiedRole(hotkey_engine::Role::Starred),
+    ] {
+        let page = list(&test.engine, scope).await?;
+        assert_eq!(page.total, 3);
+        assert_eq!(arrivals(&page), [30, 20, 10]);
+    }
+    let inbox_page = list(&test.engine, mailbox_scope(ACCOUNT, inbox)).await?;
+    assert_eq!(arrivals(&inbox_page), [40, 30, 20, 10]);
+    Ok(())
+}
