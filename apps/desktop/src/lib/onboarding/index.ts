@@ -193,3 +193,5 @@ export function signInReducer(state: SignInState, event: SignInEvent): SignInSta
     }
   }
 }
+
+export { shortcutConfigForChoices } from "./shortcuts";
