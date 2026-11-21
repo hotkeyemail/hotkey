@@ -75,6 +75,11 @@ export const commands = {
 	 *  the reader sees the body when the mail-changed event arrives.
 	 */
 	requestMessageBody: (request: MessageRequest, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("request_message_body", { request }, options)),
+	/**
+	 *  The logo of a message's sender as a `data:image/png` URL, or `None` when the
+	 *  setting is off, the message is not authenticated, or no logo exists.
+	 */
+	senderLogo: (request: SenderLogoRequest, options?: InvokeOptions) => typedError<string | null, CommandError>(__TAURI_INVOKE("sender_logo", { request }, options)),
 	/**  The attachments a message lists. Reads the local database only. */
 	messageAttachments: (accountId: number, messageId: number, options?: InvokeOptions) => typedError<AttachmentSummary[], CommandError>(__TAURI_INVOKE("message_attachments", { accountId, messageId }, options)),
 	/**
@@ -839,6 +844,8 @@ export type MessageDetail_Deserialize = {
 	bodyComplete: boolean,
 	/**  Unix milliseconds, carried as a string to preserve the engine's integer. */
 	receivedAt: string,
+	/**  The provider reported a passing DMARC check for the sender's own domain. */
+	senderAuthenticated: boolean,
 	unread: boolean,
 	starred: boolean,
 	mailboxIds: number[],
@@ -857,6 +864,8 @@ export type MessageDetail_Serialize = {
 	bodyComplete: boolean,
 	/**  Unix milliseconds, carried as a string to preserve the engine's integer. */
 	receivedAt: string,
+	/**  The provider reported a passing DMARC check for the sender's own domain. */
+	senderAuthenticated: boolean,
 	unread: boolean,
 	starred: boolean,
 	mailboxIds: number[],
@@ -1097,6 +1106,11 @@ export type Preferences_Deserialize = {
 	/**  Remote message resources are independently controlled in the isolated frame. */
 	remoteImages?: boolean,
 	remoteStyles?: boolean,
+	/**
+	 *  Look up a sender's logo from the Glyphs service. The service learns the domain of
+	 *  the sender and nothing else, so this is on by default but can be turned off.
+	 */
+	senderLogos?: boolean,
 	/**  Opt-in generic incoming-mail alerts while the app is running. */
 	mailNotifications?: boolean,
 	sidebarLayout?: SidebarLayout,
@@ -1145,6 +1159,11 @@ export type Preferences_Serialize = {
 	/**  Remote message resources are independently controlled in the isolated frame. */
 	remoteImages: boolean,
 	remoteStyles: boolean,
+	/**
+	 *  Look up a sender's logo from the Glyphs service. The service learns the domain of
+	 *  the sender and nothing else, so this is on by default but can be turned off.
+	 */
+	senderLogos: boolean,
 	/**  Opt-in generic incoming-mail alerts while the app is running. */
 	mailNotifications: boolean,
 	sidebarLayout: SidebarLayout,
@@ -1315,6 +1334,12 @@ export type SearchResponse_Serialize = {
 export type SecondsRange = {
 	min: number,
 	max: number,
+};
+
+/**  Which message's sender to show a logo for. */
+export type SenderLogoRequest = {
+	accountId: number,
+	messageId: number,
 };
 
 export type ShortcutCommandId = "exitSettings" | "listTop" | "toggleSidebar" | "commands" | "compose" | "settings" | "shortcuts" | "inbox" | "goStarred" | "goSent" | "goDrafts" | "goTrash" | "goSpam" | 
