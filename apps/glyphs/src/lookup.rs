@@ -79,12 +79,16 @@ pub struct Answer {
 
 #[derive(Clone)]
 enum Resolution {
+    Cached(Answer),
     Icon {
         png: Arc<[u8]>,
         resolved: Domain,
         source: Source,
+        fresh_until: Option<Duration>,
     },
-    Miss,
+    Miss {
+        fresh_until: Duration,
+    },
     Transient,
     Overloaded,
 }
@@ -94,6 +98,12 @@ enum Step {
     Found(Arc<[u8]>),
     Nothing,
     Transient,
+}
+
+#[derive(Clone)]
+struct SiteResult {
+    step: Step,
+    fresh_until: Duration,
 }
 
 type Flights<T = Resolution> = Mutex<HashMap<Domain, Arc<OnceCell<T>>>>;
@@ -126,7 +136,7 @@ pub struct Service<D, F, C> {
     /// Site-icon results by registrable domain, shared by all its subdomains.
     site_cache: AnswerCache,
     flights: Flights,
-    site_flights: Flights<Step>,
+    site_flights: Flights<SiteResult>,
     render_permits: Arc<Semaphore>,
     permits: Arc<Semaphore>,
     metrics: Arc<Metrics>,
@@ -216,23 +226,32 @@ impl<D: TxtResolver, F: Fetcher, C: Clock> Service<D, F, C> {
             Read::Absent => None,
         };
         let (resolution, _flight_guard) = self.resolve_shared(domain).await;
+        self.finish_lookup(domain, stale, resolution)
+    }
+
+    fn finish_lookup(
+        &self,
+        domain: &Domain,
+        stale: Option<(Entry, Duration)>,
+        resolution: Resolution,
+    ) -> Answer {
+        let policy = *self.cache.policy();
         let now = self.clock.now();
         match resolution {
+            Resolution::Cached(answer) => answer,
             Resolution::Icon {
                 png,
                 resolved,
                 source,
+                fresh_until,
             } => {
                 let entry = Entry::Icon {
                     png: Arc::clone(&png),
                     resolved: resolved.clone(),
                     source,
                 };
-                let ttl = if source == Source::Site {
-                    self.site_remaining(&resolved, now)
-                } else {
-                    policy.hit_ttl
-                };
+                let ttl =
+                    fresh_until.map_or(policy.hit_ttl, |deadline| deadline.saturating_sub(now));
                 self.cache.put_for(domain, entry, now, ttl);
                 Answer {
                     kind: AnswerKind::Icon {
@@ -244,10 +263,8 @@ impl<D: TxtResolver, F: Fetcher, C: Clock> Service<D, F, C> {
                     cache: Some(CacheResult::Miss),
                 }
             }
-            Resolution::Miss => {
-                let ttl = self
-                    .site_remaining(&domain.registrable(), now)
-                    .min(policy.miss_ttl);
+            Resolution::Miss { fresh_until } => {
+                let ttl = fresh_until.saturating_sub(now).min(policy.miss_ttl);
                 self.cache.put_for(domain, Entry::Miss, now, ttl);
                 Answer {
                     kind: AnswerKind::Miss { max_age: ttl },
@@ -309,13 +326,6 @@ impl<D: TxtResolver, F: Fetcher, C: Clock> Service<D, F, C> {
         }
     }
 
-    fn site_remaining(&self, org: &Domain, now: Duration) -> Duration {
-        match self.site_cache.get(org, now) {
-            Read::Fresh { remaining, .. } => remaining,
-            _ => Duration::ZERO,
-        }
-    }
-
     async fn resolve_shared<'a>(
         &'a self,
         domain: &'a Domain,
@@ -332,20 +342,12 @@ impl<D: TxtResolver, F: Fetcher, C: Clock> Service<D, F, C> {
         let resolution = guard
             .cell
             .get_or_init(|| async {
-                if let Read::Fresh { entry, .. } = self.cache.get(domain, self.clock.now()) {
-                    return match entry {
-                        Entry::Icon {
-                            png,
-                            resolved,
-                            source,
-                        } => Resolution::Icon {
-                            png,
-                            resolved,
-                            source,
-                        },
-                        Entry::Miss => Resolution::Miss,
-                        Entry::Transient => Resolution::Transient,
-                    };
+                if let Read::Fresh { entry, remaining } = self.cache.get(domain, self.clock.now()) {
+                    return Resolution::Cached(Self::from_entry(
+                        entry,
+                        remaining,
+                        CacheResult::Hit,
+                    ));
                 }
                 self.resolve(domain).await
             })
@@ -388,21 +390,26 @@ impl<D: TxtResolver, F: Fetcher, C: Clock> Service<D, F, C> {
                         png,
                         resolved: name.clone(),
                         source: Source::Bimi,
+                        fresh_until: None,
                     };
                 }
                 Step::Transient => transient = true,
                 Step::Nothing => {}
             }
         }
-        match self.site(&org).await {
+        let site = self.site(&org).await;
+        match site.step {
             Step::Found(png) => Resolution::Icon {
                 png,
                 resolved: org,
                 source: Source::Site,
+                fresh_until: Some(site.fresh_until),
             },
             Step::Transient => Resolution::Transient,
             Step::Nothing if transient => Resolution::Transient,
-            Step::Nothing => Resolution::Miss,
+            Step::Nothing => Resolution::Miss {
+                fresh_until: site.fresh_until,
+            },
         }
     }
 
@@ -493,7 +500,7 @@ impl<D: TxtResolver, F: Fetcher, C: Clock> Service<D, F, C> {
 
     /// The site-icon step, remembered per registrable domain so that the many
     /// subdomains a sender uses cost one page fetch, not one each.
-    async fn site(&self, org: &Domain) -> Step {
+    async fn site(&self, org: &Domain) -> SiteResult {
         let cell = {
             let mut flights = self
                 .site_flights
@@ -513,21 +520,18 @@ impl<D: TxtResolver, F: Fetcher, C: Clock> Service<D, F, C> {
             .clone()
     }
 
-    async fn site_cached(&self, org: &Domain) -> Step {
+    async fn site_cached(&self, org: &Domain) -> SiteResult {
         let now = self.clock.now();
-        match self.site_cache.get(org, now) {
-            Read::Fresh {
-                entry: Entry::Icon { png, .. },
-                ..
-            } => return Step::Found(png),
-            Read::Fresh {
-                entry: Entry::Miss, ..
-            } => return Step::Nothing,
-            Read::Fresh {
-                entry: Entry::Transient,
-                ..
-            } => return Step::Transient,
-            Read::Stale(_, _) | Read::Absent => {}
+        if let Read::Fresh { entry, remaining } = self.site_cache.get(org, now) {
+            let step = match entry {
+                Entry::Icon { png, .. } => Step::Found(png),
+                Entry::Miss => Step::Nothing,
+                Entry::Transient => Step::Transient,
+            };
+            return SiteResult {
+                step,
+                fresh_until: now + remaining,
+            };
         }
         let step = self.site_uncached(org).await;
         let now = self.clock.now();
@@ -544,7 +548,16 @@ impl<D: TxtResolver, F: Fetcher, C: Clock> Service<D, F, C> {
             Step::Nothing => self.site_cache.put(org, Entry::Miss, now),
             Step::Transient => self.site_cache.put(org, Entry::Transient, now),
         }
-        step
+        let policy = self.site_cache.policy();
+        let ttl = match step {
+            Step::Found(_) => policy.hit_ttl,
+            Step::Nothing => policy.miss_ttl,
+            Step::Transient => policy.transient_ttl,
+        };
+        SiteResult {
+            step,
+            fresh_until: now + ttl,
+        }
     }
 
     async fn site_uncached(&self, org: &Domain) -> Step {
@@ -613,7 +626,7 @@ mod tests {
 
     use super::{Answer, AnswerKind, LookupConfig, Service};
     use crate::cache::CachePolicy;
-    use crate::clock::ManualClock;
+    use crate::clock::{Clock, ManualClock};
     use crate::dns::DnsError;
     use crate::domain::Domain;
     use crate::fetch::FetchError;
@@ -1224,4 +1237,71 @@ mod tests {
             }
         }
     }
+    #[tokio::test]
+    async fn flight_cache_recheck_preserves_the_original_stale_cutoff() {
+        let rig = rig(FakeDns::new(), FakeFetcher::new());
+        let brand = domain("brand.com");
+        rig.service.cache.put(
+            &brand,
+            crate::cache::Entry::Icon {
+                png: Arc::from(png(128)),
+                resolved: brand.clone(),
+                source: Source::Bimi,
+            },
+            Duration::ZERO,
+        );
+        let cutoff = rig.policy.hit_ttl + rig.policy.stale_grace;
+        rig.clock.advance(cutoff - Duration::from_secs(2));
+        let crate::cache::Read::Stale(entry, deadline) =
+            rig.service.cache.get(&brand, rig.clock.now())
+        else {
+            panic!("stale entry");
+        };
+        // Another lookup fails its refresh between our first read and flight recheck.
+        rig.service
+            .cache
+            .extend_fresh(&brand, rig.clock.now(), rig.policy.transient_ttl);
+        let (resolution, _guard) = rig.service.resolve_shared(&brand).await;
+        let answer = rig
+            .service
+            .finish_lookup(&brand, Some((entry, deadline)), resolution);
+        assert!(
+            matches!(answer.kind, AnswerKind::Icon { max_age, .. } if max_age == Duration::from_secs(2))
+        );
+        rig.clock.advance(Duration::from_secs(2));
+        assert_eq!(
+            rig.service.cache.get(&brand, rig.clock.now()),
+            crate::cache::Read::Absent
+        );
+    }
+
+    #[tokio::test]
+    async fn a_replaced_site_entry_cannot_extend_an_earlier_result() {
+        let rig = rig(
+            FakeDns::new(),
+            FakeFetcher::new().with_body("https://brand.com/apple-touch-icon.png", &png(128)),
+        );
+        let brand = domain("brand.com");
+        rig.service.lookup(&domain("first.brand.com")).await;
+        rig.clock
+            .advance(rig.policy.hit_ttl - Duration::from_secs(1));
+        let second = domain("second.brand.com");
+        let result = rig.service.pipeline(&second).await;
+        rig.clock.advance(Duration::from_secs(2));
+        rig.service.site_cache.put(
+            &brand,
+            crate::cache::Entry::Icon {
+                png: Arc::from(png(128)),
+                resolved: brand.clone(),
+                source: Source::Site,
+            },
+            rig.clock.now(),
+        );
+        let answer = rig.service.finish_lookup(&second, None, result);
+        assert!(
+            matches!(answer.kind, AnswerKind::Icon { max_age, .. } if max_age == Duration::ZERO)
+        );
+    }
+
+
 }
