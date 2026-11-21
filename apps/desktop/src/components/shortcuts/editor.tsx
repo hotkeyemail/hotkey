@@ -23,6 +23,7 @@ import {
   formatBinding,
   validateBindings,
 } from "../../lib/shortcuts/core";
+import type { ShortcutOverrideRemoval } from "../../lib/shortcuts/storage";
 import { isMac, useShortcuts } from "./provider";
 import "./editor.css";
 
@@ -38,14 +39,23 @@ const commandTitle = (id: CommandId) => catalog.find((command) => command.id ===
 export function ShortcutEditor() {
   const shortcuts = useShortcuts();
   const [draft, setDraft] = useState<Config>(() => clone(shortcuts.config));
+  // What the draft was edited from. A save writes only what differs from it, so an edit made
+  // outside the app in the meantime is kept even though this draft still holds the old value.
+  const [baseline, setBaseline] = useState<Config>(() => clone(shortcuts.config));
   const [query, setQuery] = useState("");
   const [recording, setRecording] = useState<CommandId | null>(null);
   const [strokes, setStrokes] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [noticeError, setNoticeError] = useState(false);
+  const removals = useRef(new Map<string, ShortcutOverrideRemoval>());
   const recorder = useRef<HTMLDivElement>(null);
-  const dirty = JSON.stringify(draft) !== JSON.stringify(shortcuts.config);
+  const dirty = JSON.stringify(draft) !== JSON.stringify(baseline);
+  if (!dirty && JSON.stringify(baseline) !== JSON.stringify(shortcuts.config)) {
+    // Nothing here is changed, so an edit taken in from outside becomes the starting point.
+    setDraft(clone(shortcuts.config));
+    setBaseline(clone(shortcuts.config));
+  }
   const errors = configurationIssues(draft);
   const blocker = useBlocker({
     shouldBlockFn: () => dirty || busy,
@@ -96,6 +106,12 @@ export function ShortcutEditor() {
       setNotice(problems.join(" "));
       return;
     }
+    removals.current.delete(`${next.preset}:${recording}`);
+    if (reassign) {
+      for (const conflict of conflicts) {
+        removals.current.delete(`${next.preset}:${conflict}`);
+      }
+    }
     setNoticeError(false);
     setDraft(next);
     setRecording(null);
@@ -140,13 +156,28 @@ export function ShortcutEditor() {
     window.addEventListener("keydown", capture, true);
     return () => window.removeEventListener("keydown", capture, true);
   }, [recording]);
+  /**
+   * Asks Rust to delete an override from the file, but only one the baseline has. A removal
+   * for an override that was never saved would later delete the same key if an outside edit
+   * adds it.
+   */
+  const queueRemoval = (preset: Config["preset"], command: CommandId) => {
+    const key = `${preset}:${command}`;
+    if (baseline.overrides[preset][command] === undefined) {
+      removals.current.delete(key);
+    } else {
+      removals.current.set(key, { preset, command });
+    }
+  };
   const changeBinding = (id: CommandId, bindings: string[] | undefined) => {
     setDraft((previous) => {
       const next = clone(previous);
       if (bindings === undefined) {
         delete next.overrides[next.preset][id];
+        queueRemoval(next.preset, id);
       } else {
         next.overrides[next.preset][id] = bindings;
+        removals.current.delete(`${next.preset}:${id}`);
       }
       return next;
     });
@@ -160,8 +191,11 @@ export function ShortcutEditor() {
     setNotice("");
     setNoticeError(false);
     try {
-      const saved = await shortcuts.save(draft);
+      const saved = await shortcuts.save(draft, baseline, [...removals.current.values()]);
       if (saved) {
+        setDraft(saved);
+        setBaseline(clone(saved));
+        removals.current.clear();
         setNotice("Shortcuts saved on this device.");
       }
       return saved;
@@ -296,10 +330,14 @@ export function ShortcutEditor() {
           size="sm"
           disabled={busy || !!recording}
           onClick={() => {
-            setDraft((previous) => ({
-              ...previous,
-              overrides: { ...previous.overrides, [previous.preset]: {} },
-            }));
+            setDraft((previous) => {
+              const next = clone(previous);
+              for (const command of Object.keys(next.overrides[next.preset]) as CommandId[]) {
+                queueRemoval(next.preset, command);
+              }
+              next.overrides[next.preset] = {};
+              return next;
+            });
             setNotice("Preset defaults restored. Save to apply your changes.");
           }}
         >
@@ -458,6 +496,9 @@ export function ShortcutEditor() {
             disabled={!dirty || busy || !!recording}
             onClick={() => {
               setDraft(clone(shortcuts.config));
+              setBaseline(clone(shortcuts.config));
+              // Removals belong to the changes being discarded; a later save must not apply them.
+              removals.current.clear();
               setNotice("Changes discarded.");
             }}
           >

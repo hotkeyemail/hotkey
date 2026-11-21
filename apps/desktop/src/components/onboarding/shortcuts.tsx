@@ -1,8 +1,9 @@
 import { Button, Toggle } from "@hotkey/ui";
+import { useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, useNavigate, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import { describeError } from "../../lib/error";
-import { completeOnboarding } from "../../lib/onboarding";
+import { completeOnboarding, shortcutConfigForChoices } from "../../lib/onboarding";
 import {
   type CommandId,
   type Config,
@@ -12,7 +13,8 @@ import {
   presetBindings,
   presets,
 } from "../../lib/shortcuts/core";
-import { useSaveShortcuts } from "../../lib/shortcuts/storage";
+import { shortcutConfigQuery, useSaveShortcuts } from "../../lib/shortcuts/storage";
+import { ConfigFileNotices } from "../config-files";
 import { isMac } from "../shortcuts/provider";
 import { handOffToApp } from "./handoff";
 import { StepFrame } from "./step-frame";
@@ -48,7 +50,7 @@ function primaryBindingLabel(preset: Preset, command: CommandId): string | null 
  */
 async function saveConfig(
   config: Config,
-  save: (config: Config) => Promise<void>,
+  save: (config: Config) => Promise<unknown>,
 ): Promise<string | null> {
   const issues = configurationIssues(config);
   if (issues.length > 0) {
@@ -71,6 +73,7 @@ export function ShortcutsStep() {
   const navigate = useNavigate();
   const router = useRouter();
   const saveShortcuts = useSaveShortcuts();
+  const queryClient = useQueryClient();
   const [preset, setPreset] = useState<Preset>(storedConfig.preset);
   const [singleKeys, setSingleKeys] = useState(storedConfig.singleKeys);
   const [saving, setSaving] = useState(false);
@@ -82,13 +85,16 @@ export function ShortcutsStep() {
     }
     setSaving(true);
     setSaveError(null);
-    const unchanged = preset === storedConfig.preset && singleKeys === storedConfig.singleKeys;
-    // Nothing to store when the choice matches what Rust already has. A failed
-    // read is the exception: defaults are shown but nothing is stored yet.
-    const failure =
-      unchanged && !loadError
-        ? null
-        : await saveConfig({ ...storedConfig, preset, singleKeys }, saveShortcuts.mutateAsync);
+    const current = queryClient.getQueryData(shortcutConfigQuery.queryKey)?.config ?? storedConfig;
+    const changed = shortcutConfigForChoices(current, { preset, singleKeys });
+    // Focus reloads can change the active configuration while these controls retain
+    // the user's choices. Compare with that current state before skipping a save.
+    const config = changed ?? (loadError ? { ...current, preset, singleKeys } : null);
+    const failure = config
+      ? await saveConfig(config, (next) =>
+          saveShortcuts.mutateAsync({ config: next, baseline: current, removals: [] }),
+        )
+      : null;
     if (failure) {
       setSaving(false);
       setSaveError(failure);
@@ -114,6 +120,7 @@ export function ShortcutsStep() {
         </Button>
       }
     >
+      <ConfigFileNotices inline />
       <fieldset className="onboarding-presets">
         <legend className="sr-only">Keyboard layout</legend>
         {presets.map((candidate) => (

@@ -23,6 +23,8 @@
     "allow-save-preferences",
     "allow-set-last-viewed-account",
     "allow-set-account-collapsed",
+    "allow-reload-config",
+    "allow-reset-config-file",
     "allow-set-label-visibility",
     "allow-set-folder-expanded",
     "allow-search-mail",

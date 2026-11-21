@@ -79,14 +79,17 @@ ambiguous bindings are inactive. Original stored bytes remain untouched until
 an explicit successful Save. New preset defaults apply only where no override
 exists; removals remain removals.
 
-Rust stores bounded UTF-8 configuration at the fixed application config path
-`shortcuts.json`; it does not interpret keybindings. Generated IPC and a trusted
-main-window permission expose load/save. I/O runs on a background worker with
+Rust stores bounded UTF-8 configuration in `shortcuts.toml` in the configuration
+directory (see [development](development.md#user-editable-config-files--2026-11-20));
+it does not interpret keybindings. The file is TOML that a person may edit and keep in
+a dotfiles repository, and Hotkey edits only the lines that change. Generated IPC and a
+trusted main-window permission expose load/save. I/O runs on a background worker with
 single-operation admission. Save writes a private temporary file, syncs it,
-atomically replaces the destination and syncs the Unix directory before
-acknowledgment. Errors are sanitized and surfaced; uncertain commits never
-claim success. No dependency was added. Hardware power-loss durability and
-Windows replacement behavior require platform-specific validation.
+atomically replaces the destination (following a symlink to its target) and syncs the
+Unix directory before acknowledgment. Errors are sanitized and surfaced; uncertain
+commits never claim success. An invalid file runs on the default shortcuts and is not
+overwritten. Hardware power-loss durability and Windows replacement behavior require
+platform-specific validation.
 
 ## Preset references and deliberate differences
 
@@ -267,12 +270,13 @@ accessibility checks were not rerun.
 
 ## Typed desktop settings contract
 
-Rust desktop `shortcut_config.rs` owns the versioned JSON/IPC schema. Specta
+The `shortcuts` module of the `hotkey-dotfiles` crate owns the versioned schema. Specta
 generates command IDs, presets, configuration and error types under
 `src/lib/tauri/generated`. Persistence accepts a structured configuration, validates
-its version, known command/preset values and bounded binding syntax, and retains
-atomic replacement and uncertain-commit handling. The existing version-one file
-shape and explicit removals remain compatible. Browser policy still protects
+its version, known preset values and bounded binding syntax, and retains
+atomic replacement and uncertain-commit handling. A command this version does not know
+is skipped and reported, not an error. The version-one shape and explicit removals
+(`[]`) carry over to the TOML file. Browser policy still protects
 native inputs, validates context-specific reservations and detects conflicts.
 The editor keeps an unsaved buffer; activation follows confirmed save success.
 React integration/editor presentation lives in `src/components/shortcuts`; the

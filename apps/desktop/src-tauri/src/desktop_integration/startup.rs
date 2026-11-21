@@ -1,4 +1,4 @@
-//! Launch registration is persisted by the OS, not duplicated in preferences.json.
+//! Launch registration is persisted by the OS, not duplicated in config.toml.
 use super::IntegrationError;
 use serde::Serialize;
 use specta::Type;

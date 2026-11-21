@@ -45,22 +45,48 @@ export function useDebugBuild(): boolean {
   return info.data?.debugBuild ?? false;
 }
 
+const savePreferencesKey = ["save-preferences"] as const;
+
+/**
+ * Reads Rust's state back once the last pending save is done. A save still waiting will
+ * change what Rust holds, so a read now could return a snapshot that predates it and
+ * replace the newer optimistic value in the cache.
+ */
+function refreshWhenIdle(queryClient: QueryClient) {
+  // The finishing save counts itself, so more than one means another is waiting.
+  if (queryClient.isMutating({ mutationKey: savePreferencesKey }) > 1) {
+    return undefined;
+  }
+  return queryClient.invalidateQueries({
+    queryKey: preferencesQuery.queryKey,
+    refetchType: "all",
+  });
+}
+
+/** A save: the preferences to store and the ones they were edited from. */
+export type PreferenceSave = { preferences: Preferences; baseline: Preferences };
+
 export function savePreferencesMutation(
   queryClient: QueryClient,
-): MutationOptions<void, Error, Preferences> {
+): MutationOptions<void, Error, PreferenceSave> {
   return {
-    mutationFn: async (preferences) => {
-      await readCommand(commands.savePreferences(preferences), describePreferencesError);
+    mutationKey: savePreferencesKey,
+    // Saves reach Rust in the order they were made, so an older edit never lands after a newer one.
+    scope: { id: "preferences" },
+    mutationFn: async ({ preferences, baseline }) => {
+      await readCommand(commands.savePreferences(preferences, baseline), describePreferencesError);
     },
-    onMutate: (preferences) => {
+    onMutate: async ({ preferences }) => {
+      await queryClient.cancelQueries({ queryKey: preferencesQuery.queryKey });
       // Show the choice immediately; Rust confirms or the error handler restores its value.
       queryClient.setQueryData(preferencesQuery.queryKey, (state?: PreferencesState) =>
         state ? { ...state, values: preferences } : state,
       );
     },
+    // Rust can merge an outside edit into the saved value; publish that state too.
+    onSuccess: () => refreshWhenIdle(queryClient),
     // Re-read even with no component watching, so the cache returns to what Rust stored.
-    onError: () =>
-      queryClient.invalidateQueries({ queryKey: preferencesQuery.queryKey, refetchType: "all" }),
+    onError: () => refreshWhenIdle(queryClient),
   };
 }
 
@@ -69,15 +95,24 @@ export function useSavePreferences() {
   return useMutation(savePreferencesMutation(queryClient));
 }
 
-/** Applies a change on top of the latest cached preferences, so rapid edits compose. */
+/**
+ * Applies a change on top of the latest cached preferences, so rapid edits compose. The
+ * cached preferences are also the baseline: Rust writes only what differs from them, so a
+ * save never reverts a setting it did not change, such as one edited outside the app.
+ */
 export function updatePreferences(
   queryClient: QueryClient,
-  save: (preferences: Preferences) => void,
+  save: (save: PreferenceSave) => void,
   change: Partial<Preferences>,
 ): void {
   const current = queryClient.getQueryData(preferencesQuery.queryKey);
   if (current) {
-    save({ ...current.values, ...change });
+    const preferences = { ...current.values, ...change };
+    // Show the choice in the cache now, not when the save starts: an edit made in the same
+    // task must build on it, or restoring a value would look unchanged against an older
+    // baseline and Rust would keep the first edit.
+    queryClient.setQueryData(preferencesQuery.queryKey, { ...current, values: preferences });
+    save({ preferences, baseline: current.values });
   }
 }
 

@@ -555,3 +555,29 @@ or Apple signing/notarization acceptance follows from these checks.
 Status: **approved by the user on 2026-11-21 as proposed and adopted.** Exact pins,
 scope changes to approved crates, footprint, advisory check and alternatives are in
 [glyphs-dependencies.md](glyphs-dependencies.md).
+
+## Dotfiles crate dependencies — 2026-11-20
+
+Status: **approved by the user on 2026-11-20; adopted with `crates/dotfiles`.** The
+crate (package `hotkey-dotfiles`) reads and writes the user-editable `config.toml` and
+`shortcuts.toml` (see [decisions](decisions.md#user-editable-config-files--2026-11-20)).
+It has no Tauri and no Tokio dependency. Scope:
+
+| Dependency | Version, source | License | Use |
+| --- | --- | --- | --- |
+| `toml_edit` | `=0.25.19`, crates.io, features `parse`, `display`, `serde` | MIT OR Apache-2.0 | Parse the files, patch changed values in place so comments survive, find unknown keys |
+| `serde` | `=1.0.229` | MIT OR Apache-2.0 | The schemas; the version desktop Rust already uses |
+| `serde_json` | `=1.0.154` | MIT OR Apache-2.0 | `state.json`; the version desktop Rust already uses |
+| `specta` | `=2.0.0-rc.28`, optional feature `specta`, off by default | MIT | Derives the schema types' generated TypeScript; the desktop app enables it |
+
+`toml_edit 0.25.19` is already in `Cargo.lock` through Tauri's build tooling, so it adds
+no new source to fetch. Adopting it added no package to `Cargo.lock`: `toml_edit`
+gained three edges to packages already locked (`serde_core`, `serde_spanned 1.1.3` and
+`toml_writer`), and the lockfile gained the `hotkey-dotfiles` entry. The serde and
+specta entries are the versions already approved for desktop Rust, so they add no
+lockfile entry. Alternatives: `toml` alone (its serializer drops comments, which defeats keeping
+a person's file), a hand-written TOML editor (more risk than a maintained crate), and
+mirrored transport types in the desktop adapter (about seventeen preference fields plus
+the nested shortcut maps, with a drift risk). Verification: `cargo tree -p
+hotkey-dotfiles` shows no Tauri or Tokio, the lockfile diff is reviewed, and the
+workspace checks pass.

@@ -13,19 +13,22 @@ export function verifyCommandContract() {
   commands.sendDraft(1, 5);
   // @ts-expect-error The undo window is a stored preference Rust applies, not a per-send argument.
   commands.sendDraft(1, "5", 30);
-  commands.savePreferences({
-    version: 1,
-    // @ts-expect-error Invalid themes are rejected before invocation.
-    theme: "sepia",
-    compact: false,
-    animations: true,
-    performanceMetrics: false,
-    syncInspector: false,
-    undoWindowSeconds: 10,
-    pollIntervalSeconds: 60,
-    uncertainRecheckSeconds: 60,
-    draftPushDelaySeconds: 5,
-  });
+  commands.savePreferences(
+    {
+      version: 1,
+      // @ts-expect-error Invalid themes are rejected before invocation.
+      theme: "sepia",
+      compact: false,
+      animations: true,
+      performanceMetrics: false,
+      syncInspector: false,
+      undoWindowSeconds: 10,
+      pollIntervalSeconds: 60,
+      uncertainRecheckSeconds: 60,
+      draftPushDelaySeconds: 5,
+    },
+    {},
+  );
   // @ts-expect-error A draft is saved for an account, with its stored ID or null to create it.
   commands.saveDraft({ to: "", cc: "", bcc: "", subject: "", body: "", inReplyTo: null });
   // @ts-expect-error Drafts are named by the opaque ID Rust returned, not a number.
@@ -40,13 +43,17 @@ export function verifyCommandContract() {
   commands.toggleStar({ accountId: 1, messageId: 1 });
   // @ts-expect-error Replies come from the engine's draft with a typed mode.
   commands.draftReply(1, 7, "reply-ish");
-  commands.saveShortcuts({
-    version: 1,
-    // @ts-expect-error Invalid preset names are rejected before invocation.
-    preset: "unknown",
-    singleKeys: true,
-    overrides: { superhuman: {}, gmail: {}, outlook: {} },
-  });
+  commands.saveShortcuts(
+    {
+      version: 1,
+      // @ts-expect-error Invalid preset names are rejected before invocation.
+      preset: "unknown",
+      singleKeys: true,
+      overrides: { superhuman: {}, gmail: {}, outlook: {} },
+    },
+    { version: 1, preset: "gmail", singleKeys: true, overrides: {} },
+    [],
+  );
   // @ts-expect-error An unregistered command must not exist on the client.
   commands.sendRawMime();
 }

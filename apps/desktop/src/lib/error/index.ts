@@ -1,6 +1,7 @@
 import type {
   AccountError,
   CommandError,
+  ConfigFileError,
   DeveloperError,
   IntegrationError,
   PreferencesError,
@@ -41,7 +42,7 @@ const shortcutMessages = {
   unavailable: "Shortcut storage is unavailable. Your active shortcuts have not changed.",
   tooLarge: "Shortcut settings exceed the storage limit.",
   invalidConfig: "Shortcut settings are invalid or use an unsupported version.",
-  invalidEncoding: "Stored shortcut settings are unreadable.",
+  fileInvalid: "The shortcuts file has an error, so nothing was saved. Fix the file and try again.",
   writeFailed: "Shortcut settings could not be saved. Your active shortcuts have not changed.",
   commitUncertain: "Storage could not confirm this save. Restart Hotkey before trying again.",
 } satisfies Record<ShortcutStorageError["kind"], string>;
@@ -49,10 +50,18 @@ const shortcutMessages = {
 const preferenceMessages = {
   unavailable: "Preferences are unavailable. Your active preferences have not changed.",
   invalidPreferences: "Those preferences are not valid, so they were not saved.",
+  fileInvalid: "The settings file has an error, so nothing was saved. Fix the file and try again.",
   accountUnavailable: "That account is no longer available.",
   writeFailed: "Preferences could not be saved. Your active preferences have not changed.",
   commitUncertain: "Storage could not confirm this save. Restart Hotkey before trying again.",
 } satisfies Record<PreferencesError["kind"], string>;
+
+const configFileMessages = {
+  unavailable: "The file could not be reached. Nothing was changed.",
+  tooLarge: "The file is too large to keep a copy of, so it was left as it is.",
+  writeFailed: "The file could not be replaced. Nothing was changed.",
+  commitUncertain: "Storage could not confirm this change. Restart Hotkey before trying again.",
+} satisfies Record<ConfigFileError["kind"], string>;
 
 const accountMessages = {
   accountNotFound: "This account is no longer available.",
@@ -102,6 +111,10 @@ export function describeShortcutError(error: ShortcutStorageError): string {
 
 export function describePreferencesError(error: PreferencesError): string {
   return preferenceMessages[error.kind];
+}
+
+export function describeConfigFileError(error: ConfigFileError): string {
+  return configFileMessages[error.kind];
 }
 
 export function describeAccountError(error: AccountError): string {

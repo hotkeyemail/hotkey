@@ -52,7 +52,9 @@ checks are not duplicated in a second JavaScript package.
 - `src/lib/error/index.ts`: exhaustive generated-error messages and sanitized transport fallback.
 - `src-tauri/src/{mailboxes,outgoing,reply,organize,outbox}.rs`: typed adapters for
   mailbox listing and pages, sending and its recovery, replies, and organizing.
-- `src-tauri/src/shortcut_config.rs`: authoritative persisted shortcut schema/validation.
+- `../../crates/dotfiles`: the authoritative schemas, validation and persistence of
+  `config.toml` and `shortcuts.toml`; `src-tauri/src/{preference_storage,shortcuts,config_files}.rs`
+  are its IPC adapters (blocking-thread wrappers, generated errors, reload and reset).
 - `../../packages/ui`: shared Button, Dialog, Toggle and theme styles, consumed through `@hotkey/ui` exports.
 - `src/style.css`: desktop layouts and feature-specific styling; imports the shared Tailwind entry.
 
@@ -83,7 +85,9 @@ overwrite a message being written.
 
 Settings contains General, Accounts, Appearance, Shortcuts, Privacy & security
 and About (plus a developer section in debug builds). Theme, density, motion, the
-undo window and sync intervals are stored by Rust in `preferences.json`. The
+undo window and sync intervals are stored by Rust in `config.toml`, which you can edit
+and keep in a dotfiles repository (see
+[development](../../docs/development.md#user-editable-config-files--2026-11-20)). The
 onboarding provider list offers Gmail; IMAP and Outlook are listed as not available.
 Privacy states describe the current build rather than exposing unimplemented
 controls. CSS motion honors the OS reduced-motion media query and the motion

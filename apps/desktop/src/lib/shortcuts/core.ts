@@ -1,6 +1,6 @@
 import type {
   ShortcutCommandId,
-  ShortcutConfig,
+  ShortcutConfig_Serialize as ShortcutConfig,
   ShortcutPreset,
 } from "../tauri/generated/bindings";
 

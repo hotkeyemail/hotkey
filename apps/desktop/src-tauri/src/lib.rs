@@ -5,6 +5,7 @@ mod app_info;
 mod attachments;
 mod attention;
 mod commands;
+mod config_files;
 mod conversations;
 mod desktop_integration;
 mod developer;
@@ -16,11 +17,9 @@ mod organize;
 mod outbox;
 mod outgoing;
 mod preference_storage;
-mod preferences;
 mod quit_flush;
 mod reply;
 mod search;
-mod shortcut_config;
 mod shortcuts;
 mod storage_events;
 mod sync_control;
@@ -93,6 +92,8 @@ pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             preference_storage::save_preferences,
             preference_storage::set_last_viewed_account,
             preference_storage::set_account_collapsed,
+            config_files::reload_config,
+            config_files::reset_config_file,
             preference_storage::set_label_visibility,
             preference_storage::set_folder_expanded,
             search::search_mail,
@@ -251,9 +252,43 @@ pub fn run() -> Result<(), &'static str> {
             use tauri::Manager;
             event_bindings.mount_events(app);
             let data_directory = app.path().app_data_dir()?;
+            // The settings a person edits live in a dotfiles-friendly directory; the
+            // machine-local state stays with the application's own data. A development
+            // build uses its own directory so it never rewrites a real dotfiles repository.
+            let build = if cfg!(debug_assertions) {
+                hotkey_dotfiles::paths::Build::Development
+            } else {
+                hotkey_dotfiles::paths::Build::Release
+            };
+            let config_directory = match hotkey_dotfiles::paths::config_dir(build) {
+                Ok(directory) => directory,
+                Err(hotkey_dotfiles::paths::PathError::NoBaseDirectory) => {
+                    // Tauri can still resolve its private app directory in environments
+                    // without HOME/XDG (for example, a GUI launch with a minimal
+                    // environment). Keep the app usable without pretending this is a
+                    // portable dotfiles location.
+                    app.path()
+                        .app_config_dir()?
+                        .join(if cfg!(debug_assertions) {
+                            "hotkey-dev"
+                        } else {
+                            "hotkey"
+                        })
+                }
+                Err(error) => return Err(error.into()),
+            };
             let preferences = std::sync::Arc::new(preference_storage::PreferencesStore::open(
-                app.path().app_config_dir()?.join("preferences.json"),
+                config_directory.join(hotkey_dotfiles::paths::CONFIG_FILE),
+                app.path()
+                    .app_config_dir()?
+                    .join(hotkey_dotfiles::paths::STATE_FILE),
             ));
+            preferences.create_missing();
+            let shortcuts = std::sync::Arc::new(hotkey_dotfiles::shortcuts::ShortcutStore::open(
+                config_directory.join(hotkey_dotfiles::paths::SHORTCUTS_FILE),
+            ));
+            shortcuts.create_missing();
+            app.manage(shortcuts);
             attachments::remove_opened_copies(&app.path().app_cache_dir()?);
             let credentials = credential_store(&data_directory, &app.config().identifier);
             // Startup is the one place that waits for storage: the window needs the
@@ -265,7 +300,7 @@ pub fn run() -> Result<(), &'static str> {
                 provider_from_environment(),
                 // Running workers receive changed intervals when preferences are
                 // saved; these are the settings they start with.
-                preferences.current().sync_settings(),
+                preference_storage::sync_settings(&preferences.current()),
             ))?;
             forward_mail_changes(app.handle().clone(), mail.engine());
             storage_events::forward_storage_events(app.handle().clone(), mail.engine());

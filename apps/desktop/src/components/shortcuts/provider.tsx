@@ -23,7 +23,11 @@ import {
   formatBinding,
   Resolver,
 } from "../../lib/shortcuts/core";
-import { shortcutConfigQuery, useSaveShortcuts } from "../../lib/shortcuts/storage";
+import {
+  type ShortcutOverrideRemoval,
+  shortcutConfigQuery,
+  useSaveShortcuts,
+} from "../../lib/shortcuts/storage";
 import { commands } from "../../lib/tauri/generated/bindings";
 import { useComposerControls } from "../composer/provider";
 import { useUiPreferences } from "../ui-preferences";
@@ -36,7 +40,11 @@ type Shortcuts = {
   config: Config;
   issues: string[];
   pending: string[];
-  save: (config: Config) => Promise<boolean>;
+  save: (
+    config: Config,
+    baseline: Config,
+    removals?: ShortcutOverrideRemoval[],
+  ) => Promise<Config | null>;
   label: (id: CommandId) => string;
   execute: (id: ActionId) => void;
   context: Context;
@@ -57,7 +65,7 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
   const navigation = useMailNavigation(accountId);
   const location = useLocation();
   // The active configuration is what Rust has acknowledged; editors keep their own buffer.
-  const config: Config = storedShortcuts.data ?? defaults;
+  const config: Config = storedShortcuts.data?.config ?? defaults;
   const [issues, setIssues] = useState<string[]>(() => {
     if (storedShortcuts.error) {
       const loadError = describeError(storedShortcuts.error);
@@ -283,28 +291,28 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
     cancelSequence.current();
     setNotice("");
   }, [location.pathname, ui.overlay, config, accountId]);
-  const save = async (next: Config) => {
+  const save = async (next: Config, baseline: Config, removals: ShortcutOverrideRemoval[] = []) => {
     if (saving.current) {
-      return false;
+      return null;
     }
     const errors = configurationIssues(next);
     if (errors.length) {
       setIssues(errors);
-      return false;
+      return null;
     }
     saving.current = true;
     try {
-      // On success the cached configuration, and so `config`, becomes `next`.
-      await saveShortcuts.mutateAsync(next);
+      // Rust may merge outside edits; return the acknowledged configuration to editors.
+      const state = await saveShortcuts.mutateAsync({ config: next, baseline, removals });
       setIssues([]);
-      return true;
+      return state.config;
     } catch (error) {
       if (error instanceof DesktopTransportError) {
         setIssues([`${error.message} Your active shortcuts have not changed.`]);
       } else {
         setIssues([describeError(error)]);
       }
-      return false;
+      return null;
     } finally {
       saving.current = false;
     }

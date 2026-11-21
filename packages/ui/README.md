@@ -10,8 +10,8 @@ import { CloseIcon } from "@hotkey/ui/icons";
 ```
 
 Components live under `src/components/<name>/index.tsx`; the components barrel is
-the public package entry. Additional exports include Select, Sidebar, Command
-and Spinner. Consumers own controlled values, actions and error presentation.
+the public package entry. Additional exports include Select, Sidebar, Command,
+Notice and Spinner. Consumers own controlled values, actions and error presentation.
 Dialog uses a native modal; cmdk handles command filtering and keyboard selection.
 Select uses Base UI: supply value/label items and an accessible trigger name.
 

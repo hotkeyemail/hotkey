@@ -161,7 +161,7 @@ export const commands = {
 	 */
 	finishQuit: (saved: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("finish_quit", { saved }, options),
 	loadPreferences: (options?: InvokeOptions) => __TAURI_INVOKE<PreferencesState_Serialize>("load_preferences", undefined, options),
-	savePreferences: (preferences: Preferences_Deserialize, options?: InvokeOptions) => typedError<null, PreferencesError>(__TAURI_INVOKE("save_preferences", { preferences }, options)),
+	savePreferences: (preferences: Preferences_Deserialize, baseline: Preferences_Deserialize, options?: InvokeOptions) => typedError<null, PreferencesError>(__TAURI_INVOKE("save_preferences", { preferences, baseline }, options)),
 	/**
 	 *  Records the account the person is viewing, so the next launch starts there. An
 	 *  account the engine does not know is refused.
@@ -173,10 +173,16 @@ export const commands = {
 	 */
 	setAccountCollapsed: (accountId: number, collapsed: boolean, options?: InvokeOptions) => typedError<null, PreferencesError>(__TAURI_INVOKE("set_account_collapsed", { accountId, collapsed }, options)),
 	/**
-	 *  Remembers which of an account's labels the person shows or hides. An account the
-	 *  engine does not know is refused, so a removed account leaves no stale choices behind
-	 *  it, except that returning labels to the default rule is always accepted.
+	 *  Takes in any edit made to `config.toml` or `shortcuts.toml` since they were last
+	 *  looked at. Cheap when nothing changed: it compares each file's modified time and size.
 	 */
+	reloadConfig: (options?: InvokeOptions) => typedError<ConfigReload_Serialize, ConfigFileError>(__TAURI_INVOKE("reload_config", undefined, options)),
+	/**
+	 *  Replaces a file with the commented default one after copying it to `<file>.bak`.
+	 *  This is how a person gets out of a file Hotkey cannot use without editing it by hand.
+	 */
+	resetConfigFile: (file: ConfigFileKind, options?: InvokeOptions) => typedError<null, ConfigFileError>(__TAURI_INVOKE("reset_config_file", { file }, options)),
+	/**  Remembers which of an account's labels the person shows or hides. */
 	setLabelVisibility: (accountId: number, changes: LabelVisibilityChange_Deserialize[], options?: InvokeOptions) => typedError<null, PreferencesError>(__TAURI_INVOKE("set_label_visibility", { accountId, changes }, options)),
 	/**  Remembers whether a folder of an account's label tree is open. */
 	setFolderExpanded: (accountId: number, path: string, expanded: boolean, options?: InvokeOptions) => typedError<null, PreferencesError>(__TAURI_INVOKE("set_folder_expanded", { accountId, path, expanded }, options)),
@@ -186,8 +192,8 @@ export const commands = {
 	 *  disposable; this repairs one that was lost or damaged.
 	 */
 	rebuildSearchIndex: (accountId: number, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("rebuild_search_index", { accountId }, options)),
-	loadShortcuts: (options?: InvokeOptions) => typedError<ShortcutConfig | null, ShortcutStorageError>(__TAURI_INVOKE("load_shortcuts", undefined, options)),
-	saveShortcuts: (config: ShortcutConfig, options?: InvokeOptions) => typedError<null, ShortcutStorageError>(__TAURI_INVOKE("save_shortcuts", { config }, options)),
+	loadShortcuts: (options?: InvokeOptions) => __TAURI_INVOKE<ShortcutsState_Serialize>("load_shortcuts", undefined, options),
+	saveShortcuts: (config: ShortcutConfig_Deserialize, baseline: ShortcutConfig_Deserialize, removals: ShortcutOverrideRemoval[], options?: InvokeOptions) => typedError<ShortcutsState_Serialize, ShortcutStorageError>(__TAURI_INVOKE("save_shortcuts", { config, baseline, removals }, options)),
 	setWindowChrome: (chrome: WindowChrome, options?: InvokeOptions) => typedError<null, WindowChromeError>(__TAURI_INVOKE("set_window_chrome", { chrome }, options)),
 	/**
 	 *  The frontend calls this once its first screen has rendered, so the window opens
@@ -361,6 +367,99 @@ export type CommandError = { kind: "invalidPage" } |
  *  will not open it. It can still be downloaded.
  */
 { kind: "attachmentNotOpenable" };
+
+export type ConfigFileError = { kind: "unavailable" } | 
+/**  The file is too large to keep a copy of, so it was left as it is. */
+{ kind: "tooLarge" } | { kind: "writeFailed" } | 
+/**
+ *  The file was replaced but the directory could not be synchronized: restart to
+ *  reconcile.
+ */
+{ kind: "commitUncertain" };
+
+/**  The file a reset applies to. */
+export type ConfigFileKind = "settings" | "shortcuts";
+
+/**
+ *  The health of one config file for the interface: where it is, what keeps it from
+ *  being used (if anything) and the keys in it that Hotkey ignores.
+ */
+export type ConfigFileStatus = ConfigFileStatus_Serialize | ConfigFileStatus_Deserialize;
+
+/**
+ *  The health of one config file for the interface: where it is, what keeps it from
+ *  being used (if anything) and the keys in it that Hotkey ignores.
+ */
+export type ConfigFileStatus_Deserialize = {
+	path: string,
+	problem?: ConfigProblem_Deserialize | null,
+	ignoredKeys: string[],
+};
+
+/**
+ *  The health of one config file for the interface: where it is, what keeps it from
+ *  being used (if anything) and the keys in it that Hotkey ignores.
+ */
+export type ConfigFileStatus_Serialize = {
+	path: string,
+	problem: ConfigProblem_Serialize | null,
+	ignoredKeys: string[],
+};
+
+/**  Why a file is not in use. */
+export type ConfigProblem = ConfigProblem_Serialize | ConfigProblem_Deserialize;
+
+/**  Why a file is not in use. */
+export type ConfigProblem_Deserialize = 
+/**  The path is not a readable regular file. */
+{ kind: "unreadable" } | { kind: "tooLarge" } | { kind: "notUtf8" } | 
+/**  The text is not TOML. The line is where the parser stopped, when it says. */
+{ kind: "syntax"; line?: number | null } | 
+/**
+ *  A value is the wrong kind or outside its limits. The key and line are given when
+ *  they are known.
+ */
+{ kind: "invalidValue"; key?: string | null; line?: number | null } | 
+/**  The default file could not be written, so the app runs on the defaults. */
+{ kind: "notCreated" };
+
+/**  Why a file is not in use. */
+export type ConfigProblem_Serialize = 
+/**  The path is not a readable regular file. */
+{ kind: "unreadable" } | { kind: "tooLarge" } | { kind: "notUtf8" } | 
+/**  The text is not TOML. The line is where the parser stopped, when it says. */
+{ kind: "syntax"; line: number | null } | 
+/**
+ *  A value is the wrong kind or outside its limits. The key and line are given when
+ *  they are known.
+ */
+{ kind: "invalidValue"; key: string | null; line: number | null } | 
+/**  The default file could not be written, so the app runs on the defaults. */
+{ kind: "notCreated" };
+
+/**
+ *  What an outside edit changed. A file that did not change is absent, so the interface
+ *  replaces only what it was given and says nothing when there is nothing to say.
+ */
+export type ConfigReload = ConfigReload_Serialize | ConfigReload_Deserialize;
+
+/**
+ *  What an outside edit changed. A file that did not change is absent, so the interface
+ *  replaces only what it was given and says nothing when there is nothing to say.
+ */
+export type ConfigReload_Deserialize = {
+	preferences?: PreferencesState_Deserialize | null,
+	shortcuts?: ShortcutsState_Deserialize | null,
+};
+
+/**
+ *  What an outside edit changed. A file that did not change is absent, so the interface
+ *  replaces only what it was given and says nothing when there is nothing to say.
+ */
+export type ConfigReload_Serialize = {
+	preferences: PreferencesState_Serialize | null,
+	shortcuts: ShortcutsState_Serialize | null,
+};
 
 export type Connection = "checking" | "online" | "offline";
 
@@ -592,7 +691,7 @@ export type EmailAddress_Serialize = {
 	address: string,
 };
 
-/**  A folder of an account's label tree the person left open. Folders start closed. */
+/**  A folder of an account's label tree the person left open. */
 export type ExpandedFolder = {
 	accountId: number,
 	path: string,
@@ -614,26 +713,23 @@ export type IntegrationError = { kind: "installedAppRequired" } | { kind: "start
 /**  The address is not a web link, so it is not handed to the system. */
 { kind: "linkNotOpenable" } | { kind: "browserUnavailable" };
 
-/**
- *  A person's choice to show or hide one label, against the default rule. Keyed by the
- *  mailbox the engine keeps for the provider's label, so a rename keeps it.
- */
+/**  A person's choice to show or hide one label, against the default rule. */
 export type LabelVisibility = {
 	accountId: number,
 	mailboxId: number,
 	shown: boolean,
 };
 
-/**  One label's show or hide choice. `shown: None` returns it to the default rule. */
+/**  One label's show or hide choice. `None` returns it to the default rule. */
 export type LabelVisibilityChange = LabelVisibilityChange_Serialize | LabelVisibilityChange_Deserialize;
 
-/**  One label's show or hide choice. `shown: None` returns it to the default rule. */
+/**  One label's show or hide choice. `None` returns it to the default rule. */
 export type LabelVisibilityChange_Deserialize = {
 	mailboxId: number,
 	shown?: boolean | null,
 };
 
-/**  One label's show or hide choice. `shown: None` returns it to the default rule. */
+/**  One label's show or hide choice. `None` returns it to the default rule. */
 export type LabelVisibilityChange_Serialize = {
 	mailboxId: number,
 	shown: boolean | null,
@@ -930,7 +1026,7 @@ export type Page_Serialize = {
 
 /**
  *  The accepted range of every engine setting, sent to the interface so it only
- *  offers values Rust will accept.
+ *  offers values the store will accept.
  */
 export type PreferenceLimits = {
 	undoWindow: SecondsRange,
@@ -939,72 +1035,102 @@ export type PreferenceLimits = {
 	draftPushDelay: SecondsRange,
 };
 
+/**
+ *  Every setting, read from `config.toml`, plus the two pieces of machine-local state
+ *  that `state.json` holds. A key missing from the file takes its default, so a short
+ *  hand-written file is enough; a key the file has that this struct does not name is
+ *  ignored and reported.
+ */
 export type Preferences = Preferences_Serialize | Preferences_Deserialize;
 
 export type PreferencesError = { kind: "unavailable" } | { kind: "invalidPreferences" } | 
+/**  `config.toml` is not valid, so nothing was saved and the file is as the person left it. */
+{ kind: "fileInvalid" } | 
 /**  The account to remember is not one the engine has open. */
 { kind: "accountUnavailable" } | { kind: "writeFailed" } | 
 /**  Rename succeeded but directory synchronization failed: restart to reconcile. */
 { kind: "commitUncertain" };
 
-/**  The saved preferences with the limits the interface may offer. */
+/**
+ *  The saved preferences with the limits the interface may offer and the health of
+ *  the file they came from.
+ */
 export type PreferencesState = PreferencesState_Serialize | PreferencesState_Deserialize;
 
-/**  The saved preferences with the limits the interface may offer. */
+/**
+ *  The saved preferences with the limits the interface may offer and the health of
+ *  the file they came from.
+ */
 export type PreferencesState_Deserialize = {
 	values: Preferences_Deserialize,
 	limits: PreferenceLimits,
+	file: ConfigFileStatus_Deserialize,
 };
 
-/**  The saved preferences with the limits the interface may offer. */
+/**
+ *  The saved preferences with the limits the interface may offer and the health of
+ *  the file they came from.
+ */
 export type PreferencesState_Serialize = {
 	values: Preferences_Serialize,
 	limits: PreferenceLimits,
+	file: ConfigFileStatus_Serialize,
 };
 
+/**
+ *  Every setting, read from `config.toml`, plus the two pieces of machine-local state
+ *  that `state.json` holds. A key missing from the file takes its default, so a short
+ *  hand-written file is enough; a key the file has that this struct does not name is
+ *  ignored and reported.
+ */
 export type Preferences_Deserialize = {
-	version: number,
-	theme: Theme,
+	version?: number,
+	theme?: Theme,
 	/**  A denser message list. */
-	compact: boolean,
+	compact?: boolean,
 	/**  Optional interface movement. The system's reduced-motion setting still wins. */
-	animations: boolean,
+	animations?: boolean,
 	/**  Debug builds only: frame rate readout in the reader. */
-	performanceMetrics: boolean,
+	performanceMetrics?: boolean,
 	/**  Debug builds only: live account and worker state. */
-	syncInspector: boolean,
+	syncInspector?: boolean,
 	/**  Remote message resources are independently controlled in the isolated frame. */
 	remoteImages?: boolean,
 	remoteStyles?: boolean,
 	/**  Opt-in generic incoming-mail alerts while the app is running. */
 	mailNotifications?: boolean,
 	sidebarLayout?: SidebarLayout,
+	undoWindowSeconds?: number,
+	pollIntervalSeconds?: number,
+	uncertainRecheckSeconds?: number,
+	draftPushDelaySeconds?: number,
 	/**
-	 *  Accounts whose sidebar section is folded, sorted. Set by `set_account_collapsed`;
-	 *  saving the settings never changes it.
+	 *  Accounts whose sidebar section is folded, sorted. Machine-local state, never in
+	 *  `config.toml`: only folding or unfolding a section changes it, and saving the
+	 *  settings never does.
 	 */
 	collapsedAccounts?: number[],
 	/**
-	 *  Labels the person chose to show or hide against the default rule. Set by
-	 *  `set_label_visibility`; saving the settings never changes it.
+	 *  Labels the person chose to show or hide against the default rule.
+	 *  Machine-local state, never in `config.toml`.
 	 */
 	labelVisibility?: LabelVisibility[],
-	/**
-	 *  Open folders of the label tree. Set by `set_folder_expanded`; saving the
-	 *  settings never changes it.
-	 */
+	/**  Open folders of the label tree. Machine-local state, never in `config.toml`. */
 	expandedFolders?: ExpandedFolder[],
-	undoWindowSeconds: number,
-	pollIntervalSeconds: number,
-	uncertainRecheckSeconds: number,
-	draftPushDelaySeconds: number,
 	/**
-	 *  The account the person last had open, so the next launch starts there. Set by
-	 *  `set_last_viewed_account`; saving the settings never changes it.
+	 *  The account the person last had open, so the next launch starts there.
+	 *  Machine-local state, never in `config.toml`: only opening an account changes it,
+	 *  and saving the settings never does.
 	 */
 	lastViewedAccountId?: number | null,
 };
 
+/**
+ *  Every setting, read from `config.toml`, plus the two pieces of machine-local state
+ *  that `state.json` holds. A key missing from the file takes its default, so a short
+ *  hand-written file is enough; a key the file has that this struct does not name is
+ *  ignored and reported.
+ */
 export type Preferences_Serialize = {
 	version: number,
 	theme: Theme,
@@ -1022,28 +1148,27 @@ export type Preferences_Serialize = {
 	/**  Opt-in generic incoming-mail alerts while the app is running. */
 	mailNotifications: boolean,
 	sidebarLayout: SidebarLayout,
-	/**
-	 *  Accounts whose sidebar section is folded, sorted. Set by `set_account_collapsed`;
-	 *  saving the settings never changes it.
-	 */
-	collapsedAccounts: number[],
-	/**
-	 *  Labels the person chose to show or hide against the default rule. Set by
-	 *  `set_label_visibility`; saving the settings never changes it.
-	 */
-	labelVisibility: LabelVisibility[],
-	/**
-	 *  Open folders of the label tree. Set by `set_folder_expanded`; saving the
-	 *  settings never changes it.
-	 */
-	expandedFolders: ExpandedFolder[],
 	undoWindowSeconds: number,
 	pollIntervalSeconds: number,
 	uncertainRecheckSeconds: number,
 	draftPushDelaySeconds: number,
 	/**
-	 *  The account the person last had open, so the next launch starts there. Set by
-	 *  `set_last_viewed_account`; saving the settings never changes it.
+	 *  Accounts whose sidebar section is folded, sorted. Machine-local state, never in
+	 *  `config.toml`: only folding or unfolding a section changes it, and saving the
+	 *  settings never does.
+	 */
+	collapsedAccounts: number[],
+	/**
+	 *  Labels the person chose to show or hide against the default rule.
+	 *  Machine-local state, never in `config.toml`.
+	 */
+	labelVisibility: LabelVisibility[],
+	/**  Open folders of the label tree. Machine-local state, never in `config.toml`. */
+	expandedFolders: ExpandedFolder[],
+	/**
+	 *  The account the person last had open, so the next launch starts there.
+	 *  Machine-local state, never in `config.toml`: only opening an account changes it,
+	 *  and saving the settings never does.
 	 */
 	lastViewedAccountId: number | null,
 };
@@ -1197,24 +1322,59 @@ export type ShortcutCommandId = "exitSettings" | "listTop" | "toggleSidebar" | "
 "switchAccount" | 
 /**  Opens the label picker for the open message. */
 "openLabels" | 
-/**
- *  Focuses the search box. Settings saved while this was the page filter name
- *  it `filter`; see [`ShortcutConfig::from_stored_json`].
- */
+/**  Focuses the search box. */
 "search" | "next" | "previous" | "first" | "last" | "reply" | "replyAll" | "forward" | "star" | "archive" | "trash" | 
 /**  Reports the selected message as spam, or, in Spam, marks it as not spam. */
 "spam" | "toggleRead" | "markRead" | "markUnread" | "undo" | "syncNow" | 
 /**  Pauses background downloading, or resumes it. */
 "toggleDownloads" | "send" | "toggleBold" | "toggleItalic" | "insertLink" | "toggleInlineCode" | "toggleBulletedList" | "toggleNumberedList" | "toggleQuote" | "indentListItem" | "outdentListItem";
 
-export type ShortcutConfig = {
+/**
+ *  The shortcut settings, read from `shortcuts.toml`. A key missing from the file takes
+ *  its default, so a file with only a `preset` is enough.
+ */
+export type ShortcutConfig = ShortcutConfig_Serialize | ShortcutConfig_Deserialize;
+
+/**
+ *  The shortcut settings, read from `shortcuts.toml`. A key missing from the file takes
+ *  its default, so a file with only a `preset` is enough.
+ */
+export type ShortcutConfig_Deserialize = {
+	version?: number,
+	preset?: ShortcutPreset,
+	singleKeys?: boolean,
+	overrides?: ShortcutOverrides_Deserialize,
+};
+
+/**
+ *  The shortcut settings, read from `shortcuts.toml`. A key missing from the file takes
+ *  its default, so a file with only a `preset` is enough.
+ */
+export type ShortcutConfig_Serialize = {
 	version: number,
 	preset: ShortcutPreset,
 	singleKeys: boolean,
-	overrides: ShortcutOverrides,
+	overrides: ShortcutOverrides_Serialize,
 };
 
-export type ShortcutOverrides = {
+/**
+ *  An override the editor explicitly removed. Omitted overrides are not removals:
+ *  they may have been added by an outside editor after the draft was opened.
+ */
+export type ShortcutOverrideRemoval = {
+	preset: ShortcutPreset,
+	command: ShortcutCommandId,
+};
+
+export type ShortcutOverrides = ShortcutOverrides_Serialize | ShortcutOverrides_Deserialize;
+
+export type ShortcutOverrides_Deserialize = {
+	superhuman?: Partial<{ [key in ShortcutCommandId]: string[] }>,
+	gmail?: Partial<{ [key in ShortcutCommandId]: string[] }>,
+	outlook?: Partial<{ [key in ShortcutCommandId]: string[] }>,
+};
+
+export type ShortcutOverrides_Serialize = {
 	superhuman: Partial<{ [key in ShortcutCommandId]: string[] }>,
 	gmail: Partial<{ [key in ShortcutCommandId]: string[] }>,
 	outlook: Partial<{ [key in ShortcutCommandId]: string[] }>,
@@ -1222,9 +1382,29 @@ export type ShortcutOverrides = {
 
 export type ShortcutPreset = "superhuman" | "gmail" | "outlook";
 
-export type ShortcutStorageError = { kind: "busy" } | { kind: "unavailable" } | { kind: "tooLarge" } | { kind: "invalidEncoding" } | { kind: "invalidConfig" } | { kind: "writeFailed" } | 
+export type ShortcutStorageError = { kind: "busy" } | { kind: "unavailable" } | { kind: "tooLarge" } | { kind: "invalidConfig" } | 
+/**
+ *  `shortcuts.toml` is not valid, so nothing was saved and the file is as the person
+ *  left it.
+ */
+{ kind: "fileInvalid" } | { kind: "writeFailed" } | 
 /**  Rename succeeded but directory synchronization failed: reload to reconcile. */
 { kind: "commitUncertain" };
+
+/**  The shortcut settings in use and the health of the file they came from. */
+export type ShortcutsState = ShortcutsState_Serialize | ShortcutsState_Deserialize;
+
+/**  The shortcut settings in use and the health of the file they came from. */
+export type ShortcutsState_Deserialize = {
+	config: ShortcutConfig_Deserialize,
+	file: ConfigFileStatus_Deserialize,
+};
+
+/**  The shortcut settings in use and the health of the file they came from. */
+export type ShortcutsState_Serialize = {
+	config: ShortcutConfig_Serialize,
+	file: ConfigFileStatus_Serialize,
+};
 
 /**  How the sidebar lists mail: one section per account, or every account's folders merged. */
 export type SidebarLayout = "accounts" | "grouped";

@@ -10,6 +10,7 @@ default-run = "hotkey-desktop"
 workspace = true
 
 [dependencies]
+hotkey-dotfiles = { path = "../../../crates/dotfiles", features = ["specta"] }
 hotkey-engine = { path = "../../../crates/engine" }
 hotkey-mail = { path = "../../../crates/mail" }
 hotkey-window-chrome = { path = "../../../crates/window-chrome" }

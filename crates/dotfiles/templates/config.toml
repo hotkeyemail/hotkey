@@ -1,0 +1,32 @@
+# Hotkey settings.
+#
+# Edit this file and save it; Hotkey picks the change up when its window regains focus.
+# Settings you leave out keep the values shown here. If a value is wrong, Hotkey keeps
+# running on the defaults, tells you which file and line to look at, and never overwrites
+# the file until you fix it or choose "Reset to defaults" (which keeps a config.toml.bak).
+#
+# Changing a setting in Hotkey's Settings screen edits only that line and keeps your comments.
+version = 1
+
+# Appearance
+theme = "system"            # "system", "light" or "dark"
+compact = false             # a denser message list
+animations = true           # interface movement; the system's reduced-motion setting still wins
+sidebarLayout = "accounts"  # "accounts" (a section per account) or "grouped" (folders merged across accounts)
+
+# Messages
+remoteImages = true         # load remote images in messages
+remoteStyles = true         # load remote styles in messages
+
+# Notifications
+mailNotifications = false   # generic alerts for incoming mail while Hotkey is running
+
+# Sending and syncing, in whole seconds
+undoWindowSeconds = 10          # 0-60; how long a sent message waits so you can undo it, 0 turns it off
+pollIntervalSeconds = 60        # 15-3600; how often your provider is checked for new mail
+uncertainRecheckSeconds = 60    # 15-3600; how often an uncertain send is checked again
+draftPushDelaySeconds = 5       # 1-300; how long a draft edit waits before it is uploaded
+
+# Developer tools, in debug builds only
+performanceMetrics = false  # frame rate readout in the reader
+syncInspector = false       # live account and worker state

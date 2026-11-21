@@ -439,9 +439,9 @@ IME checks were not performed.
 
 Preferences (theme, density, animations, sidebar layout, developer toggles, undo window,
 poll interval, uncertain re-check and draft upload delay) are stored by Rust in
-`preferences.json` in the app config directory, next to `shortcuts.json`. Delete the
-file to return to the defaults. An unreadable file is ignored on launch. Sync interval
-changes apply on the next launch; the undo window applies to the next send.
+`config.toml`, a file you can edit and keep in a dotfiles repository (see
+[User-editable config files](#user-editable-config-files--2026-11-20)). Saving a sync
+interval gives it to the running workers; the undo window applies to the next send.
 
 The Developer settings section, the performance readout, the sync inspector and the
 palette's "Open developer tools" exist only in debug builds (`bun run dev`). Rust's
@@ -450,6 +450,57 @@ release build cannot reach them even from a saved preference or a URL
 (`/settings?section=labs` opens General). The app version shown in the sidebar and in
 About is the Cargo package version.
 
+
+## User-editable config files — 2026-11-20
+
+Settings and shortcuts live in two TOML files that Hotkey reads, validates and edits in
+place. The [decision record](decisions.md#user-editable-config-files--2026-11-20) has the
+reasoning; this is how to use them.
+
+| File | Holds | Default file |
+| --- | --- | --- |
+| `config.toml` | Theme, density, animations, sidebar layout, remote content, notifications, developer toggles, undo window and sync intervals | `crates/dotfiles/templates/config.toml` |
+| `shortcuts.toml` | The shortcut preset, single-key shortcuts and per-preset overrides | `crates/dotfiles/templates/shortcuts.toml` |
+
+The default files show every setting with its default and accepted range, and Hotkey
+writes each one on first launch when it is missing. A key you leave out keeps its default,
+so a file with a single line works. Machine-local state (the account last viewed and the
+folded sidebar sections, which hold local account ids) is in `state.json` in the app's own
+config directory and is not part of the dotfiles.
+
+**Where the files are.** `HOTKEY_CONFIG_DIR` (an absolute path) names the directory
+outright. Otherwise it is `$XDG_CONFIG_HOME/hotkey` when that is absolute, else
+`~/.config/hotkey` on macOS and Linux and `%APPDATA%\hotkey` on Windows. A debug build
+(`bun run dev`) uses `hotkey-dev` instead of `hotkey`, so development never rewrites the
+files in your dotfiles repository; set `HOTKEY_CONFIG_DIR` to point a debug build at them
+on purpose. The files from before this change, `preferences.json` and `shortcuts.json`,
+are not read and not removed.
+
+**Keeping them in a dotfiles repository.** Symlink the files (stow, chezmoi or `ln -s`).
+Hotkey follows a symlink to a regular file and replaces the target, so the link survives a
+save. A link to a directory or to nothing is refused and reported.
+
+**Editing.** Edit and save the file in any editor. When the Hotkey window regains focus it
+compares each file's bounded contents and metadata, takes in a change and says "Reloaded
+config.toml from disk." There is no file watcher. Changing a setting in Hotkey edits only
+that line, so comments, spacing and keys Hotkey does not know stay as you wrote them, and a
+key that is missing and equal to its default is not added.
+
+**When a file is wrong.** A file that is not valid TOML, has a value of the wrong kind or
+outside its limits, is not UTF-8 or is over 64 KiB is not used: Hotkey runs on the default
+for that file only, shows a notice that names the file, its path and the line or key, never
+the file's contents, and refuses to save changes to it, so your file is never overwritten.
+Fix it and refocus the window, or choose "Reset to defaults", which copies the file to
+`<file>.bak` (replacing an earlier copy) and writes the default one. A key Hotkey does not
+know, such as one from a newer version, is ignored, listed in a quiet note and left in the
+file. A default file that cannot be written (a read-only folder) is reported the same way.
+
+**Checks.** The crate's tests cover the file store (symlinks, limits, atomic replacement),
+the comment-preserving edits, the directory rules, both schemas and the default files, which
+must parse to the defaults and name every key and command. The desktop tests pin the crate's
+engine defaults to the engine's own constants. The interface was not exercised in a running
+window for this change; native keyboard, focus-event and accessibility checks are not
+recorded.
 
 ## Engine Phase 1 measurements — 2026-11-19
 

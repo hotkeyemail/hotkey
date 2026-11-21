@@ -6,32 +6,48 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { describeShortcutError } from "../error";
-import { commands } from "../tauri/generated/bindings";
+import {
+  commands,
+  type ShortcutCommandId,
+  type ShortcutPreset,
+  type ShortcutsState_Serialize as ShortcutsState,
+} from "../tauri/generated/bindings";
 import { readCommand } from "../tauri/result";
 import type { Config } from "./core";
 
+export type ShortcutOverrideRemoval = {
+  preset: ShortcutPreset;
+  command: ShortcutCommandId;
+};
+
+export type ShortcutSave = {
+  config: Config;
+  /** The configuration `config` was edited from; only what differs from it is written. */
+  baseline: Config;
+  removals: ShortcutOverrideRemoval[];
+};
+
 /**
- * The shortcut configuration Rust has stored: `null` until one is saved.
- * The cached value is the active configuration; editors keep their own buffer
- * until a save is acknowledged.
+ * The shortcut configuration Rust is using, with the health of the file it came from.
+ * The cached configuration is the active one; editors keep their own buffer until a
+ * save is acknowledged.
  */
 export const shortcutConfigQuery = queryOptions({
   queryKey: ["shortcuts"],
-  queryFn: () => readCommand(commands.loadShortcuts(), describeShortcutError),
+  queryFn: () => commands.loadShortcuts(),
   // Only a save changes it, and a successful save replaces the cached value.
   staleTime: Number.POSITIVE_INFINITY,
 });
 
 export function saveShortcutsMutation(
   queryClient: QueryClient,
-): MutationOptions<void, Error, Config> {
+): MutationOptions<ShortcutsState, Error, ShortcutSave> {
   return {
-    mutationFn: async (config) => {
-      await readCommand(commands.saveShortcuts(config), describeShortcutError);
-    },
-    onSuccess: (_result, config) => {
-      // Rust stores what was sent; clone so later edits to the buffer cannot leak in.
-      queryClient.setQueryData(shortcutConfigQuery.queryKey, structuredClone(config));
+    mutationFn: ({ config, baseline, removals }) =>
+      readCommand(commands.saveShortcuts(config, baseline, removals), describeShortcutError),
+    onSuccess: (state) => {
+      // Rust may have merged outside edits; publish its acknowledged state.
+      queryClient.setQueryData(shortcutConfigQuery.queryKey, structuredClone(state));
     },
   };
 }

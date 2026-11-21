@@ -26,6 +26,8 @@ fn main() {
             "save_preferences",
             "set_last_viewed_account",
             "set_account_collapsed",
+            "reload_config",
+            "reset_config_file",
             "set_label_visibility",
             "set_folder_expanded",
             "search_mail",
