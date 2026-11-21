@@ -1,0 +1,10 @@
+.git
+.claude
+.t3
+.env
+.env.*
+!.env.example
+target
+node_modules
+.turbo
+apps/desktop/dist

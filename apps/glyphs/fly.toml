@@ -7,8 +7,9 @@ app = 'glyphs'
 primary_region = 'iad'
 
 [build]
+  dockerfile = 'apps/glyphs/Dockerfile'
 [env]
-  PORT = '8080'
+  GLYPHS_BIND = '0.0.0.0:8080'
 
 [http_service]
   internal_port = 8080
