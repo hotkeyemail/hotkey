@@ -125,56 +125,80 @@ impl PreferencesStore {
     /// changed; the in-memory value changes only once the file is replaced. The last
     /// viewed account and the folded sections are not settings: they stay as they were.
     ///
+    /// `baseline` is the preferences `preferences` was edited from. Only what differs from
+    /// it is written, onto the file as it is now, so a save that still carries an older
+    /// value for a setting an outside edit changed does not revert that edit.
+    ///
     /// # Errors
     ///
     /// [`PreferencesError::Invalid`] for values outside their limits,
     /// [`PreferencesError::FileInvalid`] when the file on disk cannot be used, and the
     /// failures of the file write.
-    pub fn replace(&self, preferences: Preferences) -> Result<(), PreferencesError> {
-        self.config.update_with_previous(|fresh, previous| {
+    pub fn replace(
+        &self,
+        preferences: Preferences,
+        baseline: &Preferences,
+    ) -> Result<(), PreferencesError> {
+        self.config.update(|fresh| {
             let mut merged = fresh.clone();
-            if preferences.version != previous.version {
-                merged.version = preferences.version;
-            }
-            if preferences.theme != previous.theme {
-                merged.theme = preferences.theme;
-            }
-            if preferences.compact != previous.compact {
-                merged.compact = preferences.compact;
-            }
-            if preferences.animations != previous.animations {
-                merged.animations = preferences.animations;
-            }
-            if preferences.performance_metrics != previous.performance_metrics {
-                merged.performance_metrics = preferences.performance_metrics;
-            }
-            if preferences.sync_inspector != previous.sync_inspector {
-                merged.sync_inspector = preferences.sync_inspector;
-            }
-            if preferences.remote_images != previous.remote_images {
-                merged.remote_images = preferences.remote_images;
-            }
-            if preferences.remote_styles != previous.remote_styles {
-                merged.remote_styles = preferences.remote_styles;
-            }
-            if preferences.mail_notifications != previous.mail_notifications {
-                merged.mail_notifications = preferences.mail_notifications;
-            }
-            if preferences.sidebar_layout != previous.sidebar_layout {
-                merged.sidebar_layout = preferences.sidebar_layout;
-            }
-            if preferences.undo_window_seconds != previous.undo_window_seconds {
-                merged.undo_window_seconds = preferences.undo_window_seconds;
-            }
-            if preferences.poll_interval_seconds != previous.poll_interval_seconds {
-                merged.poll_interval_seconds = preferences.poll_interval_seconds;
-            }
-            if preferences.uncertain_recheck_seconds != previous.uncertain_recheck_seconds {
-                merged.uncertain_recheck_seconds = preferences.uncertain_recheck_seconds;
-            }
-            if preferences.draft_push_delay_seconds != previous.draft_push_delay_seconds {
-                merged.draft_push_delay_seconds = preferences.draft_push_delay_seconds;
-            }
+            apply(&mut merged.version, &preferences.version, &baseline.version);
+            apply(&mut merged.theme, &preferences.theme, &baseline.theme);
+            apply(&mut merged.compact, &preferences.compact, &baseline.compact);
+            apply(
+                &mut merged.animations,
+                &preferences.animations,
+                &baseline.animations,
+            );
+            apply(
+                &mut merged.performance_metrics,
+                &preferences.performance_metrics,
+                &baseline.performance_metrics,
+            );
+            apply(
+                &mut merged.sync_inspector,
+                &preferences.sync_inspector,
+                &baseline.sync_inspector,
+            );
+            apply(
+                &mut merged.remote_images,
+                &preferences.remote_images,
+                &baseline.remote_images,
+            );
+            apply(
+                &mut merged.remote_styles,
+                &preferences.remote_styles,
+                &baseline.remote_styles,
+            );
+            apply(
+                &mut merged.mail_notifications,
+                &preferences.mail_notifications,
+                &baseline.mail_notifications,
+            );
+            apply(
+                &mut merged.sidebar_layout,
+                &preferences.sidebar_layout,
+                &baseline.sidebar_layout,
+            );
+            apply(
+                &mut merged.undo_window_seconds,
+                &preferences.undo_window_seconds,
+                &baseline.undo_window_seconds,
+            );
+            apply(
+                &mut merged.poll_interval_seconds,
+                &preferences.poll_interval_seconds,
+                &baseline.poll_interval_seconds,
+            );
+            apply(
+                &mut merged.uncertain_recheck_seconds,
+                &preferences.uncertain_recheck_seconds,
+                &baseline.uncertain_recheck_seconds,
+            );
+            apply(
+                &mut merged.draft_push_delay_seconds,
+                &preferences.draft_push_delay_seconds,
+                &baseline.draft_push_delay_seconds,
+            );
             merged
         })?;
         Ok(())
@@ -240,6 +264,14 @@ impl PreferencesStore {
     }
 }
 
+/// Takes the submitted value for a setting the person changed, leaving what the file holds
+/// now for the rest.
+fn apply<T: Clone + PartialEq>(target: &mut T, submitted: &T, baseline: &T) {
+    if submitted != baseline {
+        *target = submitted.clone();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs;
@@ -270,13 +302,54 @@ mod tests {
         let stale = store.current();
         fs::write(store.config_path(), "pollIntervalSeconds = 300\n").expect("outside edit");
         store
-            .replace(Preferences {
-                theme: Theme::Dark,
-                ..stale
-            })
+            .replace(
+                Preferences {
+                    theme: Theme::Dark,
+                    ..stale.clone()
+                },
+                &stale,
+            )
             .expect("save");
         assert_eq!(open(&dir).current().poll_interval_seconds, 300);
         assert_eq!(store.current().theme, Theme::Dark);
+    }
+
+    #[test]
+    fn a_second_save_built_from_the_same_snapshot_does_not_revert_what_the_first_took_in() {
+        let dir = TestDirectory::new();
+        let store = open(&dir);
+        store.create_missing();
+        // Two edits are made from one view of the settings, while an outside edit turns
+        // `compact` on. Both payloads still carry `compact: false`.
+        let baseline = store.current();
+        fs::write(store.config_path(), "compact = true\n").expect("outside edit");
+        assert!(store.reload());
+        store
+            .replace(
+                Preferences {
+                    theme: Theme::Dark,
+                    ..baseline.clone()
+                },
+                &baseline,
+            )
+            .expect("first save");
+        store
+            .replace(
+                Preferences {
+                    undo_window_seconds: 30,
+                    ..baseline.clone()
+                },
+                &baseline,
+            )
+            .expect("second save");
+
+        let saved = open(&dir).current();
+        assert!(
+            saved.compact,
+            "the outside edit survives both stale payloads"
+        );
+        assert_eq!(saved.theme, Theme::Dark);
+        assert_eq!(saved.undo_window_seconds, 30);
     }
 
     #[test]
@@ -303,7 +376,9 @@ mod tests {
             poll_interval_seconds: 120,
             ..Preferences::default()
         };
-        store.replace(changed.clone()).expect("save preferences");
+        store
+            .replace(changed.clone(), &Preferences::default())
+            .expect("save preferences");
         assert_eq!(store.current(), changed);
         assert_eq!(open(&dir).current(), changed);
         let text = config_text(&dir);
@@ -331,7 +406,9 @@ mod tests {
             last_viewed_account_id: None,
             ..Preferences::default()
         };
-        store.replace(changed).expect("save preferences");
+        store
+            .replace(changed, &Preferences::default())
+            .expect("save preferences");
         let saved = store.current();
         assert_eq!(saved.sidebar_layout, SidebarLayout::Grouped);
         assert_eq!(saved.last_viewed_account_id, Some(7));
@@ -350,7 +427,10 @@ mod tests {
             undo_window_seconds: 3600,
             ..Preferences::default()
         };
-        assert_eq!(store.replace(invalid), Err(PreferencesError::Invalid));
+        assert_eq!(
+            store.replace(invalid, &Preferences::default()),
+            Err(PreferencesError::Invalid)
+        );
         assert_eq!(store.current(), Preferences::default());
         assert_eq!(config_text(&dir), Preferences::TEMPLATE);
     }
@@ -362,11 +442,15 @@ mod tests {
         let store = open(&dir);
         assert_eq!(store.current().theme, Theme::Dark);
         assert_eq!(store.current().poll_interval_seconds, 60);
+        let baseline = store.current();
         store
-            .replace(Preferences {
-                compact: true,
-                ..store.current()
-            })
+            .replace(
+                Preferences {
+                    compact: true,
+                    ..baseline.clone()
+                },
+                &baseline,
+            )
             .expect("save");
         assert_eq!(config_text(&dir), "theme = \"dark\"\ncompact = true\n");
     }
@@ -405,7 +489,7 @@ mod tests {
             })
         );
         assert_eq!(
-            store.replace(Preferences::default()),
+            store.replace(Preferences::default(), &Preferences::default()),
             Err(PreferencesError::FileInvalid)
         );
         assert_eq!(config_text(&dir), broken);

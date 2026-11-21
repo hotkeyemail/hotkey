@@ -161,7 +161,7 @@ export const commands = {
 	 */
 	finishQuit: (saved: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("finish_quit", { saved }, options),
 	loadPreferences: (options?: InvokeOptions) => __TAURI_INVOKE<PreferencesState_Serialize>("load_preferences", undefined, options),
-	savePreferences: (preferences: Preferences_Deserialize, options?: InvokeOptions) => typedError<null, PreferencesError>(__TAURI_INVOKE("save_preferences", { preferences }, options)),
+	savePreferences: (preferences: Preferences_Deserialize, baseline: Preferences_Deserialize, options?: InvokeOptions) => typedError<null, PreferencesError>(__TAURI_INVOKE("save_preferences", { preferences, baseline }, options)),
 	/**
 	 *  Records the account the person is viewing, so the next launch starts there. An
 	 *  account the engine does not know is refused.

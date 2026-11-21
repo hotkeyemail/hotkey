@@ -92,11 +92,15 @@ pub fn load_preferences(store: tauri::State<'_, Arc<PreferencesStore>>) -> Prefe
 #[specta::specta]
 pub async fn save_preferences(
     preferences: Preferences,
+    baseline: Preferences,
     store: tauri::State<'_, Arc<PreferencesStore>>,
     mail: tauri::State<'_, Arc<MailRuntime>>,
 ) -> Result<(), PreferencesError> {
     let engine = mail.engine();
-    blocking(store.inner(), move |store| store.replace(preferences)).await?;
+    blocking(store.inner(), move |store| {
+        store.replace(preferences, &baseline)
+    })
+    .await?;
     apply_sync_settings(&store, engine).await;
     Ok(())
 }

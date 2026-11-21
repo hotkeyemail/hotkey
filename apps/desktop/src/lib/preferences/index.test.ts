@@ -88,7 +88,10 @@ test("an edit shows immediately and Rust's acknowledgement keeps it", async () =
     started.resolve();
     await acknowledged.promise;
   };
-  const saving = observer.mutate({ ...storedValues, theme: "dark" });
+  const saving = observer.mutate({
+    preferences: { ...storedValues, theme: "dark" },
+    baseline: storedValues,
+  });
   await started.promise;
   expect(queryClient.getQueryData(preferencesQuery.queryKey)?.values.theme).toBe("dark");
   acknowledged.resolve();
@@ -109,8 +112,8 @@ test("a newer optimistic edit survives an earlier save's delayed refetch", async
     return oldReload.promise;
   };
   const first = new MutationObserver(queryClient, savePreferencesMutation(queryClient)).mutate({
-    ...storedValues,
-    theme: "dark",
+    preferences: { ...storedValues, theme: "dark" },
+    baseline: storedValues,
   });
   await loading.promise;
   const staleState = structuredClone(loadedState);
@@ -121,9 +124,8 @@ test("a newer optimistic edit survives an earlier save's delayed refetch", async
     await acknowledged.promise;
   };
   const second = new MutationObserver(queryClient, savePreferencesMutation(queryClient)).mutate({
-    ...storedValues,
-    theme: "dark",
-    compact: true,
+    preferences: { ...storedValues, theme: "dark", compact: true },
+    baseline: storedValues,
   });
   await saving.promise;
   oldReload.resolve(staleState);
@@ -146,16 +148,15 @@ test("saves reach Rust in order and only the last one reads its state back", asy
     await release.promise;
   };
   const first = new MutationObserver(queryClient, savePreferencesMutation(queryClient)).mutate({
-    ...storedValues,
-    theme: "dark",
+    preferences: { ...storedValues, theme: "dark" },
+    baseline: storedValues,
   });
   await started.promise;
   saveRequest = null;
 
   const second = new MutationObserver(queryClient, savePreferencesMutation(queryClient)).mutate({
-    ...storedValues,
-    theme: "dark",
-    compact: true,
+    preferences: { ...storedValues, theme: "dark", compact: true },
+    baseline: storedValues,
   });
   // The edit is visible at once even though its save waits for the first one.
   await new Promise((done) => setTimeout(done, 0));
@@ -182,9 +183,12 @@ test("a failed save is rolled back by asking Rust for what it actually stored", 
   saveFails = true;
   const observer = new MutationObserver(queryClient, savePreferencesMutation(queryClient));
 
-  await expect(observer.mutate({ ...storedValues, compact: true })).rejects.toThrow(
-    "could not be saved",
-  );
+  await expect(
+    observer.mutate({
+      preferences: { ...storedValues, compact: true },
+      baseline: storedValues,
+    }),
+  ).rejects.toThrow("could not be saved");
 
   expect(calls).toEqual(["load_preferences", "save_preferences", "load_preferences"]);
   expect(queryClient.getQueryData(preferencesQuery.queryKey)?.values.compact).toBe(false);
@@ -202,9 +206,13 @@ test("consecutive edits build on the latest cached preferences", async () => {
   });
   updatePreferences(queryClient, (next) => saved.push(next), { compact: true });
 
+  // Each save names the preferences it was edited from, so Rust writes only the difference.
   expect(saved).toEqual([
-    { ...storedValues, theme: "light" },
-    { ...storedValues, theme: "light", compact: true },
+    { preferences: { ...storedValues, theme: "light" }, baseline: storedValues },
+    {
+      preferences: { ...storedValues, theme: "light", compact: true },
+      baseline: { ...storedValues, theme: "light" },
+    },
   ]);
 });
 

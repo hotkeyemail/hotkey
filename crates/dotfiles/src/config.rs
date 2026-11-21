@@ -343,15 +343,6 @@ impl<T: ConfigSchema> ConfigFile<T> {
     /// [`ConfigError::Invalid`] for a value outside the schema's limits, and the file's
     /// own failures.
     pub fn update(&self, change: impl FnOnce(&T) -> T) -> Result<(), ConfigError> {
-        self.update_with_previous(|fresh, _previous| change(fresh))
-    }
-
-    /// Applies a submitted change against fresh disk state using the pre-save snapshot.
-    /// Both values are sampled under the write lock, so concurrent saves are serialized.
-    pub(crate) fn update_with_previous(
-        &self,
-        change: impl FnOnce(&T, &T) -> T,
-    ) -> Result<(), ConfigError> {
         let _writing = locked(&self.writing);
         let fresh = evaluate::<T>(&self.path);
         if fresh
@@ -373,7 +364,7 @@ impl<T: ConfigSchema> ConfigFile<T> {
             };
             return Err(ConfigError::FileInvalid);
         }
-        let mut value = change(&fresh.value, &self.current());
+        let mut value = change(&fresh.value);
         value.normalize();
         value.validate().map_err(|_| ConfigError::Invalid)?;
         let base = fresh.text.as_deref().unwrap_or(T::TEMPLATE);

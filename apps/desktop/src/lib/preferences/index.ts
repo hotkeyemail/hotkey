@@ -63,17 +63,20 @@ function refreshWhenIdle(queryClient: QueryClient) {
   });
 }
 
+/** A save: the preferences to store and the ones they were edited from. */
+export type PreferenceSave = { preferences: Preferences; baseline: Preferences };
+
 export function savePreferencesMutation(
   queryClient: QueryClient,
-): MutationOptions<void, Error, Preferences> {
+): MutationOptions<void, Error, PreferenceSave> {
   return {
     mutationKey: savePreferencesKey,
     // Saves reach Rust in the order they were made, so an older edit never lands after a newer one.
     scope: { id: "preferences" },
-    mutationFn: async (preferences) => {
-      await readCommand(commands.savePreferences(preferences), describePreferencesError);
+    mutationFn: async ({ preferences, baseline }) => {
+      await readCommand(commands.savePreferences(preferences, baseline), describePreferencesError);
     },
-    onMutate: async (preferences) => {
+    onMutate: async ({ preferences }) => {
       await queryClient.cancelQueries({ queryKey: preferencesQuery.queryKey });
       // Show the choice immediately; Rust confirms or the error handler restores its value.
       queryClient.setQueryData(preferencesQuery.queryKey, (state?: PreferencesState) =>
@@ -92,15 +95,19 @@ export function useSavePreferences() {
   return useMutation(savePreferencesMutation(queryClient));
 }
 
-/** Applies a change on top of the latest cached preferences, so rapid edits compose. */
+/**
+ * Applies a change on top of the latest cached preferences, so rapid edits compose. The
+ * cached preferences are also the baseline: Rust writes only what differs from them, so a
+ * save never reverts a setting it did not change, such as one edited outside the app.
+ */
 export function updatePreferences(
   queryClient: QueryClient,
-  save: (preferences: Preferences) => void,
+  save: (save: PreferenceSave) => void,
   change: Partial<Preferences>,
 ): void {
   const current = queryClient.getQueryData(preferencesQuery.queryKey);
   if (current) {
-    save({ ...current.values, ...change });
+    save({ preferences: { ...current.values, ...change }, baseline: current.values });
   }
 }
 
