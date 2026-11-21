@@ -652,3 +652,21 @@ updates. Paid Apple membership and the desktop updater are separate prerequisite
 The dependency review was targeted, not a full graph/system-library security audit.
 No native keyboard, composing, accessibility, HTML isolation or performance
 acceptance is claimed by this server change.
+
+## Glyphs sender icon server — 2026-11-21
+
+`apps/glyphs` is a workspace member, so the root Cargo checks cover it, and `bun run test`
+runs its tests (about 100 unit tests and two integration suites over loopback sockets). It
+needs no account and no network for ordinary checks:
+
+```sh
+cargo test -p hotkey-glyphs
+cargo clippy -p hotkey-glyphs --all-targets --locked -- -D warnings
+```
+
+See the [app README](../apps/glyphs/README.md) for running and configuring it, and the
+[design](glyphs-design.md) for what is verified. Live checks against real sites are manual:
+run the binary and request a few well-known domains. The fakes cannot reveal a TLS provider
+or a system DNS problem, and a live run did exactly that on 2026-11-21 (see the
+[decision](decisions.md#glyphs-the-sender-icon-server--2026-11-20)). Linux needs the OpenSSL
+development package, as the Gmail adapter does.

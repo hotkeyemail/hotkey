@@ -549,3 +549,9 @@ Verification: locked Cargo tests/Clippy, root `bun run verify`, synthetic manife
 and request-policy tests, loopback HTTP, poll recovery/cancellation and diff review.
 Actual results and native/live skips belong in development.md. No public deployment
 or Apple signing/notarization acceptance follows from these checks.
+
+## Glyphs sender icon server — 2026-11-20
+
+Status: **approved by the user on 2026-11-21 as proposed and adopted.** Exact pins,
+scope changes to approved crates, footprint, advisory check and alternatives are in
+[glyphs-dependencies.md](glyphs-dependencies.md).

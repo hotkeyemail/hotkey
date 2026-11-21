@@ -6,6 +6,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { describeCommandError } from "../error";
+import type { FolderCategory } from "../folders";
 import { INBOX_PAGE_SIZE, mailKeys, organizeMutationScope, pageCachePolicy } from "../mail";
 import type { MailListing, SearchSummary } from "../search";
 import {
@@ -39,8 +40,10 @@ export type UnifiedRole = (typeof unifiedRoles)[number];
  */
 export type ListScope =
   | { kind: "mailbox"; accountId: number; mailboxId: number | undefined }
+  | { kind: "folder"; accountId: number; path: string }
   | { kind: "unifiedInbox" }
-  | { kind: "unifiedRole"; role: Exclude<UnifiedRole, "inbox"> };
+  | { kind: "unifiedRole"; role: Exclude<UnifiedRole, "inbox"> }
+  | { kind: "unifiedCategory"; category: FolderCategory };
 
 /** One row of the message list, whether it came from a mailbox or from a search. */
 export type ListEntry = {
@@ -82,6 +85,11 @@ export function unifiedFromParam(value: unknown): UnifiedRole | undefined {
   return unifiedRoles.find((role) => role === value);
 }
 
+/** The list scope that merges one inbox category across the accounts that have it. */
+export function categoryScope(category: FolderCategory): ListScope {
+  return { kind: "unifiedCategory", category };
+}
+
 /** The list scope that merges `role` across accounts. */
 export function unifiedScope(role: UnifiedRole): ListScope {
   return role === "inbox" ? { kind: "unifiedInbox" } : { kind: "unifiedRole", role };
@@ -93,6 +101,10 @@ function conversationPageKey(scope: ListScope, view: object): readonly unknown[]
       return [...mailKeys.unified, "conversations", view];
     case "unifiedRole":
       return [...mailKeys.unified, "conversations", scope.role, view];
+    case "unifiedCategory":
+      return [...mailKeys.unified, "conversations", "category", scope.category, view];
+    case "folder":
+      return [...mailKeys.account(scope.accountId), "conversations", "folder", scope.path, view];
     case "mailbox":
       return [...mailKeys.account(scope.accountId), "conversations", scope.mailboxId ?? null, view];
   }
@@ -104,6 +116,10 @@ function conversationScopeRequest(scope: ListScope): ConversationScope {
       return { kind: "unifiedInbox" };
     case "unifiedRole":
       return { kind: "unifiedRole", role: scope.role };
+    case "unifiedCategory":
+      return { kind: "unifiedCategory", category: scope.category };
+    case "folder":
+      return { kind: "folder", accountId: scope.accountId, path: scope.path };
     case "mailbox":
       return { kind: "mailbox", accountId: scope.accountId, mailboxId: scope.mailboxId ?? null };
   }

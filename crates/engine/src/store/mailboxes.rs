@@ -4,24 +4,33 @@ use sqlx::SqliteConnection;
 
 use super::{AccountStore, StoreError, WriteTransaction, id_from_column, open_writer};
 use crate::organize::RoleMailboxes;
-use crate::{Mailbox, MailboxId, NewMailbox, Role};
+use crate::{Mailbox, MailboxId, MailboxKind, NewMailbox, Role};
 use sqlx::Connection;
 
 struct MailboxRow {
     mailbox_id: i64,
     name: String,
     role: Option<String>,
+    kind: Option<String>,
+    color: Option<String>,
 }
 
 struct RoleRow {
     mailbox_id: i64,
     role: Option<String>,
+    kind: Option<String>,
 }
 
 fn role_mailboxes_from_rows(rows: Vec<RoleRow>) -> Result<RoleMailboxes, StoreError> {
     let mut roles = RoleMailboxes::default();
     for row in rows {
         let id = MailboxId(id_from_column(row.mailbox_id)?);
+        if matches!(
+            MailboxKind::from_column(row.kind.as_deref()),
+            MailboxKind::Star(_)
+        ) {
+            roles.colored_stars.insert(id);
+        }
         match row.role.as_deref().and_then(Role::from_column) {
             Some(Role::Inbox) => roles.inbox = Some(id),
             Some(Role::Archive) => roles.archive = Some(id),
@@ -29,6 +38,11 @@ fn role_mailboxes_from_rows(rows: Vec<RoleRow>) -> Result<RoleMailboxes, StoreEr
             Some(Role::Spam) => roles.spam = Some(id),
             Some(Role::Starred) => roles.starred = Some(id),
             Some(Role::Sent | Role::Drafts | Role::All) => {
+                roles.other_roles.insert(id);
+            }
+            // A provider's own bookkeeping label (a category, a colored star) is not
+            // one the person applies, whatever the provider would accept.
+            None if row.kind.is_some() => {
                 roles.other_roles.insert(id);
             }
             None => {}
@@ -42,7 +56,8 @@ pub(super) async fn role_mailboxes(
 ) -> Result<RoleMailboxes, StoreError> {
     let rows = sqlx::query_as!(
         RoleRow,
-        "SELECT mailbox_id, role FROM mailboxes WHERE role IS NOT NULL"
+        "SELECT mailbox_id, role, kind FROM mailboxes
+         WHERE role IS NOT NULL OR kind IS NOT NULL"
     )
     .fetch_all(connection)
     .await?;
@@ -67,7 +82,7 @@ impl AccountStore {
     pub(crate) async fn mailboxes(&self) -> Result<Vec<Mailbox>, StoreError> {
         let rows = sqlx::query_as!(
             MailboxRow,
-            "SELECT mailbox_id, name, role FROM mailboxes ORDER BY mailbox_id"
+            "SELECT mailbox_id, name, role, kind, color FROM mailboxes ORDER BY mailbox_id"
         )
         .fetch_all(&self.readers)
         .await?;
@@ -77,6 +92,8 @@ impl AccountStore {
                     id: MailboxId(id_from_column(row.mailbox_id)?),
                     name: row.name,
                     role: row.role.as_deref().and_then(Role::from_column),
+                    kind: MailboxKind::from_column(row.kind.as_deref()),
+                    color: row.color,
                 })
             })
             .collect()
@@ -94,6 +111,7 @@ impl AccountStore {
         let mut ids = Vec::with_capacity(mailboxes.len());
         for mailbox in mailboxes {
             let role = mailbox.role.map(Role::as_column);
+            let kind = mailbox.kind.as_column();
             let existing = sqlx::query_scalar!(
                 "SELECT mailbox_id FROM mailboxes
                  WHERE provider_ref = ?1 OR (?1 IS NULL AND role = ?2)",
@@ -105,9 +123,12 @@ impl AccountStore {
             let id = match existing {
                 Some(id) => {
                     sqlx::query!(
-                        "UPDATE mailboxes SET name = ?, role = ? WHERE mailbox_id = ?",
+                        "UPDATE mailboxes SET name = ?, role = ?, kind = ?, color = ?
+                         WHERE mailbox_id = ?",
                         mailbox.name,
                         role,
+                        kind,
+                        mailbox.color,
                         id
                     )
                     .execute(&mut *transaction)
@@ -116,11 +137,14 @@ impl AccountStore {
                 }
                 None => {
                     sqlx::query_scalar!(
-                        r#"INSERT INTO mailboxes (name, role, provider_ref) VALUES (?, ?, ?)
+                        r#"INSERT INTO mailboxes (name, role, provider_ref, kind, color)
+                           VALUES (?, ?, ?, ?, ?)
                            RETURNING mailbox_id AS "mailbox_id!""#,
                         mailbox.name,
                         role,
-                        mailbox.provider_ref
+                        mailbox.provider_ref,
+                        kind,
+                        mailbox.color
                     )
                     .fetch_one(&mut *transaction)
                     .await?
@@ -148,15 +172,16 @@ impl AccountStore {
     }
 
     /// A label's provider reference, for a request to the provider. `None` when
-    /// there is no such mailbox, it has a role (a provider's own mailbox, never a
-    /// label) or it has no reference.
+    /// there is no such mailbox, it has a role or a kind (a provider's own mailbox,
+    /// never a label the person manages) or it has no reference.
     pub(crate) async fn label_reference(
         &self,
         mailbox: MailboxId,
     ) -> Result<Option<String>, StoreError> {
         let mailbox_id = i64::from(mailbox.0);
         let reference = sqlx::query_scalar!(
-            "SELECT provider_ref FROM mailboxes WHERE mailbox_id = ? AND role IS NULL",
+            "SELECT provider_ref FROM mailboxes
+             WHERE mailbox_id = ? AND role IS NULL AND kind IS NULL",
             mailbox_id
         )
         .fetch_optional(&self.readers)
@@ -194,6 +219,7 @@ impl AccountStore {
                 name: name.to_owned(),
                 role: None,
                 provider_ref: Some(reference.to_owned()),
+                ..NewMailbox::default()
             }])
             .await?;
         self.notify_change();

@@ -41,7 +41,7 @@ pub use attachments::{
 };
 pub use conversations::{Conversation, ConversationPage, ConversationScope, MailboxUnreadCount};
 pub use drafts::{DraftEntry, DraftId};
-pub use mailbox::{Mailbox, MailboxId, NewMailbox, Role};
+pub use mailbox::{Category, Mailbox, MailboxId, MailboxKind, NewMailbox, Role, StarColor};
 pub use notification::ChannelMode;
 pub use organize::{Change, Command, Folder, MessageState, Outcome};
 pub use outbox::{OperationId, OperationKind, OperationState, OutboxEntry, OutboxPage};

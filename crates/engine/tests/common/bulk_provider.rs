@@ -144,6 +144,7 @@ impl MailProvider for BulkProvider {
                 reference: reference.to_owned(),
                 name: reference.to_owned(),
                 role,
+                ..RemoteMailbox::default()
             };
             Ok(vec![
                 mailbox("INBOX", Some(Role::Inbox)),

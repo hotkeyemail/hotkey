@@ -14,7 +14,12 @@ import {
 } from "@hotkey/ui/icons";
 import { useEffect, useState } from "react";
 import type { CommandId } from "../../lib/shortcuts/core";
-import type { Mailbox_Serialize, Message, ReplyMode } from "../../lib/tauri/generated/bindings";
+import type {
+  Mailbox_Serialize,
+  MailboxStarColor,
+  Message,
+  ReplyMode,
+} from "../../lib/tauri/generated/bindings";
 import { useShortcuts } from "../shortcuts/provider";
 import { LabelPicker } from "./label-picker";
 import { ThreadView } from "./thread";
@@ -39,6 +44,8 @@ type ReaderProps = {
   labelsUnavailable: string | undefined;
   /** The account's own labels, for the label picker. */
   labels: Mailbox_Serialize[];
+  /** The color of the message's star, when it carries a colored star. */
+  starColor?: MailboxStarColor;
   /** A change to the selected message is being recorded. */
   organizing: boolean;
   archive: () => void;
@@ -53,6 +60,8 @@ type ReaderProps = {
   toggleRead: () => void;
   toggleStar: () => void;
   toggleLabel: (label: Mailbox_Serialize, apply: boolean) => void;
+  /** Puts the conversation in the label and takes it out of the Inbox. */
+  moveToLabel: (label: Mailbox_Serialize) => void;
   reply: (mode: ReplyMode) => void;
   openCommands: () => void;
 };
@@ -65,6 +74,7 @@ export function MessageReader({
   organizeUnavailable,
   labelsUnavailable,
   labels,
+  starColor,
   organizing,
   archive,
   trash,
@@ -75,12 +85,13 @@ export function MessageReader({
   toggleRead,
   toggleStar,
   toggleLabel,
+  moveToLabel,
   reply,
   openCommands,
 }: ReaderProps) {
   const shortcuts = useShortcuts();
   const [labelsOpen, setLabelsOpen] = useState(false);
-  const starred = message?.starred ?? false;
+  const starred = (message?.starred ?? false) || starColor !== undefined;
   const appliedLabelIds = new Set(message?.mailboxIds ?? []);
   // Names the action with the first of its commands that has a key bound.
   function titleWithShortcut(action: string, ...commandIds: CommandId[]): string {
@@ -165,7 +176,7 @@ export function MessageReader({
             aria-describedby={describedBy(labelsUnavailable)}
             onClick={toggleStar}
           >
-            <Star style={{ opacity: starred ? 1 : 0.45 }} />
+            <Star style={{ opacity: starred ? 1 : 0.45 }} data-star-color={starColor} />
           </Button>
           <Button
             variant="ghost"
@@ -247,6 +258,7 @@ export function MessageReader({
           appliedLabelIds={appliedLabelIds}
           busy={organizing}
           onToggle={toggleLabel}
+          onMove={moveToLabel}
           onCreate={createLabel}
           onClose={() => setLabelsOpen(false)}
         />

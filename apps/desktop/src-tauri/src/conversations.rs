@@ -14,12 +14,12 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use crate::commands::{CommandError, MailCoverage, Message, PagePosition};
-use crate::mailboxes::MailboxRole;
+use crate::mailboxes::{MailboxCategory, MailboxRole};
 use crate::message::MessageDetail;
 use crate::organize::{Change, OrganizeRequest};
 
 /// Which conversations a list shows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Type)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum ConversationScope {
     /// One account's mailbox; its Inbox when `mailbox_id` is absent.
@@ -28,8 +28,15 @@ pub enum ConversationScope {
         account_id: u32,
         mailbox_id: Option<u32>,
     },
+    /// One account's label by path, with the labels nested under it: a folder that may
+    /// exist only because a label below it does.
+    #[serde(rename_all = "camelCase")]
+    Folder { account_id: u32, path: String },
     /// The Inbox of every account, merged.
     UnifiedInbox,
+    /// One inbox category of every account that has it, merged.
+    #[serde(rename_all = "camelCase")]
+    UnifiedCategory { category: MailboxCategory },
     /// One role of every account that has it, merged: the grouped sidebar's folders.
     #[serde(rename_all = "camelCase")]
     UnifiedRole { role: MailboxRole },
@@ -200,21 +207,37 @@ async fn query_conversation_page(
 ) -> Result<ConversationPage, CommandError> {
     let position = decode_position(request.position)?;
     let page_request = PageRequest::new(position, request.limit)?.unread_only(request.unread_only);
-    let engine_scope = match request.scope {
+    let page = match &request.scope {
+        ConversationScope::Folder { account_id, path } => {
+            engine
+                .folder_conversation_page(AccountId(*account_id), path, page_request)
+                .await?
+        }
         ConversationScope::Mailbox {
             account_id,
             mailbox_id,
-        } => hotkey_engine::ConversationScope::Mailbox {
-            account: AccountId(account_id),
-            mailbox: mailbox_id.map(MailboxId),
-        },
-        ConversationScope::UnifiedInbox => hotkey_engine::ConversationScope::UnifiedInbox,
+        } => {
+            let scope = hotkey_engine::ConversationScope::Mailbox {
+                account: AccountId(*account_id),
+                mailbox: mailbox_id.map(MailboxId),
+            };
+            engine.conversation_page(scope, page_request).await?
+        }
+        ConversationScope::UnifiedInbox => {
+            engine
+                .conversation_page(hotkey_engine::ConversationScope::UnifiedInbox, page_request)
+                .await?
+        }
         ConversationScope::UnifiedRole { role } => {
-            hotkey_engine::ConversationScope::UnifiedRole(role.into())
+            let scope = hotkey_engine::ConversationScope::UnifiedRole((*role).into());
+            engine.conversation_page(scope, page_request).await?
+        }
+        ConversationScope::UnifiedCategory { category } => {
+            let scope = hotkey_engine::ConversationScope::UnifiedCategory((*category).into());
+            engine.conversation_page(scope, page_request).await?
         }
     };
-    let page = engine.conversation_page(engine_scope, page_request).await?;
-    let coverage = scope_coverage(engine, request.scope).await?;
+    let coverage = scope_coverage(engine, &request.scope).await?;
     Ok(ConversationPage {
         total: page.total,
         coverage: coverage.into(),
@@ -236,7 +259,7 @@ async fn query_conversation_page(
 /// The least complete download among the accounts a list covers.
 async fn scope_coverage(
     engine: &Engine,
-    scope: ConversationScope,
+    scope: &ConversationScope,
 ) -> Result<SyncCoverage, CommandError> {
     let readable = || {
         engine
@@ -246,12 +269,13 @@ async fn scope_coverage(
             .map(|account| account.id)
     };
     let accounts = match scope {
-        ConversationScope::Mailbox { account_id, .. } => vec![AccountId(account_id)],
+        ConversationScope::Mailbox { account_id, .. }
+        | ConversationScope::Folder { account_id, .. } => vec![AccountId(*account_id)],
         ConversationScope::UnifiedInbox => readable().collect(),
         ConversationScope::UnifiedRole { role } => {
             // The engine leaves out accounts without the role, so they do not hold the
             // list's coverage back either.
-            let role = Role::from(role);
+            let role = Role::from(*role);
             let mut participating = Vec::new();
             for account in readable() {
                 let has_role = engine.mailboxes(account).await.is_ok_and(|mailboxes| {
@@ -263,13 +287,30 @@ async fn scope_coverage(
             }
             participating
         }
+        ConversationScope::UnifiedCategory { category } => {
+            let kind = hotkey_engine::MailboxKind::Category((*category).into());
+            let mut participating = Vec::new();
+            for account in readable() {
+                let has_category = engine
+                    .mailboxes(account)
+                    .await
+                    .is_ok_and(|mailboxes| mailboxes.iter().any(|mailbox| mailbox.kind == kind));
+                if has_category {
+                    participating.push(account);
+                }
+            }
+            participating
+        }
     };
     let mut lowest = SyncCoverage::Complete;
     for account in accounts {
         // An account whose storage failed to open is skipped by a unified list, so it
         // does not hold the others' coverage back.
         let Ok(coverage) = engine.sync_coverage(account).await else {
-            if matches!(scope, ConversationScope::Mailbox { .. }) {
+            if matches!(
+                scope,
+                ConversationScope::Mailbox { .. } | ConversationScope::Folder { .. }
+            ) {
                 return Err(CommandError::SourceUnavailable);
             }
             continue;
@@ -347,6 +388,126 @@ mod tests {
             scope: ConversationScope::UnifiedInbox,
             ..inbox_request(0, limit)
         }
+    }
+
+    /// Adds a nested label, a virtual-parent pair and the Social category to account 1,
+    /// each holding one message, on top of the seeded Inbox mail. Returns their mailboxes.
+    async fn add_folders(
+        engine: &Engine,
+    ) -> Result<(MailboxId, MailboxId), Box<dyn std::error::Error>> {
+        let ids = engine
+            .add_mailboxes(
+                AccountId(1),
+                &[
+                    hotkey_engine::NewMailbox {
+                        name: "Clients/Acme".into(),
+                        provider_ref: Some("Label_acme".into()),
+                        ..hotkey_engine::NewMailbox::default()
+                    },
+                    hotkey_engine::NewMailbox {
+                        name: "CATEGORY_SOCIAL".into(),
+                        provider_ref: Some("CATEGORY_SOCIAL".into()),
+                        kind: hotkey_engine::MailboxKind::Category(hotkey_engine::Category::Social),
+                        ..hotkey_engine::NewMailbox::default()
+                    },
+                ],
+            )
+            .await?;
+        let message = |index: i64, mailboxes: Vec<MailboxId>| hotkey_engine::NewMessage {
+            received_at: index,
+            sender: hotkey_engine::mime::Address {
+                name: None,
+                address: format!("sender{index}@example.test"),
+            },
+            subject: format!("Folder {index}"),
+            body: "Synthetic body".into(),
+            unread: true,
+            mailboxes,
+            provider_thread: None,
+            location: None,
+            rfc_message_id: None,
+            reply_headers: hotkey_engine::ReplyHeaders::default(),
+        };
+        let (acme, social) = (ids[ids.len() - 2], ids[ids.len() - 1]);
+        engine
+            .add_messages(
+                AccountId(1),
+                &[
+                    message(10, vec![acme]),
+                    message(20, vec![INBOX, social]),
+                    // Archived: it keeps the category but has left the Inbox.
+                    message(30, vec![social]),
+                ],
+            )
+            .await?;
+        Ok((acme, social))
+    }
+
+    #[tokio::test]
+    async fn folders_and_categories_list_through_their_own_scopes()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mail = engine_with_mail(&[(1, 1), (2, 1)]).await?;
+        let engine = &mail.engine;
+        let (acme, social) = add_folders(engine).await?;
+        let page_of = |scope| ConversationPageRequest {
+            scope,
+            ..inbox_request(1, 10)
+        };
+
+        // `Clients` has no label of its own; its path still lists what is below it.
+        let folder = query_conversation_page(
+            engine,
+            page_of(ConversationScope::Folder {
+                account_id: 1,
+                path: "Clients".into(),
+            }),
+        )
+        .await
+        .map_err(|_| "the virtual folder")?;
+        let labelled = query_conversation_page(
+            engine,
+            page_of(ConversationScope::Mailbox {
+                account_id: 1,
+                mailbox_id: Some(acme.0),
+            }),
+        )
+        .await
+        .map_err(|_| "the label")?;
+        assert_eq!(folder.total, 1);
+        assert_eq!(labelled.total, 1);
+
+        // Only the message still in the Inbox is in the category.
+        let category = query_conversation_page(
+            engine,
+            page_of(ConversationScope::Mailbox {
+                account_id: 1,
+                mailbox_id: Some(social.0),
+            }),
+        )
+        .await
+        .map_err(|_| "the category")?;
+        let merged = query_conversation_page(
+            engine,
+            page_of(ConversationScope::UnifiedCategory {
+                category: MailboxCategory::Social,
+            }),
+        )
+        .await
+        .map_err(|_| "the merged category")?;
+        assert_eq!(category.total, 1);
+        assert_eq!(merged.total, 1);
+        assert_eq!(merged.conversations[0].account_id, 1);
+
+        let missing = query_conversation_page(
+            engine,
+            page_of(ConversationScope::Folder {
+                account_id: 1,
+                path: "Nowhere".into(),
+            }),
+        )
+        .await;
+        assert!(matches!(missing, Err(CommandError::MailboxNotFound)));
+        Ok(())
     }
 
     #[tokio::test]

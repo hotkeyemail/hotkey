@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { type UnifiedRole, unifiedRoles } from "../../lib/conversations";
+import type { FolderCategory } from "../../lib/folders";
 import { useAccountStatus } from "../../lib/mail";
 import { mailboxesQuery } from "../../lib/mailboxes";
 import type { Account } from "../../lib/tauri/generated/bindings";
@@ -14,6 +15,10 @@ type SidebarNavigationProps = {
   viewedAccount: Account | undefined;
   /** The mailbox being shown, or `undefined` for the Inbox. */
   mailboxId: number | undefined;
+  /** The folder being shown by path, when it has no mailbox of its own. */
+  folder: string | undefined;
+  /** The inbox category being shown merged across accounts, if the view is one. */
+  category: FolderCategory | undefined;
   /** The role being shown merged across accounts, if the view is one. */
   unified: UnifiedRole | undefined;
   inInbox: boolean;
@@ -28,6 +33,8 @@ export function SidebarNavigation({
   accounts,
   viewedAccount,
   mailboxId,
+  folder,
+  category,
   unified,
   inInbox,
   inDrafts,
@@ -44,7 +51,8 @@ export function SidebarNavigation({
         accounts={accounts}
         viewedAccountId={viewedAccount?.id ?? null}
         mailboxId={mailboxId}
-        inInbox={inInbox && unified === undefined}
+        folder={folder}
+        inInbox={inInbox && unified === undefined && category === undefined}
         inDrafts={inDrafts}
       />
     );
@@ -53,11 +61,14 @@ export function SidebarNavigation({
   const viewedRole = mailboxes.data?.find((mailbox) => mailbox.id === mailboxId)?.role;
   const shownRole = unifiedRoles.find((role) => role === viewedRole);
   const accountRole = mailboxId === undefined ? "inbox" : shownRole;
-  const activeRole = unified ?? (inInbox ? accountRole : undefined);
+  const activeRole =
+    unified ??
+    (inInbox && category === undefined && folder === undefined ? accountRole : undefined);
   return (
     <SidebarGrouped
       accounts={accounts}
       activeRole={activeRole}
+      activeCategory={category}
       viewedAccount={viewedAccount}
       address={status.data?.accounts.find((item) => item.id === viewedAccount?.id)?.email}
       inDrafts={inDrafts}

@@ -160,6 +160,7 @@ async fn a_headless_client_reopens_the_same_profile_and_reads_its_mail_and_draft
                 name: "Inbox".into(),
                 role: Some(Role::Inbox),
                 provider_ref: Some("INBOX-FIXTURE".into()),
+                ..NewMailbox::default()
             }],
         )
         .await?[0];

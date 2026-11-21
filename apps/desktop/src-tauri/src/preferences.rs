@@ -28,6 +28,31 @@ pub enum SidebarLayout {
 /// the file bounded.
 pub const MAX_COLLAPSED_ACCOUNTS: usize = 64;
 
+/// The most label visibility overrides and remembered open folders kept. A person has
+/// far fewer; the cap keeps the file bounded.
+pub const MAX_LABEL_OVERRIDES: usize = 1024;
+pub const MAX_EXPANDED_FOLDERS: usize = 512;
+/// The longest remembered folder path, in bytes.
+pub const MAX_FOLDER_PATH_BYTES: usize = 1024;
+
+/// A person's choice to show or hide one label, against the default rule. Keyed by the
+/// mailbox the engine keeps for the provider's label, so a rename keeps it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LabelVisibility {
+    pub account_id: u32,
+    pub mailbox_id: u32,
+    pub shown: bool,
+}
+
+/// A folder of an account's label tree the person left open. Folders start closed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ExpandedFolder {
+    pub account_id: u32,
+    pub path: String,
+}
+
 /// An inclusive range of whole seconds a setting may take.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -96,6 +121,14 @@ pub struct Preferences {
     /// saving the settings never changes it.
     #[serde(default)]
     pub collapsed_accounts: Vec<u32>,
+    /// Labels the person chose to show or hide against the default rule. Set by
+    /// `set_label_visibility`; saving the settings never changes it.
+    #[serde(default)]
+    pub label_visibility: Vec<LabelVisibility>,
+    /// Open folders of the label tree. Set by `set_folder_expanded`; saving the
+    /// settings never changes it.
+    #[serde(default)]
+    pub expanded_folders: Vec<ExpandedFolder>,
     pub undo_window_seconds: u32,
     pub poll_interval_seconds: u32,
     pub uncertain_recheck_seconds: u32,
@@ -124,6 +157,8 @@ impl Default for Preferences {
             mail_notifications: false,
             sidebar_layout: SidebarLayout::default(),
             collapsed_accounts: Vec::new(),
+            label_visibility: Vec::new(),
+            expanded_folders: Vec::new(),
             undo_window_seconds: whole_seconds(DEFAULT_UNDO_WINDOW),
             poll_interval_seconds: whole_seconds(sync.poll_interval),
             uncertain_recheck_seconds: whole_seconds(sync.uncertain_recheck_interval),
@@ -135,6 +170,11 @@ impl Default for Preferences {
 
 fn enabled_by_default() -> bool {
     true
+}
+
+/// Whether `path` can name a folder: non-empty, bounded, and no control characters.
+pub fn is_folder_path(path: &str) -> bool {
+    !path.is_empty() && path.len() <= MAX_FOLDER_PATH_BYTES && !path.chars().any(char::is_control)
 }
 
 fn whole_seconds(duration: Duration) -> u32 {
@@ -157,7 +197,13 @@ impl Preferences {
             && limits
                 .draft_push_delay
                 .contains(self.draft_push_delay_seconds);
-        let remembered = self.collapsed_accounts.len() <= MAX_COLLAPSED_ACCOUNTS;
+        let remembered = self.collapsed_accounts.len() <= MAX_COLLAPSED_ACCOUNTS
+            && self.label_visibility.len() <= MAX_LABEL_OVERRIDES
+            && self.expanded_folders.len() <= MAX_EXPANDED_FOLDERS
+            && self
+                .expanded_folders
+                .iter()
+                .all(|folder| is_folder_path(&folder.path));
         if self.version == 1 && in_range && remembered {
             Ok(())
         } else {

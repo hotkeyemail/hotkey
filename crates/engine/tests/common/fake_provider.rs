@@ -525,6 +525,7 @@ impl MailProvider for FakeProvider {
                     reference,
                     name: name.to_owned(),
                     role: None,
+                    ..RemoteMailbox::default()
                 })
             })
         })
@@ -768,6 +769,7 @@ impl MailProvider for FakeProvider {
                 reference: reference.to_owned(),
                 name: reference.to_owned(),
                 role,
+                ..RemoteMailbox::default()
             };
             Ok(match self.shape {
                 Shape::Labels => {
@@ -784,6 +786,7 @@ impl MailProvider for FakeProvider {
                             reference,
                             name,
                             role: None,
+                            ..RemoteMailbox::default()
                         });
                     }
                     mailboxes

@@ -13,8 +13,11 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { ComponentType } from "react";
 import { type UnifiedRole, unifiedUnreadQuery } from "../../lib/conversations";
+import { categoryTitles, type FolderCategory, mergedCategories } from "../../lib/folders";
 import { mailboxesQuery, showsUnreadCount, unifiedTitle } from "../../lib/mailboxes";
 import type { Account } from "../../lib/tauri/generated/bindings";
+import { useUiPreferences } from "../ui-preferences";
+import { categoryLook, iconStyle } from "./folder-icons";
 import { UnreadCount } from "./unread-count";
 
 // Exhaustive so a new merged role must choose its icon.
@@ -62,10 +65,25 @@ function GroupedRole({
   );
 }
 
+/** An inbox category merged across the accounts that have it. It shows no unread count. */
+function GroupedCategory({ category, active }: { category: FolderCategory; active: boolean }) {
+  const { Icon, color } = categoryLook(category);
+  return (
+    <SidebarMenuItem>
+      <SidebarMenuButton render={<Link to="/" search={{ category }} />} isActive={active}>
+        <Icon style={iconStyle(color)} />
+        <span>{categoryTitles[category]}</span>
+      </SidebarMenuButton>
+    </SidebarMenuItem>
+  );
+}
+
 type GroupedProps = {
   accounts: Account[];
   /** The merged role on screen, if the view is one. */
   activeRole: UnifiedRole | undefined;
+  /** The merged inbox category on screen, if the view is one. */
+  activeCategory: FolderCategory | undefined;
   /** The account Drafts belongs to: drafts are kept per account. */
   viewedAccount: Account | undefined;
   address: string | undefined;
@@ -80,6 +98,7 @@ type GroupedProps = {
 export function SidebarGrouped({
   accounts,
   activeRole,
+  activeCategory,
   viewedAccount,
   address,
   inDrafts,
@@ -87,6 +106,14 @@ export function SidebarGrouped({
   const mailboxes = useQueries({
     queries: accounts.map((account) => mailboxesQuery(account.id)),
   });
+  const { stored } = useUiPreferences();
+  const categories = mergedCategories(
+    accounts.flatMap((account, index) => {
+      const data = mailboxes[index]?.data;
+      return data ? [{ accountId: account.id, mailboxes: data }] : [];
+    }),
+    stored.values.labelVisibility ?? [],
+  );
   const available = (role: UnifiedRole) =>
     role === "inbox" ||
     mailboxes.some((query) => query.data?.some((mailbox) => mailbox.role === role));
@@ -100,6 +127,13 @@ export function SidebarGrouped({
               role={role}
               active={activeRole === role}
               accountCount={accounts.length}
+            />
+          ))}
+          {categories.map((category) => (
+            <GroupedCategory
+              key={category}
+              category={category}
+              active={activeCategory === category}
             />
           ))}
           {viewedAccount && (

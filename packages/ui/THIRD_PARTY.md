@@ -57,7 +57,6 @@ Source paths are relative to the Remix Icon v4.6.0 repository's `icons/` directo
 | --- | --- | --- |
 | archive.tsx | Business/archive-2-fill.svg | `3116471414e8a8558f09a1592676cbcebd93e5068db6635884c02eb8f2b84c5a` |
 | arrow-up-right.tsx | Arrows/arrow-right-up-line.svg | `4cda2791f28ca17397cada507f1b53e82cf3683a81e08e722342efe310b4f707` |
-| bell.tsx | Media/notification-3-fill.svg | `7adcd2577222227283c0cca44e70e89d60aaedadf1f374b88ea7f62703c903ad` |
 | check.tsx | System/check-line.svg | `b83a64bf881169d5edeaa6134a7ba37192f0ddc80c2e2a890578ae0f2f8f9169` |
 | chevron-down.tsx | Arrows/arrow-down-s-line.svg | `4b0bf8a45d554ba97d8115ef2713010f196ad49d57eeecb8a42d4839a5ba8f9e` |
 | chevron-up.tsx | Arrows/arrow-up-s-line.svg | `16a65c8f89983508e145c681e40889825d6f8f45faa30f895a3faed65cb7072e` |
@@ -81,3 +80,6 @@ Source paths are relative to the Remix Icon v4.6.0 repository's `icons/` directo
 | user-round.tsx | User%20%26%20Faces/user-fill.svg | `ae089e9c4b7209ad824c984bfdbee0847c50479961983b01f5c93452edf8d225` |
 | side-bar.tsx | System/side-bar-line.svg | `ae6159841ea31099c9ad12114e8c79f806000639b8a2fb83a6f692371c2f3e08` |
 | sidebar-unfold.tsx | System/sidebar-unfold-line.svg | `6c4a88a78b63c5983d40ece0c8cbf18d8a1b1207f3aecc34ae860eb01625f820` |
+
+The folder icons `bell.tsx`, `flag.tsx`, `message.tsx`, `messages.tsx`, `tag.tsx` and
+`users.tsx` are original artwork for Hotkey, not adapted from a third-party source.

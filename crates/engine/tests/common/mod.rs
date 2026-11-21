@@ -73,11 +73,13 @@ pub fn label_mailboxes() -> Vec<NewMailbox> {
             name: "Inbox".into(),
             role: Some(Role::Inbox),
             provider_ref: Some("INBOX".into()),
+            ..NewMailbox::default()
         },
         NewMailbox {
             name: "Trash".into(),
             role: Some(Role::Trash),
             provider_ref: Some("TRASH".into()),
+            ..NewMailbox::default()
         },
     ]
 }

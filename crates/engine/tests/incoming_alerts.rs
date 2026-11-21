@@ -76,6 +76,7 @@ async fn stale_read_deleted_and_own_sent_mail_are_excluded_at_claim_time() -> Te
                 name: "Sent".into(),
                 role: Some(Role::Sent),
                 provider_ref: Some("SENT".into()),
+                ..NewMailbox::default()
             }],
         )
         .await?;
