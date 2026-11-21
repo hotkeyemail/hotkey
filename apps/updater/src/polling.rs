@@ -47,6 +47,7 @@ impl std::error::Error for FetchError {}
 pub fn fetch(config: &PollConfig) -> Result<Catalog, FetchError> {
     config.validate_url()?;
     let agent: ureq::Agent = ureq::Agent::config_builder()
+        .proxy(None)
         .https_only(true)
         .timeout_global(Some(config.timeout))
         .max_redirects(5)

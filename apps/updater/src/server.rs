@@ -269,7 +269,9 @@ mod tests {
                 .expect("synthetic fixture or local test operation succeeds");
         });
         tokio::task::spawn_blocking(move || {
-            let mut response = ureq::get(format!("http://{address}{CHECK}"))
+            let agent: ureq::Agent = ureq::Agent::config_builder().proxy(None).build().into();
+            let mut response = agent
+                .get(format!("http://{address}{CHECK}"))
                 .call()
                 .expect("synthetic fixture or local test operation succeeds");
             assert_eq!(response.status(), 200);

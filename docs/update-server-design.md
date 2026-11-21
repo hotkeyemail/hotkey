@@ -91,7 +91,11 @@ and 0.5.0 requiring 0.2.0, 0.1.0 receives 0.2.0 before 0.5.0. Catalog publicatio
 must preserve complete compatible intermediate paths for supported installations;
 the service does not invent a missing bridge. Yanking a bridge can deliberately
 pause those installations. A bad release is withdrawn and corrected with a higher
-version, including for already-updated users; it is never downgraded.
+version, including for already-updated users. Downgrade prevention against a
+compromised endpoint depends on the deferred desktop client being configured to
+require signed-version binding and on releases being signed with their version;
+confirm both before relying on that guarantee. This service does not establish
+that protection by itself.
 
 ## Refresh and limits
 

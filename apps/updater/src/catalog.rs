@@ -405,6 +405,7 @@ mod tests {
             "http://downloads.example.test/a.tar.gz",
             "https://",
             "https:///a.tar.gz",
+            "https://?download=1",
             "ftp://downloads.example.test/a.tar.gz",
             "https://downloads.example.test/a b.tar.gz",
             "https://downloads.example.test/a\n.tar.gz",
@@ -415,7 +416,14 @@ mod tests {
                 "accepted {url:?}"
             );
         }
-        for bad in ["", "not base64!", "line one\nline two"] {
+        for bad in [
+            "",
+            "not base64!",
+            "line one\nline two",
+            "A===",
+            "====",
+            "AA=A",
+        ] {
             assert_eq!(
                 Artifact::new("https://downloads.example.test/a.tar.gz", bad),
                 Err(ArtifactError::Signature),
