@@ -23,8 +23,8 @@ pub struct State {
 pub struct StateStore {
     path: PathBuf,
     saved: Mutex<State>,
-    /// Serializes writes so the file and the in-memory value cannot diverge.
-    writing: Mutex<()>,
+    /// Serializes writes; `true` requires disk reconciliation before the next mutation.
+    writing: Mutex<bool>,
 }
 
 impl StateStore {
@@ -35,7 +35,7 @@ impl StateStore {
         Self {
             path,
             saved: Mutex::new(saved),
-            writing: Mutex::new(()),
+            writing: Mutex::new(false),
         }
     }
 
@@ -48,15 +48,20 @@ impl StateStore {
     }
 
     pub fn remember_account(&self, account_id: Option<u32>) -> Result<(), PreferencesError> {
-        let _writing = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut reconcile = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
+        self.reconcile(&mut reconcile)?;
         let current = self.current();
         if current.last_viewed_account_id == account_id {
             return Ok(());
         }
-        self.write(State {
-            last_viewed_account_id: account_id,
-            ..current
-        })
+        self.write(
+            State {
+                last_viewed_account_id: account_id,
+                ..current
+            },
+            &mut reconcile,
+            file::write,
+        )
     }
 
     pub fn set_account_collapsed(
@@ -64,7 +69,8 @@ impl StateStore {
         account_id: u32,
         collapsed: bool,
     ) -> Result<(), PreferencesError> {
-        let _writing = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut reconcile = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
+        self.reconcile(&mut reconcile)?;
         let current = self.current();
         let mut collapsed_accounts = current.collapsed_accounts.clone();
         match (collapsed_accounts.binary_search(&account_id), collapsed) {
@@ -74,19 +80,43 @@ impl StateStore {
             }
             _ => return Ok(()),
         }
-        self.write(State {
-            collapsed_accounts,
-            ..current
-        })
+        self.write(
+            State {
+                collapsed_accounts,
+                ..current
+            },
+            &mut reconcile,
+            file::write,
+        )
+    }
+
+    /// Reconciles an uncertain replacement before accepting any later mutation.
+    fn reconcile(&self, needed: &mut bool) -> Result<(), PreferencesError> {
+        if *needed {
+            let state = read_saved(&self.path).ok_or(PreferencesError::Unavailable)?;
+            *self.saved.lock().unwrap_or_else(PoisonError::into_inner) = state;
+            *needed = false;
+        }
+        Ok(())
     }
 
     /// Writes the file, then the in-memory value. The caller holds `writing`.
-    fn write(&self, state: State) -> Result<(), PreferencesError> {
+    fn write(
+        &self,
+        state: State,
+        reconcile: &mut bool,
+        write: impl FnOnce(&Path, &str) -> Result<file::FileStamp, file::FileError>,
+    ) -> Result<(), PreferencesError> {
         if state.collapsed_accounts.len() > MAX_COLLAPSED_ACCOUNTS {
             return Err(PreferencesError::Invalid);
         }
         let json = serde_json::to_string(&state).map_err(|_| PreferencesError::Invalid)?;
-        file::write(&self.path, &json)?;
+        if let Err(error) = write(&self.path, &json) {
+            if error == file::FileError::CommitUncertain {
+                *reconcile = true;
+            }
+            return Err(error.into());
+        }
         *self.saved.lock().unwrap_or_else(PoisonError::into_inner) = state;
         Ok(())
     }
@@ -110,6 +140,48 @@ mod tests {
 
     fn path(dir: &TestDirectory) -> PathBuf {
         dir.path().join("state.json")
+    }
+
+    fn uncertain_account_write(store: &StateStore) {
+        let mut reconcile = store.writing.lock().expect("lock");
+        let result = store.write(
+            State {
+                last_viewed_account_id: Some(7),
+                ..store.current()
+            },
+            &mut reconcile,
+            |path, json| {
+                file::write(path, json)?;
+                Err(file::FileError::CommitUncertain)
+            },
+        );
+        assert_eq!(result, Err(PreferencesError::CommitUncertain));
+    }
+
+    #[test]
+    fn an_uncertain_write_is_reconciled_before_a_different_mutation() {
+        let dir = TestDirectory::new();
+        let store = StateStore::open(path(&dir));
+        uncertain_account_write(&store);
+        store.set_account_collapsed(2, true).expect("fold");
+        assert_eq!(store.current().last_viewed_account_id, Some(7));
+        assert_eq!(StateStore::open(path(&dir)).current(), store.current());
+    }
+
+    #[test]
+    fn failed_reconciliation_blocks_mutations_until_the_file_can_be_read() {
+        let dir = TestDirectory::new();
+        let store = StateStore::open(path(&dir));
+        uncertain_account_write(&store);
+        fs::write(path(&dir), "broken").expect("corrupt");
+        assert_eq!(
+            store.set_account_collapsed(2, true),
+            Err(PreferencesError::Unavailable)
+        );
+        assert_eq!(fs::read_to_string(path(&dir)).expect("file"), "broken");
+        fs::write(path(&dir), r#"{"lastViewedAccountId":7}"#).expect("repair");
+        store.set_account_collapsed(2, true).expect("fold");
+        assert_eq!(store.current().last_viewed_account_id, Some(7));
     }
 
     #[test]
