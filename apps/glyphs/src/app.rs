@@ -134,11 +134,14 @@ pub async fn run(config: Config, shutdown: impl Future<Output = ()>) -> Result<(
     let dns = Arc::new(
         SystemDns::new(config.dns_timeout, &config.dns_servers).map_err(|_| StartError::Dns)?,
     );
-    let transport = UreqTransport::new(TransportConfig {
-        connect_timeout: config.connect_timeout,
-        total_timeout: config.fetch_timeout,
-        user_agent: config.outbound_user_agent(),
-    });
+    let transport = UreqTransport::new(
+        TransportConfig {
+            connect_timeout: config.connect_timeout,
+            total_timeout: config.fetch_timeout,
+            user_agent: config.outbound_user_agent(),
+        },
+        config.lookup.max_concurrent,
+    );
     let fetcher = SafeFetcher::new(Arc::clone(&dns), transport, MAX_REDIRECTS);
     let service = Arc::new(Service::new(
         dns,

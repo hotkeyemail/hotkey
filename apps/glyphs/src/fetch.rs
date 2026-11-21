@@ -315,13 +315,17 @@ impl ureq::unversioned::resolver::Resolver for PinnedResolver {
 #[derive(Clone, Debug)]
 pub struct UreqTransport {
     config: TransportConfig,
+    permits: std::sync::Arc<tokio::sync::Semaphore>,
 }
 
 impl UreqTransport {
     /// Builds a transport with the given timeouts and `User-Agent`.
     #[must_use]
-    pub fn new(config: TransportConfig) -> Self {
-        Self { config }
+    pub fn new(config: TransportConfig, max_concurrent: usize) -> Self {
+        Self {
+            config,
+            permits: std::sync::Arc::new(tokio::sync::Semaphore::new(max_concurrent.max(1))),
+        }
     }
 }
 
@@ -414,12 +418,18 @@ impl Transport for UreqTransport {
         addrs: &[SocketAddr],
         limit: BodyLimit,
     ) -> Result<Hop, FetchError> {
+        let permit = std::sync::Arc::clone(&self.permits)
+            .try_acquire_owned()
+            .map_err(|_| FetchError::Transient)?;
         let config = self.config.clone();
         let url = url.clone();
         let addrs = addrs.to_vec();
-        tokio::task::spawn_blocking(move || blocking_get(&config, &url, addrs, limit))
-            .await
-            .map_err(|_| FetchError::Transient)?
+        tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            blocking_get(&config, &url, addrs, limit)
+        })
+        .await
+        .map_err(|_| FetchError::Transient)?
     }
 }
 

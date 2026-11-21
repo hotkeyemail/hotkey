@@ -108,7 +108,17 @@ async fn serves_icons_and_applies_the_wall_and_the_limit() {
     assert_eq!(icon.status, 200);
     assert_eq!(icon.header("content-type"), Some("image/png"));
     assert_eq!(icon.header("content-location"), Some("/v1/brand.com"));
-    assert_eq!(icon.header("cache-control"), Some("public, max-age=604800"));
+    let max_age: u64 = icon
+        .header("cache-control")
+        .expect("cache header")
+        .strip_prefix("public, max-age=")
+        .expect("public freshness")
+        .parse()
+        .expect("seconds");
+    assert!(
+        (604_790..=604_800).contains(&max_age),
+        "freshness must reflect the remaining site lifetime"
+    );
     assert!(icon.body.starts_with(b"\x89PNG"));
 
     assert_eq!(

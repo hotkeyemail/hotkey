@@ -89,27 +89,28 @@ enum Resolution {
     Overloaded,
 }
 
+#[derive(Clone)]
 enum Step {
     Found(Arc<[u8]>),
     Nothing,
     Transient,
 }
 
-type Flights = Mutex<HashMap<Domain, Arc<OnceCell<Resolution>>>>;
+type Flights<T = Resolution> = Mutex<HashMap<Domain, Arc<OnceCell<T>>>>;
 
 /// Removes a lookup's flight entry when the caller finishes or is cancelled.
-struct FlightGuard<'a> {
-    flights: &'a Flights,
+struct FlightGuard<'a, T> {
+    flights: &'a Flights<T>,
     domain: &'a Domain,
-    cell: Arc<OnceCell<Resolution>>,
+    cell: Arc<OnceCell<T>>,
 }
 
-impl Drop for FlightGuard<'_> {
+impl<T> Drop for FlightGuard<'_, T> {
     fn drop(&mut self) {
         let mut flights = self.flights.lock().unwrap_or_else(PoisonError::into_inner);
         if flights
             .get(self.domain)
-            .is_some_and(|cell| Arc::ptr_eq(cell, &self.cell))
+            .is_some_and(|cell| Arc::ptr_eq(cell, &self.cell) && Arc::strong_count(cell) == 2)
         {
             flights.remove(self.domain);
         }
@@ -125,13 +126,24 @@ pub struct Service<D, F, C> {
     /// Site-icon results by registrable domain, shared by all its subdomains.
     site_cache: AnswerCache,
     flights: Flights,
+    site_flights: Flights<Step>,
+    render_permits: Arc<Semaphore>,
     permits: Arc<Semaphore>,
     metrics: Arc<Metrics>,
     config: LookupConfig,
 }
 
-async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
-    tokio::task::spawn_blocking(work).await.ok()
+async fn blocking<T: Send + 'static>(
+    permits: &Arc<Semaphore>,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
+    let permit = Arc::clone(permits).acquire_owned().await.ok()?;
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        work()
+    })
+    .await
+    .ok()
 }
 
 impl<D: TxtResolver, F: Fetcher, C: Clock> Service<D, F, C> {
@@ -151,6 +163,8 @@ impl<D: TxtResolver, F: Fetcher, C: Clock> Service<D, F, C> {
             cache: AnswerCache::new(policy),
             site_cache: AnswerCache::new(policy),
             flights: Mutex::new(HashMap::new()),
+            site_flights: Mutex::new(HashMap::new()),
+            render_permits: Arc::new(Semaphore::new(config.max_concurrent.max(1))),
             permits: Arc::new(Semaphore::new(config.max_concurrent.max(1))),
             metrics,
             config,
@@ -198,10 +212,10 @@ impl<D: TxtResolver, F: Fetcher, C: Clock> Service<D, F, C> {
             Read::Fresh { entry, remaining } => {
                 return Self::from_entry(entry, remaining, CacheResult::Hit);
             }
-            Read::Stale(entry) => Some(entry),
+            Read::Stale(entry, cutoff) => Some((entry, cutoff)),
             Read::Absent => None,
         };
-        let resolution = self.resolve_shared(domain).await;
+        let (resolution, _flight_guard) = self.resolve_shared(domain).await;
         let now = self.clock.now();
         match resolution {
             Resolution::Icon {
@@ -214,32 +228,42 @@ impl<D: TxtResolver, F: Fetcher, C: Clock> Service<D, F, C> {
                     resolved: resolved.clone(),
                     source,
                 };
-                self.cache.put(domain, entry, now);
+                let ttl = if source == Source::Site {
+                    self.site_remaining(&resolved, now)
+                } else {
+                    policy.hit_ttl
+                };
+                self.cache.put_for(domain, entry, now, ttl);
                 Answer {
                     kind: AnswerKind::Icon {
                         png,
                         resolved,
                         source,
-                        max_age: policy.hit_ttl,
+                        max_age: ttl,
                     },
                     cache: Some(CacheResult::Miss),
                 }
             }
             Resolution::Miss => {
-                self.cache.put(domain, Entry::Miss, now);
+                let ttl = self
+                    .site_remaining(&domain.registrable(), now)
+                    .min(policy.miss_ttl);
+                self.cache.put_for(domain, Entry::Miss, now, ttl);
                 Answer {
-                    kind: AnswerKind::Miss {
-                        max_age: policy.miss_ttl,
-                    },
+                    kind: AnswerKind::Miss { max_age: ttl },
                     cache: Some(CacheResult::Miss),
                 }
             }
             Resolution::Transient | Resolution::Overloaded => {
-                if let Some(Entry::Icon {
-                    png,
-                    resolved,
-                    source,
-                }) = stale
+                if let Some((
+                    Entry::Icon {
+                        png,
+                        resolved,
+                        source,
+                    },
+                    cutoff,
+                )) = stale
+                    && now < cutoff
                 {
                     // Serve the stale icon, and do not retry upstream for a while.
                     self.cache.extend_fresh(domain, now, policy.transient_ttl);
@@ -248,7 +272,7 @@ impl<D: TxtResolver, F: Fetcher, C: Clock> Service<D, F, C> {
                             png,
                             resolved,
                             source,
-                            max_age: policy.transient_ttl,
+                            max_age: policy.transient_ttl.min(cutoff - now),
                         },
                         cache: Some(CacheResult::Stale),
                     };
@@ -285,17 +309,49 @@ impl<D: TxtResolver, F: Fetcher, C: Clock> Service<D, F, C> {
         }
     }
 
-    async fn resolve_shared(&self, domain: &Domain) -> Resolution {
+    fn site_remaining(&self, org: &Domain, now: Duration) -> Duration {
+        match self.site_cache.get(org, now) {
+            Read::Fresh { remaining, .. } => remaining,
+            _ => Duration::ZERO,
+        }
+    }
+
+    async fn resolve_shared<'a>(
+        &'a self,
+        domain: &'a Domain,
+    ) -> (Resolution, FlightGuard<'a, Resolution>) {
         let cell = {
             let mut flights = self.flights.lock().unwrap_or_else(PoisonError::into_inner);
             Arc::clone(flights.entry(domain.clone()).or_default())
         };
-        let _guard = FlightGuard {
+        let guard = FlightGuard {
             flights: &self.flights,
             domain,
-            cell: Arc::clone(&cell),
+            cell,
         };
-        cell.get_or_init(|| self.resolve(domain)).await.clone()
+        let resolution = guard
+            .cell
+            .get_or_init(|| async {
+                if let Read::Fresh { entry, .. } = self.cache.get(domain, self.clock.now()) {
+                    return match entry {
+                        Entry::Icon {
+                            png,
+                            resolved,
+                            source,
+                        } => Resolution::Icon {
+                            png,
+                            resolved,
+                            source,
+                        },
+                        Entry::Miss => Resolution::Miss,
+                        Entry::Transient => Resolution::Transient,
+                    };
+                }
+                self.resolve(domain).await
+            })
+            .await
+            .clone();
+        (resolution, guard)
     }
 
     async fn resolve(&self, domain: &Domain) -> Resolution {
@@ -400,7 +456,7 @@ impl<D: TxtResolver, F: Fetcher, C: Clock> Service<D, F, C> {
             Ok(fetched) => fetched.body,
             Err(error) => return self.fetch_failed(error),
         };
-        let rendered = blocking(move || {
+        let rendered = blocking(&self.render_permits, move || {
             svg::rasterize(&body)
                 .ok()
                 .and_then(|image| raster::encode_png(&image).ok())
@@ -438,6 +494,26 @@ impl<D: TxtResolver, F: Fetcher, C: Clock> Service<D, F, C> {
     /// The site-icon step, remembered per registrable domain so that the many
     /// subdomains a sender uses cost one page fetch, not one each.
     async fn site(&self, org: &Domain) -> Step {
+        let cell = {
+            let mut flights = self
+                .site_flights
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            Arc::clone(flights.entry(org.clone()).or_default())
+        };
+        let guard = FlightGuard {
+            flights: &self.site_flights,
+            domain: org,
+            cell,
+        };
+        guard
+            .cell
+            .get_or_init(|| self.site_cached(org))
+            .await
+            .clone()
+    }
+
+    async fn site_cached(&self, org: &Domain) -> Step {
         let now = self.clock.now();
         match self.site_cache.get(org, now) {
             Read::Fresh {
@@ -451,7 +527,7 @@ impl<D: TxtResolver, F: Fetcher, C: Clock> Service<D, F, C> {
                 entry: Entry::Transient,
                 ..
             } => return Step::Transient,
-            Read::Stale(_) | Read::Absent => {}
+            Read::Stale(_, _) | Read::Absent => {}
         }
         let step = self.site_uncached(org).await;
         let now = self.clock.now();
@@ -479,21 +555,24 @@ impl<D: TxtResolver, F: Fetcher, C: Clock> Service<D, F, C> {
             return Step::Nothing;
         };
         let page_cap = BodyLimit::Truncate(self.config.page_max_bytes);
+        let mut transient = false;
         let page = match self.fetcher.get(&secure, page_cap).await {
             Ok(page) => Some(page),
             Err(FetchError::Blocked) => return self.fetch_failed(FetchError::Blocked),
             Err(FetchError::NotFound | FetchError::TooLarge) => None,
-            Err(_) => match self.fetcher.get(&plain, page_cap).await {
+            Err(secure_error) => match self.fetcher.get(&plain, page_cap).await {
                 Ok(page) => Some(page),
                 Err(FetchError::Transient) => return self.fetch_failed(FetchError::Transient),
-                Err(_) => None,
+                Err(_) => {
+                    transient = secure_error == FetchError::Transient;
+                    None
+                }
             },
         };
         let (html, page_url) = match &page {
             Some(page) => (page.body.as_slice(), page.url.clone()),
             None => (&[][..], secure),
         };
-        let mut transient = false;
         for candidate in site::candidates(html, &page_url) {
             let body = match self
                 .fetcher
@@ -506,7 +585,11 @@ impl<D: TxtResolver, F: Fetcher, C: Clock> Service<D, F, C> {
                     continue;
                 }
             };
-            match blocking(move || raster::normalize_bitmap(&body)).await {
+            match blocking(&self.render_permits, move || {
+                raster::normalize_bitmap(&body)
+            })
+            .await
+            {
                 Some(Ok(png)) => return Step::Found(Arc::from(png)),
                 Some(Err(RasterError::TooSmall)) => self.fail(Failure::BelowFloor),
                 Some(Err(_)) | None => self.fail(Failure::Decode),
@@ -997,5 +1080,148 @@ mod tests {
             rig.service.lookup(&domain("slow.com")).await.kind,
             AnswerKind::Unavailable
         );
+    }
+    #[tokio::test]
+    async fn invalid_child_dmarc_does_not_inherit_parent_policy() {
+        let rig = rig(
+            FakeDns::new()
+                .with_txt(
+                    "_dmarc.mail.brand.com",
+                    &["v=DMARC1; p=reject", "v=DMARC1; p=reject"],
+                )
+                .with_txt("_dmarc.brand.com", &["v=DMARC1; p=reject"]),
+            FakeFetcher::new(),
+        );
+        assert_eq!(
+            rig.service
+                .dmarc_enforced(&domain("mail.brand.com"), &domain("brand.com"))
+                .await,
+            Ok(false)
+        );
+        assert_eq!(
+            rig.service
+                .dmarc_enforced(&domain("bounce.brand.com"), &domain("brand.com"))
+                .await,
+            Ok(true)
+        );
+    }
+
+    #[tokio::test]
+    async fn https_failure_with_no_http_icon_remains_transient_for_siblings() {
+        let rig = rig(
+            FakeDns::new(),
+            FakeFetcher::new().with_error("https://brand.com/", FetchError::Transient),
+        );
+        for name in ["mail.brand.com", "bounce.brand.com"] {
+            assert_eq!(
+                rig.service.lookup(&domain(name)).await.kind,
+                AnswerKind::Unavailable
+            );
+        }
+        assert_eq!(
+            rig.fetcher
+                .calls()
+                .iter()
+                .filter(|url| url.as_str() == "https://brand.com/")
+                .count(),
+            1
+        );
+    }
+
+    #[tokio::test]
+    async fn sibling_lookups_share_one_site_refresh() {
+        let rig = rig(
+            FakeDns::new(),
+            FakeFetcher::new()
+                .with_body("https://brand.com/apple-touch-icon.png", &png(128))
+                .with_delay(Duration::from_millis(20)),
+        );
+        let mail = domain("mail.brand.com");
+        let bounce = domain("bounce.brand.com");
+        let (first, second) = tokio::join!(rig.service.lookup(&mail), rig.service.lookup(&bounce));
+        assert_eq!(icon(&first).1, Source::Site);
+        assert_eq!(icon(&second).1, Source::Site);
+        assert_eq!(
+            rig.fetcher
+                .calls()
+                .iter()
+                .filter(|url| url.as_str() == "https://brand.com/")
+                .count(),
+            1
+        );
+    }
+
+    #[tokio::test]
+    async fn cancelled_render_retains_capacity_until_work_exits() {
+        let permits = Arc::new(tokio::sync::Semaphore::new(1));
+        let (started_tx, started_rx) = tokio::sync::oneshot::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel();
+        let owned = Arc::clone(&permits);
+        let task = tokio::spawn(async move {
+            super::blocking(&owned, move || {
+                started_tx.send(()).expect("started");
+                release_rx.recv().expect("release");
+            })
+            .await
+        });
+        started_rx.await.expect("worker started");
+        task.abort();
+        let _ = task.await;
+        assert_eq!(permits.available_permits(), 0);
+        release_tx.send(()).expect("release worker");
+        let _permit = permits.acquire().await.expect("worker returned permit");
+    }
+    #[tokio::test]
+    async fn stale_response_freshness_stops_at_original_cutoff() {
+        let rig = rig(
+            FakeDns::new(),
+            FakeFetcher::new().with_error("https://brand.com/", FetchError::Transient),
+        );
+        let brand = domain("brand.com");
+        rig.service.cache.put(
+            &brand,
+            crate::cache::Entry::Icon {
+                png: Arc::from(png(128)),
+                resolved: brand.clone(),
+                source: Source::Site,
+            },
+            Duration::ZERO,
+        );
+        rig.clock
+            .advance(rig.policy.hit_ttl + rig.policy.stale_grace - Duration::from_secs(1));
+        let answer = rig.service.lookup(&brand).await;
+        assert!(
+            matches!(answer.kind, AnswerKind::Icon { max_age, .. } if max_age == Duration::from_secs(1))
+        );
+        rig.clock.advance(Duration::from_secs(1));
+        assert_eq!(
+            rig.service.lookup(&brand).await.kind,
+            AnswerKind::Unavailable
+        );
+    }
+    #[tokio::test]
+    async fn sibling_answers_do_not_extend_site_cache_lifetimes() {
+        for has_icon in [false, true] {
+            let fetcher = if has_icon {
+                FakeFetcher::new().with_body("https://brand.com/apple-touch-icon.png", &png(128))
+            } else {
+                FakeFetcher::new()
+            };
+            let rig = rig(FakeDns::new(), fetcher);
+            rig.service.lookup(&domain("first.brand.com")).await;
+            let ttl = if has_icon {
+                rig.policy.hit_ttl
+            } else {
+                rig.policy.miss_ttl
+            };
+            rig.clock.advance(ttl - Duration::from_secs(1));
+            let answer = rig.service.lookup(&domain("second.brand.com")).await;
+            match answer.kind {
+                AnswerKind::Icon { max_age, .. } | AnswerKind::Miss { max_age } => {
+                    assert_eq!(max_age, Duration::from_secs(1))
+                }
+                AnswerKind::Unavailable => panic!("expected cached result"),
+            }
+        }
     }
 }

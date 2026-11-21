@@ -12,11 +12,14 @@ use tokio::net::TcpListener;
 use url::Url;
 
 fn transport(total: Duration) -> UreqTransport {
-    UreqTransport::new(TransportConfig {
-        connect_timeout: Duration::from_secs(2),
-        total_timeout: total,
-        user_agent: "HotkeyGlyphs/test (+https://example.invalid/contact)".to_owned(),
-    })
+    UreqTransport::new(
+        TransportConfig {
+            connect_timeout: Duration::from_secs(2),
+            total_timeout: total,
+            user_agent: "HotkeyGlyphs/test (+https://example.invalid/contact)".to_owned(),
+        },
+        32,
+    )
 }
 
 /// Serves one canned response per connection; `None` never answers.
@@ -149,4 +152,48 @@ async fn a_refused_connection_is_transient() {
         .get(&url(closed), &[closed], BodyLimit::Reject(1024))
         .await;
     assert_eq!(result, Err(FetchError::Transient));
+}
+
+#[tokio::test]
+async fn cancelled_request_keeps_its_transport_slot_until_connection_closes() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let addr = listener.local_addr().expect("address");
+    let (started_tx, started_rx) = tokio::sync::oneshot::channel();
+    let (release_tx, release_rx) = tokio::sync::oneshot::channel();
+    let server = tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.expect("accept");
+        let mut buf = [0; 4096];
+        assert!(socket.read(&mut buf).await.expect("request") > 0);
+        started_tx.send(()).expect("started");
+        release_rx.await.expect("release");
+        socket
+            .write_all(&http("200 OK", "", b"icon"))
+            .await
+            .expect("response");
+    });
+    let transport = UreqTransport::new(
+        TransportConfig {
+            connect_timeout: Duration::from_secs(2),
+            total_timeout: Duration::from_secs(5),
+            user_agent: "test".to_owned(),
+        },
+        1,
+    );
+    let first_transport = transport.clone();
+    let first = tokio::spawn(async move {
+        first_transport
+            .get(&url(addr), &[addr], BodyLimit::Reject(1024))
+            .await
+    });
+    started_rx.await.expect("request started");
+    first.abort();
+    let _ = first.await;
+    assert_eq!(
+        transport
+            .get(&url(addr), &[addr], BodyLimit::Reject(1024))
+            .await,
+        Err(FetchError::Transient)
+    );
+    release_tx.send(()).expect("release");
+    server.await.expect("server");
 }

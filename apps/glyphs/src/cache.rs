@@ -67,7 +67,7 @@ pub enum Read {
         remaining: Duration,
     },
     /// An expired icon still inside the stale grace period.
-    Stale(Entry),
+    Stale(Entry, Duration),
     /// Nothing usable.
     Absent,
 }
@@ -145,7 +145,8 @@ impl AnswerCache {
             Self::remove(&mut inner, domain);
             return Read::Absent;
         }
-        let (entry, fresh_until) = (slot.entry.clone(), slot.fresh_until);
+        let (entry, fresh_until, stale_until) =
+            (slot.entry.clone(), slot.fresh_until, slot.stale_until);
         let old_sequence = slot.sequence;
         let sequence = inner.next_sequence;
         inner.next_sequence += 1;
@@ -160,17 +161,23 @@ impl AnswerCache {
                 remaining: fresh_until - now,
             }
         } else {
-            Read::Stale(entry)
+            Read::Stale(entry, stale_until)
         }
     }
 
     /// Stores an answer with the lifetime its kind deserves, evicting as needed.
     pub fn put(&self, domain: &Domain, entry: Entry, now: Duration) {
+        self.put_for(domain, entry, now, Duration::MAX);
+    }
+
+    /// Stores an answer without extending the lifetime of its upstream source.
+    pub fn put_for(&self, domain: &Domain, entry: Entry, now: Duration, ttl: Duration) {
         let (fresh, grace) = match &entry {
             Entry::Icon { .. } => (self.policy.hit_ttl, self.policy.stale_grace),
             Entry::Miss => (self.policy.miss_ttl, Duration::ZERO),
             Entry::Transient => (self.policy.transient_ttl, Duration::ZERO),
         };
+        let fresh = fresh.min(ttl);
         let bytes = entry_bytes(domain, &entry);
         if bytes > self.policy.max_bytes {
             return;
@@ -299,7 +306,7 @@ mod tests {
         let expired = policy.hit_ttl + secs(1);
         assert!(matches!(
             cache.get(&a, expired),
-            Read::Stale(Entry::Icon { .. })
+            Read::Stale(Entry::Icon { .. }, _)
         ));
         assert_eq!(
             cache.get(&a, policy.hit_ttl + policy.stale_grace),
