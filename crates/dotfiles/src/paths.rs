@@ -98,6 +98,19 @@ fn resolve(
 mod tests {
     use super::*;
 
+    macro_rules! native {
+        ($path:literal) => {{
+            #[cfg(windows)]
+            {
+                concat!("C:", $path)
+            }
+            #[cfg(not(windows))]
+            {
+                $path
+            }
+        }};
+    }
+
     fn variables<'a>(pairs: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<OsString> + 'a {
         move |name| {
             pairs
@@ -109,15 +122,24 @@ mod tests {
 
     #[test]
     fn the_override_names_the_directory_as_given_in_every_build() {
-        let env = variables(&[("HOTKEY_CONFIG_DIR", "/tmp/mine"), ("HOME", "/home/a")]);
+        let env = variables(&[
+            ("HOTKEY_CONFIG_DIR", native!("/tmp/mine")),
+            ("HOME", native!("/home/a")),
+        ]);
         for build in [Build::Release, Build::Development] {
-            assert_eq!(resolve(build, false, &env), Ok(PathBuf::from("/tmp/mine")));
+            assert_eq!(
+                resolve(build, false, &env),
+                Ok(PathBuf::from(native!("/tmp/mine")))
+            );
         }
     }
 
     #[test]
     fn a_relative_override_is_refused_not_ignored() {
-        let env = variables(&[("HOTKEY_CONFIG_DIR", "relative/dir"), ("HOME", "/home/a")]);
+        let env = variables(&[
+            ("HOTKEY_CONFIG_DIR", "relative/dir"),
+            ("HOME", native!("/home/a")),
+        ]);
         assert_eq!(
             resolve(Build::Release, false, env),
             Err(PathError::RelativeOverride)
@@ -126,50 +148,56 @@ mod tests {
 
     #[test]
     fn an_empty_override_is_the_same_as_none() {
-        let env = variables(&[("HOTKEY_CONFIG_DIR", ""), ("HOME", "/home/a")]);
+        let env = variables(&[("HOTKEY_CONFIG_DIR", ""), ("HOME", native!("/home/a"))]);
         assert_eq!(
             resolve(Build::Release, false, env),
-            Ok(PathBuf::from("/home/a/.config/hotkey"))
+            Ok(PathBuf::from(native!("/home/a/.config/hotkey")))
         );
     }
 
     #[test]
     fn xdg_config_home_wins_over_home_when_absolute() {
-        let env = variables(&[("XDG_CONFIG_HOME", "/xdg"), ("HOME", "/home/a")]);
+        let env = variables(&[
+            ("XDG_CONFIG_HOME", native!("/xdg")),
+            ("HOME", native!("/home/a")),
+        ]);
         assert_eq!(
             resolve(Build::Release, false, &env),
-            Ok(PathBuf::from("/xdg/hotkey"))
+            Ok(PathBuf::from(native!("/xdg/hotkey")))
         );
         assert_eq!(
             resolve(Build::Development, false, &env),
-            Ok(PathBuf::from("/xdg/hotkey-dev"))
+            Ok(PathBuf::from(native!("/xdg/hotkey-dev")))
         );
     }
 
     #[test]
     fn a_relative_xdg_config_home_is_ignored() {
-        let env = variables(&[("XDG_CONFIG_HOME", "xdg"), ("HOME", "/home/a")]);
+        let env = variables(&[("XDG_CONFIG_HOME", "xdg"), ("HOME", native!("/home/a"))]);
         assert_eq!(
             resolve(Build::Release, false, env),
-            Ok(PathBuf::from("/home/a/.config/hotkey"))
+            Ok(PathBuf::from(native!("/home/a/.config/hotkey")))
         );
     }
 
     #[test]
     fn home_is_the_fallback_and_a_development_build_gets_its_own_folder() {
-        let env = variables(&[("HOME", "/Users/a")]);
+        let env = variables(&[("HOME", native!("/Users/a"))]);
         assert_eq!(
             resolve(Build::Development, false, env),
-            Ok(PathBuf::from("/Users/a/.config/hotkey-dev"))
+            Ok(PathBuf::from(native!("/Users/a/.config/hotkey-dev")))
         );
     }
 
     #[test]
     fn windows_uses_the_application_data_directory() {
-        let env = variables(&[("APPDATA", "/Users/a/AppData/Roaming"), ("HOME", "/home/a")]);
+        let env = variables(&[
+            ("APPDATA", native!("/Users/a/AppData/Roaming")),
+            ("HOME", native!("/home/a")),
+        ]);
         assert_eq!(
             resolve(Build::Release, true, env),
-            Ok(PathBuf::from("/Users/a/AppData/Roaming/hotkey"))
+            Ok(PathBuf::from(native!("/Users/a/AppData/Roaming/hotkey")))
         );
     }
 
@@ -180,7 +208,11 @@ mod tests {
             Err(PathError::NoBaseDirectory)
         );
         assert_eq!(
-            resolve(Build::Release, true, variables(&[("HOME", "/home/a")])),
+            resolve(
+                Build::Release,
+                true,
+                variables(&[("HOME", native!("/home/a"))])
+            ),
             Err(PathError::NoBaseDirectory)
         );
     }
