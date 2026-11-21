@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use tokio::sync::{OnceCell, Semaphore};
+use tokio::sync::{Semaphore, watch};
 
 use super::source::{Fetched, LogoSource};
 
@@ -51,9 +51,23 @@ pub struct SenderLogos {
     source: Arc<dyn LogoSource>,
     policy: Policy,
     remembered: Mutex<HashMap<String, Remembered>>,
-    /// Lookups running now, by domain. A caller that finds one waits for its answer.
-    in_flight: Mutex<HashMap<String, Arc<OnceCell<Option<Logo>>>>>,
-    permits: Semaphore,
+    /// Lookups running now, by domain. A caller that finds one waits for its answer. A
+    /// lookup is its own task, so it finishes and clears its entry even when every
+    /// caller that wanted it has gone.
+    in_flight: Mutex<HashMap<String, watch::Receiver<Option<Option<Logo>>>>>,
+    permits: Arc<Semaphore>,
+}
+
+/// Clears a domain's in-flight entry when the lookup task ends, however it ends.
+struct Finished<'a> {
+    service: &'a SenderLogos,
+    domain: &'a str,
+}
+
+impl Drop for Finished<'_> {
+    fn drop(&mut self) {
+        locked(&self.service.in_flight).remove(self.domain);
+    }
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -64,7 +78,7 @@ impl SenderLogos {
     pub fn new(source: Arc<dyn LogoSource>, policy: Policy) -> Self {
         Self {
             source,
-            permits: Semaphore::new(policy.concurrency.max(1)),
+            permits: Arc::new(Semaphore::new(policy.concurrency.max(1))),
             policy,
             remembered: Mutex::default(),
             in_flight: Mutex::default(),
@@ -77,12 +91,31 @@ impl SenderLogos {
         if let Some(answer) = self.recall(domain) {
             return answer;
         }
-        let cell = Arc::clone(
-            locked(&self.in_flight)
-                .entry(domain.to_owned())
-                .or_default(),
-        );
-        cell.get_or_init(|| self.look_up(domain)).await.clone()
+        let mut answer = {
+            let mut in_flight = locked(&self.in_flight);
+            if let Some(running) = in_flight.get(domain) {
+                running.clone()
+            } else {
+                let (sender, receiver) = watch::channel(None);
+                in_flight.insert(domain.to_owned(), receiver.clone());
+                let service = Arc::clone(self);
+                let domain = domain.to_owned();
+                tokio::spawn(async move {
+                    let _finished = Finished {
+                        service: &service,
+                        domain: &domain,
+                    };
+                    let logo = service.look_up(&domain).await;
+                    sender.send_replace(Some(logo));
+                });
+                receiver
+            }
+        };
+        // A task that ended without answering (it panicked) shows no logo.
+        match answer.wait_for(Option::is_some).await {
+            Ok(answer) => answer.clone().flatten(),
+            Err(_) => None,
+        }
     }
 
     fn recall(&self, domain: &str) -> Option<Option<Logo>> {
@@ -107,21 +140,25 @@ impl SenderLogos {
             Fetched::Unavailable => (None, self.policy.retry_after),
         };
         self.remember(domain, logo.clone(), lifetime);
-        locked(&self.in_flight).remove(domain);
         logo
     }
 
     async fn fetch(&self, domain: &str) -> Fetched {
         // The semaphore is never closed, so a refusal cannot happen; treat it as a
         // failed lookup anyway.
-        let Ok(_permit) = self.permits.acquire().await else {
+        let Ok(permit) = Arc::clone(&self.permits).acquire_owned().await else {
             return Fetched::Unavailable;
         };
         let source = Arc::clone(&self.source);
         let domain = domain.to_owned();
-        tokio::task::spawn_blocking(move || source.fetch(&domain))
-            .await
-            .unwrap_or(Fetched::Unavailable)
+        // The permit travels with the blocking call, which keeps running when its
+        // task is stopped, so the limit covers work that is actually running.
+        tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            source.fetch(&domain)
+        })
+        .await
+        .unwrap_or(Fetched::Unavailable)
     }
 
     fn remember(&self, domain: &str, logo: Option<Logo>, lifetime: Duration) {
@@ -160,6 +197,8 @@ mod tests {
     struct Scripted {
         answers: Mutex<Vec<Fetched>>,
         lookups: AtomicUsize,
+        active: AtomicUsize,
+        peak: AtomicUsize,
         delay: Duration,
     }
 
@@ -169,6 +208,8 @@ mod tests {
             Arc::new(Self {
                 answers: Mutex::new(answers),
                 lookups: AtomicUsize::new(0),
+                active: AtomicUsize::new(0),
+                peak: AtomicUsize::new(0),
                 delay,
             })
         }
@@ -176,12 +217,19 @@ mod tests {
         fn lookups(&self) -> usize {
             self.lookups.load(Ordering::SeqCst)
         }
+
+        fn peak(&self) -> usize {
+            self.peak.load(Ordering::SeqCst)
+        }
     }
 
     impl LogoSource for Scripted {
         fn fetch(&self, _domain: &str) -> Fetched {
             self.lookups.fetch_add(1, Ordering::SeqCst);
+            let active = self.active.fetch_add(1, Ordering::SeqCst) + 1;
+            self.peak.fetch_max(active, Ordering::SeqCst);
             thread::sleep(self.delay);
+            self.active.fetch_sub(1, Ordering::SeqCst);
             locked(&self.answers).pop().unwrap_or(Fetched::Unavailable)
         }
     }
@@ -283,12 +331,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_abandoned_lookup_does_not_block_the_next_caller() {
+    async fn an_abandoned_lookup_finishes_and_serves_the_next_caller() {
         let source = Scripted::new(
-            vec![
-                Fetched::Logo(b"\x89PNG".to_vec()),
-                Fetched::Logo(b"\x89PNG".to_vec()),
-            ],
+            vec![Fetched::Logo(b"\x89PNG".to_vec())],
             Duration::from_millis(80),
         );
         let logos = service(&source, Policy::default());
@@ -299,5 +344,57 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(10)).await;
         abandoned.abort();
         assert!(logos.logo("example.com").await.is_some());
+        assert_eq!(
+            source.lookups(),
+            1,
+            "the next caller shared the running lookup"
+        );
+    }
+
+    #[tokio::test]
+    async fn abandoned_lookups_for_many_domains_leave_nothing_behind() {
+        let source = Scripted::new(Vec::new(), Duration::from_millis(30));
+        let logos = service(&source, Policy::default());
+        for index in 0..6 {
+            let logos = Arc::clone(&logos);
+            let domain = format!("d{index}.example");
+            let waiter = tokio::spawn(async move { logos.logo(&domain).await });
+            tokio::time::sleep(Duration::from_millis(5)).await;
+            waiter.abort();
+        }
+        for _ in 0..100 {
+            if locked(&logos.in_flight).is_empty() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(
+            locked(&logos.in_flight).is_empty(),
+            "no entry outlives its lookup"
+        );
+        assert_eq!(
+            source.lookups(),
+            6,
+            "each abandoned lookup still finished once"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_caller_does_not_free_its_place_among_the_running_lookups() {
+        let source = Scripted::new(Vec::new(), Duration::from_millis(60));
+        let policy = Policy {
+            concurrency: 1,
+            ..Policy::default()
+        };
+        let logos = service(&source, policy);
+        let first = {
+            let logos = Arc::clone(&logos);
+            tokio::spawn(async move { logos.logo("a.example").await })
+        };
+        tokio::time::sleep(Duration::from_millis(15)).await;
+        first.abort();
+        logos.logo("b.example").await;
+        assert_eq!(source.lookups(), 2);
+        assert_eq!(source.peak(), 1, "never two fetches at once");
     }
 }
