@@ -126,9 +126,9 @@ async fn a_failed_migration_is_reported_keeps_the_database_and_retries_on_the_ne
     test.engine
         .shutdown(std::time::Duration::from_secs(1))
         .await;
-    // Make the newest migration impossible to apply: forget that it ran while the
-    // tables it creates still exist, so its first statement fails. Its record is
-    // kept aside to put back later.
+    // Mark the newest migration incomplete with an invalid checksum, keeping its
+    // original record aside for recovery. This works for data-only and idempotent migrations too;
+    // replaying one is not guaranteed to fail.
     let mut connection = database(&test).await?;
     let latest: i64 = sqlx::query_scalar("SELECT MAX(version) FROM _sqlx_migrations")
         .fetch_one(&mut connection)
@@ -137,10 +137,12 @@ async fn a_failed_migration_is_reported_keeps_the_database_and_retries_on_the_ne
         .bind(latest)
         .execute(&mut connection)
         .await?;
-    sqlx::query("DELETE FROM _sqlx_migrations WHERE version = ?")
-        .bind(latest)
-        .execute(&mut connection)
-        .await?;
+    sqlx::query(
+        "UPDATE _sqlx_migrations SET checksum = zeroblob(48), success = 0 WHERE version = ?",
+    )
+    .bind(latest)
+    .execute(&mut connection)
+    .await?;
     connection.close().await?;
 
     let engine = Engine::new(test.accounts_directory.clone());
@@ -176,6 +178,10 @@ async fn a_failed_migration_is_reported_keeps_the_database_and_retries_on_the_ne
     // Once the database is consistent again, opening retries and the mail that was
     // there is intact.
     let mut connection = database(&test).await?;
+    sqlx::query("DELETE FROM _sqlx_migrations WHERE version = ?")
+        .bind(latest)
+        .execute(&mut connection)
+        .await?;
     sqlx::query("INSERT INTO _sqlx_migrations SELECT * FROM saved_migration")
         .execute(&mut connection)
         .await?;
