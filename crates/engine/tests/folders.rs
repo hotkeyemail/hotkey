@@ -225,6 +225,16 @@ async fn a_category_merges_across_the_accounts_that_have_it() -> TestResult {
     )
     .await?;
     let second = open_with(&test, OTHER_ACCOUNT, &[]).await?;
+    let third_account = AccountId(3);
+    let third = open_with(
+        &test,
+        third_account,
+        &[category(Category::Social, "CATEGORY_SOCIAL")],
+    )
+    .await?;
+    test.engine
+        .add_messages(third_account, &[message(40, &[third[0], third[2]])])
+        .await?;
     let [inbox, _, social] = first[..] else {
         return Err("three mailboxes".into());
     };
@@ -244,8 +254,14 @@ async fn a_category_merges_across_the_accounts_that_have_it() -> TestResult {
     )
     .await?;
     // The second account has no Social category, so it is left out.
-    assert_eq!(arrivals(&page), [10]);
-    assert_eq!(page.conversations[0].account_id, ACCOUNT);
+    assert_eq!(arrivals(&page), [40, 10]);
+    assert_eq!(
+        page.conversations
+            .iter()
+            .map(|row| row.account_id)
+            .collect::<Vec<_>>(),
+        [third_account, ACCOUNT]
+    );
     Ok(())
 }
 
@@ -271,7 +287,21 @@ async fn kinds_and_colors_are_stored_and_updated_by_provider_reference() -> Test
         ],
     )
     .await?;
-    // An older database listed the same label with no kind; the next sync updates it.
+    let before = test.engine.mailboxes(ACCOUNT).await?;
+    let original_id = before
+        .iter()
+        .find(|mailbox| mailbox.name == "Clients")
+        .ok_or("label")?
+        .id;
+    assert_eq!(
+        before
+            .iter()
+            .find(|mailbox| mailbox.id == original_id)
+            .ok_or("label")?
+            .kind,
+        MailboxKind::Label
+    );
+    // The next sync classifies an existing provider reference without changing its ID.
     test.engine
         .add_mailboxes(
             ACCOUNT,
@@ -279,6 +309,7 @@ async fn kinds_and_colors_are_stored_and_updated_by_provider_reference() -> Test
                 name: "Clients".into(),
                 provider_ref: Some("Label_1".into()),
                 color: Some("#4986e7".into()),
+                kind: MailboxKind::Category(Category::Social),
                 ..NewMailbox::default()
             }],
         )
@@ -289,7 +320,8 @@ async fn kinds_and_colors_are_stored_and_updated_by_provider_reference() -> Test
         .iter()
         .find(|mailbox| mailbox.name == "Clients")
         .ok_or("the label")?;
-    assert_eq!(clients.kind, MailboxKind::Label);
+    assert_eq!(clients.id, original_id);
+    assert_eq!(clients.kind, MailboxKind::Category(Category::Social));
     assert_eq!(clients.color.as_deref(), Some("#4986e7"));
     let star = mailboxes
         .iter()

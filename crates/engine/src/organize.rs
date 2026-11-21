@@ -26,7 +26,7 @@ pub enum Folder {
 pub struct MessageState {
     pub folder: Folder,
     pub unread: bool,
-    /// In the account's Starred mailbox.
+    /// In the account's Starred mailbox or a colored-star mailbox.
     pub starred: bool,
 }
 

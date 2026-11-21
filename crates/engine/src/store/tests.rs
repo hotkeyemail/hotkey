@@ -1186,3 +1186,62 @@ async fn unknown_stored_kinds_still_list_as_labels_with_descendants() -> TestRes
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn upgraded_unclassified_targets_are_refused_until_mailbox_sync() -> TestResult {
+    let directory = DisposableDirectory::new("unclassified-labels")?;
+    let options = sqlx::sqlite::SqliteConnectOptions::new()
+        .filename(directory.0.join(DATABASE_FILE))
+        .create_if_missing(true);
+    let mut legacy = SqliteConnection::connect_with(&options).await?;
+    MIGRATOR.run_direct(Some(19), &mut legacy, false).await?;
+    // Both are NULL-kind in an older database; only the adapter can classify them.
+    sqlx::query("INSERT INTO mailboxes (name, provider_ref) VALUES ('Social', 'CATEGORY_SOCIAL'), ('Clients', 'Label_1')")
+        .execute(&mut legacy).await?;
+    legacy.close().await?;
+    let store = AccountStore::open(&directory.0).await?;
+    let mailboxes = store.mailboxes().await?;
+    let social = mailboxes
+        .iter()
+        .find(|mailbox| mailbox.name == "Social")
+        .ok_or("category")?
+        .id;
+    let clients = mailboxes
+        .iter()
+        .find(|mailbox| mailbox.name == "Clients")
+        .ok_or("label")?
+        .id;
+    let message = store.add_messages(&[message(1, &[social])]).await?[0];
+    for target in [social, clients] {
+        for change in [Change::AddLabel(target), Change::MoveToMailbox(target)] {
+            assert!(matches!(
+                store
+                    .record(message, &change, MembershipModel::Labels)
+                    .await,
+                Err(Error::OrganizeUnavailable)
+            ));
+        }
+    }
+    store
+        .add_mailboxes(&[
+            NewMailbox {
+                kind: crate::MailboxKind::Category(crate::Category::Social),
+                ..mailbox("Social", None, "CATEGORY_SOCIAL")
+            },
+            mailbox("Clients", None, "Label_1"),
+        ])
+        .await?;
+    assert!(
+        store
+            .record(message, &Change::AddLabel(clients), MembershipModel::Labels)
+            .await?
+            .is_some()
+    );
+    assert!(matches!(
+        store
+            .record(message, &Change::AddLabel(social), MembershipModel::Labels)
+            .await,
+        Err(Error::OrganizeUnavailable)
+    ));
+    Ok(())
+}
