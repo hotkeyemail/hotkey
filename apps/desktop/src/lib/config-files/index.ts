@@ -164,8 +164,8 @@ const RELOADED_NOTICE_MILLISECONDS = 5000;
 
 /**
  * Takes in an edit made to either file while the window was in the background, when it
- * regains focus. Rust compares the files' modified times and sizes, so this is cheap when
- * nothing changed. Returns the message to announce, which clears itself.
+ * regains focus. Rust compares bounded file contents as well as metadata and only parses
+ * what changed. Returns the message to announce, which clears itself.
  */
 export function useReloadConfigOnFocus(): string | null {
   const queryClient = useQueryClient();

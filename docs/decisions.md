@@ -1989,9 +1989,9 @@ user chose each point below on 2026-11-20.
   stop settings, and the reverse. Unknown keys are ignored and listed as a warning; a
   wrong value for a known key makes the file invalid.
 - **Reloading without a watcher.** When the window regains focus the interface calls
-  `reload_config`. Rust compares each file's modified time and size with its snapshot,
-  re-reads what changed and returns which files changed and their status; the query
-  cache follows, and a short "Settings reloaded" notice (announced through a live
+  `reload_config`. Rust compares each file's bounded contents and metadata with its
+  snapshot, so timestamp-preserving dotfiles edits are detected. It parses what changed
+  and returns which files changed and their status; the query cache follows, and a short "Settings reloaded" notice (announced through a live
   region) appears only when something changed. No file watcher is added.
 - **Default files.** Each file's template ships in the crate, shows every setting with
   its default and accepted range (every shortcut command, commented out), is written on

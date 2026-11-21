@@ -481,7 +481,7 @@ Hotkey follows a symlink to a regular file and replaces the target, so the link 
 save. A link to a directory or to nothing is refused and reported.
 
 **Editing.** Edit and save the file in any editor. When the Hotkey window regains focus it
-compares each file's modified time and size, takes in a change and says "Reloaded
+compares each file's bounded contents and metadata, takes in a change and says "Reloaded
 config.toml from disk." There is no file watcher. Changing a setting in Hotkey edits only
 that line, so comments, spacing and keys Hotkey does not know stay as you wrote them, and a
 key that is missing and equal to its default is not added.

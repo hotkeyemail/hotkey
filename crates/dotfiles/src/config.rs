@@ -192,7 +192,13 @@ fn problem_of(error: FileError) -> ConfigProblem {
 }
 
 fn evaluate<T: ConfigSchema>(path: &Path) -> Evaluation<T> {
-    let contents = match file::read(path) {
+    evaluate_read(file::read(path))
+}
+
+fn evaluate_read<T: ConfigSchema>(
+    read: Result<Option<file::Contents>, FileError>,
+) -> Evaluation<T> {
+    let contents = match read {
         Ok(Some(contents)) => contents,
         Ok(None) => return Evaluation::defaults(ConfigStatus::default(), None, None),
         Err(error) => {
@@ -243,6 +249,7 @@ fn evaluate<T: ConfigSchema>(path: &Path) -> Evaluation<T> {
 
 struct Snapshot<T> {
     pending_reload: bool,
+    text: Option<String>,
     value: T,
     status: ConfigStatus,
     stamp: Option<FileStamp>,
@@ -273,6 +280,7 @@ impl<T: ConfigSchema> ConfigFile<T> {
                 value: evaluation.value,
                 status: evaluation.status,
                 stamp: evaluation.stamp,
+                text: evaluation.text,
             }),
             writing: Mutex::new(()),
         }
@@ -297,6 +305,7 @@ impl<T: ConfigSchema> ConfigFile<T> {
             value: evaluation.value,
             status: evaluation.status,
             stamp: evaluation.stamp,
+            text: evaluation.text,
         };
     }
 
@@ -352,6 +361,7 @@ impl<T: ConfigSchema> ConfigFile<T> {
                 value: fresh.value,
                 status: fresh.status,
                 stamp: fresh.stamp,
+                text: fresh.text,
                 pending_reload,
             };
             return Err(ConfigError::FileInvalid);
@@ -364,7 +374,8 @@ impl<T: ConfigSchema> ConfigFile<T> {
         let updated = document::to_document(&value).map_err(|_| ConfigError::Invalid)?;
         let defaults = document::to_document(&T::default()).map_err(|_| ConfigError::Invalid)?;
         document::merge(&mut document, &updated, &defaults, T::KEYS);
-        let stamp = file::write(&self.path, &document.to_string())?;
+        let text = document.to_string();
+        let stamp = file::write(&self.path, &text)?;
         let mut ignored_keys = document::unknown_keys(&document, T::KEYS);
         ignored_keys.truncate(MAX_IGNORED_KEYS);
         self.store(Evaluation {
@@ -374,7 +385,7 @@ impl<T: ConfigSchema> ConfigFile<T> {
                 ignored_keys,
             },
             stamp: Some(stamp),
-            text: None,
+            text: Some(text),
         });
         Ok(())
     }
@@ -384,19 +395,24 @@ impl<T: ConfigSchema> ConfigFile<T> {
     /// person. A save made through this file does not count as a change.
     pub fn reload(&self) -> bool {
         let _writing = locked(&self.writing);
-        let observed = file::stamp(&self.path);
+        let observed = file::read(&self.path);
         {
             let snapshot = locked(&self.snapshot);
-            // A read failure has no trustworthy stamp and must always be retried.
-            let read_failed = snapshot.status.problem.is_some() && snapshot.stamp.is_none();
-            if !snapshot.pending_reload
-                && !read_failed
-                && observed.is_ok_and(|stamp| stamp == snapshot.stamp)
-            {
+            // Dotfiles tools can preserve timestamps and size. Only matching bounded
+            // contents prove a successful read unchanged; read errors are retried.
+            let unchanged = match &observed {
+                Ok(Some(contents)) => {
+                    snapshot.stamp == Some(contents.stamp)
+                        && snapshot.text.as_ref() == Some(&contents.text)
+                }
+                Ok(None) => snapshot.stamp.is_none() && snapshot.status.problem.is_none(),
+                Err(_) => false,
+            };
+            if !snapshot.pending_reload && unchanged {
                 return false;
             }
         }
-        let fresh = evaluate::<T>(&self.path);
+        let fresh = evaluate_read::<T>(observed);
         let mut snapshot = locked(&self.snapshot);
         let changed = snapshot.pending_reload
             || snapshot.value != fresh.value
@@ -406,6 +422,7 @@ impl<T: ConfigSchema> ConfigFile<T> {
             value: fresh.value,
             status: fresh.status,
             stamp: fresh.stamp,
+            text: fresh.text,
         };
         changed
     }
@@ -492,6 +509,33 @@ mod tests {
 
     fn on_disk(path: &Path) -> String {
         fs::read_to_string(path).expect("file")
+    }
+
+    #[test]
+    fn reload_detects_same_length_edits_with_preserved_modification_times() {
+        let (_dir, path) = setup(Some("undoSeconds = 20\n"));
+        let file = ConfigFile::<Sample>::open(path.clone());
+        let modified = fs::metadata(&path)
+            .expect("metadata")
+            .modified()
+            .expect("mtime");
+        fs::write(&path, "undoSeconds = 30\n").expect("edit");
+        fs::File::options()
+            .write(true)
+            .open(&path)
+            .expect("open")
+            .set_modified(modified)
+            .expect("restore mtime");
+        assert_eq!(
+            file::stamp(&path).expect("stamp"),
+            locked(&file.snapshot).stamp
+        );
+        assert!(file.reload());
+        assert_eq!(file.current().undo_seconds, 30);
+        assert!(!file.reload());
+        fs::write(&path, "# note\nundoSeconds = 30\n").expect("comment-only edit");
+        assert!(!file.reload(), "comments alone do not notify");
+        assert!(!file.reload());
     }
 
     #[test]
