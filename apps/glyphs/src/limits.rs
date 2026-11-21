@@ -10,7 +10,14 @@ pub struct RateLimiter {
     per_window: u32,
     window: Duration,
     max_clients: usize,
-    windows: Mutex<HashMap<IpAddr, (u64, u32)>>,
+    windows: Mutex<Windows>,
+}
+
+#[derive(Default)]
+struct Windows {
+    clients: HashMap<IpAddr, (u64, u32)>,
+    newest: u64,
+    pruned: Option<u64>,
 }
 
 /// Groups IPv6 addresses by their /64, the smallest block one customer controls.
@@ -18,6 +25,9 @@ fn client_key(ip: IpAddr) -> IpAddr {
     match ip {
         IpAddr::V4(_) => ip,
         IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return IpAddr::V4(v4);
+            }
             let mut octets = v6.octets();
             octets[8..].fill(0);
             IpAddr::from(octets)
@@ -34,7 +44,7 @@ impl RateLimiter {
             per_window,
             window: window.max(Duration::from_secs(1)),
             max_clients,
-            windows: Mutex::new(HashMap::new()),
+            windows: Mutex::new(Windows::default()),
         }
     }
 
@@ -46,7 +56,9 @@ impl RateLimiter {
         let key = client_key(client);
         let index = now.as_secs() / self.window.as_secs();
         let mut windows = self.windows.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some((window_index, count)) = windows.get_mut(&key) {
+        let index = index.max(windows.newest);
+        windows.newest = index;
+        if let Some((window_index, count)) = windows.clients.get_mut(&key) {
             if *window_index != index {
                 *window_index = index;
                 *count = 0;
@@ -57,13 +69,18 @@ impl RateLimiter {
             *count += 1;
             return true;
         }
-        if windows.len() >= self.max_clients {
-            windows.retain(|_, (window_index, _)| *window_index == index);
-            if windows.len() >= self.max_clients {
+        if windows.clients.len() >= self.max_clients {
+            if windows.pruned != Some(index) {
+                windows
+                    .clients
+                    .retain(|_, (window_index, _)| *window_index == index);
+                windows.pruned = Some(index);
+            }
+            if windows.clients.len() >= self.max_clients {
                 return false;
             }
         }
-        windows.insert(key, (index, 1));
+        windows.clients.insert(key, (index, 1));
         true
     }
 
@@ -72,6 +89,7 @@ impl RateLimiter {
         self.windows
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
+            .clients
             .len()
     }
 }
@@ -126,5 +144,22 @@ mod tests {
             "stale windows are purged"
         );
         assert!(limiter.tracked() <= 2);
+    }
+    #[test]
+    fn mapped_clients_keep_their_ipv4_identity() {
+        let limiter = RateLimiter::new(1, secs(60), 10);
+        assert!(limiter.check(ip("::ffff:192.0.2.1"), secs(1)));
+        assert!(limiter.check(ip("::ffff:192.0.2.2"), secs(1)));
+        assert!(!limiter.check(ip("192.0.2.1"), secs(1)));
+    }
+
+    #[test]
+    fn delayed_samples_cannot_reset_a_newer_window() {
+        let limiter = RateLimiter::new(2, secs(60), 10);
+        let client = ip("192.0.2.1");
+        assert!(limiter.check(client, secs(61)));
+        assert!(limiter.check(client, secs(59)));
+        assert!(!limiter.check(client, secs(61)));
+        assert!(limiter.check(client, secs(120)));
     }
 }
