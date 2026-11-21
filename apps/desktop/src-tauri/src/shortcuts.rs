@@ -78,9 +78,10 @@ pub struct ShortcutOverrideRemoval {
 }
 
 pub fn shortcuts_state(store: &ShortcutStore) -> ShortcutsState {
+    let (config, status) = store.state();
     ShortcutsState {
-        config: store.current(),
-        file: ConfigFileStatus::new(store.path(), store.status()),
+        config,
+        file: ConfigFileStatus::new(store.path(), status),
     }
 }
 

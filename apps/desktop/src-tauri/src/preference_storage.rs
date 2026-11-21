@@ -74,10 +74,11 @@ pub struct PreferencesState {
 }
 
 pub fn preferences_state(store: &PreferencesStore) -> PreferencesState {
+    let (values, status) = store.state();
     PreferencesState {
-        values: store.current(),
+        values,
         limits: PreferenceLimits::current(),
-        file: ConfigFileStatus::new(store.config_path(), store.status()),
+        file: ConfigFileStatus::new(store.config_path(), status),
     }
 }
 

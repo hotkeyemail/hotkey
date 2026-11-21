@@ -95,19 +95,30 @@ impl PreferencesStore {
 
     /// The settings in use with the machine-local state.
     pub fn current(&self) -> Preferences {
+        self.with_state(self.config.current())
+    }
+
+    fn with_state(&self, settings: Preferences) -> Preferences {
         let state = self.state.current();
         Preferences {
             collapsed_accounts: state.collapsed_accounts,
             label_visibility: state.label_visibility,
             expanded_folders: state.expanded_folders,
             last_viewed_account_id: state.last_viewed_account_id,
-            ..self.config.current()
+            ..settings
         }
     }
 
     /// Whether `config.toml` is in use, and the keys in it that are ignored.
     pub fn status(&self) -> ConfigStatus {
         self.config.status()
+    }
+
+    /// The preferences in use and the status of the file they came from, from one look at
+    /// that file.
+    pub fn state(&self) -> (Preferences, ConfigStatus) {
+        let (settings, status) = self.config.snapshot();
+        (self.with_state(settings), status)
     }
 
     /// Validates and stores `preferences` in `config.toml`, changing only the keys that

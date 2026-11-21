@@ -91,6 +91,12 @@ impl ShortcutStore {
         self.config.status()
     }
 
+    /// The shortcut settings in use and the status of the file they came from, from one
+    /// look at that file.
+    pub fn state(&self) -> (ShortcutConfig, ConfigStatus) {
+        self.config.snapshot()
+    }
+
     /// Validates and stores `config` in `shortcuts.toml`; the in-memory value changes only
     /// once the file is replaced.
     ///

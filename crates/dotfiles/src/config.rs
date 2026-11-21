@@ -299,6 +299,13 @@ impl<T: ConfigSchema> ConfigFile<T> {
         locked(&self.snapshot).status.clone()
     }
 
+    /// The value in use and its status from one look, so a reload finishing in between
+    /// cannot pair one file's value with the other's status.
+    pub fn snapshot(&self) -> (T, ConfigStatus) {
+        let snapshot = locked(&self.snapshot);
+        (snapshot.value.clone(), snapshot.status.clone())
+    }
+
     fn store(&self, evaluation: Evaluation<T>) {
         *locked(&self.snapshot) = Snapshot {
             pending_reload: false,
@@ -591,6 +598,25 @@ mod tests {
         fs::write(&path, "theme = \"dark\"\n").expect("repair");
         assert!(file.reload());
         assert_eq!(file.current().theme, "dark");
+    }
+
+    #[test]
+    fn a_snapshot_pairs_the_value_and_status_of_one_look() {
+        let (_dir, path) = setup(Some("theme = \"dark\"\n"));
+        let file = ConfigFile::<Sample>::open(path.clone());
+        let (value, status) = file.snapshot();
+        assert_eq!(value.theme, "dark");
+        assert_eq!(status, ConfigStatus::default());
+
+        fs::write(&path, "theme = \n").expect("break");
+        assert!(file.reload());
+        let (value, status) = file.snapshot();
+        assert_eq!(
+            value,
+            Sample::default(),
+            "the defaults, with the problem that caused them"
+        );
+        assert!(status.problem.is_some());
     }
 
     #[test]
