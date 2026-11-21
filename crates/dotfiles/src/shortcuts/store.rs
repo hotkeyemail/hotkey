@@ -100,7 +100,34 @@ impl ShortcutStore {
     /// [`ShortcutError::FileInvalid`] when the file on disk cannot be used, and the
     /// failures of the file write.
     pub fn save(&self, config: ShortcutConfig) -> Result<(), ShortcutError> {
-        self.config.update(|_| config)?;
+        self.config.update_with_previous(|fresh, previous| {
+            let mut merged = fresh.clone();
+            if config.version != previous.version {
+                merged.version = config.version;
+            }
+            if config.preset != previous.preset {
+                merged.preset = config.preset;
+            }
+            if config.single_keys != previous.single_keys {
+                merged.single_keys = config.single_keys;
+            }
+            merge_overrides(
+                &mut merged.overrides.superhuman,
+                &previous.overrides.superhuman,
+                &config.overrides.superhuman,
+            );
+            merge_overrides(
+                &mut merged.overrides.gmail,
+                &previous.overrides.gmail,
+                &config.overrides.gmail,
+            );
+            merge_overrides(
+                &mut merged.overrides.outlook,
+                &previous.overrides.outlook,
+                &config.overrides.outlook,
+            );
+            merged
+        })?;
         Ok(())
     }
 
@@ -118,6 +145,24 @@ impl ShortcutStore {
     /// The failures of the copy or of the write.
     pub fn reset(&self) -> Result<(), ConfigError> {
         self.config.reset()
+    }
+}
+
+/// Only removals of previously known entries are intentional; newly added disk entries stay.
+fn merge_overrides(
+    fresh: &mut std::collections::BTreeMap<super::ShortcutCommandId, Vec<String>>,
+    previous: &std::collections::BTreeMap<super::ShortcutCommandId, Vec<String>>,
+    submitted: &std::collections::BTreeMap<super::ShortcutCommandId, Vec<String>>,
+) {
+    for key in previous.keys() {
+        if !submitted.contains_key(key) {
+            fresh.remove(key);
+        }
+    }
+    for (key, value) in submitted {
+        if previous.get(key) != Some(value) {
+            fresh.insert(*key, value.clone());
+        }
     }
 }
 
@@ -151,6 +196,38 @@ mod tests {
             .gmail
             .insert(ShortcutCommandId::Compose, vec![binding.into()]);
         config
+    }
+
+    #[test]
+    fn a_stale_toggle_preserves_outside_overrides_and_explicit_removals_work() {
+        let dir = TestDirectory::new();
+        let path = dir.path().join("shortcuts.toml");
+        let store = ShortcutStore::open(path.clone());
+        let stale = store.current();
+        fs::write(&path, "[overrides.gmail]\nreply = [\"r\"]\n").expect("outside edit");
+        store
+            .save(ShortcutConfig {
+                single_keys: false,
+                ..stale
+            })
+            .expect("toggle");
+        let mut saved = store.current();
+        assert_eq!(
+            saved
+                .overrides
+                .gmail
+                .get(&super::super::ShortcutCommandId::Reply),
+            Some(&vec!["r".to_owned()])
+        );
+        saved.overrides.gmail.clear();
+        store.save(saved).expect("explicit removal");
+        assert!(
+            ShortcutStore::open(path)
+                .current()
+                .overrides
+                .gmail
+                .is_empty()
+        );
     }
 
     #[test]

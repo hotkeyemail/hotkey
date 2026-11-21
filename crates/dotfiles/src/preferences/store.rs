@@ -118,7 +118,52 @@ impl PreferencesStore {
     /// [`PreferencesError::FileInvalid`] when the file on disk cannot be used, and the
     /// failures of the file write.
     pub fn replace(&self, preferences: Preferences) -> Result<(), PreferencesError> {
-        self.config.update(|_| preferences)?;
+        self.config.update_with_previous(|fresh, previous| {
+            let mut merged = fresh.clone();
+            if preferences.version != previous.version {
+                merged.version = preferences.version;
+            }
+            if preferences.theme != previous.theme {
+                merged.theme = preferences.theme;
+            }
+            if preferences.compact != previous.compact {
+                merged.compact = preferences.compact;
+            }
+            if preferences.animations != previous.animations {
+                merged.animations = preferences.animations;
+            }
+            if preferences.performance_metrics != previous.performance_metrics {
+                merged.performance_metrics = preferences.performance_metrics;
+            }
+            if preferences.sync_inspector != previous.sync_inspector {
+                merged.sync_inspector = preferences.sync_inspector;
+            }
+            if preferences.remote_images != previous.remote_images {
+                merged.remote_images = preferences.remote_images;
+            }
+            if preferences.remote_styles != previous.remote_styles {
+                merged.remote_styles = preferences.remote_styles;
+            }
+            if preferences.mail_notifications != previous.mail_notifications {
+                merged.mail_notifications = preferences.mail_notifications;
+            }
+            if preferences.sidebar_layout != previous.sidebar_layout {
+                merged.sidebar_layout = preferences.sidebar_layout;
+            }
+            if preferences.undo_window_seconds != previous.undo_window_seconds {
+                merged.undo_window_seconds = preferences.undo_window_seconds;
+            }
+            if preferences.poll_interval_seconds != previous.poll_interval_seconds {
+                merged.poll_interval_seconds = preferences.poll_interval_seconds;
+            }
+            if preferences.uncertain_recheck_seconds != previous.uncertain_recheck_seconds {
+                merged.uncertain_recheck_seconds = preferences.uncertain_recheck_seconds;
+            }
+            if preferences.draft_push_delay_seconds != previous.draft_push_delay_seconds {
+                merged.draft_push_delay_seconds = preferences.draft_push_delay_seconds;
+            }
+            merged
+        })?;
         Ok(())
     }
 
@@ -182,6 +227,23 @@ mod tests {
 
     fn config_text(dir: &TestDirectory) -> String {
         fs::read_to_string(dir.path().join("config.toml")).expect("config.toml")
+    }
+
+    #[test]
+    fn a_stale_theme_save_preserves_an_outside_interval_edit() {
+        let dir = TestDirectory::new();
+        let store = open(&dir);
+        store.create_missing();
+        let stale = store.current();
+        fs::write(store.config_path(), "pollIntervalSeconds = 300\n").expect("outside edit");
+        store
+            .replace(Preferences {
+                theme: Theme::Dark,
+                ..stale
+            })
+            .expect("save");
+        assert_eq!(open(&dir).current().poll_interval_seconds, 300);
+        assert_eq!(store.current().theme, Theme::Dark);
     }
 
     #[test]
