@@ -391,7 +391,7 @@ function Inbox({
     if (!message) {
       return;
     }
-    const starred = !message.starred;
+    const starred = !(message.starred || (selected && starColorFor(selected) !== undefined));
     return organizeSelected(
       { kind: "setStarred", starred },
       starred ? "Starred" : "Removed the star",

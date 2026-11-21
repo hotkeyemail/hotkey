@@ -25,6 +25,12 @@ fn role_mailboxes_from_rows(rows: Vec<RoleRow>) -> Result<RoleMailboxes, StoreEr
     let mut roles = RoleMailboxes::default();
     for row in rows {
         let id = MailboxId(id_from_column(row.mailbox_id)?);
+        if matches!(
+            MailboxKind::from_column(row.kind.as_deref()),
+            MailboxKind::Star(_)
+        ) {
+            roles.colored_stars.insert(id);
+        }
         match row.role.as_deref().and_then(Role::from_column) {
             Some(Role::Inbox) => roles.inbox = Some(id),
             Some(Role::Archive) => roles.archive = Some(id),

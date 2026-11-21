@@ -41,7 +41,7 @@ pub enum Change {
     RestoreMailboxes(Vec<MailboxId>),
     /// Undo a particular recording. The engine owns the inverse and validates its target.
     Undo(OperationId),
-    /// Stars or unstars: membership of the mailbox with the Starred role. Only on
+    /// Stars or unstars, clearing colored-star memberships when unstarring. Only on
     /// providers with labels; folder providers keep stars as a flag, not a folder.
     SetStarred(bool),
     /// Applies a label: a mailbox without a role. Only on providers with labels.
@@ -90,6 +90,8 @@ pub(crate) struct RoleMailboxes {
     pub trash: Option<MailboxId>,
     pub spam: Option<MailboxId>,
     pub starred: Option<MailboxId>,
+    /// Color variants removed together with the Starred role when unstarring.
+    pub colored_stars: BTreeSet<MailboxId>,
     /// Mailboxes with any other role (Sent, Drafts, All) or a kind (categories, colored
     /// stars). They are the provider's own, never labels a person applies.
     pub other_roles: BTreeSet<MailboxId>,
@@ -113,6 +115,7 @@ impl RoleMailboxes {
     pub fn is_starred(&self, membership: &BTreeSet<MailboxId>) -> bool {
         self.starred
             .is_some_and(|starred| membership.contains(&starred))
+            || !self.colored_stars.is_disjoint(membership)
     }
 
     /// Whether `mailbox` is a label: a mailbox without a role.
@@ -195,7 +198,13 @@ pub(crate) fn plan(
         }
         Change::SetStarred(starred) => {
             let mailbox = roles.starred.ok_or(Error::OrganizeUnavailable)?;
-            labelled(before, model, mailbox, *starred)?
+            let mut after = labelled(before, model, mailbox, *starred)?;
+            if !starred {
+                after
+                    .membership
+                    .retain(|id| !roles.colored_stars.contains(id));
+            }
+            after
         }
         Change::MoveToMailbox(mailbox) => {
             if !roles.is_label(*mailbox) {
@@ -423,6 +432,7 @@ mod tests {
         trash: Some(TRASH),
         spam: Some(SPAM),
         starred: Some(STARRED),
+        colored_stars: BTreeSet::new(),
         other_roles: BTreeSet::new(),
     };
     const FOLDER_ROLES: RoleMailboxes = RoleMailboxes {
@@ -431,6 +441,7 @@ mod tests {
         trash: Some(TRASH),
         spam: Some(SPAM),
         starred: None,
+        colored_stars: BTreeSet::new(),
         other_roles: BTreeSet::new(),
     };
 

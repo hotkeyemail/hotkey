@@ -92,7 +92,13 @@ async fn resolve_selection(
     )
     .fetch_all(reader)
     .await?;
-    let is_label = |label: &LabelRow| label.role.is_none() && label.kind.is_none();
+    let is_label = |label: &LabelRow| {
+        label.role.is_none()
+            && matches!(
+                MailboxKind::from_column(label.kind.as_deref()),
+                MailboxKind::Label
+            )
+    };
     let selection = match listed {
         ListedMailbox::Inbox => match roles.inbox {
             Some(inbox) => Selection {
@@ -114,7 +120,7 @@ async fn resolve_selection(
                     },
                     None => Selection::empty(),
                 },
-                _ if label.role.is_none() && label.kind.is_none() => Selection {
+                _ if is_label(label) => Selection {
                     members: labels
                         .iter()
                         .filter(|other| is_label(other) && in_folder(&other.name, &label.name))
