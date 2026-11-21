@@ -618,6 +618,41 @@ permission, delivery and installed-app registration checks are still open. Perfo
 monitoring session and stops/clears when disabled. The old Labs copy claiming that
 persisted toggles reset on quit has been corrected.
 
+## Updater service checks — 2026-11-21
+
+`apps/updater` (`hotkey-updater`) is a standalone HTTP service. Local commands,
+configuration, proxy requirements and the synthetic manifest are in its
+[runbook](../apps/updater/README.md); the desktop client contract and release
+checklist are in [the design](update-server-design.md).
+
+Passed in the existing update-server thread worktree on macOS arm64:
+
+- Root `bun run verify`: formatting, strict Biome, workspace Clippy with warnings
+  denied, locked Cargo tests, 280 frontend tests, generated binding drift,
+  workspace Cargo checks and TypeScript. Existing opt-in live/provider/Keychain
+  and storage measurement tests remain ignored. Biome printed an existing
+  informational `useIndexOf` suggestion in desktop drafts; it did not fail.
+- Final `cargo test --locked -p hotkey-updater`: 21 passing tests, including
+  intermediate upgrade routing, nightly-to-stable ordering, withdrawal, bounded
+  manifest validation, stale/unavailable responses, failed refresh preservation,
+  sequential polling recovery/cancellation and a real loopback HTTP response.
+- Final `cargo clippy --locked -p hotkey-updater --all-targets -- -D warnings`
+  and `cargo build --locked -p hotkey-updater`.
+- Binary smoke with a synthetic unavailable HTTPS source on loopback: `/healthz`
+  returned 200; `/readyz` and update checks returned 503 with `no-store`; stdout
+  was empty and stderr contained only the fixed fetch-failure category; SIGTERM
+  exited successfully within five seconds. No production source or artifact used.
+- Staged diff and Cargo.lock review: only the intended service, rename and docs;
+  four new registry crates and no existing dependency version changes.
+
+Not run: Linux service/proxy acceptance, a successful real HTTPS manifest fetch,
+production deployment, native desktop update/channel/key rotation behavior,
+prerelease macOS launch/notarization, migration recovery, or real signed-artifact
+updates. Paid Apple membership and the desktop updater are separate prerequisites.
+The dependency review was targeted, not a full graph/system-library security audit.
+No native keyboard, composing, accessibility, HTML isolation or performance
+acceptance is claimed by this server change.
+
 ## Glyphs sender icon server — 2026-11-21
 
 `apps/glyphs` is a workspace member, so the root Cargo checks cover it, and `bun run test`
