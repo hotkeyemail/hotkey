@@ -148,7 +148,7 @@ impl Drop for TemporaryFile {
 /// filesystem refuses, and [`FileError::CommitUncertain`] when the directory could not
 /// be synchronized after the rename.
 pub fn write(path: &Path, contents: &str) -> Result<FileStamp, FileError> {
-    write_bytes(path, contents.as_bytes(), MAX_BYTES)
+    write_bytes(path, contents.as_bytes(), MAX_BYTES, true)
 }
 
 /// The most bytes [`backup`] copies. A file the app refused for its size may still be
@@ -177,14 +177,29 @@ pub fn backup(path: &Path) -> Result<bool, FileError> {
     let name = path.file_name().ok_or(FileError::Unavailable)?;
     let mut copy_name = name.to_os_string();
     copy_name.push(".bak");
-    write_bytes(&path.with_file_name(copy_name), &bytes, MAX_BACKUP_BYTES).map(|_| true)
+    let destination = path.with_file_name(copy_name);
+    if fs::symlink_metadata(&destination).is_ok_and(|metadata| metadata.file_type().is_symlink()) {
+        return Err(FileError::Unavailable);
+    }
+    // Never resolve the backup destination: a racing symlink is replaced by rename,
+    // rather than followed back into the source.
+    write_bytes(&destination, &bytes, MAX_BACKUP_BYTES, false).map(|_| true)
 }
 
-fn write_bytes(path: &Path, contents: &[u8], limit: usize) -> Result<FileStamp, FileError> {
+fn write_bytes(
+    path: &Path,
+    contents: &[u8],
+    limit: usize,
+    follow_links: bool,
+) -> Result<FileStamp, FileError> {
     if contents.len() > limit {
         return Err(FileError::TooLarge);
     }
-    let target = resolve(path)?;
+    let target = if follow_links {
+        resolve(path)?
+    } else {
+        path.to_path_buf()
+    };
     let existing = regular_file(&target)?;
     let directory = target.parent().ok_or(FileError::Unavailable)?;
     let name = target.file_name().ok_or(FileError::Unavailable)?;
@@ -237,6 +252,22 @@ mod tests {
 
     fn text(path: &Path) -> Option<String> {
         read(path).expect("read").map(|contents| contents.text)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_backup_symlink_cannot_redirect_the_backup_into_the_source() {
+        let dir = TestDirectory::new();
+        let source = dir.path().join("config.toml");
+        let backup_path = dir.path().join("config.toml.bak");
+        fs::write(&source, "original").expect("fixture");
+        std::os::unix::fs::symlink(&source, &backup_path).expect("link");
+        assert_eq!(backup(&source), Err(FileError::Unavailable));
+        assert_eq!(text(&source).as_deref(), Some("original"));
+        fs::remove_file(&backup_path).expect("remove link");
+        fs::write(&backup_path, "old backup").expect("regular backup");
+        assert_eq!(backup(&source), Ok(true));
+        assert_eq!(text(&backup_path).as_deref(), Some("original"));
     }
 
     #[test]
