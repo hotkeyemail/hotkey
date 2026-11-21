@@ -36,7 +36,9 @@ wrong User-Agent, `429` over the rate limit, and `503` for a transient failure. 
 
 Behind a reverse proxy, every request arrives from the proxy's address. Set
 `GLYPHS_TRUSTED_PROXY_HEADER` (for example `X-Forwarded-For`, whose last value the proxy
-appends) or the rate limit will treat all clients as one.
+appends) or the rate limit will treat all clients as one. When enabled, the public listener
+must accept connections only from the trusted TLS proxy (use loopback or firewall
+isolation). Direct clients can spoof this header and bypass per-client limits.
 
 ## Configuration
 
@@ -51,7 +53,7 @@ users on the host.
 | `GLYPHS_OPS_TOKEN` | none | Bearer token for `/metrics`, at least 16 characters. **Required** for a non-loopback ops address; the server refuses to start without it. |
 | `GLYPHS_CLIENT_PRODUCT` | `Hotkey Email/` | Required `User-Agent` prefix. Forks change it. |
 | `GLYPHS_CONTACT_URL` | none | Shown in the outbound `User-Agent`. |
-| `GLYPHS_TRUSTED_PROXY_HEADER` | none | Header whose last value is the client address, when behind a trusted proxy. |
+| `GLYPHS_TRUSTED_PROXY_HEADER` | none | Header whose last value is the client address. Requires public-listener isolation so only the trusted TLS proxy can connect. |
 | `GLYPHS_DNS_SERVERS` | system | Comma-separated resolver addresses. |
 | `GLYPHS_CACHE_MAX_ENTRIES`, `GLYPHS_CACHE_MAX_MB` | 50,000, 256 | Bounds of each in-memory cache. |
 | `GLYPHS_RATE_PER_MINUTE`, `GLYPHS_RATE_TRACKED_CLIENTS` | 120, 100,000 | Per-client limit. |
