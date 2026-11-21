@@ -484,7 +484,8 @@ async fn starred_unread_counts_deduplicate_threads_across_all_star_memberships()
             .await?;
         assert_eq!(unread.total, expected);
         if expected == 4 {
-            test.engine
+            let outcome = test
+                .engine
                 .execute(Command {
                     target: MessageTarget {
                         account_id: ACCOUNT,
@@ -493,6 +494,7 @@ async fn starred_unread_counts_deduplicate_threads_across_all_star_memberships()
                     change: Change::SetUnread(false),
                 })
                 .await?;
+            assert!(matches!(outcome, Outcome::Recorded { .. }));
         }
     }
     Ok(())
