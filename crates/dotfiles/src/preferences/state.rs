@@ -23,7 +23,7 @@ pub struct State {
 pub struct StateStore {
     path: PathBuf,
     saved: Mutex<State>,
-    /// Serializes writes; `true` requires disk reconciliation before the next mutation.
+    /// Serializes writes; `true` requires reconciliation and a durable replacement.
     writing: Mutex<bool>,
 }
 
@@ -49,9 +49,9 @@ impl StateStore {
 
     pub fn remember_account(&self, account_id: Option<u32>) -> Result<(), PreferencesError> {
         let mut reconcile = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
-        self.reconcile(&mut reconcile)?;
+        self.reconcile(*reconcile)?;
         let current = self.current();
-        if current.last_viewed_account_id == account_id {
+        if current.last_viewed_account_id == account_id && !*reconcile {
             return Ok(());
         }
         self.write(
@@ -70,7 +70,7 @@ impl StateStore {
         collapsed: bool,
     ) -> Result<(), PreferencesError> {
         let mut reconcile = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
-        self.reconcile(&mut reconcile)?;
+        self.reconcile(*reconcile)?;
         let current = self.current();
         let mut collapsed_accounts = current.collapsed_accounts.clone();
         match (collapsed_accounts.binary_search(&account_id), collapsed) {
@@ -78,7 +78,8 @@ impl StateStore {
             (Ok(position), false) => {
                 collapsed_accounts.remove(position);
             }
-            _ => return Ok(()),
+            _ if !*reconcile => return Ok(()),
+            _ => {}
         }
         self.write(
             State {
@@ -91,11 +92,12 @@ impl StateStore {
     }
 
     /// Reconciles an uncertain replacement before accepting any later mutation.
-    fn reconcile(&self, needed: &mut bool) -> Result<(), PreferencesError> {
-        if *needed {
+    fn reconcile(&self, needed: bool) -> Result<(), PreferencesError> {
+        if needed {
             let state = read_saved(&self.path).ok_or(PreferencesError::Unavailable)?;
             *self.saved.lock().unwrap_or_else(PoisonError::into_inner) = state;
-            *needed = false;
+            // Reading reconciles values, but only a durable replacement settles the
+            // uncertain commit. A repeated same-value request must persist it too.
         }
         Ok(())
     }
@@ -118,6 +120,7 @@ impl StateStore {
             return Err(error.into());
         }
         *self.saved.lock().unwrap_or_else(PoisonError::into_inner) = state;
+        *reconcile = false;
         Ok(())
     }
 }
@@ -156,6 +159,80 @@ mod tests {
             },
         );
         assert_eq!(result, Err(PreferencesError::CommitUncertain));
+    }
+
+    #[test]
+    fn a_repeated_account_request_makes_an_uncertain_commit_durable() {
+        let dir = TestDirectory::new();
+        let store = StateStore::open(path(&dir));
+        uncertain_account_write(&store);
+        assert!(*store.writing.lock().expect("lock"));
+        let old_time =
+            std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000);
+        fs::File::options()
+            .write(true)
+            .open(path(&dir))
+            .expect("open")
+            .set_modified(old_time)
+            .expect("old mtime");
+        store
+            .remember_account(Some(7))
+            .expect("retry replacement and sync");
+        assert_ne!(
+            fs::metadata(path(&dir))
+                .expect("metadata")
+                .modified()
+                .expect("mtime"),
+            old_time
+        );
+        assert!(!*store.writing.lock().expect("lock"));
+        assert_eq!(
+            StateStore::open(path(&dir))
+                .current()
+                .last_viewed_account_id,
+            Some(7)
+        );
+    }
+
+    #[test]
+    fn a_failed_replacement_keeps_the_uncertain_commit_pending() {
+        let dir = TestDirectory::new();
+        let store = StateStore::open(path(&dir));
+        uncertain_account_write(&store);
+        {
+            let mut pending = store.writing.lock().expect("lock");
+            store.reconcile(*pending).expect("read committed values");
+            assert!(*pending, "reading does not prove durability");
+            assert_eq!(
+                store.write(store.current(), &mut pending, |_, _| Err(
+                    file::FileError::WriteFailed
+                )),
+                Err(PreferencesError::WriteFailed)
+            );
+            assert!(
+                *pending,
+                "failed replacement does not clear the pending commit"
+            );
+        }
+        store.remember_account(Some(7)).expect("retry");
+        assert!(!*store.writing.lock().expect("lock"));
+    }
+
+    #[test]
+    fn a_no_op_sidebar_request_also_settles_an_uncertain_commit() {
+        let dir = TestDirectory::new();
+        let store = StateStore::open(path(&dir));
+        uncertain_account_write(&store);
+        store
+            .set_account_collapsed(2, false)
+            .expect("retry replacement and sync");
+        assert!(!*store.writing.lock().expect("lock"));
+        assert_eq!(
+            StateStore::open(path(&dir))
+                .current()
+                .last_viewed_account_id,
+            Some(7)
+        );
     }
 
     #[test]
