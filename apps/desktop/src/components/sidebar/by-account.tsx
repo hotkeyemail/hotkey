@@ -20,6 +20,8 @@ type ByAccountProps = {
   viewedAccountId: number | null;
   /** The mailbox being shown, or `undefined` for the Inbox. */
   mailboxId: number | undefined;
+  /** The folder being shown by path, when it has no mailbox of its own. */
+  folder: string | undefined;
   inInbox: boolean;
   inDrafts: boolean;
 };
@@ -32,6 +34,7 @@ export function SidebarByAccount({
   accounts,
   viewedAccountId,
   mailboxId,
+  folder,
   inInbox,
   inDrafts,
 }: ByAccountProps) {
@@ -60,6 +63,7 @@ export function SidebarByAccount({
               <SidebarMailboxes
                 account={account}
                 mailboxId={viewed ? mailboxId : undefined}
+                folder={viewed ? folder : undefined}
                 inInbox={viewed && inInbox}
                 inDrafts={viewed && inDrafts}
               />

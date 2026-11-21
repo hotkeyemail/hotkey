@@ -1,7 +1,12 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { InboxRoute } from "../components/inbox";
-import { conversationPageQuery, type ListScope, unifiedScope } from "../lib/conversations";
+import {
+  categoryScope,
+  conversationPageQuery,
+  type ListScope,
+  unifiedScope,
+} from "../lib/conversations";
 import { isMailboxUnavailable } from "../lib/error";
 import { accountsQuery, NEWEST_PAGE, pagePositionFromSearch } from "../lib/mail";
 import { mailboxesQuery } from "../lib/mailboxes";
@@ -48,6 +53,8 @@ export const Route = createFileRoute("/_app/")({
   loaderDeps: ({ search }) => ({
     account: search.account,
     mailbox: search.mailbox,
+    folder: search.folder,
+    category: search.category,
     unified: search.unified,
     page: search.page ?? NEWEST_PAGE,
     q: search.q,
@@ -66,19 +73,28 @@ export const Route = createFileRoute("/_app/")({
     if (accountId === undefined) {
       return null;
     }
-    // A merged view is one role of every account; it has no mailbox of its own and does not
-    // change which account was viewed last.
-    const unified = deps.mailbox === undefined ? deps.unified : undefined;
-    if (unified === undefined) {
+    // A merged view is one role or one inbox category of every account; it has no mailbox of
+    // its own and does not change which account was viewed last. A mailbox or folder named
+    // beside it wins.
+    const named = deps.mailbox !== undefined || deps.folder !== undefined;
+    const unified = named ? undefined : deps.unified;
+    const category = named || unified !== undefined ? undefined : deps.category;
+    const folder = deps.mailbox === undefined ? deps.folder : undefined;
+    if (unified === undefined && category === undefined) {
       rememberViewedAccount(queryClient, accountId);
     }
     const mailboxes = queryClient.prefetchQuery(mailboxesQuery(accountId));
-    const scope: ListScope =
-      unified === undefined
-        ? { kind: "mailbox", accountId, mailboxId: deps.mailbox }
-        : unifiedScope(unified);
+    let scope: ListScope = { kind: "mailbox", accountId, mailboxId: deps.mailbox };
+    if (unified !== undefined) {
+      scope = unifiedScope(unified);
+    } else if (category !== undefined) {
+      scope = categoryScope(category);
+    } else if (folder !== undefined) {
+      scope = { kind: "folder", accountId, path: folder };
+    }
+    const merged = unified !== undefined || category !== undefined;
     let mailAvailable = true;
-    if (deps.q !== undefined && unified === undefined) {
+    if (deps.q !== undefined && !merged) {
       // A failed search is explained inside the screen, next to the search box, so
       // it is only warmed here; the person keeps their query and can edit it.
       await Promise.all([
@@ -98,10 +114,12 @@ export const Route = createFileRoute("/_app/")({
     return {
       accountId,
       mailboxId: deps.mailbox,
+      folder,
+      category,
       unified,
       page: deps.page,
       // Search covers one account at a time, so a merged view has none.
-      searchText: unified === undefined ? deps.q : undefined,
+      searchText: merged ? undefined : deps.q,
       unreadOnly: deps.unread,
       // The account's store failed to open: the screen explains it in place, beside the
       // sidebar, instead of replacing the whole workspace with the route error.

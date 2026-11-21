@@ -103,11 +103,16 @@ export function AppShell() {
   const pathname = useLocation().pathname;
   const inInbox = pathname === "/";
   const inDrafts = pathname === "/drafts";
-  // A role merged across accounts has no mailbox of its own, so a mailbox in the address wins.
-  const unified = inInbox && search.mailbox === undefined ? search.unified : undefined;
+  // A role or category merged across accounts has no mailbox of its own, so a mailbox or folder in
+  // the address wins.
+  const named = search.mailbox !== undefined || search.folder !== undefined;
+  const unified = inInbox && !named ? search.unified : undefined;
+  const category = inInbox && !named && unified === undefined ? search.category : undefined;
+  const folder = search.mailbox === undefined ? search.folder : undefined;
   const { sidebarLayout } = useUiPreferences();
   const navigate = useNavigate();
-  const mergedViewInAccountLayout = sidebarLayout === "accounts" && unified !== undefined;
+  const mergedViewInAccountLayout =
+    sidebarLayout === "accounts" && (unified !== undefined || category !== undefined);
   // Only the grouped layout lists merged views, so leaving it returns to the viewed account.
   useEffect(() => {
     if (mergedViewInAccountLayout) {
@@ -148,6 +153,8 @@ export function AppShell() {
                 accounts={accounts}
                 viewedAccount={account}
                 mailboxId={search.mailbox}
+                folder={folder}
+                category={category}
                 unified={unified}
                 inInbox={inInbox}
                 inDrafts={inDrafts}

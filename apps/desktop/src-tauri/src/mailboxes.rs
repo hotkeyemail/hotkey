@@ -4,7 +4,7 @@
 //! Starred, Sent, ...); the rest are the account's own labels or folders.
 use std::sync::Arc;
 
-use hotkey_engine::{AccountId, Engine, MailboxId, PageRequest, Role};
+use hotkey_engine::{AccountId, Category, Engine, MailboxId, PageRequest, Role, StarColor};
 use hotkey_mail::MailRuntime;
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -55,6 +55,94 @@ impl From<MailboxRole> for Role {
     }
 }
 
+/// The inbox tabs a provider exposes as labels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum MailboxCategory {
+    Personal,
+    Social,
+    Promotions,
+    Updates,
+    Forums,
+}
+
+impl From<Category> for MailboxCategory {
+    fn from(category: Category) -> Self {
+        match category {
+            Category::Personal => Self::Personal,
+            Category::Social => Self::Social,
+            Category::Promotions => Self::Promotions,
+            Category::Updates => Self::Updates,
+            Category::Forums => Self::Forums,
+        }
+    }
+}
+
+impl From<MailboxCategory> for Category {
+    fn from(category: MailboxCategory) -> Self {
+        match category {
+            MailboxCategory::Personal => Self::Personal,
+            MailboxCategory::Social => Self::Social,
+            MailboxCategory::Promotions => Self::Promotions,
+            MailboxCategory::Updates => Self::Updates,
+            MailboxCategory::Forums => Self::Forums,
+        }
+    }
+}
+
+/// The color of a star.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum MailboxStarColor {
+    Yellow,
+    Orange,
+    Red,
+    Purple,
+    Blue,
+    Green,
+}
+
+impl From<StarColor> for MailboxStarColor {
+    fn from(color: StarColor) -> Self {
+        match color {
+            StarColor::Yellow => Self::Yellow,
+            StarColor::Orange => Self::Orange,
+            StarColor::Red => Self::Red,
+            StarColor::Purple => Self::Purple,
+            StarColor::Blue => Self::Blue,
+            StarColor::Green => Self::Green,
+        }
+    }
+}
+
+/// What a mailbox without a role is: the person's own label or one of the provider's
+/// bookkeeping labels, which the interface presents with its own icon and color.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum MailboxKind {
+    Label,
+    Category { category: MailboxCategory },
+    Star { color: MailboxStarColor },
+    Important,
+    Chat,
+}
+
+impl From<hotkey_engine::MailboxKind> for MailboxKind {
+    fn from(kind: hotkey_engine::MailboxKind) -> Self {
+        match kind {
+            hotkey_engine::MailboxKind::Label => Self::Label,
+            hotkey_engine::MailboxKind::Category(category) => Self::Category {
+                category: category.into(),
+            },
+            hotkey_engine::MailboxKind::Star(color) => Self::Star {
+                color: color.into(),
+            },
+            hotkey_engine::MailboxKind::Important => Self::Important,
+            hotkey_engine::MailboxKind::Chat => Self::Chat,
+        }
+    }
+}
+
 /// A label or folder name is the person's own text: no `Debug`.
 #[derive(PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -63,6 +151,9 @@ pub struct Mailbox {
     name: String,
     /// `None` for the account's own labels and folders.
     role: Option<MailboxRole>,
+    kind: MailboxKind,
+    /// The provider's color for the label, as `#rrggbb`.
+    color: Option<String>,
 }
 
 impl From<hotkey_engine::Mailbox> for Mailbox {
@@ -71,6 +162,8 @@ impl From<hotkey_engine::Mailbox> for Mailbox {
             id: mailbox.id.0,
             name: mailbox.name,
             role: mailbox.role.map(MailboxRole::from),
+            kind: mailbox.kind.into(),
+            color: mailbox.color,
         }
     }
 }

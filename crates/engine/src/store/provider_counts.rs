@@ -1,6 +1,6 @@
 //! Provider counts with the local outbox projected at conversation granularity.
 //! Cached in memory: restart/offline falls back to local counts until refreshed.
-use super::{AccountStore, StoreError};
+use super::{AccountStore, StoreError, mailboxes::role_mailboxes};
 use crate::provider::RemoteMailboxCounts;
 use crate::{MailboxId, SyncCoverage};
 impl AccountStore {
@@ -45,8 +45,17 @@ impl AccountStore {
         if cached.is_empty() || self.sync_coverage().await? == SyncCoverage::Complete {
             return Ok(Vec::new());
         }
+        let roles = {
+            let mut reader = self.readers.acquire().await?;
+            role_mailboxes(&mut reader).await?
+        };
         let mut projected = Vec::with_capacity(cached.len());
         for (mailbox, total) in cached {
+            // A provider's ordinary Starred count does not describe the union with
+            // colored stars. Keep the local distinct count, as conversation lists do.
+            if roles.starred == Some(mailbox) && !roles.colored_stars.is_empty() {
+                continue;
+            }
             if let Some(count) = self.projected_count(mailbox, true, total).await? {
                 projected.push((mailbox, count));
             }

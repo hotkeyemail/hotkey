@@ -55,6 +55,7 @@ fn mailbox(name: &str, role: Option<Role>, provider_ref: &str) -> NewMailbox {
         name: name.into(),
         role,
         provider_ref: Some(provider_ref.into()),
+        ..NewMailbox::default()
     }
 }
 
@@ -124,6 +125,7 @@ async fn mailboxes_are_matched_by_provider_reference_or_role() -> TestResult {
                 name: "Inbox".into(),
                 role: Some(Role::Inbox),
                 provider_ref: None,
+                ..NewMailbox::default()
             },
         ])
         .await?;
@@ -1086,5 +1088,189 @@ async fn a_failed_thread_edit_leaves_no_receipts_or_projection() -> TestResult {
             .iter()
             .all(|message| message.state.unread)
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn unstarring_removes_color_membership_locally_and_from_the_provider_batch() -> TestResult {
+    use crate::{MailboxKind, StarColor, provider::RemoteDelta};
+    let directory = DisposableDirectory::new("unstar-color")?;
+    let (store, [inbox, _, projects]) = labelled_store(&directory.0).await?;
+    let ids = store
+        .add_mailboxes(&[
+            mailbox("Starred", Some(Role::Starred), "STARRED"),
+            NewMailbox {
+                kind: MailboxKind::Star(StarColor::Red),
+                ..mailbox("Red", None, "RED_STAR")
+            },
+        ])
+        .await?;
+    let (starred, red) = (ids[0], ids[1]);
+    for (reference, membership) in [
+        ("abc", vec![inbox, projects, starred, red]),
+        ("def", vec![inbox, projects, red]),
+    ] {
+        let id = store
+            .add_messages(&[located(1, &membership, reference)])
+            .await?[0];
+        assert!(store.message(id).await?.ok_or("message")?.state.starred);
+        store
+            .record(id, &Change::SetStarred(false), MembershipModel::Labels)
+            .await?;
+        let after = store.message(id).await?.ok_or("message")?;
+        assert!(!after.state.starred);
+        assert_eq!(after.mailboxes, [inbox, projects]);
+        let batch = store
+            .prepare_push(MembershipModel::Labels)
+            .await?
+            .ok_or("batch")?;
+        let remote = batch.remote.as_ref().ok_or("remote batch")?;
+        assert!(
+            remote
+                .deltas
+                .contains(&RemoteDelta::RemoveMailbox("RED_STAR".into()))
+        );
+        if membership.contains(&starred) {
+            assert!(
+                remote
+                    .deltas
+                    .contains(&RemoteDelta::RemoveMailbox("STARRED".into()))
+            );
+        }
+        store
+            .finish_push(
+                batch,
+                crate::provider::ApplyResult::Applied,
+                MembershipModel::Labels,
+            )
+            .await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn unknown_stored_kinds_still_list_as_labels_with_descendants() -> TestResult {
+    use super::{ConversationWalk, ListedMailbox};
+    let directory = DisposableDirectory::new("unknown-folder-kind")?;
+    let (store, [inbox, _, projects]) = labelled_store(&directory.0).await?;
+    let child = store
+        .add_mailboxes(&[mailbox("Projects/Acme", None, "Label_2")])
+        .await?[0];
+    store.add_messages(&[message(1, &[inbox, child])]).await?;
+    {
+        let mut writer = store.writer.lock().await;
+        sqlx::query("UPDATE mailboxes SET kind = 'future-kind' WHERE mailbox_id IN (?, ?)")
+            .bind(i64::from(projects.0))
+            .bind(i64::from(child.0))
+            .execute(super::open_writer(&mut writer)?)
+            .await?;
+    }
+    for listed in [
+        ListedMailbox::Specific(projects),
+        ListedMailbox::Folder("Projects".into()),
+    ] {
+        let page = store
+            .conversations(
+                &listed,
+                ConversationWalk::OlderThan {
+                    received_at: i64::MAX,
+                    message_id: i64::MAX,
+                },
+                false,
+                20,
+            )
+            .await?
+            .ok_or("folder")?;
+        assert_eq!(page.total, 1);
+        assert_eq!(page.records.len(), 1);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn upgraded_unclassified_targets_are_refused_until_mailbox_sync() -> TestResult {
+    let directory = DisposableDirectory::new("unclassified-labels")?;
+    let options = sqlx::sqlite::SqliteConnectOptions::new()
+        .filename(directory.0.join(DATABASE_FILE))
+        .create_if_missing(true);
+    let mut legacy = SqliteConnection::connect_with(&options).await?;
+    MIGRATOR.run_direct(Some(19), &mut legacy, false).await?;
+    // Both are NULL-kind in an older database; only the adapter can classify them.
+    sqlx::query("INSERT INTO mailboxes (name, provider_ref) VALUES ('Social', 'CATEGORY_SOCIAL'), ('Clients', 'Label_1')")
+        .execute(&mut legacy).await?;
+    legacy.close().await?;
+    let store = AccountStore::open(&directory.0).await?;
+    let mailboxes = store.mailboxes().await?;
+    let social = mailboxes
+        .iter()
+        .find(|mailbox| mailbox.name == "Social")
+        .ok_or("category")?
+        .id;
+    let clients = mailboxes
+        .iter()
+        .find(|mailbox| mailbox.name == "Clients")
+        .ok_or("label")?
+        .id;
+    let message = store.add_messages(&[message(1, &[social])]).await?[0];
+    for target in [social, clients] {
+        for change in [Change::AddLabel(target), Change::MoveToMailbox(target)] {
+            assert!(matches!(
+                store
+                    .record(message, &change, MembershipModel::Labels)
+                    .await,
+                Err(Error::OrganizeUnavailable)
+            ));
+        }
+    }
+    store
+        .add_mailboxes(&[
+            NewMailbox {
+                kind: crate::MailboxKind::Category(crate::Category::Social),
+                ..mailbox("Social", None, "CATEGORY_SOCIAL")
+            },
+            mailbox("Clients", None, "Label_1"),
+        ])
+        .await?;
+    assert!(
+        store
+            .record(message, &Change::AddLabel(clients), MembershipModel::Labels)
+            .await?
+            .is_some()
+    );
+    assert!(matches!(
+        store
+            .record(message, &Change::AddLabel(social), MembershipModel::Labels)
+            .await,
+        Err(Error::OrganizeUnavailable)
+    ));
+    Ok(())
+}
+
+#[tokio::test]
+async fn ordinary_provider_counts_do_not_override_the_colored_star_union() -> TestResult {
+    let directory = DisposableDirectory::new("starred-provider-count")?;
+    let (store, [inbox, ..]) = labelled_store(&directory.0).await?;
+    let star = store
+        .add_mailboxes(&[mailbox("Starred", Some(Role::Starred), "STARRED")])
+        .await?[0];
+    let counts = crate::provider::RemoteMailboxCounts {
+        messages: 100,
+        messages_unread: 30,
+        conversations: Some(40),
+        conversations_unread: Some(20),
+    };
+    store.set_provider_counts(inbox, counts);
+    store.set_provider_counts(star, counts);
+    assert_eq!(
+        store.provider_unread_conversations().await?,
+        [(inbox, 20), (star, 20)]
+    );
+    store
+        .add_mailboxes(&[NewMailbox {
+            kind: crate::MailboxKind::Star(crate::StarColor::Red),
+            ..mailbox("Red", None, "RED_STAR")
+        }])
+        .await?;
+    assert_eq!(store.provider_unread_conversations().await?, [(inbox, 20)]);
     Ok(())
 }

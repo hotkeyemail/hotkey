@@ -9,7 +9,7 @@ import {
 } from "@hotkey/ui/icons";
 import type { ListEntry, Listing } from "../../lib/conversations";
 import { describeSearchCoverage, MAX_SEARCH_TEXT_LENGTH, useSearchDraft } from "../../lib/search";
-import type { PagePosition } from "../../lib/tauri/generated/bindings";
+import type { MailboxStarColor, PagePosition } from "../../lib/tauri/generated/bindings";
 import { useShortcuts } from "../shortcuts/provider";
 import { messageTime, senderName } from "./presentation";
 
@@ -26,6 +26,8 @@ type MailboxProps = {
   selected: ListEntry | undefined;
   /** Names the account of a row. Given only where rows of several accounts are mixed. */
   accountLabelFor?: (accountId: number) => string | undefined;
+  /** The color of a row's star, when the message carries a colored star. */
+  starColorFor?: (entry: ListEntry) => MailboxStarColor | undefined;
   /** Why search is unavailable in this view, if it is. */
   searchUnavailable?: string;
   /** What the list is searching for, or `undefined` while it shows the mailbox. */
@@ -56,6 +58,7 @@ export function Mailbox({
   entries,
   selected,
   accountLabelFor,
+  starColorFor,
   searchUnavailable,
   searchText,
   searchFor,
@@ -200,6 +203,7 @@ export function Mailbox({
               key={entry.key}
               entry={entry}
               accountLabel={accountLabelFor?.(entry.accountId)}
+              starColor={starColorFor?.(entry)}
               selected={entry.key === selected?.key}
               select={setSelectedKey}
             />
@@ -249,6 +253,8 @@ type MessageRowProps = {
   entry: ListEntry;
   /** The account's name, when rows of several accounts share the list. */
   accountLabel: string | undefined;
+  /** The color of the message's star; a plain star when absent. */
+  starColor: MailboxStarColor | undefined;
   selected: boolean;
   select: (key: string) => void;
 };
@@ -258,7 +264,7 @@ type MessageRowProps = {
  * so the unread, starred and message-count states are spoken as words rather than shown only
  * as a dot, an icon and a number. The row shows the conversation's newest message.
  */
-function MessageRow({ entry, accountLabel, selected, select }: MessageRowProps) {
+function MessageRow({ entry, accountLabel, starColor, selected, select }: MessageRowProps) {
   const item = entry.message;
   const unread = entry.unreadCount > 0;
   function selectFromKeyboard(event: React.KeyboardEvent<HTMLDivElement>) {
@@ -298,10 +304,17 @@ function MessageRow({ entry, accountLabel, selected, select }: MessageRowProps) 
       </div>
       <div className="row-subject">
         {item.subject}
-        {item.starred && (
+        {/* A colored star shows even if the provider did not also mark the message starred. */}
+        {(item.starred || starColor) && (
           <>
-            <Star size={12} fill="currentColor" aria-hidden="true" />
-            <span className="sr-only">, starred</span>
+            <Star
+              size={12}
+              fill="currentColor"
+              aria-hidden="true"
+              className={starColor ? "star-colored" : undefined}
+              data-star-color={starColor}
+            />
+            <span className="sr-only">{starColor ? `, starred ${starColor}` : ", starred"}</span>
           </>
         )}
       </div>

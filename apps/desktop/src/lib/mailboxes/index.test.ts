@@ -36,20 +36,62 @@ beforeEach(() => {
   handle = async () => ({ messages: [], total: 0 });
 });
 
-const inbox: Mailbox = { id: 1, name: "INBOX", role: "inbox" };
-const trash: Mailbox = { id: 2, name: "Trash", role: "trash" };
-const sent: Mailbox = { id: 3, name: "Sent Mail", role: "sent" };
-const starred: Mailbox = { id: 4, name: "Starred", role: "starred" };
-const allMail: Mailbox = { id: 5, name: "All Mail", role: "all" };
-const spam: Mailbox = { id: 6, name: "Spam", role: "spam" };
-const receipts: Mailbox = { id: 7, name: "Receipts", role: null };
-const banking: Mailbox = { id: 8, name: "Banking", role: null };
+const inbox: Mailbox = {
+  id: 1,
+  name: "INBOX",
+  role: "inbox",
+  kind: { kind: "label" },
+  color: null,
+};
+const trash: Mailbox = {
+  id: 2,
+  name: "Trash",
+  role: "trash",
+  kind: { kind: "label" },
+  color: null,
+};
+const sent: Mailbox = {
+  id: 3,
+  name: "Sent Mail",
+  role: "sent",
+  kind: { kind: "label" },
+  color: null,
+};
+const starred: Mailbox = {
+  id: 4,
+  name: "Starred",
+  role: "starred",
+  kind: { kind: "label" },
+  color: null,
+};
+const allMail: Mailbox = {
+  id: 5,
+  name: "All Mail",
+  role: "all",
+  kind: { kind: "label" },
+  color: null,
+};
+const spam: Mailbox = { id: 6, name: "Spam", role: "spam", kind: { kind: "label" }, color: null };
+const receipts: Mailbox = {
+  id: 7,
+  name: "Receipts",
+  role: null,
+  kind: { kind: "label" },
+  color: null,
+};
+const banking: Mailbox = {
+  id: 8,
+  name: "Banking",
+  role: null,
+  kind: { kind: "label" },
+  color: null,
+};
 
 function placeName(place: NavigationPlace): string {
   return place.kind === "drafts" ? "drafts" : (place.mailbox.role ?? place.mailbox.name);
 }
 
-test("navigation lists role mailboxes in a fixed order and labels by name", () => {
+test("navigation lists role mailboxes in a fixed order, leaving labels to the folder tree", () => {
   const navigation = mailboxNavigation([
     inbox,
     trash,
@@ -69,21 +111,25 @@ test("navigation lists role mailboxes in a fixed order and labels by name", () =
     "spam",
     "trash",
   ]);
-  expect(navigation.labels.map((mailbox) => mailbox.name)).toEqual(["Banking", "Receipts"]);
 });
 
 test("navigation omits roles an account does not have, but always offers the stored drafts", () => {
-  expect(mailboxNavigation([])).toEqual({ places: [{ kind: "drafts" }], labels: [] });
+  expect(mailboxNavigation([])).toEqual({ places: [{ kind: "drafts" }] });
   expect(mailboxNavigation([inbox]).places).toEqual([{ kind: "drafts" }]);
 });
 
 test("the provider's Drafts mailbox is not a second entry beside the stored drafts", () => {
-  const providerDrafts: Mailbox = { id: 9, name: "Drafts", role: "drafts" };
+  const providerDrafts: Mailbox = {
+    id: 9,
+    name: "Drafts",
+    role: "drafts",
+    kind: { kind: "label" },
+    color: null,
+  };
 
   const navigation = mailboxNavigation([inbox, providerDrafts]);
 
   expect(navigation.places).toEqual([{ kind: "drafts" }]);
-  expect(navigation.labels).toEqual([]);
 });
 
 test("titles come from the role, except labels which use their own name", () => {
@@ -93,6 +139,19 @@ test("titles come from the role, except labels which use their own name", () => 
   expect(viewTitle([inbox, receipts], undefined)).toBe("Inbox");
   expect(viewTitle([inbox, receipts], 7)).toBe("Receipts");
   expect(viewTitle([inbox], 99)).toBe("Mailbox");
+});
+
+test("categories are titled by their Gmail tab name, never the provider's identifier", () => {
+  const social: Mailbox = {
+    id: 20,
+    name: "CATEGORY_SOCIAL",
+    role: null,
+    kind: { kind: "category", category: "social" },
+    color: null,
+  };
+
+  expect(mailboxTitle(social)).toBe("Social");
+  expect(viewTitle([inbox, social], 20)).toBe("Social");
 });
 
 test("a mailbox ID from the URL must be a positive integer", () => {

@@ -35,10 +35,17 @@ import {
   TrashIcon,
   UserRoundIcon,
 } from "@hotkey/ui/icons";
+import { useQueries } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import { type ComponentType, useState } from "react";
+import { type FolderEntry, folderEntries, searchBy } from "../../lib/folders";
+import { useAccounts } from "../../lib/mail";
+import { mailboxesQuery } from "../../lib/mailboxes";
 import { useDebugBuild } from "../../lib/preferences";
 import { type ActionId, paletteActions } from "../../lib/shortcuts/core";
 import { useShortcuts } from "../shortcuts/provider";
+import { folderLook, iconStyle } from "../sidebar/folder-icons";
+import { useUiPreferences } from "../ui-preferences";
 
 // Exhaustive so new actions must choose a recognizable icon instead of a fallback.
 const actionIcons: Record<ActionId, ComponentType<IconProps>> = {
@@ -90,9 +97,34 @@ const actionIcons: Record<ActionId, ComponentType<IconProps>> = {
   outdentListItem: PencilIcon,
 };
 
+/** The most folders the palette lists at once; typing narrows them. */
+const MAX_FOLDER_RESULTS = 8;
+
+/**
+ * The folders of every account that match what was typed, best first. Nothing is listed before
+ * typing, so the commands stay the first thing the palette shows.
+ */
+function useFolderResults(query: string): (FolderEntry & { accountLabel: string | undefined })[] {
+  const { accounts } = useAccounts();
+  const lists = useQueries({ queries: accounts.map((account) => mailboxesQuery(account.id)) });
+  if (query.trim() === "") {
+    return [];
+  }
+  const entries = accounts.flatMap((account, index) =>
+    folderEntries(account.id, lists[index]?.data ?? []).map((entry) => ({
+      ...entry,
+      accountLabel: accounts.length > 1 ? account.label : undefined,
+    })),
+  );
+  return searchBy(entries, query, (entry) => entry.title).slice(0, MAX_FOLDER_RESULTS);
+}
+
 export function CommandMenu() {
   const shortcuts = useShortcuts();
   const [query, setQuery] = useState("");
+  const folders = useFolderResults(query);
+  const navigate = useNavigate();
+  const { setOverlay } = useUiPreferences();
   const debugBuild = useDebugBuild();
   // Developer tools exist only in debug builds, so release builds do not offer them.
   const actions = paletteActions(shortcuts.context, query).filter(
@@ -142,6 +174,36 @@ export function CommandMenu() {
             );
           })}
         </CommandGroup>
+        {folders.length > 0 && (
+          <CommandGroup heading="Go to a folder">
+            {folders.map((folder) => {
+              const { Icon, color } = folder.mailbox
+                ? folderLook(folder.mailbox)
+                : { Icon: FolderIcon, color: undefined };
+              return (
+                <CommandItem
+                  key={folder.key}
+                  value={`folder:${folder.key}`}
+                  onSelect={() => {
+                    setOverlay(null);
+                    void navigate({
+                      to: "/",
+                      search: { account: folder.accountId, ...folder.target },
+                    });
+                  }}
+                >
+                  <Icon style={iconStyle(color)} />
+                  <span className="command-description">
+                    {folder.title}
+                    {folder.accountLabel && (
+                      <small className="command-reason">{folder.accountLabel}</small>
+                    )}
+                  </span>
+                </CommandItem>
+              );
+            })}
+          </CommandGroup>
+        )}
       </CommandList>
       <footer className="dialog-foot">
         ↑ ↓ to navigate <span>↵ to run · Esc to close</span>
