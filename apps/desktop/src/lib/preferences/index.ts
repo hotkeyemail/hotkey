@@ -58,6 +58,9 @@ export function savePreferencesMutation(
         state ? { ...state, values: preferences } : state,
       );
     },
+    // Rust can merge an outside edit into the saved value; publish that state too.
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: preferencesQuery.queryKey, refetchType: "all" }),
     // Re-read even with no component watching, so the cache returns to what Rust stored.
     onError: () =>
       queryClient.invalidateQueries({ queryKey: preferencesQuery.queryKey, refetchType: "all" }),

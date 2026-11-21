@@ -31,13 +31,17 @@ const state = {
 
 let calls: string[] = [];
 let saveFails = false;
+let loadedState = structuredClone(state);
 mock.module("@tauri-apps/api/core", () => ({
-  invoke: async (command: string) => {
+  invoke: async (command: string, args?: { preferences: typeof storedValues }) => {
     calls.push(command);
     if (command === "save_preferences" && saveFails) {
       throw { kind: "writeFailed" };
     }
-    return command === "load_preferences" ? state : null;
+    if (command === "save_preferences" && args) {
+      loadedState = { ...state, values: { ...args.preferences, pollIntervalSeconds: 300 } };
+    }
+    return command === "load_preferences" ? loadedState : null;
   },
 }));
 const { createQueryClient } = await import("../query");
@@ -55,6 +59,7 @@ const {
 beforeEach(() => {
   calls = [];
   saveFails = false;
+  loadedState = structuredClone(state);
 });
 
 test("an edit shows immediately and Rust's acknowledgement keeps it", async () => {
@@ -66,7 +71,8 @@ test("an edit shows immediately and Rust's acknowledgement keeps it", async () =
   expect(queryClient.getQueryData(preferencesQuery.queryKey)?.values.theme).toBe("dark");
   await saving;
 
-  expect(calls).toEqual(["load_preferences", "save_preferences"]);
+  expect(calls).toEqual(["load_preferences", "save_preferences", "load_preferences"]);
+  expect(queryClient.getQueryData(preferencesQuery.queryKey)?.values.pollIntervalSeconds).toBe(300);
   expect(queryClient.getQueryData(preferencesQuery.queryKey)?.values.theme).toBe("dark");
 });
 
