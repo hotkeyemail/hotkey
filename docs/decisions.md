@@ -1974,13 +1974,18 @@ user chose each point below on 2026-11-20.
   written next to the real target before the rename, so a stow or chezmoi link
   survives. Only these two files follow links; the rest of the app's storage keeps
   refusing them.
-- **Edits keep the person's file.** A save patches only the keys that changed with
-  `toml_edit`, so comments, ordering and spacing stay.
+- **Edits keep the person's file.** A save compares the submitted values with the
+  in-use snapshot and applies only changed fields to a fresh disk read. Shortcut
+  overrides removed from that snapshot are explicit removals; overrides newly added
+  outside the app survive unrelated saves. `toml_edit` keeps comments, ordering and
+  spacing, including comments inside binding arrays. Shortcut saves return the merged
+  state, and delayed focus reloads cannot replace a newer cache update.
 - **A broken file is never overwritten.** An invalid file (bad TOML, a value outside
   its limits, an unreadable or oversized file) runs on that file's defaults for the
   session, refuses saves to it, and shows a banner with the path and the key or line,
   never raw parser output. "Reset to defaults" first copies the file to `<file>.bak`,
-  replacing an earlier backup. Each file fails alone: a broken `shortcuts.toml` does not
+  replacing an earlier regular backup but refusing a symlink at the backup path.
+  Each file fails alone: a broken `shortcuts.toml` does not
   stop settings, and the reverse. Unknown keys are ignored and listed as a warning; a
   wrong value for a known key makes the file invalid.
 - **Reloading without a watcher.** When the window regains focus the interface calls
