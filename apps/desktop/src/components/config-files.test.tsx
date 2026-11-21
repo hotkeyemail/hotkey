@@ -1,8 +1,16 @@
 import { expect, test } from "bun:test";
 import { QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
 import { renderToStaticMarkup } from "react-dom/server";
 import { preferencesQuery } from "../lib/preferences";
 import { createQueryClient } from "../lib/query";
+import { defaults } from "../lib/shortcuts/core";
 import { shortcutConfigQuery } from "../lib/shortcuts/storage";
 import type {
   ConfigFileStatus_Serialize as ConfigFileStatus,
@@ -10,6 +18,8 @@ import type {
   ShortcutsState_Serialize as ShortcutsState,
 } from "../lib/tauri/generated/bindings";
 import { ConfigFileNotices } from "./config-files";
+import { OnboardingLayout } from "./onboarding/layout";
+import { ShortcutsStep } from "./onboarding/shortcuts";
 
 const healthy = (path: string): ConfigFileStatus => ({ path, problem: null, ignoredKeys: [] });
 
@@ -74,4 +84,39 @@ test("unknown keys are a quiet note without a reset", () => {
   expect(html).toContain("themme");
   expect(html).not.toContain('role="alert"');
   expect(html).not.toContain("Reset to defaults");
+});
+
+test("shortcut onboarding shows an invalid-file notice and reset before layout selection", async () => {
+  const queryClient = createQueryClient();
+  queryClient.setQueryData(preferencesQuery.queryKey, {
+    values: {},
+    limits: {},
+    file: healthy(settingsPath),
+  } as unknown as PreferencesState);
+  queryClient.setQueryData(shortcutConfigQuery.queryKey, {
+    config: {},
+    file: { path: shortcutsPath, problem: { kind: "syntax", line: 4 }, ignoredKeys: [] },
+  } as unknown as ShortcutsState);
+  const root = createRootRoute({ component: OnboardingLayout });
+  const step = createRoute({
+    getParentRoute: () => root,
+    path: "/onboarding/shortcuts",
+    loader: () => ({ config: structuredClone(defaults), loadError: null }),
+    component: ShortcutsStep,
+  });
+  const router = createRouter({
+    routeTree: root.addChildren([step]),
+    history: createMemoryHistory({ initialEntries: ["/onboarding/shortcuts"] }),
+  });
+  await router.load();
+  const html = renderToStaticMarkup(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+  expect(html).toContain("shortcuts.toml has a syntax error");
+  expect(html).toContain("Reset to defaults");
+  expect(html.indexOf("Reset to defaults")).toBeLessThan(
+    html.indexOf('class="onboarding-presets"'),
+  );
 });

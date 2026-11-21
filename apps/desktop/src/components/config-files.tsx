@@ -16,7 +16,7 @@ import { shortcutConfigQuery } from "../lib/shortcuts/storage";
  * an outside edit, a short message confirms it was taken in. Rust decides what is wrong;
  * nothing here reads the files.
  */
-export function ConfigFileNotices() {
+export function ConfigFileNotices({ inline = false }: { inline?: boolean }) {
   const preferences = useQuery(preferencesQuery);
   const shortcuts = useQuery(shortcutConfigQuery);
   const reloaded = useReloadConfigOnFocus();
@@ -25,7 +25,7 @@ export function ConfigFileNotices() {
     shortcuts.data ? describeConfigFile("shortcuts", shortcuts.data.file) : null,
   ].filter((report): report is ConfigFileReport => report !== null);
   return (
-    <div className="config-notices">
+    <div className={inline ? "config-notices config-notices-inline" : "config-notices"}>
       {reports.map((report) => (
         <ConfigFileNotice key={report.kind} report={report} />
       ))}

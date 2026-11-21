@@ -1716,6 +1716,10 @@
     gap: 8px;
     pointer-events: none;
   }
+  .config-notices-inline {
+    position: static;
+    margin-bottom: 16px;
+  }
   .config-notices > * {
     pointer-events: auto;
   }
