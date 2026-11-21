@@ -96,19 +96,48 @@ impl LogoSource for GlyphsSource {
     }
 }
 
-/// `value` when it is an `https` address, or plain `http` to this machine (a local
-/// development server). A logo request to anything else could leave a domain in the
-/// clear.
+/// `value` when it is an `https` address, or plain `http` whose host is this machine
+/// (a local development server). A logo request to anything else could leave a domain
+/// in the clear. The host is read from the authority, and userinfo is refused: in
+/// `http://localhost:80@example.com` the host is `example.com`.
 fn accepted_base_url(value: &str) -> Option<&str> {
     let value = value.trim();
-    let local = ["http://127.0.0.1", "http://localhost", "http://[::1]"]
-        .iter()
-        .any(|prefix| {
-            value
-                .strip_prefix(prefix)
-                .is_some_and(|rest| rest.is_empty() || rest.starts_with([':', '/']))
-        });
-    (value.starts_with("https://") || local).then_some(value)
+    let (secure, rest) = match (
+        value.strip_prefix("https://"),
+        value.strip_prefix("http://"),
+    ) {
+        (Some(rest), _) => (true, rest),
+        (None, Some(rest)) => (false, rest),
+        (None, None) => return None,
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    if authority.is_empty() || authority.contains(['@', '\\']) {
+        return None;
+    }
+    let host = match authority.strip_prefix('[') {
+        Some(bracketed) => {
+            let (address, port) = bracketed.split_once(']')?;
+            valid_port(port)?;
+            return (secure || address == "::1").then_some(value);
+        }
+        None => match authority.split_once(':') {
+            Some((host, port)) => {
+                valid_port(&format!(":{port}"))?;
+                host
+            }
+            None => authority,
+        },
+    };
+    (secure || host.eq_ignore_ascii_case("localhost") || host == "127.0.0.1").then_some(value)
+}
+
+/// An empty remainder, or `:` and digits.
+fn valid_port(rest: &str) -> Option<()> {
+    if rest.is_empty() {
+        return Some(());
+    }
+    let digits = rest.strip_prefix(':')?;
+    (!digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit())).then_some(())
 }
 
 #[cfg(test)]
@@ -136,6 +165,16 @@ mod tests {
         for rejected in [
             "http://glyphs.example",
             "http://localhost.evil.example",
+            "http://localhost:80@glyphs.example",
+            "http://127.0.0.1@glyphs.example",
+            "http://user:pass@localhost",
+            "http://localhost:80\\@glyphs.example",
+            "http://localhost:port",
+            "http://localhost:",
+            "http://[::1]x",
+            "http://[::2]",
+            "https://",
+            "https://user@glyphs.example",
             "http://127.0.0.1.evil.example",
             "ftp://glyphs.example",
             "glyphs.example",
