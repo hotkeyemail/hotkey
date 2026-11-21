@@ -163,16 +163,22 @@ fn line_number(line: Option<usize>) -> Option<u32> {
     line.and_then(|line| u32::try_from(line).ok())
 }
 
-/// The line a key's assignment starts on, for a message. Best effort: the last segment of
-/// a dotted path, at the start of a line.
+/// Resolves the complete path in the spanned document, including table and dotted keys.
 fn line_of_key(text: &str, key: &str) -> Option<u32> {
-    let name = key.rsplit('.').next().unwrap_or(key);
-    let index = text.lines().position(|line| {
-        line.trim_start()
-            .strip_prefix(name)
-            .is_some_and(|rest| rest.trim_start().starts_with('='))
-    })?;
-    u32::try_from(index + 1).ok()
+    let document = toml_edit::Document::parse(text).ok()?;
+    let mut item = document.as_item();
+    for segment in key.split('.') {
+        item = item.as_table_like()?.get(segment)?;
+    }
+    let offset = item.span()?.start;
+    u32::try_from(
+        text.as_bytes()[..offset]
+            .iter()
+            .filter(|byte| **byte == b'\n')
+            .count()
+            + 1,
+    )
+    .ok()
 }
 
 fn problem_of(error: FileError) -> ConfigProblem {
@@ -190,8 +196,7 @@ fn evaluate<T: ConfigSchema>(path: &Path) -> Evaluation<T> {
         Ok(Some(contents)) => contents,
         Ok(None) => return Evaluation::defaults(ConfigStatus::default(), None, None),
         Err(error) => {
-            let stamp = file::stamp(path).ok().flatten();
-            return Evaluation::broken(problem_of(error), stamp, None);
+            return Evaluation::broken(problem_of(error), None, None);
         }
     };
     let stamp = Some(contents.stamp);
@@ -237,6 +242,7 @@ fn evaluate<T: ConfigSchema>(path: &Path) -> Evaluation<T> {
 }
 
 struct Snapshot<T> {
+    pending_reload: bool,
     value: T,
     status: ConfigStatus,
     stamp: Option<FileStamp>,
@@ -263,6 +269,7 @@ impl<T: ConfigSchema> ConfigFile<T> {
         Self {
             path,
             snapshot: Mutex::new(Snapshot {
+                pending_reload: false,
                 value: evaluation.value,
                 status: evaluation.status,
                 stamp: evaluation.stamp,
@@ -286,6 +293,7 @@ impl<T: ConfigSchema> ConfigFile<T> {
 
     fn store(&self, evaluation: Evaluation<T>) {
         *locked(&self.snapshot) = Snapshot {
+            pending_reload: false,
             value: evaluation.value,
             status: evaluation.status,
             stamp: evaluation.stamp,
@@ -319,6 +327,15 @@ impl<T: ConfigSchema> ConfigFile<T> {
     /// [`ConfigError::Invalid`] for a value outside the schema's limits, and the file's
     /// own failures.
     pub fn update(&self, change: impl FnOnce(&T) -> T) -> Result<(), ConfigError> {
+        self.update_with_previous(|fresh, _previous| change(fresh))
+    }
+
+    /// Applies a submitted change against fresh disk state using the pre-save snapshot.
+    /// Both values are sampled under the write lock, so concurrent saves are serialized.
+    pub(crate) fn update_with_previous(
+        &self,
+        change: impl FnOnce(&T, &T) -> T,
+    ) -> Result<(), ConfigError> {
         let _writing = locked(&self.writing);
         let fresh = evaluate::<T>(&self.path);
         if fresh
@@ -327,10 +344,19 @@ impl<T: ConfigSchema> ConfigFile<T> {
             .as_ref()
             .is_some_and(ConfigProblem::blocks_saves)
         {
-            self.store(fresh);
+            let mut snapshot = locked(&self.snapshot);
+            let pending_reload = snapshot.pending_reload
+                || snapshot.value != fresh.value
+                || snapshot.status != fresh.status;
+            *snapshot = Snapshot {
+                value: fresh.value,
+                status: fresh.status,
+                stamp: fresh.stamp,
+                pending_reload,
+            };
             return Err(ConfigError::FileInvalid);
         }
-        let mut value = change(&fresh.value);
+        let mut value = change(&fresh.value, &self.current());
         value.normalize();
         value.validate().map_err(|_| ConfigError::Invalid)?;
         let base = fresh.text.as_deref().unwrap_or(T::TEMPLATE);
@@ -358,14 +384,25 @@ impl<T: ConfigSchema> ConfigFile<T> {
     /// person. A save made through this file does not count as a change.
     pub fn reload(&self) -> bool {
         let _writing = locked(&self.writing);
-        let observed = file::stamp(&self.path).ok().flatten();
-        if observed == locked(&self.snapshot).stamp {
-            return false;
+        let observed = file::stamp(&self.path);
+        {
+            let snapshot = locked(&self.snapshot);
+            // A read failure has no trustworthy stamp and must always be retried.
+            let read_failed = snapshot.status.problem.is_some() && snapshot.stamp.is_none();
+            if !snapshot.pending_reload
+                && !read_failed
+                && observed.is_ok_and(|stamp| stamp == snapshot.stamp)
+            {
+                return false;
+            }
         }
         let fresh = evaluate::<T>(&self.path);
         let mut snapshot = locked(&self.snapshot);
-        let changed = snapshot.value != fresh.value || snapshot.status != fresh.status;
+        let changed = snapshot.pending_reload
+            || snapshot.value != fresh.value
+            || snapshot.status != fresh.status;
         *snapshot = Snapshot {
+            pending_reload: false,
             value: fresh.value,
             status: fresh.status,
             stamp: fresh.stamp,
@@ -455,6 +492,53 @@ mod tests {
 
     fn on_disk(path: &Path) -> String {
         fs::read_to_string(path).expect("file")
+    }
+
+    #[test]
+    fn validation_lines_follow_the_complete_key_path() {
+        let text =
+            "[overrides.superhuman]\ncompose = [\"c\"]\n[overrides.gmail]\ncompose = [\"bad\"]\n";
+        assert_eq!(line_of_key(text, "overrides.gmail.compose"), Some(4));
+        assert_eq!(
+            line_of_key("overrides.gmail.compose = []\n", "overrides.gmail.compose"),
+            Some(1)
+        );
+        assert_eq!(line_of_key(text, "overrides.outlook.compose"), None);
+    }
+
+    #[test]
+    fn a_failed_save_keeps_the_new_defaults_pending_for_reload() {
+        let (_dir, path) = setup(Some("undoSeconds = 30\n"));
+        let file = ConfigFile::<Sample>::open(path.clone());
+        fs::write(&path, "undoSeconds = 300\n").expect("outside edit");
+        assert_eq!(file.update(Clone::clone), Err(ConfigError::FileInvalid));
+        assert_eq!(file.current().undo_seconds, 10);
+        assert!(file.reload(), "the caller must apply the new defaults");
+        assert!(!file.reload());
+        fs::write(&path, "undoSeconds = 20\n").expect("repair");
+        assert!(file.reload());
+        file.update(Clone::clone).expect("save");
+        assert!(!file.reload(), "internal saves do not notify");
+    }
+
+    #[test]
+    fn a_missing_path_that_becomes_a_directory_is_reported() {
+        let (_dir, path) = setup(None);
+        let file = ConfigFile::<Sample>::open(path.clone());
+        fs::create_dir(&path).expect("directory");
+        assert!(file.reload());
+        assert_eq!(file.status().problem, Some(ConfigProblem::Unreadable));
+    }
+
+    #[test]
+    fn a_read_failure_has_no_independently_sampled_stamp_and_is_retried() {
+        let (_dir, path) = setup(None);
+        fs::write(&path, [255]).expect("invalid UTF-8");
+        let file = ConfigFile::<Sample>::open(path.clone());
+        assert!(locked(&file.snapshot).stamp.is_none());
+        fs::write(&path, "theme = \"dark\"\n").expect("repair");
+        assert!(file.reload());
+        assert_eq!(file.current().theme, "dark");
     }
 
     #[test]
