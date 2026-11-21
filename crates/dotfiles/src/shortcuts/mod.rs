@@ -113,13 +113,30 @@ pub enum ShortcutPreset {
 fn known_commands<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<BTreeMap<ShortcutCommandId, Vec<String>>, D::Error> {
-    let stored = BTreeMap::<String, Vec<String>>::deserialize(deserializer)?;
-    Ok(stored
-        .into_iter()
-        .filter_map(|(name, bindings)| {
-            ShortcutCommandId::from_name(&name).map(|command| (command, bindings))
-        })
-        .collect())
+    struct CommandsVisitor;
+    impl<'de> serde::de::Visitor<'de> for CommandsVisitor {
+        type Value = BTreeMap<ShortcutCommandId, Vec<String>>;
+
+        fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            formatter.write_str("a table of shortcut overrides")
+        }
+
+        fn visit_map<M: serde::de::MapAccess<'de>>(
+            self,
+            mut map: M,
+        ) -> Result<Self::Value, M::Error> {
+            let mut known = BTreeMap::new();
+            while let Some(name) = map.next_key::<String>()? {
+                if let Some(command) = ShortcutCommandId::from_name(&name) {
+                    known.insert(command, map.next_value()?);
+                } else {
+                    let _ = map.next_value::<serde::de::IgnoredAny>()?;
+                }
+            }
+            Ok(known)
+        }
+    }
+    deserializer.deserialize_map(CommandsVisitor)
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

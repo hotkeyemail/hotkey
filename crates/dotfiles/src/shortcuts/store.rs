@@ -199,6 +199,31 @@ mod tests {
     }
 
     #[test]
+    fn unknown_command_values_are_ignored_regardless_of_shape_and_preserved_on_save() {
+        let dir = TestDirectory::new();
+        let path = dir.path().join("shortcuts.toml");
+        fs::write(&path, "preset = \"outlook\"\n[overrides.outlook]\nreply = [\"r\"]\nsoar = { keys = [\"s\"] }\n").expect("fixture");
+        let store = ShortcutStore::open(path.clone());
+        assert_eq!(
+            store.current().preset,
+            super::super::ShortcutPreset::Outlook
+        );
+        assert_eq!(store.status().problem, None);
+        assert_eq!(store.status().ignored_keys, vec!["overrides.outlook.soar"]);
+        store
+            .save(ShortcutConfig {
+                single_keys: false,
+                ..store.current()
+            })
+            .expect("save");
+        assert!(
+            fs::read_to_string(path)
+                .expect("file")
+                .contains("soar = { keys = [\"s\"] }")
+        );
+    }
+
+    #[test]
     fn a_stale_toggle_preserves_outside_overrides_and_explicit_removals_work() {
         let dir = TestDirectory::new();
         let path = dir.path().join("shortcuts.toml");
