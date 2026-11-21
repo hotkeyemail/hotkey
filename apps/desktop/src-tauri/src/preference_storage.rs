@@ -13,9 +13,18 @@ use specta::Type;
 use tokio::sync::Mutex as AsyncMutex;
 
 use crate::preferences::{
-    ExpandedFolder, LabelVisibility, PreferenceLimits, Preferences, is_folder_path,
+    ExpandedFolder, LabelVisibility, MAX_COLLAPSED_ACCOUNTS, MAX_EXPANDED_FOLDERS,
+    MAX_FOLDER_PATH_BYTES, MAX_LABEL_OVERRIDES, PreferenceLimits, Preferences, is_folder_path,
 };
 use crate::shortcuts::ShortcutStorageError;
+
+// Each path byte needs at most six JSON bytes (a Unicode escape). Per-entry
+// allowances cover keys, separators and maximum-width u32 IDs. The fixed fields
+// contain only booleans, bounded numbers and enums and fit in 4096 bytes.
+const MAX_PREFERENCES_BYTES: usize = MAX_EXPANDED_FOLDERS * (6 * MAX_FOLDER_PATH_BYTES + 64)
+    + MAX_LABEL_OVERRIDES * 128
+    + MAX_COLLAPSED_ACCOUNTS * 16
+    + 4096;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -200,16 +209,18 @@ impl PreferencesStore {
         let json = serde_json::to_string(&preferences)
             .map_err(|_| PreferencesError::InvalidPreferences)?;
         let path = self.path.clone();
-        tauri::async_runtime::spawn_blocking(move || crate::shortcuts::save(&path, &json))
-            .await
-            .map_err(|_| PreferencesError::CommitUncertain)??;
+        tauri::async_runtime::spawn_blocking(move || {
+            crate::shortcuts::save_bounded(&path, &json, MAX_PREFERENCES_BYTES)
+        })
+        .await
+        .map_err(|_| PreferencesError::CommitUncertain)??;
         *self.saved.lock().unwrap_or_else(PoisonError::into_inner) = preferences;
         Ok(())
     }
 }
 
 fn read_saved(path: &Path) -> Option<Preferences> {
-    let json = crate::shortcuts::load(path).ok()??;
+    let json = crate::shortcuts::load_bounded(path, MAX_PREFERENCES_BYTES).ok()??;
     let mut preferences: Preferences = serde_json::from_str(&json).ok()?;
     // A hand-edited file may repeat or misorder the folded accounts; `set_account_collapsed`
     // relies on a sorted, unique list.
@@ -367,7 +378,7 @@ pub async fn set_folder_expanded(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::preferences::{MAX_COLLAPSED_ACCOUNTS, MAX_EXPANDED_FOLDERS, SidebarLayout, Theme};
+    use crate::preferences::{SidebarLayout, Theme};
 
     fn temporary_path(name: &str) -> PathBuf {
         std::env::temp_dir().join(format!(
@@ -380,6 +391,57 @@ mod tests {
         if let Some(directory) = path.parent() {
             let _ = std::fs::remove_dir_all(directory);
         }
+    }
+
+    #[tokio::test]
+    async fn maximum_folder_collections_survive_save_restart_and_settings_changes() {
+        let path = temporary_path("maximum-folders");
+        let store = PreferencesStore::open(path.clone());
+        let preferences = Preferences {
+            collapsed_accounts: (0..MAX_COLLAPSED_ACCOUNTS as u32).collect(),
+            label_visibility: (0..MAX_LABEL_OVERRIDES as u32)
+                .map(|mailbox_id| LabelVisibility {
+                    account_id: u32::MAX,
+                    mailbox_id,
+                    shown: false,
+                })
+                .collect(),
+            expanded_folders: (0..MAX_EXPANDED_FOLDERS as u32)
+                .map(|account_id| ExpandedFolder {
+                    account_id,
+                    // Quotes exercise JSON expansion as well as the path byte cap.
+                    path: "\"".repeat(MAX_FOLDER_PATH_BYTES),
+                })
+                .collect(),
+            ..Preferences::default()
+        };
+        assert_eq!(preferences.validate(), Ok(()));
+        let json = serde_json::to_string(&preferences).expect("serialize");
+        assert!(json.len() > 64 * 1024);
+        assert!(json.len() <= MAX_PREFERENCES_BYTES);
+        store
+            .write(preferences.clone())
+            .await
+            .expect("save maximum collections");
+        let restarted = PreferencesStore::open(path.clone());
+        assert_eq!(restarted.current(), preferences);
+        restarted
+            .replace(Preferences {
+                theme: Theme::Dark,
+                ..preferences.clone()
+            })
+            .await
+            .expect("save unrelated setting");
+        assert_eq!(
+            restarted.current().expanded_folders,
+            preferences.expanded_folders
+        );
+        assert_eq!(restarted.current().theme, Theme::Dark);
+        assert_eq!(
+            PreferencesStore::open(path.clone()).current(),
+            restarted.current()
+        );
+        remove(&path);
     }
 
     #[test]

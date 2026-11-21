@@ -108,15 +108,22 @@ fn regular_file_or_missing(path: &Path) -> Result<bool, ShortcutStorageError> {
 }
 
 pub(crate) fn load(path: &Path) -> Result<Option<String>, ShortcutStorageError> {
+    load_bounded(path, MAX_BYTES)
+}
+
+pub(crate) fn load_bounded(
+    path: &Path,
+    max_bytes: usize,
+) -> Result<Option<String>, ShortcutStorageError> {
     if !regular_file_or_missing(path)? {
         return Ok(None);
     }
     let file = File::open(path).map_err(|_| ShortcutStorageError::Unavailable)?;
     let mut bytes = Vec::new();
-    file.take((MAX_BYTES + 1) as u64)
+    file.take((max_bytes + 1) as u64)
         .read_to_end(&mut bytes)
         .map_err(|_| ShortcutStorageError::Unavailable)?;
-    if bytes.len() > MAX_BYTES {
+    if bytes.len() > max_bytes {
         return Err(ShortcutStorageError::TooLarge);
     }
     String::from_utf8(bytes)
@@ -134,7 +141,15 @@ impl Drop for TemporaryFile {
 }
 
 pub(crate) fn save(path: &Path, config: &str) -> Result<(), ShortcutStorageError> {
-    if config.len() > MAX_BYTES {
+    save_bounded(path, config, MAX_BYTES)
+}
+
+pub(crate) fn save_bounded(
+    path: &Path,
+    config: &str,
+    max_bytes: usize,
+) -> Result<(), ShortcutStorageError> {
+    if config.len() > max_bytes {
         return Err(ShortcutStorageError::TooLarge);
     }
     let directory = path.parent().ok_or(ShortcutStorageError::Unavailable)?;
