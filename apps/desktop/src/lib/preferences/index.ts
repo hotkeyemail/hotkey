@@ -52,7 +52,8 @@ export function savePreferencesMutation(
     mutationFn: async (preferences) => {
       await readCommand(commands.savePreferences(preferences), describePreferencesError);
     },
-    onMutate: (preferences) => {
+    onMutate: async (preferences) => {
+      await queryClient.cancelQueries({ queryKey: preferencesQuery.queryKey });
       // Show the choice immediately; Rust confirms or the error handler restores its value.
       queryClient.setQueryData(preferencesQuery.queryKey, (state?: PreferencesState) =>
         state ? { ...state, values: preferences } : state,

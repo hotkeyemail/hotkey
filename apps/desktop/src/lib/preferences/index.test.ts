@@ -32,16 +32,29 @@ const state = {
 let calls: string[] = [];
 let saveFails = false;
 let loadedState = structuredClone(state);
+let loadRequest: (() => Promise<typeof state>) | null = null;
+let saveRequest: (() => Promise<void>) | null = null;
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+const tauriCore = await import("@tauri-apps/api/core");
 mock.module("@tauri-apps/api/core", () => ({
+  ...tauriCore,
   invoke: async (command: string, args?: { preferences: typeof storedValues }) => {
     calls.push(command);
     if (command === "save_preferences" && saveFails) {
       throw { kind: "writeFailed" };
     }
     if (command === "save_preferences" && args) {
+      await saveRequest?.();
       loadedState = { ...state, values: { ...args.preferences, pollIntervalSeconds: 300 } };
     }
-    return command === "load_preferences" ? loadedState : null;
+    return command === "load_preferences" ? (loadRequest?.() ?? loadedState) : null;
   },
 }));
 const { createQueryClient } = await import("../query");
@@ -60,6 +73,8 @@ beforeEach(() => {
   calls = [];
   saveFails = false;
   loadedState = structuredClone(state);
+  loadRequest = null;
+  saveRequest = null;
 });
 
 test("an edit shows immediately and Rust's acknowledgement keeps it", async () => {
@@ -67,13 +82,58 @@ test("an edit shows immediately and Rust's acknowledgement keeps it", async () =
   await queryClient.ensureQueryData(preferencesQuery);
   const observer = new MutationObserver(queryClient, savePreferencesMutation(queryClient));
 
+  const started = deferred<void>();
+  const acknowledged = deferred<void>();
+  saveRequest = async () => {
+    started.resolve();
+    await acknowledged.promise;
+  };
   const saving = observer.mutate({ ...storedValues, theme: "dark" });
+  await started.promise;
   expect(queryClient.getQueryData(preferencesQuery.queryKey)?.values.theme).toBe("dark");
+  acknowledged.resolve();
   await saving;
 
   expect(calls).toEqual(["load_preferences", "save_preferences", "load_preferences"]);
   expect(queryClient.getQueryData(preferencesQuery.queryKey)?.values.pollIntervalSeconds).toBe(300);
   expect(queryClient.getQueryData(preferencesQuery.queryKey)?.values.theme).toBe("dark");
+});
+
+test("a newer optimistic edit survives an earlier save's delayed refetch", async () => {
+  const queryClient = createQueryClient();
+  await queryClient.ensureQueryData(preferencesQuery);
+  const loading = deferred<void>();
+  const oldReload = deferred<typeof state>();
+  loadRequest = async () => {
+    loading.resolve();
+    return oldReload.promise;
+  };
+  const first = new MutationObserver(queryClient, savePreferencesMutation(queryClient)).mutate({
+    ...storedValues,
+    theme: "dark",
+  });
+  await loading.promise;
+  const staleState = structuredClone(loadedState);
+  const saving = deferred<void>();
+  const acknowledged = deferred<void>();
+  saveRequest = async () => {
+    saving.resolve();
+    await acknowledged.promise;
+  };
+  const second = new MutationObserver(queryClient, savePreferencesMutation(queryClient)).mutate({
+    ...storedValues,
+    theme: "dark",
+    compact: true,
+  });
+  await saving.promise;
+  oldReload.resolve(staleState);
+  await first;
+  expect(queryClient.getQueryData(preferencesQuery.queryKey)?.values.compact).toBe(true);
+  loadRequest = null;
+  saveRequest = null;
+  acknowledged.resolve();
+  await second;
+  expect(queryClient.getQueryData(preferencesQuery.queryKey)?.values.compact).toBe(true);
 });
 
 test("a failed save is rolled back by asking Rust for what it actually stored", async () => {
