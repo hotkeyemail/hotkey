@@ -343,10 +343,12 @@ mod tests {
         let dir = TestDirectory::new();
         fs::write(
             dir.path().join("config.toml"),
-            "collapsedAccounts = [4]\nlastViewedAccountId = 9\n",
+            "theme = \"dark\"\ncollapsedAccounts = \"local\"\nlastViewedAccountId = { ignored = true }\n",
         )
         .expect("fixture");
         let store = open(&dir);
+        assert_eq!(store.current().theme, Theme::Dark);
+        assert_eq!(store.status().problem, None);
         assert_eq!(store.current().collapsed_accounts, Vec::<u32>::new());
         assert_eq!(store.current().last_viewed_account_id, None);
         assert_eq!(

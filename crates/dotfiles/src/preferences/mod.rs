@@ -120,11 +120,24 @@ pub struct Preferences {
     /// Accounts whose sidebar section is folded, sorted. Machine-local state, never in
     /// `config.toml`: only folding or unfolding a section changes it, and saving the
     /// settings never does.
+    #[serde(deserialize_with = "ignore_machine_state")]
+    #[cfg_attr(feature = "specta", specta(type = Vec<u32>))]
     pub collapsed_accounts: Vec<u32>,
     /// The account the person last had open, so the next launch starts there.
     /// Machine-local state, never in `config.toml`: only opening an account changes it,
     /// and saving the settings never does.
+    #[serde(deserialize_with = "ignore_machine_state")]
+    #[cfg_attr(feature = "specta", specta(type = Option<u32>))]
     pub last_viewed_account_id: Option<u32>,
+}
+
+// These fields are output-only on IPC. Neither a settings submission nor TOML may
+// set them; their dedicated state commands are the only writers.
+fn ignore_machine_state<'de, D: serde::Deserializer<'de>, T: Default>(
+    deserializer: D,
+) -> Result<T, D::Error> {
+    let _ = serde::de::IgnoredAny::deserialize(deserializer)?;
+    Ok(T::default())
 }
 
 /// The keys `config.toml` holds. The two machine-local ones are not among them.
