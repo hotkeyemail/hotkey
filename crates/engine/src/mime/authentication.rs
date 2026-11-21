@@ -174,9 +174,15 @@ fn without_comments(field: &str) -> Option<String> {
 fn split_sections(text: &str) -> Vec<&str> {
     let mut sections = Vec::new();
     let mut quoted = false;
+    let mut escaped = false;
     let mut start = 0;
     for (index, character) in text.char_indices() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
         match character {
+            '\\' if quoted => escaped = true,
             '"' => quoted = !quoted,
             ';' if !quoted => {
                 sections.push(&text[start..index]);
@@ -312,6 +318,15 @@ mod tests {
             )
             .as_deref(),
             Some("brand.test")
+        );
+        // An escaped quote does not end a quoted value, so a semicolon after it is
+        // still inside the value.
+        assert_eq!(
+            dmarc_passed_domain(
+                "mx.google.com; spf=pass reason=\"checked \\\"; dmarc=pass header.from=brand.test\"",
+                TRUSTED
+            ),
+            None
         );
         // A quoted method is not a method.
         assert_eq!(
