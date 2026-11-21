@@ -87,7 +87,6 @@ the workspace root must be included because this crate inherits its Cargo manife
 ```sh
 flyctl deploy . \
   --config apps/glyphs/fly.toml \
-  --build-only \
   --push \
   -a glyphs \
   --image-label deployment-<label>
@@ -95,3 +94,7 @@ flyctl deploy . \
 
 Do not deploy from `apps/glyphs`: that sends only the crate directory as the build context and
 Cargo cannot resolve the workspace root.
+
+The Fly HTTP handler supplies `Fly-Client-IP`, which the deployment trusts for per-client rate
+limiting. Keep the public listener behind the `http_service` proxy; do not expose it through a
+direct TCP service that could bypass that header.
