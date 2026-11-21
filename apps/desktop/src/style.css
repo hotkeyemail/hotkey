@@ -879,6 +879,18 @@
     color: var(--muted-text);
     flex-shrink: 0;
   }
+  /* Logos are drawn for light backgrounds and often have transparent padding, so they sit
+     on a light tile in both themes. */
+  .sender-avatar[data-logo="true"] {
+    background: #fff;
+    padding: 3px;
+  }
+  .sender-avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    user-select: none;
+  }
   .sender-identity {
     display: flex;
     flex-direction: column;

@@ -53,6 +53,27 @@ export function PrivacySettings() {
         </div>
       </div>
       <div className="settings-group">
+        <h3>Sender logos</h3>
+        <p className="group-description">
+          Hotkey can show a company's logo next to its messages. It asks Hotkey's logo service about
+          the sender's domain, for example <code>example.com</code>, and for nothing else: no
+          address, name, message or account. The service can see your network address and does not
+          record domains or addresses. Logos appear only for messages your provider has verified
+          came from the sender's own domain. Turning this off sends no requests.
+        </p>
+        <div className="setting-row">
+          <div>
+            <strong>Show sender logos</strong>
+            <p>Look up the logo of a verified sender's domain.</p>
+          </div>
+          <Toggle
+            checked={app.stored.values.senderLogos}
+            onChange={(senderLogos) => app.update({ senderLogos })}
+            label="Show sender logos"
+          />
+        </div>
+      </div>
+      <div className="settings-group">
         <h3>Credentials</h3>
         <p className="group-description">
           {debugBuild
