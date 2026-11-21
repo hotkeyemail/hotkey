@@ -7,7 +7,7 @@ and its privacy rules are in [the design](../../docs/glyphs-design.md); the deci
 [the record](../../docs/decisions.md#glyphs-the-sender-icon-server--2026-11-20).
 
 This crate is the **server only**. The desktop client, its Privacy toggle and the avatar UI
-are separate work, and nothing here is deployed.
+are separate work.
 
 ## Run it locally
 
@@ -78,3 +78,23 @@ All ordinary tests use fake DNS and fetch providers, a manual clock, and loopbac
 none touches the internet. The production transport is covered against a local server, and
 the HTTP front end over real sockets. A live check against real sites is manual and opt-in:
 run the server as above and request a few well-known domains.
+
+## Deploy to Fly.io
+
+Deploy from the repository root. The first `fly deploy` argument is the Docker build context;
+the workspace root must be included because this crate inherits its Cargo manifest settings.
+
+```sh
+flyctl deploy . \
+  --config apps/glyphs/fly.toml \
+  --push \
+  -a glyphs \
+  --image-label deployment-<label>
+```
+
+Do not deploy from `apps/glyphs`: that sends only the crate directory as the build context and
+Cargo cannot resolve the workspace root.
+
+The Fly HTTP handler supplies `Fly-Client-IP`, which the deployment trusts for per-client rate
+limiting. Keep the public listener behind the `http_service` proxy; do not expose it through a
+direct TCP service that could bypass that header.

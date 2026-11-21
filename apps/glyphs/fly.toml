@@ -1,0 +1,26 @@
+# fly.toml app configuration file generated for glyphs on 2026-11-21T08:56:32Z
+#
+# See https://docs.fly.io/reference/configuration for information about how to use this file.
+#
+
+app = 'glyphs'
+primary_region = 'iad'
+
+[build]
+  dockerfile = 'apps/glyphs/Dockerfile'
+[env]
+  GLYPHS_BIND = '0.0.0.0:8080'
+  GLYPHS_TRUSTED_PROXY_HEADER = 'Fly-Client-IP'
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = 'stop'
+  auto_start_machines = true
+  min_machines_running = 0
+  processes = ['app']
+
+[[vm]]
+  memory = '1gb'
+  cpu_kind = 'shared'
+  cpus = 1
