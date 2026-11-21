@@ -181,6 +181,13 @@ pub fn backup(path: &Path) -> Result<bool, FileError> {
     if fs::symlink_metadata(&destination).is_ok_and(|metadata| metadata.file_type().is_symlink()) {
         return Err(FileError::Unavailable);
     }
+    if destination.exists() {
+        let source = fs::canonicalize(&target).map_err(|_| FileError::Unavailable)?;
+        let backup = fs::canonicalize(&destination).map_err(|_| FileError::Unavailable)?;
+        if source == backup {
+            return Err(FileError::Unavailable);
+        }
+    }
     // Never resolve the backup destination: a racing symlink is replaced by rename,
     // rather than followed back into the source.
     write_bytes(&destination, &bytes, MAX_BACKUP_BYTES, false).map(|_| true)
@@ -252,6 +259,25 @@ mod tests {
 
     fn text(path: &Path) -> Option<String> {
         read(path).expect("read").map(|contents| contents.text)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_config_symlink_target_cannot_double_as_its_backup() {
+        let dir = TestDirectory::new();
+        let source = dir.path().join("config.toml");
+        let target = dir.path().join("config.toml.bak");
+        fs::write(&target, "original").expect("fixture");
+        std::os::unix::fs::symlink(&target, &source).expect("config link");
+        assert_eq!(backup(&source), Err(FileError::Unavailable));
+        assert_eq!(text(&source).as_deref(), Some("original"));
+        assert_eq!(text(&target).as_deref(), Some("original"));
+        assert!(
+            fs::symlink_metadata(&source)
+                .expect("metadata")
+                .file_type()
+                .is_symlink()
+        );
     }
 
     #[cfg(unix)]
