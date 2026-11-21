@@ -224,13 +224,48 @@ fn replace(old: &mut Item, new: &Item) {
         (Item::Value(old_value), Item::Value(new_value)) => {
             if !same_value(old_value, new_value) {
                 let decor = old_value.decor().clone();
-                let mut replacement = new_value.clone();
+                let mut replacement = match (&*old_value, new_value) {
+                    (Value::Array(old), Value::Array(new)) => Value::Array(merge_array(old, new)),
+                    _ => new_value.clone(),
+                };
                 *replacement.decor_mut() = decor;
                 *old_value = replacement;
             }
         }
         _ => *old = new.clone(),
     }
+}
+
+/// Reuses formatted bindings, including interior comments, in the submitted order.
+fn merge_array(old: &toml_edit::Array, new: &toml_edit::Array) -> toml_edit::Array {
+    let mut merged = old.clone();
+    merged.clear();
+    let mut used = vec![false; old.len()];
+    let mut last_old_position = None;
+    for value in new.iter() {
+        let retained = old
+            .iter()
+            .enumerate()
+            .find(|(index, old_value)| !used[*index] && same_value(old_value, value));
+        let mut formatted = if let Some((index, value)) = retained {
+            used[index] = true;
+            value.clone()
+        } else {
+            value.clone()
+        };
+        // The old array's trailing text can hold the last binding's inline comment.
+        // Move it before the next binding so that comment stays with its binding.
+        if last_old_position == old.len().checked_sub(1) && last_old_position.is_some() {
+            let trailing = old.trailing().as_str().unwrap_or("");
+            if trailing.contains('#') {
+                formatted.decor_mut().set_prefix(trailing);
+                merged.set_trailing(if trailing.contains('\n') { "\n" } else { "" });
+            }
+        }
+        last_old_position = retained.map(|(index, _)| index);
+        merged.push_formatted(formatted);
+    }
+    merged
 }
 
 /// Whether two values mean the same, however each was written (`1_0` and `10`).
@@ -294,6 +329,26 @@ mod tests {
 
     fn doc(text: &str) -> DocumentMut {
         parse(text).expect("valid fixture")
+    }
+
+    #[test]
+    fn appending_a_binding_keeps_comments_inside_the_array() {
+        let mut document = doc(
+            "[overrides.default]\ncompose = [\n    # primary binding\n    \"c\", # keep this comment\n]\n",
+        );
+        merge(
+            &mut document,
+            &doc("[overrides.default]\ncompose = [\"c\", \"Mod+k\"]\n"),
+            &doc(""),
+            SCHEMA,
+        );
+        let text = document.to_string();
+        assert!(
+            text.contains("# primary binding\n    \"c\", # keep this comment"),
+            "{text}"
+        );
+        assert!(text.contains("\"Mod+k\""));
+        assert!(parse(&text).is_ok());
     }
 
     #[test]
