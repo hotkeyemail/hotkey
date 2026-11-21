@@ -92,7 +92,7 @@ export function ShortcutsStep() {
     const config = changed ?? (loadError ? { ...current, preset, singleKeys } : null);
     const failure = config
       ? await saveConfig(config, (next) =>
-          saveShortcuts.mutateAsync({ config: next, removals: [] }),
+          saveShortcuts.mutateAsync({ config: next, baseline: current, removals: [] }),
         )
       : null;
     if (failure) {

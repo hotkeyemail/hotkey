@@ -22,6 +22,8 @@ export type ShortcutOverrideRemoval = {
 
 export type ShortcutSave = {
   config: Config;
+  /** The configuration `config` was edited from; only what differs from it is written. */
+  baseline: Config;
   removals: ShortcutOverrideRemoval[];
 };
 
@@ -41,8 +43,8 @@ export function saveShortcutsMutation(
   queryClient: QueryClient,
 ): MutationOptions<ShortcutsState, Error, ShortcutSave> {
   return {
-    mutationFn: ({ config, removals }) =>
-      readCommand(commands.saveShortcuts(config, removals), describeShortcutError),
+    mutationFn: ({ config, baseline, removals }) =>
+      readCommand(commands.saveShortcuts(config, baseline, removals), describeShortcutError),
     onSuccess: (state) => {
       // Rust may have merged outside edits; publish its acknowledged state.
       queryClient.setQueryData(shortcutConfigQuery.queryKey, structuredClone(state));

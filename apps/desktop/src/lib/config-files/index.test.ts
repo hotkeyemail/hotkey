@@ -130,6 +130,7 @@ test("a delayed reload cannot overwrite an acknowledged shortcut save", async ()
   saveResult = savedState;
   await new MutationObserver(queryClient, saveShortcutsMutation(queryClient)).mutate({
     config: savedState.config,
+    baseline: oldState.config,
     removals: [],
   });
   release({ preferences: null, shortcuts: oldState });

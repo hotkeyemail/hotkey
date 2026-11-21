@@ -48,6 +48,7 @@ export function verifyCommandContract() {
       singleKeys: true,
       overrides: { superhuman: {}, gmail: {}, outlook: {} },
     },
+    { version: 1, preset: "gmail", singleKeys: true, overrides: {} },
     [],
   );
   // @ts-expect-error An unregistered command must not exist on the client.

@@ -40,7 +40,11 @@ type Shortcuts = {
   config: Config;
   issues: string[];
   pending: string[];
-  save: (config: Config, removals?: ShortcutOverrideRemoval[]) => Promise<Config | null>;
+  save: (
+    config: Config,
+    baseline: Config,
+    removals?: ShortcutOverrideRemoval[],
+  ) => Promise<Config | null>;
   label: (id: CommandId) => string;
   execute: (id: ActionId) => void;
   context: Context;
@@ -287,7 +291,7 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
     cancelSequence.current();
     setNotice("");
   }, [location.pathname, ui.overlay, config, accountId]);
-  const save = async (next: Config, removals: ShortcutOverrideRemoval[] = []) => {
+  const save = async (next: Config, baseline: Config, removals: ShortcutOverrideRemoval[] = []) => {
     if (saving.current) {
       return null;
     }
@@ -299,7 +303,7 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
     saving.current = true;
     try {
       // Rust may merge outside edits; return the acknowledged configuration to editors.
-      const state = await saveShortcuts.mutateAsync({ config: next, removals });
+      const state = await saveShortcuts.mutateAsync({ config: next, baseline, removals });
       setIssues([]);
       return state.config;
     } catch (error) {

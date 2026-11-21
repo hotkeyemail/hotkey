@@ -4,10 +4,14 @@ import { MutationObserver } from "@tanstack/react-query";
 let calls: string[] = [];
 let saveFails = false;
 let savedResponse: unknown = null;
+let saveArgs: unknown = null;
 const healthyFile = { problem: null, ignoredKeys: [] };
 mock.module("@tauri-apps/api/core", () => ({
   invoke: async (command: string, args?: { config: unknown }) => {
     calls.push(command);
+    if (command === "save_shortcuts") {
+      saveArgs = args;
+    }
     if (command === "save_shortcuts" && saveFails) {
       throw { kind: "writeFailed" };
     }
@@ -38,6 +42,7 @@ test("an acknowledged save becomes the cached configuration without another read
 
   await new MutationObserver(queryClient, saveShortcutsMutation(queryClient)).mutate({
     config: next,
+    baseline: structuredClone(defaults),
     removals: [],
   });
   next.singleKeys = defaults.singleKeys;
@@ -55,6 +60,7 @@ test("a failed save leaves the active configuration unchanged", async () => {
 
   const save = new MutationObserver(queryClient, saveShortcutsMutation(queryClient)).mutate({
     config: structuredClone(defaults),
+    baseline: structuredClone(defaults),
     removals: [],
   });
 
@@ -71,8 +77,25 @@ test("the cache uses the merged shortcut state returned by Rust", async () => {
   savedResponse = { config: merged, file: healthyFile };
   await new MutationObserver(queryClient, saveShortcutsMutation(queryClient)).mutate({
     config: submitted,
+    baseline: structuredClone(defaults),
     removals: [],
   });
   expect(queryClient.getQueryData(shortcutConfigQuery.queryKey)?.config).toEqual(merged);
   expect(submitted.overrides.gmail.reply).toBeUndefined();
+});
+
+test("a save names the configuration the draft was edited from and the removals", async () => {
+  const queryClient = createQueryClient();
+  await queryClient.ensureQueryData(shortcutConfigQuery);
+  const baseline = structuredClone(defaults);
+  const config = { ...structuredClone(defaults), singleKeys: false };
+  const removals = [{ preset: "gmail", command: "reply" }] as const;
+
+  await new MutationObserver(queryClient, saveShortcutsMutation(queryClient)).mutate({
+    config,
+    baseline,
+    removals: [...removals],
+  });
+
+  expect(saveArgs).toEqual({ config, baseline, removals });
 });

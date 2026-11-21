@@ -94,6 +94,7 @@ pub fn load_shortcuts(store: tauri::State<'_, Arc<ShortcutStore>>) -> ShortcutsS
 #[specta::specta]
 pub async fn save_shortcuts(
     config: ShortcutConfig,
+    baseline: ShortcutConfig,
     removals: Vec<ShortcutOverrideRemoval>,
     store: tauri::State<'_, Arc<ShortcutStore>>,
     storage: tauri::State<'_, ShortcutStorage>,
@@ -111,7 +112,7 @@ pub async fn save_shortcuts(
             .map(|removal| (removal.preset, removal.command))
             .collect();
         store
-            .save(config, &removals)
+            .save(config, &baseline, &removals)
             .map_err(ShortcutStorageError::from)?;
         Ok(shortcuts_state(&store))
     })

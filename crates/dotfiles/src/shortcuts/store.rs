@@ -91,8 +91,13 @@ impl ShortcutStore {
         self.config.status()
     }
 
-    /// Validates and stores `config` in `shortcuts.toml`, changing only the keys that
-    /// changed; the in-memory value changes only once the file is replaced.
+    /// Validates and stores `config` in `shortcuts.toml`; the in-memory value changes only
+    /// once the file is replaced.
+    ///
+    /// `baseline` is the configuration `config` was edited from. Only what differs from it
+    /// is written, onto the file as it is now, so an edit made outside the app since the
+    /// draft was started survives a save of something else. An override is removed only when
+    /// it is listed in `removals`.
     ///
     /// # Errors
     ///
@@ -102,36 +107,37 @@ impl ShortcutStore {
     pub fn save(
         &self,
         config: ShortcutConfig,
+        baseline: &ShortcutConfig,
         removals: &[(super::ShortcutPreset, super::ShortcutCommandId)],
     ) -> Result<(), ShortcutError> {
-        self.config.update_with_previous(|fresh, previous| {
+        self.config.update(|fresh| {
             let mut merged = fresh.clone();
-            if config.version != previous.version {
+            if config.version != baseline.version {
                 merged.version = config.version;
             }
-            if config.preset != previous.preset {
+            if config.preset != baseline.preset {
                 merged.preset = config.preset;
             }
-            if config.single_keys != previous.single_keys {
+            if config.single_keys != baseline.single_keys {
                 merged.single_keys = config.single_keys;
             }
             merge_overrides(
                 &mut merged.overrides.superhuman,
-                &previous.overrides.superhuman,
+                &baseline.overrides.superhuman,
                 &config.overrides.superhuman,
                 removals,
                 super::ShortcutPreset::Superhuman,
             );
             merge_overrides(
                 &mut merged.overrides.gmail,
-                &previous.overrides.gmail,
+                &baseline.overrides.gmail,
                 &config.overrides.gmail,
                 removals,
                 super::ShortcutPreset::Gmail,
             );
             merge_overrides(
                 &mut merged.overrides.outlook,
-                &previous.overrides.outlook,
+                &baseline.overrides.outlook,
                 &config.overrides.outlook,
                 removals,
                 super::ShortcutPreset::Outlook,
@@ -158,10 +164,11 @@ impl ShortcutStore {
     }
 }
 
-/// Only explicitly requested removals are intentional; newly added disk entries stay.
+/// Only what the draft changed from its baseline is written, and only explicitly requested
+/// removals are intentional; entries added on disk since the baseline stay.
 fn merge_overrides(
     fresh: &mut std::collections::BTreeMap<super::ShortcutCommandId, Vec<String>>,
-    previous: &std::collections::BTreeMap<super::ShortcutCommandId, Vec<String>>,
+    baseline: &std::collections::BTreeMap<super::ShortcutCommandId, Vec<String>>,
     submitted: &std::collections::BTreeMap<super::ShortcutCommandId, Vec<String>>,
     removals: &[(super::ShortcutPreset, super::ShortcutCommandId)],
     preset: super::ShortcutPreset,
@@ -172,7 +179,7 @@ fn merge_overrides(
         }
     }
     for (key, value) in submitted {
-        if previous.get(key) != Some(value) {
+        if baseline.get(key) != Some(value) {
             fresh.insert(*key, value.clone());
         }
     }
@@ -222,12 +229,14 @@ mod tests {
         );
         assert_eq!(store.status().problem, None);
         assert_eq!(store.status().ignored_keys, vec!["overrides.outlook.soar"]);
+        let baseline = store.current();
         store
             .save(
                 ShortcutConfig {
                     single_keys: false,
-                    ..store.current()
+                    ..baseline.clone()
                 },
+                &baseline,
                 &[],
             )
             .expect("save");
@@ -249,8 +258,9 @@ mod tests {
             .save(
                 ShortcutConfig {
                     single_keys: false,
-                    ..stale
+                    ..stale.clone()
                 },
+                &stale,
                 &[],
             )
             .expect("toggle");
@@ -262,9 +272,14 @@ mod tests {
                 .get(&super::super::ShortcutCommandId::Reply),
             Some(&vec!["r".to_owned()])
         );
+        let baseline = saved.clone();
         saved.overrides.gmail.clear();
         store
-            .save(saved, &[(ShortcutPreset::Gmail, ShortcutCommandId::Reply)])
+            .save(
+                saved,
+                &baseline,
+                &[(ShortcutPreset::Gmail, ShortcutCommandId::Reply)],
+            )
             .expect("explicit removal");
         assert!(
             ShortcutStore::open(path)
@@ -273,6 +288,38 @@ mod tests {
                 .gmail
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn a_draft_started_before_an_outside_edit_does_not_revert_it_when_saving_something_else() {
+        let dir = TestDirectory::new();
+        let path = dir.path().join("shortcuts.toml");
+        let store = ShortcutStore::open(path.clone());
+        store
+            .save(with_compose("Mod+k"), &ShortcutConfig::default(), &[])
+            .expect("save");
+        // The editor starts a draft from what is in use now.
+        let baseline = store.current();
+        // An editor outside the app changes the binding and the app takes the change in.
+        let edited = text(&dir).replace("Mod+k", "Mod+j");
+        fs::write(&path, edited).expect("outside edit");
+        assert!(store.reload());
+
+        // The draft still holds the old binding; the person only turns single keys on.
+        let draft = ShortcutConfig {
+            single_keys: true,
+            ..baseline.clone()
+        };
+        store.save(draft, &baseline, &[]).expect("save");
+
+        let saved = store.current();
+        assert!(saved.single_keys, "the person's change is written");
+        assert_eq!(
+            saved.overrides.gmail.get(&ShortcutCommandId::Compose),
+            Some(&vec!["Mod+j".to_owned()]),
+            "the outside edit is not reverted by the stale draft"
+        );
+        assert!(text(&dir).contains("Mod+j"));
     }
 
     #[test]
@@ -290,7 +337,9 @@ mod tests {
         let dir = TestDirectory::new();
         let store = open(&dir);
         store.create_missing();
-        store.save(with_compose("Mod+k"), &[]).expect("save");
+        store
+            .save(with_compose("Mod+k"), &ShortcutConfig::default(), &[])
+            .expect("save");
         assert_eq!(store.current(), with_compose("Mod+k"));
         assert_eq!(open(&dir).current(), with_compose("Mod+k"));
         let saved = text(&dir);
@@ -305,10 +354,13 @@ mod tests {
         let dir = TestDirectory::new();
         let store = open(&dir);
         store.create_missing();
-        store.save(with_compose("Mod+k"), &[]).expect("save");
+        store
+            .save(with_compose("Mod+k"), &ShortcutConfig::default(), &[])
+            .expect("save");
         store
             .save(
                 ShortcutConfig::default(),
+                &with_compose("Mod+k"),
                 &[(ShortcutPreset::Gmail, ShortcutCommandId::Compose)],
             )
             .expect("save");
@@ -325,10 +377,13 @@ mod tests {
             version: 2,
             ..ShortcutConfig::default()
         };
-        assert_eq!(store.save(invalid, &[]), Err(ShortcutError::InvalidConfig));
+        assert_eq!(
+            store.save(invalid, &ShortcutConfig::default(), &[]),
+            Err(ShortcutError::InvalidConfig)
+        );
         assert_eq!(text(&dir), ShortcutConfig::TEMPLATE);
         assert_eq!(
-            store.save(with_compose(""), &[]),
+            store.save(with_compose(""), &ShortcutConfig::default(), &[]),
             Err(ShortcutError::InvalidConfig)
         );
     }
@@ -345,12 +400,14 @@ mod tests {
         assert_eq!(store.current().preset, ShortcutPreset::Outlook);
         assert!(store.current().single_keys);
         assert_eq!(store.status().ignored_keys, vec!["overrides.outlook.soar"]);
+        let baseline = store.current();
         store
             .save(
                 ShortcutConfig {
                     single_keys: false,
-                    ..store.current()
+                    ..baseline.clone()
                 },
+                &baseline,
                 &[],
             )
             .expect("save");
@@ -377,7 +434,7 @@ mod tests {
             })
         );
         assert_eq!(
-            store.save(with_compose("k"), &[]),
+            store.save(with_compose("k"), &ShortcutConfig::default(), &[]),
             Err(ShortcutError::FileInvalid)
         );
         assert_eq!(text(&dir), broken);
@@ -390,7 +447,7 @@ mod tests {
         );
         assert_eq!(store.status(), ConfigStatus::default());
         store
-            .save(with_compose("k"), &[])
+            .save(with_compose("k"), &ShortcutConfig::default(), &[])
             .expect("saves work again");
     }
 
