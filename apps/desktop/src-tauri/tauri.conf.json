@@ -38,5 +38,10 @@
   "bundle": {
     "active": true,
     "targets": ["app"]
+  },
+  "plugins": {
+    "updater": {
+      "requireSignedVersion": true
+    }
   }
 }

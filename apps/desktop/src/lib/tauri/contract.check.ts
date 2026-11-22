@@ -54,6 +54,13 @@ export function verifyCommandContract() {
     { version: 1, preset: "gmail", singleKeys: true, overrides: {} },
     [],
   );
+  commands.checkForUpdates();
+  commands.downloadUpdate();
+  commands.restartToUpdate();
+  // @ts-expect-error The webview cannot select an endpoint or signing key.
+  commands.checkForUpdates("https://example.test", "key");
+  // @ts-expect-error Verification cannot be disabled by the caller.
+  commands.downloadUpdate(false);
   // @ts-expect-error An unregistered command must not exist on the client.
   commands.sendRawMime();
 }

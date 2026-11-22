@@ -581,3 +581,30 @@ mirrored transport types in the desktop adapter (about seventeen preference fiel
 the nested shortcut maps, with a drift risk). Verification: `cargo tree -p
 hotkey-dotfiles` shows no Tauri or Tokio, the lockfile diff is reviewed, and the
 workspace checks pass.
+
+## Desktop updater — 2026-11-22
+
+Status: **explicitly approved by the user in this desktop updater thread** after
+reviewing the exact proposal. Rust-only `tauri-plugin-updater =2.14.1` from
+crates.io, defaults disabled, `native-tls` enabled. MIT OR Apache-2.0, maintained
+in Tauri's plugins workspace. No JS guest package, process plugin, paid service,
+account, signing secret or tool installation. Published requirements accept
+Tauri 2.12.6 and Rust 1.100; compilation is checked against these pins.
+
+Resolution adds nine packages and upgrades none: filetime 0.2.30, hyper-tls 0.6.0,
+minisign-verify 0.3.0, objc2-osa-kit 0.3.2, osakit 0.3.1, tar 0.4.46,
+tauri-plugin-updater 2.14.1, tokio-native-tls 0.3.1 and xattr 1.7.0. Cached
+manifests report MIT/Apache-2.0 alternatives, except minisign-verify and
+tokio-native-tls (MIT) and objc2-osa-kit (Zlib OR Apache-2.0 OR MIT).
+Existing reqwest gains native TLS edges. Archive extraction, signature parsing,
+networking and macOS replacement increase the privileged attack surface and
+compile/runtime costs; downloads are bounded and retained only in session memory.
+No plugin guest permissions are granted. The alternative was owning cryptographic
+verification and platform replacement ourselves, with substantially more security
+maintenance, or deferring functional updates.
+
+Upstream [changelog](https://tauri.app/release/updater/all-versions/) was inspected:
+this version includes canonical signature validation and macOS failed-install
+recovery changes. This is **not a full advisory audit**. No audit tool was
+installed. Verify the full resolved graph and native update behavior before
+production distribution. See development.md for actual checks and skips.
