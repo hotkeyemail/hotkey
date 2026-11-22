@@ -528,7 +528,17 @@ function Inbox({
   return (
     <main className="workspace">
       {actionError && <p role="alert">{actionError}</p>}
-      {refreshError && <p role="alert">{refreshError}</p>}
+      {refreshError && (
+        <p role="alert">
+          {refreshError}
+          {isFetchNextPageError && !searching && (
+            // The failed older load stays off until asked again; the rows already loaded remain.
+            <Button variant="outline" size="sm" onClick={() => void fetchNextPage()}>
+              Try again
+            </Button>
+          )}
+        </p>
+      )}
       {lastChange && (
         // Fixed to the bottom of the window, so it never shifts the mailbox grid.
         <div role="status" className="shortcut-status">
