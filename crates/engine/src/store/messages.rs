@@ -482,8 +482,8 @@ pub(super) async fn add_message(
         r#"INSERT INTO messages
                (thread_id, received_at, sender, sender_name, sender_address, subject, body,
                 snippet, unread, rfc_message_id, body_complete, reply_to, reply_recipients,
-                thread_references, to_recipients, cc_recipients)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                thread_references, to_recipients, cc_recipients, sender_authenticated)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            RETURNING message_id AS "message_id!""#,
         thread_id,
         message.received_at,
@@ -500,7 +500,8 @@ pub(super) async fn add_message(
         reply.recipients,
         reply.references,
         reply.to,
-        reply.cc
+        reply.cc,
+        message.sender_authenticated
     )
     .fetch_one(&mut **transaction)
     .await?;

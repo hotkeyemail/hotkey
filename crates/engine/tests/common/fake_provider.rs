@@ -127,6 +127,8 @@ pub struct FakeProvider {
     /// Notification channels `open_notification_channel` hands out, in order. With
     /// none left the provider has no channel.
     channels: Mutex<Vec<Box<dyn NotificationChannel>>>,
+    /// What `trusted_authentication_servers` answers; none unless a test sets it.
+    trusted_servers: Mutex<&'static [&'static str]>,
 }
 
 /// The raw message the fake serves for `subject`.
@@ -184,7 +186,16 @@ impl FakeProvider {
             state: Mutex::new(State::default()),
             block_requests: AtomicBool::new(false),
             channels: Mutex::new(Vec::new()),
+            trusted_servers: Mutex::new(&[]),
         }
+    }
+
+    /// Makes `Authentication-Results` fields naming these servers count.
+    pub fn trust_authentication_servers(&self, servers: &'static [&'static str]) {
+        *self
+            .trusted_servers
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = servers;
     }
 
     /// Queues a channel for the next `open_notification_channel` call.
@@ -477,6 +488,13 @@ impl FakeProvider {
 }
 
 impl MailProvider for FakeProvider {
+    fn trusted_authentication_servers(&self) -> &'static [&'static str] {
+        *self
+            .trusted_servers
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
     fn open_notification_channel(
         &self,
     ) -> ProviderFuture<'_, Option<Box<dyn NotificationChannel>>> {

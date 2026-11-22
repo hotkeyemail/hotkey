@@ -427,6 +427,7 @@ mod tests {
             location: None,
             rfc_message_id: None,
             reply_headers: hotkey_engine::ReplyHeaders::default(),
+            sender_authenticated: false,
         };
         let (acme, social) = (ids[ids.len() - 2], ids[ids.len() - 1]);
         engine

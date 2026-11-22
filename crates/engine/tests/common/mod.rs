@@ -63,6 +63,7 @@ pub fn synthetic_message(index: u32, account_label: &str, mailboxes: &[MailboxId
         location: None,
         rfc_message_id: None,
         reply_headers: ReplyHeaders::default(),
+        sender_authenticated: false,
     }
 }
 

@@ -182,6 +182,7 @@ async fn a_headless_client_reopens_the_same_profile_and_reads_its_mail_and_draft
                 location: None,
                 rfc_message_id: None,
                 reply_headers: ReplyHeaders::default(),
+                sender_authenticated: false,
             }],
         )
         .await?;

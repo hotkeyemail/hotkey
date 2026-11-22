@@ -183,6 +183,9 @@ pub struct NewMessage {
     pub rfc_message_id: Option<String>,
     /// Empty until the body is downloaded.
     pub reply_headers: ReplyHeaders,
+    /// The provider's own server reported a passing DMARC check for the sender's domain.
+    /// Only a downloaded message can say so.
+    pub sender_authenticated: bool,
 }
 
 /// What a reply to a message needs from its headers. Message content: no `Debug`.

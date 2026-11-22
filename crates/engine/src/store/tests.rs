@@ -74,6 +74,7 @@ fn message(received_at: i64, mailboxes: &[MailboxId]) -> NewMessage {
         location: None,
         rfc_message_id: None,
         reply_headers: crate::ReplyHeaders::default(),
+        sender_authenticated: false,
     }
 }
 

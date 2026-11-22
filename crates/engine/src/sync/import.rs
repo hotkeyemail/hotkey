@@ -444,5 +444,6 @@ fn new_message(
             references: parsed.references,
         },
         rfc_message_id: parsed.message_id,
+        sender_authenticated: parsed.sender_authenticated,
     }
 }
