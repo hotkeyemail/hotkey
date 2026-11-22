@@ -308,6 +308,36 @@ mod tests {
     }
 
     #[test]
+    fn later_account_write_reconciles_an_uncertain_channel_replacement() {
+        use super::super::UpdateChannel;
+        let dir = TestDirectory::new();
+        let store = StateStore::open(path(&dir));
+        let mut reconcile = store.writing.lock().expect("lock");
+        let result = store.write(
+            State {
+                update_channel: UpdateChannel::Nightly,
+                ..store.current()
+            },
+            &mut reconcile,
+            |path, json| {
+                file::write(path, json)?;
+                Err(file::FileError::CommitUncertain)
+            },
+        );
+        assert_eq!(result, Err(PreferencesError::CommitUncertain));
+        drop(reconcile);
+        assert_eq!(store.current().update_channel, UpdateChannel::Stable);
+        store
+            .remember_account(Some(7))
+            .expect("later machine-state save");
+        assert_eq!(store.current().update_channel, UpdateChannel::Nightly);
+        assert_eq!(
+            StateStore::open(path(&dir)).current().update_channel,
+            UpdateChannel::Nightly
+        );
+    }
+
+    #[test]
     fn a_repeated_account_request_makes_an_uncertain_commit_durable() {
         let dir = TestDirectory::new();
         let store = StateStore::open(path(&dir));

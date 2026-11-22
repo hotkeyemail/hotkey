@@ -22,6 +22,7 @@ pub(super) struct Session<S: Source> {
     pub source: S,
     pub offer: Option<S::Offer>,
     pub bytes: Option<Vec<u8>>,
+    disabled: bool,
 }
 impl<S: Source> Session<S> {
     pub fn new(source: S) -> Self {
@@ -29,7 +30,16 @@ impl<S: Source> Session<S> {
             source,
             offer: None,
             bytes: None,
+            disabled: false,
         }
+    }
+    pub fn disable(&mut self) {
+        self.disabled = true;
+        self.offer = None;
+        self.bytes = None;
+    }
+    pub fn is_disabled(&self) -> bool {
+        self.disabled
     }
     pub async fn refresh(
         &mut self,
@@ -37,6 +47,9 @@ impl<S: Source> Session<S> {
         download: bool,
         state: &watch::Sender<UpdateSnapshot>,
     ) -> bool {
+        if self.disabled {
+            return false;
+        }
         if check {
             state.send_replace(UpdateSnapshot::Checking);
             match self.source.check().await {
@@ -188,6 +201,27 @@ mod tests {
             self.0.lock().expect("fake").clone()
         }
     }
+    #[tokio::test]
+    async fn uncertain_channel_save_disables_old_session_even_after_source_changes() {
+        let downloads = Arc::new(AtomicU32::new(0));
+        let offer = FakeOffer {
+            version: "0.1.1".into(),
+            signature_ok: true,
+            oversized: false,
+            downloads: downloads.clone(),
+        };
+        let mut session = Session::new(FakeSource(Mutex::new(Ok(Some(offer.clone())))));
+        let (state, _) = watch::channel(UpdateSnapshot::Idle);
+        assert!(session.refresh(true, true, &state).await);
+        session.disable();
+        let mut later = offer;
+        later.version = "0.1.2".into();
+        *session.source.0.lock().expect("fake") = Ok(Some(later));
+        assert!(!session.refresh(true, true, &state).await);
+        assert!(session.offer.is_none() && session.bytes.is_none());
+        assert_eq!(downloads.load(Ordering::SeqCst), 1);
+    }
+
     #[tokio::test]
     async fn stalled_metadata_is_cancelled_without_shortening_download_requests() {
         let stalled = std::future::pending::<Result<(), ()>>();

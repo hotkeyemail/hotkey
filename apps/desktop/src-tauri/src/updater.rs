@@ -37,6 +37,7 @@ pub enum UpdateSnapshot {
     Failed,
     RestartBlocked,
     PreparingRestart,
+    ChannelRecoveryRequired,
 }
 
 enum Action {
@@ -193,6 +194,10 @@ async fn run_worker(
                     session = session::Session::new(source);
                     state_tx.send_replace(UpdateSnapshot::Idle);
                 }
+                if matches!(result, Err(PreferencesError::CommitUncertain)) {
+                    session.disable();
+                    state_tx.send_replace(UpdateSnapshot::ChannelRecoveryRequired);
+                }
                 let _ = reply.send(result);
                 return true;
             }
@@ -253,6 +258,9 @@ async fn run_worker(
             _ = stopped.changed() => break,
             success = work => success,
         };
+        if session.is_disabled() {
+            break;
+        }
         if checked {
             schedule.completed(SystemTime::now(), success);
         }
@@ -286,14 +294,20 @@ pub fn update_snapshot(updates: tauri::State<'_, Updates>) -> UpdateSnapshot {
 #[tauri::command]
 #[specta::specta]
 pub fn check_for_updates(updates: tauri::State<'_, Updates>) {
-    if !matches!(*updates.state.borrow(), UpdateSnapshot::Unavailable) {
+    if !matches!(
+        *updates.state.borrow(),
+        UpdateSnapshot::Unavailable | UpdateSnapshot::ChannelRecoveryRequired
+    ) {
         let _ = updates.actions.try_send(Action::Check);
     }
 }
 #[tauri::command]
 #[specta::specta]
 pub fn download_update(updates: tauri::State<'_, Updates>) {
-    if !matches!(*updates.state.borrow(), UpdateSnapshot::Unavailable) {
+    if !matches!(
+        *updates.state.borrow(),
+        UpdateSnapshot::Unavailable | UpdateSnapshot::ChannelRecoveryRequired
+    ) {
         let _ = updates.actions.try_send(Action::Download);
     }
 }
@@ -324,7 +338,9 @@ pub async fn set_update_channel(
 ) -> Result<(), PreferencesError> {
     if matches!(
         *updates.state.borrow(),
-        UpdateSnapshot::Unavailable | UpdateSnapshot::PreparingRestart
+        UpdateSnapshot::Unavailable
+            | UpdateSnapshot::PreparingRestart
+            | UpdateSnapshot::ChannelRecoveryRequired
     ) {
         return Err(PreferencesError::Unavailable);
     }

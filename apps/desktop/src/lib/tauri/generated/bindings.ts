@@ -1526,9 +1526,9 @@ export type UpdateRestartRequested = {
 
 export type UpdateSnapshot = UpdateSnapshot_Serialize | UpdateSnapshot_Deserialize;
 
-export type UpdateSnapshot_Deserialize = { kind: "unavailable" } | { kind: "idle" } | { kind: "checking" } | { kind: "available"; version: string; notes: string } | { kind: "downloading"; received: string; total?: string | null } | { kind: "ready"; version: string; notes: string } | { kind: "failed" } | { kind: "restartBlocked" } | { kind: "preparingRestart" };
+export type UpdateSnapshot_Deserialize = { kind: "unavailable" } | { kind: "idle" } | { kind: "checking" } | { kind: "available"; version: string; notes: string } | { kind: "downloading"; received: string; total?: string | null } | { kind: "ready"; version: string; notes: string } | { kind: "failed" } | { kind: "restartBlocked" } | { kind: "preparingRestart" } | { kind: "channelRecoveryRequired" };
 
-export type UpdateSnapshot_Serialize = { kind: "unavailable" } | { kind: "idle" } | { kind: "checking" } | { kind: "available"; version: string; notes: string } | { kind: "downloading"; received: string; total: string | null } | { kind: "ready"; version: string; notes: string } | { kind: "failed" } | { kind: "restartBlocked" } | { kind: "preparingRestart" };
+export type UpdateSnapshot_Serialize = { kind: "unavailable" } | { kind: "idle" } | { kind: "checking" } | { kind: "available"; version: string; notes: string } | { kind: "downloading"; received: string; total: string | null } | { kind: "ready"; version: string; notes: string } | { kind: "failed" } | { kind: "restartBlocked" } | { kind: "preparingRestart" } | { kind: "channelRecoveryRequired" };
 
 export type WindowChrome = 
 /**  Blurred glass behind the webview's panel, without window buttons. */

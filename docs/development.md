@@ -733,7 +733,9 @@ endpoint is compiled as `https://update.hotkey.email/v1/...`; config.toml cannot
 redirect requests or change the trusted key. The installation channel (stable by
 default) lives in state.json through the dotfiles crate, independent of artifact
 promotion. Channel changes serialize through the updater worker and discard old
-offers and bytes after the state is durably saved. Restart is explicit; ordinary quit never
+offers and bytes after the state is durably saved. An uncertain channel write
+discards the session and disables further update operations until relaunch, even
+if a later machine-state write reconciles the channel in memory. Restart is explicit; ordinary quit never
 installs. The plugin's guest commands have no capability permissions.
 
 `automaticUpdateDownloads` is a dotfiles preference, default true. Off keeps the

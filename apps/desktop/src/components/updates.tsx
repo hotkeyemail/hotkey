@@ -41,6 +41,12 @@ export function UpdateStatus() {
     <div aria-live="polite">
       {transportFailed && <p>Could not request the update. Please retry.</p>}
       {state.kind === "unavailable" && <p>{UPDATE_UNAVAILABLE}</p>}
+      {state.kind === "channelRecoveryRequired" && (
+        <p>
+          The update channel could not be confirmed. Restart Hotkey before checking for updates
+          again.
+        </p>
+      )}
       {state.kind === "idle" && <p>Hotkey is up to date.</p>}
       {state.kind === "checking" && <p>Checking for updates…</p>}
       {state.kind === "downloading" && (
@@ -71,7 +77,13 @@ export function UpdateStatus() {
           <Button onClick={() => void run("restart")}>Retry restart</Button>
         </>
       )}
-      {!["unavailable", "checking", "downloading", "preparingRestart"].includes(state.kind) && (
+      {![
+        "unavailable",
+        "checking",
+        "downloading",
+        "preparingRestart",
+        "channelRecoveryRequired",
+      ].includes(state.kind) && (
         <Button variant="outline" onClick={() => void run()}>
           {state.kind === "failed" ? "Retry" : "Check for updates"}
         </Button>
@@ -110,7 +122,11 @@ export function UpdateSettings() {
           </div>
           <Select
             value={channel.data}
-            disabled={changeChannel.isPending || status.data.kind === "preparingRestart"}
+            disabled={
+              changeChannel.isPending ||
+              status.data.kind === "preparingRestart" ||
+              status.data.kind === "channelRecoveryRequired"
+            }
             onValueChange={(value) => {
               if (value === "stable" || value === "nightly") {
                 changeChannel.mutate(value);
@@ -157,7 +173,11 @@ export function UpdateIndicator() {
   return (
     <details className="update-indicator">
       <summary aria-label="Update status">
-        {kind === "ready" ? "↑" : kind === "failed" ? "!" : "⋯"}
+        {kind === "ready"
+          ? "↑"
+          : kind === "failed" || kind === "channelRecoveryRequired"
+            ? "!"
+            : "⋯"}
       </summary>
       <UpdateStatus />
     </details>
