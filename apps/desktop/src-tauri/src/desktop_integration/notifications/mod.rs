@@ -23,17 +23,30 @@ fn cooling(last: Option<Instant>, now: Instant) -> bool {
     last.is_some_and(|at| now.saturating_duration_since(at) < MIN_ALERT_INTERVAL)
 }
 
+/// Linux and BSD notification servers may render the body as markup, so sender-controlled
+/// subject text must not be able to form tags or links there.
+fn escape_markup(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
 trait NotificationSink {
     fn show(&self, alert: &Alert) -> Result<(), NotificationProblem>;
 }
 struct NativeSink(tauri::AppHandle);
 impl NotificationSink for NativeSink {
     fn show(&self, alert: &Alert) -> Result<(), NotificationProblem> {
+        let body = if cfg!(all(unix, not(target_os = "macos"))) {
+            escape_markup(&alert.body)
+        } else {
+            alert.body.clone()
+        };
         self.0
             .notification()
             .builder()
             .title(&alert.title)
-            .body(&alert.body)
+            .body(body)
             .extra(click::TARGET_KEY, alert.target)
             .show()
             .map_err(|_| NotificationProblem::PreparationFailed)
@@ -135,7 +148,11 @@ impl NotificationWorker {
                             Err(_) => failed = true,
                         }
                     }
-                    let alert = Alert::for_arrivals(&arrivals);
+                    // The preference may have been off when this cycle began, which skips
+                    // the check above. The claim is already consumed, so mail that would
+                    // break the interval is dropped like any other consumed hint.
+                    let alert = Alert::for_arrivals(&arrivals)
+                        .filter(|_| !cooling(last_alert, Instant::now()));
                     // Read the preference after claims, so disabling during a slow
                     // database read cannot produce a later alert from that read.
                     let enabled = preferences.current().mail_notifications;
@@ -227,6 +244,14 @@ mod tests {
             shown + MIN_ALERT_INTERVAL - Duration::from_secs(1)
         ));
         assert!(!cooling(Some(shown), shown + MIN_ALERT_INTERVAL));
+    }
+    #[test]
+    fn markup_in_a_body_is_escaped_for_servers_that_render_it() {
+        assert_eq!(
+            escape_markup("<a href=\"x\">R&D</a>"),
+            "&lt;a href=\"x\"&gt;R&amp;D&lt;/a&gt;"
+        );
+        assert_eq!(escape_markup("plain subject"), "plain subject");
     }
     #[test]
     fn preparation_failure_is_not_a_delivery_confirmation() {
