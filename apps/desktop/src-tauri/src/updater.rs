@@ -171,6 +171,7 @@ async fn run_worker(
                 Action::Check
             }
         };
+        let mut checked = false;
         let work = async {
             if let Action::Channel(channel, reply) = action {
                 let Some(config) = build_config(channel) else {
@@ -211,6 +212,7 @@ async fn run_worker(
                     state_tx.send_replace(UpdateSnapshot::RestartBlocked);
                     return true;
                 }
+                checked = true;
                 let fresh = session::Source::check(&session.source).await;
                 if !matches!(&fresh, Ok(found) if same_offer(session.offer.as_ref(), found.as_ref()))
                 {
@@ -237,6 +239,7 @@ async fn run_worker(
                 return false;
             }
 
+            checked = matches!(action, Action::Check);
             session
                 .refresh(
                     matches!(action, Action::Check),
@@ -250,7 +253,9 @@ async fn run_worker(
             _ = stopped.changed() => break,
             success = work => success,
         };
-        schedule.completed(SystemTime::now(), success);
+        if checked {
+            schedule.completed(SystemTime::now(), success);
+        }
         if !success {
             state_tx.send_replace(UpdateSnapshot::Failed);
         }
