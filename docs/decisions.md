@@ -2289,3 +2289,33 @@ user chose each point below on 2026-11-20.
   banner; the app still starts on the defaults.
 - **Dependencies.** `toml_edit` for parsing and in-place edits, in the new crate only;
   see [dependency approvals](dependency-approvals.md#dotfiles-crate-dependencies--2026-11-20).
+
+## Notification content, clicks and permission — 2026-11-22
+
+The user chose these for the opt-in mail alerts. They supersede the earlier rule that
+alerts carry no sender or subject.
+
+- **Content.** One new message shows its sender (display name, else address) as the title
+  and its subject as the body. Several messages, or mail from several accounts, show
+  "N new messages". Message text is never shown. Sender-controlled text has control
+  characters stripped, whitespace collapsed and its length bounded. The cost is accepted:
+  mail metadata can remain in the system's notification history and on the lock screen.
+  Settings say so.
+- **Clicks.** One message opens its conversation; a burst opens the Inbox. The target
+  rides in the alert, Rust focuses the main window and emits `notification-opened`, and
+  the page replaces the whole search with the merged Inbox, selecting the conversation
+  named by a `thread` search parameter. An unreadable target opens the Inbox. A
+  conversation outside the loaded page keeps the list's own selection.
+- **Rate limit.** At most one alert a minute. Mail that arrives meanwhile stays in the
+  engine's bounded queue (128) and joins the next alert. Click reporting costs one
+  waiting thread per alert on macOS and Windows (`mac-notification-sys` ends the wait
+  when an alert is dismissed or auto-dismissed), so this also bounds those threads.
+  Native evidence for that is still open.
+- **Permission.** `tauri-plugin-notification` always reports `Granted` on desktop, so
+  Hotkey cannot read or request macOS authorization. Settings offer a test alert and
+  the system notification settings instead. Reading the real state needs native
+  `UNUserNotificationCenter` code with FFI and is a separate decision.
+- **While quit.** Not required now. Alerts stop when Hotkey quits. Revisit with the Gmail
+  push relay and a background-process design; closing the window still quits the app.
+- **Dependencies.** No new crate; see
+  [dependency approvals](dependency-approvals.md#notification-click-handling--2026-11-22).

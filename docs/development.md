@@ -721,3 +721,19 @@ run the binary and request a few well-known domains. The fakes cannot reveal a T
 or a system DNS problem, and a live run did exactly that on 2026-11-21 (see the
 [decision](decisions.md#glyphs-the-sender-icon-server--2026-11-20)). Linux needs the OpenSSL
 development package, as the Gmail adapter does.
+
+## Desktop notification native checks — 2026-11-22
+
+Automated: the engine claims (`crates/engine/tests/incoming_alerts.rs`), alert wording,
+rate limit and click-target parsing (`notifications/` unit tests) and the frontend target
+search (`lib/desktop-integration`). Not yet done, and needed before production
+acceptance, on an installed macOS build (a development build is attributed to the
+terminal) and then Windows:
+
+- Turn alerts on, deliver a new message to a synthetic account and see sender and subject.
+- Deliver several at once and see one counted alert, then confirm the next alert waits a minute.
+- Click a single-message alert, with the window in the background and minimized, and
+  confirm its conversation is selected; click a counted alert and confirm the Inbox opens.
+- Use "Send a test alert" with notifications allowed and then denied in system settings.
+- Ignore alerts until they auto-dismiss and confirm the process thread count does not grow.
+- Confirm alerts stop when the preference is off and when Hotkey quits.
