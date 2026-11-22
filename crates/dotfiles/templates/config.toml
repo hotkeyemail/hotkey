@@ -30,3 +30,6 @@ draftPushDelaySeconds = 5       # 1-300; how long a draft edit waits before it i
 # Developer tools, in debug builds only
 performanceMetrics = false  # frame rate readout in the reader
 syncInspector = false       # live account and worker state
+
+# Official updates; restart always requires your confirmation
+automaticUpdateDownloads = true

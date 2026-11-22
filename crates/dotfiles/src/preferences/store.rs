@@ -170,6 +170,11 @@ impl PreferencesStore {
                 &baseline.remote_styles,
             );
             apply(
+                &mut merged.automatic_update_downloads,
+                &preferences.automatic_update_downloads,
+                &baseline.automatic_update_downloads,
+            );
+            apply(
                 &mut merged.mail_notifications,
                 &preferences.mail_notifications,
                 &baseline.mail_notifications,
@@ -292,6 +297,26 @@ mod tests {
 
     fn config_text(dir: &TestDirectory) -> String {
         fs::read_to_string(dir.path().join("config.toml")).expect("config.toml")
+    }
+
+    #[test]
+    fn update_download_preference_survives_restart_and_stale_saves() {
+        let dir = TestDirectory::new();
+        let store = open(&dir);
+        store.create_missing();
+        let baseline = store.current();
+        let mut disabled = baseline.clone();
+        disabled.automatic_update_downloads = false;
+        store
+            .replace(disabled, &baseline)
+            .expect("save download preference");
+        let mut stale = baseline.clone();
+        stale.compact = true;
+        store
+            .replace(stale, &baseline)
+            .expect("merge stale appearance edit");
+        assert!(!open(&dir).current().automatic_update_downloads);
+        assert!(config_text(&dir).contains("automaticUpdateDownloads = false"));
     }
 
     #[test]

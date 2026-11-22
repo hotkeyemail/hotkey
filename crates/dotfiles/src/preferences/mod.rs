@@ -141,6 +141,8 @@ pub struct Preferences {
     pub remote_styles: bool,
     /// Opt-in generic incoming-mail alerts while the app is running.
     pub mail_notifications: bool,
+    /// Download verified official updates silently; installation always requires consent.
+    pub automatic_update_downloads: bool,
     pub sidebar_layout: SidebarLayout,
     pub undo_window_seconds: u32,
     pub poll_interval_seconds: u32,
@@ -213,6 +215,10 @@ const KEYS: &[Entry] = &[
         kind: Kind::Value,
     },
     Entry {
+        key: "automaticUpdateDownloads",
+        kind: Kind::Value,
+    },
+    Entry {
         key: "mailNotifications",
         kind: Kind::Value,
     },
@@ -259,6 +265,7 @@ impl Default for Preferences {
             remote_images: true,
             remote_styles: true,
             mail_notifications: false,
+            automatic_update_downloads: true,
             sidebar_layout: SidebarLayout::default(),
             undo_window_seconds: DEFAULT_UNDO_WINDOW_SECONDS,
             poll_interval_seconds: DEFAULT_POLL_INTERVAL_SECONDS,
