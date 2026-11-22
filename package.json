@@ -13,10 +13,12 @@
     "fmt:check": "biome format . && turbo run fmt:check --cache=local:rw",
     "lint": "biome check --error-on-warnings . && turbo run lint --cache=local:rw",
     "test": "turbo run test --cache=local:rw",
-    "verify": "bun run fmt:check && bun run lint && bun run test && bun run test:frontend && bun run check",
+    "verify": "bun run release:check && bun run test:release && bun run fmt:check && bun run lint && bun run test && bun run test:frontend && bun run check",
     "dev": "bun run --filter @hotkey/desktop dev",
     "lint:fix": "biome check --write --error-on-warnings .",
-    "test:frontend": "bun run --cwd apps/desktop test:frontend"
+    "test:frontend": "bun run --cwd apps/desktop test:frontend",
+    "release:check": "bun scripts/release/check.ts",
+    "test:release": "bun test scripts/release"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.8",
@@ -25,5 +27,6 @@
   "workspaces": [
     "apps/*",
     "packages/*"
-  ]
+  ],
+  "version": "0.1.0"
 }
