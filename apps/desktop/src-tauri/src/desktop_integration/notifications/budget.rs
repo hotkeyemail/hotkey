@@ -48,11 +48,6 @@ impl WaiterBudget {
                 });
         }
     }
-
-    pub fn exhausted(&self) -> bool {
-        self.limit
-            .is_some_and(|limit| self.outstanding.load(Ordering::Relaxed) >= limit)
-    }
 }
 
 #[cfg(test)]
@@ -64,11 +59,10 @@ mod tests {
         let budget = WaiterBudget::new(Some(2));
         assert!(budget.try_reserve());
         assert!(budget.try_reserve());
-        assert!(budget.exhausted());
         assert!(!budget.try_reserve());
         budget.release();
-        assert!(!budget.exhausted());
         assert!(budget.try_reserve());
+        assert!(!budget.try_reserve());
     }
 
     #[test]
@@ -85,6 +79,5 @@ mod tests {
         for _ in 0..1000 {
             assert!(budget.try_reserve());
         }
-        assert!(!budget.exhausted());
     }
 }

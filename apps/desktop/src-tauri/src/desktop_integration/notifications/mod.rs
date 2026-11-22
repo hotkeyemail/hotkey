@@ -40,9 +40,13 @@ fn within_interval(alert: Option<Alert>, last: Option<Instant>, now: Instant) ->
 }
 
 trait NotificationSink {
+    /// Shows an alert. The caller holds a reservation for it.
     fn show(&self, alert: &Alert) -> Result<(), NotificationProblem>;
-    /// Whether tracking another alert would exceed what the platform may hold.
-    fn exhausted(&self) -> bool;
+    /// Claims room to track one more alert, false when the platform's limit is reached. It is
+    /// taken before mail is claimed, so consumed mail is never left without room to show it.
+    fn reserve(&self) -> bool;
+    /// Gives back a reservation that did not end in a shown alert.
+    fn release(&self);
 }
 struct NativeSink {
     app: tauri::AppHandle,
@@ -50,29 +54,25 @@ struct NativeSink {
 }
 impl NotificationSink for NativeSink {
     fn show(&self, alert: &Alert) -> Result<(), NotificationProblem> {
-        if !self.budget.try_reserve() {
-            return Err(NotificationProblem::LimitReached);
-        }
         let body = if cfg!(all(unix, not(target_os = "macos"))) {
             escape_markup(&alert.body)
         } else {
             alert.body.clone()
         };
-        let shown = self
-            .app
+        self.app
             .notification()
             .builder()
             .title(&alert.title)
             .body(body)
             .extra(click::TARGET_KEY, alert.target)
-            .show();
-        if shown.is_err() {
-            self.budget.release();
-        }
-        shown.map_err(|_| NotificationProblem::PreparationFailed)
+            .show()
+            .map_err(|_| NotificationProblem::PreparationFailed)
     }
-    fn exhausted(&self) -> bool {
-        self.budget.exhausted()
+    fn reserve(&self) -> bool {
+        self.budget.try_reserve()
+    }
+    fn release(&self) {
+        self.budget.release();
     }
 }
 
@@ -125,20 +125,25 @@ async fn run_cycle(
     // While cooling down, leave the hints queued so they join the next alert. A disabled
     // preference still claims, to discard them.
     let wanted = source.enabled();
-    if wanted && sink.exhausted() {
-        // Tracking another alert would add a thread nobody can release, so alerts pause
-        // and the hints stay queued. A click frees a slot.
-        integration.set_problem(Some(NotificationProblem::LimitReached));
-        return;
-    }
-    if wanted && integration.problem() == Some(NotificationProblem::LimitReached) {
-        integration.set_problem(None);
-    }
     if wanted && cooling(*last_alert, Instant::now()) {
         return;
     }
+    // Room to track an alert is reserved before mail is claimed and carried into delivery,
+    // so a claim cannot be consumed and then find the room taken. At the limit alerts pause
+    // and the hints stay queued. A click frees a slot.
+    let mut reserved = false;
+    if wanted {
+        if !sink.reserve() {
+            integration.set_problem(Some(NotificationProblem::LimitReached));
+            return;
+        }
+        reserved = true;
+        if integration.problem() == Some(NotificationProblem::LimitReached) {
+            integration.set_problem(None);
+        }
+    }
     let claim = source.claim(since).await;
-    // The preference may have been off when this cycle began, which skips the check above.
+    // The preference may have been off when this cycle began, which skips the checks above.
     // The claim is already consumed, so mail that would break the interval is dropped like
     // any other consumed hint.
     let alert = within_interval(
@@ -148,9 +153,22 @@ async fn run_cycle(
     );
     // Read the preference after claims, so disabling during a slow database read cannot
     // produce a later alert from that read.
-    if !source.enabled() {
+    let enabled = source.enabled();
+    if enabled && alert.is_some() && !reserved {
+        // Alerts were switched on during this cycle, so nothing was reserved up front.
+        reserved = sink.reserve();
+        if !reserved {
+            integration.set_problem(Some(NotificationProblem::LimitReached));
+            return;
+        }
+    }
+    let shown = deliver(enabled, alert.as_ref(), sink);
+    if reserved && !(enabled && alert.is_some() && shown.is_ok()) {
+        sink.release();
+    }
+    if !enabled {
         integration.set_problem(None);
-    } else if let Err(problem) = deliver(true, alert.as_ref(), sink) {
+    } else if let Err(problem) = shown {
         integration.set_problem(Some(problem));
     } else {
         if alert.is_some() {
@@ -260,11 +278,18 @@ impl NotificationWorker {
     /// Sends the alert a person asks for from settings, to check that alerts reach them.
     /// It ignores the preference and the rate limit, but not the tracking limit.
     pub fn send_test(&self, app: &tauri::AppHandle) -> Result<(), NotificationProblem> {
-        NativeSink {
+        let sink = NativeSink {
             app: app.clone(),
             budget: Arc::clone(&self.budget),
+        };
+        if !sink.reserve() {
+            return Err(NotificationProblem::LimitReached);
         }
-        .show(&Alert::test())
+        let shown = sink.show(&Alert::test());
+        if shown.is_err() {
+            sink.release();
+        }
+        shown
     }
 
     pub async fn shutdown(&self) {
@@ -294,9 +319,10 @@ mod tests {
         fail: bool,
     }
     impl NotificationSink for FakeSink {
-        fn exhausted(&self) -> bool {
-            false
+        fn reserve(&self) -> bool {
+            true
         }
+        fn release(&self) {}
         fn show(&self, _: &Alert) -> Result<(), NotificationProblem> {
             self.calls.set(self.calls.get() + 1);
             if self.fail {
@@ -353,6 +379,118 @@ mod tests {
             Some(Alert::test())
         );
     }
+    fn one_arrival() -> Claim {
+        Claim {
+            arrivals: vec![Arrivals {
+                account: hotkey_engine::AccountId(1),
+                alerts: hotkey_engine::IncomingAlerts {
+                    count: 1,
+                    newest: hotkey_engine::IncomingAlert {
+                        thread_id: hotkey_engine::ThreadId(4),
+                        sender: "Ada".into(),
+                        subject: "Lunch?".into(),
+                    },
+                },
+            }],
+            failed: false,
+        }
+    }
+    /// A sink with room for a fixed number of tracked alerts.
+    struct LedgerSink {
+        capacity: u32,
+        held: Cell<u32>,
+        shown: Cell<u32>,
+        fail: bool,
+    }
+    impl LedgerSink {
+        fn with_capacity(capacity: u32, fail: bool) -> Self {
+            Self {
+                capacity,
+                held: Cell::new(0),
+                shown: Cell::new(0),
+                fail,
+            }
+        }
+    }
+    impl NotificationSink for LedgerSink {
+        fn reserve(&self) -> bool {
+            let room = self.held.get() < self.capacity;
+            if room {
+                self.held.set(self.held.get() + 1);
+            }
+            room
+        }
+        fn release(&self) {
+            self.held.set(self.held.get().saturating_sub(1));
+        }
+        fn show(&self, _: &Alert) -> Result<(), NotificationProblem> {
+            self.shown.set(self.shown.get() + 1);
+            if self.fail {
+                Err(NotificationProblem::PreparationFailed)
+            } else {
+                Ok(())
+            }
+        }
+    }
+    /// Alerts are on; while the claim is pending, a test alert asks for a slot, as
+    /// `send_test` does, and one arrival (or none) comes back.
+    struct InterloperSource<'a> {
+        sink: &'a LedgerSink,
+        interloper_got_a_slot: Cell<Option<bool>>,
+        arrives: bool,
+    }
+    impl CycleSource for InterloperSource<'_> {
+        fn enabled(&self) -> bool {
+            true
+        }
+        async fn claim(&self, _: i64) -> Claim {
+            self.interloper_got_a_slot.set(Some(self.sink.reserve()));
+            if self.arrives {
+                one_arrival()
+            } else {
+                Claim::default()
+            }
+        }
+    }
+    fn cycle_with_interloper(
+        capacity: u32,
+        arrives: bool,
+        fail: bool,
+    ) -> (LedgerSink, Option<bool>, DesktopIntegration) {
+        let sink = LedgerSink::with_capacity(capacity, fail);
+        let source = InterloperSource {
+            sink: &sink,
+            interloper_got_a_slot: Cell::new(None),
+            arrives,
+        };
+        let integration = DesktopIntegration::new();
+        tauri::async_runtime::block_on(run_cycle(&source, &sink, &integration, &mut None, 0));
+        let interloper = source.interloper_got_a_slot.get();
+        (sink, interloper, integration)
+    }
+    #[test]
+    fn a_test_alert_cannot_take_the_slot_reserved_for_claimed_mail() {
+        // Room for one: the cycle reserves it before claiming, so the test alert asking
+        // during the claim is refused and the claimed mail is still shown.
+        let (sink, interloper, integration) = cycle_with_interloper(1, true, false);
+        assert_eq!(interloper, Some(false));
+        assert_eq!(sink.shown.get(), 1);
+        assert_eq!(sink.held.get(), 1, "the shown alert keeps its slot");
+        assert_eq!(integration.problem(), None);
+    }
+    #[test]
+    fn a_reservation_that_ends_without_a_shown_alert_is_released() {
+        let (empty, _, _) = cycle_with_interloper(2, false, false);
+        assert_eq!(empty.shown.get(), 0);
+        assert_eq!(empty.held.get(), 1, "only the interloper's slot remains");
+        let (failed, _, integration) = cycle_with_interloper(2, true, true);
+        assert_eq!(failed.shown.get(), 1);
+        assert_eq!(failed.held.get(), 1, "the failed alert gave its slot back");
+        assert_eq!(
+            integration.problem(),
+            Some(NotificationProblem::PreparationFailed)
+        );
+    }
     /// Alerts are off when a cycle begins and on again by the time its claim returns.
     struct SwitchedOnDuringClaim {
         reads: Cell<u32>,
@@ -365,20 +503,7 @@ mod tests {
         }
         async fn claim(&self, _: i64) -> Claim {
             self.claims.set(self.claims.get() + 1);
-            Claim {
-                arrivals: vec![Arrivals {
-                    account: hotkey_engine::AccountId(1),
-                    alerts: hotkey_engine::IncomingAlerts {
-                        count: 1,
-                        newest: hotkey_engine::IncomingAlert {
-                            thread_id: hotkey_engine::ThreadId(4),
-                            sender: "Ada".into(),
-                            subject: "Lunch?".into(),
-                        },
-                    },
-                }],
-                failed: false,
-            }
+            one_arrival()
         }
     }
     #[test]
@@ -420,9 +545,10 @@ mod tests {
     }
     struct FullSink;
     impl NotificationSink for FullSink {
-        fn exhausted(&self) -> bool {
-            true
+        fn reserve(&self) -> bool {
+            false
         }
+        fn release(&self) {}
         fn show(&self, _: &Alert) -> Result<(), NotificationProblem> {
             unreachable!("a full sink is never asked to show")
         }
