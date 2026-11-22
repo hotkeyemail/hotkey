@@ -721,3 +721,12 @@ run the binary and request a few well-known domains. The fakes cannot reveal a T
 or a system DNS problem, and a live run did exactly that on 2026-11-21 (see the
 [decision](decisions.md#glyphs-the-sender-icon-server--2026-11-20)). Linux needs the OpenSSL
 development package, as the Gmail adapter does.
+
+## Release version checks
+
+`bun run release:check` verifies Cargo inheritance/lock versions, private JS package
+versions/Bun workspace lock entries and Tauri version inheritance against canonical
+Cargo workspace.package.version. `bun run test:release` exercises allocation,
+breaking bumps, invalid/reused history, schedule eligibility, manifest/lock drift
+and immutable stable promotion. Both run in root `bun run verify`. See
+[release procedure](releasing.md) for planner JSON interfaces and publication gates.
