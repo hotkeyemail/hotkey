@@ -7,7 +7,15 @@ import {
   useSendTestNotification,
 } from "../../lib/desktop-integration";
 import { describeError } from "../../lib/error";
+import type { DesktopSettings_Serialize as DesktopSettings } from "../../lib/tauri/generated/bindings";
 import { useUiPreferences } from "../ui-preferences";
+
+const notificationProblemText = {
+  queueUnavailable: "New mail alerts could not read a local mailbox. Hotkey will check again.",
+  preparationFailed: "The latest alert could not be prepared. Delivery is unconfirmed.",
+  limitReached:
+    "Hotkey is tracking as many alerts as it can this session, so alerts are paused. Clicking an alert or restarting Hotkey resumes them.",
+} satisfies Record<NonNullable<DesktopSettings["notificationProblem"]>, string>;
 
 export function DesktopIntegrationSettings() {
   const app = useUiPreferences();
@@ -116,11 +124,7 @@ export function DesktopIntegrationSettings() {
           <p role="alert">{describeError(notificationSettings.error)}</p>
         )}
         {native?.notificationProblem && (
-          <p role="alert">
-            {native.notificationProblem === "queueUnavailable"
-              ? "New mail alerts could not read a local mailbox. Hotkey will check again."
-              : "The latest alert could not be prepared. Delivery is unconfirmed."}
-          </p>
+          <p role="alert">{notificationProblemText[native.notificationProblem]}</p>
         )}
       </div>
     </>

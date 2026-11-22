@@ -20,6 +20,7 @@ pub enum IntegrationError {
     StartupUnconfirmed,
     NotificationSettingsUnavailable,
     TestNotificationFailed,
+    AlertLimitReached,
     /// The address is not a web link, so it is not handed to the system.
     LinkNotOpenable,
     BrowserUnavailable,
@@ -30,6 +31,8 @@ pub enum IntegrationError {
 pub enum NotificationProblem {
     QueueUnavailable,
     PreparationFailed,
+    /// This launch is tracking as many alerts as it may; see `notifications::budget`.
+    LimitReached,
 }
 
 pub struct DesktopIntegration {
@@ -110,8 +113,14 @@ pub async fn set_launch_at_login(
 /// on desktop: seeing it is the person's confirmation that alerts reach them.
 #[tauri::command]
 #[specta::specta]
-pub async fn send_test_notification(app: tauri::AppHandle) -> Result<(), IntegrationError> {
-    notifications::send_test(&app).map_err(|_| IntegrationError::TestNotificationFailed)
+pub async fn send_test_notification(
+    app: tauri::AppHandle,
+    worker: tauri::State<'_, NotificationWorker>,
+) -> Result<(), IntegrationError> {
+    worker.send_test(&app).map_err(|problem| match problem {
+        NotificationProblem::LimitReached => IntegrationError::AlertLimitReached,
+        _ => IntegrationError::TestNotificationFailed,
+    })
 }
 
 #[tauri::command]

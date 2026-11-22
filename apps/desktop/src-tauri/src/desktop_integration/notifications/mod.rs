@@ -1,10 +1,12 @@
 //! One cancellable poller coalesces durable incremental-arrival hints into alerts that
 //! name a single message or count a burst. A consumed hint is never retried as if OS
 //! delivery were transactional.
+mod budget;
 mod click;
 mod content;
 
 use super::{DesktopIntegration, NotificationProblem, PreferencesStore};
+use budget::WaiterBudget;
 use content::{Alert, Arrivals};
 use hotkey_mail::MailRuntime;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -40,22 +42,32 @@ fn within_interval(alert: Option<Alert>, last: Option<Instant>, now: Instant) ->
 trait NotificationSink {
     fn show(&self, alert: &Alert) -> Result<(), NotificationProblem>;
 }
-struct NativeSink(tauri::AppHandle);
+struct NativeSink {
+    app: tauri::AppHandle,
+    budget: Arc<WaiterBudget>,
+}
 impl NotificationSink for NativeSink {
     fn show(&self, alert: &Alert) -> Result<(), NotificationProblem> {
+        if !self.budget.try_reserve() {
+            return Err(NotificationProblem::LimitReached);
+        }
         let body = if cfg!(all(unix, not(target_os = "macos"))) {
             escape_markup(&alert.body)
         } else {
             alert.body.clone()
         };
-        self.0
+        let shown = self
+            .app
             .notification()
             .builder()
             .title(&alert.title)
             .body(body)
             .extra(click::TARGET_KEY, alert.target)
-            .show()
-            .map_err(|_| NotificationProblem::PreparationFailed)
+            .show();
+        if shown.is_err() {
+            self.budget.release();
+        }
+        shown.map_err(|_| NotificationProblem::PreparationFailed)
     }
 }
 
@@ -71,20 +83,16 @@ fn deliver(
     Ok(())
 }
 
-/// Sends the alert a person asks for from settings, to check that alerts reach them.
-/// It ignores the preference and the rate limit: it is an explicit action.
-pub fn send_test(app: &tauri::AppHandle) -> Result<(), NotificationProblem> {
-    NativeSink(app.clone()).show(&Alert::test())
-}
-
 /// Opens the target of a clicked alert. The plugin's handler runs on a background thread
 /// of its own for each alert and should return quickly.
-fn register_click_handler(app: &tauri::AppHandle) {
+fn register_click_handler(app: &tauri::AppHandle, budget: Arc<WaiterBudget>) {
     let handle = app.clone();
     let registered = app.notification().on_action(move |performed| {
         if performed.action_id() != "tap" {
             return;
         }
+        // The click ends that alert's wait, so its slot is free again.
+        budget.release();
         let target = performed
             .notification()
             .map_or(content::OpenTarget::Inbox, |shown| {
@@ -97,6 +105,7 @@ fn register_click_handler(app: &tauri::AppHandle) {
 }
 
 pub struct NotificationWorker {
+    budget: Arc<WaiterBudget>,
     stop: tokio::sync::watch::Sender<bool>,
     task: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
 }
@@ -120,9 +129,14 @@ impl NotificationWorker {
     ) -> Self {
         let (stop, mut stopped) = tokio::sync::watch::channel(false);
         let started = now_milliseconds();
-        register_click_handler(&app);
+        let budget = Arc::new(WaiterBudget::native());
+        register_click_handler(&app, Arc::clone(&budget));
+        let worker_budget = Arc::clone(&budget);
         let task = tauri::async_runtime::spawn(async move {
-            let sink = NativeSink(app);
+            let sink = NativeSink {
+                app,
+                budget: worker_budget,
+            };
             let engine = mail.engine();
             let mut last_alert: Option<Instant> = None;
             let mut interval = tokio::time::interval(Duration::from_secs(5));
@@ -135,9 +149,17 @@ impl NotificationWorker {
                 let work = async {
                     // While cooling down, leave the hints queued so they join the next
                     // alert. A disabled preference still claims, to discard them.
-                    if cooling(last_alert, Instant::now())
-                        && preferences.current().mail_notifications
-                    {
+                    let wanted = preferences.current().mail_notifications;
+                    if wanted && sink.budget.exhausted() {
+                        // Tracking another alert would add a thread nobody can release, so
+                        // alerts pause and the hints stay queued. A click frees a slot.
+                        integration.set_problem(Some(NotificationProblem::LimitReached));
+                        return;
+                    }
+                    if wanted && integration.problem() == Some(NotificationProblem::LimitReached) {
+                        integration.set_problem(None);
+                    }
+                    if wanted && cooling(last_alert, Instant::now()) {
                         return;
                     }
                     let mut arrivals = Vec::new();
@@ -186,9 +208,20 @@ impl NotificationWorker {
             }
         });
         Self {
+            budget,
             stop,
             task: Mutex::new(Some(task)),
         }
+    }
+
+    /// Sends the alert a person asks for from settings, to check that alerts reach them.
+    /// It ignores the preference and the rate limit, but not the tracking limit.
+    pub fn send_test(&self, app: &tauri::AppHandle) -> Result<(), NotificationProblem> {
+        NativeSink {
+            app: app.clone(),
+            budget: Arc::clone(&self.budget),
+        }
+        .show(&Alert::test())
     }
 
     pub async fn shutdown(&self) {

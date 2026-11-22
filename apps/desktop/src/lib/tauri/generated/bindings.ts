@@ -720,7 +720,7 @@ export type InboxRequest = {
 	unreadOnly: boolean,
 };
 
-export type IntegrationError = { kind: "installedAppRequired" } | { kind: "startupUnavailable" } | { kind: "startupUpdateFailed" } | { kind: "startupUnconfirmed" } | { kind: "notificationSettingsUnavailable" } | { kind: "testNotificationFailed" } | 
+export type IntegrationError = { kind: "installedAppRequired" } | { kind: "startupUnavailable" } | { kind: "startupUpdateFailed" } | { kind: "startupUnconfirmed" } | { kind: "notificationSettingsUnavailable" } | { kind: "testNotificationFailed" } | { kind: "alertLimitReached" } | 
 /**  The address is not a web link, so it is not handed to the system. */
 { kind: "linkNotOpenable" } | { kind: "browserUnavailable" };
 
@@ -922,7 +922,9 @@ export type NotificationOpened = {
 	target: OpenTarget,
 };
 
-export type NotificationProblem = "queueUnavailable" | "preparationFailed";
+export type NotificationProblem = "queueUnavailable" | "preparationFailed" | 
+/**  This launch is tracking as many alerts as it may; see `notifications::budget`. */
+"limitReached";
 
 /**
  *  Where clicking an alert takes the person. It rides in the alert itself and is read
