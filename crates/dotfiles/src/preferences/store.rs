@@ -225,6 +225,20 @@ impl PreferencesStore {
         self.config.reset()
     }
 
+    pub fn update_channel(&self) -> super::UpdateChannel {
+        self.state.current().update_channel
+    }
+
+    /// Stores the installation's channel without touching portable config.toml.
+    /// # Errors
+    /// Returns the durable state-file write failure.
+    pub fn set_update_channel(
+        &self,
+        channel: super::UpdateChannel,
+    ) -> Result<(), PreferencesError> {
+        self.state.set_update_channel(channel)
+    }
+
     /// Remembers the account to open next time. Nothing else changes.
     ///
     /// # Errors
@@ -297,6 +311,23 @@ mod tests {
 
     fn config_text(dir: &TestDirectory) -> String {
         fs::read_to_string(dir.path().join("config.toml")).expect("config.toml")
+    }
+
+    #[test]
+    fn update_channel_survives_promotion_and_settings_saves() {
+        use super::super::UpdateChannel;
+        let dir = TestDirectory::new();
+        let store = open(&dir);
+        store.create_missing();
+        assert_eq!(store.update_channel(), UpdateChannel::Stable);
+        store
+            .set_update_channel(UpdateChannel::Nightly)
+            .expect("channel");
+        store
+            .replace(Preferences::default(), &Preferences::default())
+            .expect("settings");
+        assert_eq!(open(&dir).update_channel(), UpdateChannel::Nightly);
+        assert!(!config_text(&dir).contains("updateChannel"));
     }
 
     #[test]

@@ -17,6 +17,7 @@ use crate::file;
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct State {
+    pub update_channel: super::UpdateChannel,
     pub last_viewed_account_id: Option<u32>,
     /// Sorted and unique: `set_account_collapsed` relies on it.
     pub collapsed_accounts: Vec<u32>,
@@ -50,6 +51,26 @@ impl StateStore {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
+    }
+
+    pub fn set_update_channel(
+        &self,
+        update_channel: super::UpdateChannel,
+    ) -> Result<(), PreferencesError> {
+        let mut reconcile = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
+        self.reconcile(*reconcile)?;
+        let current = self.current();
+        if current.update_channel == update_channel && !*reconcile {
+            return Ok(());
+        }
+        self.write(
+            State {
+                update_channel,
+                ..current
+            },
+            &mut reconcile,
+            file::write,
+        )
     }
 
     pub fn remember_account(&self, account_id: Option<u32>) -> Result<(), PreferencesError> {
