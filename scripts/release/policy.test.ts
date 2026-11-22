@@ -68,22 +68,27 @@ test("workspace check detects real manifest drift", () => {
     }
     const manifest = join(root, "packages/ui/package.json");
     const original = readFileSync(manifest, "utf8");
-    writeFileSync(manifest, original.replace('"0.1.0"', '"0.2.0"'));
+    const version = JSON.parse(original).version as string;
+    const driftedVersion = `${version.split(".")[0]}.${version.split(".")[1]}.${Number(version.split(".")[2]) + 1}`;
+    writeFileSync(
+      manifest,
+      original.replace(JSON.stringify(version), JSON.stringify(driftedVersion)),
+    );
     expect(() => checkVersions(root)).toThrow("version drift");
     writeFileSync(manifest, original);
     const lock = readFileSync(join(root, "Cargo.lock"), "utf8");
     writeFileSync(
       join(root, "Cargo.lock"),
       lock.replace(
-        'name = "hotkey-engine"\nversion = "0.1.0"',
-        'name = "hotkey-engine"\nversion = "0.2.0"',
+        `name = "hotkey-engine"\nversion = "${version}"`,
+        `name = "hotkey-engine"\nversion = "${driftedVersion}"`,
       ),
     );
     expect(() => checkVersions(root)).toThrow("Cargo.lock version drift");
     const cargo = readFileSync(join(import.meta.dir, "../../Cargo.toml"), "utf8");
     writeFileSync(
       join(root, "Cargo.toml"),
-      cargo.replace('version = "0.1.0"', 'version = "0.1.0-nightly.1"'),
+      cargo.replace(`version = "${version}"`, `version = "${version}-nightly.1"`),
     );
     expect(() => checkVersions(root)).toThrow("plain MAJOR.MINOR.PATCH");
   } finally {
