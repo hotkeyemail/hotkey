@@ -52,3 +52,13 @@ test("a failed read is not retried in a loop and shows no logo", async () => {
   await expect(client.fetchQuery(senderLogoQuery(subject))).rejects.toBeDefined();
   expect(calls).toHaveLength(1);
 });
+
+test("a prefetched logo is shown later without another request", async () => {
+  answer = "data:image/png;base64,iVBORw==";
+  const client = createQueryClient();
+  await client.prefetchQuery(senderLogoQuery(subject));
+  expect(calls).toHaveLength(1);
+  expect(await client.fetchQuery(senderLogoQuery(subject))).toBe(answer);
+  expect(client.getQueryData(senderLogoQuery(subject).queryKey)).toBe(answer);
+  expect(calls).toHaveLength(1);
+});
