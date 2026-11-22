@@ -491,7 +491,6 @@ async fn replying_to_everyone_leaves_out_the_account_itself() -> TestResult {
                     cc: parsed.cc.clone(),
                     references: parsed.references.clone(),
                 },
-                sender_authenticated: false,
             }],
         )
         .await?;

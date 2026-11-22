@@ -77,7 +77,7 @@ export const commands = {
 	requestMessageBody: (request: MessageRequest, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("request_message_body", { request }, options)),
 	/**
 	 *  The logo of a message's sender as a `data:image/png` URL, or `None` when the
-	 *  setting is off, the message is not authenticated, or no logo exists.
+	 *  setting is off or no logo exists.
 	 */
 	senderLogo: (request: SenderLogoRequest, options?: InvokeOptions) => typedError<string | null, CommandError>(__TAURI_INVOKE("sender_logo", { request }, options)),
 	/**  The attachments a message lists. Reads the local database only. */
@@ -844,8 +844,6 @@ export type MessageDetail_Deserialize = {
 	bodyComplete: boolean,
 	/**  Unix milliseconds, carried as a string to preserve the engine's integer. */
 	receivedAt: string,
-	/**  The provider reported a passing DMARC check for the sender's own domain. */
-	senderAuthenticated: boolean,
 	unread: boolean,
 	starred: boolean,
 	mailboxIds: number[],
@@ -864,8 +862,6 @@ export type MessageDetail_Serialize = {
 	bodyComplete: boolean,
 	/**  Unix milliseconds, carried as a string to preserve the engine's integer. */
 	receivedAt: string,
-	/**  The provider reported a passing DMARC check for the sender's own domain. */
-	senderAuthenticated: boolean,
 	unread: boolean,
 	starred: boolean,
 	mailboxIds: number[],

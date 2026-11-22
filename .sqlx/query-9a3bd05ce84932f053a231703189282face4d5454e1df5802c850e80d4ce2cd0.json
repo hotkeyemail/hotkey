@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT message_id AS \"message_id!\", thread_id, received_at, sender_name,\n                      sender_address, subject, body, body_complete, to_recipients,\n                      cc_recipients, sender_authenticated, unread,\n                      (SELECT group_concat(mailbox_id) FROM message_mailboxes AS membership\n                       WHERE membership.message_id = messages.message_id) AS \"mailbox_ids?: String\"\n               FROM messages WHERE message_id = ?",
+  "query": "SELECT message_id AS \"message_id!\", thread_id, received_at, sender_name,\n                      sender_address, subject, body, body_complete, to_recipients,\n                      cc_recipients, unread,\n                      (SELECT group_concat(mailbox_id) FROM message_mailboxes AS membership\n                       WHERE membership.message_id = messages.message_id) AS \"mailbox_ids?: String\"\n               FROM messages WHERE thread_id = ?\n               ORDER BY received_at, message_id",
   "describe": {
     "columns": [
       {
@@ -114,19 +114,8 @@
         }
       },
       {
-        "name": "sender_authenticated",
-        "ordinal": 10,
-        "type_info": "Integer",
-        "origin": {
-          "Table": {
-            "table": "messages",
-            "name": "sender_authenticated"
-          }
-        }
-      },
-      {
         "name": "unread",
-        "ordinal": 11,
+        "ordinal": 10,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -137,7 +126,7 @@
       },
       {
         "name": "mailbox_ids?: String",
-        "ordinal": 12,
+        "ordinal": 11,
         "type_info": "Integer",
         "origin": "Expression"
       }
@@ -157,9 +146,8 @@
       false,
       false,
       false,
-      false,
       true
     ]
   },
-  "hash": "1c0fc00d0cc81c9cff02463da963d94c8d65c36e16a984d7eddfdcb283e0f0c3"
+  "hash": "9a3bd05ce84932f053a231703189282face4d5454e1df5802c850e80d4ce2cd0"
 }

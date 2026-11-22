@@ -14,7 +14,6 @@
 
 mod address;
 mod attachments;
-mod authentication;
 mod compose;
 mod parse;
 
@@ -28,6 +27,6 @@ pub use compose::{
     ComposedAttachment, Composition, compose, compose_with_attachments, forward_subject,
     new_message_id, reply_subject,
 };
-pub use parse::{ParsedMessage, parse, parse_trusting};
+pub use parse::{ParsedMessage, parse};
 
 pub(crate) use attachments::parse_draft;

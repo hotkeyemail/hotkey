@@ -97,7 +97,6 @@ pub async fn engine_with_mail(
                 location: None,
                 rfc_message_id: None,
                 reply_headers: ReplyHeaders::default(),
-                sender_authenticated: false,
             })
             .collect();
         test.engine.add_messages(account, &messages).await?;

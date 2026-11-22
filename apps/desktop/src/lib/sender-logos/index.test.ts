@@ -14,22 +14,18 @@ mock.module("@tauri-apps/api/core", () => ({
   },
 }));
 const { createQueryClient } = await import("../query");
-const { canShowSenderLogo, senderLogoQuery } = await import("./index");
+const { senderLogoQuery } = await import("./index");
 
-const subject = { accountId: 2, messageId: 9, enabled: true, authenticated: true };
+const subject = { accountId: 2, messageId: 9, enabled: true };
 
 beforeEach(() => {
   calls = [];
   answer = null;
 });
 
-test("a logo is requested only while the setting is on and the sender is authenticated", () => {
-  expect(canShowSenderLogo({ enabled: true, authenticated: true })).toBe(true);
-  expect(canShowSenderLogo({ enabled: false, authenticated: true })).toBe(false);
-  expect(canShowSenderLogo({ enabled: true, authenticated: false })).toBe(false);
+test("a logo is requested only while the setting is on", () => {
   expect(senderLogoQuery(subject).enabled).toBe(true);
   expect(senderLogoQuery({ ...subject, enabled: false }).enabled).toBe(false);
-  expect(senderLogoQuery({ ...subject, authenticated: false }).enabled).toBe(false);
 });
 
 test("the request names the message and nothing else, so Rust picks the domain", async () => {

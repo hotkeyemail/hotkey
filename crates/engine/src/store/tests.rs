@@ -74,7 +74,6 @@ fn message(received_at: i64, mailboxes: &[MailboxId]) -> NewMessage {
         location: None,
         rfc_message_id: None,
         reply_headers: crate::ReplyHeaders::default(),
-        sender_authenticated: false,
     }
 }
 
@@ -781,7 +780,6 @@ async fn a_body_downloaded_later_becomes_searchable_and_the_old_text_is_forgotte
         bcc: Vec::new(),
         references: Vec::new(),
         attachments: Vec::new(),
-        sender_authenticated: false,
     };
     store
         .complete_body(
@@ -802,44 +800,6 @@ async fn a_body_downloaded_later_becomes_searchable_and_the_old_text_is_forgotte
         1,
         "the new subject is indexed"
     );
-    Ok(())
-}
-
-#[tokio::test]
-async fn a_sender_is_authenticated_only_while_the_downloaded_body_says_so() -> TestResult {
-    let directory = DisposableDirectory::new("sender-authenticated")?;
-    let (store, [inbox, ..]) = labelled_store(&directory.0).await?;
-    let ids = store.add_messages(&[located(1, &[inbox], "m1")]).await?;
-    let id = ids[0];
-    assert!(
-        !store
-            .message(id)
-            .await?
-            .expect("stored")
-            .sender_authenticated,
-        "nothing vouches for a header-only message"
-    );
-    let mut downloaded =
-        crate::mime::parse(b"From: Ana <ana@example.test>\r\nSubject: Hi\r\n\r\nBody\r\n");
-    for authenticated in [true, false] {
-        downloaded.sender_authenticated = authenticated;
-        store
-            .complete_body(
-                "account",
-                "m1",
-                &downloaded,
-                &crate::raw_mime::RawCopy::Partial,
-            )
-            .await?;
-        assert_eq!(
-            store
-                .message(id)
-                .await?
-                .expect("stored")
-                .sender_authenticated,
-            authenticated
-        );
-    }
     Ok(())
 }
 

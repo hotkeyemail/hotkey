@@ -68,8 +68,8 @@ establishing a delivery sequence.
   then the site's own icon), decided on 2026-11-20 with an opt-out Privacy control; see
   [the design](glyphs-design.md) and the M3 Glyphs items. The removed Google favicon
   service is not approved again. The desktop client, toggle and avatar are built (see
-  [the decision](decisions.md#sender-logos-in-the-desktop-client--2026-11-21)); native,
-  accessibility and real-message verification remain open, so this stays unchecked.
+  [the decision](decisions.md#sender-logos-in-the-desktop-client--2026-11-21)); dark-mode,
+  accessibility and toggle verification remain open, so this stays unchecked.
 - [x] **Archive and send toasts:** fix notices that never disappear. Define a
   bounded lifetime, dismiss behavior and replacement/cleanup on repeated actions
   and navigation. Preserve the engine's undo deadline; dismissing a toast must
@@ -447,12 +447,9 @@ Design: [glyphs-design.md](glyphs-design.md). Dependencies are proposed in
 - [x] Document the privacy cost, configuration and local run instructions
   ([app README](../apps/glyphs/README.md)).
 - [x] Desktop client: a Rust fetcher and in-memory cache, an opt-out Privacy toggle with an
-  onboarding disclosure, a logo only for messages the provider authenticated, and the
-  avatar UI, implemented on 2026-11-21 with synthetic fixtures.
-- [ ] Verify sender logos natively: a real Gmail message's `Authentication-Results`, the
-  reader in the running app (light and dark), and VoiceOver.
-- [ ] Backfill `sender_authenticated` for messages stored before migration 0021 from their
-  raw copy, so older mail shows logos without a body re-download.
+  onboarding disclosure, and the avatar UI, implemented on 2026-11-21 with synthetic fixtures.
+- [ ] Verify sender logos natively in dark mode, with VoiceOver, and the Settings and
+  onboarding toggles (the header was seen in the running app on 2026-11-21).
 - [ ] Look up internationalized sender domains (needs IDNA conversion).
 - [ ] Deploy Glyphs (host, TLS proxy, optional CDN and public domain).
 - [ ] Later: VMC/CMC certificate verification, SVG site icons, a persisted cache.

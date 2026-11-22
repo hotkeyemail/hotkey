@@ -290,12 +290,6 @@ fn star_color(id: &str) -> Option<StarColor> {
 }
 
 impl MailProvider for Gmail {
-    /// Gmail adds one `Authentication-Results` field naming itself above whatever the
-    /// sender wrote, and removes sender-written ones that claim its name.
-    fn trusted_authentication_servers(&self) -> &'static [&'static str] {
-        &["mx.google.com"]
-    }
-
     fn request_metrics(&self) -> hotkey_engine::provider::RequestMetrics {
         let mut snapshot = self.metrics.snapshot();
         let waited = self.limits.budget.snapshot();

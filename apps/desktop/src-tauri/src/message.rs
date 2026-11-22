@@ -35,8 +35,6 @@ pub struct MessageDetail {
     body_complete: bool,
     /// Unix milliseconds, carried as a string to preserve the engine's integer.
     received_at: String,
-    /// The provider reported a passing DMARC check for the sender's own domain.
-    sender_authenticated: bool,
     unread: bool,
     starred: bool,
     mailbox_ids: Vec<u32>,
@@ -54,7 +52,6 @@ impl From<hotkey_engine::Message> for MessageDetail {
             html: None,
             body_complete: message.body_complete,
             received_at: message.received_at.to_string(),
-            sender_authenticated: message.sender_authenticated,
             unread: message.state.unread,
             starred: message.state.starred,
             mailbox_ids: message.mailboxes.iter().map(|mailbox| mailbox.0).collect(),

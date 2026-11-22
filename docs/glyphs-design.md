@@ -160,9 +160,11 @@ check on a specific message. v1 does neither:
 - The logo is keyed to the domain, and whoever controls that domain's DNS chose it, so
   an unverified logo can only misrepresent that domain's own brand. Requiring DMARC
   enforcement keeps the policy at least as strict as BIMI's own prerequisite.
-- The server never sees a message. **The client must show an icon only for a message
-  that passed authentication**; otherwise a forged `From:` address would borrow a real
-  brand's logo. This is the client's responsibility and part of its design.
+- The server never sees a message, so a forged `From:` address can borrow a real brand's
+  logo. This design first made the client responsible for showing an icon only for a message
+  that passed authentication; the user dropped that on 2026-11-22 because the DMARC
+  enforcement requirement above already limits it (see
+  [the decision](decisions.md#sender-logos-in-the-desktop-client--2026-11-21)).
 - A VMC/CMC check is a later upgrade and does not change the API.
 
 ## Caching and failure

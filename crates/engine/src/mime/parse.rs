@@ -5,7 +5,7 @@
 //! Parsed values are message content. Never log them.
 use std::collections::HashSet;
 
-use mail_parser::{AddressList, HeaderName, MessageParser, TextList};
+use mail_parser::{AddressList, MessageParser, TextList};
 
 use super::address::{Address, is_valid_address};
 use super::compose::is_valid_message_id;
@@ -43,9 +43,6 @@ pub struct ParsedMessage {
     /// The attachments, in document order. Metadata only: the bytes are cut out of
     /// the raw message when wanted ([`super::extract_attachment`]).
     pub attachments: Vec<super::AttachmentInfo>,
-    /// Whether a trusted receiving server reported a passing DMARC check for the
-    /// sender's own domain. Always false from [`parse`], which trusts no server.
-    pub sender_authenticated: bool,
 }
 
 impl ParsedMessage {
@@ -66,51 +63,16 @@ impl ParsedMessage {
             bcc: Vec::new(),
             references: Vec::new(),
             attachments: Vec::new(),
-            sender_authenticated: false,
         }
     }
 }
 
 /// Parses `raw`. Unreadable parts become empty strings, empty lists or `None`.
 pub fn parse(raw: &[u8]) -> ParsedMessage {
-    parse_trusting(raw, &[])
-}
-
-/// Like [`parse`], and also reads the receiving server's `Authentication-Results`
-/// when it names one of `trusted_servers`, setting `sender_authenticated`.
-pub fn parse_trusting(raw: &[u8], trusted_servers: &[&str]) -> ParsedMessage {
     let Some(message) = MessageParser::default().parse(raw) else {
         return ParsedMessage::empty();
     };
-    let mut parsed = parse_message(&message);
-    parsed.sender_authenticated =
-        sender_is_authenticated(&message, &parsed.sender, trusted_servers);
-    parsed
-}
-
-/// Whether the topmost `Authentication-Results` field, which the receiving server
-/// adds above anything the sender wrote, shows a DMARC pass for the sender's domain.
-fn sender_is_authenticated(
-    message: &mail_parser::Message<'_>,
-    sender: &Address,
-    trusted_servers: &[&str],
-) -> bool {
-    if trusted_servers.is_empty() {
-        return false;
-    }
-    // `get` would return the last field, the one furthest from the receiving server.
-    let headers = message.headers();
-    let Some(field) = headers.all(HeaderName::AuthenticationResults).next() else {
-        return false;
-    };
-    let field = String::from_utf8_lossy(field.raw_value());
-    let Some(domain) = super::authentication::dmarc_passed_domain(&field, trusted_servers) else {
-        return false;
-    };
-    sender
-        .address
-        .rsplit_once('@')
-        .is_some_and(|(_, sender_domain)| sender_domain.eq_ignore_ascii_case(&domain))
+    parse_message(&message)
 }
 
 pub(super) fn parse_message(message: &mail_parser::Message<'_>) -> ParsedMessage {
@@ -146,7 +108,6 @@ pub(super) fn parse_message(message: &mail_parser::Message<'_>) -> ParsedMessage
         bcc: unique_addresses(&message.bcc().into_iter().collect::<Vec<_>>()),
         references: unique_identifiers(&thread_identifiers),
         attachments: super::attachments::attachments_of(message),
-        sender_authenticated: false,
     }
 }
 
@@ -216,41 +177,6 @@ fn sender_mailbox(from: &AddressList<'_>) -> Address {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    const GMAIL_RESULTS: &str = "Authentication-Results: mx.google.com;\r\n \
-       dkim=pass header.i=@brand.test;\r\n \
-       dmarc=pass (p=REJECT sp=REJECT dis=NONE) header.from=brand.test\r\n";
-
-    fn message_with(headers: &str, from: &str) -> Vec<u8> {
-        format!("{headers}From: {from}\r\nSubject: Hi\r\n\r\nBody\r\n").into_bytes()
-    }
-
-    #[test]
-    fn a_dmarc_pass_for_the_senders_domain_authenticates_only_when_the_server_is_trusted() {
-        let raw = message_with(GMAIL_RESULTS, "Brand <news@Brand.test>");
-        assert!(parse_trusting(&raw, &["mx.google.com"]).sender_authenticated);
-        assert!(!parse_trusting(&raw, &["mx.example.net"]).sender_authenticated);
-        assert!(!parse(&raw).sender_authenticated);
-    }
-
-    #[test]
-    fn a_pass_for_another_domain_does_not_authenticate_the_sender() {
-        let raw = message_with(GMAIL_RESULTS, "Fake <news@other.test>");
-        assert!(!parse_trusting(&raw, &["mx.google.com"]).sender_authenticated);
-        let subdomain = message_with(GMAIL_RESULTS, "Fake <news@mail.brand.test>");
-        assert!(!parse_trusting(&subdomain, &["mx.google.com"]).sender_authenticated);
-    }
-
-    #[test]
-    fn only_the_topmost_results_field_counts_so_a_forged_one_below_it_is_ignored() {
-        let failing =
-            "Authentication-Results: mx.google.com; dmarc=fail header.from=brand.test\r\n";
-        let forged = format!("{failing}{GMAIL_RESULTS}");
-        let raw = message_with(&forged, "Brand <news@brand.test>");
-        assert!(!parse_trusting(&raw, &["mx.google.com"]).sender_authenticated);
-        let none = message_with("", "Brand <news@brand.test>");
-        assert!(!parse_trusting(&none, &["mx.google.com"]).sender_authenticated);
-    }
 
     #[test]
     fn a_plain_message_yields_its_headers_and_text() {

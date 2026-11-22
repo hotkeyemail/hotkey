@@ -102,8 +102,8 @@ export function AppearanceStep() {
           <div>
             <strong>Sender logos</strong>
             <p>
-              Show a company's logo on messages your provider has verified. Only the sender's domain
-              is sent to Hotkey's logo service. Turn off to send nothing.
+              Show a company's logo next to its messages. Only the sender's domain is sent to
+              Hotkey's logo service. Turn off to send nothing.
             </p>
           </div>
           <Toggle

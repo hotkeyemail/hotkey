@@ -127,10 +127,6 @@ pub struct Message {
     /// messages stored before recipients were kept.
     pub to: Vec<mime::Address>,
     pub cc: Vec<mime::Address>,
-    /// Whether the provider's own server reported a passing DMARC check for the
-    /// sender's domain, so the `From` address is not forged. False until the body is
-    /// downloaded and for messages stored before this was kept.
-    pub sender_authenticated: bool,
     /// Every mailbox the message is in, in ID order.
     pub mailboxes: Vec<MailboxId>,
     pub state: MessageState,
@@ -183,9 +179,6 @@ pub struct NewMessage {
     pub rfc_message_id: Option<String>,
     /// Empty until the body is downloaded.
     pub reply_headers: ReplyHeaders,
-    /// The provider's own server reported a passing DMARC check for the sender's domain.
-    /// Only a downloaded message can say so.
-    pub sender_authenticated: bool,
 }
 
 /// What a reply to a message needs from its headers. Message content: no `Debug`.

@@ -311,7 +311,6 @@ async fn fetch_head(
     scope: Arc<str>,
     reference: String,
 ) -> Result<Option<Downloaded>, SyncFailure> {
-    let trusted = provider.trusted_authentication_servers();
     let heads = match provider.heads(&scope, &[reference]).await {
         Ok(heads) => heads,
         Err(ProviderError::MessageMissing) => return Ok(None),
@@ -321,7 +320,7 @@ async fn fetch_head(
         return Ok(None);
     };
     if let Some(headers) = head.headers {
-        let parsed = parse_message(headers, false, trusted).await?;
+        let parsed = parse_message(headers, false).await?;
         return Ok(Some(Downloaded {
             state: head.state,
             parsed: parsed.message,
@@ -336,7 +335,7 @@ async fn fetch_head(
         Err(ProviderError::MessageMissing) => return Ok(None),
         Err(error) => return Err(error.into()),
     };
-    let parsed = parse_message(raw, true, trusted).await?;
+    let parsed = parse_message(raw, true).await?;
     Ok(Some(Downloaded {
         state: head.state,
         parsed: parsed.message,
@@ -351,13 +350,12 @@ async fn fetch_full(
     scope: Arc<str>,
     reference: String,
 ) -> Result<Option<Downloaded>, SyncFailure> {
-    let trusted = provider.trusted_authentication_servers();
     let full = match provider.full(&scope, &reference).await {
         Ok(full) => full,
         Err(ProviderError::MessageMissing) => return Ok(None),
         Err(error) => return Err(error.into()),
     };
-    let parsed = parse_message(full.raw, true, trusted).await?;
+    let parsed = parse_message(full.raw, true).await?;
     Ok(Some(Downloaded {
         state: full.state,
         parsed: parsed.message,
@@ -373,9 +371,8 @@ async fn fetch_body(
     scope: Arc<str>,
     reference: String,
 ) -> Result<(String, Option<Parsed>), SyncFailure> {
-    let trusted = provider.trusted_authentication_servers();
     match provider.raw(&scope, &reference).await {
-        Ok(raw) => Ok((reference, Some(parse_message(raw, true, trusted).await?))),
+        Ok(raw) => Ok((reference, Some(parse_message(raw, true).await?))),
         Err(ProviderError::MessageMissing) => Ok((reference, None)),
         Err(error) => Err(error.into()),
     }
@@ -383,17 +380,13 @@ async fn fetch_body(
 
 /// Parses `raw` and, when `keep_raw`, compresses it for storage. Both are CPU work
 /// proportional to the message, so they share the bounded blocking pool.
-async fn parse_message(
-    raw: Vec<u8>,
-    keep_raw: bool,
-    trusted: &'static [&'static str],
-) -> Result<Parsed, SyncFailure> {
+async fn parse_message(raw: Vec<u8>, keep_raw: bool) -> Result<Parsed, SyncFailure> {
     static PARSERS: Semaphore = Semaphore::const_new(2);
     let permit = PARSERS.acquire().await.map_err(|_| SyncFailure::Storage)?;
     tokio::task::spawn_blocking(move || {
         // Keep the permit until the parse ends, even when the worker stops.
         let _permit = permit;
-        let message = mime::parse_trusting(&raw, trusted);
+        let message = mime::parse(&raw);
         let raw = if keep_raw {
             RawCopy::of(&raw)
         } else {
@@ -444,6 +437,5 @@ fn new_message(
             references: parsed.references,
         },
         rfc_message_id: parsed.message_id,
-        sender_authenticated: parsed.sender_authenticated,
     }
 }

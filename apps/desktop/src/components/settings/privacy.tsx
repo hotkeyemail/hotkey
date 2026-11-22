@@ -58,13 +58,13 @@ export function PrivacySettings() {
           Hotkey can show a company's logo next to its messages. It asks Hotkey's logo service about
           the sender's domain, for example <code>example.com</code>, and for nothing else: no
           address, name, message or account. The service can see your network address and does not
-          record domains or addresses. Logos appear only for messages your provider has verified
-          came from the sender's own domain. Turning this off sends no requests.
+          record domains or addresses. The service only returns a logo for domains that publish an
+          enforcing DMARC policy. Turning this off sends no requests.
         </p>
         <div className="setting-row">
           <div>
             <strong>Show sender logos</strong>
-            <p>Look up the logo of a verified sender's domain.</p>
+            <p>Look up the logo of each sender's domain.</p>
           </div>
           <Toggle
             checked={app.stored.values.senderLogos}

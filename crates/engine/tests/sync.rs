@@ -56,55 +56,6 @@ async fn sync(engine: &Engine, provider: &Arc<FakeProvider>) -> Result<(), SyncF
     engine.synchronize_once(ACCOUNT, provider, settings()).await
 }
 
-/// A raw message from `sender@example.test` that its receiving server `server` vouched for.
-fn raw_vouched_for(server: &str, subject: &str, reference: &str) -> Vec<u8> {
-    format!(
-        "Authentication-Results: {server};\r\n dmarc=pass (p=REJECT) header.from=example.test\r\n{}",
-        String::from_utf8_lossy(&common::fake_provider::raw_message(subject, reference))
-    )
-    .into_bytes()
-}
-
-#[tokio::test]
-async fn a_new_message_is_authenticated_only_when_a_trusted_server_vouched_for_it() -> TestResult {
-    let provider = Arc::new(FakeProvider::new(Shape::Labels));
-    provider.trust_authentication_servers(&["mx.fake.test"]);
-    for (reference, subject, server, at) in [
-        ("trusted", "Vouched", "mx.fake.test", 30),
-        ("stranger", "Claimed", "mx.elsewhere.test", 20),
-    ] {
-        provider.deliver(reference, subject, at);
-        provider.set_raw(reference, raw_vouched_for(server, subject, reference));
-    }
-    provider.deliver("plain", "Plain", 10);
-    let test = engine_for(&provider).await?;
-
-    sync(&test.engine, &provider).await?;
-
-    let page = test
-        .engine
-        .inbox(ACCOUNT, PageRequest::newest(100)?)
-        .await?;
-    let mut found = Vec::new();
-    for summary in page.messages {
-        let message = test.engine.message(ACCOUNT, summary.id).await?;
-        found.push((
-            message.subject,
-            message.body_complete,
-            message.sender_authenticated,
-        ));
-    }
-    assert_eq!(
-        found,
-        [
-            ("Vouched".to_owned(), true, true),
-            ("Claimed".to_owned(), true, false),
-            ("Plain".to_owned(), true, false),
-        ]
-    );
-    Ok(())
-}
-
 #[tokio::test]
 async fn the_first_sync_shows_recent_mail_and_backfill_fills_in_history() -> TestResult {
     for shape in SHAPES {
