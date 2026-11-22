@@ -216,18 +216,25 @@ function Inbox({
   // Conversations are selected by thread and account, which stay the same while a newer
   // message moves a conversation's row.
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  // A clicked alert names the conversation to show. It is selected once and the request is then
-  // removed from the address, so a later alert for the same conversation is a new request and
-  // a manual selection is never overridden. If the conversation is not on the loaded page the
-  // list keeps its own default selection.
+  // A clicked alert names the conversation to show. Once the list has loaded it is selected, or
+  // the person is told it is no longer listed rather than shown an unrelated conversation. The
+  // request is then removed from the address, so a later alert for the same conversation is a
+  // new request and a manual selection is never overridden.
   const requestedAccount = Route.useSearch({ select: (search) => search.account });
   const requestedThread = Route.useSearch({ select: (search) => search.thread });
   useEffect(() => {
-    if (requestedAccount !== undefined && requestedThread !== undefined) {
-      setSelectedKey(threadKey(requestedAccount, requestedThread));
-      void navigate({ search: (previous) => ({ ...previous, thread: undefined }), replace: true });
+    if (requestedAccount === undefined || requestedThread === undefined || !loadedListing) {
+      return;
     }
-  }, [requestedAccount, requestedThread, navigate]);
+    const requestedKey = threadKey(requestedAccount, requestedThread);
+    if (loadedListing.entries.some((entry) => entry.key === requestedKey)) {
+      setSelectedKey(requestedKey);
+      setActionError("");
+    } else {
+      setActionError("That conversation is no longer in the Inbox list.");
+    }
+    void navigate({ search: (previous) => ({ ...previous, thread: undefined }), replace: true });
+  }, [requestedAccount, requestedThread, loadedListing, navigate]);
   const searchRef = useRef<HTMLInputElement>(null);
   // Typing in the search box and the Unread tab change the address, so the view survives
   // a reload and back/forward. Typing replaces the entry instead of adding one per pause.
