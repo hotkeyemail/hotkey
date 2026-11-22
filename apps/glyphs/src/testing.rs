@@ -40,6 +40,16 @@ impl FakeDns {
         self
     }
 
+    /// Publishes an enforcing DMARC policy (`p=reject`) for each of `names`, which a logo of
+    /// any kind needs.
+    #[must_use]
+    pub fn with_enforcing_dmarc(mut self, names: &[&str]) -> Self {
+        for name in names {
+            self = self.with_txt(&format!("_dmarc.{name}"), &["v=DMARC1; p=reject"]);
+        }
+        self
+    }
+
     /// Makes `name` fail with `error`.
     #[must_use]
     pub fn with_error(self, name: &str, error: DnsError) -> Self {

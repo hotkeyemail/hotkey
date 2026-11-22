@@ -103,7 +103,7 @@ function ThreadMessage({ accountId, message, expanded, toggle }: ThreadMessagePr
         aria-expanded={expanded}
         onClick={toggle}
       >
-        <SenderAvatar sender={message.sender} />
+        <SenderAvatar accountId={accountId} message={message} />
         <span className="sender-identity">
           <strong>
             {message.unread && <span className="sr-only">Unread, </span>}

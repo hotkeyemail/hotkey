@@ -1,13 +1,14 @@
 # Glyphs
 
-A small server that turns a sender's domain into a safe 128×128 PNG logo for the
+A small server that turns a sender's domain into a safe 128×128 PNG logo tile for the
 message list and reader. It looks for a BIMI logo first, then the domain's own site icon,
 and answers `404` when there is nothing good, so the client keeps its monogram. The design
 and its privacy rules are in [the design](../../docs/glyphs-design.md); the decision is in
 [the record](../../docs/decisions.md#glyphs-the-sender-icon-server--2026-11-20).
 
-This crate is the **server only**. The desktop client, its Privacy toggle and the avatar UI
-are separate work.
+This crate is the **server only**. The desktop client that uses it (a Rust fetcher, the Privacy
+toggle and the avatar) is in `apps/desktop`; see
+[the decision](../../docs/decisions.md#sender-logos-in-the-desktop-client--2026-11-21).
 
 ## Run it locally
 
@@ -28,7 +29,7 @@ does. If the system DNS configuration cannot be read (a scoped link-local resolv
 
 ## API
 
-`GET /v1/{domain}` returns the PNG (`200`, with `Content-Location` naming the domain it was
+`GET /v1/{domain}` returns the PNG, a square opaque tile with the logo cropped and laid out (`200`, with `Content-Location` naming the domain it was
 found for), `404` for no icon, `400` for a name that is not a public DNS name, `403` for a
 wrong User-Agent, `429` over the rate limit, and `503` for a transient failure. Only the
 `200` and `404` answers are cacheable. Send internationalized names in their ASCII

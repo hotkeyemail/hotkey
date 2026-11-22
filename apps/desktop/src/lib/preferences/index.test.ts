@@ -10,6 +10,7 @@ const storedValues = {
   syncInspector: false,
   remoteImages: true,
   remoteStyles: true,
+  senderLogos: true,
   mailNotifications: false,
   sidebarLayout: "accounts",
   collapsedAccounts: [] as number[],

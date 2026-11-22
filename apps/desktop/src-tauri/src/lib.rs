@@ -20,6 +20,7 @@ mod preference_storage;
 mod quit_flush;
 mod reply;
 mod search;
+mod sender_logos;
 mod shortcuts;
 mod storage_events;
 mod sync_control;
@@ -60,6 +61,7 @@ pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             conversations::unread_counts,
             message::message,
             message::request_message_body,
+            sender_logos::sender_logo,
             attachments::message_attachments,
             attachments::download_attachment,
             attachments::open_attachment,
@@ -248,6 +250,10 @@ pub fn run() -> Result<(), &'static str> {
         .manage(window_motion::Opening::default())
         .manage(account_management::StatusWatchers::default())
         .manage(quit_flush::QuitFlush::default())
+        .manage(std::sync::Arc::new(sender_logos::SenderLogos::new(
+            std::sync::Arc::new(sender_logos::GlyphsSource::from_environment()),
+            sender_logos::Policy::default(),
+        )))
         .setup(move |app| {
             use tauri::Manager;
             event_bindings.mount_events(app);

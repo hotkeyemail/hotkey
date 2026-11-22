@@ -241,7 +241,11 @@ mod tests {
         );
         let clock = Arc::new(ManualClock::new());
         let service = Arc::new(Service::new(
-            Arc::new(FakeDns::new()),
+            Arc::new(FakeDns::new().with_enforcing_dmarc(&[
+                "brand.com",
+                "nowhere.com",
+                "flaky.com",
+            ])),
             Arc::clone(&fetcher),
             Arc::clone(&clock),
             CachePolicy::default(),

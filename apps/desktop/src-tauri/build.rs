@@ -40,6 +40,7 @@ fn main() {
             "unread_counts",
             "message",
             "request_message_body",
+            "sender_logo",
             "message_attachments",
             "download_attachment",
             "open_attachment",
