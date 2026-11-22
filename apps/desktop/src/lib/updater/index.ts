@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 import { commands, events } from "../tauri/generated/bindings";
+import { monitorRestart } from "./restart";
 
 /** React caches the single Rust snapshot; polling cannot initiate an update request. */
 export const updateQuery = queryOptions({
@@ -21,11 +22,10 @@ export const UPDATE_UNAVAILABLE =
 export function observeUpdateRestart(save: () => Promise<boolean>): () => void {
   let active = true;
   let modal: HTMLDialogElement | null = null;
-  let timer: ReturnType<typeof setInterval> | undefined;
+  let stopMonitoring: (() => void) | undefined;
   const close = (): void => {
-    if (timer) {
-      clearInterval(timer);
-    }
+    stopMonitoring?.();
+    stopMonitoring = undefined;
     modal?.close();
     modal?.remove();
     modal = null;
@@ -41,6 +41,7 @@ export function observeUpdateRestart(save: () => Promise<boolean>): () => void {
     modal.addEventListener("cancel", (event) => event.preventDefault());
     document.body.append(modal);
     modal.showModal();
+    stopMonitoring = monitorRestart(() => commands.updateSnapshot(), close);
     let saved = false;
     try {
       saved = await save();
@@ -48,16 +49,6 @@ export function observeUpdateRestart(save: () => Promise<boolean>): () => void {
       saved = false;
     }
     await commands.finishUpdatePrepare(event.payload.attempt, saved).catch(() => undefined);
-    timer = setInterval(() => {
-      void commands
-        .updateSnapshot()
-        .then((state) => {
-          if (state.kind !== "preparingRestart") {
-            close();
-          }
-        })
-        .catch(close);
-    }, 500);
   });
   return () => {
     active = false;
