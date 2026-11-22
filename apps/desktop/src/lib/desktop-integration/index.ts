@@ -77,6 +77,9 @@ export function observeNotificationOpened(open: (target: OpenTarget) => void): (
       open(payload.target);
     }
   });
+  // A failed registration leaves clicks unobserved but must not escape as an unhandled
+  // rejection while the layout stays mounted.
+  subscription.catch(() => undefined);
   return () => {
     active = false;
     void subscription.then((unlisten) => unlisten()).catch(() => undefined);
