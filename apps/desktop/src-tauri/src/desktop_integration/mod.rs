@@ -9,7 +9,7 @@ use specta::Type;
 use startup::{LoginItem, NativeLogin};
 use std::sync::{Arc, Mutex, PoisonError};
 
-pub use notifications::NotificationWorker;
+pub use notifications::{NotificationOpened, NotificationWorker};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -19,6 +19,8 @@ pub enum IntegrationError {
     StartupUpdateFailed,
     StartupUnconfirmed,
     NotificationSettingsUnavailable,
+    TestNotificationFailed,
+    AlertLimitReached,
     /// The address is not a web link, so it is not handed to the system.
     LinkNotOpenable,
     BrowserUnavailable,
@@ -29,6 +31,8 @@ pub enum IntegrationError {
 pub enum NotificationProblem {
     QueueUnavailable,
     PreparationFailed,
+    /// This launch is tracking as many alerts as it may; see `notifications::budget`.
+    LimitReached,
 }
 
 pub struct DesktopIntegration {
@@ -103,6 +107,20 @@ pub async fn set_launch_at_login(
     })
     .await
     .map_err(|_| IntegrationError::StartupUnavailable)?
+}
+
+/// Shows one alert on request, because the plugin cannot read the system's permission
+/// on desktop: seeing it is the person's confirmation that alerts reach them.
+#[tauri::command]
+#[specta::specta]
+pub async fn send_test_notification(
+    app: tauri::AppHandle,
+    worker: tauri::State<'_, NotificationWorker>,
+) -> Result<(), IntegrationError> {
+    worker.send_test(&app).map_err(|problem| match problem {
+        NotificationProblem::LimitReached => IntegrationError::AlertLimitReached,
+        _ => IntegrationError::TestNotificationFailed,
+    })
 }
 
 #[tauri::command]

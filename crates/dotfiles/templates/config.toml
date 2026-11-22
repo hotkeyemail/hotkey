@@ -20,7 +20,7 @@ remoteStyles = true         # load remote styles in messages
 senderLogos = true          # show a sender's logo; the domain (only) is sent to Hotkey's logo service
 
 # Notifications
-mailNotifications = false   # generic alerts for incoming mail while Hotkey is running
+mailNotifications = false   # alerts naming the sender and subject of new mail while Hotkey is running
 
 # Sending and syncing, in whole seconds
 undoWindowSeconds = 10          # 0-60; how long a sent message waits so you can undo it, 0 turns it off

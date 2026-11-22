@@ -23,6 +23,7 @@ fn main() {
             "desktop_settings",
             "set_launch_at_login",
             "open_notification_settings",
+            "send_test_notification",
             "open_link",
             "app_info",
             "update_snapshot",

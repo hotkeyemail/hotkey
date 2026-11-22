@@ -8,6 +8,7 @@ import {
   type Listing,
   type ListScope,
   listingFromSearch,
+  threadKey,
   type UnifiedRole,
   unifiedScope,
   useConversationList,
@@ -41,6 +42,7 @@ import { useComposerControls } from "../composer/provider";
 import { useShortcuts } from "../shortcuts/provider";
 import { useUiPreferences } from "../ui-preferences";
 import { Mailbox } from "./mailbox";
+import { type ListMove, rowAfterMove } from "./presentation";
 import { MessageReader } from "./reader";
 import { scrollRowIntoView } from "./scroll";
 import { MailboxUnavailable } from "./unavailable";
@@ -140,6 +142,11 @@ function viewedMoveFolder(
   return mailboxId === undefined ? "inbox" : mailboxId === spamMailboxId && "spam";
 }
 
+const listMoves: ReadonlySet<CommandId> = new Set(["listTop", "next", "previous", "first", "last"]);
+
+/** A selection that matches no row, for when a requested conversation is not listed. */
+const NO_CONVERSATION = "none";
+
 /** The next older page is requested when the selection is this close to the loaded end. */
 const LOAD_AHEAD_ROWS = 10;
 
@@ -208,6 +215,28 @@ function Inbox({
   // Conversations are selected by thread and account, which stay the same while a newer
   // message moves a conversation's row.
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  // A clicked alert names the conversation to show. Once the list has loaded it is selected, or
+  // the person is told it is no longer listed rather than shown an unrelated conversation. The
+  // request is then removed from the address, so a later alert for the same conversation is a
+  // new request and a manual selection is never overridden.
+  const requestedAccount = Route.useSearch({ select: (search) => search.account });
+  const requestedThread = Route.useSearch({ select: (search) => search.thread });
+  useEffect(() => {
+    if (requestedAccount === undefined || requestedThread === undefined || !loadedListing) {
+      return;
+    }
+    const requestedKey = threadKey(requestedAccount, requestedThread);
+    if (loadedListing.entries.some((entry) => entry.key === requestedKey)) {
+      setSelectedKey(requestedKey);
+      setActionError("");
+    } else {
+      // Select nothing until the person chooses, so no unrelated conversation is shown or
+      // marked read in its place.
+      setSelectedKey(NO_CONVERSATION);
+      setActionError("That conversation is no longer in the Inbox list.");
+    }
+    void navigate({ search: (previous) => ({ ...previous, thread: undefined }), replace: true });
+  }, [requestedAccount, requestedThread, loadedListing, navigate]);
   const searchRef = useRef<HTMLInputElement>(null);
   // Typing in the search box and the Unread tab change the address, so the view survives
   // a reload and back/forward. Typing replaces the entry instead of adding one per pause.
@@ -226,7 +255,20 @@ function Inbox({
     });
   };
   const entries = page.entries;
-  const selected = entries.find((entry) => entry.key === selectedKey) ?? entries[0];
+  // While an alert's request is waiting for the effect above, derive its outcome here, so the
+  // render before the effect never shows the first row in place of the requested conversation.
+  const requestedKey =
+    loadedListing && requestedAccount !== undefined && requestedThread !== undefined
+      ? threadKey(requestedAccount, requestedThread)
+      : undefined;
+  let shownKey = selectedKey;
+  if (requestedKey !== undefined) {
+    shownKey = entries.some((entry) => entry.key === requestedKey) ? requestedKey : NO_CONVERSATION;
+  }
+  const selected =
+    shownKey === NO_CONVERSATION
+      ? undefined
+      : (entries.find((entry) => entry.key === shownKey) ?? entries[0]);
   // Older conversations load as the list is read toward its end, by the selection (keys move
   // faster than scrolling) and by the scroll position inside the list. A failed load waits
   // for a retry instead of repeating.
@@ -450,25 +492,27 @@ function Inbox({
       row.focus({ preventScroll: true });
       scrollRowIntoView(list, row, ui.motion);
     };
-    const move = (id: CommandId) => {
-      const index = Math.max(
-        0,
-        entries.findIndex((entry) => entry.key === selected?.key),
+    const move = (id: ListMove) => {
+      const target = rowAfterMove(
+        entries.map((entry) => entry.key),
+        selected?.key,
+        id,
       );
-      let next = index;
-      if (id === "first") {
-        next = 0;
-      } else if (id === "last") {
-        next = entries.length - 1;
-      } else {
-        next = Math.max(0, Math.min(entries.length - 1, index + (id === "next" ? 1 : -1)));
-      }
-      const target = entries[next];
-      if (!target) {
+      if (target === undefined) {
         return;
       }
-      setSelectedKey(target.key);
-      revealMessageRow(target.key);
+      setSelectedKey(target);
+      revealMessageRow(target);
+    };
+    // Moving through the list needs rows, not a selection; replying needs a message.
+    const listUnavailable = (id: CommandId): string | undefined => {
+      if (id === "search") {
+        return undefined;
+      }
+      if (listMoves.has(id)) {
+        return entries.length === 0 ? "There are no conversations." : undefined;
+      }
+      return message ? undefined : "No message is selected.";
     };
     const listEntries: [CommandId, () => void][] = [
       [
@@ -503,7 +547,7 @@ function Inbox({
       ...listEntries.map(([id, run]) =>
         shortcuts.register(id, {
           run,
-          unavailable: id !== "search" && !message ? "No message is selected." : undefined,
+          unavailable: listUnavailable(id),
         }),
       ),
       ...organizeEntries.map(([id, run]) =>

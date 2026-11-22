@@ -80,8 +80,11 @@ establishing a delivery sequence.
   notification scope, preview privacy and duplicate suppression across sync and
   restart. Desktop notifications and the Gmail push relay are separate work;
   confirm whether notifications while Hotkey is quit are required before designing
-  background execution. Implemented as opt-in generic alerts while the app runs;
-  click navigation, alerts while quit and native permission checks remain open.
+  background execution. Implemented as opt-in alerts while the app runs: one message
+  shows its sender and subject and opens its conversation on click, a burst is counted
+  and opens the Inbox, and settings offer a test alert because desktop cannot read the
+  system permission. Alerts while quit are deferred and native delivery, permission and
+  click checks remain open ([decision](decisions.md#notification-content-clicks-and-permission--2026-11-22)).
 - [x] **Open on start:** add launch at OS login with a persisted setting and native
   state reconciliation. Interpretation: start Hotkey when signing into macOS;
   the ordinary window opens at login. Native checks with an installed `.app` remain open.

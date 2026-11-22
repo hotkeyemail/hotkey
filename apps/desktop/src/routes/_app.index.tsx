@@ -19,6 +19,8 @@ type InboxSearch = {
   q?: string;
   /** Lists only unread messages, in the mailbox or in the search results. */
   unread?: true;
+  /** A conversation to select, by thread, in the account named beside it. Set by a clicked alert. */
+  thread?: number;
 };
 
 /**
@@ -46,6 +48,10 @@ export const Route = createFileRoute("/_app/")({
   validateSearch: (search: Record<string, unknown>): InboxSearch => ({
     q: searchTextFromParam(search.q),
     unread: unreadOnlyFromParam(search.unread),
+    thread:
+      typeof search.thread === "number" && Number.isSafeInteger(search.thread) && search.thread > 0
+        ? search.thread
+        : undefined,
   }),
   loaderDeps: ({ search }) => ({
     account: search.account,

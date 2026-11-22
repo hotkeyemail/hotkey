@@ -1,9 +1,10 @@
-import { createFileRoute, redirect } from "@tanstack/react-router";
+import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { AppShell } from "../components/app-shell";
 import { ComposerProvider } from "../components/composer/provider";
 import { ShortcutsProvider } from "../components/shortcuts/provider";
 import { type UnifiedRole, unifiedFromParam } from "../lib/conversations";
+import { notificationSearch, observeNotificationOpened } from "../lib/desktop-integration";
 import { categoryFromParam, type FolderCategory, folderPathFromParam } from "../lib/folders";
 import { accountsQuery, observeAccountStatus, observeMailSync } from "../lib/mail";
 import { mailboxIdFromSearch } from "../lib/mailboxes";
@@ -67,6 +68,14 @@ export const Route = createFileRoute("/_app")({
 
 function AppLayout() {
   const { queryClient } = Route.useRouteContext();
+  const navigate = useNavigate();
+  useEffect(
+    () =>
+      observeNotificationOpened((target) => {
+        void navigate({ to: "/", search: notificationSearch(target) });
+      }),
+    [navigate],
+  );
   useEffect(() => observeMailSync(queryClient), [queryClient]);
   useEffect(
     () => observeAccountStatus(queryClient, () => void invalidateSyncSnapshots(queryClient)),

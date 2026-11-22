@@ -472,6 +472,19 @@ Rust. No dependencies have been installed for these features. Scope, sources,
 licenses, maintenance, costs, risks, alternatives and verification are in the
 [proposal](desktop-integration-dependencies.md).
 
+## Notification click handling — 2026-11-22
+
+Status: **approved by the user on 2026-11-22 and adopted.** No new crate. Desktop Rust
+uses `on_action` of the already approved `tauri-plugin-notification =2.8.1`, which makes
+the plugin keep one thread waiting on each shown alert on macOS and Windows so a click
+can be reported. Its `notify-rust` and `mac-notification-sys` dependencies were already in
+`Cargo.lock`. The earlier code avoided this because those threads can grow without
+bound. Alerts are limited to one a minute, and a launch tracks at most 64 on macOS and
+Windows because a wait ends only when the alert is handled, dismissed or leaves
+Notification Center (see the notification
+[decision](decisions.md#notification-content-clicks-and-permission--2026-11-22)). Verification: unit tests for the content, rate limit and click target, plus the
+native checks in [development](development.md#desktop-notification-native-checks--2026-11-22).
+
 ## shadcn tooltip and collapsible — 2026-11-20
 
 Status: **approved by the user on 2026-11-20 and adopted.** The user asked for the

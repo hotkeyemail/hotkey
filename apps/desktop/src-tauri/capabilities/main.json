@@ -75,6 +75,7 @@
     "allow-finish-quit",
     "core:event:allow-listen",
     "core:event:allow-unlisten",
+    "notification:allow-is-permission-granted",
     "allow-load-shortcuts",
     "allow-save-shortcuts",
     "allow-set-window-chrome",
@@ -85,6 +86,7 @@
     "allow-desktop-settings",
     "allow-set-launch-at-login",
     "allow-open-notification-settings",
+    "allow-send-test-notification",
     "allow-open-link"
   ]
 }
