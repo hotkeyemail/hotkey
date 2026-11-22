@@ -1,4 +1,4 @@
-//! Decode untrusted bitmaps and normalize every icon to a 128x128 PNG.
+//! Decode untrusted bitmaps and normalize every icon to a 128x128 PNG tile.
 
 use std::fmt;
 use std::io::Cursor;
@@ -9,6 +9,21 @@ use image::{ExtendedColorType, ImageEncoder, ImageFormat, ImageReader, Limits, R
 
 /// Edge length of every icon the server returns.
 pub const OUTPUT_SIZE: u32 = 128;
+/// Pixels at least this opaque count as part of the logo.
+const VISIBLE_ALPHA: u8 = 24;
+/// Pixels at least this opaque count as solid, for judging the edge.
+const SOLID_ALPHA: u8 = 200;
+/// A logo whose edge is at least this solid is a candidate for a full tile.
+const FILLED_EDGE_SHARE: f64 = 0.5;
+/// A full tile also covers most of its bounding box: a rounded square covers about 95% of
+/// it, a circle 78% and a mark like an N about half, however solid its outline.
+const FILLED_AREA_SHARE: f64 = 0.8;
+/// A mark at least this light (0 to 255) is lost on white, so it gets a dark tile.
+const LIGHT_MARK_LUMINANCE: f64 = 200.0;
+const LIGHT_TILE: [u8; 3] = [255, 255, 255];
+const DARK_TILE: [u8; 3] = [28, 28, 30];
+/// The margin around a mark, as a share of the tile.
+const MARK_PADDING: f64 = 0.16;
 /// Bitmaps whose short side is smaller look blurry at the output size.
 pub const MIN_BITMAP_SIDE: u32 = 64;
 /// Refuse to decode anything larger, against decompression bombs.
@@ -27,6 +42,8 @@ pub enum RasterError {
     TooLarge,
     /// The short side is under [`MIN_BITMAP_SIDE`].
     TooSmall,
+    /// Nothing in the image is visible (it is fully transparent).
+    Blank,
 }
 
 impl fmt::Display for RasterError {
@@ -36,6 +53,7 @@ impl fmt::Display for RasterError {
             Self::UnsupportedFormat => "image format is not accepted",
             Self::TooLarge => "image is larger than the pixel cap",
             Self::TooSmall => "image is below the quality floor",
+            Self::Blank => "image has nothing visible in it",
         })
     }
 }
@@ -100,32 +118,116 @@ fn unpremultiply(image: &mut RgbaImage) {
     }
 }
 
-/// Fits `source` inside the output canvas, keeping its aspect ratio, with
-/// transparent padding. Never crops.
-#[must_use]
-pub fn fit_to_canvas(source: &RgbaImage) -> RgbaImage {
-    let mut canvas = RgbaImage::from_pixel(OUTPUT_SIZE, OUTPUT_SIZE, Rgba([0, 0, 0, 0]));
+/// Resizes `source` to fit inside `room` by `room`, keeping its aspect ratio and the colour
+/// of its transparent edges. Never crops.
+fn resize_within(source: &RgbaImage, room: u32) -> RgbaImage {
     let (width, height) = source.dimensions();
-    if width == 0 || height == 0 {
-        return canvas;
-    }
-    let longest = width.max(height);
+    let longest = width.max(height).max(1);
     let scaled = |side: u32| {
-        let value = (u64::from(side) * u64::from(OUTPUT_SIZE) + u64::from(longest) / 2)
-            / u64::from(longest);
-        u32::try_from(value)
-            .unwrap_or(OUTPUT_SIZE)
-            .clamp(1, OUTPUT_SIZE)
+        let value =
+            (u64::from(side) * u64::from(room) + u64::from(longest) / 2) / u64::from(longest);
+        u32::try_from(value).unwrap_or(room).clamp(1, room)
     };
-    let (new_width, new_height) = (scaled(width), scaled(height));
     let mut working = source.clone();
     premultiply(&mut working);
-    let mut resized = imageops::resize(&working, new_width, new_height, FilterType::Lanczos3);
+    let mut resized = imageops::resize(
+        &working,
+        scaled(width),
+        scaled(height),
+        FilterType::Lanczos3,
+    );
     unpremultiply(&mut resized);
-    let x = i64::from((OUTPUT_SIZE - new_width) / 2);
-    let y = i64::from((OUTPUT_SIZE - new_height) / 2);
-    imageops::replace(&mut canvas, &resized, x, y);
-    canvas
+    resized
+}
+
+/// The rectangle of pixels at least [`VISIBLE_ALPHA`] opaque, as `(left, top, right, bottom)`
+/// inclusive, or `None` when there are none.
+fn visible_bounds(source: &RgbaImage) -> Option<(u32, u32, u32, u32)> {
+    let mut bounds: Option<(u32, u32, u32, u32)> = None;
+    for (x, y, pixel) in source.enumerate_pixels() {
+        if pixel[3] >= VISIBLE_ALPHA {
+            bounds = Some(match bounds {
+                None => (x, y, x, y),
+                Some((left, top, right, bottom)) => {
+                    (left.min(x), top.min(y), right.max(x), bottom.max(y))
+                }
+            });
+        }
+    }
+    bounds
+}
+
+/// Turns any logo into one square, opaque tile.
+///
+/// Logos arrive in every shape: a dark rounded square leaves white corners on a white
+/// tile, and a narrow mark floats in transparent margins. Each logo is measured instead:
+///
+/// - Its transparent margins are cropped away.
+/// - A logo that covers most of its bounds with a solid edge is a full tile (a rounded
+///   square, a navy badge): it fills the tile, and the tile takes the edge's own colour so
+///   a rounded corner leaves no gap.
+/// - Anything else is a mark on transparency (an N): it is centred with an even margin on
+///   a light tile, or a dark one when the mark itself is light.
+///
+/// Returns `None` when nothing in the image is visible.
+#[must_use]
+pub fn compose_tile(source: &RgbaImage) -> Option<RgbaImage> {
+    let (left, top, right, bottom) = visible_bounds(source)?;
+    let (width, height) = (right - left + 1, bottom - top + 1);
+    let cropped = imageops::crop_imm(source, left, top, width, height).to_image();
+
+    let mut edge = 0_u32;
+    let mut solid = 0_u32;
+    let mut sum = [0_u64; 3];
+    let outline = (0..width)
+        .flat_map(|x| [(x, 0), (x, height - 1)])
+        .chain((1..height.saturating_sub(1)).flat_map(|y| [(0, y), (width - 1, y)]));
+    for (x, y) in outline {
+        edge += 1;
+        let pixel = cropped.get_pixel(x, y);
+        if pixel[3] >= SOLID_ALPHA {
+            solid += 1;
+            for (total, channel) in sum.iter_mut().zip(pixel.0) {
+                *total += u64::from(channel);
+            }
+        }
+    }
+    let visible = cropped
+        .pixels()
+        .filter(|pixel| pixel[3] >= VISIBLE_ALPHA)
+        .count();
+    let covered = visible as f64 / (f64::from(width) * f64::from(height));
+    let (background, padding) = if solid > 0
+        && f64::from(solid) / f64::from(edge) >= FILLED_EDGE_SHARE
+        && covered >= FILLED_AREA_SHARE
+    {
+        let average = |total: u64| u8::try_from(total / u64::from(solid)).unwrap_or(u8::MAX);
+        ([average(sum[0]), average(sum[1]), average(sum[2])], 0.0)
+    } else {
+        let (mut weight, mut luminance) = (0.0_f64, 0.0_f64);
+        for pixel in cropped.pixels() {
+            let alpha = f64::from(pixel[3]);
+            luminance += alpha
+                * (0.2126 * f64::from(pixel[0])
+                    + 0.7152 * f64::from(pixel[1])
+                    + 0.0722 * f64::from(pixel[2]));
+            weight += alpha;
+        }
+        let light = weight > 0.0 && luminance / weight >= LIGHT_MARK_LUMINANCE;
+        (if light { DARK_TILE } else { LIGHT_TILE }, MARK_PADDING)
+    };
+
+    let margin = (f64::from(OUTPUT_SIZE) * padding).round() as u32;
+    let placed = resize_within(&cropped, OUTPUT_SIZE - 2 * margin);
+    let mut tile = RgbaImage::from_pixel(
+        OUTPUT_SIZE,
+        OUTPUT_SIZE,
+        Rgba([background[0], background[1], background[2], 255]),
+    );
+    let x = i64::from((OUTPUT_SIZE - placed.width()) / 2);
+    let y = i64::from((OUTPUT_SIZE - placed.height()) / 2);
+    imageops::overlay(&mut tile, &placed, x, y);
+    Some(tile)
 }
 
 /// Encodes an RGBA image as PNG.
@@ -154,13 +256,16 @@ pub fn normalize_bitmap(bytes: &[u8]) -> Result<Vec<u8>, RasterError> {
     if decoded.width().min(decoded.height()) < MIN_BITMAP_SIDE {
         return Err(RasterError::TooSmall);
     }
-    encode_png(&fit_to_canvas(&decoded))
+    compose_tile(&decoded)
+        .ok_or(RasterError::Blank)
+        .and_then(|tile| encode_png(&tile))
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        OUTPUT_SIZE, RasterError, decode_bitmap, encode_png, fit_to_canvas, normalize_bitmap,
+        OUTPUT_SIZE, RasterError, compose_tile, decode_bitmap, encode_png, normalize_bitmap,
+        resize_within,
     };
     use image::{GrayImage, Rgba, RgbaImage};
 
@@ -168,24 +273,115 @@ mod tests {
         encode_png(&RgbaImage::from_pixel(width, height, color)).expect("synthetic image encodes")
     }
 
+    const CLEAR: Rgba<u8> = Rgba([0, 0, 0, 0]);
+
+    /// A square image where `paint(x, y)` gives each pixel.
+    fn image(size: u32, paint: impl Fn(u32, u32) -> Rgba<u8>) -> RgbaImage {
+        RgbaImage::from_fn(size, size, paint)
+    }
+
+    fn tile(source: &RgbaImage) -> RgbaImage {
+        compose_tile(source).expect("something is visible")
+    }
+
     #[test]
-    fn wide_images_are_padded_never_cropped() {
-        let bytes = png(200, 100, Rgba([200, 20, 20, 255]));
-        let output =
-            decode_bitmap(&normalize_bitmap(&bytes).expect("accepted")).expect("output decodes");
+    fn every_tile_is_square_and_opaque() {
+        let wide = image(100, |x, y| {
+            if y > 30 && y < 60 && x > 5 {
+                Rgba([200, 20, 20, 255])
+            } else {
+                CLEAR
+            }
+        });
+        let output = tile(&wide);
         assert_eq!(output.dimensions(), (OUTPUT_SIZE, OUTPUT_SIZE));
-        assert_eq!(output.get_pixel(64, 64)[3], 255);
+        assert!(output.pixels().all(|pixel| pixel[3] == 255));
+    }
+
+    #[test]
+    fn a_rounded_dark_square_fills_the_tile_and_lends_it_its_colour() {
+        let dark = Rgba([28, 28, 30, 255]);
+        let source = image(128, |x, y| {
+            let (dx, dy) = (x.min(127 - x), y.min(127 - y));
+            let corner = dx < 20 && dy < 20;
+            let outside = corner && f64::from(dx).hypot(f64::from(dy)) < 8.0;
+            if outside { CLEAR } else { dark }
+        });
+        let output = tile(&source);
         assert_eq!(
-            output.get_pixel(64, 5)[3],
-            0,
-            "top padding stays transparent"
+            output.get_pixel(0, 0).0,
+            [28, 28, 30, 255],
+            "corner has no gap"
         );
+        assert_eq!(output.get_pixel(64, 64).0, [28, 28, 30, 255]);
+    }
+
+    #[test]
+    fn transparent_margins_are_cropped_and_a_full_badge_fills_the_tile() {
+        let navy = Rgba([35, 47, 62, 255]);
+        let source = image(128, |x, y| {
+            if (30..98).contains(&x) && (40..88).contains(&y) {
+                navy
+            } else {
+                CLEAR
+            }
+        });
+        let output = tile(&source);
         assert_eq!(
-            output.get_pixel(64, 122)[3],
-            0,
-            "bottom padding stays transparent"
+            output.get_pixel(2, 64).0,
+            [35, 47, 62, 255],
+            "fills edge to edge"
         );
-        assert_eq!(output.get_pixel(1, 64)[3], 255, "full width is kept");
+        assert_eq!(output.get_pixel(125, 64).0, [35, 47, 62, 255]);
+    }
+
+    #[test]
+    fn a_mark_with_solid_bars_on_both_edges_is_still_a_mark() {
+        let red = Rgba([229, 9, 20, 255]);
+        let n = image(128, |x, y| {
+            let inside = (40..88).contains(&x) && (20..108).contains(&y);
+            let bar = !(52..76).contains(&x);
+            let diagonal =
+                (f64::from(x - 40.min(x)) * (88.0 / 48.0) - f64::from(y - 20.min(y))).abs() < 8.0;
+            if inside && (bar || diagonal) {
+                red
+            } else {
+                CLEAR
+            }
+        });
+        let output = tile(&n);
+        assert_eq!(output.get_pixel(2, 2).0, [255, 255, 255, 255], "light tile");
+        assert_eq!(
+            output.get_pixel(64, 4).0,
+            [255, 255, 255, 255],
+            "margin above the mark"
+        );
+        assert!(
+            output.pixels().any(|pixel| pixel[0] > 200 && pixel[1] < 60),
+            "the mark is drawn"
+        );
+    }
+
+    #[test]
+    fn a_light_mark_gets_a_dark_tile_so_it_is_not_lost() {
+        let white = Rgba([255, 255, 255, 255]);
+        let ring = image(128, |x, y| {
+            let distance = f64::from(x as i32 - 64).hypot(f64::from(y as i32 - 64));
+            if distance > 20.0 && distance < 30.0 {
+                white
+            } else {
+                CLEAR
+            }
+        });
+        assert_eq!(tile(&ring).get_pixel(2, 2).0, [28, 28, 30, 255]);
+    }
+
+    #[test]
+    fn a_blank_image_has_no_tile() {
+        assert!(compose_tile(&image(64, |_, _| CLEAR)).is_none());
+        assert!(compose_tile(&image(64, |_, _| Rgba([9, 9, 9, 10]))).is_none());
+        let blank = png(64, 64, CLEAR);
+        assert_eq!(normalize_bitmap(&blank), Err(RasterError::Blank));
     }
 
     #[test]
@@ -196,8 +392,8 @@ mod tests {
                 source.put_pixel(x, y, Rgba([240, 240, 240, 255]));
             }
         }
-        let fitted = fit_to_canvas(&source);
-        let edge_alpha_pixels = fitted
+        let resized = resize_within(&source, 50);
+        let edge_alpha_pixels = resized
             .pixels()
             .filter(|pixel| pixel[3] >= 64 && pixel[3] < 255)
             .collect::<Vec<_>>();

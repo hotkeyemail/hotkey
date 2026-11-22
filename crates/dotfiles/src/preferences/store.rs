@@ -170,6 +170,11 @@ impl PreferencesStore {
                 &baseline.remote_styles,
             );
             apply(
+                &mut merged.sender_logos,
+                &preferences.sender_logos,
+                &baseline.sender_logos,
+            );
+            apply(
                 &mut merged.mail_notifications,
                 &preferences.mail_notifications,
                 &baseline.mail_notifications,
@@ -350,6 +355,25 @@ mod tests {
         );
         assert_eq!(saved.theme, Theme::Dark);
         assert_eq!(saved.undo_window_seconds, 30);
+    }
+
+    #[test]
+    fn sender_logos_default_on_and_turning_them_off_survives_a_restart() {
+        let dir = TestDirectory::new();
+        let store = open(&dir);
+        store.create_missing();
+        assert!(store.current().sender_logos);
+        store
+            .replace(
+                Preferences {
+                    sender_logos: false,
+                    ..Preferences::default()
+                },
+                &Preferences::default(),
+            )
+            .expect("save");
+        assert!(!open(&dir).current().sender_logos);
+        assert!(config_text(&dir).contains("senderLogos = false"));
     }
 
     #[test]

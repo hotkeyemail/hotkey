@@ -567,6 +567,17 @@ Status: **approved by the user on 2026-11-21 as proposed and adopted.** Exact pi
 scope changes to approved crates, footprint, advisory check and alternatives are in
 [glyphs-dependencies.md](glyphs-dependencies.md).
 
+## Sender logo lookups in the desktop crate — 2026-11-21
+
+Status: **approved by the user on 2026-11-21.** `ureq` 3.5.2 with `default-features = false`
+and `native-tls`, MIT OR Apache-2.0, is added to `apps/desktop/src-tauri` for the Glyphs
+client (see [decisions](decisions.md#sender-logos-in-the-desktop-client--2026-11-21)). It is
+the crate, version and TLS feature already approved for the Gmail adapter, authentication,
+the updater and Glyphs; only the scope grows. It adds one edge to `Cargo.lock` and no
+package. Calls run on the blocking pool with timeouts, a body cap and no redirects.
+Alternative: placing the fetcher in `crates/mail`, which already depends on `ureq`, was
+declined because a logo lookup does not belong in the mail runtime.
+
 ## Dotfiles crate dependencies — 2026-11-20
 
 Status: **approved by the user on 2026-11-20; adopted with `crates/dotfiles`.** The

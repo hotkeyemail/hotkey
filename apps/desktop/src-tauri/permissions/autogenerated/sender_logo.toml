@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-sender-logo"
+description = "Enables the sender_logo command without any pre-configured scope."
+commands.allow = ["sender_logo"]
+
+[[permission]]
+identifier = "deny-sender-logo"
+description = "Denies the sender_logo command without any pre-configured scope."
+commands.deny = ["sender_logo"]

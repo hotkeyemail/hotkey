@@ -47,6 +47,7 @@ import { MessageReader } from "./reader";
 import { scrollRowIntoView } from "./scroll";
 import { MailboxUnavailable } from "./unavailable";
 import { useMarkReadOnOpen } from "./use-mark-read-on-open";
+import { usePrefetchSenderLogos } from "./use-prefetch-sender-logos";
 
 const Route = getRouteApi("/_app/");
 const noMailboxes: Mailbox_Serialize[] = [];
@@ -201,6 +202,7 @@ function Inbox({
   const inbox = searching ? searchResults : conversationPage;
   const loadedListing = searching ? searchListing : conversationPage.data;
   const page = loadedListing ?? emptyListing;
+  usePrefetchSenderLogos(page.entries);
   const [actionError, setActionError] = useState("");
   const shortcuts = useShortcuts();
   const navigate = Route.useNavigate();
