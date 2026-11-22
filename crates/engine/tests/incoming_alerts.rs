@@ -35,11 +35,21 @@ async fn initial_history_and_cursor_reconciliation_are_silent() -> TestResult {
         }
         sync(&test.engine, &provider).await?;
         sync(&test.engine, &provider).await?;
-        assert!(!test.engine.claim_incoming_alerts(ACCOUNT, i64::MIN).await?);
+        assert!(
+            test.engine
+                .claim_incoming_alerts(ACCOUNT, i64::MIN)
+                .await?
+                .is_none()
+        );
         provider.deliver("reconciled", "Reconciled", 20);
         provider.expire_cursors();
         sync(&test.engine, &provider).await?;
-        assert!(!test.engine.claim_incoming_alerts(ACCOUNT, i64::MIN).await?);
+        assert!(
+            test.engine
+                .claim_incoming_alerts(ACCOUNT, i64::MIN)
+                .await?
+                .is_none()
+        );
     }
     Ok(())
 }
@@ -55,12 +65,22 @@ async fn incremental_hints_survive_restart_and_claims_do_not_replay() -> TestRes
         reopened
             .open_account(ACCOUNT, profile("Alerts", provider.capabilities()))
             .await?;
-        assert!(reopened.claim_incoming_alerts(ACCOUNT, 50).await?);
-        assert!(!test.engine.claim_incoming_alerts(ACCOUNT, 50).await?);
+        assert!(reopened.claim_incoming_alerts(ACCOUNT, 50).await?.is_some());
+        assert!(
+            test.engine
+                .claim_incoming_alerts(ACCOUNT, 50)
+                .await?
+                .is_none()
+        );
         sync(&test.engine, &provider).await?;
         provider.mark_read("new");
         sync(&test.engine, &provider).await?;
-        assert!(!test.engine.claim_incoming_alerts(ACCOUNT, 50).await?);
+        assert!(
+            test.engine
+                .claim_incoming_alerts(ACCOUNT, 50)
+                .await?
+                .is_none()
+        );
     }
     Ok(())
 }
@@ -90,9 +110,19 @@ async fn stale_read_deleted_and_own_sent_mail_are_excluded_at_claim_time() -> Te
     provider.mark_read("read");
     provider.delete("deleted");
     sync(&test.engine, &provider).await?;
-    assert!(!test.engine.claim_incoming_alerts(ACCOUNT, 50).await?);
+    assert!(
+        test.engine
+            .claim_incoming_alerts(ACCOUNT, 50)
+            .await?
+            .is_none()
+    );
     // Stale candidates are consumed as well, rather than waiting to alert later.
-    assert!(!test.engine.claim_incoming_alerts(ACCOUNT, i64::MIN).await?);
+    assert!(
+        test.engine
+            .claim_incoming_alerts(ACCOUNT, i64::MIN)
+            .await?
+            .is_none()
+    );
     Ok(())
 }
 
@@ -110,8 +140,14 @@ async fn claiming_while_disabled_discards_a_bounded_burst_without_a_backlog() ->
         .fetch_one(&pool)
         .await?;
     assert_eq!(count, 128, "the durable candidate queue is bounded");
-    assert!(test.engine.claim_incoming_alerts(ACCOUNT, 0).await?);
-    assert!(!test.engine.claim_incoming_alerts(ACCOUNT, 0).await?);
+    let claimed = test.engine.claim_incoming_alerts(ACCOUNT, 0).await?;
+    assert_eq!(claimed.map(|alerts| alerts.count), Some(128));
+    assert!(
+        test.engine
+            .claim_incoming_alerts(ACCOUNT, 0)
+            .await?
+            .is_none()
+    );
     assert_eq!(
         test.engine
             .inbox(ACCOUNT, PageRequest::newest(1)?)
@@ -120,5 +156,27 @@ async fn claiming_while_disabled_discards_a_bounded_burst_without_a_backlog() ->
         140
     );
     pool.close().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_claim_carries_the_newest_arrival_and_how_many_there_were() -> TestResult {
+    let (test, provider) = setup(Shape::Labels).await?;
+    sync(&test.engine, &provider).await?;
+    provider.deliver("first", "Older subject", 100);
+    sync(&test.engine, &provider).await?;
+    let single = test.engine.claim_incoming_alerts(ACCOUNT, 50).await?;
+    let single = single.ok_or("one arrival should be claimed")?;
+    assert_eq!(single.count, 1);
+    assert_eq!(single.newest.subject, "Older subject");
+    assert!(!single.newest.sender.is_empty());
+
+    provider.deliver("second", "Middle subject", 200);
+    provider.deliver("third", "Newest subject", 300);
+    sync(&test.engine, &provider).await?;
+    let burst = test.engine.claim_incoming_alerts(ACCOUNT, 50).await?;
+    let burst = burst.ok_or("a burst should be claimed")?;
+    assert_eq!(burst.count, 2);
+    assert_eq!(burst.newest.subject, "Newest subject");
     Ok(())
 }

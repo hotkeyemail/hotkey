@@ -76,7 +76,7 @@ impl NotificationWorker {
                     let since = started.max(now_milliseconds().saturating_sub(15 * 60 * 1000));
                     for account in engine.accounts() {
                         match engine.claim_incoming_alerts(account.id, since).await {
-                            Ok(found) => claimed |= found,
+                            Ok(found) => claimed |= found.is_some(),
                             Err(_) => failed = true,
                         }
                     }

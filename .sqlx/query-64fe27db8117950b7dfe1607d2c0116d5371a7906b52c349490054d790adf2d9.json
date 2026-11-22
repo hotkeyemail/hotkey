@@ -1,0 +1,62 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT m.thread_id, m.sender_name, m.sender_address, m.subject\n            FROM incoming_alerts a JOIN messages m USING (message_id)\n            WHERE m.unread = 1 AND m.received_at >= ?\n            AND EXISTS (SELECT 1 FROM message_mailboxes mm JOIN mailboxes b USING (mailbox_id)\n                        WHERE mm.message_id = m.message_id AND b.role = 'inbox')\n            AND NOT EXISTS (SELECT 1 FROM message_mailboxes mm JOIN mailboxes b USING (mailbox_id)\n                            WHERE mm.message_id = m.message_id AND b.role IN ('sent', 'drafts', 'trash', 'spam'))\n            ORDER BY m.received_at DESC, m.message_id DESC",
+  "describe": {
+    "columns": [
+      {
+        "name": "thread_id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "thread_id"
+          }
+        }
+      },
+      {
+        "name": "sender_name",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "sender_name"
+          }
+        }
+      },
+      {
+        "name": "sender_address",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "sender_address"
+          }
+        }
+      },
+      {
+        "name": "subject",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "subject"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "64fe27db8117950b7dfe1607d2c0116d5371a7906b52c349490054d790adf2d9"
+}
