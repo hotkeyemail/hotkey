@@ -118,6 +118,9 @@ export function promote(
   currentStable: string | null,
 ): { channel: "stable"; build: BuildMetadata } {
   const version = parseVersion(build.version);
+  if (version[0] !== 0 || version[1] < 1) {
+    throw new Error("1.0 requires the public M3 policy change");
+  }
   if (currentStable !== null) {
     const stable = parseVersion(currentStable);
     const difference = version.findIndex((part, index) => part !== stable[index]);
@@ -126,6 +129,11 @@ export function promote(
     }
   }
   if (
+    typeof build.sourceCommit !== "string" ||
+    !/^[a-f0-9]{40}$/.test(build.sourceCommit) ||
+    typeof build.buildId !== "string" ||
+    !/^[A-Za-z0-9_-]{1,100}$/.test(build.buildId) ||
+    typeof build.breaking !== "boolean" ||
     build.schemaVersion !== 1 ||
     build.buildChannel !== "nightly" ||
     build.target !== "darwin" ||

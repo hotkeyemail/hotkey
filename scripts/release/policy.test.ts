@@ -108,6 +108,18 @@ test("stable promotion preserves exact receipt and rejects reuse or missing arti
     pubDate: "2026-11-22T00:00:00Z",
   };
   expect(promote(build, null).build).toBe(build);
+  for (const version of ["1.0.0", "1.2.3", "0.0.9"]) {
+    expect(() => promote({ ...build, version }, null)).toThrow("M3 policy change");
+  }
+  for (const field of ["sourceCommit", "buildId", "breaking"] as const) {
+    const invalid = JSON.parse(JSON.stringify(build));
+    delete invalid[field];
+    expect(() => promote(invalid, null)).toThrow("receipt");
+  }
+  for (const fields of [{ sourceCommit: "short" }, { buildId: "" }, { breaking: "false" }]) {
+    const invalid = JSON.parse(JSON.stringify({ ...build, ...fields }));
+    expect(() => promote(invalid, null)).toThrow("receipt");
+  }
   expect(() => promote(build, "0.1.0")).toThrow("increase version");
   expect(() => promote({ ...build, artifact: { ...build.artifact, sha256: "" } }, null)).toThrow(
     "receipt",
