@@ -4,6 +4,7 @@ import {
   desktopSettingsQuery,
   useLaunchAtLogin,
   useOpenNotificationSettings,
+  useSendTestNotification,
 } from "../../lib/desktop-integration";
 import { describeError } from "../../lib/error";
 import { useUiPreferences } from "../ui-preferences";
@@ -13,6 +14,7 @@ export function DesktopIntegrationSettings() {
   const settings = useQuery(desktopSettingsQuery);
   const launch = useLaunchAtLogin();
   const notificationSettings = useOpenNotificationSettings();
+  const testNotification = useSendTestNotification();
   const native = settings.data;
   return (
     <>
@@ -72,8 +74,10 @@ export function DesktopIntegrationSettings() {
           <div>
             <strong>New mail notifications</strong>
             <p>
-              Request a generic alert for new unread Inbox mail while Hotkey is running, including
-              in the background. Alerts contain no sender, subject or message text.
+              Show an alert for new unread Inbox mail while Hotkey is running, including in the
+              background. One message shows its sender and subject, and clicking it opens the
+              conversation. Several messages are counted and open the Inbox. Message text is never
+              shown.
             </p>
           </div>
           <Toggle
@@ -83,9 +87,10 @@ export function DesktopIntegrationSettings() {
           />
         </div>
         <p className="fine-print">
-          System settings control whether alerts appear. Hotkey cannot check macOS authorization or
-          confirm delivery. Initial downloads and older mail do not trigger alerts. Alerts stop when
-          Hotkey quits.
+          System settings control whether alerts appear, and Hotkey cannot read that permission, so
+          send a test alert to check. Alerts can stay in the system's notification history and on
+          the lock screen. At most one alert is shown a minute. Initial downloads and older mail do
+          not trigger alerts, and alerts stop when Hotkey quits.
         </p>
         <Button
           variant="outline"
@@ -94,6 +99,19 @@ export function DesktopIntegrationSettings() {
         >
           Open system notification settings
         </Button>
+        <Button
+          variant="outline"
+          disabled={testNotification.isPending}
+          onClick={() => testNotification.mutate()}
+        >
+          Send a test alert
+        </Button>
+        {testNotification.isSuccess && (
+          <p role="status">
+            Test alert requested. If you did not see it, open the system notification settings.
+          </p>
+        )}
+        {testNotification.isError && <p role="alert">{describeError(testNotification.error)}</p>}
         {notificationSettings.isError && (
           <p role="alert">{describeError(notificationSettings.error)}</p>
         )}

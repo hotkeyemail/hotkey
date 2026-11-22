@@ -9,6 +9,7 @@ import {
   type Listing,
   type ListScope,
   listingFromSearch,
+  threadKey,
   type UnifiedRole,
   unifiedScope,
   useOrganizeThread,
@@ -213,6 +214,15 @@ function Inbox({
   // Conversations are selected by thread and account, which stay the same while a newer
   // message moves a conversation's row.
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  // A clicked alert names the conversation to show. Selecting it is the only effect: if it is
+  // not on the loaded page the list keeps its own default selection.
+  const requestedAccount = Route.useSearch({ select: (search) => search.account });
+  const requestedThread = Route.useSearch({ select: (search) => search.thread });
+  useEffect(() => {
+    if (requestedAccount !== undefined && requestedThread !== undefined) {
+      setSelectedKey(threadKey(requestedAccount, requestedThread));
+    }
+  }, [requestedAccount, requestedThread]);
   const searchRef = useRef<HTMLInputElement>(null);
   // Typing in the search box and the Unread tab change the address, so the view survives
   // a reload and back/forward. Typing replaces the entry instead of adding one per pause.
