@@ -102,7 +102,11 @@ pub async fn send_draft(
     draft_id: String,
     mail: tauri::State<'_, Arc<MailRuntime>>,
     preferences: tauri::State<'_, Arc<PreferencesStore>>,
+    safety: tauri::State<'_, crate::update_restart::RestartSafety>,
 ) -> Result<OutgoingMessage, CommandError> {
+    let _send = safety
+        .begin_send()
+        .ok_or(CommandError::OperationUnavailable)?;
     let engine = mail.engine();
     queue_draft(
         engine,
@@ -158,7 +162,11 @@ pub async fn send_again(
     account_id: u32,
     outgoing_id: String,
     mail: tauri::State<'_, Arc<MailRuntime>>,
+    safety: tauri::State<'_, crate::update_restart::RestartSafety>,
 ) -> Result<(), CommandError> {
+    let _send = safety
+        .begin_send()
+        .ok_or(CommandError::OperationUnavailable)?;
     let engine = mail.engine();
     let id = parse_outgoing_id(&outgoing_id)?;
     Ok(engine.send_again(AccountId(account_id), id).await?)

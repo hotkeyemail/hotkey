@@ -10,6 +10,7 @@ import {
   undoWindowPresets,
 } from "../../lib/preferences";
 import { useUiPreferences } from "../ui-preferences";
+import { UpdateSettings } from "../updates";
 import { DesktopIntegrationSettings } from "./desktop-integration";
 import { SecondsSelect } from "./seconds-select";
 
@@ -60,6 +61,7 @@ export function GeneralSettings() {
         </div>
       </div>
       <DesktopIntegrationSettings />
+      <UpdateSettings />
       <div className="settings-group">
         <h3>Sending</h3>
         <div className="setting-row">

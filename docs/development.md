@@ -722,6 +722,57 @@ or a system DNS problem, and a live run did exactly that on 2026-11-21 (see the
 [decision](decisions.md#glyphs-the-sender-icon-server--2026-11-20)). Linux needs the OpenSSL
 development package, as the Gmail adapter does.
 
+## Official desktop updater — 2026-11-22
+
+Desktop Rust owns a single serialized update worker and snapshot. Official arm64
+macOS release builds must receive `HOTKEY_OFFICIAL_BUILD=1` and
+`HOTKEY_OFFICIAL_UPDATE_PUBLIC_KEY` (base64-encoded minisign public
+key file) **at compilation**. Debug builds stay disabled even with these inputs.
+No private key belongs in these variables, the bundle or the repository. The
+endpoint is compiled as `https://update.hotkey.email/v1/...`; config.toml cannot
+redirect requests or change the trusted key. The installation channel (stable by
+default) lives in state.json through the dotfiles crate, independent of artifact
+promotion. Channel changes serialize through the updater worker and discard old
+offers and bytes after the state is durably saved. An uncertain channel write
+discards the session and disables further update operations until relaunch, even
+if a later machine-state write reconciles the channel in memory. Restart is explicit; ordinary quit never
+installs. The plugin's guest commands have no capability permissions.
+
+`automaticUpdateDownloads` is a dotfiles preference, default true. Off keeps the
+launch check and manual checking, with an explicit Download action. When on,
+checks repeat daily and an overdue check runs within a minute of waking. Failure
+backoff starts at two minutes and caps at one hour. One worker and one pending
+action bound concurrent requests. Metadata checks have an independent 30-second deadline. The plugin request
+timeout and outer download deadline are both 15 minutes and a 256 MiB artifact cap
+(the stream may allocate one additional chunk before cancellation). Notes are
+limited to 64 KiB after plugin metadata decoding; the plugin itself does not
+provide a pre-decode metadata byte limit. No full network memory bound is claimed.
+Verified bytes are held only in memory and reused for identical offers this
+session; relaunch re-downloads them.
+
+Restart has a dedicated draft-save acknowledgment with an attempt ID, a modal
+editing barrier, and a Rust send-submission barrier. Late acknowledgments cannot
+approve a later attempt. Preparation waits up to 30 seconds for scheduled or
+in-flight sends; failed/uncertain sends and unavailable mail storage block it.
+Timeout/failure keeps the app open. A fresh check must still offer exactly the
+same version, URL and signature; plugin installation verifies the bytes again
+with signed-version binding. Installation work runs off the UI thread. Normal
+mail shutdown still runs on the explicit Tauri restart event. If macOS replacement
+and restoration both fail, update operations stop and the UI displays the preserved
+previous app's filesystem location with manual restore/reinstall guidance. This is
+a structured recovery location, not a raw plugin diagnostic. Error chains are not
+logged because transport errors may contain signed URLs or tokens.
+
+Native signing identity, macOS Keychain continuity, a real signed artifact update,
+first manual official nightly, data preservation, keyboard/focus/VoiceOver,
+wake timing and performance have **not** been accepted. No keys were generated,
+no release was published and no server/pipeline implementation changed. The
+server contract mismatches listed in decisions.md must be reconciled by its owner
+before distribution. Full resolved-graph advisory audit remains a release gate.
+
+The user resolved channel/promotion in favor of exact-artifact promotion and an
+installation-owned channel, superseding the initial compile-time-channel scope.
+
 ## Release version checks
 
 `bun run release:check` verifies Cargo inheritance/lock versions, private JS package

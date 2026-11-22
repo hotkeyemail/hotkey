@@ -35,6 +35,7 @@ import type {
   OutgoingMessage,
   ReplyMode,
 } from "../../lib/tauri/generated/bindings";
+import { observeUpdateRestart } from "../../lib/updater";
 import { useUiPreferences } from "../ui-preferences";
 
 const appRoute = getRouteApi("/_app");
@@ -121,6 +122,22 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
   latestViewedAccount.current = viewedAccountId;
 
   // Closing the window or quitting saves the text still waiting for its pause in typing.
+  useEffect(
+    () =>
+      observeUpdateRestart(async () => {
+        // The modal has stopped new input. Let already submitted edits settle before
+        // acknowledging persistence; an uncertain/long-running edit blocks restart.
+        const deadline = Date.now() + 10_000;
+        while (queryClient.isMutating() > 0) {
+          if (Date.now() >= deadline) {
+            return false;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+        return (await saverRef.current?.flush()) ?? true;
+      }),
+    [queryClient],
+  );
   useEffect(() => observeQuitRequests(async () => (await saverRef.current?.flush()) ?? true), []);
 
   const { setOverlay } = ui;

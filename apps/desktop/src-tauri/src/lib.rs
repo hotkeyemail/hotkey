@@ -26,6 +26,9 @@ mod storage_events;
 mod sync_control;
 #[cfg(test)]
 mod test_mail;
+mod update_restart;
+mod update_schedule;
+mod updater;
 mod window_chrome;
 mod window_motion;
 
@@ -52,6 +55,13 @@ pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             desktop_integration::open_notification_settings,
             desktop_integration::open_link,
             app_info::app_info,
+            updater::update_snapshot,
+            updater::update_channel,
+            updater::set_update_channel,
+            updater::check_for_updates,
+            updater::download_update,
+            updater::restart_to_update,
+            update_restart::finish_update_prepare,
             developer::open_developer_tools,
             commands::inbox,
             commands::request_mail_sync,
@@ -108,6 +118,7 @@ pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
         .events(tauri_specta::collect_events![
             MailChanged,
             storage_events::StorageChanged,
+            update_restart::UpdateRestartRequested,
             quit_flush::QuitRequested
         ])
         .error_handling(tauri_specta::ErrorHandlingMode::Result)
@@ -240,6 +251,7 @@ pub fn run() -> Result<(), &'static str> {
     let event_bindings = bindings();
     let invoke_handler = event_bindings.invoke_handler();
     tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_notification::init())
         .plugin(
             tauri_plugin_autostart::Builder::new()
@@ -250,6 +262,7 @@ pub fn run() -> Result<(), &'static str> {
         .manage(window_motion::Opening::default())
         .manage(account_management::StatusWatchers::default())
         .manage(quit_flush::QuitFlush::default())
+        .manage(update_restart::RestartSafety::default())
         .manage(std::sync::Arc::new(sender_logos::SenderLogos::new(
             std::sync::Arc::new(sender_logos::GlyphsSource::from_environment()),
             sender_logos::Policy::default(),
@@ -319,6 +332,10 @@ pub fn run() -> Result<(), &'static str> {
             );
             app.manage(integration);
             app.manage(notifications);
+            app.manage(updater::Updates::start(
+                app.handle().clone(),
+                std::sync::Arc::clone(&preferences),
+            ));
             app.manage(preferences);
             app.manage(mail);
             prepare_setup_window(app);
@@ -335,6 +352,27 @@ pub fn run() -> Result<(), &'static str> {
 /// `quit_flush`); the engine is shut down once the app really exits.
 fn handle_run_event(app: &tauri::AppHandle, event: tauri::RunEvent) {
     use tauri::Manager;
+    if app
+        .try_state::<update_restart::RestartSafety>()
+        .is_some_and(|s| s.in_progress())
+    {
+        match &event {
+            tauri::RunEvent::ExitRequested { api, code, .. }
+                if *code != Some(tauri::RESTART_EXIT_CODE) =>
+            {
+                api.prevent_exit();
+                return;
+            }
+            tauri::RunEvent::WindowEvent {
+                event: tauri::WindowEvent::CloseRequested { api, .. },
+                ..
+            } => {
+                api.prevent_close();
+                return;
+            }
+            _ => {}
+        }
+    }
     match event {
         tauri::RunEvent::WindowEvent {
             label,
@@ -370,6 +408,9 @@ const SHUTDOWN_GRACE: std::time::Duration = std::time::Duration::from_secs(3);
 /// see `Engine::shutdown`.
 fn shut_down_mail(app: &tauri::AppHandle) {
     use tauri::Manager;
+    if let Some(updates) = app.try_state::<updater::Updates>() {
+        tauri::async_runtime::block_on(updates.shutdown());
+    }
     if let Some(notifications) = app.try_state::<desktop_integration::NotificationWorker>() {
         tauri::async_runtime::block_on(notifications.shutdown());
     }

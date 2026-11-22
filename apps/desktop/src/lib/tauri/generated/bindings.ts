@@ -56,6 +56,15 @@ export const commands = {
 	/**  Opens a link the person clicked in a message in the default browser. */
 	openLink: (url: string, options?: InvokeOptions) => typedError<null, IntegrationError>(__TAURI_INVOKE("open_link", { url }, options)),
 	appInfo: (options?: InvokeOptions) => __TAURI_INVOKE<AppInfo>("app_info", undefined, options),
+	updateSnapshot: (options?: InvokeOptions) => __TAURI_INVOKE<UpdateSnapshot_Serialize>("update_snapshot", undefined, options),
+	updateChannel: (options?: InvokeOptions) => __TAURI_INVOKE<UpdateChannel>("update_channel", undefined, options),
+	setUpdateChannel: (channel: UpdateChannel, options?: InvokeOptions) => typedError<null, PreferencesError>(__TAURI_INVOKE("set_update_channel", { channel }, options)),
+	/**  Queue is bounded and coalesces repeated clicks. Unofficial builds never enqueue. */
+	checkForUpdates: (options?: InvokeOptions) => __TAURI_INVOKE<void>("check_for_updates", undefined, options),
+	downloadUpdate: (options?: InvokeOptions) => __TAURI_INVOKE<void>("download_update", undefined, options),
+	/**  Explicit restart only; never called by ordinary quit or a background worker. */
+	restartToUpdate: (options?: InvokeOptions) => __TAURI_INVOKE<void>("restart_to_update", undefined, options),
+	finishUpdatePrepare: (attempt: number, saved: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("finish_update_prepare", { attempt, saved }, options),
 	openDeveloperTools: (options?: InvokeOptions) => typedError<null, DeveloperError>(__TAURI_INVOKE("open_developer_tools", undefined, options)),
 	inbox: (request: InboxRequest, options?: InvokeOptions) => typedError<Page_Serialize, CommandError>(__TAURI_INVOKE("inbox", { request }, options)),
 	/**  Requests an early poll from each running worker. */
@@ -212,6 +221,7 @@ export const events = {
 	mailChanged: makeEvent<MailChanged, MailChanged>("mail-changed"),
 	quitRequested: makeEvent<QuitRequested, QuitRequested>("quit-requested"),
 	storageChanged: makeEvent<StorageChanged, StorageChanged>("storage-changed"),
+	updateRestartRequested: makeEvent<UpdateRestartRequested, UpdateRestartRequested>("update-restart-requested"),
 };
 
 /* Types */
@@ -1109,6 +1119,8 @@ export type Preferences_Deserialize = {
 	senderLogos?: boolean,
 	/**  Opt-in generic incoming-mail alerts while the app is running. */
 	mailNotifications?: boolean,
+	/**  Download verified official updates silently; installation always requires consent. */
+	automaticUpdateDownloads?: boolean,
 	sidebarLayout?: SidebarLayout,
 	undoWindowSeconds?: number,
 	pollIntervalSeconds?: number,
@@ -1162,6 +1174,8 @@ export type Preferences_Serialize = {
 	senderLogos: boolean,
 	/**  Opt-in generic incoming-mail alerts while the app is running. */
 	mailNotifications: boolean,
+	/**  Download verified official updates silently; installation always requires consent. */
+	automaticUpdateDownloads: boolean,
 	sidebarLayout: SidebarLayout,
 	undoWindowSeconds: number,
 	pollIntervalSeconds: number,
@@ -1502,6 +1516,19 @@ export type UnsentWork = {
 	/**  Drafts the provider does not hold as last written. */
 	unsyncedDrafts: number,
 };
+
+/**  Installation-owned update track, kept in state.json across artifact promotion. */
+export type UpdateChannel = "stable" | "nightly";
+
+export type UpdateRestartRequested = {
+	attempt: number,
+};
+
+export type UpdateSnapshot = UpdateSnapshot_Serialize | UpdateSnapshot_Deserialize;
+
+export type UpdateSnapshot_Deserialize = { kind: "unavailable" } | { kind: "idle" } | { kind: "checking" } | { kind: "available"; version: string; notes: string } | { kind: "downloading"; received: string; total?: string | null } | { kind: "ready"; version: string; notes: string } | { kind: "failed" } | { kind: "restartBlocked" } | { kind: "preparingRestart" } | { kind: "channelRecoveryRequired" } | { kind: "installRecoveryRequired"; previousApp: string };
+
+export type UpdateSnapshot_Serialize = { kind: "unavailable" } | { kind: "idle" } | { kind: "checking" } | { kind: "available"; version: string; notes: string } | { kind: "downloading"; received: string; total: string | null } | { kind: "ready"; version: string; notes: string } | { kind: "failed" } | { kind: "restartBlocked" } | { kind: "preparingRestart" } | { kind: "channelRecoveryRequired" } | { kind: "installRecoveryRequired"; previousApp: string };
 
 export type WindowChrome = 
 /**  Blurred glass behind the webview's panel, without window buttons. */
