@@ -38,6 +38,10 @@ pub enum UpdateSnapshot {
     RestartBlocked,
     PreparingRestart,
     ChannelRecoveryRequired,
+    #[serde(rename_all = "camelCase")]
+    InstallRecoveryRequired {
+        previous_app: String,
+    },
 }
 
 enum Action {
@@ -172,6 +176,13 @@ async fn run_worker(
                 Action::Check
             }
         };
+        // Manual filesystem recovery takes precedence over automatic checks and channel changes.
+        if matches!(
+            *state_tx.borrow(),
+            UpdateSnapshot::InstallRecoveryRequired { .. }
+        ) {
+            continue;
+        }
         let mut checked = false;
         let work = async {
             if let Action::Channel(channel, reply) = action {
@@ -236,6 +247,13 @@ async fn run_worker(
                 // install verifies the signature/version again before extraction.
                 let installed =
                     tauri::async_runtime::spawn_blocking(move || update.install(downloaded)).await;
+                if let Ok(Err(error)) = &installed
+                    && let Some(recovery) = install_recovery_snapshot(error)
+                {
+                    safety.cancel();
+                    state_tx.send_replace(recovery);
+                    return true;
+                }
                 if matches!(installed, Ok(Ok(()))) {
                     app.request_restart();
                     return true;
@@ -270,6 +288,17 @@ async fn run_worker(
     }
 }
 
+fn install_recovery_snapshot(error: &tauri_plugin_updater::Error) -> Option<UpdateSnapshot> {
+    match error {
+        tauri_plugin_updater::Error::PreviousAppNotRestored(path) => {
+            Some(UpdateSnapshot::InstallRecoveryRequired {
+                previous_app: path.to_string_lossy().into_owned(),
+            })
+        }
+        _ => None,
+    }
+}
+
 fn plain_version(version: &str) -> bool {
     let parts: Vec<_> = version.split('.').collect();
     parts.len() == 3
@@ -296,7 +325,9 @@ pub fn update_snapshot(updates: tauri::State<'_, Updates>) -> UpdateSnapshot {
 pub fn check_for_updates(updates: tauri::State<'_, Updates>) {
     if !matches!(
         *updates.state.borrow(),
-        UpdateSnapshot::Unavailable | UpdateSnapshot::ChannelRecoveryRequired
+        UpdateSnapshot::Unavailable
+            | UpdateSnapshot::ChannelRecoveryRequired
+            | UpdateSnapshot::InstallRecoveryRequired { .. }
     ) {
         let _ = updates.actions.try_send(Action::Check);
     }
@@ -306,7 +337,9 @@ pub fn check_for_updates(updates: tauri::State<'_, Updates>) {
 pub fn download_update(updates: tauri::State<'_, Updates>) {
     if !matches!(
         *updates.state.borrow(),
-        UpdateSnapshot::Unavailable | UpdateSnapshot::ChannelRecoveryRequired
+        UpdateSnapshot::Unavailable
+            | UpdateSnapshot::ChannelRecoveryRequired
+            | UpdateSnapshot::InstallRecoveryRequired { .. }
     ) {
         let _ = updates.actions.try_send(Action::Download);
     }
@@ -341,6 +374,7 @@ pub async fn set_update_channel(
         UpdateSnapshot::Unavailable
             | UpdateSnapshot::PreparingRestart
             | UpdateSnapshot::ChannelRecoveryRequired
+            | UpdateSnapshot::InstallRecoveryRequired { .. }
     ) {
         return Err(PreferencesError::Unavailable);
     }
@@ -370,6 +404,20 @@ fn valid_public_key(key: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn failed_restore_preserves_the_actionable_recovery_location() {
+        let path = std::path::Path::new("/Applications/Hotkey (previous version).app");
+        assert!(
+            install_recovery_snapshot(&tauri_plugin_updater::Error::InsecureTransportProtocol)
+                .is_none()
+        );
+        let error = tauri_plugin_updater::Error::PreviousAppNotRestored(path.into());
+        let snapshot = install_recovery_snapshot(&error);
+        assert!(
+            matches!(snapshot, Some(UpdateSnapshot::InstallRecoveryRequired { previous_app }) if previous_app == path.to_string_lossy())
+        );
+    }
+
     #[test]
     fn checked_in_plugin_configuration_deserializes_without_official_keys() {
         let config: serde_json::Value =

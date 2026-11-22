@@ -47,6 +47,21 @@ export function UpdateStatus() {
           again.
         </p>
       )}
+      {state.kind === "installRecoveryRequired" && (
+        <>
+          <p>
+            Hotkey could not restore the previous app. Keep this app open until you restore the
+            recovery copy or reinstall a verified official build.
+          </p>
+          <p>
+            Recovery copy: <code style={{ overflowWrap: "anywhere" }}>{state.previousApp}</code>
+          </p>
+          <p>
+            Restore this copy to the original installation location before relaunching. Your local
+            mail stays in its existing data folder.
+          </p>
+        </>
+      )}
       {state.kind === "idle" && <p>Hotkey is up to date.</p>}
       {state.kind === "checking" && <p>Checking for updates…</p>}
       {state.kind === "downloading" && (
@@ -83,6 +98,7 @@ export function UpdateStatus() {
         "downloading",
         "preparingRestart",
         "channelRecoveryRequired",
+        "installRecoveryRequired",
       ].includes(state.kind) && (
         <Button variant="outline" onClick={() => void run()}>
           {state.kind === "failed" ? "Retry" : "Check for updates"}
@@ -125,7 +141,8 @@ export function UpdateSettings() {
             disabled={
               changeChannel.isPending ||
               status.data.kind === "preparingRestart" ||
-              status.data.kind === "channelRecoveryRequired"
+              status.data.kind === "channelRecoveryRequired" ||
+              status.data.kind === "installRecoveryRequired"
             }
             onValueChange={(value) => {
               if (value === "stable" || value === "nightly") {
@@ -175,7 +192,9 @@ export function UpdateIndicator() {
       <summary aria-label="Update status">
         {kind === "ready"
           ? "↑"
-          : kind === "failed" || kind === "channelRecoveryRequired"
+          : kind === "failed" ||
+              kind === "channelRecoveryRequired" ||
+              kind === "installRecoveryRequired"
             ? "!"
             : "⋯"}
       </summary>
