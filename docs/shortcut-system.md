@@ -185,7 +185,10 @@ native process termination/OS shutdown is not claimed to be intercepted.
 Escape cancels recording, open select menus and dialogs before it exits settings.
 The exit-settings command is available in inputs but nowhere outside settings.
 Superhuman G then G selects and scrolls to the first message of the current
-filtered/paginated list; it never changes mailbox, account or pagination.
+filtered/paginated list; it never changes mailbox, account or pagination. The
+[continuous message list](decisions.md#continuous-message-list--2026-11-22) replaces
+pages: G then G then goes to the newest row, takes pending new mail and keeps the
+loaded rows.
 
 Mac desktop Outlook shortcuts require narrow native-policy exceptions:
 Command+N belongs only to compose, Control+E only to archive, Backspace only
