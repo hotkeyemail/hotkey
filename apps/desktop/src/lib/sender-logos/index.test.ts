@@ -31,7 +31,10 @@ test("a logo is requested only while the setting is on", () => {
 test("the request names the message and nothing else, so Rust picks the domain", async () => {
   answer = "data:image/png;base64,iVBORw==";
   const client = createQueryClient();
-  expect(await client.fetchQuery(senderLogoQuery(subject))).toBe(answer);
+  expect(await client.fetchQuery(senderLogoQuery(subject))).toEqual({
+    url: answer,
+    background: "#ffffff",
+  });
   expect(calls).toEqual([
     { command: "sender_logo", args: { request: { accountId: 2, messageId: 9 } } },
   ]);
@@ -58,7 +61,8 @@ test("a prefetched logo is shown later without another request", async () => {
   const client = createQueryClient();
   await client.prefetchQuery(senderLogoQuery(subject));
   expect(calls).toHaveLength(1);
-  expect(await client.fetchQuery(senderLogoQuery(subject))).toBe(answer);
-  expect(client.getQueryData(senderLogoQuery(subject).queryKey)).toBe(answer);
+  const fitted = { url: answer, background: "#ffffff" };
+  expect(await client.fetchQuery(senderLogoQuery(subject))).toEqual(fitted);
+  expect(client.getQueryData(senderLogoQuery(subject).queryKey)).toEqual(fitted);
   expect(calls).toHaveLength(1);
 });
