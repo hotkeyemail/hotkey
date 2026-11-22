@@ -78,6 +78,7 @@
     "allow-desktop-settings",
     "allow-set-launch-at-login",
     "allow-open-notification-settings",
+    "allow-send-test-notification",
     "allow-open-link"
   ]
 }

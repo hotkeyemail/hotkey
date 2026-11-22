@@ -53,6 +53,11 @@ export const commands = {
 	desktopSettings: (options?: InvokeOptions) => typedError<DesktopSettings_Serialize, IntegrationError>(__TAURI_INVOKE("desktop_settings", undefined, options)),
 	setLaunchAtLogin: (enabled: boolean, options?: InvokeOptions) => typedError<DesktopSettings_Serialize, IntegrationError>(__TAURI_INVOKE("set_launch_at_login", { enabled }, options)),
 	openNotificationSettings: (options?: InvokeOptions) => typedError<null, IntegrationError>(__TAURI_INVOKE("open_notification_settings", undefined, options)),
+	/**
+	 *  Shows one alert on request, because the plugin cannot read the system's permission
+	 *  on desktop: seeing it is the person's confirmation that alerts reach them.
+	 */
+	sendTestNotification: (options?: InvokeOptions) => typedError<null, IntegrationError>(__TAURI_INVOKE("send_test_notification", undefined, options)),
 	/**  Opens a link the person clicked in a message in the default browser. */
 	openLink: (url: string, options?: InvokeOptions) => typedError<null, IntegrationError>(__TAURI_INVOKE("open_link", { url }, options)),
 	appInfo: (options?: InvokeOptions) => __TAURI_INVOKE<AppInfo>("app_info", undefined, options),
@@ -205,6 +210,7 @@ export const commands = {
 /** Events */
 export const events = {
 	mailChanged: makeEvent<MailChanged, MailChanged>("mail-changed"),
+	notificationOpened: makeEvent<NotificationOpened, NotificationOpened>("notification-opened"),
 	quitRequested: makeEvent<QuitRequested, QuitRequested>("quit-requested"),
 	storageChanged: makeEvent<StorageChanged, StorageChanged>("storage-changed"),
 };
@@ -709,7 +715,7 @@ export type InboxRequest = {
 	unreadOnly: boolean,
 };
 
-export type IntegrationError = { kind: "installedAppRequired" } | { kind: "startupUnavailable" } | { kind: "startupUpdateFailed" } | { kind: "startupUnconfirmed" } | { kind: "notificationSettingsUnavailable" } | 
+export type IntegrationError = { kind: "installedAppRequired" } | { kind: "startupUnavailable" } | { kind: "startupUpdateFailed" } | { kind: "startupUnconfirmed" } | { kind: "notificationSettingsUnavailable" } | { kind: "testNotificationFailed" } | 
 /**  The address is not a web link, so it is not handed to the system. */
 { kind: "linkNotOpenable" } | { kind: "browserUnavailable" };
 
@@ -903,7 +909,21 @@ export type Message_Serialize = {
 	mailboxIds: number[],
 };
 
+/**
+ *  The person clicked an alert. The page navigates to the target. No message content
+ *  crosses this event: only the identifiers of the conversation to open.
+ */
+export type NotificationOpened = {
+	target: OpenTarget,
+};
+
 export type NotificationProblem = "queueUnavailable" | "preparationFailed";
+
+/**
+ *  Where clicking an alert takes the person. It rides in the alert itself and is read
+ *  back leniently on click, so a malformed payload can only fall back to the Inbox.
+ */
+export type OpenTarget = { kind: "conversation"; accountId: number; threadId: number } | { kind: "inbox" };
 
 export type OrganizeOutcome = 
 /**  The message was already in the requested state. */

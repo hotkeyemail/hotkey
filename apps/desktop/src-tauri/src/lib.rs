@@ -49,6 +49,7 @@ pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             desktop_integration::desktop_settings,
             desktop_integration::set_launch_at_login,
             desktop_integration::open_notification_settings,
+            desktop_integration::send_test_notification,
             desktop_integration::open_link,
             app_info::app_info,
             developer::open_developer_tools,
@@ -106,7 +107,8 @@ pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
         .events(tauri_specta::collect_events![
             MailChanged,
             storage_events::StorageChanged,
-            quit_flush::QuitRequested
+            quit_flush::QuitRequested,
+            desktop_integration::NotificationOpened
         ])
         .error_handling(tauri_specta::ErrorHandlingMode::Result)
 }
