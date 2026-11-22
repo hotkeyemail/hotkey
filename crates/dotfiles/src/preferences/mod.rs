@@ -139,6 +139,9 @@ pub struct Preferences {
     /// Remote message resources are independently controlled in the isolated frame.
     pub remote_images: bool,
     pub remote_styles: bool,
+    /// Look up a sender's logo from the Glyphs service. The service learns the domain of
+    /// the sender and nothing else, so this is on by default but can be turned off.
+    pub sender_logos: bool,
     /// Opt-in generic incoming-mail alerts while the app is running.
     pub mail_notifications: bool,
     pub sidebar_layout: SidebarLayout,
@@ -213,6 +216,10 @@ const KEYS: &[Entry] = &[
         kind: Kind::Value,
     },
     Entry {
+        key: "senderLogos",
+        kind: Kind::Value,
+    },
+    Entry {
         key: "mailNotifications",
         kind: Kind::Value,
     },
@@ -258,6 +265,7 @@ impl Default for Preferences {
             sync_inspector: false,
             remote_images: true,
             remote_styles: true,
+            sender_logos: true,
             mail_notifications: false,
             sidebar_layout: SidebarLayout::default(),
             undo_window_seconds: DEFAULT_UNDO_WINDOW_SECONDS,
