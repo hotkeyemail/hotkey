@@ -18,10 +18,12 @@ export function UpdateStatus() {
   const client = useQueryClient();
   const state = status.data;
   const [transportFailed, setTransportFailed] = useState(false);
-  const run = async (download = false): Promise<void> => {
+  const run = async (action: "check" | "download" | "restart" = "check"): Promise<void> => {
     setTransportFailed(false);
     try {
-      if (download) {
+      if (action === "restart") {
+        await commands.restartToUpdate();
+      } else if (action === "download") {
         await commands.downloadUpdate();
       } else {
         await commands.checkForUpdates();
@@ -51,7 +53,7 @@ export function UpdateStatus() {
           </p>
           <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{state.notes}</p>
           {state.kind === "available" && (
-            <Button onClick={() => void run(true)}>Download update</Button>
+            <Button onClick={() => void run("download")}>Download update</Button>
           )}
           {state.kind === "ready" && <p>Restart saves drafts and waits for sends.</p>}
         </>
@@ -60,17 +62,13 @@ export function UpdateStatus() {
         <p>Could not check or download the update. Your mail is still available.</p>
       )}
       {state.kind === "ready" && (
-        <Button onClick={() => void commands.restartToUpdate().catch(() => undefined)}>
-          Restart to update
-        </Button>
+        <Button onClick={() => void run("restart")}>Restart to update</Button>
       )}
       {state.kind === "preparingRestart" && <p>Saving drafts and waiting for sends…</p>}
       {state.kind === "restartBlocked" && (
         <>
           <p>Restart blocked. Save your draft and resolve failed or uncertain sends, then retry.</p>
-          <Button onClick={() => void commands.restartToUpdate().catch(() => undefined)}>
-            Retry restart
-          </Button>
+          <Button onClick={() => void run("restart")}>Retry restart</Button>
         </>
       )}
       {!["unavailable", "checking", "downloading", "preparingRestart"].includes(state.kind) && (
