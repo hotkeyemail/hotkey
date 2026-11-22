@@ -97,7 +97,7 @@ export function eligible(input: EligibilityInput): boolean {
     throw new Error("Invalid scheduler timestamps");
   }
   const relevant = input.changedPaths.some(
-    (path) => !path.startsWith("docs/") && !(path.endsWith(".md") && !path.includes("/")),
+    (path) => !path.startsWith("docs/") && !path.includes("/docs/") && !/\.md$/i.test(path),
   );
   return input.manual || (relevant && (last === null || now - last >= 72 * 60 * 60 * 1000));
 }

@@ -45,6 +45,9 @@ test("72 hours since success, failure retries, manual and docs-only", () => {
   expect(eligible(input)).toBe(true);
   expect(eligible({ ...input, now: "2026-11-21T23:59:59Z" })).toBe(false);
   expect(eligible({ ...input, changedPaths: ["docs/releasing.md", "README.md"] })).toBe(false);
+  expect(eligible({ ...input, changedPaths: ["packages/ui/README.md"] })).toBe(false);
+  expect(eligible({ ...input, changedPaths: ["apps/desktop/docs/guide.txt"] })).toBe(false);
+  expect(eligible({ ...input, changedPaths: ["packages/ui/README.md", "Cargo.lock"] })).toBe(true);
   expect(eligible({ ...input, changedPaths: [], manual: true })).toBe(true);
   expect(eligible(input)).toBe(true); // Failed attempts never replace last success.
   expect(() => eligible({ ...input, now: "invalid" })).toThrow();
