@@ -769,6 +769,15 @@ before distribution. Full resolved-graph advisory audit remains a release gate.
 The user resolved channel/promotion in favor of exact-artifact promotion and an
 installation-owned channel, superseding the initial compile-time-channel scope.
 
+## Release version checks
+
+`bun run release:check` verifies Cargo inheritance/lock versions, private JS package
+versions/Bun workspace lock entries and Tauri version inheritance against canonical
+Cargo workspace.package.version. `bun run test:release` exercises allocation,
+breaking bumps, invalid/reused history, schedule eligibility, manifest/lock drift
+and immutable stable promotion. Both run in root `bun run verify`. See
+[release procedure](releasing.md) for planner JSON interfaces and publication gates.
+
 ## Sender logos in the desktop app — 2026-11-21
 
 The desktop asks `https://glyphs.fly.dev` for a sender's logo while the `senderLogos` setting
