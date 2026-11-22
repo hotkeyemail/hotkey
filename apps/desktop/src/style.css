@@ -879,11 +879,8 @@
     color: var(--muted-text);
     flex-shrink: 0;
   }
-  /* Logos are drawn for light backgrounds, so they sit on a light tile in both themes. The
-     service already pads them to a square, so the image fills the tile with no margin of
-     its own. */
+  /* The service sends a finished square tile: cropped, on its own background and padded. */
   .sender-avatar[data-logo="true"] {
-    background: #fff;
     overflow: hidden;
   }
   .sender-avatar img {

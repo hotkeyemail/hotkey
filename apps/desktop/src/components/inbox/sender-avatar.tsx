@@ -25,16 +25,11 @@ export function SenderAvatar({ accountId, message }: SenderAvatarProps) {
   );
   const [brokenLogo, setBrokenLogo] = useState<string | null>(null);
   // A disabled query keeps its cached data, so the setting is checked again here.
-  const source = enabled && logo.data && logo.data.url !== brokenLogo ? logo.data : null;
+  const source = enabled && logo.data && logo.data !== brokenLogo ? logo.data : null;
   return (
-    <span
-      className="sender-avatar"
-      data-logo={source !== null}
-      style={source ? { background: source.background } : undefined}
-      aria-hidden="true"
-    >
+    <span className="sender-avatar" data-logo={source !== null} aria-hidden="true">
       {source ? (
-        <img src={source.url} alt="" draggable={false} onError={() => setBrokenLogo(source.url)} />
+        <img src={source} alt="" draggable={false} onError={() => setBrokenLogo(source)} />
       ) : (
         initials(message.sender)
       )}
