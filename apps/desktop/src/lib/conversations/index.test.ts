@@ -15,8 +15,10 @@ mock.module("@tauri-apps/api/core", () => ({
 const { createQueryClient } = await import("../query");
 const { mailKeys } = await import("../mail");
 const {
+  conversationListQuery,
   conversationPageQuery,
   expansionFor,
+  listingFromPages,
   listingFromSearch,
   organizeThreadMutation,
   threadKey,
@@ -277,4 +279,126 @@ test("thread keys and the unified flag read untrusted state strictly", () => {
   for (const value of [false, "true", 1, null, undefined]) {
     expect(unifiedFromParam(value)).toBeUndefined();
   }
+});
+
+function conversation(threadId: number) {
+  return {
+    accountId: 2,
+    messageCount: 1,
+    unreadCount: 0,
+    latest: message(threadId * 10, threadId),
+  };
+}
+
+test("the list reads the newest page, then each older page from the cursor the last one returned", async () => {
+  handle = async (_command, args) => {
+    const { position } = (args as { request: { position: { kind: string; cursor?: string } } })
+      .request;
+    if (position.kind === "newest") {
+      return {
+        conversations: [conversation(3), conversation(2)],
+        total: 3,
+        coverage: "complete",
+        older: "c2",
+        newer: null,
+      };
+    }
+    return {
+      conversations: [conversation(1)],
+      total: 3,
+      coverage: "complete",
+      older: null,
+      newer: "c1",
+    };
+  };
+  const queryClient = createQueryClient();
+  const options = conversationListQuery({ kind: "unifiedInbox" }, false);
+
+  const data = await queryClient.fetchInfiniteQuery({ ...options, pages: 2 });
+
+  expect(requests.map((request) => (request.args as { request: unknown }).request)).toEqual([
+    { scope: { kind: "unifiedInbox" }, position: newest, limit: 50, unreadOnly: false },
+    {
+      scope: { kind: "unifiedInbox" },
+      position: { kind: "olderThan", cursor: "c2" },
+      limit: 50,
+      unreadOnly: false,
+    },
+  ]);
+  expect(listingFromPages(data.pages)?.entries.map((entry) => entry.key)).toEqual([
+    "2:3",
+    "2:2",
+    "2:1",
+  ]);
+});
+
+test("the list stops when the last page has no older cursor", () => {
+  const options = conversationListQuery({ kind: "unifiedInbox" }, false);
+  const last = { entries: [], total: 0, coverage: "complete", older: null, newer: null } as const;
+
+  expect(options.getNextPageParam(last, [last], newest, [newest])).toBeUndefined();
+  expect(options.getNextPageParam({ ...last, older: "c9" }, [last], newest, [newest])).toEqual({
+    kind: "olderThan",
+    cursor: "c9",
+  });
+});
+
+test("a conversation that moved between page reads is listed once, at its newer row", () => {
+  const row = (threadId: number, unreadCount: number) => ({
+    key: threadKey(2, threadId),
+    accountId: 2,
+    message: message(threadId * 10, threadId),
+    messageCount: 1,
+    unreadCount,
+  });
+  const newestPage = {
+    entries: [row(3, 0), row(2, 1)],
+    total: 9,
+    coverage: "history",
+    older: "a",
+    newer: null,
+  } as const;
+  const olderPage = {
+    entries: [row(2, 0), row(1, 0)],
+    total: 8,
+    coverage: "complete",
+    older: null,
+    newer: "b",
+  } as const;
+
+  const listing = listingFromPages([newestPage, olderPage]);
+
+  expect(listing?.entries.map((entry) => [entry.key, entry.unreadCount])).toEqual([
+    ["2:3", 0],
+    ["2:2", 1],
+    ["2:1", 0],
+  ]);
+  // The newest page speaks for the whole list; the oldest page says whether more remains.
+  expect(listing).toMatchObject({ total: 9, coverage: "history", older: null });
+  expect(listingFromPages([])).toBeUndefined();
+});
+
+test("a list is cached under its account or the unified key, so change events reach it", async () => {
+  handle = async () => ({
+    conversations: [],
+    total: 0,
+    coverage: "complete",
+    older: null,
+    newer: null,
+  });
+  const queryClient = createQueryClient();
+  const account = conversationListQuery(
+    { kind: "mailbox", accountId: 2, mailboxId: undefined },
+    false,
+  );
+  const unified = conversationListQuery({ kind: "unifiedInbox" }, false);
+  await queryClient.fetchInfiniteQuery(account);
+  await queryClient.fetchInfiniteQuery(unified);
+
+  await queryClient.invalidateQueries({ queryKey: mailKeys.account(2), refetchType: "none" });
+
+  expect(queryClient.getQueryState(account.queryKey)?.isInvalidated).toBe(true);
+  expect(queryClient.getQueryState(unified.queryKey)?.isInvalidated).toBe(false);
+  await queryClient.invalidateQueries({ queryKey: mailKeys.unified, refetchType: "none" });
+  expect(queryClient.getQueryState(unified.queryKey)?.isInvalidated).toBe(true);
 });

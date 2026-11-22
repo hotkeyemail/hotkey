@@ -129,27 +129,6 @@ export function useDisconnectAccount() {
 /** The first page: the newest messages. */
 export const NEWEST_PAGE: PagePosition = { kind: "newest" };
 
-/** Cursors are short tokens from Rust; anything longer did not come from it. */
-const MAX_CURSOR_LENGTH = 64;
-
-/**
- * Reads a page position from untrusted URL state. Anything malformed falls back
- * to the newest page; Rust validates cursors again before using them.
- */
-export function pagePositionFromSearch(value: unknown): PagePosition {
-  if (typeof value !== "object" || value === null) {
-    return NEWEST_PAGE;
-  }
-  const { kind, cursor } = value as Record<string, unknown>;
-  const isDirection = kind === "olderThan" || kind === "newerThan";
-  const isCursor =
-    typeof cursor === "string" && cursor.length > 0 && cursor.length <= MAX_CURSOR_LENGTH;
-  if (!isDirection || !isCursor) {
-    return NEWEST_PAGE;
-  }
-  return { kind, cursor };
-}
-
 /**
  * How long a page snapshot stays cached, shared by the inbox and every other mailbox.
  * Native change events invalidate the affected account; the freshness limit lets

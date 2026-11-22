@@ -24,7 +24,6 @@ const {
   messageQuery,
   observeAccountStatus,
   NEWEST_PAGE,
-  pagePositionFromSearch,
   organizeMessageMutation,
   reloadMail,
   requestMessageBodyMutation,
@@ -256,21 +255,4 @@ test("an organizing transport failure still re-reads the page, since Rust may ha
   unsubscribe();
 
   expect(calls).toEqual(["organize_message", "inbox"]);
-});
-
-test("page positions from the URL are validated, and anything malformed means the newest page", () => {
-  expect(pagePositionFromSearch({ kind: "olderThan", cursor: "1700000000000.3" })).toEqual({
-    kind: "olderThan",
-    cursor: "1700000000000.3",
-  });
-  expect(pagePositionFromSearch(undefined)).toEqual(NEWEST_PAGE);
-  expect(pagePositionFromSearch({ kind: "sideways", cursor: "1.3" })).toEqual(NEWEST_PAGE);
-  expect(pagePositionFromSearch({ kind: "newerThan", cursor: 13 })).toEqual(NEWEST_PAGE);
-  expect(pagePositionFromSearch({ kind: "newerThan", cursor: "x".repeat(65) })).toEqual(
-    NEWEST_PAGE,
-  );
-  expect(pagePositionFromSearch({ kind: "newerThan", cursor: "1.3", extra: "x" })).toEqual({
-    kind: "newerThan",
-    cursor: "1.3",
-  });
 });
