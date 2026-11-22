@@ -17,6 +17,7 @@ use crate::file;
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct State {
+    pub update_channel: super::UpdateChannel,
     pub last_viewed_account_id: Option<u32>,
     /// Sorted and unique: `set_account_collapsed` relies on it.
     pub collapsed_accounts: Vec<u32>,
@@ -50,6 +51,26 @@ impl StateStore {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
+    }
+
+    pub fn set_update_channel(
+        &self,
+        update_channel: super::UpdateChannel,
+    ) -> Result<(), PreferencesError> {
+        let mut reconcile = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
+        self.reconcile(*reconcile)?;
+        let current = self.current();
+        if current.update_channel == update_channel && !*reconcile {
+            return Ok(());
+        }
+        self.write(
+            State {
+                update_channel,
+                ..current
+            },
+            &mut reconcile,
+            file::write,
+        )
     }
 
     pub fn remember_account(&self, account_id: Option<u32>) -> Result<(), PreferencesError> {
@@ -284,6 +305,36 @@ mod tests {
             },
         );
         assert_eq!(result, Err(PreferencesError::CommitUncertain));
+    }
+
+    #[test]
+    fn later_account_write_reconciles_an_uncertain_channel_replacement() {
+        use super::super::UpdateChannel;
+        let dir = TestDirectory::new();
+        let store = StateStore::open(path(&dir));
+        let mut reconcile = store.writing.lock().expect("lock");
+        let result = store.write(
+            State {
+                update_channel: UpdateChannel::Nightly,
+                ..store.current()
+            },
+            &mut reconcile,
+            |path, json| {
+                file::write(path, json)?;
+                Err(file::FileError::CommitUncertain)
+            },
+        );
+        assert_eq!(result, Err(PreferencesError::CommitUncertain));
+        drop(reconcile);
+        assert_eq!(store.current().update_channel, UpdateChannel::Stable);
+        store
+            .remember_account(Some(7))
+            .expect("later machine-state save");
+        assert_eq!(store.current().update_channel, UpdateChannel::Nightly);
+        assert_eq!(
+            StateStore::open(path(&dir)).current().update_channel,
+            UpdateChannel::Nightly
+        );
     }
 
     #[test]

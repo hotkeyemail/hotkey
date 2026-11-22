@@ -1,4 +1,7 @@
 fn main() {
+    for name in ["HOTKEY_OFFICIAL_BUILD", "HOTKEY_OFFICIAL_UPDATE_PUBLIC_KEY"] {
+        println!("cargo:rerun-if-env-changed={name}");
+    }
     // `sqlx::migrate!` embeds the migration files at compile time.
     println!("cargo:rerun-if-changed=migrations");
     if tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
@@ -23,6 +26,13 @@ fn main() {
             "send_test_notification",
             "open_link",
             "app_info",
+            "update_snapshot",
+            "update_channel",
+            "set_update_channel",
+            "check_for_updates",
+            "download_update",
+            "restart_to_update",
+            "finish_update_prepare",
             "load_preferences",
             "save_preferences",
             "set_last_viewed_account",

@@ -108,6 +108,9 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
     if (!applicable(entry, executionContext)) {
       return "This command is not available in the current context.";
     }
+    if (id === "checkForUpdates") {
+      return undefined;
+    }
     if (id === "openDeveloperTools") {
       return developerToolsReason;
     }
@@ -134,6 +137,19 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
       return;
     }
     setNotice("");
+    if (id === "checkForUpdates") {
+      ui.setOverlay(null);
+      void commands
+        .checkForUpdates()
+        .then(() =>
+          navigate({
+            to: "/settings",
+            search: { section: "general", account: accountId ?? undefined },
+          }),
+        )
+        .catch(() => setNotice(describeTransportError()));
+      return;
+    }
     if (id === "openDeveloperTools") {
       if (openingDeveloperTools.current) {
         return;

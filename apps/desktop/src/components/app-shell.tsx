@@ -34,6 +34,7 @@ import {
   SidebarToggle,
 } from "./sidebar-controls";
 import { useUiPreferences } from "./ui-preferences";
+import { UpdateIndicator } from "./updates";
 
 const Route = getRouteApi("/_app");
 
@@ -168,6 +169,7 @@ export function AppShell() {
                 <Circle size={7} fill="currentColor" />
                 Hotkey
                 <span>{appInfo.data ? `v${appInfo.data.version}` : null}</span>
+                <UpdateIndicator />
                 <Link
                   to="/settings"
                   search={{ account: accountId ?? undefined, mailbox: search.mailbox }}

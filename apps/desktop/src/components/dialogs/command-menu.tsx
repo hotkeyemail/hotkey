@@ -49,6 +49,7 @@ import { useUiPreferences } from "../ui-preferences";
 
 // Exhaustive so new actions must choose a recognizable icon instead of a fallback.
 const actionIcons: Record<ActionId, ComponentType<IconProps>> = {
+  checkForUpdates: RefreshCwIcon,
   toggleSidebar: SideBarIcon,
   exitSettings: ChevronLeftIcon,
   listTop: ChevronUpIcon,

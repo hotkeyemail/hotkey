@@ -170,6 +170,11 @@ impl PreferencesStore {
                 &baseline.remote_styles,
             );
             apply(
+                &mut merged.automatic_update_downloads,
+                &preferences.automatic_update_downloads,
+                &baseline.automatic_update_downloads,
+            );
+            apply(
                 &mut merged.sender_logos,
                 &preferences.sender_logos,
                 &baseline.sender_logos,
@@ -223,6 +228,20 @@ impl PreferencesStore {
     /// The failures of the copy or of the write.
     pub fn reset(&self) -> Result<(), ConfigError> {
         self.config.reset()
+    }
+
+    pub fn update_channel(&self) -> super::UpdateChannel {
+        self.state.current().update_channel
+    }
+
+    /// Stores the installation's channel without touching portable config.toml.
+    /// # Errors
+    /// Returns the durable state-file write failure.
+    pub fn set_update_channel(
+        &self,
+        channel: super::UpdateChannel,
+    ) -> Result<(), PreferencesError> {
+        self.state.set_update_channel(channel)
     }
 
     /// Remembers the account to open next time. Nothing else changes.
@@ -297,6 +316,43 @@ mod tests {
 
     fn config_text(dir: &TestDirectory) -> String {
         fs::read_to_string(dir.path().join("config.toml")).expect("config.toml")
+    }
+
+    #[test]
+    fn update_channel_survives_promotion_and_settings_saves() {
+        use super::super::UpdateChannel;
+        let dir = TestDirectory::new();
+        let store = open(&dir);
+        store.create_missing();
+        assert_eq!(store.update_channel(), UpdateChannel::Stable);
+        store
+            .set_update_channel(UpdateChannel::Nightly)
+            .expect("channel");
+        store
+            .replace(Preferences::default(), &Preferences::default())
+            .expect("settings");
+        assert_eq!(open(&dir).update_channel(), UpdateChannel::Nightly);
+        assert!(!config_text(&dir).contains("updateChannel"));
+    }
+
+    #[test]
+    fn update_download_preference_survives_restart_and_stale_saves() {
+        let dir = TestDirectory::new();
+        let store = open(&dir);
+        store.create_missing();
+        let baseline = store.current();
+        let mut disabled = baseline.clone();
+        disabled.automatic_update_downloads = false;
+        store
+            .replace(disabled, &baseline)
+            .expect("save download preference");
+        let mut stale = baseline.clone();
+        stale.compact = true;
+        store
+            .replace(stale, &baseline)
+            .expect("merge stale appearance edit");
+        assert!(!open(&dir).current().automatic_update_downloads);
+        assert!(config_text(&dir).contains("automaticUpdateDownloads = false"));
     }
 
     #[test]

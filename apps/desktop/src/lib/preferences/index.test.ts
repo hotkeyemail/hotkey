@@ -12,6 +12,7 @@ const storedValues = {
   remoteStyles: true,
   senderLogos: true,
   mailNotifications: false,
+  automaticUpdateDownloads: true,
   sidebarLayout: "accounts",
   collapsedAccounts: [] as number[],
   undoWindowSeconds: 10,
