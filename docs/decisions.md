@@ -2367,10 +2367,13 @@ alerts carry no sender or subject.
   named by a `thread` search parameter. An unreadable target opens the Inbox. A
   conversation outside the loaded page keeps the list's own selection.
 - **Rate limit.** At most one alert a minute. Mail that arrives meanwhile stays in the
-  engine's bounded queue (128) and joins the next alert. Click reporting costs one
-  waiting thread per alert on macOS and Windows (`mac-notification-sys` ends the wait
-  when an alert is dismissed or auto-dismissed), so this also bounds those threads.
-  Native evidence for that is still open.
+  engine's bounded queue (128) and joins the next alert. The interval is also checked at
+  delivery; mail claimed in a cycle that began while alerts were off is dropped if it
+  would break it. Click reporting costs one waiting thread per alert on macOS and
+  Windows. `mac-notification-sys` ends that wait when the user acts on or dismisses the
+  alert or it leaves Notification Center, with no timer, so the rate limit slows but does
+  not bound the threads of alerts nobody handles. **Open:** decide whether to cap
+  tracked alerts or give them a lifetime, after the native thread-count check.
 - **Permission.** `tauri-plugin-notification` always reports `Granted` on desktop, so
   Hotkey cannot read or request macOS authorization. Settings offer a test alert and
   the system notification settings instead. Reading the real state needs native

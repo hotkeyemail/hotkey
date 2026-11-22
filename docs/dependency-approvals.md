@@ -478,9 +478,11 @@ Status: **approved by the user on 2026-11-22 and adopted.** No new crate. Deskto
 uses `on_action` of the already approved `tauri-plugin-notification =2.8.1`, which makes
 the plugin keep one thread waiting on each shown alert on macOS and Windows so a click
 can be reported. Its `notify-rust` and `mac-notification-sys` dependencies were already in
-`Cargo.lock`. The earlier code avoided this to keep those threads from growing without
-bound; alerts are now limited to one a minute and a macOS wait ends when the alert is
-dismissed. Verification: unit tests for the content, rate limit and click target, plus the
+`Cargo.lock`. The earlier code avoided this because those threads can grow without
+bound. Alerts are now limited to one a minute, which slows but does not cap them: a macOS
+wait ends only when the alert is handled, dismissed or leaves Notification Center. A cap or
+lifetime remains an open decision (see the notification
+[decision](decisions.md#notification-content-clicks-and-permission--2026-11-22)). Verification: unit tests for the content, rate limit and click target, plus the
 native checks in [development](development.md#desktop-notification-native-checks--2026-11-22).
 
 ## shadcn tooltip and collapsible — 2026-11-20
