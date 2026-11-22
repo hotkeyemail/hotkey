@@ -67,6 +67,7 @@
     "allow-finish-quit",
     "core:event:allow-listen",
     "core:event:allow-unlisten",
+    "notification:allow-is-permission-granted",
     "allow-load-shortcuts",
     "allow-save-shortcuts",
     "allow-set-window-chrome",
