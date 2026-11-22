@@ -28,6 +28,7 @@ runnable locally with no credentials and the client's base URL is configurable.
 | Name and place | `apps/glyphs`, one crate (library and thin binary) like `apps/relay`; no shared crate until something outside it needs the code. Separate from the relay: the relay holds verified mailbox sessions and must not also be an outbound fetcher exposed to arbitrary hosts. |
 | Source | BIMI first, then the domain's own site icon, else nothing (the client keeps the monogram). The server fetches from sender domains so the desktop never does. |
 | BIMI trust | The domain must publish DMARC `quarantine` or `reject` and the logo must pass strict SVG validation. No certificate (VMC/CMC) check in v1. See [Trust and limits](#trust-and-limits). |
+| Site-icon trust | Revised 2026-11-22: the same enforcing DMARC policy is required before the site-icon step, so no logo of any kind is returned for a domain that does not block spoofed mail. |
 | Lookup key | Exact domain, then the registrable domain from the Public Suffix List, as BIMI specifies. The response names the domain it resolved. |
 | Output | One fixed 128×128 opaque PNG tile, cropped and laid out by the server (see [Normalization](#normalization)). No SVG or script reaches the client. |
 | Opt-out | The desktop feature is on by default with a plain-language Privacy toggle. The server needs no identity either way. |
@@ -49,7 +50,8 @@ GET /v1/{domain}
   single-flight lookup per domain:
     for each of {exact domain, registrable domain}:
       BIMI: DMARC policy, TXT record, fetch, validate, rasterize
-    site icon on the registrable domain: page, icon candidates, decode
+    site icon on the registrable domain, only if the domain enforces DMARC:
+      page, icon candidates, decode
     normalize to 128x128 PNG, or record a miss
   200 image/png + Content-Location | 404 | 503
 ```
@@ -128,6 +130,13 @@ cost is bounded. Rasterization runs on a blocking thread under the global
 outbound-work limit.
 
 ### Site icon
+
+*Revised 2026-11-22.* The step runs only when the requested domain publishes an enforcing
+DMARC policy (`quarantine` or `reject`, with `pct` absent or `100`), found the same way as
+for BIMI (the exact domain, else the registrable domain with `sp` for a subdomain). A domain
+with `p=none`, an invalid policy or no DMARC record is a definitive miss, and its site is not
+fetched. This is what lets the desktop skip judging individual messages: a forged message can
+only borrow the logo of a domain that blocks spoofing. A DNS failure here is transient.
 
 On the registrable domain:
 

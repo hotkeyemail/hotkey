@@ -2250,6 +2250,12 @@ desktop crate on 2026-11-21.
   the domain's policy, not each message, so a forged message that a provider delivers anyway
   (for example into Spam, or from a domain whose policy a provider does not enforce) shows
   that brand's logo. Hotkey does not suppress logos in Spam; add that if it matters.
+- **The server's DMARC rule covers site icons too (2026-11-22).** A review found the
+  enforcing-DMARC requirement applied only to BIMI logos; the site-icon fallback returned a
+  logo for any domain, so the reasoning for dropping the gate was not true as built. The user
+  chose to require an enforcing policy for site icons as well. A domain without one now gets no
+  logo, which costs some smaller senders their logo. The desktop's Settings text and the
+  module documentation were true only after this change.
 - **More domains are sent.** With no gate, the domain of every sender whose message is shown
   in the reader is asked about, including spam, subject to the setting. Each distinct domain
   is asked once and remembered.

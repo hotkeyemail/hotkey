@@ -397,6 +397,18 @@ impl<D: TxtResolver, F: Fetcher, C: Clock> Service<D, F, C> {
                 Step::Nothing => {}
             }
         }
+        // A site icon needs the same enforcing DMARC policy as a BIMI logo, so a logo is
+        // only returned for a domain that blocks spoofed mail.
+        match self.dmarc_enforced(domain, &org).await {
+            Ok(true) => {}
+            Ok(false) => {
+                let now = self.clock.now();
+                return Resolution::Miss {
+                    fresh_until: now + self.site_cache.policy().miss_ttl,
+                };
+            }
+            Err(()) => return Resolution::Transient,
+        }
         let site = self.site(&org).await;
         match site.step {
             Step::Found(png) => Resolution::Icon {
@@ -693,6 +705,18 @@ mod tests {
             )
     }
 
+    /// DNS where the domains the site-icon tests use publish an enforcing policy.
+    fn site_dns() -> FakeDns {
+        FakeDns::new().with_enforcing_dmarc(&[
+            "brand.com",
+            "one.com",
+            "two.com",
+            "slow.com",
+            "nowhere.com",
+            "flaky.com",
+        ])
+    }
+
     fn icon(answer: &Answer) -> (&Domain, Source) {
         match &answer.kind {
             AnswerKind::Icon {
@@ -788,6 +812,53 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_site_icon_needs_an_enforcing_dmarc_policy_like_a_bimi_logo() {
+        for dmarc in [
+            None,
+            Some("v=DMARC1; p=none"),
+            Some("v=DMARC1; p=none; pct=50"),
+        ] {
+            let mut dns = FakeDns::new();
+            if let Some(record) = dmarc {
+                dns = dns.with_txt("_dmarc.brand.com", &[record]);
+            }
+            let fetcher = FakeFetcher::new()
+                .with_body(
+                    "https://brand.com/",
+                    br#"<link rel="apple-touch-icon" href="/touch.png">"#,
+                )
+                .with_body("https://brand.com/touch.png", &png(180));
+            let rig = rig(dns, fetcher);
+            let answer = rig.service.lookup(&domain("brand.com")).await;
+            assert!(
+                matches!(answer.kind, AnswerKind::Miss { .. }),
+                "{dmarc:?} must not return a logo, got {:?}",
+                answer.kind
+            );
+            assert!(
+                rig.fetcher.calls().is_empty(),
+                "the site is not even fetched without a policy: {:?}",
+                rig.fetcher.calls()
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_subdomain_gets_the_site_icon_when_its_parent_enforces() {
+        let dns = FakeDns::new().with_txt("_dmarc.brand.com", &["v=DMARC1; p=reject"]);
+        let fetcher = FakeFetcher::new()
+            .with_body(
+                "https://brand.com/",
+                br#"<link rel="apple-touch-icon" href="/touch.png">"#,
+            )
+            .with_body("https://brand.com/touch.png", &png(180));
+        let rig = rig(dns, fetcher);
+        let answer = rig.service.lookup(&domain("mail.brand.com")).await;
+        let (resolved, source) = icon(&answer);
+        assert_eq!((resolved.as_str(), source), ("brand.com", Source::Site));
+    }
+
+    #[tokio::test]
     async fn finds_a_site_icon_on_the_registrable_domain_only() {
         let fetcher = FakeFetcher::new()
             .with_body(
@@ -795,7 +866,7 @@ mod tests {
                 br#"<link rel="apple-touch-icon" href="/touch.png">"#,
             )
             .with_body("https://brand.com/touch.png", &png(180));
-        let rig = rig(FakeDns::new(), fetcher);
+        let rig = rig(site_dns(), fetcher);
         let answer = rig.service.lookup(&domain("e.news.brand.com")).await;
         let (resolved, source) = icon(&answer);
         assert_eq!((resolved.as_str(), source), ("brand.com", Source::Site));
@@ -816,7 +887,7 @@ mod tests {
         let fetcher = FakeFetcher::new()
             .with_body("https://brand.com/", &page)
             .with_body("https://brand.com/touch.png", &png(180));
-        let rig = rig(FakeDns::new(), fetcher);
+        let rig = rig(site_dns(), fetcher);
         let answer = rig.service.lookup(&domain("brand.com")).await;
         assert_eq!(icon(&answer).1, Source::Site);
     }
@@ -829,7 +900,7 @@ mod tests {
                 br#"<link rel="icon" href="/i.png" sizes="128x128">"#,
             )
             .with_body("https://brand.com/i.png", &png(128));
-        let rig = rig(FakeDns::new(), fetcher);
+        let rig = rig(site_dns(), fetcher);
         for sender in [
             "mail.brand.com",
             "email.brand.com",
@@ -848,7 +919,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_site_without_an_icon_is_not_refetched_for_each_subdomain() {
-        let rig = rig(FakeDns::new(), FakeFetcher::new());
+        let rig = rig(site_dns(), FakeFetcher::new());
         for sender in ["a.brand.com", "b.brand.com", "c.brand.com"] {
             assert!(matches!(
                 rig.service.lookup(&domain(sender)).await.kind,
@@ -871,7 +942,7 @@ mod tests {
                 br#"<link rel="icon" href="/fav.png">"#,
             )
             .with_body("https://brand.com/fav.png", &png(32));
-        let rig = rig(FakeDns::new(), fetcher);
+        let rig = rig(site_dns(), fetcher);
         assert!(matches!(
             rig.service.lookup(&domain("brand.com")).await.kind,
             AnswerKind::Miss { .. }
@@ -880,7 +951,7 @@ mod tests {
 
     #[tokio::test]
     async fn mailbox_providers_answer_without_any_upstream_work() {
-        let rig = rig(FakeDns::new(), FakeFetcher::new());
+        let rig = rig(site_dns(), FakeFetcher::new());
         let answer = rig.service.lookup(&domain("gmail.com")).await;
         assert!(matches!(answer.kind, AnswerKind::Miss { .. }));
         assert!(rig.dns.queries().is_empty() && rig.fetcher.calls().is_empty());
@@ -894,7 +965,7 @@ mod tests {
                 br#"<link rel="icon" href="/i.png" sizes="128x128">"#,
             )
             .with_body("https://brand.com/i.png", &png(128));
-        let rig = rig(FakeDns::new(), fetcher);
+        let rig = rig(site_dns(), fetcher);
         let brand = domain("brand.com");
         let first = rig.service.lookup(&brand).await;
         assert_eq!(first.cache, Some(CacheResult::Miss));
@@ -918,7 +989,7 @@ mod tests {
 
     #[tokio::test]
     async fn misses_are_remembered_for_a_day() {
-        let rig = rig(FakeDns::new(), FakeFetcher::new());
+        let rig = rig(site_dns(), FakeFetcher::new());
         let nowhere = domain("nowhere.com");
         assert!(matches!(
             rig.service.lookup(&nowhere).await.kind,
@@ -938,7 +1009,7 @@ mod tests {
         let fetcher = FakeFetcher::new()
             .with_error("https://flaky.com/", FetchError::Transient)
             .with_error("http://flaky.com/", FetchError::Transient);
-        let rig = rig(FakeDns::new(), fetcher);
+        let rig = rig(site_dns(), fetcher);
         let flaky = domain("flaky.com");
         assert_eq!(
             rig.service.lookup(&flaky).await.kind,
@@ -977,7 +1048,7 @@ mod tests {
                 br#"<link rel="icon" href="/i.png" sizes="128x128">"#,
             )
             .with_body("https://brand.com/i.png", &png(128));
-        let rig = rig(FakeDns::new(), fetcher);
+        let rig = rig(site_dns(), fetcher);
         let brand = domain("brand.com");
         rig.service.lookup(&brand).await;
 
@@ -1024,7 +1095,7 @@ mod tests {
             )
             .with_body("https://brand.com/i.png", &png(128))
             .with_delay(Duration::from_millis(50));
-        let rig = rig(FakeDns::new(), fetcher);
+        let rig = rig(site_dns(), fetcher);
         let brand = domain("brand.com");
         let mut tasks = tokio::task::JoinSet::new();
         for _ in 0..12 {
@@ -1061,7 +1132,7 @@ mod tests {
             max_concurrent: 1,
             ..LookupConfig::default()
         };
-        let rig = Arc::new(rig_with(FakeDns::new(), fetcher, config));
+        let rig = Arc::new(rig_with(site_dns(), fetcher, config));
         let first = {
             let rig = Arc::clone(&rig);
             tokio::spawn(async move { rig.service.lookup(&domain("one.com")).await })
@@ -1089,7 +1160,7 @@ mod tests {
             max_lookup_time: Duration::from_secs(5),
             ..LookupConfig::default()
         };
-        let rig = rig_with(FakeDns::new(), fetcher, config);
+        let rig = rig_with(site_dns(), fetcher, config);
         assert_eq!(
             rig.service.lookup(&domain("slow.com")).await.kind,
             AnswerKind::Unavailable
@@ -1098,7 +1169,7 @@ mod tests {
     #[tokio::test]
     async fn invalid_child_dmarc_does_not_inherit_parent_policy() {
         let rig = rig(
-            FakeDns::new()
+            site_dns()
                 .with_txt(
                     "_dmarc.mail.brand.com",
                     &["v=DMARC1; p=reject", "v=DMARC1; p=reject"],
@@ -1123,7 +1194,7 @@ mod tests {
     #[tokio::test]
     async fn https_failure_with_no_http_icon_remains_transient_for_siblings() {
         let rig = rig(
-            FakeDns::new(),
+            site_dns(),
             FakeFetcher::new().with_error("https://brand.com/", FetchError::Transient),
         );
         for name in ["mail.brand.com", "bounce.brand.com"] {
@@ -1145,7 +1216,7 @@ mod tests {
     #[tokio::test]
     async fn sibling_lookups_share_one_site_refresh() {
         let rig = rig(
-            FakeDns::new(),
+            site_dns(),
             FakeFetcher::new()
                 .with_body("https://brand.com/apple-touch-icon.png", &png(128))
                 .with_delay(Duration::from_millis(20)),
@@ -1188,7 +1259,7 @@ mod tests {
     #[tokio::test]
     async fn stale_response_freshness_stops_at_original_cutoff() {
         let rig = rig(
-            FakeDns::new(),
+            site_dns(),
             FakeFetcher::new().with_error("https://brand.com/", FetchError::Transient),
         );
         let brand = domain("brand.com");
@@ -1221,7 +1292,7 @@ mod tests {
             } else {
                 FakeFetcher::new()
             };
-            let rig = rig(FakeDns::new(), fetcher);
+            let rig = rig(site_dns(), fetcher);
             rig.service.lookup(&domain("first.brand.com")).await;
             let ttl = if has_icon {
                 rig.policy.hit_ttl
@@ -1240,7 +1311,7 @@ mod tests {
     }
     #[tokio::test]
     async fn flight_cache_recheck_preserves_the_original_stale_cutoff() {
-        let rig = rig(FakeDns::new(), FakeFetcher::new());
+        let rig = rig(site_dns(), FakeFetcher::new());
         let brand = domain("brand.com");
         rig.service.cache.put(
             &brand,
@@ -1279,7 +1350,7 @@ mod tests {
     #[tokio::test]
     async fn a_replaced_site_entry_cannot_extend_an_earlier_result() {
         let rig = rig(
-            FakeDns::new(),
+            site_dns(),
             FakeFetcher::new().with_body("https://brand.com/apple-touch-icon.png", &png(128)),
         );
         let brand = domain("brand.com");
@@ -1307,7 +1378,7 @@ mod tests {
     #[tokio::test]
     async fn an_empty_http_page_does_not_hide_an_https_transient() {
         let rig = rig(
-            FakeDns::new(),
+            site_dns(),
             FakeFetcher::new()
                 .with_error("https://brand.com/", FetchError::Transient)
                 .with_body("http://brand.com/", b"<html></html>"),
