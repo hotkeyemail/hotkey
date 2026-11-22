@@ -350,6 +350,18 @@ fn valid_public_key(key: &str) -> bool {
 mod tests {
     use super::*;
     #[test]
+    fn checked_in_plugin_configuration_deserializes_without_official_keys() {
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).expect("app config");
+        let updater: tauri_plugin_updater::Config =
+            serde_json::from_value(config["plugins"]["updater"].clone())
+                .expect("plugin startup config");
+        assert!(updater.pubkey.is_empty());
+        assert!(updater.require_signed_version);
+        assert!(updater.endpoints.is_empty());
+    }
+
+    #[test]
     fn official_gate_cannot_be_enabled_by_a_source_or_debug_build() {
         assert!(!official(None, None, false, true));
         assert!(!official(Some("1"), Some("public"), true, true));

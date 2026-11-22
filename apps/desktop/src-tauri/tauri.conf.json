@@ -41,7 +41,8 @@
   },
   "plugins": {
     "updater": {
-      "requireSignedVersion": true
+      "requireSignedVersion": true,
+      "pubkey": ""
     }
   }
 }
