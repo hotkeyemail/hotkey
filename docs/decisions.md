@@ -2371,9 +2371,12 @@ alerts carry no sender or subject.
   delivery; mail claimed in a cycle that began while alerts were off is dropped if it
   would break it. Click reporting costs one waiting thread per alert on macOS and
   Windows. `mac-notification-sys` ends that wait when the user acts on or dismisses the
-  alert or it leaves Notification Center, with no timer, so the rate limit slows but does
-  not bound the threads of alerts nobody handles. **Open:** decide whether to cap
-  tracked alerts or give them a lifetime, after the native thread-count check.
+  alert or it leaves Notification Center, with no timer, so the rate limit alone does not
+  bound the threads of alerts nobody handles. The user chose a cap: a launch tracks at
+  most 64 alerts on macOS and Windows (not Linux, where the session bus is shared) and a
+  click gives its slot back. At the cap alerts pause without claiming mail, Settings says
+  so, and a click or a restart resumes them; the test alert counts too. Dismissals are not
+  visible to Hotkey, so the count is conservative.
 - **Permission.** `tauri-plugin-notification` always reports `Granted` on desktop, so
   Hotkey cannot read or request macOS authorization. Settings offer a test alert and
   the system notification settings instead. Reading the real state needs native

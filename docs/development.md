@@ -735,9 +735,9 @@ terminal) and then Windows:
 - Click a single-message alert, with the window in the background and minimized, and
   confirm its conversation is selected; click a counted alert and confirm the Inbox opens.
 - Use "Send a test alert" with notifications allowed and then denied in system settings.
-- Leave several alerts unhandled, then dismiss them and clear Notification Center, and
-  record how the process thread count changes; this decides whether tracked alerts need a
-  cap or a lifetime.
+- Leave alerts unhandled and record the process thread count: it should grow by one per
+  alert up to 64, then alerts pause with a notice in Settings; clicking one resumes them.
+  Also note whether dismissing alerts lowers the count, which the cap cannot see.
 - Check that a subject containing `<b>x</b>` and `&` shows as literal text on Linux.
 - Confirm alerts stop when the preference is off and when Hotkey quits.
 
