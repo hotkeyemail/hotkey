@@ -148,11 +148,11 @@ function routerAt(path: string) {
 }
 
 test("inbox loader validates URL state and uses the first Rust account by default", async () => {
-  const router = routerAt("/?account=invalid&page=%7B%22kind%22%3A%22sideways%22%7D");
+  const router = routerAt("/?account=invalid&page=%7B%22kind%22%3A%22olderThan%22%7D");
   await router.load();
   expect(router.state.matches.at(-1)?.status).toBe("success");
   expect(requests).toEqual([
-    { accountId: 1, position: { kind: "newest" }, limit: 25, unreadOnly: false },
+    { accountId: 1, position: { kind: "newest" }, limit: 50, unreadOnly: false },
   ]);
 });
 
@@ -167,15 +167,14 @@ test("the inbox opens its account connection state without asking Rust for mail"
   expect(requests).toHaveLength(0);
 });
 
-test("account and page search state select the IPC request and survive history navigation", async () => {
+test("account search state selects the IPC request and survives history navigation", async () => {
   const router = routerAt("/");
   await router.load();
-  const olderPage = { kind: "olderThan", cursor: "50.9" } as const;
-  await router.navigate({ to: "/", search: { account: 2, page: olderPage } });
+  await router.navigate({ to: "/", search: { account: 2 } });
   expect(requests.at(-1)).toEqual({
     accountId: 2,
-    position: olderPage,
-    limit: 25,
+    position: { kind: "newest" },
+    limit: 50,
     unreadOnly: false,
   });
   await router.navigate({ to: "/settings", search: { account: 2, section: "shortcuts" } });
@@ -183,7 +182,7 @@ test("account and page search state select the IPC request and survive history n
   router.history.back();
   await router.load();
   expect(router.state.location.pathname).toBe("/");
-  expect(router.state.location.search.page).toEqual(olderPage);
+  expect(requests).toHaveLength(2);
 });
 
 test("a mailbox that cannot be opened is explained in place and invalidation retries it", async () => {
@@ -224,7 +223,7 @@ test("a mailbox in the URL selects that mailbox's pages instead of the inbox", a
 
   expect(router.state.matches.at(-1)?.status).toBe("success");
   expect(mailboxRequests).toEqual([
-    { accountId: 2, mailboxId: 7, position: { kind: "newest" }, limit: 25, unreadOnly: false },
+    { accountId: 2, mailboxId: 7, position: { kind: "newest" }, limit: 50, unreadOnly: false },
   ]);
   expect(requests).toEqual([]);
   expect(router.state.matches.at(-1)?.search.mailbox).toBe(7);
@@ -250,15 +249,14 @@ test("switching mailbox within an account reads that mailbox and returning reuse
   expect(requests).toHaveLength(1);
 });
 
-test("returning to a recently loaded page reuses its cached snapshot", async () => {
-  const router = routerAt("/");
+test("returning to a recently loaded list reuses its cached snapshot", async () => {
+  const router = routerAt("/?account=1");
   await router.load();
-  const olderPage = { kind: "olderThan", cursor: "50.9" } as const;
-  await router.navigate({ to: "/", search: { page: olderPage } });
-  await router.navigate({ to: "/", search: { page: { kind: "newest" } } });
+  await router.navigate({ to: "/", search: { account: 2 } });
+  await router.navigate({ to: "/", search: { account: 1 } });
   expect(requests).toEqual([
-    { accountId: 1, position: { kind: "newest" }, limit: 25, unreadOnly: false },
-    { accountId: 1, position: olderPage, limit: 25, unreadOnly: false },
+    { accountId: 1, position: { kind: "newest" }, limit: 50, unreadOnly: false },
+    { accountId: 2, position: { kind: "newest" }, limit: 50, unreadOnly: false },
   ]);
 });
 
@@ -329,7 +327,7 @@ test("a fresh app session opens the inbox when Rust has a saved account", async 
   expect(router.state.location.pathname).toBe("/");
   expect(router.state.matches.at(-1)?.status).toBe("success");
   expect(requests).toEqual([
-    { accountId: 1, position: { kind: "newest" }, limit: 25, unreadOnly: false },
+    { accountId: 1, position: { kind: "newest" }, limit: 50, unreadOnly: false },
   ]);
 });
 
@@ -353,7 +351,7 @@ test("after setup completes the inbox opens without another redirect", async () 
   await router.navigate({ to: "/" });
   expect(router.state.location.pathname).toBe("/");
   expect(requests).toEqual([
-    { accountId: 1, position: { kind: "newest" }, limit: 25, unreadOnly: false },
+    { accountId: 1, position: { kind: "newest" }, limit: 50, unreadOnly: false },
   ]);
 });
 

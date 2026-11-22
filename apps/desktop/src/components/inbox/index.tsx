@@ -4,7 +4,6 @@ import { getRouteApi } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   categoryScope,
-  conversationPageQuery,
   type ListEntry,
   type Listing,
   type ListScope,
@@ -12,6 +11,7 @@ import {
   threadKey,
   type UnifiedRole,
   unifiedScope,
+  useConversationList,
   useOrganizeThread,
 } from "../../lib/conversations";
 import { describeError } from "../../lib/error";
@@ -36,7 +36,6 @@ import type {
   Folder,
   Mailbox_Serialize,
   OrganizeThreadOutcome,
-  PagePosition,
   ReplyMode,
 } from "../../lib/tauri/generated/bindings";
 import { useComposerControls } from "../composer/provider";
@@ -68,8 +67,8 @@ export function InboxRoute() {
   if (page.mailUnavailable) {
     return <MailboxUnavailable accountId={page.accountId} />;
   }
-  // Switching account or mailbox starts a fresh list; paging, searching and the unread
-  // filter stay within one.
+  // Switching account or mailbox starts a fresh list; searching and the unread filter stay
+  // within one.
   return (
     <Inbox
       key={
@@ -84,7 +83,6 @@ export function InboxRoute() {
       folder={page.folder}
       category={page.category}
       unified={page.unified}
-      page={page.page}
       searchText={page.searchText}
       unreadOnly={page.unreadOnly}
     />
@@ -105,7 +103,6 @@ type InboxProps = {
   category: FolderCategory | undefined;
   /** Shows this role of every account together instead of one account's mailbox. */
   unified: UnifiedRole | undefined;
-  page: PagePosition;
   /** Search text. While set, the list shows results from the whole account. */
   searchText: string | undefined;
   /** Rust lists only unread messages. */
@@ -150,6 +147,9 @@ const listMoves: ReadonlySet<CommandId> = new Set(["listTop", "next", "previous"
 /** A selection that matches no row, for when a requested conversation is not listed. */
 const NO_CONVERSATION = "none";
 
+/** The next older page is requested when the selection is this close to the loaded end. */
+const LOAD_AHEAD_ROWS = 10;
+
 const UNIFIED_SEARCH_NOTE = "Search covers one account at a time. Choose an account to search it.";
 
 function Inbox({
@@ -158,7 +158,6 @@ function Inbox({
   folder,
   category,
   unified,
-  page: position,
   searchText,
   unreadOnly,
 }: InboxProps) {
@@ -186,10 +185,7 @@ function Inbox({
   } else if (folder !== undefined && mailboxId === undefined) {
     scope = { kind: "folder", accountId, path: folder };
   }
-  const conversationPage = useQuery({
-    ...conversationPageQuery(scope, position, unreadOnly),
-    enabled: !searching,
-  });
+  const conversationList = useConversationList(scope, unreadOnly, !searching);
   // Typing changes the search many times a second; the previous results stay visible
   // until the next ones arrive instead of flashing an empty list.
   const [searchPages, setSearchPages] = useState({ key: "", pages: 1 });
@@ -205,16 +201,13 @@ function Inbox({
     () => (searchResults.data ? listingFromSearch(accountId, searchResults.data) : undefined),
     [accountId, searchResults.data],
   );
-  const inbox = searching ? searchResults : conversationPage;
-  const loadedListing = searching ? searchListing : conversationPage.data;
+  const inbox = searching ? searchResults : conversationList.query;
+  const loadedListing = searching ? searchListing : conversationList.listing;
   const page = loadedListing ?? emptyListing;
   usePrefetchSenderLogos(page.entries);
   const [actionError, setActionError] = useState("");
   const shortcuts = useShortcuts();
   const navigate = Route.useNavigate();
-  const showPage = (nextPosition: PagePosition) => {
-    void navigate({ search: (previous) => ({ ...previous, page: nextPosition }) });
-  };
   // A failed refresh keeps the last page visible and explains why it is not newer.
   const refreshError = inbox.isError && loadedListing ? describeError(inbox.error) : "";
   // With nothing to keep showing, the failure is explained where the list would be.
@@ -250,7 +243,7 @@ function Inbox({
   const searchFor = useCallback(
     (text: string) => {
       void navigate({
-        search: (previous) => ({ ...previous, q: text === "" ? undefined : text, page: undefined }),
+        search: (previous) => ({ ...previous, q: text === "" ? undefined : text }),
         replace: true,
       });
     },
@@ -258,7 +251,7 @@ function Inbox({
   );
   const showUnreadOnly = (unread: boolean) => {
     void navigate({
-      search: (previous) => ({ ...previous, unread: unread ? true : undefined, page: undefined }),
+      search: (previous) => ({ ...previous, unread: unread ? true : undefined }),
     });
   };
   const entries = page.entries;
@@ -276,6 +269,21 @@ function Inbox({
     shownKey === NO_CONVERSATION
       ? undefined
       : (entries.find((entry) => entry.key === shownKey) ?? entries[0]);
+  // Older conversations load as the list is read toward its end, by the selection (keys move
+  // faster than scrolling) and by the scroll position inside the list. A failed load waits
+  // for a retry instead of repeating.
+  const { fetchNextPage, hasNextPage, isFetching, isFetchNextPageError } = conversationList.query;
+  const canLoadOlder = !searching && hasNextPage && !isFetching && !isFetchNextPageError;
+  const loadOlder = useMemo(
+    () => (canLoadOlder ? () => void fetchNextPage() : undefined),
+    [canLoadOlder, fetchNextPage],
+  );
+  const selectedIndex = entries.findIndex((entry) => entry.key === selected?.key);
+  useEffect(() => {
+    if (loadOlder && selectedIndex >= 0 && selectedIndex >= entries.length - LOAD_AHEAD_ROWS) {
+      loadOlder();
+    }
+  }, [loadOlder, selectedIndex, entries.length]);
   // The newest message of the selected conversation, which replies answer and the reader's
   // header describes.
   const message = selected?.message;
@@ -564,7 +572,17 @@ function Inbox({
   return (
     <main className="workspace">
       {actionError && <p role="alert">{actionError}</p>}
-      {refreshError && <p role="alert">{refreshError}</p>}
+      {refreshError && (
+        <p role="alert">
+          {refreshError}
+          {isFetchNextPageError && !searching && (
+            // The failed older load stays off until asked again; the rows already loaded remain.
+            <Button variant="outline" size="sm" onClick={() => void fetchNextPage()}>
+              Try again
+            </Button>
+          )}
+        </p>
+      )}
       {lastChange && (
         // Fixed to the bottom of the window, so it never shifts the mailbox grid.
         <div role="status" className="shortcut-status">
@@ -599,7 +617,7 @@ function Inbox({
         retry={() => void inbox.refetch()}
         unreadOnly={unreadOnly}
         setUnreadOnly={showUnreadOnly}
-        showPage={showPage}
+        loadOlder={loadOlder}
         showMoreResults={() => setSearchPages({ key: searchKey, pages: shownSearchPages + 1 })}
         setSelectedKey={setSelectedKey}
         searchRef={searchRef}

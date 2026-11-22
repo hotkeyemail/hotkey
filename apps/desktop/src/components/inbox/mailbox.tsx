@@ -1,7 +1,5 @@
 import { Button } from "@hotkey/ui";
 import {
-  ChevronLeftIcon as ChevronLeft,
-  ChevronRightIcon as ChevronRight,
   InboxIcon,
   SearchIcon as Search,
   StarIcon as Star,
@@ -9,9 +7,10 @@ import {
 } from "@hotkey/ui/icons";
 import type { ListEntry, Listing } from "../../lib/conversations";
 import { describeSearchCoverage, MAX_SEARCH_TEXT_LENGTH, useSearchDraft } from "../../lib/search";
-import type { MailboxStarColor, PagePosition } from "../../lib/tauri/generated/bindings";
+import type { MailboxStarColor } from "../../lib/tauri/generated/bindings";
 import { useShortcuts } from "../shortcuts/provider";
 import { messageTime, senderName } from "./presentation";
+import { useLoadOlderNearEnd } from "./use-load-older-near-end";
 
 const SEARCH_NOTE_ID = "search-unavailable-note";
 
@@ -44,8 +43,11 @@ type MailboxProps = {
   /** Rust lists and counts only unread messages. */
   unreadOnly: boolean;
   setUnreadOnly: (value: boolean) => void;
-  /** Shows another page, by a position Rust returned with this one. */
-  showPage: (position: PagePosition) => void;
+  /**
+   * Loads the next older conversations. Absent while there are none, or a load is running or
+   * failed.
+   */
+  loadOlder: (() => void) | undefined;
   /** Adds the next page of older search results to the list. */
   showMoreResults: () => void;
   setSelectedKey: (key: string) => void;
@@ -68,12 +70,13 @@ export function Mailbox({
   retry,
   unreadOnly,
   setUnreadOnly,
-  showPage,
+  loadOlder,
   showMoreResults,
   setSelectedKey,
   searchRef,
 }: MailboxProps) {
   const shortcuts = useShortcuts();
+  const older = useLoadOlderNearEnd(loadOlder, entries.length);
 
   const [draft, setDraft, searchNow] = useSearchDraft(searchText ?? "", searchFor);
   const searchNotice = page.search ? describeSearchCoverage(page.search) : null;
@@ -197,7 +200,13 @@ export function Mailbox({
           )}
         </div>
       ) : (
-        <div className="inbox-list" role="listbox" aria-label="Conversations">
+        <div
+          className="inbox-list"
+          role="listbox"
+          aria-label="Conversations"
+          ref={older.listRef}
+          onScroll={older.onScroll}
+        >
           {entries.map((entry) => (
             <MessageRow
               key={entry.key}
@@ -210,40 +219,12 @@ export function Mailbox({
           ))}
         </div>
       )}
-      <footer className="pagination">
+      <footer className="list-status">
         <span>
           {searchActive
             ? `${page.entries.length} found in downloaded mail`
-            : `${page.entries.length} of ${page.total} conversations in local ${title}${unreadOnly ? " · unread" : ""}`}
+            : `${page.entries.length.toLocaleString()} of ${page.total.toLocaleString()} conversations in local ${title}${unreadOnly ? " · unread" : ""}`}
         </span>
-        <div>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Previous page"
-            disabled={!page.newer}
-            onClick={() => {
-              if (page.newer) {
-                showPage({ kind: "newerThan", cursor: page.newer });
-              }
-            }}
-          >
-            <ChevronLeft />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Next page"
-            disabled={!page.older}
-            onClick={() => {
-              if (page.older) {
-                showPage({ kind: "olderThan", cursor: page.older });
-              }
-            }}
-          >
-            <ChevronRight />
-          </Button>
-        </div>
       </footer>
     </section>
   );
