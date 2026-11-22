@@ -31,6 +31,12 @@ fn escape_markup(text: &str) -> String {
         .replace('>', "&gt;")
 }
 
+/// The alert to show for a claim made at `now`, or none while the interval holds it off.
+/// A claim is consumed either way, so a held-off alert is dropped, never retried.
+fn within_interval(alert: Option<Alert>, last: Option<Instant>, now: Instant) -> Option<Alert> {
+    alert.filter(|_| !cooling(last, now))
+}
+
 trait NotificationSink {
     fn show(&self, alert: &Alert) -> Result<(), NotificationProblem>;
 }
@@ -151,8 +157,8 @@ impl NotificationWorker {
                     // The preference may have been off when this cycle began, which skips
                     // the check above. The claim is already consumed, so mail that would
                     // break the interval is dropped like any other consumed hint.
-                    let alert = Alert::for_arrivals(&arrivals)
-                        .filter(|_| !cooling(last_alert, Instant::now()));
+                    let alert =
+                        within_interval(Alert::for_arrivals(&arrivals), last_alert, Instant::now());
                     // Read the preference after claims, so disabling during a slow
                     // database read cannot produce a later alert from that read.
                     let enabled = preferences.current().mail_notifications;
@@ -244,6 +250,29 @@ mod tests {
             shown + MIN_ALERT_INTERVAL - Duration::from_secs(1)
         ));
         assert!(!cooling(Some(shown), shown + MIN_ALERT_INTERVAL));
+    }
+    #[test]
+    fn a_claim_that_would_break_the_interval_is_consumed_without_delivery() {
+        let shown = Instant::now();
+        let soon = shown + Duration::from_secs(5);
+        let sink = FakeSink {
+            calls: Cell::new(0),
+            fail: false,
+        };
+        // Alerts were switched on while the claim ran, within a minute of the last alert.
+        let held_off = within_interval(Some(Alert::test()), Some(shown), soon);
+        assert_eq!(held_off, None);
+        assert_eq!(deliver(true, held_off.as_ref(), &sink), Ok(()));
+        assert_eq!(sink.calls.get(), 0);
+        let later = shown + MIN_ALERT_INTERVAL;
+        assert_eq!(
+            within_interval(Some(Alert::test()), Some(shown), later),
+            Some(Alert::test())
+        );
+        assert_eq!(
+            within_interval(Some(Alert::test()), None, soon),
+            Some(Alert::test())
+        );
     }
     #[test]
     fn markup_in_a_body_is_escaped_for_servers_that_render_it() {
