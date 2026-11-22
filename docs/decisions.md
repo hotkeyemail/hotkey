@@ -2365,7 +2365,10 @@ alerts carry no sender or subject.
   rides in the alert, Rust focuses the main window and emits `notification-opened`, and
   the page replaces the whole search with the merged Inbox, selecting the conversation
   named by a `thread` search parameter. An unreadable target opens the Inbox. A
-  conversation outside the loaded page keeps the list's own selection.
+  conversation outside the loaded page selects nothing and shows a notice, so no unrelated
+  conversation is shown or marked read. With nothing selected, list navigation stays
+  available: `next` and `first` select the first row, `previous` and `last` the last, while
+  reply, forward and the message actions stay unavailable until a row is selected.
 - **Rate limit.** At most one alert a minute. Mail that arrives meanwhile stays in the
   engine's bounded queue (128) and joins the next alert. The interval is also checked at
   delivery; mail claimed in a cycle that began while alerts were off is dropped if it
