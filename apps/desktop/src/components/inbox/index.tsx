@@ -262,10 +262,20 @@ function Inbox({
     });
   };
   const entries = page.entries;
+  // While an alert's request is waiting for the effect above, derive its outcome here, so the
+  // render before the effect never shows the first row in place of the requested conversation.
+  const requestedKey =
+    loadedListing && requestedAccount !== undefined && requestedThread !== undefined
+      ? threadKey(requestedAccount, requestedThread)
+      : undefined;
+  let shownKey = selectedKey;
+  if (requestedKey !== undefined) {
+    shownKey = entries.some((entry) => entry.key === requestedKey) ? requestedKey : NO_CONVERSATION;
+  }
   const selected =
-    selectedKey === NO_CONVERSATION
+    shownKey === NO_CONVERSATION
       ? undefined
-      : (entries.find((entry) => entry.key === selectedKey) ?? entries[0]);
+      : (entries.find((entry) => entry.key === shownKey) ?? entries[0]);
   // The newest message of the selected conversation, which replies answer and the reader's
   // header describes.
   const message = selected?.message;
