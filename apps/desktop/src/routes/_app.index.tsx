@@ -3,20 +3,18 @@ import { createFileRoute } from "@tanstack/react-router";
 import { InboxRoute } from "../components/inbox";
 import {
   categoryScope,
-  conversationPageQuery,
+  conversationListQuery,
   type ListScope,
   unifiedScope,
 } from "../lib/conversations";
 import { isMailboxUnavailable } from "../lib/error";
-import { accountsQuery, NEWEST_PAGE, pagePositionFromSearch } from "../lib/mail";
+import { accountsQuery } from "../lib/mail";
 import { mailboxesQuery } from "../lib/mailboxes";
 import { preferencesQuery } from "../lib/preferences";
 import { searchQuery, searchTextFromParam, unreadOnlyFromParam } from "../lib/search";
-import type { PagePosition } from "../lib/tauri/generated/bindings";
 import { readViewedAccount, rememberViewedAccount, resolveAccountId } from "../lib/viewed-account";
 
 type InboxSearch = {
-  page?: PagePosition;
   /** Search text. While present the screen shows search results, not a mailbox page. */
   q?: string;
   /** Lists only unread messages, in the mailbox or in the search results. */
@@ -24,17 +22,17 @@ type InboxSearch = {
 };
 
 /**
- * Reads the page into the cache. Returns false when the account's mail cannot be opened,
- * which has its own inline state; every other failure keeps the route's error recovery.
+ * Reads the newest page of the list into the cache; the list loads older pages itself.
+ * Returns false when the account's mail cannot be opened, which has its own inline state;
+ * every other failure keeps the route's error recovery.
  */
-async function readPageUnlessUnavailable(
+async function readListUnlessUnavailable(
   queryClient: QueryClient,
   scope: ListScope,
-  position: PagePosition,
   unreadOnly: boolean,
 ): Promise<boolean> {
   try {
-    await queryClient.ensureQueryData(conversationPageQuery(scope, position, unreadOnly));
+    await queryClient.ensureInfiniteQueryData(conversationListQuery(scope, unreadOnly));
     return true;
   } catch (error) {
     if (isMailboxUnavailable(error)) {
@@ -46,7 +44,6 @@ async function readPageUnlessUnavailable(
 
 export const Route = createFileRoute("/_app/")({
   validateSearch: (search: Record<string, unknown>): InboxSearch => ({
-    page: pagePositionFromSearch(search.page),
     q: searchTextFromParam(search.q),
     unread: unreadOnlyFromParam(search.unread),
   }),
@@ -56,7 +53,6 @@ export const Route = createFileRoute("/_app/")({
     folder: search.folder,
     category: search.category,
     unified: search.unified,
-    page: search.page ?? NEWEST_PAGE,
     q: search.q,
     unread: search.unread === true,
   }),
@@ -103,7 +99,7 @@ export const Route = createFileRoute("/_app/")({
       ]);
     } else {
       const [available] = await Promise.all([
-        readPageUnlessUnavailable(queryClient, scope, deps.page, deps.unread),
+        readListUnlessUnavailable(queryClient, scope, deps.unread),
         // The heading and sidebar read the mailbox list. A failure there must not block
         // the page, so it is only warmed; each consumer shows its own error.
         mailboxes,
@@ -117,7 +113,6 @@ export const Route = createFileRoute("/_app/")({
       folder,
       category,
       unified,
-      page: deps.page,
       // Search covers one account at a time, so a merged view has none.
       searchText: merged ? undefined : deps.q,
       unreadOnly: deps.unread,

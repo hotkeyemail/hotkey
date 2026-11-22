@@ -694,7 +694,7 @@
     -webkit-box-orient: vertical;
     overflow: hidden;
   }
-  .pagination {
+  .list-status {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -703,10 +703,6 @@
     padding: 0 12px 0 20px;
     color: var(--muted-text);
     font-size: 10px;
-  }
-  .pagination > div {
-    display: flex;
-    gap: 3px;
   }
   /* The drafts list has no reader beside it, so it takes the whole workspace. */
   .drafts-page {

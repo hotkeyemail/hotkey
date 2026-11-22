@@ -98,6 +98,16 @@ establishing a delivery sequence.
   preference changes in the native renderer. Scripts stay disabled and email
   content stays isolated from app commands. See the
   [policy decision](decisions.md#next-desktop-features-and-remote-content-defaults--2026-11-19).
+- [ ] **Continuous message list:** replace the previous/next footer with one timeline,
+  decided on 2026-11-22 ([decision](decisions.md#continuous-message-list--2026-11-22)).
+  Delivered in steps, each leaving the app working:
+  - [x] The list reads pages through one infinite query (50 conversations per request),
+    `page` leaves the URL, and older conversations load near the end of the list.
+  - [ ] Look-ahead loading, the Loading and failure rows, and the end and syncing states.
+  - [ ] The "N new" indicator, first-page-only refresh and G then G to the newest row.
+  - [ ] Removal patching, undo reinsertion and the exit and enter animations.
+  - [ ] VoiceOver position, total and announcements.
+  - [ ] Opt-in measurement against the 100,000-message database.
 - [x] **About settings:** use Hotkey's existing logo and rewrite all About copy
   around the current product direction and actual capabilities. Keep the version
   sourced from Rust and describe remaining acceptance limits accurately.

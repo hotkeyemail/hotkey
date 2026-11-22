@@ -1,13 +1,22 @@
 import {
+  infiniteQueryOptions,
   type MutationOptions,
   type QueryClient,
   queryOptions,
+  useInfiniteQuery,
   useMutation,
   useQueryClient,
 } from "@tanstack/react-query";
+import { useMemo } from "react";
 import { describeCommandError } from "../error";
 import type { FolderCategory } from "../folders";
-import { INBOX_PAGE_SIZE, mailKeys, organizeMutationScope, pageCachePolicy } from "../mail";
+import {
+  INBOX_PAGE_SIZE,
+  mailKeys,
+  NEWEST_PAGE,
+  organizeMutationScope,
+  pageCachePolicy,
+} from "../mail";
 import type { MailListing, SearchSummary } from "../search";
 import {
   type Change,
@@ -125,6 +134,36 @@ function conversationScopeRequest(scope: ListScope): ConversationScope {
   }
 }
 
+async function readListing(
+  scope: ListScope,
+  position: PagePosition,
+  limit: number,
+  unreadOnly: boolean,
+): Promise<Listing> {
+  const page = await readCommand(
+    commands.conversationPage({
+      scope: conversationScopeRequest(scope),
+      position,
+      limit,
+      unreadOnly,
+    }),
+    describeCommandError,
+  );
+  return {
+    entries: page.conversations.map((conversation) => ({
+      key: threadKey(conversation.accountId, conversation.latest.threadId),
+      accountId: conversation.accountId,
+      message: conversation.latest,
+      messageCount: conversation.messageCount,
+      unreadCount: conversation.unreadCount,
+    })),
+    total: page.total,
+    coverage: page.coverage,
+    older: page.older,
+    newer: page.newer,
+  };
+}
+
 /**
  * The conversations of one page. Cursors name their account, so a unified list can walk
  * through accounts without the frontend interpreting them.
@@ -135,31 +174,71 @@ export function conversationPageQuery(
   unreadOnly: boolean,
   limit: number = INBOX_PAGE_SIZE,
 ) {
-  const view = { position, limit, unreadOnly };
   return queryOptions({
-    queryKey: conversationPageKey(scope, view),
-    queryFn: async (): Promise<Listing> => {
-      const request = conversationScopeRequest(scope);
-      const page = await readCommand(
-        commands.conversationPage({ scope: request, position, limit, unreadOnly }),
-        describeCommandError,
-      );
-      return {
-        entries: page.conversations.map((conversation) => ({
-          key: threadKey(conversation.accountId, conversation.latest.threadId),
-          accountId: conversation.accountId,
-          message: conversation.latest,
-          messageCount: conversation.messageCount,
-          unreadCount: conversation.unreadCount,
-        })),
-        total: page.total,
-        coverage: page.coverage,
-        older: page.older,
-        newer: page.newer,
-      };
-    },
+    queryKey: conversationPageKey(scope, { position, limit, unreadOnly }),
+    queryFn: () => readListing(scope, position, limit, unreadOnly),
     ...pageCachePolicy,
   });
+}
+
+/** Conversations requested at a time by the continuous list. */
+export const LIST_PAGE_SIZE = 50;
+
+/**
+ * A list of conversations that grows toward older mail: the newest page first, then each
+ * older page from the cursor the previous one returned. One entry caches every page loaded,
+ * under the same account or unified key as a single page, so a change event reaches it.
+ */
+export function conversationListQuery(
+  scope: ListScope,
+  unreadOnly: boolean,
+  limit: number = LIST_PAGE_SIZE,
+) {
+  return infiniteQueryOptions({
+    queryKey: conversationPageKey(scope, { list: true, limit, unreadOnly }),
+    queryFn: ({ pageParam }) => readListing(scope, pageParam, limit, unreadOnly),
+    initialPageParam: NEWEST_PAGE,
+    getNextPageParam: (last): PagePosition | undefined =>
+      last.older === null ? undefined : { kind: "olderThan", cursor: last.older },
+    ...pageCachePolicy,
+  });
+}
+
+/**
+ * Joins the loaded pages into the one list the screen shows. A conversation whose newest
+ * message moved while later pages were being read can appear in two pages; its first row,
+ * the newer one, is kept. The total and coverage are the newest page's.
+ */
+export function listingFromPages(pages: readonly Listing[]): Listing | undefined {
+  const first = pages[0];
+  const last = pages.at(-1);
+  if (first === undefined || last === undefined) {
+    return undefined;
+  }
+  const seen = new Set<string>();
+  const entries = pages
+    .flatMap((page) => page.entries)
+    .filter((entry) => {
+      if (seen.has(entry.key)) {
+        return false;
+      }
+      seen.add(entry.key);
+      return true;
+    });
+  return { entries, total: first.total, coverage: first.coverage, older: last.older, newer: null };
+}
+
+/**
+ * The continuous list of `scope`: every page loaded so far as one listing, and the query
+ * that loads the next older page. Nothing is requested while `enabled` is false.
+ */
+export function useConversationList(scope: ListScope, unreadOnly: boolean, enabled: boolean) {
+  const query = useInfiniteQuery({ ...conversationListQuery(scope, unreadOnly), enabled });
+  const listing = useMemo(
+    () => (query.data ? listingFromPages(query.data.pages) : undefined),
+    [query.data],
+  );
+  return { query, listing };
 }
 
 /** Search results as list rows. Each row is a message; its thread is what actions apply to. */
