@@ -144,6 +144,9 @@ function viewedMoveFolder(
   return mailboxId === undefined ? "inbox" : mailboxId === spamMailboxId && "spam";
 }
 
+/** A selection that matches no row, for when a requested conversation is not listed. */
+const NO_CONVERSATION = "none";
+
 const UNIFIED_SEARCH_NOTE = "Search covers one account at a time. Choose an account to search it.";
 
 function Inbox({
@@ -231,6 +234,9 @@ function Inbox({
       setSelectedKey(requestedKey);
       setActionError("");
     } else {
+      // Select nothing until the person chooses, so no unrelated conversation is shown or
+      // marked read in its place.
+      setSelectedKey(NO_CONVERSATION);
       setActionError("That conversation is no longer in the Inbox list.");
     }
     void navigate({ search: (previous) => ({ ...previous, thread: undefined }), replace: true });
@@ -253,7 +259,10 @@ function Inbox({
     });
   };
   const entries = page.entries;
-  const selected = entries.find((entry) => entry.key === selectedKey) ?? entries[0];
+  const selected =
+    selectedKey === NO_CONVERSATION
+      ? undefined
+      : (entries.find((entry) => entry.key === selectedKey) ?? entries[0]);
   // The newest message of the selected conversation, which replies answer and the reader's
   // header describes.
   const message = selected?.message;
