@@ -2403,6 +2403,9 @@ alerts carry no sender or subject.
   characters stripped, whitespace collapsed and its length bounded. The cost is accepted:
   mail metadata can remain in the system's notification history and on the lock screen.
   Settings say so.
+  No release has shipped with generic alerts and the preference defaults to off, so the
+  wider content needs no separate consent step or migration. Revisit this if a build with
+  generic alerts is released first.
 - **Clicks.** One message opens its conversation; a burst opens the Inbox. The target
   rides in the alert, Rust focuses the main window and emits `notification-opened`, and
   the page replaces the whole search with the merged Inbox, selecting the conversation
