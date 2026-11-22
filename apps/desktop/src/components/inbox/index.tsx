@@ -43,6 +43,7 @@ import { useComposerControls } from "../composer/provider";
 import { useShortcuts } from "../shortcuts/provider";
 import { useUiPreferences } from "../ui-preferences";
 import { Mailbox } from "./mailbox";
+import { type ListMove, rowAfterMove } from "./presentation";
 import { MessageReader } from "./reader";
 import { scrollRowIntoView } from "./scroll";
 import { MailboxUnavailable } from "./unavailable";
@@ -143,6 +144,8 @@ function viewedMoveFolder(
   }
   return mailboxId === undefined ? "inbox" : mailboxId === spamMailboxId && "spam";
 }
+
+const listMoves: ReadonlySet<CommandId> = new Set(["listTop", "next", "previous", "first", "last"]);
 
 /** A selection that matches no row, for when a requested conversation is not listed. */
 const NO_CONVERSATION = "none";
@@ -471,25 +474,27 @@ function Inbox({
       row.focus({ preventScroll: true });
       scrollRowIntoView(list, row, ui.motion);
     };
-    const move = (id: CommandId) => {
-      const index = Math.max(
-        0,
-        entries.findIndex((entry) => entry.key === selected?.key),
+    const move = (id: ListMove) => {
+      const target = rowAfterMove(
+        entries.map((entry) => entry.key),
+        selected?.key,
+        id,
       );
-      let next = index;
-      if (id === "first") {
-        next = 0;
-      } else if (id === "last") {
-        next = entries.length - 1;
-      } else {
-        next = Math.max(0, Math.min(entries.length - 1, index + (id === "next" ? 1 : -1)));
-      }
-      const target = entries[next];
-      if (!target) {
+      if (target === undefined) {
         return;
       }
-      setSelectedKey(target.key);
-      revealMessageRow(target.key);
+      setSelectedKey(target);
+      revealMessageRow(target);
+    };
+    // Moving through the list needs rows, not a selection; replying needs a message.
+    const listUnavailable = (id: CommandId): string | undefined => {
+      if (id === "search") {
+        return undefined;
+      }
+      if (listMoves.has(id)) {
+        return entries.length === 0 ? "There are no conversations." : undefined;
+      }
+      return message ? undefined : "No message is selected.";
     };
     const listEntries: [CommandId, () => void][] = [
       [
@@ -524,7 +529,7 @@ function Inbox({
       ...listEntries.map(([id, run]) =>
         shortcuts.register(id, {
           run,
-          unavailable: id !== "search" && !message ? "No message is selected." : undefined,
+          unavailable: listUnavailable(id),
         }),
       ),
       ...organizeEntries.map(([id, run]) =>
