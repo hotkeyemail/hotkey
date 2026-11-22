@@ -43,6 +43,7 @@
     "allow-unread-counts",
     "allow-message",
     "allow-request-message-body",
+    "allow-sender-logo",
     "allow-message-attachments",
     "allow-download-attachment",
     "allow-open-attachment",

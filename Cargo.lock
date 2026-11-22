@@ -2046,6 +2046,7 @@ dependencies = [
  "tauri-plugin-updater",
  "tauri-specta",
  "tokio",
+ "ureq",
 ]
 
 [[package]]

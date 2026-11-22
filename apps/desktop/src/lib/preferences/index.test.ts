@@ -10,6 +10,7 @@ const storedValues = {
   syncInspector: false,
   remoteImages: true,
   remoteStyles: true,
+  senderLogos: true,
   mailNotifications: false,
   automaticUpdateDownloads: true,
   sidebarLayout: "accounts",

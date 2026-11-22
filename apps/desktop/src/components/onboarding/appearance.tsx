@@ -98,6 +98,20 @@ export function AppearanceStep() {
             label="Interface animations"
           />
         </div>
+        <div className="setting-row">
+          <div>
+            <strong>Sender logos</strong>
+            <p>
+              Show a company's logo next to its messages. Only the sender's domain is sent to
+              Hotkey's logo service. Turn off to send nothing.
+            </p>
+          </div>
+          <Toggle
+            checked={preferences.stored.values.senderLogos}
+            onChange={(senderLogos) => preferences.update({ senderLogos })}
+            label="Sender logos"
+          />
+        </div>
       </div>
     </StepFrame>
   );

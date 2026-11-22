@@ -77,7 +77,7 @@ async fn start(limits: ServerLimits, rate_per_minute: u32, token: Option<&str>) 
         )
         .with_body("https://brand.com/i.png", &png);
     let service = Arc::new(Service::new(
-        Arc::new(FakeDns::new()),
+        Arc::new(FakeDns::new().with_enforcing_dmarc(&["brand.com"])),
         Arc::new(fetcher),
         MonotonicClock::new(),
         CachePolicy::default(),

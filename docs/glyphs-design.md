@@ -28,8 +28,9 @@ runnable locally with no credentials and the client's base URL is configurable.
 | Name and place | `apps/glyphs`, one crate (library and thin binary) like `apps/relay`; no shared crate until something outside it needs the code. Separate from the relay: the relay holds verified mailbox sessions and must not also be an outbound fetcher exposed to arbitrary hosts. |
 | Source | BIMI first, then the domain's own site icon, else nothing (the client keeps the monogram). The server fetches from sender domains so the desktop never does. |
 | BIMI trust | The domain must publish DMARC `quarantine` or `reject` and the logo must pass strict SVG validation. No certificate (VMC/CMC) check in v1. See [Trust and limits](#trust-and-limits). |
+| Site-icon trust | Revised 2026-11-22: the same enforcing DMARC policy is required before the site-icon step, so no logo of any kind is returned for a domain that does not block spoofed mail. |
 | Lookup key | Exact domain, then the registrable domain from the Public Suffix List, as BIMI specifies. The response names the domain it resolved. |
-| Output | One fixed 128×128 PNG, transparent padding, never cropped. No SVG or script reaches the client. |
+| Output | One fixed 128×128 opaque PNG tile, cropped and laid out by the server (see [Normalization](#normalization)). No SVG or script reaches the client. |
 | Opt-out | The desktop feature is on by default with a plain-language Privacy toggle. The server needs no identity either way. |
 | Client wall | Requests must carry a `Hotkey Email/<version>` User-Agent. A courtesy filter, not security. |
 | Mailbox providers | `gmail.com`, `outlook.com` and similar answer `404` without a lookup. |
@@ -49,7 +50,8 @@ GET /v1/{domain}
   single-flight lookup per domain:
     for each of {exact domain, registrable domain}:
       BIMI: DMARC policy, TXT record, fetch, validate, rasterize
-    site icon on the registrable domain: page, icon candidates, decode
+    site icon on the registrable domain, only if the domain enforces DMARC:
+      page, icon candidates, decode
     normalize to 128x128 PNG, or record a miss
   200 image/png + Content-Location | 404 | 503
 ```
@@ -129,6 +131,13 @@ outbound-work limit.
 
 ### Site icon
 
+*Revised 2026-11-22.* The step runs only when the requested domain publishes an enforcing
+DMARC policy (`quarantine` or `reject`, with `pct` absent or `100`), found the same way as
+for BIMI (the exact domain, else the registrable domain with `sp` for a subdomain). A domain
+with `p=none`, an invalid policy or no DMARC record is a definitive miss, and its site is not
+fetched. This is what lets the desktop skip judging individual messages: a forged message can
+only borrow the logo of a domain that blocks spoofing. A DNS failure here is transient.
+
 On the registrable domain:
 
 1. Fetch `https://<domain>/`, falling back to `http://` only if the HTTPS connection
@@ -148,9 +157,26 @@ definitive miss.
 
 ### Normalization
 
-Fit the image inside 128×128 preserving aspect ratio with transparent padding
-(Lanczos resampling), never crop, and always re-encode to PNG. The server never
-forwards a source's bytes, metadata or format.
+*Revised 2026-11-22.* The server makes every icon one square, opaque tile so no client has
+to style logos of different shapes. A first design padded with transparency and never
+cropped, which left white corners around a dark rounded square and floated a narrow mark in
+wide margins. Each logo is measured instead (`raster::compose_tile`):
+
+1. Crop the transparent margins (pixels under 24/255 alpha are not part of the logo). An
+   image with nothing visible has no tile and is a miss.
+2. A logo that covers at least 80% of its cropped bounds with an edge that is at least half
+   solid is a **full tile** (a rounded square, a navy badge). It fills the tile and the tile
+   takes the edge's average colour, so a rounded corner leaves no gap. The area test matters:
+   an N has solid bars on both edges but covers about half its bounds, and a full tile
+   would draw it red on red.
+3. Anything else is a **mark on transparency**. It is centred with a 16% margin on a white
+   tile, or on a near-black one when the mark's alpha-weighted luminance is at least 200,
+   so a white logo is not lost.
+4. Resize with Lanczos on premultiplied pixels, composite onto the tile, and always
+   re-encode to PNG. The server never forwards a source's bytes, metadata or format.
+
+The classification is a heuristic with fixed thresholds, not a guarantee; an unusual logo
+can land on the wrong side.
 
 ### Trust and limits
 
@@ -160,9 +186,11 @@ check on a specific message. v1 does neither:
 - The logo is keyed to the domain, and whoever controls that domain's DNS chose it, so
   an unverified logo can only misrepresent that domain's own brand. Requiring DMARC
   enforcement keeps the policy at least as strict as BIMI's own prerequisite.
-- The server never sees a message. **The client must show an icon only for a message
-  that passed authentication**; otherwise a forged `From:` address would borrow a real
-  brand's logo. This is the client's responsibility and part of its design.
+- The server never sees a message, so a forged `From:` address can borrow a real brand's
+  logo. This design first made the client responsible for showing an icon only for a message
+  that passed authentication; the user dropped that on 2026-11-22 because the DMARC
+  enforcement requirement above already limits it (see
+  [the decision](decisions.md#sender-logos-in-the-desktop-client--2026-11-21)).
 - A VMC/CMC check is a later upgrade and does not change the API.
 
 ## Caching and failure
@@ -362,7 +390,8 @@ Each risky rule has a regression test using fakes:
   bombs;
 - BIMI and DMARC parsing, the opt-out `l=`, and SVG samples that must be accepted or
   rejected (script, entities, external references, text, raster images);
-- the size floor, transparent padding of non-square sources and the PNG-only output;
+- the size floor, the tile cases (full tile, mark on light, mark on dark, blank) and the
+  PNG-only output;
 - cache expiry, single-flight, stale-on-error and bounded eviction;
 - the wall, the rate limiter, ops-listener refusal to start unsafe and constant-time
   token comparison;
@@ -374,8 +403,9 @@ Root `bun run verify` and `bun run test` cover the crate once it is in the works
 
 - Deployment: host, TLS proxy, CDN and the public domain (for example
   `glyphs.hotkey.email`) need their own approval, like the relay's.
-- The desktop client, its Privacy toggle and onboarding disclosure, and where the
-  client fetches from (Rust or webview, CSP or IPC).
+- ~~The desktop client, its Privacy toggle and onboarding disclosure, and where the
+  client fetches from.~~ Decided and built on 2026-11-21; see
+  [the decision](decisions.md#sender-logos-in-the-desktop-client--2026-11-21).
 - VMC/CMC verification, SVG site icons and a persisted cache, if measurement shows a
   need.
 - Gravatar: it hashes the **full address**, so a third party would learn a per-person
