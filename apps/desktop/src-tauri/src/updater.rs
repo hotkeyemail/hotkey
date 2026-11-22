@@ -138,7 +138,7 @@ fn make_source(
         .endpoints(config.endpoints)
         .and_then(|builder| {
             builder
-                .timeout(Duration::from_secs(30))
+                .timeout(Duration::from_secs(15 * 60))
                 .configure_client(|client| client.https_only(true))
                 .build()
         })
@@ -211,7 +211,7 @@ async fn run_worker(
                     state_tx.send_replace(UpdateSnapshot::RestartBlocked);
                     return true;
                 }
-                let fresh = session.source.check().await;
+                let fresh = session::Source::check(&session.source).await;
                 if !matches!(&fresh, Ok(found) if same_offer(session.offer.as_ref(), found.as_ref()))
                 {
                     safety.cancel();

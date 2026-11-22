@@ -740,8 +740,8 @@ installs. The plugin's guest commands have no capability permissions.
 launch check and manual checking, with an explicit Download action. When on,
 checks repeat daily and an overdue check runs within a minute of waking. Failure
 backoff starts at two minutes and caps at one hour. One worker and one pending
-action bound concurrent requests. Check/download requests have a 30-second plugin
-timeout, with a 15-minute outer download deadline and a 256 MiB artifact cap
+action bound concurrent requests. Metadata checks have an independent 30-second deadline. The plugin request
+timeout and outer download deadline are both 15 minutes and a 256 MiB artifact cap
 (the stream may allocate one additional chunk before cancellation). Notes are
 limited to 64 KiB after plugin metadata decoding; the plugin itself does not
 provide a pre-decode metadata byte limit. No full network memory bound is claimed.

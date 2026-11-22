@@ -99,10 +99,22 @@ impl<S: Source> Session<S> {
     }
 }
 
+// The plugin's request timeout travels with an offer and also governs downloads.
+// Bound metadata independently instead of imposing its short deadline on artifacts.
+async fn check_with_deadline<T, E>(
+    work: impl Future<Output = Result<T, E>>,
+    deadline: Duration,
+) -> Result<T, ()> {
+    tokio::time::timeout(deadline, work)
+        .await
+        .map_err(|_| ())?
+        .map_err(|_| ())
+}
+
 impl Source for tauri_plugin_updater::Updater {
     type Offer = tauri_plugin_updater::Update;
     async fn check(&self) -> Result<Option<Self::Offer>, ()> {
-        self.check().await.map_err(|_| ())
+        check_with_deadline(self.check(), Duration::from_secs(30)).await
     }
 }
 impl Offer for tauri_plugin_updater::Update {
@@ -176,6 +188,19 @@ mod tests {
             self.0.lock().expect("fake").clone()
         }
     }
+    #[tokio::test]
+    async fn stalled_metadata_is_cancelled_without_shortening_download_requests() {
+        let stalled = std::future::pending::<Result<(), ()>>();
+        assert_eq!(
+            check_with_deadline(stalled, Duration::from_millis(1)).await,
+            Err(())
+        );
+        assert_eq!(
+            check_with_deadline(async { Ok::<_, ()>(Some(42)) }, Duration::from_secs(30)).await,
+            Ok(Some(42))
+        );
+    }
+
     #[tokio::test]
     async fn invalid_metadata_and_oversized_download_never_become_ready() {
         let downloads = Arc::new(AtomicU32::new(0));
