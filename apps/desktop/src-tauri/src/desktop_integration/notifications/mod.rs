@@ -41,6 +41,8 @@ fn within_interval(alert: Option<Alert>, last: Option<Instant>, now: Instant) ->
 
 trait NotificationSink {
     fn show(&self, alert: &Alert) -> Result<(), NotificationProblem>;
+    /// Whether tracking another alert would exceed what the platform may hold.
+    fn exhausted(&self) -> bool;
 }
 struct NativeSink {
     app: tauri::AppHandle,
@@ -68,6 +70,99 @@ impl NotificationSink for NativeSink {
             self.budget.release();
         }
         shown.map_err(|_| NotificationProblem::PreparationFailed)
+    }
+    fn exhausted(&self) -> bool {
+        self.budget.exhausted()
+    }
+}
+
+/// What a cycle consumed from the engine.
+#[derive(Default)]
+struct Claim {
+    arrivals: Vec<Arrivals>,
+    /// A mailbox could not be read, so a later cycle must look again.
+    failed: bool,
+}
+
+/// What a cycle reads and consumes: the stored preference and the engine's alert claims.
+trait CycleSource {
+    fn enabled(&self) -> bool;
+    async fn claim(&self, since: i64) -> Claim;
+}
+struct EngineSource {
+    mail: Arc<MailRuntime>,
+    preferences: Arc<PreferencesStore>,
+}
+impl CycleSource for EngineSource {
+    fn enabled(&self) -> bool {
+        self.preferences.current().mail_notifications
+    }
+    async fn claim(&self, since: i64) -> Claim {
+        let engine = self.mail.engine();
+        let mut claim = Claim::default();
+        for account in engine.accounts() {
+            match engine.claim_incoming_alerts(account.id, since).await {
+                Ok(Some(alerts)) => claim.arrivals.push(Arrivals {
+                    account: account.id,
+                    alerts,
+                }),
+                Ok(None) => {}
+                Err(_) => claim.failed = true,
+            }
+        }
+        claim
+    }
+}
+
+/// One poll: claims new mail and shows at most one alert for it.
+async fn run_cycle(
+    source: &impl CycleSource,
+    sink: &impl NotificationSink,
+    integration: &DesktopIntegration,
+    last_alert: &mut Option<Instant>,
+    since: i64,
+) {
+    // While cooling down, leave the hints queued so they join the next alert. A disabled
+    // preference still claims, to discard them.
+    let wanted = source.enabled();
+    if wanted && sink.exhausted() {
+        // Tracking another alert would add a thread nobody can release, so alerts pause
+        // and the hints stay queued. A click frees a slot.
+        integration.set_problem(Some(NotificationProblem::LimitReached));
+        return;
+    }
+    if wanted && integration.problem() == Some(NotificationProblem::LimitReached) {
+        integration.set_problem(None);
+    }
+    if wanted && cooling(*last_alert, Instant::now()) {
+        return;
+    }
+    let claim = source.claim(since).await;
+    // The preference may have been off when this cycle began, which skips the check above.
+    // The claim is already consumed, so mail that would break the interval is dropped like
+    // any other consumed hint.
+    let alert = within_interval(
+        Alert::for_arrivals(&claim.arrivals),
+        *last_alert,
+        Instant::now(),
+    );
+    // Read the preference after claims, so disabling during a slow database read cannot
+    // produce a later alert from that read.
+    if !source.enabled() {
+        integration.set_problem(None);
+    } else if let Err(problem) = deliver(true, alert.as_ref(), sink) {
+        integration.set_problem(Some(problem));
+    } else {
+        if alert.is_some() {
+            *last_alert = Some(Instant::now());
+        }
+        if claim.failed {
+            integration.set_problem(Some(NotificationProblem::QueueUnavailable));
+        } else if alert.is_some()
+            || integration.problem() == Some(NotificationProblem::QueueUnavailable)
+        {
+            integration.set_problem(None);
+        }
     }
 }
 
@@ -137,7 +232,7 @@ impl NotificationWorker {
                 app,
                 budget: worker_budget,
             };
-            let engine = mail.engine();
+            let source = EngineSource { mail, preferences };
             let mut last_alert: Option<Instant> = None;
             let mut interval = tokio::time::interval(Duration::from_secs(5));
             interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -146,61 +241,9 @@ impl NotificationWorker {
                     _ = stopped.changed() => break,
                     _ = interval.tick() => {},
                 }
-                let work = async {
-                    // While cooling down, leave the hints queued so they join the next
-                    // alert. A disabled preference still claims, to discard them.
-                    let wanted = preferences.current().mail_notifications;
-                    if wanted && sink.budget.exhausted() {
-                        // Tracking another alert would add a thread nobody can release, so
-                        // alerts pause and the hints stay queued. A click frees a slot.
-                        integration.set_problem(Some(NotificationProblem::LimitReached));
-                        return;
-                    }
-                    if wanted && integration.problem() == Some(NotificationProblem::LimitReached) {
-                        integration.set_problem(None);
-                    }
-                    if wanted && cooling(last_alert, Instant::now()) {
-                        return;
-                    }
-                    let mut arrivals = Vec::new();
-                    let mut failed = false;
-                    // Do not announce mail from before this launch or a long sleep.
-                    let since = started.max(now_milliseconds().saturating_sub(15 * 60 * 1000));
-                    for account in engine.accounts() {
-                        match engine.claim_incoming_alerts(account.id, since).await {
-                            Ok(Some(alerts)) => arrivals.push(Arrivals {
-                                account: account.id,
-                                alerts,
-                            }),
-                            Ok(None) => {}
-                            Err(_) => failed = true,
-                        }
-                    }
-                    // The preference may have been off when this cycle began, which skips
-                    // the check above. The claim is already consumed, so mail that would
-                    // break the interval is dropped like any other consumed hint.
-                    let alert =
-                        within_interval(Alert::for_arrivals(&arrivals), last_alert, Instant::now());
-                    // Read the preference after claims, so disabling during a slow
-                    // database read cannot produce a later alert from that read.
-                    let enabled = preferences.current().mail_notifications;
-                    if !enabled {
-                        integration.set_problem(None);
-                    } else if let Err(problem) = deliver(true, alert.as_ref(), &sink) {
-                        integration.set_problem(Some(problem));
-                    } else {
-                        if alert.is_some() {
-                            last_alert = Some(Instant::now());
-                        }
-                        if failed {
-                            integration.set_problem(Some(NotificationProblem::QueueUnavailable));
-                        } else if alert.is_some()
-                            || integration.problem() == Some(NotificationProblem::QueueUnavailable)
-                        {
-                            integration.set_problem(None);
-                        }
-                    }
-                };
+                // Do not announce mail from before this launch or a long sleep.
+                let since = started.max(now_milliseconds().saturating_sub(15 * 60 * 1000));
+                let work = run_cycle(&source, &sink, &integration, &mut last_alert, since);
                 tokio::select! {
                     _ = stopped.changed() => break,
                     _ = work => {},
@@ -251,6 +294,9 @@ mod tests {
         fail: bool,
     }
     impl NotificationSink for FakeSink {
+        fn exhausted(&self) -> bool {
+            false
+        }
         fn show(&self, _: &Alert) -> Result<(), NotificationProblem> {
             self.calls.set(self.calls.get() + 1);
             if self.fail {
@@ -305,6 +351,100 @@ mod tests {
         assert_eq!(
             within_interval(Some(Alert::test()), None, soon),
             Some(Alert::test())
+        );
+    }
+    /// Alerts are off when a cycle begins and on again by the time its claim returns.
+    struct SwitchedOnDuringClaim {
+        reads: Cell<u32>,
+        claims: Cell<u32>,
+    }
+    impl CycleSource for SwitchedOnDuringClaim {
+        fn enabled(&self) -> bool {
+            self.reads.set(self.reads.get() + 1);
+            self.reads.get() > 1
+        }
+        async fn claim(&self, _: i64) -> Claim {
+            self.claims.set(self.claims.get() + 1);
+            Claim {
+                arrivals: vec![Arrivals {
+                    account: hotkey_engine::AccountId(1),
+                    alerts: hotkey_engine::IncomingAlerts {
+                        count: 1,
+                        newest: hotkey_engine::IncomingAlert {
+                            thread_id: hotkey_engine::ThreadId(4),
+                            sender: "Ada".into(),
+                            subject: "Lunch?".into(),
+                        },
+                    },
+                }],
+                failed: false,
+            }
+        }
+    }
+    #[test]
+    fn enabling_alerts_during_a_claim_consumes_the_hint_without_breaking_the_interval() {
+        let source = SwitchedOnDuringClaim {
+            reads: Cell::new(0),
+            claims: Cell::new(0),
+        };
+        let sink = FakeSink {
+            calls: Cell::new(0),
+            fail: false,
+        };
+        let integration = DesktopIntegration::new();
+        let shown = Instant::now();
+        let mut last_alert = Some(shown);
+        tauri::async_runtime::block_on(run_cycle(&source, &sink, &integration, &mut last_alert, 0));
+        // The cycle began disabled, so it claimed; it then saw alerts on, inside the interval.
+        assert_eq!(source.claims.get(), 1);
+        assert_eq!(sink.calls.get(), 0);
+        assert_eq!(last_alert, Some(shown));
+        assert_eq!(integration.problem(), None);
+        // The next cycle is enabled and still cooling, so it leaves the queue alone: the
+        // dropped hint is not replayed and nothing new is consumed early.
+        tauri::async_runtime::block_on(run_cycle(&source, &sink, &integration, &mut last_alert, 0));
+        assert_eq!(source.claims.get(), 1);
+        assert_eq!(sink.calls.get(), 0);
+    }
+    struct AlwaysEnabled {
+        claims: Cell<u32>,
+    }
+    impl CycleSource for AlwaysEnabled {
+        fn enabled(&self) -> bool {
+            true
+        }
+        async fn claim(&self, _: i64) -> Claim {
+            self.claims.set(self.claims.get() + 1);
+            Claim::default()
+        }
+    }
+    struct FullSink;
+    impl NotificationSink for FullSink {
+        fn exhausted(&self) -> bool {
+            true
+        }
+        fn show(&self, _: &Alert) -> Result<(), NotificationProblem> {
+            unreachable!("a full sink is never asked to show")
+        }
+    }
+    #[test]
+    fn at_the_tracking_limit_alerts_pause_without_claiming_and_say_so() {
+        let source = AlwaysEnabled {
+            claims: Cell::new(0),
+        };
+        let integration = DesktopIntegration::new();
+        let mut last_alert = None;
+        tauri::async_runtime::block_on(run_cycle(
+            &source,
+            &FullSink,
+            &integration,
+            &mut last_alert,
+            0,
+        ));
+        assert_eq!(source.claims.get(), 0);
+        assert_eq!(
+            integration.problem(),
+            Some(NotificationProblem::LimitReached)
         );
     }
     #[test]
