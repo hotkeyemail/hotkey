@@ -466,7 +466,8 @@ impl<D: TxtResolver, F: Fetcher, C: Clock> Service<D, F, C> {
         let rendered = blocking(&self.render_permits, move || {
             svg::rasterize(&body)
                 .ok()
-                .and_then(|image| raster::encode_png(&image).ok())
+                .and_then(|image| raster::compose_tile(&image))
+                .and_then(|tile| raster::encode_png(&tile).ok())
         })
         .await
         .flatten();

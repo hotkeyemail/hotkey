@@ -2167,7 +2167,8 @@ a proposal in [glyphs-dependencies.md](glyphs-dependencies.md) and none is appro
 - **Key.** The exact domain, then the registrable domain from the Public Suffix List, as
   BIMI specifies. The site-icon step runs only on the registrable domain, a refinement
   that avoids fetching pages from sender subdomains.
-- **Output.** One fixed 128×128 PNG with transparent padding, never cropped; bitmaps under
+- **Output.** One fixed 128×128 opaque PNG tile (revised 2026-11-22: it was transparent
+  padding, never cropped; see [the design](glyphs-design.md#normalization)); bitmaps under
   64 px are rejected so a crisp monogram wins over a blurry favicon. SVG is never sent to
   the client, and SVG site icons are not used in v1.
 - **Mailbox providers.** Consumer mailbox and ISP domains (Gmail, Outlook and similar)
@@ -2265,6 +2266,12 @@ desktop crate on 2026-11-21.
 - **Which server.** `HOTKEY_GLYPHS_URL` replaces the default; only `https`, or `http` to
   this machine for a local `cargo run -p hotkey-glyphs`, is accepted. The host is read from
   the parsed address and userinfo is refused.
+- **Logo shape is the server's job.** Logos differ in shape (a dark rounded square, a narrow
+  mark in transparent margins), so one tile style cannot suit all. The desktop first measured
+  and fitted each logo on a canvas, then the user moved that to the server on 2026-11-22: it
+  is done once per domain and cached, every client gets the same result, and the desktop only
+  shows an image. The desktop's fitting was removed. The new output needs the server
+  redeployed; until then the desktop shows the old transparent-padded PNGs.
 - **Not done.** Internationalized sender domains are not looked up (the service takes
   punycode and the desktop has no IDNA conversion). The production host and domain remain
   undecided. The reader was run natively against a copy of a real Gmail profile on

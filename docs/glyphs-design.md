@@ -29,7 +29,7 @@ runnable locally with no credentials and the client's base URL is configurable.
 | Source | BIMI first, then the domain's own site icon, else nothing (the client keeps the monogram). The server fetches from sender domains so the desktop never does. |
 | BIMI trust | The domain must publish DMARC `quarantine` or `reject` and the logo must pass strict SVG validation. No certificate (VMC/CMC) check in v1. See [Trust and limits](#trust-and-limits). |
 | Lookup key | Exact domain, then the registrable domain from the Public Suffix List, as BIMI specifies. The response names the domain it resolved. |
-| Output | One fixed 128×128 PNG, transparent padding, never cropped. No SVG or script reaches the client. |
+| Output | One fixed 128×128 opaque PNG tile, cropped and laid out by the server (see [Normalization](#normalization)). No SVG or script reaches the client. |
 | Opt-out | The desktop feature is on by default with a plain-language Privacy toggle. The server needs no identity either way. |
 | Client wall | Requests must carry a `Hotkey Email/<version>` User-Agent. A courtesy filter, not security. |
 | Mailbox providers | `gmail.com`, `outlook.com` and similar answer `404` without a lookup. |
@@ -148,9 +148,26 @@ definitive miss.
 
 ### Normalization
 
-Fit the image inside 128×128 preserving aspect ratio with transparent padding
-(Lanczos resampling), never crop, and always re-encode to PNG. The server never
-forwards a source's bytes, metadata or format.
+*Revised 2026-11-22.* The server makes every icon one square, opaque tile so no client has
+to style logos of different shapes. A first design padded with transparency and never
+cropped, which left white corners around a dark rounded square and floated a narrow mark in
+wide margins. Each logo is measured instead (`raster::compose_tile`):
+
+1. Crop the transparent margins (pixels under 24/255 alpha are not part of the logo). An
+   image with nothing visible has no tile and is a miss.
+2. A logo that covers at least 80% of its cropped bounds with an edge that is at least half
+   solid is a **full tile** (a rounded square, a navy badge). It fills the tile and the tile
+   takes the edge's average colour, so a rounded corner leaves no gap. The area test matters:
+   an N has solid bars on both edges but covers about half its bounds, and a full tile
+   would draw it red on red.
+3. Anything else is a **mark on transparency**. It is centred with a 16% margin on a white
+   tile, or on a near-black one when the mark's alpha-weighted luminance is at least 200,
+   so a white logo is not lost.
+4. Resize with Lanczos on premultiplied pixels, composite onto the tile, and always
+   re-encode to PNG. The server never forwards a source's bytes, metadata or format.
+
+The classification is a heuristic with fixed thresholds, not a guarantee; an unusual logo
+can land on the wrong side.
 
 ### Trust and limits
 
@@ -364,7 +381,8 @@ Each risky rule has a regression test using fakes:
   bombs;
 - BIMI and DMARC parsing, the opt-out `l=`, and SVG samples that must be accepted or
   rejected (script, entities, external references, text, raster images);
-- the size floor, transparent padding of non-square sources and the PNG-only output;
+- the size floor, the tile cases (full tile, mark on light, mark on dark, blank) and the
+  PNG-only output;
 - cache expiry, single-flight, stale-on-error and bounded eviction;
 - the wall, the rate limiter, ops-listener refusal to start unsafe and constant-time
   token comparison;
