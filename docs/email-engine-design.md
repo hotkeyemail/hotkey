@@ -438,18 +438,19 @@ the first storage probe saw about 109 ms waits with 100-message batches.
 A view is an **account scope** (all, a chosen set, or one account) combined with a
 **mailbox selector** (a role or a specific mailbox).
 
-- Role views work in both layouts; *Unified Inbox* is the Inbox role across all
-  accounts.
-- Custom labels and folders are per-account, shown grouped by account even in the
-  unified layout.
+- Role views work for All Accounts and for one account; *Unified Inbox* is the Inbox role
+  across all accounts.
+- Custom folders are per-account, listed grouped by account under All Accounts.
 - Cross-account pages merge each account's sorted keyset results; unread counts
   sum; cross-account search merges the same way. No cross-account tables.
 - Commands always target a concrete `(account, message)`, so actions behave
-  identically in either layout.
-- Composing: replies send from the receiving account; new messages use the viewed
-  account, or a default-account setting in unified views.
-- The sidebar layout (unified or separate) is a display preference; unified is the
-  default for multiple accounts. The command palette switches views in both.
+  identically under either scope.
+- Composing: replies send from the receiving account; new messages use the account named
+  in the address, else the account the sidebar is filtered to, else the one viewed last, and
+  the composer's From field changes it.
+- The sidebar's scope (All Accounts or one account) is a saved choice, All by default; the
+  command palette and Option or Alt plus a digit switch it. See
+  [the decision](decisions.md#account-identity-and-the-account-scoped-sidebar--2026-11-23).
 
 ### Search
 

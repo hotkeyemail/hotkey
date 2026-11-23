@@ -239,18 +239,26 @@ for automated tests. Follows build steps 1–5 of the
 - [x] Engine unified queries beyond the Inbox: `UnifiedRole` conversation pages and
   `search_unified` with per-account coverage and stable cross-account paging.
 - [x] Desktop navigation for other unified roles and a sidebar layout preference
-  (2026-11-20): by account (default) or grouped. Unified search is still not exposed.
+  (2026-11-20). **Replaced 2026-11-23** by an account selector (All Accounts or one
+  account) and named, colored, ordered accounts; see
+  [the decision](decisions.md#account-identity-and-the-account-scoped-sidebar--2026-11-23).
+  Unified search is still not exposed.
 - [x] Delete a label locally when it is deleted in another client.
 - [x] Labels as folders, accepted and implemented 2026-11-20 (see
   [decisions](decisions.md#labels-as-folders-and-gmail-system-labels--2026-11-20)):
   - [x] Engine and Gmail adapter: neutral category and star kinds, label colors, nested
     and filtered category lists, folders by path and a merged category.
-  - [x] Desktop: nested folder tree, the `[...]` hiding rule, category icons and
-    persisted show or hide overrides in Settings → Labels.
-  - [x] Palette and label picker with full-path search, and Move to in the picker.
+  - [x] Desktop: nested folder tree and the `[...]` hiding rule. Category icons and the
+    show or hide overrides in Settings → Labels were removed 2026-11-23: every folder the
+    person made is shown, and provider bookkeeping is not.
+  - [x] Palette and Move to folder picker with full-path search.
   - [ ] Verify the colored-star label behavior and run keyboard, VoiceOver and live Gmail
     checks of the folder tree, Hidden list, picker and palette.
   - [ ] Editing label colors (not started).
+- [x] Account identity and the account-scoped sidebar (2026-11-23): name, color, icon and
+  order per account, the account selector, folders managed from the sidebar through a
+  provider-neutral folder API, the status line, Option or Alt plus a digit to switch account.
+  Native keyboard, VoiceOver and live Gmail checks of these surfaces remain open.
 - [x] Measure conversation lists against the 100,000-message storage-gate database;
   fixed the thread lookup plan and recorded conversation, unread and search timings
   in [storage design](storage-design.md#phase-1-conversation-query-measurement--2026-11-19).

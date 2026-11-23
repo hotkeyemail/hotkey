@@ -28,14 +28,20 @@ and stars are engine organizing changes. "Check for new mail" (`syncNow`, defaul
 `Mod+Shift+S`, global) wakes the viewed account's sync worker.
 
 Navigation commands are part of the Rust-owned schema (`goStarred`, `goSent`,
-`goDrafts`, `goTrash`, `switchAccount`) and run in `components/shortcuts/navigation.ts`.
-Each is only a router navigation: the go-to commands open the viewed account's mailbox
-with that fixed role (Rust's mailbox list decides whether the account has it, and a
-missing one is explained, not guessed), and `switchAccount` (`Mod+Shift+O`) opens the
-next connected account's Inbox, or its drafts when Drafts is showing. Superhuman and
+`goDrafts`, `goTrash`, `switchAccount`, `showAllAccounts`, `showAccount1` to `showAccount9`)
+and run in `components/shortcuts/navigation.ts`. Each is only a router navigation: under one
+account the go-to commands open that account's mailbox with the fixed role (Rust's mailbox
+list decides whether the account has it, and a missing one is explained, not guessed), and
+under All Accounts they open the merged role. `switchAccount` (`Mod+Shift+O`) opens the next
+connected account's Inbox, or its drafts when Drafts is showing. `showAccount1` to
+`showAccount9` (Option or Alt plus the digit) show the first to ninth account in the
+person's order and `showAllAccounts` (Option or Alt plus 0) shows All Accounts. They match the
+physical digit key, since Option plus a digit types a symbol on a Mac, never resolve in text
+fields, and are the only Option or Alt bindings the policy allows. Superhuman and
 Gmail bind `G` then `S` (starred), `T` (sent), `D` (drafts) and `#` (trash); Outlook
-leaves them unbound like its other single-key navigation. `openLabels` (`L` in
-Superhuman and Gmail, context inbox) opens the label picker for the open message.
+leaves them unbound like its other single-key navigation. `moveToFolder` (`V` in
+Superhuman and Gmail, context inbox; it replaced `openLabels`) opens the Move to folder
+picker for the open message.
 In the Drafts list the next/previous/first/last commands move focus between draft
 rows, and Enter opens the focused draft.
 

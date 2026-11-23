@@ -632,3 +632,13 @@ this version includes canonical signature validation and macOS failed-install
 recovery changes. This is **not a full advisory audit**. No audit tool was
 installed. Verify the full resolved graph and native update behavior before
 production distribution. See development.md for actual checks and skips.
+
+
+## Account and folder icons — 2026-11-23
+
+Twenty-eight further SVGs from the already approved Remix Icon v4.6.0 source were vendored as
+`packages/ui` components (folder, folder-open, folder-add, user-add, user-unfollow, grip and
+twenty account icons). Their upstream paths and SHA-256 hashes are in
+[UI attribution](../packages/ui/THIRD_PARTY.md). No dependency, tool or service was added;
+drag and drop is written in the application rather than taken from a library, and native
+menus use Tauri's own menu API.

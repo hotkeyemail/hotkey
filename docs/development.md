@@ -325,10 +325,9 @@ message has its own write transaction. The inbox refreshes from typed account
 notifications and shows when local coverage is incomplete. Full-text search is
 tracked separately from this coverage signal.
 
-The sidebar spins each account’s sync icon while it works and shows a cloud-off
-icon when disconnected or waiting to retry, or an error icon when action is
-needed. The icon stays still between checks. Hover over an account to read its
-current sync activity, including checks for
+The sidebar's status line at the bottom says how many accounts are syncing, offline,
+connected or in need of attention, and pulses while mail syncs. Hover or focus it to
+read each account's state from its badge, including checks for
 new changes, initial Inbox download, recent headers, full message bodies, older
 mail, and the wait between polls. The worker publishes these phases before doing
 the work. Updates contain phase names without message data.
@@ -413,9 +412,9 @@ to it first.
 
 Send queues a message in the engine behind a 10 second undo window; the undo notice
 and Settings → Accounts → Mail changes show queued, sending, sent, failed and
-uncertain messages from Rust's outgoing queue. Stars and labels are engine changes
-with undo receipts. The sidebar lists the account's mailboxes by role and its labels,
-and every mailbox pages like the Inbox. See the
+uncertain messages from Rust's outgoing queue. Stars and folder moves are engine changes
+with undo receipts. The sidebar lists the basic folders every provider has and the folders
+the person made, and every mailbox pages like the Inbox. See the
 [decision record](decisions.md#sending-real-stars-and-mailbox-navigation-in-the-desktop--2026-11-19)
 for what moved and what is deferred. Ordinary tests use fake engines only. Sending to
 a real Gmail account, native keyboard, VoiceOver and IME checks were not performed.
@@ -437,7 +436,7 @@ IME checks were not performed.
 
 ## Preferences and debug-only surfaces — 2026-11-19
 
-Preferences (theme, density, animations, sidebar layout, developer toggles, undo window,
+Preferences (theme, density, animations, developer toggles, undo window,
 poll interval, uncertain re-check and draft upload delay) are stored by Rust in
 `config.toml`, a file you can edit and keep in a dotfiles repository (see
 [User-editable config files](#user-editable-config-files--2026-11-20)). Saving a sync
@@ -459,14 +458,16 @@ reasoning; this is how to use them.
 
 | File | Holds | Default file |
 | --- | --- | --- |
-| `config.toml` | Theme, density, animations, sidebar layout, remote content, notifications, developer toggles, undo window and sync intervals | `crates/dotfiles/templates/config.toml` |
+| `config.toml` | Theme, density, animations, remote content, notifications, developer toggles, undo window and sync intervals | `crates/dotfiles/templates/config.toml` |
 | `shortcuts.toml` | The shortcut preset, single-key shortcuts and per-preset overrides | `crates/dotfiles/templates/shortcuts.toml` |
 
 The default files show every setting with its default and accepted range, and Hotkey
 writes each one on first launch when it is missing. A key you leave out keeps its default,
-so a file with a single line works. Machine-local state (the account last viewed and the
-folded sidebar sections, which hold local account ids) is in `state.json` in the app's own
-config directory and is not part of the dotfiles.
+so a file with a single line works. Machine-local state (the account the sidebar lists,
+`null` for All Accounts, and the open folders, which hold local account ids) is in
+`state.json` in the app's own config directory and is not part of the dotfiles. A
+`sidebarLayout` key left in `config.toml` from an earlier version is ignored and listed in the
+quiet note about unknown keys.
 
 **Where the files are.** `HOTKEY_CONFIG_DIR` (an absolute path) names the directory
 outright. Otherwise it is `$XDG_CONFIG_HOME/hotkey` when that is absolute, else
