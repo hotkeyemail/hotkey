@@ -155,6 +155,10 @@ export function useSortableList({ ids, label, onReorder }: Options) {
   // The order while an item is held with the keyboard.
   const [held, setHeld] = useState<{ id: number; order: number[]; from: number[] } | null>(null);
   const [announcement, setAnnouncement] = useState("");
+  // An account removed while held releases the hold, so the others can be picked up again.
+  if (held && !ids.includes(held.id)) {
+    setHeld(null);
+  }
   const settling = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const measure = useCallback((): ItemBox[] => {
