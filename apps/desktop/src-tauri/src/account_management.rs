@@ -195,6 +195,7 @@ pub enum AccountError {
     NameTaken,
     /// The order did not list every connected account exactly once.
     OrderInvalid,
+    UncertainMessages,
 }
 
 impl From<engine::Authentication> for Authentication {
@@ -278,6 +279,7 @@ impl From<LifecycleError> for AccountError {
             LifecycleError::StorageUnavailable => Self::StorageUnavailable,
             LifecycleError::NameInvalid => Self::NameInvalid,
             LifecycleError::NameTaken => Self::NameTaken,
+            LifecycleError::UncertainMessages => Self::UncertainMessages,
             LifecycleError::OrderInvalid => Self::OrderInvalid,
         }
     }

@@ -59,6 +59,8 @@ pub enum LifecycleError {
     NameTaken,
     /// A requested order did not list every account exactly once.
     OrderInvalid,
+    /// A delivery outcome must be reconciled before deleting its local evidence.
+    UncertainMessages,
 }
 
 impl fmt::Display for LifecycleError {
@@ -75,6 +77,7 @@ impl fmt::Display for LifecycleError {
             Self::StorageUnavailable => "local account storage is unavailable",
             Self::NameInvalid => "the account name is not valid",
             Self::NameTaken => "another account already has this name",
+            Self::UncertainMessages => "message delivery is still uncertain",
             Self::OrderInvalid => "the account order does not list every account once",
         })
     }

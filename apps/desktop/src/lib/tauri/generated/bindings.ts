@@ -266,7 +266,7 @@ export type AccountError = { kind: "accountNotFound" } | { kind: "identityMismat
 /**  Another account already has this name. */
 { kind: "nameTaken" } | 
 /**  The order did not list every connected account exactly once. */
-{ kind: "orderInvalid" };
+{ kind: "orderInvalid" } | { kind: "uncertainMessages" };
 
 /**  The provider's logo, or one icon of the curated set. */
 export type AccountIcon = "provider" | "briefcase" | "home" | "heart" | "star" | "user" | "users" | "building" | "graduation" | "shopping" | "code" | "game" | "music" | "camera" | "plane" | "car" | "book" | "coffee" | "rocket" | "shield" | "globe" | "wallet" | "gift" | "leaf" | "bolt";

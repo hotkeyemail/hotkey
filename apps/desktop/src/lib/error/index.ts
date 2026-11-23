@@ -79,6 +79,7 @@ const accountMessages = {
   storageUnavailable: "Local account storage is unavailable. Nothing was changed.",
   nameInvalid: "Give the account a name of up to 40 characters, without line breaks.",
   nameTaken: "Another account already has that name. Choose a different one.",
+  uncertainMessages: "This account cannot be removed while message delivery is uncertain.",
   orderInvalid: "The accounts changed while you were reordering them. Try again.",
 } satisfies Record<AccountError["kind"], string>;
 

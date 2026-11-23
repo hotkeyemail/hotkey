@@ -1673,3 +1673,31 @@ async fn migration_gives_existing_accounts_default_profiles() -> TestResult {
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn removal_keeps_credentials_and_mail_while_delivery_is_uncertain() -> TestResult {
+    let harness = Harness::new("remove-uncertain").await?;
+    let id = harness
+        .connect_new("subject-uncertain", "fixture@example.invalid")
+        .await?;
+    let path = harness.mail_directory(id).join("mail.sqlite");
+    let mut connection = SqliteConnection::connect(&format!("sqlite:{}", path.display())).await?;
+    sqlx::query(
+        "INSERT INTO outgoing_messages
+         (rfc_message_id, raw, to_text, cc_text, bcc_text, subject, body, send_after, created_at, status)
+         VALUES ('fixture@example.invalid', X'00', '', '', '', 'Fixture', '', 0, 0, 'uncertain')",
+    ).execute(&mut connection).await?;
+    connection.close().await?;
+
+    assert_eq!(
+        harness.lifecycle.remove(id).await,
+        Err(LifecycleError::UncertainMessages)
+    );
+    assert!(harness.credentials.contains(id));
+    assert!(harness.mail_directory(id).exists());
+    assert_eq!(
+        harness.status_of(id)?.authentication,
+        Authentication::Authenticated
+    );
+    Ok(())
+}

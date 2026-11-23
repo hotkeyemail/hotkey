@@ -58,6 +58,7 @@ export function AccountActionDialog({ account, action, onClose }: Props) {
     !operation.isPending &&
     !unsentWork.isPending &&
     (!needsAcknowledgement || acknowledged) &&
+    (!removing || attention.isSuccess) &&
     !blockedByUncertainSend &&
     !finished;
 
@@ -90,6 +91,12 @@ export function AccountActionDialog({ account, action, onClose }: Props) {
               known={lossIsKnown}
               loss={loss}
             />
+            {removing && attention.isPending && <p role="status">Checking delivery status…</p>}
+            {removing && attention.isError && (
+              <p role="alert">
+                Delivery status could not be checked. Close this dialog and try again.
+              </p>
+            )}
             {blockedByUncertainSend && (
               <p role="alert">
                 {uncertainSends === 1
