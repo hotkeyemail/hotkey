@@ -157,11 +157,17 @@ function AccountCard({ account, status, standing, handle }: AccountCardProps) {
               onValueCommit={({ value }) => commitName(value)}
               onValueRevert={() => setDraft(name)}
               aria-label={`Name of ${name}`}
-              className="account-name-editable"
+              className="account-name-editable max-w-60"
             >
-              <EditableArea className="account-name-area">
-                <EditablePreview className="account-name-preview" title="Click to rename" />
-                <EditableInput className="account-name-input" aria-label={`Name of ${name}`} />
+              <EditableArea className="account-name-area h-[30px]">
+                <EditablePreview
+                  className="account-name-preview rounded-none border-input bg-background px-2 text-xs font-medium hover:border-foreground/50 hover:bg-accent"
+                  title="Click to rename"
+                />
+                <EditableInput
+                  className="account-name-input rounded-none border border-input bg-background px-2 text-xs font-medium focus-visible:ring-1 focus-visible:ring-ring"
+                  aria-label={`Name of ${name}`}
+                />
               </EditableArea>
             </Editable>
             <small className="account-address">{status.email}</small>
