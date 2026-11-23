@@ -646,6 +646,8 @@ function Inbox({
         searchRef={searchRef}
       />
       <MessageReader
+        // A new selection starts a fresh reader, so an open folder picker never acts on it.
+        key={selected?.key ?? NO_CONVERSATION}
         message={message}
         accountId={selectedAccountId}
         emptyMessage={readerEmptyMessage}
