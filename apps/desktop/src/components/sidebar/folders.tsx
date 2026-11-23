@@ -11,7 +11,6 @@ import {
   Folder2FillIcon,
   FolderAddIcon,
   FolderOpenFillIcon,
-  MoreHorizontalIcon,
 } from "@hotkey/ui/icons";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -30,7 +29,7 @@ import {
 } from "../../lib/folders";
 import { useAccountStatus } from "../../lib/mail";
 import { mailboxesQuery } from "../../lib/mailboxes";
-import { anchorBelow, type NativeMenuItem, popUpMenu } from "../../lib/native-menu";
+import { type NativeMenuItem, popUpMenu } from "../../lib/native-menu";
 import type {
   Account,
   ExpandedFolder,
@@ -234,7 +233,17 @@ function folderMenu(
   setEditing: (editing: Editing | null) => void,
 ): NativeMenuItem[] {
   const enabled = unavailable === undefined;
+  // Placeholder actions that only fill the menu out until they are built.
+  const placeholder = (text: string): NativeMenuItem => ({
+    kind: "item",
+    text,
+    enabled,
+    action: () => undefined,
+  });
   return [
+    placeholder("Mark all as read"),
+    placeholder("Sync this folder"),
+    { kind: "separator" },
     {
       kind: "item",
       text: "New subfolder",
@@ -247,6 +256,9 @@ function folderMenu(
       enabled,
       action: () => setEditing({ kind: "rename", accountId: account.id, node }),
     },
+    placeholder("Change color…"),
+    placeholder("Change icon…"),
+    placeholder("Move to…"),
     { kind: "separator" },
     {
       kind: "item",
@@ -277,11 +289,8 @@ function FolderItems(props: FolderItemsProps) {
     ) : (
       <Folder2FillIcon key="closed" size={15} className="folder-glyph" />
     );
-    const openMenu = (anchor?: Element) =>
-      void popUpMenu(
-        folderMenu(node, account, unavailable, setEditing),
-        anchor ? anchorBelow(anchor) : undefined,
-      ).catch(() => undefined);
+    const openMenu = () =>
+      void popUpMenu(folderMenu(node, account, unavailable, setEditing)).catch(() => undefined);
     const toggle = () => setFolderExpanded(queryClient, account.id, node.path, !open);
     const row = (
       // biome-ignore lint/a11y/noStaticElementInteractions: the menu key and right-click open the native menu; the row's own link and buttons are the interactive parts
@@ -327,15 +336,6 @@ function FolderItems(props: FolderItemsProps) {
           )}
           <UnreadCount count={folderUnread(node, (id) => unreadCountOf(counts, id))} />
         </SidebarMenuButton>
-        <button
-          type="button"
-          className="folder-more"
-          aria-label={`Actions for ${node.name}`}
-          aria-haspopup="menu"
-          onClick={(event) => openMenu(event.currentTarget)}
-        >
-          <MoreHorizontalIcon size={14} />
-        </button>
       </div>
     );
     return (

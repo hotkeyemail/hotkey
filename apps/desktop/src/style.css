@@ -2450,33 +2450,6 @@
   .folder-glyph {
     color: var(--folder-color);
   }
-  .folder-more {
-    position: absolute;
-    top: 50%;
-    right: 4px;
-    transform: translateY(-50%);
-    width: 22px;
-    height: 24px;
-    display: grid;
-    place-items: center;
-    padding: 0;
-    border: 0;
-    background: none;
-    color: var(--muted-text);
-    opacity: 0;
-    cursor: default;
-  }
-  .folder-item:hover .folder-more,
-  .folder-item:focus-within .folder-more {
-    opacity: 1;
-  }
-  .folder-more:hover {
-    color: var(--text);
-  }
-  .folder-item:hover .nav-count,
-  .folder-item:focus-within .nav-count {
-    opacity: 0;
-  }
   .folder-dialog {
     width: min(380px, calc(100vw - 32px));
   }
