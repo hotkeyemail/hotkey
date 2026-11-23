@@ -20,6 +20,7 @@ import {
 import {
   findSignInProvider,
   initialSignInState,
+  isCurrentAttempt,
   nextStep,
   type SignInProvider,
   type SignInProviderId,
@@ -62,10 +63,10 @@ export function AccountStep() {
     const known = new Set(queryClient.getQueryData(accountsQuery.queryKey)?.map((a) => a.id));
     connectAccount.mutateAsync(null).then(
       (accountId) => {
-        // A cancelled or superseded attempt is ignored by the reducer, and is not named either.
-        const outcome = signInReducer(latestState.current, { type: "succeeded", attempt });
+        // Only the attempt still on screen connects and is named; any other result is ignored.
+        const current = isCurrentAttempt(latestState.current, attempt);
         dispatch({ type: "succeeded", attempt });
-        if (outcome.phase === "connected" && !known.has(accountId)) {
+        if (current && !known.has(accountId)) {
           setNaming(accountId);
         }
       },

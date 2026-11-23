@@ -3,6 +3,7 @@ import {
   completeOnboarding,
   findSignInProvider,
   initialSignInState,
+  isCurrentAttempt,
   isOnboardingComplete,
   nextStep,
   onboardingSteps,
@@ -120,4 +121,16 @@ test("a connected account cannot be cancelled or reselected by stray events", ()
   expect(signInReducer(connected, { type: "cancel" })).toBe(connected);
   expect(signInReducer(connected, { type: "select", provider: "gmail" })).toBe(connected);
   expect(signInReducer(connected, { type: "failed", attempt: 1, message: "late" })).toBe(connected);
+});
+
+test("only the attempt still signing in may name its account", () => {
+  const first = signInReducer(initialSignInState, { type: "select", provider: "gmail" });
+  expect(isCurrentAttempt(first, 1)).toBe(true);
+  const cancelled = signInReducer(first, { type: "cancel" });
+  expect(isCurrentAttempt(cancelled, 1)).toBe(false);
+  // An earlier success arriving after a newer attempt connected belongs to neither.
+  const second = signInReducer(cancelled, { type: "select", provider: "gmail" });
+  const connected = signInReducer(second, { type: "succeeded", attempt: 2 });
+  expect(isCurrentAttempt(connected, 1)).toBe(false);
+  expect(isCurrentAttempt(connected, 2)).toBe(false);
 });
