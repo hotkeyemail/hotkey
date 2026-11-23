@@ -137,6 +137,7 @@ export function SidebarFolders({ accounts, scope, view }: SidebarFoldersProps) {
       </div>
       {editing?.kind === "create" && manageable.length > 0 && (
         <FolderNameDialog
+          key={`create:${editing.accountId ?? "all"}:${editing.parent ?? "root"}`}
           kind="create"
           accounts={manageable}
           parent={editing.parent}
