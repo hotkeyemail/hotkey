@@ -118,6 +118,10 @@ export function Mailbox({
           type="search"
           className="h-12 border-0 bg-transparent pr-14 pl-12 text-xs shadow-none focus-visible:ring-1 focus-visible:ring-inset md:text-xs dark:bg-transparent [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden"
           aria-label="Search mail"
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="off"
+          spellCheck={false}
           placeholder="Search mail…"
           maxLength={MAX_SEARCH_TEXT_LENGTH}
           disabled={searchUnavailable !== undefined}
