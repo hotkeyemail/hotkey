@@ -1,4 +1,5 @@
 import {
+  Button,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuRadioGroup,
@@ -51,7 +52,8 @@ export function AccountSelector({ accounts, scope, variant = "sidebar" }: Accoun
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        className={variant === "crumb" ? "account-crumb" : "account-selector"}
+        className={variant === "crumb" ? "account-crumb" : "compose-button account-selector"}
+        render={variant === "crumb" ? undefined : <Button variant="outline" />}
         aria-label="Show mail from"
       >
         {selected ? (

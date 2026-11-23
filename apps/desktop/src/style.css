@@ -2381,23 +2381,7 @@
 @layer components {
   /* Compose and the account selector are one stack, the same width. */
   .account-selector {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    width: 100%;
-    height: 36px;
-    padding: 0 10px;
-    border: 1px solid var(--line);
-    background: var(--bg);
-    color: var(--text);
-    font: inherit;
-    font-size: 12px;
     text-align: left;
-    cursor: default;
-  }
-  .account-selector:hover,
-  .account-selector[data-popup-open] {
-    background: var(--hover);
   }
   .account-selector > .account-mark,
   .account-selector > svg:first-child {
