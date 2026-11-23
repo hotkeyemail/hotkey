@@ -34,6 +34,7 @@ export function readSelectedAccount(queryClient: QueryClient): number | null {
 /** Scope writes run one after another, so the last choice is the one stored last. */
 let scopeWrites: Promise<unknown> = Promise.resolve();
 let latestScopeChoice = 0;
+let latestScopeNavigation = 0;
 
 /**
  * Chooses the account the sidebar lists, or All Accounts with `null`. The choice shows at once;
@@ -53,17 +54,21 @@ export function setAccountScope(
   );
   const readStored = () =>
     queryClient.invalidateQueries({ queryKey: preferencesQuery.queryKey, refetchType: "all" });
+  const restore = async () => {
+    if (choice === latestScopeChoice) {
+      await readStored();
+      onRestored?.();
+    }
+  };
+  // Rust refuses with a typed error result; a transport failure rejects. Both restore.
   scopeWrites = scopeWrites
     .then(() => settleCommand(commands.setLastViewedAccount(accountId)))
-    .then(
-      () => (choice === latestScopeChoice ? readStored() : undefined),
-      async () => {
-        if (choice === latestScopeChoice) {
-          await readStored();
-          onRestored?.();
-        }
-      },
-    );
+    .then((result) => {
+      if (result.status === "error") {
+        return restore();
+      }
+      return choice === latestScopeChoice ? readStored() : undefined;
+    }, restore);
 }
 
 /** What the address says about the view: the pieces that name a mailbox, folder or merged list. */
@@ -106,11 +111,15 @@ export async function navigateAccountScope(
   router: AccountScopeRouter,
 ): Promise<void> {
   const previous = readSelectedAccount(queryClient);
+  const navigation = ++latestScopeNavigation;
   setAccountScope(queryClient, accountId, () => void router.invalidate());
   try {
     await router.navigate({ to: "/", search: accountId === null ? {} : { account: accountId } });
   } catch (error) {
-    setAccountScope(queryClient, previous);
+    // Only the newest navigation rolls back; an older one failing late must not undo a newer.
+    if (navigation === latestScopeNavigation) {
+      setAccountScope(queryClient, previous);
+    }
     throw error;
   }
   if (accountId === null) {

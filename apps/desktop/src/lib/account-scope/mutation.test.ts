@@ -1,4 +1,4 @@
-import { expect, mock, test } from "bun:test";
+import { beforeEach, expect, mock, test } from "bun:test";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -9,59 +9,118 @@ function deferred<T>() {
   });
   return { promise, resolve, reject };
 }
-const first = deferred<void>();
-const second = deferred<void>();
-let stored = 1;
+
+type Handler = (command: string, args?: { accountId: number | null }) => Promise<unknown>;
+let stored: number | null = 1;
 let reads = 0;
-const writes: number[] = [];
-const readStarted = [deferred<void>(), deferred<void>()];
+let writes: (number | null)[] = [];
+let handle: Handler = async () => null;
 const tauriCore = { ...(await import("@tauri-apps/api/core")) };
 mock.module("@tauri-apps/api/core", () => ({
   ...tauriCore,
-  invoke: async (command: string, args?: { accountId: number }) => {
+  invoke: async (command: string, args?: { accountId: number | null }) => {
     if (command === "set_last_viewed_account") {
-      writes.push(args?.accountId ?? 0);
-      if (args?.accountId === 2) {
-        await first.promise;
-      } else {
-        await second.promise;
-        stored = 3;
-      }
-      return null;
+      writes.push(args?.accountId ?? null);
+      return handle(command, args);
     }
-    readStarted[reads++]?.resolve();
+    reads++;
     return { values: { lastViewedAccountId: stored }, limits: {} };
   },
 }));
-const { setAccountScope } = await import("./index");
+const { navigateAccountScope, setAccountScope } = await import("./index");
 const { preferencesQuery } = await import("../preferences");
 const { createQueryClient } = await import("../query");
 
-test("scope saves run in choice order and only the newest reads the stored value back", async () => {
+function clientShowing(accountId: number | null) {
   const client = createQueryClient();
   client.setQueryDefaults(preferencesQuery.queryKey, preferencesQuery);
   client.setQueryData(preferencesQuery.queryKey, {
-    values: { lastViewedAccountId: 1 },
+    values: { lastViewedAccountId: accountId },
     limits: {},
   } as never);
+  return client;
+}
+
+const shown = (client: ReturnType<typeof createQueryClient>) =>
+  client.getQueryData(preferencesQuery.queryKey)?.values.lastViewedAccountId;
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+beforeEach(() => {
+  stored = 1;
+  reads = 0;
+  writes = [];
+  handle = async (_command, args) => {
+    stored = args?.accountId ?? null;
+    return null;
+  };
+});
+
+test("scope saves run in choice order and only the newest reads the stored value back", async () => {
+  const first = deferred<void>();
+  const second = deferred<void>();
+  handle = async (_command, args) => {
+    if (args?.accountId === 2) {
+      await first.promise;
+    } else {
+      await second.promise;
+      stored = 3;
+    }
+    return null;
+  };
+  const client = clientShowing(1);
   setAccountScope(client, 2);
   setAccountScope(client, 3);
   // The newest choice shows at once, and the second write waits for the first.
-  expect(client.getQueryData(preferencesQuery.queryKey)?.values.lastViewedAccountId).toBe(3);
+  expect(shown(client)).toBe(3);
   await Promise.resolve();
   expect(writes).toEqual([2]);
 
   first.reject({ kind: "storageUnavailable" });
-  await new Promise((resolve) => setTimeout(resolve, 0));
+  await settle();
   expect(writes).toEqual([2, 3]);
   // The superseded failure does not pull the stale stored value back over the newer choice.
   expect(reads).toBe(0);
-  expect(client.getQueryData(preferencesQuery.queryKey)?.values.lastViewedAccountId).toBe(3);
+  expect(shown(client)).toBe(3);
 
   second.resolve();
-  await readStarted[0]?.promise;
+  await settle();
   await client.getQueryCache().find({ queryKey: preferencesQuery.queryKey })?.promise;
   expect(reads).toBe(1);
-  expect(client.getQueryData(preferencesQuery.queryKey)?.values.lastViewedAccountId).toBe(3);
+  expect(shown(client)).toBe(3);
+  client.clear();
+});
+
+test("a refused newest save restores the stored scope and asks the view to reload", async () => {
+  handle = async () => {
+    throw { kind: "storageUnavailable", message: "The settings file is read-only." };
+  };
+  const client = clientShowing(1);
+  const restored = deferred<void>();
+  setAccountScope(client, null, () => restored.resolve());
+  expect(shown(client)).toBeNull();
+
+  await restored.promise;
+  expect(shown(client)).toBe(1);
+  client.clear();
+});
+
+test("an older navigation failing after a newer one does not undo the newer scope", async () => {
+  const client = clientShowing(1);
+  const older = deferred<void>();
+  const router = {
+    navigate: mock(({ search }: { search: { account?: number } }) =>
+      search.account === 2 ? older.promise : Promise.resolve(),
+    ),
+    invalidate: async () => undefined,
+  };
+  const olderNavigation = navigateAccountScope(client, 2, router);
+  await navigateAccountScope(client, 3, router);
+
+  older.reject(new Error("navigation interrupted"));
+  await expect(olderNavigation).rejects.toThrow("navigation interrupted");
+  await settle();
+  expect(shown(client)).toBe(3);
+  expect(writes).toEqual([2, 3]);
   client.clear();
 });
