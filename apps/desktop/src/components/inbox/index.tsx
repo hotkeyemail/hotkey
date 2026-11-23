@@ -623,7 +623,6 @@ function Inbox({
         message={message}
         unread={(selected?.unreadCount ?? 0) > 0}
         accountId={selectedAccountId}
-        accountLabel={accountLabelFor?.(selectedAccountId)}
         emptyMessage={readerEmptyMessage}
         organizeUnavailable={organizeUnavailable}
         starUnavailable={starUnavailable}

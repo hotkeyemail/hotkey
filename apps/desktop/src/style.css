@@ -321,16 +321,17 @@
       translate: 0 -4px;
     }
   }
-  .thread-message-body,
+  .thread-message-body[data-fade="true"],
   .folder-collapse[data-open="true"] > .folder-children {
-    animation: expand-in 180ms ease-out;
+    animation: expand-in 160ms cubic-bezier(0.22, 1, 0.36, 1);
   }
   @media (prefers-reduced-motion: reduce) {
     .folder-collapse {
       transition: none;
     }
     .thread-message-body,
-    .folder-collapse > .folder-children {
+    .folder-collapse > .folder-children,
+    .message-content {
       animation: none;
     }
   }
@@ -338,8 +339,12 @@
     transition: none;
   }
   :root[data-motion="off"] .thread-message-body,
-  :root[data-motion="off"] .folder-collapse > .folder-children {
+  :root[data-motion="off"] .folder-collapse > .folder-children,
+  :root[data-motion="off"] .message-content,
+  :root[data-motion="off"] .reader-actions,
+  :root[data-motion="off"] .reader-subject {
     animation: none;
+    transition: none;
   }
   /* The status line above the build label: gray text that gives way to the account list. */
   .status-text {
@@ -689,11 +694,6 @@
     margin: 0;
     padding: 0;
   }
-  .reader-account {
-    margin: 0 0 12px;
-    font-size: 10px;
-    color: var(--muted-text);
-  }
   .thread-summary {
     margin: -15px 0 15px;
     font-size: 10px;
@@ -808,8 +808,8 @@
   }
   .reader-actions {
     transition:
-      opacity 160ms ease-out,
-      translate 200ms cubic-bezier(0.16, 1, 0.3, 1);
+      opacity 160ms cubic-bezier(0.22, 1, 0.36, 1),
+      translate 160ms cubic-bezier(0.22, 1, 0.36, 1);
   }
   .reader-actions[data-hidden="true"] {
     opacity: 0;
@@ -830,8 +830,8 @@
     translate: 0 8px;
     pointer-events: none;
     transition:
-      opacity 180ms ease-out,
-      translate 220ms cubic-bezier(0.16, 1, 0.3, 1);
+      opacity 160ms cubic-bezier(0.22, 1, 0.36, 1) 40ms,
+      translate 160ms cubic-bezier(0.22, 1, 0.36, 1) 40ms;
   }
   .reader-subject[data-visible="true"] {
     opacity: 1;
@@ -931,7 +931,7 @@
   }
   .message-content {
     padding: 32px 32px 20px;
-    animation: content-in 100ms ease-out;
+    animation: content-in 160ms cubic-bezier(0.22, 1, 0.36, 1);
   }
   .message-content h1 {
     font-size: 17px;
