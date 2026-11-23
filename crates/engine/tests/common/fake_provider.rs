@@ -13,8 +13,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use hotkey_engine::notification::NotificationChannel;
 use hotkey_engine::provider::{
-    ApplyResult, Changes, ChangesPage, ListedPage, MailProvider, PriorityPage, ProviderError,
-    ProviderFuture, RemoteDelta, RemoteMailbox, RemoteOperation, RemoteState,
+    ApplyResult, Changes, ChangesPage, FolderDeletion, FolderRelocation, ListedPage, MailProvider,
+    PriorityPage, ProviderError, ProviderFuture, RemoteDelta, RemoteMailbox, RemoteOperation,
+    RemoteState,
 };
 use hotkey_engine::{Capabilities, RemoteLocation, Role};
 
@@ -554,13 +555,14 @@ impl MailProvider for FakeProvider {
         })
     }
 
-    fn delete_folder<'a>(&'a self, reference: &'a str) -> ProviderFuture<'a, ()> {
+    fn delete_folder<'a>(&'a self, reference: &'a str) -> ProviderFuture<'a, FolderDeletion> {
         Box::pin(async move {
             self.begin_request()?;
             self.with_state(|state| {
                 state
                     .custom_labels
                     .retain(|(existing, _)| existing != reference);
+                let mut relocated = Vec::new();
                 for message in &mut state.messages {
                     if message.mailboxes.iter().any(|label| label == reference) {
                         let old_scope = self.scope_of(&message.mailboxes);
@@ -571,6 +573,18 @@ impl MailProvider for FakeProvider {
                             message.mailboxes.push("Archive".to_owned());
                         }
                         let new_scope = self.scope_of(&message.mailboxes);
+                        if self.shape == Shape::Folders {
+                            relocated.push(FolderRelocation {
+                                previous: RemoteLocation {
+                                    scope: old_scope.clone(),
+                                    reference: message.reference.clone(),
+                                },
+                                locations: vec![RemoteLocation {
+                                    scope: new_scope.clone(),
+                                    reference: message.reference.clone(),
+                                }],
+                            });
+                        }
                         state.version += 1;
                         let version = state.version;
                         if old_scope != new_scope {
@@ -583,7 +597,7 @@ impl MailProvider for FakeProvider {
                             .push((version, new_scope, message.reference.clone(), false));
                     }
                 }
-                Ok(())
+                Ok(FolderDeletion { relocated })
             })
         })
     }

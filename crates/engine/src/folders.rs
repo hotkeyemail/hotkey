@@ -127,11 +127,13 @@ impl Engine {
                 .ok_or(Error::FolderRejected)?;
             Some(archive.id)
         };
-        provider
+        let deleted = provider
             .delete_folder(&reference)
             .await
             .map_err(provider_failure)?;
-        Ok(store.delete_folder(mailbox, keep_in).await?)
+        Ok(store
+            .delete_folder_relocated(mailbox, keep_in, &deleted.relocated)
+            .await?)
     }
 }
 

@@ -421,6 +421,24 @@ async fn a_folder_provider_without_an_archive_refuses_to_delete_a_folder_that_ho
         .await?;
     let created = test.engine.create_folder(ACCOUNT, "Receipts").await?;
 
+    let id = test
+        .engine
+        .inbox(ACCOUNT, PageRequest::newest(1)?)
+        .await?
+        .messages[0]
+        .id;
+    let moved = test
+        .engine
+        .execute(Command {
+            target: MessageTarget {
+                account_id: ACCOUNT,
+                message_id: id,
+            },
+            change: Change::MoveToMailbox(created),
+        })
+        .await?;
+    assert!(matches!(moved, Outcome::Recorded { .. }));
+
     // Mail must never be deleted with a folder, so with nowhere to keep it nothing happens.
     assert_eq!(
         test.engine.delete_folder(ACCOUNT, created).await,
@@ -428,6 +446,7 @@ async fn a_folder_provider_without_an_archive_refuses_to_delete_a_folder_that_ho
     );
     assert!(label_named(&test.engine, "Receipts").await?.is_some());
     assert_eq!(provider.custom_labels().len(), 1);
+    assert_eq!(test.engine.message(ACCOUNT, id).await?.mailboxes, [created]);
     Ok(())
 }
 

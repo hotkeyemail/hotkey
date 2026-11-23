@@ -159,6 +159,19 @@ pub enum ApplyResult {
     Rejected,
 }
 
+/// Server copies replaced while a folder provider moves mail out of a deleted folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FolderRelocation {
+    pub previous: crate::RemoteLocation,
+    pub locations: Vec<crate::RemoteLocation>,
+}
+
+/// A label provider has no relocations; a folder provider reports every moved copy.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FolderDeletion {
+    pub relocated: Vec<FolderRelocation>,
+}
+
 /// A finished message handed to the provider for delivery.
 #[derive(Debug, Clone, Copy)]
 pub struct Outgoing<'a> {
@@ -369,8 +382,8 @@ pub trait MailProvider: Send + Sync {
         Box::pin(async { Err(ProviderError::Failed) })
     }
 
-    /// Whether the adapter can create, rename and delete labels (mailboxes without
-    /// a role). Folder providers do not: their folders are structure, not tags.
+    /// Whether the adapter can create, rename and delete custom labels or folders
+    /// (mailboxes without a fixed role), preserving mail when a folder is removed.
     fn supports_folder_management(&self) -> bool {
         false
     }
@@ -386,9 +399,10 @@ pub trait MailProvider: Send + Sync {
         Box::pin(async { Err(ProviderError::Failed) })
     }
 
-    /// Deletes a label. The messages that carried it are kept; they only lose the
-    /// label. A label that is already gone is a success.
-    fn delete_folder<'a>(&'a self, _reference: &'a str) -> ProviderFuture<'a, ()> {
+    /// Deletes a folder without deleting mail. Label adapters return no relocations;
+    /// folder adapters move mail to Archive and report every replaced server copy.
+    /// An already absent folder is a success with no relocations.
+    fn delete_folder<'a>(&'a self, _reference: &'a str) -> ProviderFuture<'a, FolderDeletion> {
         Box::pin(async { Err(ProviderError::Failed) })
     }
 

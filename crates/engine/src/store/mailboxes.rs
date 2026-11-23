@@ -283,9 +283,32 @@ impl AccountStore {
         mailbox: MailboxId,
         keep_in: Option<MailboxId>,
     ) -> Result<(), StoreError> {
+        self.delete_folder_relocated(mailbox, keep_in, &[]).await
+    }
+
+    /// Replaces moved server locations in the same transaction as folder removal.
+    pub(crate) async fn delete_folder_relocated(
+        &self,
+        mailbox: MailboxId,
+        keep_in: Option<MailboxId>,
+        relocated: &[crate::provider::FolderRelocation],
+    ) -> Result<(), StoreError> {
         let mailbox_id = i64::from(mailbox.0);
         let mut guard = self.writer.lock().await;
         let mut transaction = open_writer(&mut guard)?.begin().await?;
+        for moved in relocated {
+            let message: Option<i64> = sqlx::query_scalar(
+                "SELECT message_id FROM message_locations WHERE scope = ? AND reference = ?",
+            )
+            .bind(&moved.previous.scope)
+            .bind(&moved.previous.reference)
+            .fetch_optional(&mut *transaction)
+            .await?;
+            if let Some(message) = message {
+                super::outbox::replace_locations(&mut transaction, message, &moved.locations)
+                    .await?;
+            }
+        }
         if let Some(destination) = keep_in {
             sqlx::query(
                 "INSERT OR IGNORE INTO message_mailboxes (message_id, mailbox_id)
@@ -300,8 +323,10 @@ impl AccountStore {
             // A later pending-operation acknowledgment reprojects these base memberships.
             sqlx::query(
                 "INSERT OR IGNORE INTO outbox_base_mailboxes (message_id, mailbox_id)
-                 SELECT message_id, ?2 FROM outbox_base_mailboxes
-                 WHERE mailbox_id = ?1
+                 SELECT DISTINCT b.message_id, ?2 FROM outbox_base_mailboxes b
+                 WHERE (b.mailbox_id = ?1 OR EXISTS (
+                     SELECT 1 FROM message_mailboxes m
+                     WHERE m.message_id = b.message_id AND m.mailbox_id = ?1))
                    AND EXISTS (SELECT 1 FROM mailboxes WHERE mailbox_id = ?1 AND role IS NULL)",
             )
             .bind(mailbox_id)

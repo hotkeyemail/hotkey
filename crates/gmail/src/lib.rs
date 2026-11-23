@@ -31,9 +31,9 @@ use hotkey_engine::{
     budget::Lane,
     provider::{
         ApplyResult, AttachmentRequest, Changes, ChangesPage, DraftSave, DraftSaveOutcome,
-        ListedPage, MailProvider, Outgoing, PriorityPage, ProviderError, ProviderFuture,
-        RemoteDraft, RemoteDraftContent, RemoteFull, RemoteHead, RemoteMailbox, RemoteOperation,
-        RemoteState, SendOutcome,
+        FolderDeletion, ListedPage, MailProvider, Outgoing, PriorityPage, ProviderError,
+        ProviderFuture, RemoteDraft, RemoteDraftContent, RemoteFull, RemoteHead, RemoteMailbox,
+        RemoteOperation, RemoteState, SendOutcome,
     },
 };
 use serde::Deserialize;
@@ -379,8 +379,11 @@ impl MailProvider for Gmail {
         Box::pin(self.rename_remote_label(reference, name))
     }
 
-    fn delete_folder<'a>(&'a self, reference: &'a str) -> ProviderFuture<'a, ()> {
-        Box::pin(self.delete_remote_label(reference))
+    fn delete_folder<'a>(&'a self, reference: &'a str) -> ProviderFuture<'a, FolderDeletion> {
+        Box::pin(async move {
+            self.delete_remote_label(reference).await?;
+            Ok(FolderDeletion::default())
+        })
     }
 
     fn mailboxes(&self) -> ProviderFuture<'_, Vec<RemoteMailbox>> {

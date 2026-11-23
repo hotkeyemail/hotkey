@@ -1308,3 +1308,80 @@ async fn deleting_a_folder_preserves_the_destination_after_a_pending_push() -> T
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn deleting_a_destination_during_an_in_flight_move_keeps_archive() -> TestResult {
+    let directory = DisposableDirectory::new("delete-moving-destination")?;
+    let (store, [inbox, _, projects]) = labelled_store(&directory.0).await?;
+    let archive = store
+        .add_mailboxes(&[mailbox("Archive", Some(Role::Archive), "ARCHIVE")])
+        .await?[0];
+    let id = store
+        .add_messages(&[located(1, &[inbox], "moving")])
+        .await?[0];
+    store
+        .record(
+            id,
+            &Change::MoveToMailbox(projects),
+            MembershipModel::Folders,
+        )
+        .await?;
+    let batch = store
+        .prepare_push(MembershipModel::Folders)
+        .await?
+        .ok_or("batch")?;
+    store.delete_folder(projects, Some(archive)).await?;
+    store
+        .finish_push(
+            batch,
+            crate::provider::ApplyResult::Applied,
+            MembershipModel::Folders,
+        )
+        .await?;
+    assert_eq!(
+        store.message(id).await?.ok_or("message")?.mailboxes,
+        [archive]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn deleting_a_folder_replaces_its_old_server_location_atomically() -> TestResult {
+    let directory = DisposableDirectory::new("delete-folder-relocation")?;
+    let (store, [_, _, projects]) = labelled_store(&directory.0).await?;
+    let archive = store
+        .add_mailboxes(&[mailbox("Archive", Some(Role::Archive), "ARCHIVE")])
+        .await?[0];
+    let id = store
+        .add_messages(&[located(1, &[projects], "old-copy")])
+        .await?[0];
+    let old: (String, String) =
+        sqlx::query_as("SELECT scope, reference FROM message_locations WHERE message_id = ?")
+            .bind(i64::from(id.0))
+            .fetch_one(&store.readers)
+            .await?;
+    let moved = crate::provider::FolderRelocation {
+        previous: RemoteLocation {
+            scope: old.0,
+            reference: old.1,
+        },
+        locations: vec![RemoteLocation {
+            scope: "ARCHIVE".into(),
+            reference: "new-copy".into(),
+        }],
+    };
+    store
+        .delete_folder_relocated(projects, Some(archive), &[moved])
+        .await?;
+    let locations: Vec<(String, String)> =
+        sqlx::query_as("SELECT scope, reference FROM message_locations WHERE message_id = ?")
+            .bind(i64::from(id.0))
+            .fetch_all(&store.readers)
+            .await?;
+    assert_eq!(locations, [("ARCHIVE".into(), "new-copy".into())]);
+    assert_eq!(
+        store.message(id).await?.ok_or("message")?.mailboxes,
+        [archive]
+    );
+    Ok(())
+}

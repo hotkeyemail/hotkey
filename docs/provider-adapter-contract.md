@@ -61,8 +61,12 @@ refuses when there is no Archive).
 
 To the interface a label and a folder are the same thing, a folder. An adapter that
 manages them implements `supports_folder_management`, `create_folder`, `rename_folder` and
-`delete_folder`, whatever the provider calls them, and the engine's `Change::MoveToMailbox`
-moves a message into one with the provider's own meaning. A provider with one folder per
+`delete_folder`, whatever the provider calls them. Deletion returns a `FolderDeletion`
+receipt: label providers return no relocations; folder providers report the old
+server location and every replacement location for each moved message. The engine
+persists those locations in the same transaction that removes the local folder.
+The engine's `Change::MoveToMailbox` moves a message into one with the provider's
+own meaning. A provider with one folder per
 message must resolve each fixed role in this order: the declared special-use flag (RFC 6154
 such as `\Archive`), then a well-known name, and otherwise create the mailbox the first
 time the role is needed, after a one-time confirmation per account that is remembered. If the

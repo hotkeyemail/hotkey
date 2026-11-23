@@ -481,6 +481,13 @@ impl AccountStore {
             }
             if applied {
                 for delta in batch.deltas {
+                    // Folder deletion can complete while this batch is with the provider.
+                    // Never reintroduce a deleted destination from the prepared delta.
+                    if let Some(mailbox) = delta.field()
+                        && !mailbox_exists(&mut tx, mailbox).await?
+                    {
+                        continue;
+                    }
                     delta.apply(&mut base, model);
                 }
                 save_base(&mut tx, batch.message_id, &base).await?;
@@ -521,7 +528,7 @@ async fn compensate(
     Ok(())
 }
 
-async fn replace_locations(
+pub(super) async fn replace_locations(
     tx: &mut WriteTransaction<'_>,
     message_id: i64,
     locations: &[RemoteLocation],
