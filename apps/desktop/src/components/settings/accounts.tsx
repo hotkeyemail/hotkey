@@ -176,6 +176,8 @@ function AccountCard({ account, status, standing, handle }: AccountCardProps) {
                   title="Click to rename"
                 />
                 <EditableInput
+                  aria-invalid={nameProblem !== null}
+                  aria-describedby={nameProblem ? `account-name-problem-${account.id}` : undefined}
                   className="account-name-input rounded-none border border-input bg-background px-2 text-xs font-medium focus-visible:ring-1 focus-visible:ring-ring"
                   aria-label={`Name of ${name}`}
                 />
@@ -183,7 +185,11 @@ function AccountCard({ account, status, standing, handle }: AccountCardProps) {
             </Editable>
             <small className="account-address">{status.email}</small>
             {nameProblem && (
-              <small className="field-problem" role="status">
+              <small
+                id={`account-name-problem-${account.id}`}
+                className="field-problem"
+                role="status"
+              >
                 {nameProblem}
               </small>
             )}
