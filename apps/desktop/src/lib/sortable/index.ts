@@ -144,10 +144,12 @@ type Options = {
   label: (id: number) => string;
   /** Called with the new order once the item is dropped. */
   onReorder: (order: number[]) => void;
+  /** While set, no item can be picked up, for example while the last order is being stored. */
+  disabled?: boolean;
 };
 
 /** The state and props to make a list sortable; see the module comment for the interactions. */
-export function useSortableList({ ids, label, onReorder }: Options) {
+export function useSortableList({ ids, label, onReorder, disabled = false }: Options) {
   const container = useRef<HTMLElement | null>(null);
   const latest = useRef({ ids, label, onReorder });
   latest.current = { ids, label, onReorder };
@@ -158,6 +160,10 @@ export function useSortableList({ ids, label, onReorder }: Options) {
   // An account removed while held releases the hold, so the others can be picked up again.
   if (held && !ids.includes(held.id)) {
     setHeld(null);
+  }
+  // An account removed mid-drag ends the drag, because its pointer listeners went with it.
+  if (drag && !ids.includes(drag.id)) {
+    setDrag(null);
   }
   const settling = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -194,7 +200,7 @@ export function useSortableList({ ids, label, onReorder }: Options) {
   }
 
   function startPointer(id: number, event: PointerEvent<HTMLElement>) {
-    if (event.button !== 0 || drag || held) {
+    if (event.button !== 0 || drag || held || disabled) {
       return;
     }
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -238,7 +244,7 @@ export function useSortableList({ ids, label, onReorder }: Options) {
   function keyboard(id: number, event: KeyboardEvent<HTMLElement>) {
     const position = (order: readonly number[]) => `${order.indexOf(id) + 1} of ${order.length}`;
     if (!held) {
-      if (event.key === " " || event.key === "Enter") {
+      if (!disabled && (event.key === " " || event.key === "Enter")) {
         event.preventDefault();
         setHeld({ id, order: [...ids], from: [...ids] });
         setAnnouncement(
