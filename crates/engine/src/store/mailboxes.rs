@@ -138,7 +138,7 @@ impl AccountStore {
                     id
                 }
                 None => {
-                    let id = sqlx::query_scalar!(
+                    sqlx::query_scalar!(
                         r#"INSERT INTO mailboxes (name, role, provider_ref, kind, color)
                            VALUES (?, ?, ?, ?, ?)
                            RETURNING mailbox_id AS "mailbox_id!""#,
@@ -149,13 +149,7 @@ impl AccountStore {
                         mailbox.color
                     )
                     .fetch_one(&mut *transaction)
-                    .await?;
-                    // SQLite can reuse a deleted folder's ID; its deletion receipt is not this one's.
-                    sqlx::query("DELETE FROM folder_relocations WHERE mailbox_id = ?")
-                        .bind(id)
-                        .execute(&mut *transaction)
-                        .await?;
-                    id
+                    .await?
                 }
             };
             ids.push(MailboxId(id_from_column(id)?));

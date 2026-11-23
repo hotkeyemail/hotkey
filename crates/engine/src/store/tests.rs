@@ -610,6 +610,11 @@ async fn limit_database_size(
 ) -> Result<(), StoreError> {
     let mut guard = store.writer.lock().await;
     let writer = super::open_writer(&mut guard)?;
+    if limit_to_current_size {
+        // Free pages (a migration's table rebuild leaves some) would still take writes, and
+        // the limit cannot go below the file's size, so they are returned first.
+        sqlx::query("VACUUM").execute(&mut *writer).await?;
+    }
     let pages: i64 = sqlx::query_scalar("PRAGMA page_count")
         .fetch_one(&mut *writer)
         .await?;
@@ -1619,6 +1624,63 @@ async fn a_push_answered_after_its_destination_was_deleted_keeps_the_archived_co
     assert_eq!(
         store.message(id).await?.ok_or("message")?.mailboxes,
         [archive]
+    );
+    assert_eq!(store.folder_relocation_count().await?, 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_folder_created_before_an_in_flight_push_finishes_never_takes_the_deleted_folders_place()
+-> TestResult {
+    let directory = DisposableDirectory::new("delete-folder-reused-id")?;
+    let (store, [inbox, ..]) = labelled_store(&directory.0).await?;
+    let archive = store
+        .add_mailboxes(&[mailbox("Archive", Some(Role::Archive), "ARCHIVE")])
+        .await?[0];
+    // The newest mailbox has the highest ID, the one SQLite would hand out again.
+    let receipts = store.add_label("Receipts", "RECEIPTS").await?;
+    let id = store
+        .add_messages(&[located(1, &[inbox], "inbox-copy")])
+        .await?[0];
+    store
+        .record(
+            id,
+            &Change::MoveToMailbox(receipts),
+            MembershipModel::Folders,
+        )
+        .await?;
+    let batch = store
+        .prepare_push(MembershipModel::Folders)
+        .await?
+        .ok_or("batch")?;
+    let moved_copy = location("RECEIPTS", "moved-copy");
+    let archived_copy = location("ARCHIVE", "archived-copy");
+    store
+        .delete_folder_relocated(
+            receipts,
+            Some(archive),
+            &[crate::provider::FolderRelocation {
+                previous: moved_copy.clone(),
+                locations: vec![archived_copy.clone()],
+            }],
+        )
+        .await?;
+
+    let created = store.add_label("Invoices", "INVOICES").await?;
+    store
+        .finish_push(
+            batch,
+            crate::provider::ApplyResult::Relocated(vec![moved_copy]),
+            MembershipModel::Folders,
+        )
+        .await?;
+
+    assert_ne!(created, receipts, "a deleted folder's ID is never reused");
+    assert_eq!(store.locations_of(id).await?, [archived_copy]);
+    assert_eq!(
+        store.message(id).await?.ok_or("message")?.mailboxes,
+        [archive],
+        "the push's move into the deleted folder does not land in the new one"
     );
     assert_eq!(store.folder_relocation_count().await?, 0);
     Ok(())
