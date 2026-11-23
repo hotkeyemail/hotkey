@@ -11,7 +11,7 @@ import {
   StarIcon as Star,
   TrashIcon as Trash2,
 } from "@hotkey/ui/icons";
-import { type UIEvent, useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FolderChoice, FolderCreation } from "../../lib/folder-actions";
 import type { CommandId } from "../../lib/shortcuts/core";
 import type {
@@ -32,7 +32,6 @@ type ReaderProps = {
   message: Message | undefined;
   /** The account the conversation belongs to. */
   accountId: number;
-  /** The account's name, shown when the list merges several accounts. */
   /** What the reader says when no message is open. */
   emptyMessage: string;
   /** Why archive, trash and read changes are disabled, if they are. */
@@ -88,31 +87,18 @@ export function MessageReader({
     const keys = commandIds.map((id) => shortcuts.label(id)).find((label) => label !== "");
     return keys ? `${action} · ${keys}` : action;
   }
-  // An account with no folders yet can still open the picker to create one.
-  const folderPickerUnavailable = organizeUnavailable;
   const spamActionName = inSpam ? "Not spam" : "Report spam";
   // With no message open the empty state already explains why nothing can be done.
   const actionNote = message
     ? describeUnavailableActions(organizeUnavailable, spamUnavailable, starUnavailable)
     : "";
   const describedBy = (reason: string | undefined) => (reason ? ACTION_NOTE_ID : undefined);
-  // The thread's own subject scrolled out of view, so the toolbar carries it instead.
-  const [subjectHidden, setSubjectHidden] = useState(false);
-  const threadId = message?.threadId;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: A different conversation starts with its subject in view.
-  useEffect(() => setSubjectHidden(false), [accountId, threadId]);
-  function trackSubject(event: UIEvent<HTMLDivElement>) {
-    const subject = event.currentTarget.querySelector("h1");
-    if (subject) {
-      setSubjectHidden(
-        subject.getBoundingClientRect().bottom < event.currentTarget.getBoundingClientRect().top,
-      );
-    }
-  }
+  const threadKey = message ? `${accountId}:${message.threadId}` : null;
+  const [scrollRef, subjectHidden] = useSubjectScrolledAway(threadKey);
   useEffect(() =>
     shortcuts.register("moveToFolder", {
       run: () => setFoldersOpen(true),
-      unavailable: message ? folderPickerUnavailable : "No message is selected.",
+      unavailable: message ? organizeUnavailable : "No message is selected.",
     }),
   );
 
@@ -170,10 +156,10 @@ export function MessageReader({
           <Button
             variant="ghost"
             size="icon-sm"
-            disabled={!message || folderPickerUnavailable !== undefined}
-            title={folderPickerUnavailable ?? titleWithShortcut("Move to folder", "moveToFolder")}
+            disabled={!message || organizeUnavailable !== undefined}
+            title={organizeUnavailable ?? titleWithShortcut("Move to folder", "moveToFolder")}
             aria-label="Move to folder"
-            aria-describedby={describedBy(folderPickerUnavailable)}
+            aria-describedby={describedBy(organizeUnavailable)}
             onClick={() => setFoldersOpen(true)}
           >
             <FolderIcon />
@@ -199,9 +185,9 @@ export function MessageReader({
       )}
       {message ? (
         <>
-          <div className="reader-scroll" onScroll={trackSubject}>
+          {/* Keyed so each conversation opens at its top, with its subject in view. */}
+          <div key={threadKey} ref={scrollRef} className="reader-scroll">
             <ThreadView
-              key={`${accountId}:${message.threadId}`}
               accountId={accountId}
               threadId={message.threadId}
               subject={message.subject}
@@ -254,6 +240,38 @@ export function MessageReader({
       )}
     </section>
   );
+}
+
+/**
+ * Whether the open conversation's subject has scrolled up out of the reader, so the toolbar can
+ * carry it instead. An observer on the subject avoids measuring layout on every scroll event.
+ */
+function useSubjectScrolledAway(threadKey: string | null) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [hidden, setHidden] = useState(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each conversation remounts the scroll area, so its subject is observed afresh.
+  useEffect(() => {
+    setHidden(false);
+    const root = scrollRef.current;
+    const subject = root?.querySelector("h1");
+    if (!root || !subject) {
+      return;
+    }
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry) {
+          setHidden(
+            !entry.isIntersecting &&
+              entry.boundingClientRect.bottom <= (entry.rootBounds?.top ?? 0),
+          );
+        }
+      },
+      { root },
+    );
+    observer.observe(subject);
+    return () => observer.disconnect();
+  }, [threadKey]);
+  return [scrollRef, hidden] as const;
 }
 
 /** The distinct reasons some actions are disabled, as one sentence per reason. */
