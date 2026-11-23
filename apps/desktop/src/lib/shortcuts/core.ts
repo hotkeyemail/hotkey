@@ -682,6 +682,7 @@ export class Resolver {
                   (step) =>
                     step.includes("Mod+") ||
                     step.includes("Ctrl+") ||
+                    /^Alt\+[0-9]$/.test(step) ||
                     (step.split("+").at(-1) ?? missingValue()).length > 1,
                 ))
             );

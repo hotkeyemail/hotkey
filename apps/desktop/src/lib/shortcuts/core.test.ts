@@ -469,3 +469,16 @@ describe("composer formatting commands", () => {
 function missing(): never {
   throw new Error("Expected catalog command is missing.");
 }
+
+test("account shortcuts work with single-key shortcuts disabled but stay out of text fields", () => {
+  const resolver = new Resolver();
+  const value = config();
+  for (let digit = 0; digit <= 9; digit++) {
+    const state = { ...list, singleKeys: false };
+    const command = digit === 0 ? "showAllAccounts" : `showAccount${digit}`;
+    expect(resolver.handle(`Alt+${digit}`, state, value).command).toBe(command);
+    expect(resolver.handle(`Alt+${digit}`, { ...state, editing: true }, value).consumed).toBe(
+      false,
+    );
+  }
+});
