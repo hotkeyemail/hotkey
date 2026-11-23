@@ -1437,8 +1437,8 @@
   .palette-search {
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 0 12px;
+    gap: 12px;
+    padding: 0 20px;
     border-bottom: 1px solid var(--line);
   }
   /* biome-ignore lint/style/noDescendingSpecificity: These selectors target separate component structures; source order does not change their cascade. */

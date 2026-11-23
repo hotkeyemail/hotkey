@@ -160,9 +160,10 @@ export function CommandMenu() {
   return (
     <Command label="Find a command" loop shouldFilter={false}>
       <div className="palette-search">
-        <SearchIcon />
+        <SearchIcon size={20} className="size-5" />
         <CommandInput
           autoFocus
+          className="h-16 text-base"
           aria-label="Find a command"
           placeholder="What would you like to do?"
           value={query}
