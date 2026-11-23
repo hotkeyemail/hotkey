@@ -392,18 +392,29 @@
     gap: 12px;
     animation: content-in 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
   }
-  /* The new account as a card: its icon on the left, its name to edit and its details beside it. */
+  /* The new account as a card: a stripe in its color, the part to edit, then what is known of it. */
   .profile-card {
-    display: flex;
-    align-items: center;
-    gap: 20px;
-    padding: 20px;
+    position: relative;
     border: 1px solid var(--line);
     background: color-mix(in oklch, var(--bg) 78%, transparent);
     transition: border-color 120ms ease;
   }
+  .profile-card::before {
+    content: "";
+    position: absolute;
+    inset: -1px -1px auto;
+    height: 3px;
+    background: var(--account-color);
+    transition: background-color 200ms ease;
+  }
   .profile-card:focus-within {
     border-color: var(--text);
+  }
+  .profile-card-head {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    padding: 24px 20px 20px;
   }
   .profile-card .account-tile {
     width: 64px;
@@ -414,6 +425,32 @@
     min-width: 0;
     display: grid;
     gap: 2px;
+  }
+  .profile-card-facts {
+    display: grid;
+    margin: 0;
+    border-top: 1px solid var(--line);
+  }
+  .profile-card-facts > div {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 10px 20px;
+    font-size: 11px;
+  }
+  .profile-card-facts > div + div {
+    border-top: 1px solid var(--line);
+  }
+  .profile-card-facts dt {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--muted-text);
+  }
+  .profile-card-facts dd {
+    margin: 0;
+    text-align: right;
   }
   .profile-card-name {
     width: 100%;
@@ -435,18 +472,13 @@
   .profile-card-name[aria-invalid="true"] {
     border-bottom-color: var(--destructive);
   }
-  .profile-card-email,
-  .profile-card-provider {
+  .profile-card-email {
     margin: 0;
     font-size: 11px;
     color: var(--muted-text);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  .profile-card-provider {
-    font-size: 10px;
-    opacity: 0.8;
   }
   @media (prefers-reduced-motion: reduce) {
     .name-account {
