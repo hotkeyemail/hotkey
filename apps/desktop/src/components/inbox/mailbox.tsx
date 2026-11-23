@@ -57,7 +57,6 @@ type MailboxProps = {
   retry: () => void;
   /** Rust lists and counts only unread messages. */
   unreadOnly: boolean;
-  setUnreadOnly: (value: boolean) => void;
   /**
    * Loads the next older conversations. Absent while there are none, or a load is running or
    * failed.
@@ -89,7 +88,6 @@ export function Mailbox({
   loadError,
   retry,
   unreadOnly,
-  setUnreadOnly,
   loadOlder,
   showMoreResults,
   setSelectedKey,
@@ -121,26 +119,6 @@ export function Mailbox({
         />
         <p className="sr-only">{account?.label ?? "Your workspace"}</p>
       </header>
-      <div className="mailbox-controls">
-        <div role="toolbar" className="filter-tabs" aria-label="Message filters">
-          <button
-            type="button"
-            aria-pressed={!unreadOnly}
-            className={!unreadOnly ? "active" : ""}
-            onClick={() => setUnreadOnly(false)}
-          >
-            All mail
-          </button>
-          <button
-            type="button"
-            aria-pressed={unreadOnly}
-            className={unreadOnly ? "active" : ""}
-            onClick={() => setUnreadOnly(true)}
-          >
-            Unread
-          </button>
-        </div>
-      </div>
       <search className="page-filter">
         <Search size={14} />
         <input

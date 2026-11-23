@@ -251,7 +251,7 @@ function Inbox({
     void navigate({ search: (previous) => ({ ...previous, thread: undefined }), replace: true });
   }, [requestedAccount, requestedThread, loadedListing, navigate]);
   const searchRef = useRef<HTMLInputElement>(null);
-  // Typing in the search box and the Unread tab change the address, so the view survives
+  // Typing in the search box updates the address, so the view survives
   // a reload and back/forward. Typing replaces the entry instead of adding one per pause.
   const searchFor = useCallback(
     (text: string) => {
@@ -262,11 +262,6 @@ function Inbox({
     },
     [navigate],
   );
-  const showUnreadOnly = (unread: boolean) => {
-    void navigate({
-      search: (previous) => ({ ...previous, unread: unread ? true : undefined }),
-    });
-  };
   const entries = page.entries;
   // While an alert's request is waiting for the effect above, derive its outcome here, so the
   // render before the effect never shows the first row in place of the requested conversation.
@@ -629,7 +624,6 @@ function Inbox({
         loadError={loadError}
         retry={() => void inbox.refetch()}
         unreadOnly={unreadOnly}
-        setUnreadOnly={showUnreadOnly}
         loadOlder={loadOlder}
         showMoreResults={() => setSearchPages({ key: searchKey, pages: shownSearchPages + 1 })}
         setSelectedKey={setSelectedKey}
