@@ -1,7 +1,6 @@
 import { Button } from "@hotkey/ui";
 import { useEffect, useId, useRef } from "react";
 import type { Account } from "../../lib/tauri/generated/bindings";
-import { AccountMark } from "../account-mark";
 import { AccountIdentityFields, useAccountIdentity } from "../accounts/identity-fields";
 import { StepFrame } from "./step-frame";
 
@@ -52,11 +51,6 @@ export function NameAccountStep({ account, onDone }: { account: Account; onDone:
           identity.submit();
         }}
       >
-        <div className="name-account-preview" aria-hidden="true">
-          <AccountMark appearance={appearance} providerLabel={account.providerLabel} size={18} />
-          <span className="name-account-preview-name">{name || "Account name"}</span>
-          <span className="name-account-preview-email">{account.label}</span>
-        </div>
         <div className="name-account-fields">
           <AccountIdentityFields account={account} identity={identity} />
         </div>
@@ -75,9 +69,6 @@ export function NameAccountStep({ account, onDone }: { account: Account; onDone:
             </button>
           ))}
         </fieldset>
-        <p className="name-account-hint">
-          Click the icon to change its look. You can edit all of this later in Settings.
-        </p>
       </form>
     </StepFrame>
   );
