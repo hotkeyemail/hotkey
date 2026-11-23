@@ -220,13 +220,6 @@ export function Mailbox({
           ))}
         </div>
       )}
-      <footer className="list-status">
-        <span>
-          {searchActive
-            ? `${page.entries.length} found in downloaded mail`
-            : `${page.entries.length.toLocaleString()} of ${page.total.toLocaleString()} conversations in ${title}${unreadOnly ? " · unread" : ""}`}
-        </span>
-      </footer>
     </section>
   );
 }

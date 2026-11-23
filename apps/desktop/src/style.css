@@ -746,16 +746,6 @@
     -webkit-box-orient: vertical;
     overflow: hidden;
   }
-  .list-status {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    min-height: 44px;
-    border-top: 1px solid var(--line);
-    padding: 0 12px 0 20px;
-    color: var(--muted-text);
-    font-size: 10px;
-  }
   /* The drafts list has no reader beside it, so it takes the whole workspace. */
   .drafts-page {
     background: var(--bg);
