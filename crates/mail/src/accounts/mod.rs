@@ -33,7 +33,7 @@ pub use provider::{
     AuthorizationRequest, AuthorizedAccount, IdentityProvider, ProviderError, ProviderFuture,
     UnavailableProvider,
 };
-pub use status::{StatusHub, StatusSnapshot};
+pub use status::{AccountPresentation, StatusHub, StatusSnapshot};
 
 /// Sanitized account-operation failures, safe to show and to send over IPC.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,6 +53,12 @@ pub enum LifecycleError {
     /// The OS credential store failed. This is not a provider rejection.
     CredentialStoreUnavailable,
     StorageUnavailable,
+    /// The account name is empty, too long or has control characters.
+    NameInvalid,
+    /// Another account already has this name.
+    NameTaken,
+    /// A requested order did not list every account exactly once.
+    OrderInvalid,
 }
 
 impl fmt::Display for LifecycleError {
@@ -67,6 +73,9 @@ impl fmt::Display for LifecycleError {
             Self::ProviderFailed => "the account provider could not be reached",
             Self::CredentialStoreUnavailable => "the system credential store is unavailable",
             Self::StorageUnavailable => "local account storage is unavailable",
+            Self::NameInvalid => "the account name is not valid",
+            Self::NameTaken => "another account already has this name",
+            Self::OrderInvalid => "the account order does not list every account once",
         })
     }
 }
@@ -77,6 +86,8 @@ impl From<crate::persistence::StorageError> for LifecycleError {
     fn from(error: crate::persistence::StorageError) -> Self {
         match error {
             crate::persistence::StorageError::NotFound => Self::UnknownAccount,
+            crate::persistence::StorageError::NameTaken => Self::NameTaken,
+            crate::persistence::StorageError::InvalidOrder => Self::OrderInvalid,
             crate::persistence::StorageError::Unavailable(_)
             | crate::persistence::StorageError::Corrupt
             | crate::persistence::StorageError::DuplicateIdentity => Self::StorageUnavailable,

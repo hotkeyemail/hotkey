@@ -77,6 +77,9 @@ const accountMessages = {
   credentialStoreUnavailable:
     "The system credential store is unavailable. Your saved sign-in could not be read or changed.",
   storageUnavailable: "Local account storage is unavailable. Nothing was changed.",
+  nameInvalid: "Give the account a name of up to 40 characters, without line breaks.",
+  nameTaken: "Another account already has that name. Choose a different one.",
+  orderInvalid: "The accounts changed while you were reordering them. Try again.",
 } satisfies Record<AccountError["kind"], string>;
 
 const developerMessages = {

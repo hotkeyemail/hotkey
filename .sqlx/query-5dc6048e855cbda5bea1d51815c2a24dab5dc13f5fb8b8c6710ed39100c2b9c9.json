@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id!\", identity_issuer, identity_subject, email, state,\n                      remote_revocation_pending\n               FROM accounts WHERE id = ?",
+  "query": "SELECT id AS \"id!\", identity_issuer, identity_subject, email, state,\n                      remote_revocation_pending, name, color, icon, position, connected_at\n               FROM accounts WHERE id = ?",
   "describe": {
     "columns": [
       {
@@ -68,6 +68,61 @@
             "name": "remote_revocation_pending"
           }
         }
+      },
+      {
+        "name": "name",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "color",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "color"
+          }
+        }
+      },
+      {
+        "name": "icon",
+        "ordinal": 8,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "icon"
+          }
+        }
+      },
+      {
+        "name": "position",
+        "ordinal": 9,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "position"
+          }
+        }
+      },
+      {
+        "name": "connected_at",
+        "ordinal": 10,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "connected_at"
+          }
+        }
       }
     ],
     "parameters": {
@@ -79,8 +134,13 @@
       false,
       false,
       false,
-      false
+      false,
+      true,
+      true,
+      true,
+      true,
+      true
     ]
   },
-  "hash": "6abf6355c6a3867f2f38be354e936ddd1899694fcf8637384f2e9b271dc7b60a"
+  "hash": "5dc6048e855cbda5bea1d51815c2a24dab5dc13f5fb8b8c6710ed39100c2b9c9"
 }

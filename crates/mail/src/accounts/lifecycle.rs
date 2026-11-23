@@ -36,7 +36,10 @@ use super::{
     provider::{AuthorizationRequest, AuthorizedAccount, IdentityProvider},
     status::StatusHub,
 };
-use crate::persistence::{AccountRecord, Persistence};
+use crate::{
+    appearance::AccountAppearance,
+    persistence::{AccountRecord, Persistence},
+};
 
 #[derive(Debug, Clone, Copy)]
 pub struct LifecycleConfig {
@@ -125,7 +128,7 @@ impl AccountLifecycle {
                 Recovery::CredentialsUnavailable => self.status.show(&record, true),
                 Recovery::FinalizeSetup => {
                     self.persistence
-                        .mark_authenticated(record.id, &record.email)
+                        .mark_authenticated(record.id, &record.email, unix_milliseconds())
                         .await?;
                     self.show_stored(record.id).await?;
                 }
@@ -389,7 +392,9 @@ impl AccountLifecycle {
         };
 
         // The acknowledgment: only now is the account reported as connected.
-        self.persistence.mark_authenticated(id, &email).await?;
+        self.persistence
+            .mark_authenticated(id, &email, unix_milliseconds())
+            .await?;
         let record = self.show_stored(id).await?;
         self.open_mail(&record).await;
         if self.config.start_workers {
@@ -521,6 +526,40 @@ impl AccountLifecycle {
             .set_authentication(id, StoredAuthentication::ReconnectRequired)
             .await?;
         self.show_stored(id).await?;
+        Ok(())
+    }
+
+    /// Replaces an account's name, color and icon.
+    ///
+    /// # Errors
+    /// Returns `UnknownAccount`, `NameTaken` when another account has the name, or
+    /// `StorageUnavailable`.
+    pub async fn set_appearance(
+        &self,
+        id: AccountId,
+        appearance: &AccountAppearance,
+    ) -> Result<(), LifecycleError> {
+        let _commit = self.commit.lock().await;
+        self.acknowledged_account(id).await?;
+        self.persistence.update_appearance(id, appearance).await?;
+        self.show_stored(id).await?;
+        Ok(())
+    }
+
+    /// Stores the person's order of accounts. `order` lists every connected account
+    /// exactly once, first account first.
+    ///
+    /// # Errors
+    /// Returns `OrderInvalid` when `order` omits, repeats or invents an account.
+    pub async fn reorder(&self, order: &[AccountId]) -> Result<(), LifecycleError> {
+        let _commit = self.commit.lock().await;
+        self.persistence.reorder_accounts(order).await?;
+        for record in self.persistence.accounts().await? {
+            if record.authentication != StoredAuthentication::Pending {
+                self.status
+                    .show(&record, self.status.credentials_unavailable(record.id));
+            }
+        }
         Ok(())
     }
 

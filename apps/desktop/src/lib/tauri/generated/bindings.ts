@@ -48,6 +48,10 @@ export const commands = {
 	disconnectAccount: (accountId: number, options?: InvokeOptions) => typedError<RemoteRevocation, AccountError>(__TAURI_INVOKE("disconnect_account", { accountId }, options)),
 	/**  Permanently removes the account. Destructive: the UI must confirm first. */
 	removeAccount: (accountId: number, options?: InvokeOptions) => typedError<RemoteRevocation, AccountError>(__TAURI_INVOKE("remove_account", { accountId }, options)),
+	/**  Replaces an account's name, color and icon. */
+	setAccountAppearance: (accountId: number, appearance: AccountAppearanceRequest, options?: InvokeOptions) => typedError<null, AccountError>(__TAURI_INVOKE("set_account_appearance", { accountId, appearance }, options)),
+	/**  Stores the person's order of accounts: every connected account once, first first. */
+	reorderAccounts: (order: number[], options?: InvokeOptions) => typedError<null, AccountError>(__TAURI_INVOKE("reorder_accounts", { order }, options)),
 	/**  Empty round trip: measures transport overhead without accessing mail. */
 	bridgePing: (options?: InvokeOptions) => __TAURI_INVOKE<void>("bridge_ping", undefined, options),
 	desktopSettings: (options?: InvokeOptions) => typedError<DesktopSettings_Serialize, IntegrationError>(__TAURI_INVOKE("desktop_settings", undefined, options)),
@@ -233,6 +237,20 @@ export const events = {
 /* Types */
 export type Account = Account_Serialize | Account_Deserialize;
 
+/**  How the person sees an account. The name is the person's own text: no `Debug`. */
+export type AccountAppearance = {
+	name: string,
+	color: AccountColor,
+	icon: AccountIcon,
+};
+
+/**  The person's edit of an account's appearance. The name is their own text: no `Debug`. */
+export type AccountAppearanceRequest = {
+	name: string,
+	color: AccountColor,
+	icon: AccountIcon,
+};
+
 /**  Work of one account that is stuck until the person decides. */
 export type AccountAttention = {
 	accountId: number,
@@ -244,7 +262,19 @@ export type AccountAttention = {
 	uncertainMessages: number,
 };
 
-export type AccountError = { kind: "accountNotFound" } | { kind: "identityMismatch" } | { kind: "authorizationDenied" } | { kind: "authorizationTimedOut" } | { kind: "authorizationCancelled" } | { kind: "providerUnavailable" } | { kind: "providerFailed" } | { kind: "credentialStoreUnavailable" } | { kind: "storageUnavailable" };
+/**  A swatch from the fixed account palette. */
+export type AccountColor = "red" | "blue" | "green" | "orange" | "purple" | "teal" | "pink" | "yellow" | "indigo" | "gray";
+
+export type AccountError = { kind: "accountNotFound" } | { kind: "identityMismatch" } | { kind: "authorizationDenied" } | { kind: "authorizationTimedOut" } | { kind: "authorizationCancelled" } | { kind: "providerUnavailable" } | { kind: "providerFailed" } | { kind: "credentialStoreUnavailable" } | { kind: "storageUnavailable" } | 
+/**  The account name is empty, too long or has control characters. */
+{ kind: "nameInvalid" } | 
+/**  Another account already has this name. */
+{ kind: "nameTaken" } | 
+/**  The order did not list every connected account exactly once. */
+{ kind: "orderInvalid" };
+
+/**  The provider's logo, or one icon of the curated set. */
+export type AccountIcon = "provider" | "briefcase" | "home" | "heart" | "star" | "user" | "users" | "building" | "graduation" | "shopping" | "code" | "game" | "music" | "camera" | "plane" | "car" | "book" | "coffee" | "rocket" | "shield" | "globe" | "wallet" | "gift" | "leaf" | "bolt";
 
 export type AccountStatus = AccountStatus_Serialize | AccountStatus_Deserialize;
 
@@ -261,6 +291,12 @@ export type AccountStatus_Deserialize = {
 	 */
 	lastSyncedAt?: string | null,
 	remoteRevocationPending: boolean,
+	appearance: AccountAppearance,
+	/**
+	 *  Unix milliseconds of the first connection, as a string to preserve the integer;
+	 *  `null` for accounts connected before it was recorded.
+	 */
+	connectedAt?: string | null,
 };
 
 export type AccountStatus_Serialize = {
@@ -276,6 +312,12 @@ export type AccountStatus_Serialize = {
 	 */
 	lastSyncedAt: string | null,
 	remoteRevocationPending: boolean,
+	appearance: AccountAppearance,
+	/**
+	 *  Unix milliseconds of the first connection, as a string to preserve the integer;
+	 *  `null` for accounts connected before it was recorded.
+	 */
+	connectedAt: string | null,
 };
 
 export type Account_Deserialize = {
@@ -294,6 +336,8 @@ export type Account_Deserialize = {
 	 *  be opened (a failed migration above all). `null` when it works.
 	 */
 	storageIssue?: StorageIssue | null,
+	/**  The person's name, color and icon for the account. */
+	appearance: AccountAppearance,
 };
 
 export type Account_Serialize = {
@@ -312,6 +356,8 @@ export type Account_Serialize = {
 	 *  be opened (a failed migration above all). `null` when it works.
 	 */
 	storageIssue: StorageIssue | null,
+	/**  The person's name, color and icon for the account. */
+	appearance: AccountAppearance,
 };
 
 export type AddDraftAttachmentRequest = {

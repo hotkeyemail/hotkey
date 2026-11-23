@@ -5,15 +5,19 @@
 //! The host owns interaction, credential configuration, and process shutdown.
 
 mod accounts;
+mod appearance;
 mod persistence;
 
 #[cfg(unix)]
 pub use accounts::DevelopmentCredentialStore;
 pub use accounts::{
-    AccountLifecycle, AuthorizationRequest, AuthorizedAccount, CredentialStore,
-    CredentialStoreError, Credentials, GoogleProvider, IdentityProvider, KeychainCredentialStore,
-    LifecycleConfig, LifecycleError, ProviderError, ProviderFuture, Secret, StatusHub,
-    StatusSnapshot, UnavailableProvider,
+    AccountLifecycle, AccountPresentation, AuthorizationRequest, AuthorizedAccount,
+    CredentialStore, CredentialStoreError, Credentials, GoogleProvider, IdentityProvider,
+    KeychainCredentialStore, LifecycleConfig, LifecycleError, ProviderError, ProviderFuture,
+    Secret, StatusHub, StatusSnapshot, UnavailableProvider,
+};
+pub use appearance::{
+    AccountAppearance, AccountColor, AccountIcon, AppearanceError, MAX_NAME_CHARS, ProviderKind,
 };
 pub use hotkey_engine as engine;
 

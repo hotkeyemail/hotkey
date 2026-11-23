@@ -9,11 +9,14 @@ use hotkey_engine::{
 };
 use std::collections::BTreeMap;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::{State, ipc::Channel};
 
-use hotkey_mail::{LifecycleError, MailRuntime, StatusSnapshot as EngineSnapshot};
+use hotkey_mail::{
+    AccountAppearance as MailAppearance, AccountColor as MailColor, AccountIcon as MailIcon,
+    AccountPresentation, LifecycleError, MailRuntime, StatusSnapshot as EngineSnapshot,
+};
 use std::sync::Arc;
 
 #[derive(Debug, Clone, Copy, Serialize, Type)]
@@ -65,6 +68,78 @@ impl From<hotkey_engine::SyncActivity> for SyncActivity {
     }
 }
 
+/// Declares an enum of storage keys with conversions to and from the mail crate's own.
+macro_rules! keyed {
+    ($(#[$meta:meta])* $name:ident <-> $mail:ident { $($variant:ident),+ $(,)? }) => {
+        $(#[$meta])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+        #[serde(rename_all = "camelCase")]
+        pub enum $name {
+            $($variant),+
+        }
+
+        impl From<$mail> for $name {
+            fn from(value: $mail) -> Self {
+                match value {
+                    $($mail::$variant => Self::$variant),+
+                }
+            }
+        }
+
+        impl From<$name> for $mail {
+            fn from(value: $name) -> Self {
+                match value {
+                    $($name::$variant => Self::$variant),+
+                }
+            }
+        }
+    };
+}
+
+keyed! {
+    /// A swatch from the fixed account palette.
+    AccountColor <-> MailColor {
+        Red, Blue, Green, Orange, Purple, Teal, Pink, Yellow, Indigo, Gray,
+    }
+}
+
+keyed! {
+    /// The provider's logo, or one icon of the curated set.
+    AccountIcon <-> MailIcon {
+        Provider, Briefcase, Home, Heart, Star, User, Users, Building, Graduation, Shopping,
+        Code, Game, Music, Camera, Plane, Car, Book, Coffee, Rocket, Shield, Globe, Wallet,
+        Gift, Leaf, Bolt,
+    }
+}
+
+/// How the person sees an account. The name is the person's own text: no `Debug`.
+#[derive(Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountAppearance {
+    name: String,
+    color: AccountColor,
+    icon: AccountIcon,
+}
+
+impl From<&MailAppearance> for AccountAppearance {
+    fn from(appearance: &MailAppearance) -> Self {
+        Self {
+            name: appearance.name().to_owned(),
+            color: appearance.color().into(),
+            icon: appearance.icon().into(),
+        }
+    }
+}
+
+/// The person's edit of an account's appearance. The name is their own text: no `Debug`.
+#[derive(Deserialize, Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AccountAppearanceRequest {
+    name: String,
+    color: AccountColor,
+    icon: AccountIcon,
+}
+
 #[derive(Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct AccountStatus {
@@ -78,6 +153,10 @@ pub struct AccountStatus {
     /// preserve the integer; `null` before the first pass completes.
     last_synced_at: Option<String>,
     remote_revocation_pending: bool,
+    appearance: AccountAppearance,
+    /// Unix milliseconds of the first connection, as a string to preserve the integer;
+    /// `null` for accounts connected before it was recorded.
+    connected_at: Option<String>,
 }
 
 #[derive(Serialize, Type)]
@@ -110,6 +189,12 @@ pub enum AccountError {
     ProviderFailed,
     CredentialStoreUnavailable,
     StorageUnavailable,
+    /// The account name is empty, too long or has control characters.
+    NameInvalid,
+    /// Another account already has this name.
+    NameTaken,
+    /// The order did not list every connected account exactly once.
+    OrderInvalid,
 }
 
 impl From<engine::Authentication> for Authentication {
@@ -134,9 +219,11 @@ impl From<engine::Connection> for Connection {
     }
 }
 
-impl From<&engine::AccountStatus> for AccountStatus {
-    fn from(status: &engine::AccountStatus) -> Self {
+impl AccountStatus {
+    fn new(status: &engine::AccountStatus, presentation: &AccountPresentation) -> Self {
         Self {
+            appearance: (&presentation.appearance).into(),
+            connected_at: presentation.connected_at.map(|moment| moment.to_string()),
             id: status.id.0,
             email: status.email.clone(),
             authentication: status.authentication.into(),
@@ -155,7 +242,13 @@ impl From<&EngineSnapshot> for StatusSnapshot {
             // IPC numbers are 32-bit. Saturating would only stall stale-update
             // detection after four billion changes in one session.
             revision: u32::try_from(snapshot.revision).unwrap_or(u32::MAX),
-            accounts: snapshot.accounts.iter().map(AccountStatus::from).collect(),
+            // The hub publishes both lists in the same order, one entry per account.
+            accounts: snapshot
+                .accounts
+                .iter()
+                .zip(&snapshot.presentations)
+                .map(|(status, presentation)| AccountStatus::new(status, presentation))
+                .collect(),
             new_account_attempt_active: snapshot.new_account_attempt_active,
         }
     }
@@ -183,6 +276,9 @@ impl From<LifecycleError> for AccountError {
             LifecycleError::ProviderFailed => Self::ProviderFailed,
             LifecycleError::CredentialStoreUnavailable => Self::CredentialStoreUnavailable,
             LifecycleError::StorageUnavailable => Self::StorageUnavailable,
+            LifecycleError::NameInvalid => Self::NameInvalid,
+            LifecycleError::NameTaken => Self::NameTaken,
+            LifecycleError::OrderInvalid => Self::OrderInvalid,
         }
     }
 }
@@ -327,6 +423,38 @@ pub async fn remove_account(
     Ok(mail.accounts().remove(AccountId(account_id)).await?.into())
 }
 
+/// Replaces an account's name, color and icon.
+#[tauri::command]
+#[specta::specta]
+pub async fn set_account_appearance(
+    account_id: u32,
+    appearance: AccountAppearanceRequest,
+    mail: State<'_, Arc<MailRuntime>>,
+) -> Result<(), AccountError> {
+    let appearance = MailAppearance::new(
+        &appearance.name,
+        appearance.color.into(),
+        appearance.icon.into(),
+    )
+    .map_err(|_| AccountError::NameInvalid)?;
+    mail.accounts()
+        .set_appearance(AccountId(account_id), &appearance)
+        .await?;
+    Ok(())
+}
+
+/// Stores the person's order of accounts: every connected account once, first first.
+#[tauri::command]
+#[specta::specta]
+pub async fn reorder_accounts(
+    order: Vec<u32>,
+    mail: State<'_, Arc<MailRuntime>>,
+) -> Result<(), AccountError> {
+    let order: Vec<AccountId> = order.into_iter().map(AccountId).collect();
+    mail.accounts().reorder(&order).await?;
+    Ok(())
+}
+
 /// Local work that removing an account would destroy.
 #[derive(Serialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -377,6 +505,7 @@ mod tests {
         let (hub, _) = tokio::sync::watch::channel(HubSnapshot {
             revision: 0,
             accounts: Vec::new(),
+            presentations: Vec::new(),
             new_account_attempt_active: false,
         });
         let watchers = StatusWatchers::default();

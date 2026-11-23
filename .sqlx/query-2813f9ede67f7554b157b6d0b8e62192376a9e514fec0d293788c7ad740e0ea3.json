@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "INSERT INTO accounts(identity_issuer, identity_subject, email, state)\n               VALUES (?, ?, ?, 'pending') RETURNING id AS \"id!\"",
+  "query": "SELECT id AS \"id!\" FROM accounts WHERE state != 'pending'",
   "describe": {
     "columns": [
       {
@@ -16,11 +16,11 @@
       }
     ],
     "parameters": {
-      "Right": 3
+      "Right": 0
     },
     "nullable": [
       false
     ]
   },
-  "hash": "30dec2e1d6ad9bf9619e7b204ccfa4e249365d32afcf5850bec60317d1a04c1c"
+  "hash": "2813f9ede67f7554b157b6d0b8e62192376a9e514fec0d293788c7ad740e0ea3"
 }

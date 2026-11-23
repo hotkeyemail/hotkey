@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id!\", identity_issuer, identity_subject, email, state,\n                      remote_revocation_pending\n               FROM accounts WHERE identity_issuer = ? AND identity_subject = ?",
+  "query": "SELECT id AS \"id!\", identity_issuer, identity_subject, email, state,\n                      remote_revocation_pending, name, color, icon, position, connected_at\n               FROM accounts ORDER BY position, id",
   "describe": {
     "columns": [
       {
@@ -68,10 +68,65 @@
             "name": "remote_revocation_pending"
           }
         }
+      },
+      {
+        "name": "name",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "color",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "color"
+          }
+        }
+      },
+      {
+        "name": "icon",
+        "ordinal": 8,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "icon"
+          }
+        }
+      },
+      {
+        "name": "position",
+        "ordinal": 9,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "position"
+          }
+        }
+      },
+      {
+        "name": "connected_at",
+        "ordinal": 10,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "connected_at"
+          }
+        }
       }
     ],
     "parameters": {
-      "Right": 2
+      "Right": 0
     },
     "nullable": [
       false,
@@ -79,8 +134,13 @@
       false,
       false,
       false,
-      false
+      false,
+      true,
+      true,
+      true,
+      true,
+      true
     ]
   },
-  "hash": "e573f70df67b37f281a7f2a443785637cc5fa47b1af720513d8cd8432b75456b"
+  "hash": "d724cd8e1f0f5c921b550346a0a1e04065d080452c19ad018a2f266e8d616e2f"
 }

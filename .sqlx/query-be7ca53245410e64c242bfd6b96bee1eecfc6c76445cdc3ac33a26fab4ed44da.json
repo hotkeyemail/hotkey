@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE accounts\n             SET state = 'authenticated', email = ?, remote_revocation_pending = 0,\n                 connected_at = COALESCE(connected_at, ?)\n             WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "be7ca53245410e64c242bfd6b96bee1eecfc6c76445cdc3ac33a26fab4ed44da"
+}

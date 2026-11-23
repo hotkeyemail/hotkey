@@ -49,6 +49,8 @@ pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             account_management::cancel_connect_account,
             account_management::disconnect_account,
             account_management::remove_account,
+            account_management::set_account_appearance,
+            account_management::reorder_accounts,
             developer::bridge_ping,
             desktop_integration::desktop_settings,
             desktop_integration::set_launch_at_login,
