@@ -42,9 +42,7 @@ export function setAccountScope(queryClient: QueryClient, accountId: number | nu
   );
   const restoreStored = () =>
     queryClient.invalidateQueries({ queryKey: preferencesQuery.queryKey, refetchType: "all" });
-  void settleCommand(commands.setLastViewedAccount(accountId))
-    .then((result) => (result.status === "error" ? restoreStored() : undefined))
-    .catch(restoreStored);
+  void settleCommand(commands.setLastViewedAccount(accountId)).then(restoreStored, restoreStored);
 }
 
 /** What the address says about the view: the pieces that name a mailbox, folder or merged list. */
