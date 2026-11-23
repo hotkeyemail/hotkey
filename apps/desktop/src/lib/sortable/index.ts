@@ -17,12 +17,25 @@ import {
 /** The new place of an item moved from `from` to `to`. */
 export function moveItem<T>(items: readonly T[], from: number, to: number): T[] {
   const next = [...items];
-  const [item] = next.splice(from, 1);
-  if (item === undefined) {
+  if (from < 0 || from >= items.length) {
     return next;
   }
-  next.splice(Math.max(0, Math.min(to, next.length)), 0, item);
+  const moved = next.splice(from, 1);
+  next.splice(Math.max(0, Math.min(to, next.length)), 0, ...moved);
   return next;
+}
+
+/** Cancel a drop when the measured list changed instead of submitting an incomplete order. */
+export function dropOrder(
+  before: readonly number[],
+  current: readonly number[],
+  id: number,
+  to: number,
+): number[] | null {
+  if (before.length !== current.length || before.some((item, index) => item !== current[index])) {
+    return null;
+  }
+  return moveItem(current, current.indexOf(id), to);
 }
 
 export type ItemBox = { top: number; height: number };
@@ -136,6 +149,8 @@ type Options = {
 /** The state and props to make a list sortable; see the module comment for the interactions. */
 export function useSortableList({ ids, label, onReorder }: Options) {
   const container = useRef<HTMLElement | null>(null);
+  const latest = useRef({ ids, label, onReorder });
+  latest.current = { ids, label, onReorder };
   const [drag, setDrag] = useState<Drag | null>(null);
   // The order while an item is held with the keyboard.
   const [held, setHeld] = useState<{ id: number; order: number[]; from: number[] } | null>(null);
@@ -157,13 +172,19 @@ export function useSortableList({ ids, label, onReorder }: Options) {
     drag && draggedIndex !== -1 ? targetIndex(drag.boxes, draggedIndex, drag.offset) : -1;
   const step = drag ? dragLayout(drag.boxes, draggedIndex, target).step : 0;
 
-  function finishDrop(id: number, order: number[]) {
+  function finishDrop(id: number, before: readonly number[], to: number) {
     settling.current = null;
     setDrag(null);
-    if (order.some((item, index) => item !== ids[index])) {
-      onReorder(order);
+    const current = latest.current;
+    const order = dropOrder(before, current.ids, id, to);
+    if (order === null) {
+      setAnnouncement("Move cancelled because the account list changed.");
+      return;
+    }
+    if (order.some((item, index) => item !== current.ids[index])) {
+      current.onReorder(order);
       setAnnouncement(
-        `${label(id)} moved to position ${order.indexOf(id) + 1} of ${order.length}.`,
+        `${current.label(id)} moved to position ${order.indexOf(id) + 1} of ${order.length}.`,
       );
     }
   }
@@ -203,10 +224,7 @@ export function useSortableList({ ids, label, onReorder }: Options) {
       const to = cancelled ? from : targetIndex(started.boxes, from, offset);
       const settleOffset = dragLayout(started.boxes, from, to).offset;
       setDrag({ ...started, offset, settledTo: settleOffset });
-      settling.current = setTimeout(
-        () => finishDrop(id, moveItem(ids, from, to)),
-        SETTLE_MILLISECONDS,
-      );
+      settling.current = setTimeout(() => finishDrop(id, ids, to), SETTLE_MILLISECONDS);
     };
     handle.addEventListener("pointermove", move);
     handle.addEventListener("pointerup", up);
@@ -241,8 +259,13 @@ export function useSortableList({ ids, label, onReorder }: Options) {
     } else if (event.key === " " || event.key === "Enter") {
       event.preventDefault();
       setHeld(null);
-      if (held.order.some((item, i) => item !== held.from[i])) {
-        onReorder(held.order);
+      const order = dropOrder(held.from, ids, id, held.order.indexOf(id));
+      if (order === null) {
+        setAnnouncement("Move cancelled because the account list changed.");
+        return;
+      }
+      if (order.some((item, i) => item !== ids[i])) {
+        onReorder(order);
       }
       setAnnouncement(`${label(id)} dropped, position ${position(held.order)}.`);
     } else if (event.key === "Escape") {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { dragLayout, moveItem, shiftOf, targetIndex } from "./index";
+import { dragLayout, dropOrder, moveItem, shiftOf, targetIndex } from "./index";
 
 const boxes = [0, 1, 2, 3].map((index) => ({ top: index * 50, height: 40 }));
 
@@ -57,4 +57,15 @@ it("moves a tall card past a short card by the short height while displacing its
   expect(shiftOf(2, 1, 2, dragLayout(varied, 1, 2).step)).toBe(-210);
   expect(dragLayout(varied, 1, 0)).toEqual({ step: 210, offset: -90 });
   expect(dragLayout(varied, 2, 0)).toEqual({ step: 90, offset: -300 });
+});
+
+it("preserves undefined values and ignores missing sources", () => {
+  expect(moveItem([undefined, 1], 0, 1)).toEqual([1, undefined]);
+  expect(moveItem([1, 2], -1, 0)).toEqual([1, 2]);
+});
+it("cancels a drop when account membership or order changes before settlement", () => {
+  expect(dropOrder([1, 2], [1, 2, 3], 1, 1)).toBeNull();
+  expect(dropOrder([1, 2], [1], 1, 1)).toBeNull();
+  expect(dropOrder([1, 2], [2, 1], 1, 1)).toBeNull();
+  expect(dropOrder([1, 2], [1, 2], 1, 1)).toEqual([2, 1]);
 });
