@@ -39,7 +39,7 @@ async function showMailboxes(queryClient: ReturnType<typeof createQueryClient>) 
 }
 
 test("creating a folder asks Rust and then reads the account's mailboxes again", async () => {
-  handle = async (command) => (command === "create_label" ? 12 : []);
+  handle = async (command) => (command === "create_folder" ? 12 : []);
   const queryClient = createQueryClient();
   const unsubscribe = await showMailboxes(queryClient);
 
@@ -52,7 +52,7 @@ test("creating a folder asks Rust and then reads the account's mailboxes again",
   unsubscribe();
 
   expect(created).toBe(12);
-  expect(calls).toEqual(["create_label", "mailboxes"]);
+  expect(calls).toEqual(["create_folder", "mailboxes"]);
   expect(requests[0]).toEqual({ request: { accountId: 1, name: "Receipts" } });
 });
 
@@ -72,15 +72,15 @@ test("renaming and deleting send the mailbox and refresh the list", async () => 
   });
   unsubscribe();
 
-  expect(calls).toEqual(["rename_label", "mailboxes", "delete_label", "mailboxes"]);
+  expect(calls).toEqual(["rename_folder", "mailboxes", "delete_folder", "mailboxes"]);
   expect(requests[0]).toEqual({ request: { accountId: 1, mailboxId: 7, name: "Invoices" } });
   expect(requests[2]).toEqual({ accountId: 1, mailboxId: 7 });
 });
 
-test("a refused or unreachable label change is explained and the list is still re-read", async () => {
+test("a refused or unreachable folder change is explained and the list is still re-read", async () => {
   handle = async (command) => {
-    if (command === "create_label") {
-      throw { kind: "labelRejected" };
+    if (command === "create_folder") {
+      throw { kind: "folderRejected" };
     }
     return [];
   };
@@ -92,7 +92,70 @@ test("a refused or unreachable label change is explained and the list is still r
     .catch((error: unknown) => error);
   unsubscribe();
 
-  expect(describeError(failure)).toContain("label name cannot be used");
-  expect(calls).toEqual(["create_label", "mailboxes"]);
+  expect(describeError(failure)).toContain("folder name cannot be used");
+  expect(calls).toEqual(["create_folder", "mailboxes"]);
   expect(describeError({ kind: "providerUnreachable" })).toContain("nothing was changed");
+});
+
+const { buildFolderTree } = await import("../folders");
+const { deletionOrder, folderManagementUnavailable, renamedFolders } = await import("./index");
+
+function labelNamed(id: number, name: string) {
+  return { id, name, role: null, kind: { kind: "label" as const }, color: null };
+}
+
+test("renaming a folder renames the folders below it and keeps the rest of their paths", () => {
+  const tree = buildFolderTree([
+    labelNamed(1, "Clients"),
+    labelNamed(2, "Clients/Acme"),
+    labelNamed(3, "Clients/Acme/Invoices"),
+    labelNamed(4, "Other"),
+  ]);
+  const clients = tree.find((node) => node.name === "Clients");
+  expect(renamedFolders(clients as never, "Customers")).toEqual([
+    { mailboxId: 1, name: "Customers" },
+    { mailboxId: 2, name: "Customers/Acme" },
+    { mailboxId: 3, name: "Customers/Acme/Invoices" },
+  ]);
+  const acme = clients?.children[0];
+  expect(renamedFolders(acme as never, "Beta")).toEqual([
+    { mailboxId: 2, name: "Clients/Beta" },
+    { mailboxId: 3, name: "Clients/Beta/Invoices" },
+  ]);
+});
+
+test("a folder that exists only as a parent has nothing of its own to rename or delete", () => {
+  const tree = buildFolderTree([labelNamed(5, "Work/Reports")]);
+  const work = tree[0];
+  expect(work?.mailbox).toBeNull();
+  expect(renamedFolders(work as never, "Jobs")).toEqual([{ mailboxId: 5, name: "Jobs/Reports" }]);
+  expect(deletionOrder(work as never)).toEqual([5]);
+});
+
+test("deleting starts with the deepest folder", () => {
+  const tree = buildFolderTree([
+    labelNamed(1, "A"),
+    labelNamed(2, "A/B"),
+    labelNamed(3, "A/B/C"),
+    labelNamed(4, "A/D"),
+  ]);
+  const order = deletionOrder(tree[0] as never);
+  expect(order[0]).toBe(3);
+  expect(order.at(-1)).toBe(1);
+  expect(new Set(order)).toEqual(new Set([1, 2, 3, 4]));
+});
+
+test("folders can be changed only for a connected, online account that can organize", () => {
+  const status = (authentication: string, connection = "online") =>
+    ({ authentication, connection }) as never;
+  expect(folderManagementUnavailable("Work", true, status("authenticated"))).toBeUndefined();
+  expect(folderManagementUnavailable("Work", false, status("authenticated"))).toContain("cannot");
+  expect(folderManagementUnavailable("Work", true, status("disconnected"))).toContain("Connect");
+  expect(folderManagementUnavailable("Work", true, status("reconnectRequired"))).toContain(
+    "Reconnect",
+  );
+  expect(folderManagementUnavailable("Work", true, status("authenticated", "offline"))).toContain(
+    "offline",
+  );
+  expect(folderManagementUnavailable("Work", true, undefined)).toContain("Connect");
 });

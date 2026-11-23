@@ -128,11 +128,11 @@ export const commands = {
 	removeDraftAttachment: (accountId: number, draftId: string, attachmentId: string, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("remove_draft_attachment", { accountId, draftId, attachmentId }, options)),
 	mailboxes: (accountId: number, options?: InvokeOptions) => typedError<Mailbox_Serialize[], CommandError>(__TAURI_INVOKE("mailboxes", { accountId }, options)),
 	mailboxPage: (request: MailboxPageRequest, options?: InvokeOptions) => typedError<Page_Serialize, CommandError>(__TAURI_INVOKE("mailbox_page", { request }, options)),
-	/**  Creates a label and returns its mailbox ID. */
-	createLabel: (request: CreateLabelRequest, options?: InvokeOptions) => typedError<number, CommandError>(__TAURI_INVOKE("create_label", { request }, options)),
-	renameLabel: (request: RenameLabelRequest, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("rename_label", { request }, options)),
-	/**  Deletes a label. The messages that carried it are kept. */
-	deleteLabel: (accountId: number, mailboxId: number, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("delete_label", { accountId, mailboxId }, options)),
+	/**  Creates a folder and returns its mailbox ID. */
+	createFolder: (request: CreateFolderRequest, options?: InvokeOptions) => typedError<number, CommandError>(__TAURI_INVOKE("create_folder", { request }, options)),
+	renameFolder: (request: RenameFolderRequest, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("rename_folder", { request }, options)),
+	/**  Deletes a folder. Its messages are kept. */
+	deleteFolder: (accountId: number, mailboxId: number, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("delete_folder", { accountId, mailboxId }, options)),
 	organizeMessage: (request: OrganizeRequest, options?: InvokeOptions) => typedError<OrganizeOutcome, CommandError>(__TAURI_INVOKE("organize_message", { request }, options)),
 	mailOutbox: (accountId: number, before: string | null, options?: InvokeOptions) => typedError<OutboxPage_Serialize, CommandError>(__TAURI_INVOKE("mail_outbox", { accountId, before }, options)),
 	resolveMailOperation: (accountId: number, operationId: string, resolution: OutboxResolution, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("resolve_mail_operation", { accountId, operationId, resolution }, options)),
@@ -335,7 +335,7 @@ export type Account_Deserialize = {
 	 *  A message can carry several labels at once, and can be starred or labelled.
 	 *  Folder providers keep each message in exactly one folder.
 	 */
-	supportsLabels: boolean,
+	supportsStars: boolean,
 	/**
 	 *  Why the account's mail cannot be read or saved, when its database could not
 	 *  be opened (a failed migration above all). `null` when it works.
@@ -355,7 +355,7 @@ export type Account_Serialize = {
 	 *  A message can carry several labels at once, and can be starred or labelled.
 	 *  Folder providers keep each message in exactly one folder.
 	 */
-	supportsLabels: boolean,
+	supportsStars: boolean,
 	/**
 	 *  Why the account's mail cannot be read or saved, when its database could not
 	 *  be opened (a failed migration above all). `null` when it works.
@@ -425,7 +425,7 @@ export type CommandError = { kind: "invalidPage" } |
 /**  The provider could not be reached for a change that cannot wait in the queue. */
 { kind: "providerUnreachable" } | 
 /**  A label name or label the provider or the engine will not accept. */
-{ kind: "labelRejected" } | 
+{ kind: "folderRejected" } | 
 /**  The message has no complete raw copy to export. */
 { kind: "rawCopyUnavailable" } | { kind: "attachmentNotFound" } | 
 /**  The attachment is larger than the limit for one file. */
@@ -648,8 +648,8 @@ export type Conversation_Serialize = {
 	latest: Message_Serialize,
 };
 
-/**  A label name is the person's own text: no `Debug`. */
-export type CreateLabelRequest = {
+/**  A folder name is the person's own text: no `Debug`. */
+export type CreateFolderRequest = {
 	accountId: number,
 	name: string,
 };
@@ -1239,7 +1239,7 @@ export type RemoteRevocation = "notNeeded" | "revoked" |
 /**  The provider could not be told; the grant may remain active there. */
 "failed";
 
-export type RenameLabelRequest = {
+export type RenameFolderRequest = {
 	accountId: number,
 	mailboxId: number,
 	name: string,

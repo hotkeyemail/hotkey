@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { resolveScope } from "../../lib/account-scope";
 import {
   COMPOSER_UNSAVED_MESSAGE,
   type ComposerSnapshot,
@@ -36,6 +37,7 @@ import type {
   ReplyMode,
 } from "../../lib/tauri/generated/bindings";
 import { observeUpdateRestart } from "../../lib/updater";
+import { readViewedAccount } from "../../lib/viewed-account";
 import { useUiPreferences } from "../ui-preferences";
 
 const appRoute = getRouteApi("/_app");
@@ -111,7 +113,18 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
   const { accounts } = useAccounts();
   const takeBackMessage = useTakeBack();
   const discardStoredDraft = useDiscardDraft();
-  const viewedAccountId = appRoute.useSearch().account ?? accounts[0]?.id ?? null;
+  // A new message goes out from the account named in the address, else the one the sidebar is
+  // filtered to, else the one viewed last, else the first. The composer's From field changes it.
+  const accountScope = resolveScope(
+    accounts.map((item) => item.id),
+    ui.stored.values.lastViewedAccountId,
+  );
+  const viewedAccountId =
+    appRoute.useSearch().account ??
+    (accountScope.kind === "account" ? accountScope.accountId : null) ??
+    readViewedAccount(queryClient) ??
+    accounts[0]?.id ??
+    null;
   const [composer, setComposer] = useState<ComposerSnapshot | null>(null);
   const [tracked, setTracked] = useState<TrackedMessage | null>(null);
 

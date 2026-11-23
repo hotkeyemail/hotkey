@@ -8,7 +8,12 @@ import {
 import type { AccountScope } from "../../lib/account-scope";
 import type { ListEntry, Listing } from "../../lib/conversations";
 import { describeSearchCoverage, MAX_SEARCH_TEXT_LENGTH, useSearchDraft } from "../../lib/search";
-import type { Account, MailboxStarColor } from "../../lib/tauri/generated/bindings";
+import type {
+  Account,
+  AccountAppearance,
+  MailboxStarColor,
+} from "../../lib/tauri/generated/bindings";
+import { AccountDot } from "../account-mark";
 import { useShortcuts } from "../shortcuts/provider";
 import { MailboxHeading, type TitleLook } from "./heading";
 import { messageTime, senderName } from "./presentation";
@@ -33,6 +38,8 @@ type MailboxProps = {
   selected: ListEntry | undefined;
   /** Names the account of a row. Given only where rows of several accounts are mixed. */
   accountLabelFor?: (accountId: number) => string | undefined;
+  /** The color and icon of a row's account, drawn as a dot beside its name. */
+  accountAppearanceFor?: (accountId: number) => AccountAppearance | undefined;
   /** The color of a row's star, when the message carries a colored star. */
   starColorFor?: (entry: ListEntry) => MailboxStarColor | undefined;
   /** Why search is unavailable in this view, if it is. */
@@ -72,6 +79,7 @@ export function Mailbox({
   entries,
   selected,
   accountLabelFor,
+  accountAppearanceFor,
   starColorFor,
   searchUnavailable,
   searchText,
@@ -228,6 +236,7 @@ export function Mailbox({
               key={entry.key}
               entry={entry}
               accountLabel={accountLabelFor?.(entry.accountId)}
+              accountAppearance={accountAppearanceFor?.(entry.accountId)}
               starColor={starColorFor?.(entry)}
               selected={entry.key === selected?.key}
               select={setSelectedKey}
@@ -250,6 +259,7 @@ type MessageRowProps = {
   entry: ListEntry;
   /** The account's name, when rows of several accounts share the list. */
   accountLabel: string | undefined;
+  accountAppearance: AccountAppearance | undefined;
   /** The color of the message's star; a plain star when absent. */
   starColor: MailboxStarColor | undefined;
   selected: boolean;
@@ -261,7 +271,14 @@ type MessageRowProps = {
  * so the unread, starred and message-count states are spoken as words rather than shown only
  * as a dot, an icon and a number. The row shows the conversation's newest message.
  */
-function MessageRow({ entry, accountLabel, starColor, selected, select }: MessageRowProps) {
+function MessageRow({
+  entry,
+  accountLabel,
+  accountAppearance,
+  starColor,
+  selected,
+  select,
+}: MessageRowProps) {
   const item = entry.message;
   const unread = entry.unreadCount > 0;
   function selectFromKeyboard(event: React.KeyboardEvent<HTMLDivElement>) {
@@ -292,7 +309,8 @@ function MessageRow({ entry, accountLabel, starColor, selected, select }: Messag
           </span>
         )}
         {accountLabel && (
-          <span className="row-account">
+          <span className="row-account" title={accountLabel}>
+            {accountAppearance && <AccountDot appearance={accountAppearance} />}
             <span className="sr-only">Account </span>
             {accountLabel}
           </span>

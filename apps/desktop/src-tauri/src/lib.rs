@@ -10,7 +10,7 @@ mod conversations;
 mod desktop_integration;
 mod developer;
 mod drafts;
-mod labels;
+mod folder_management;
 mod mailboxes;
 mod message;
 mod organize;
@@ -85,9 +85,9 @@ pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             attachments::remove_draft_attachment,
             mailboxes::mailboxes,
             mailboxes::mailbox_page,
-            labels::create_label,
-            labels::rename_label,
-            labels::delete_label,
+            folder_management::create_folder,
+            folder_management::rename_folder,
+            folder_management::delete_folder,
             organize::organize_message,
             outbox::mail_outbox,
             outbox::resolve_mail_operation,

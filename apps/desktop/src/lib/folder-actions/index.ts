@@ -5,8 +5,9 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { describeCommandError } from "../error";
+import { type FolderNode, folderAndDescendants } from "../folders";
 import { mailKeys } from "../mail";
-import { commands } from "../tauri/generated/bindings";
+import { type AccountStatus, commands } from "../tauri/generated/bindings";
 import { readCommand } from "../tauri/result";
 
 /**
@@ -33,7 +34,7 @@ export function createFolderMutation(
   queryClient: QueryClient,
 ): MutationOptions<number, Error, CreateFolderRequest> {
   return {
-    mutationFn: (request) => readCommand(commands.createLabel(request), describeCommandError),
+    mutationFn: (request) => readCommand(commands.createFolder(request), describeCommandError),
     onSettled: (_id, _error, { accountId }) => refreshAccount(queryClient, accountId),
   };
 }
@@ -42,7 +43,7 @@ export function renameFolderMutation(
   queryClient: QueryClient,
 ): MutationOptions<null, Error, RenameFolderRequest> {
   return {
-    mutationFn: (request) => readCommand(commands.renameLabel(request), describeCommandError),
+    mutationFn: (request) => readCommand(commands.renameFolder(request), describeCommandError),
     onSettled: (_result, _error, { accountId }) => refreshAccount(queryClient, accountId),
   };
 }
@@ -53,7 +54,7 @@ export function deleteFolderMutation(
 ): MutationOptions<null, Error, DeleteFolderRequest> {
   return {
     mutationFn: ({ accountId, mailboxId }) =>
-      readCommand(commands.deleteLabel(accountId, mailboxId), describeCommandError),
+      readCommand(commands.deleteFolder(accountId, mailboxId), describeCommandError),
     onSettled: (_result, _error, { accountId }) => refreshAccount(queryClient, accountId),
   };
 }
@@ -71,4 +72,88 @@ export function useRenameFolder() {
 export function useDeleteFolder() {
   const queryClient = useQueryClient();
   return useMutation(deleteFolderMutation(queryClient));
+}
+
+/** What a rename or delete changes: a folder of the tree and every folder below it. */
+export type FolderChange = { mailboxId: number; name: string };
+
+/**
+ * The new full name of a folder and of each folder below it that has a mailbox, parents first.
+ * Renaming `Clients` to `Customers` also renames `Clients/Acme`, so the tree stays together.
+ * A folder that exists only as the parent of others has nothing to rename.
+ */
+export function renamedFolders(node: FolderNode, newName: string): FolderChange[] {
+  const parent = node.path.includes("/") ? node.path.slice(0, node.path.lastIndexOf("/")) : "";
+  const renamedPath = parent === "" ? newName : `${parent}/${newName}`;
+  return folderAndDescendants(node).flatMap((folder) =>
+    folder.mailbox
+      ? [
+          {
+            mailboxId: folder.mailbox.id,
+            name: renamedPath + folder.path.slice(node.path.length),
+          },
+        ]
+      : [],
+  );
+}
+
+/** The mailboxes to delete for a folder and everything below it, deepest first. */
+export function deletionOrder(node: FolderNode): number[] {
+  return folderAndDescendants(node)
+    .filter((folder) => folder.mailbox !== null)
+    .sort((first, second) => second.path.split("/").length - first.path.split("/").length)
+    .map((folder) => (folder.mailbox as { id: number }).id);
+}
+
+/** Why folders of an account cannot be changed right now, or `undefined` when they can. */
+export function folderManagementUnavailable(
+  accountName: string,
+  canOrganize: boolean,
+  status: AccountStatus | undefined,
+): string | undefined {
+  if (!canOrganize) {
+    return `${accountName} cannot change folders.`;
+  }
+  if (!status || status.authentication === "disconnected") {
+    return `Connect ${accountName} to manage its folders.`;
+  }
+  if (status.authentication !== "authenticated") {
+    return `Reconnect ${accountName} to manage its folders.`;
+  }
+  if (status.connection === "offline") {
+    return `${accountName} is offline. Folders can be changed once it is back.`;
+  }
+  return undefined;
+}
+
+/**
+ * Renames a folder and the folders below it, one after another and parents first. If the
+ * provider refuses one, the rest are not tried, and the list is read again to show what changed.
+ */
+export function useRenameFolderTree() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ accountId, changes }: { accountId: number; changes: FolderChange[] }) => {
+      for (const change of changes) {
+        await readCommand(
+          commands.renameFolder({ accountId, mailboxId: change.mailboxId, name: change.name }),
+          describeCommandError,
+        );
+      }
+    },
+    onSettled: (_result, _error, { accountId }) => refreshAccount(queryClient, accountId),
+  });
+}
+
+/** Deletes a folder and the folders below it, deepest first. Mail is never deleted. */
+export function useDeleteFolderTree() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ accountId, mailboxIds }: { accountId: number; mailboxIds: number[] }) => {
+      for (const mailboxId of mailboxIds) {
+        await readCommand(commands.deleteFolder(accountId, mailboxId), describeCommandError);
+      }
+    },
+    onSettled: (_result, _error, { accountId }) => refreshAccount(queryClient, accountId),
+  });
 }

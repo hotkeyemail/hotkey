@@ -174,7 +174,7 @@ impl AccountStore {
     /// A label's provider reference, for a request to the provider. `None` when
     /// there is no such mailbox, it has a role or a kind (a provider's own mailbox,
     /// never a label the person manages) or it has no reference.
-    pub(crate) async fn label_reference(
+    pub(crate) async fn folder_reference(
         &self,
         mailbox: MailboxId,
     ) -> Result<Option<String>, StoreError> {
@@ -191,7 +191,7 @@ impl AccountStore {
 
     /// Whether a mailbox other than `except` already has this name, ignoring case:
     /// Gmail treats label names as case-insensitive.
-    pub(crate) async fn label_name_taken(
+    pub(crate) async fn folder_name_taken(
         &self,
         name: &str,
         except: Option<MailboxId>,
@@ -227,7 +227,7 @@ impl AccountStore {
     }
 
     /// Renames a label, and only a label.
-    pub(crate) async fn rename_label(
+    pub(crate) async fn rename_folder(
         &self,
         mailbox: MailboxId,
         name: &str,
@@ -265,7 +265,7 @@ impl AccountStore {
             if present.contains(&label.provider_ref) {
                 continue;
             }
-            self.delete_label(MailboxId(id_from_column(label.mailbox_id)?))
+            self.delete_folder(MailboxId(id_from_column(label.mailbox_id)?), None)
                 .await?;
             removed += 1;
         }
@@ -275,10 +275,29 @@ impl AccountStore {
     /// Removes a label and every use of it. Messages are untouched except that they
     /// no longer carry the label; queued changes that mention it are dropped,
     /// because the provider no longer has it.
-    pub(crate) async fn delete_label(&self, mailbox: MailboxId) -> Result<(), StoreError> {
+    ///
+    /// With `keep_in`, the messages that were only in this folder go there first, so a provider
+    /// that keeps each message in one folder never leaves one without a place.
+    pub(crate) async fn delete_folder(
+        &self,
+        mailbox: MailboxId,
+        keep_in: Option<MailboxId>,
+    ) -> Result<(), StoreError> {
         let mailbox_id = i64::from(mailbox.0);
         let mut guard = self.writer.lock().await;
         let mut transaction = open_writer(&mut guard)?.begin().await?;
+        if let Some(destination) = keep_in {
+            sqlx::query(
+                "INSERT OR IGNORE INTO message_mailboxes (message_id, mailbox_id)
+                 SELECT message_id, ?2 FROM message_mailboxes
+                 WHERE mailbox_id = ?1
+                   AND EXISTS (SELECT 1 FROM mailboxes WHERE mailbox_id = ?1 AND role IS NULL)",
+            )
+            .bind(mailbox_id)
+            .bind(i64::from(destination.0))
+            .execute(&mut *transaction)
+            .await?;
+        }
         sqlx::query!(
             "DELETE FROM message_mailboxes WHERE mailbox_id = ?1
              AND EXISTS (SELECT 1 FROM mailboxes WHERE mailbox_id = ?1 AND role IS NULL)",

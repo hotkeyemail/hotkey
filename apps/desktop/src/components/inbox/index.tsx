@@ -309,9 +309,13 @@ function Inbox({
     merged && accounts.length > 1
       ? (id: number) => accounts.find((item) => item.id === id)?.appearance.name
       : undefined;
+  const accountAppearanceFor =
+    merged && accounts.length > 1
+      ? (id: number) => accounts.find((item) => item.id === id)?.appearance
+      : undefined;
   const account = accounts.find((item) => item.id === selectedAccountId);
   const selectedMailboxes = useQuery(mailboxesQuery(selectedAccountId)).data ?? noMailboxes;
-  const labels = pickerFolders(selectedMailboxes);
+  const folders = pickerFolders(selectedMailboxes);
   // The color of each row's star comes from the colored-star labels of the row's own account.
   const rowAccounts = [...new Set(entries.map((entry) => entry.accountId))];
   const accountMailboxes = useQueries({
@@ -326,7 +330,7 @@ function Inbox({
   };
   const organizeMutation = useOrganizeMessage();
   const organizeThread = useOrganizeThread();
-  const createLabel = useCreateFolder();
+  const createFolder = useCreateFolder();
   // Not while only unread mail is listed: a conversation that left the list when it was read
   // would hand the selection to the next one, which would be read and vanish in turn.
   useMarkReadOnOpen(selected, Boolean(account?.canOrganize) && !unreadOnly);
@@ -348,9 +352,9 @@ function Inbox({
     organizeUnavailable = "This account does not support organizing messages.";
   }
   // Stars and labels are memberships of labelled mailboxes; folder accounts have no such thing yet.
-  let labelsUnavailable = organizeUnavailable;
-  if (labelsUnavailable === undefined && !account?.supportsLabels) {
-    labelsUnavailable = "Stars and labels are not available for this account yet.";
+  let starUnavailable = organizeUnavailable;
+  if (starUnavailable === undefined && !account?.supportsStars) {
+    starUnavailable = "Stars are not available for this account yet.";
   }
 
   // Spam is a mailbox the provider lists; without one a message cannot be reported.
@@ -461,23 +465,19 @@ function Inbox({
   // Creates a label for the open message's account and puts it on that message, so the
   // person's intent ("a new label for this one") takes one step. Resolves to an error
   // message, or null on success.
-  const createLabelFor = async (name: string): Promise<string | null> => {
+  const createFolderFor = async (name: string): Promise<string | null> => {
     try {
-      const mailboxId = await createLabel.mutateAsync({ accountId: selectedAccountId, name });
-      toggleLabel({ id: mailboxId, name: name.trim() }, true);
+      const mailboxId = await createFolder.mutateAsync({ accountId: selectedAccountId, name });
+      moveToFolder({ id: mailboxId, name: name.trim() });
       return null;
     } catch (error) {
       return describeError(error);
     }
   };
-  const moveToLabel = (label: Pick<Mailbox_Serialize, "id" | "name">) =>
-    void organizeSelected({ kind: "moveToMailbox", mailboxId: label.id }, `Moved to ${label.name}`);
-  const toggleLabel = (label: Pick<Mailbox_Serialize, "id" | "name">, apply: boolean) =>
+  const moveToFolder = (folder: Pick<Mailbox_Serialize, "id" | "name">) =>
     void organizeSelected(
-      apply
-        ? { kind: "addLabel", mailboxId: label.id }
-        : { kind: "removeLabel", mailboxId: label.id },
-      apply ? `Added the label ${label.name}` : `Removed the label ${label.name}`,
+      { kind: "moveToMailbox", mailboxId: folder.id },
+      `Moved to ${folder.name}`,
     );
   const reply = async (mode: ReplyMode) => {
     if (!message) {
@@ -566,7 +566,7 @@ function Inbox({
         shortcuts.register(id, { run, unavailable: spamUnavailable }),
       ),
       ...starEntries.map(([id, run]) =>
-        shortcuts.register(id, { run, unavailable: labelsUnavailable }),
+        shortcuts.register(id, { run, unavailable: starUnavailable }),
       ),
       shortcuts.register("undo", {
         run: () => void undoLastChange(),
@@ -620,6 +620,7 @@ function Inbox({
         entries={entries}
         selected={selected}
         accountLabelFor={accountLabelFor}
+        accountAppearanceFor={accountAppearanceFor}
         searchUnavailable={merged ? UNIFIED_SEARCH_NOTE : undefined}
         starColorFor={starColorFor}
         searchText={searchText}
@@ -642,8 +643,8 @@ function Inbox({
         accountLabel={accountLabelFor?.(selectedAccountId)}
         emptyMessage={readerEmptyMessage}
         organizeUnavailable={organizeUnavailable}
-        labelsUnavailable={labelsUnavailable}
-        labels={labels}
+        starUnavailable={starUnavailable}
+        folders={folders}
         starColor={selected ? starColorFor(selected) : undefined}
         organizing={organizeThread.isPending || organizeMutation.isPending}
         archive={() => void archive()}
@@ -651,11 +652,10 @@ function Inbox({
         reportSpam={() => void reportSpam()}
         inSpam={Boolean(messageInSpam)}
         spamUnavailable={spamUnavailable}
-        createLabel={createLabelFor}
+        createFolder={createFolderFor}
         toggleRead={() => void toggleRead()}
         toggleStar={() => void toggleStar()}
-        toggleLabel={toggleLabel}
-        moveToLabel={moveToLabel}
+        moveToFolder={moveToFolder}
         reply={(mode) => void reply(mode)}
         openCommands={() => ui.setOverlay("commands")}
       />

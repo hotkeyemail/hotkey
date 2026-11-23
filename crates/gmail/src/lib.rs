@@ -367,19 +367,19 @@ impl MailProvider for Gmail {
         Box::pin(self.read_remote_draft(reference))
     }
 
-    fn supports_label_management(&self) -> bool {
+    fn supports_folder_management(&self) -> bool {
         true
     }
 
-    fn create_label<'a>(&'a self, name: &'a str) -> ProviderFuture<'a, RemoteMailbox> {
+    fn create_folder<'a>(&'a self, name: &'a str) -> ProviderFuture<'a, RemoteMailbox> {
         Box::pin(self.create_remote_label(name))
     }
 
-    fn rename_label<'a>(&'a self, reference: &'a str, name: &'a str) -> ProviderFuture<'a, ()> {
+    fn rename_folder<'a>(&'a self, reference: &'a str, name: &'a str) -> ProviderFuture<'a, ()> {
         Box::pin(self.rename_remote_label(reference, name))
     }
 
-    fn delete_label<'a>(&'a self, reference: &'a str) -> ProviderFuture<'a, ()> {
+    fn delete_folder<'a>(&'a self, reference: &'a str) -> ProviderFuture<'a, ()> {
         Box::pin(self.delete_remote_label(reference))
     }
 

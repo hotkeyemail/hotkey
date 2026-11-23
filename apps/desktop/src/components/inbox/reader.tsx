@@ -21,7 +21,7 @@ import type {
   ReplyMode,
 } from "../../lib/tauri/generated/bindings";
 import { useShortcuts } from "../shortcuts/provider";
-import { LabelPicker } from "./label-picker";
+import { FolderPicker } from "./folder-picker";
 import { ThreadView } from "./thread";
 
 /** Describes the disabled actions in text, so the reason is not only a tooltip. */
@@ -40,10 +40,10 @@ type ReaderProps = {
   emptyMessage: string;
   /** Why archive, trash and read changes are disabled, if they are. */
   organizeUnavailable: string | undefined;
-  /** Why starring and labelling are disabled, if they are. */
-  labelsUnavailable: string | undefined;
-  /** The account's own labels, for the label picker. */
-  labels: Mailbox_Serialize[];
+  /** Why starring is disabled, if it is. */
+  starUnavailable: string | undefined;
+  /** The account's own folders, for the folder picker. */
+  folders: Mailbox_Serialize[];
   /** The color of the message's star, when it carries a colored star. */
   starColor?: MailboxStarColor;
   /** A change to the selected message is being recorded. */
@@ -55,13 +55,12 @@ type ReaderProps = {
   inSpam: boolean;
   /** Why reporting spam is disabled, if it is. */
   spamUnavailable: string | undefined;
-  /** Creates a label, resolving to an error message or null once it is created and applied. */
-  createLabel: (name: string) => Promise<string | null>;
+  /** Creates a folder, resolving to an error message or null once it is created and moved to. */
+  createFolder: (name: string) => Promise<string | null>;
   toggleRead: () => void;
   toggleStar: () => void;
-  toggleLabel: (label: Mailbox_Serialize, apply: boolean) => void;
-  /** Puts the conversation in the label and takes it out of the Inbox. */
-  moveToLabel: (label: Mailbox_Serialize) => void;
+  /** Moves the conversation into the folder. */
+  moveToFolder: (folder: Mailbox_Serialize) => void;
   reply: (mode: ReplyMode) => void;
   openCommands: () => void;
 };
@@ -72,8 +71,8 @@ export function MessageReader({
   accountLabel,
   emptyMessage,
   organizeUnavailable,
-  labelsUnavailable,
-  labels,
+  starUnavailable,
+  folders,
   starColor,
   organizing,
   archive,
@@ -81,18 +80,16 @@ export function MessageReader({
   reportSpam,
   inSpam,
   spamUnavailable,
-  createLabel,
+  createFolder,
   toggleRead,
   toggleStar,
-  toggleLabel,
-  moveToLabel,
+  moveToFolder,
   reply,
   openCommands,
 }: ReaderProps) {
   const shortcuts = useShortcuts();
-  const [labelsOpen, setLabelsOpen] = useState(false);
+  const [foldersOpen, setFoldersOpen] = useState(false);
   const starred = (message?.starred ?? false) || starColor !== undefined;
-  const appliedLabelIds = new Set(message?.mailboxIds ?? []);
   // Names the action with the first of its commands that has a key bound.
   function titleWithShortcut(action: string, ...commandIds: CommandId[]): string {
     const keys = commandIds.map((id) => shortcuts.label(id)).find((label) => label !== "");
@@ -101,18 +98,18 @@ export function MessageReader({
   const readToggleTitle = unread
     ? titleWithShortcut("Mark as read", "markRead", "toggleRead")
     : titleWithShortcut("Mark as unread", "markUnread", "toggleRead");
-  // An account with no labels yet can still open the picker to create one.
-  const labelPickerUnavailable = labelsUnavailable;
+  // An account with no folders yet can still open the picker to create one.
+  const folderPickerUnavailable = organizeUnavailable;
   const spamActionName = inSpam ? "Not spam" : "Report spam";
   // With no message open the empty state already explains why nothing can be done.
   const actionNote = message
-    ? describeUnavailableActions(organizeUnavailable, spamUnavailable, labelPickerUnavailable)
+    ? describeUnavailableActions(organizeUnavailable, spamUnavailable, starUnavailable)
     : "";
   const describedBy = (reason: string | undefined) => (reason ? ACTION_NOTE_ID : undefined);
   useEffect(() =>
     shortcuts.register("moveToFolder", {
-      run: () => setLabelsOpen(true),
-      unavailable: message ? labelPickerUnavailable : "No message is selected.",
+      run: () => setFoldersOpen(true),
+      unavailable: message ? folderPickerUnavailable : "No message is selected.",
     }),
   );
 
@@ -169,11 +166,11 @@ export function MessageReader({
           <Button
             variant="ghost"
             size="icon-sm"
-            disabled={!message || labelsUnavailable !== undefined}
-            title={labelsUnavailable ?? titleWithShortcut(starred ? "Remove star" : "Star", "star")}
+            disabled={!message || starUnavailable !== undefined}
+            title={starUnavailable ?? titleWithShortcut(starred ? "Remove star" : "Star", "star")}
             aria-label={starred ? "Remove star" : "Star"}
             aria-pressed={starred}
-            aria-describedby={describedBy(labelsUnavailable)}
+            aria-describedby={describedBy(starUnavailable)}
             onClick={toggleStar}
           >
             <Star style={{ opacity: starred ? 1 : 0.45 }} data-star-color={starColor} />
@@ -181,11 +178,11 @@ export function MessageReader({
           <Button
             variant="ghost"
             size="icon-sm"
-            disabled={!message || labelPickerUnavailable !== undefined}
-            title={labelPickerUnavailable ?? "Labels"}
-            aria-label="Labels"
-            aria-describedby={describedBy(labelPickerUnavailable)}
-            onClick={() => setLabelsOpen(true)}
+            disabled={!message || folderPickerUnavailable !== undefined}
+            title={folderPickerUnavailable ?? titleWithShortcut("Move to folder", "moveToFolder")}
+            aria-label="Move to folder"
+            aria-describedby={describedBy(folderPickerUnavailable)}
+            onClick={() => setFoldersOpen(true)}
           >
             <FolderIcon />
           </Button>
@@ -252,15 +249,13 @@ export function MessageReader({
           <p>{emptyMessage}</p>
         </div>
       )}
-      {labelsOpen && message && (
-        <LabelPicker
-          labels={labels}
-          appliedLabelIds={appliedLabelIds}
+      {foldersOpen && message && (
+        <FolderPicker
+          folders={folders}
           busy={organizing}
-          onToggle={toggleLabel}
-          onMove={moveToLabel}
-          onCreate={createLabel}
-          onClose={() => setLabelsOpen(false)}
+          onMove={moveToFolder}
+          onCreate={createFolder}
+          onClose={() => setFoldersOpen(false)}
         />
       )}
     </section>
