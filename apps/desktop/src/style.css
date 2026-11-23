@@ -784,9 +784,22 @@
   .reader-menu-button {
     margin-left: auto;
   }
+  .reader-toolbar {
+    position: relative;
+  }
+  .reader-actions {
+    transition:
+      opacity 160ms ease-out,
+      translate 200ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .reader-actions[data-hidden="true"] {
+    opacity: 0;
+    translate: 0 -8px;
+  }
   .reader-subject {
-    flex: 1;
-    min-width: 0;
+    position: absolute;
+    left: 20px;
+    right: 56px;
     margin: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -806,6 +819,7 @@
     translate: 0 0;
   }
   @media (prefers-reduced-motion: reduce) {
+    .reader-actions,
     .reader-subject {
       transition: none;
     }

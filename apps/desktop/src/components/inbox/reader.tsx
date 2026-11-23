@@ -131,7 +131,7 @@ export function MessageReader({
     // biome-ignore lint/a11y/noNoninteractiveTabindex: The reader is a programmatic keyboard focus destination for the reader shortcut.
     <section className="reader" aria-label="Message reader" tabIndex={0}>
       <header className="reader-toolbar" data-tauri-drag-region>
-        <div className="reader-actions">
+        <div className="reader-actions" data-hidden={subjectHidden} inert={subjectHidden}>
           <Button
             variant="ghost"
             size="icon-sm"
