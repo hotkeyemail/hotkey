@@ -7,7 +7,10 @@ const MAX_LIST_WIDTH = 640;
 const MIN_READER_WIDTH = 360;
 
 export function clampListWidth(width: number) {
-  const max = Math.max(MIN_LIST_WIDTH, Math.min(MAX_LIST_WIDTH, window.innerWidth - MIN_READER_WIDTH));
+  const max = Math.max(
+    MIN_LIST_WIDTH,
+    Math.min(MAX_LIST_WIDTH, window.innerWidth - MIN_READER_WIDTH),
+  );
   return Math.max(MIN_LIST_WIDTH, Math.min(width, max));
 }
 

@@ -1,7 +1,7 @@
 import { Button, Checkbox, Dialog } from "@hotkey/ui";
 import { ErrorIcon, InfoIcon } from "@hotkey/ui/icons";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useId, useState } from "react";
 import {
   describeLoss,
   describeRevocation,
@@ -56,6 +56,7 @@ export function AccountActionDialog({ account, action, onClose }: Props) {
   const remove = useRemoveAccount();
   const disconnect = useDisconnectAccount();
   const [acknowledged, setAcknowledged] = useState(false);
+  const acknowledgeId = useId();
   const operation = removing ? remove : disconnect;
   const finished = operation.isSuccess;
 
@@ -166,8 +167,12 @@ export function AccountActionDialog({ account, action, onClose }: Props) {
               </section>
             )}
             {needsAcknowledgement && (
-              <label className="flex cursor-default items-center gap-3 border border-input px-3 py-2.5 text-xs">
+              <label
+                htmlFor={acknowledgeId}
+                className="flex cursor-default items-center gap-3 border border-input px-3 py-2.5 text-xs"
+              >
                 <Checkbox
+                  id={acknowledgeId}
                   checked={acknowledged}
                   onCheckedChange={(checked) => setAcknowledged(checked)}
                 />

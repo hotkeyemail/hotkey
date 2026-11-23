@@ -109,7 +109,7 @@ function useDraftListNavigation() {
       if (rows.length === 0) {
         return;
       }
-      const focusedIndex = rows.findIndex((row) => row === document.activeElement);
+      const focusedIndex = rows.indexOf(document.activeElement as HTMLElement);
       const target = rows[Math.max(0, Math.min(rows.length - 1, step(rows, focusedIndex)))];
       target?.focus();
     }

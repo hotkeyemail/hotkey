@@ -165,7 +165,7 @@ export function EmailHtml({
 </head><body>${html}<script>${FRAME_SCRIPT}</script></body></html>`;
   const frame = useRef<HTMLIFrameElement>(null);
   // A placeholder height until the frame reports its real one.
-    const [height, setHeight] = useState<number | null>(null);
+  const [height, setHeight] = useState<number | null>(null);
   const openLink = useRef(onOpenLink);
   openLink.current = onOpenLink;
   useEffect(() => {

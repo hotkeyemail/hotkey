@@ -5,7 +5,6 @@
   a,
   img {
     -webkit-user-drag: none;
-    user-drag: none;
   }
 }
 @layer components {
@@ -338,8 +337,7 @@
       transition: none;
     }
     .thread-message-body,
-    .folder-collapse > .folder-children,
-    .message-content {
+    .folder-collapse > .folder-children {
       animation: none;
     }
   }
@@ -347,14 +345,9 @@
     transition: none;
   }
   :root[data-motion="off"] .thread-message-body,
-  :root[data-motion="off"] .folder-collapse > .folder-children,
-  :root[data-motion="off"] .message-content,
-  :root[data-motion="off"] .reader-actions,
-  :root[data-motion="off"] .reader-subject {
+  :root[data-motion="off"] .folder-collapse > .folder-children {
     animation: none;
-    transition: none;
   }
-  /* The status line above the build label: gray text that gives way to the account list. */
   .nav-note-inline {
     margin-inline-start: auto;
     max-width: 90px;
@@ -708,11 +701,15 @@
     display: flex;
     align-items: center;
     gap: 12px;
+    position: relative;
   }
   .reader-actions {
     display: flex;
     gap: 4px;
     align-items: center;
+    transition:
+      opacity 160ms cubic-bezier(0.22, 1, 0.36, 1),
+      translate 160ms cubic-bezier(0.22, 1, 0.36, 1);
   }
   .toolbar-divider {
     height: 16px;
@@ -722,14 +719,6 @@
   }
   .reader-menu-button {
     margin-left: auto;
-  }
-  .reader-toolbar {
-    position: relative;
-  }
-  .reader-actions {
-    transition:
-      opacity 160ms cubic-bezier(0.22, 1, 0.36, 1),
-      translate 160ms cubic-bezier(0.22, 1, 0.36, 1);
   }
   .reader-actions[data-hidden="true"] {
     opacity: 0;
@@ -762,6 +751,10 @@
     .reader-subject {
       transition: none;
     }
+  }
+  :root[data-motion="off"] .reader-actions,
+  :root[data-motion="off"] .reader-subject {
+    transition: none;
   }
   .reader-note {
     margin: 0;
