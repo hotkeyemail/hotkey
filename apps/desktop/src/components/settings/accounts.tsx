@@ -1,5 +1,5 @@
 import { Button } from "@hotkey/ui";
-import { AddIcon as Plus } from "@hotkey/ui/icons";
+import { AddIcon as Plus, UsersIcon as Users } from "@hotkey/ui/icons";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { useId, useState } from "react";
@@ -20,7 +20,10 @@ export function AccountsSettings() {
   return (
     <div className="settings-group">
       <div className="group-heading">
-        <h3>Your accounts</h3>
+        <h3>
+          <Users size={14} aria-hidden="true" />
+          Your accounts
+        </h3>
         <Button variant="outline" size="sm" onClick={() => setOverlay("connect")}>
           <Plus />
           Add account

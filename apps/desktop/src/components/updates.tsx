@@ -7,6 +7,7 @@ import {
   SelectValue,
   Toggle,
 } from "@hotkey/ui";
+import { RefreshCwIcon } from "@hotkey/ui/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { commands } from "../lib/tauri/generated/bindings";
@@ -128,7 +129,10 @@ export function UpdateSettings() {
   const status = useQuery(updateQuery);
   return (
     <div className="settings-group">
-      <h3>Updates</h3>
+      <h3>
+        <RefreshCwIcon size={14} aria-hidden="true" />
+        Updates
+      </h3>
       <UpdateStatus />
       {status.data && status.data.kind !== "unavailable" && channel.data && (
         <div className="setting-row">

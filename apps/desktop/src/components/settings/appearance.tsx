@@ -3,6 +3,9 @@ import {
   CheckIcon as Check,
   MonitorIcon as Monitor,
   MoonIcon as Moon,
+  PaletteIcon as Palette,
+  SettingsIcon as Settings,
+  SideBarIcon as SideBar,
   SunIcon as Sun,
 } from "@hotkey/ui/icons";
 import { sidebarLayoutOptions } from "../../lib/sidebar";
@@ -13,7 +16,10 @@ export function AppearanceSettings() {
   return (
     <>
       <div className="settings-group">
-        <h3>Theme</h3>
+        <h3>
+          <Palette size={14} aria-hidden="true" />
+          Theme
+        </h3>
         <p className="group-description">Choose the light you work in.</p>
         <div className="theme-options">
           {(
@@ -52,7 +58,10 @@ export function AppearanceSettings() {
         </div>
       </div>
       <div className="settings-group">
-        <h3>Sidebar</h3>
+        <h3>
+          <SideBar size={14} aria-hidden="true" />
+          Sidebar
+        </h3>
         <div className="setting-row">
           <div>
             <strong>Sidebar layout</strong>
@@ -84,7 +93,10 @@ export function AppearanceSettings() {
         </div>
       </div>
       <div className="settings-group">
-        <h3>Density and motion</h3>
+        <h3>
+          <Settings size={14} aria-hidden="true" />
+          Density and motion
+        </h3>
         <div className="setting-row">
           <div>
             <strong>Compact message list</strong>

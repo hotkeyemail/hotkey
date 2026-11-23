@@ -1120,6 +1120,9 @@
     margin-bottom: 30px;
   }
   .settings-group h3 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
     font-size: 10px;
     text-transform: uppercase;
     letter-spacing: 1px;
@@ -1132,7 +1135,7 @@
     align-items: center;
     gap: 20px;
     justify-content: space-between;
-    min-height: 76px;
+    min-height: 64px;
     border-top: 1px solid var(--line);
     padding: 15px 0;
   }
@@ -1149,7 +1152,25 @@
     color: var(--muted-text);
     line-height: 1.8;
     margin-top: 6px;
-    max-width: 300px;
+    max-width: 480px;
+  }
+  .settings-details {
+    margin-top: 12px;
+    font-size: 10px;
+    color: var(--muted-text);
+  }
+  .settings-details summary {
+    cursor: pointer;
+    width: fit-content;
+  }
+  .settings-details[open] summary {
+    margin-bottom: 12px;
+  }
+  .settings-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 12px;
   }
   .sync-inspector-account {
     border-top: 1px solid var(--line);

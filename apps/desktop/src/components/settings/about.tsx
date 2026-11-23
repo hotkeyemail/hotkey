@@ -16,31 +16,11 @@ export function AboutSettings() {
         {info.data && <span className="version-pill">{info.data.version} · alpha</span>}
         <p>The email client for what's next.</p>
       </div>
-      <div className="settings-group about-facts">
-        <div className="setting-row">
-          <strong>Desktop framework</strong>
-          <span className="value-tag">Tauri</span>
-        </div>
-        <div className="setting-row">
-          <strong>Application engine</strong>
-          <span className="value-tag">Rust</span>
-        </div>
-        <div className="setting-row">
-          <strong>Interface</strong>
-          <span className="value-tag">React + TypeScript</span>
-        </div>
-      </div>
       <p className="fine-print">
-        A keyboard-driven email client for technical people and developers. Hotkey connects directly
-        to Gmail and keeps downloaded mail, search and drafts available offline. Sending and queued
-        changes resume when connected. No Hotkey account is required.
+        Connect directly to Gmail and keep your mail, search and drafts available offline. No Hotkey
+        account required.
       </p>
-      <p className="fine-print">
-        Early alpha. Multiple accounts, conversations, attachments and HTML reading are available.
-        Undo send holds a message before delivery; it cannot recall delivered mail. AI and public
-        extensions are planned. Accessibility, native message isolation and performance acceptance
-        checks remain open.
-      </p>
+      <p className="fine-print">Early alpha. Some features are still in development.</p>
       <Button variant="outline" onClick={() => app.setOverlay("shortcuts")}>
         Explore keyboard shortcuts
         <ArrowUpRight />

@@ -1,5 +1,9 @@
 import { Toggle } from "@hotkey/ui";
-import { ShieldCheckIcon as ShieldCheck } from "@hotkey/ui/icons";
+import {
+  LockIcon as Lock,
+  ShieldCheckIcon as ShieldCheck,
+  UserRoundIcon as UserRound,
+} from "@hotkey/ui/icons";
 import { useDebugBuild } from "../../lib/preferences";
 import { useUiPreferences } from "../ui-preferences";
 
@@ -19,12 +23,12 @@ export function PrivacySettings() {
         </div>
       </div>
       <div className="settings-group">
-        <h3>Message content</h3>
+        <h3>
+          <ShieldCheck size={14} aria-hidden="true" />
+          Message content
+        </h3>
         <p className="group-description">
-          HTML messages are isolated from Hotkey. Scripts are disabled. Remote content loads over
-          HTTPS and can reveal your IP address and when you read a message to its host, including
-          through tracking requests. Turning content off prevents future requests; it cannot undo
-          requests already made.
+          Remote content can reveal your IP address and when you read mail. Scripts are disabled.
         </p>
         <div className="setting-row">
           <div>
@@ -40,10 +44,7 @@ export function PrivacySettings() {
         <div className="setting-row">
           <div>
             <strong>Remote styles</strong>
-            <p>
-              Load external stylesheets and fonts. Embedded formatting remains available when this
-              is off.
-            </p>
+            <p>Load external formatting; keep embedded styles when disabled.</p>
           </div>
           <Toggle
             checked={app.stored.values.remoteStyles}
@@ -53,14 +54,10 @@ export function PrivacySettings() {
         </div>
       </div>
       <div className="settings-group">
-        <h3>Sender logos</h3>
-        <p className="group-description">
-          Hotkey can show a company's logo next to its messages. It asks Hotkey's logo service about
-          the sender's domain, for example <code>example.com</code>, and for nothing else: no
-          address, name, message or account. The service can see your network address and does not
-          record domains or addresses. The service only returns a logo for domains that publish an
-          enforcing DMARC policy. Turning this off sends no requests.
-        </p>
+        <h3>
+          <UserRound size={14} aria-hidden="true" />
+          Sender logos
+        </h3>
         <div className="setting-row">
           <div>
             <strong>Show sender logos</strong>
@@ -72,14 +69,37 @@ export function PrivacySettings() {
             label="Show sender logos"
           />
         </div>
+        <details className="settings-details">
+          <summary>How logo lookup works</summary>
+          <p className="group-description">
+            Hotkey can show a company's logo next to its messages. It asks Hotkey's logo service
+            about the sender's domain, for example <code>example.com</code>, and for nothing else:
+            no address, name, message or account. The service can see your network address and does
+            not record domains or addresses. The service only returns a logo for domains that
+            publish an enforcing DMARC policy. Turning this off sends no requests.
+          </p>
+        </details>
       </div>
       <div className="settings-group">
-        <h3>Credentials</h3>
+        <h3>
+          <Lock size={14} aria-hidden="true" />
+          Credentials
+        </h3>
         <p className="group-description">
           {debugBuild
-            ? "This is a debug build. Sign-in credentials are kept in private, unencrypted files in the app data folder, so rebuilding does not prompt for your login password. Set HOTKEY_DEV_KEYCHAIN=1 to use the system credential store. Use development accounts only."
+            ? "Debug build: credentials are stored unencrypted on this device. Use development accounts only."
             : "Sign-in credentials are kept in your system's credential store, not in Hotkey's own files."}
         </p>
+        {debugBuild && (
+          <details className="settings-details">
+            <summary>Credential storage options</summary>
+            <p className="fine-print">
+              Debug builds keep credentials in private files in the app data folder to avoid
+              password prompts after rebuilding. Set HOTKEY_DEV_KEYCHAIN=1 to use the system
+              credential store.
+            </p>
+          </details>
+        )}
       </div>
     </>
   );
