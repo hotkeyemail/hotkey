@@ -15,7 +15,7 @@ import {
 } from "@hotkey/ui/icons";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { type CSSProperties, type ReactElement, useEffect, useState } from "react";
+import { type CSSProperties, type ReactElement, useEffect, useRef, useState } from "react";
 import { accountColorValue } from "../../lib/account-profile";
 import type { AccountScope } from "../../lib/account-scope";
 import { unreadCountOf, unreadCountsQuery } from "../../lib/conversations";
@@ -72,16 +72,34 @@ export function SidebarFolders({ accounts, scope, view }: SidebarFoldersProps) {
   const trees = mailboxes.map((query) => folderTree(query.data ?? []));
   const showAccount = scope.kind === "all" && accounts.length > 1;
   const queryClient = useQueryClient();
-  // Showing a folder inside others opens the ones above it once. After that the person is in
-  // charge, so they can still close them.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: only a change of the viewed folder reveals it
+  // Reveal each viewed target once, after its mailbox data is available. Later manual
+  // collapses stay in force until the person opens a different target.
+  const revealed = useRef<{ target: string; done: boolean } | null>(null);
   useEffect(() => {
-    listed.forEach((account, index) => {
-      for (const ancestor of ancestorsOfView(trees[index] ?? [], account.id, view)) {
-        setFolderExpanded(queryClient, account.id, ancestor.path, true);
-      }
-    });
-  }, [view.accountId, view.mailboxId, view.folder]);
+    const target = JSON.stringify([view.inInbox, view.accountId, view.mailboxId, view.folder]);
+    if (revealed.current?.target !== target) {
+      revealed.current = { target, done: false };
+    }
+    if (revealed.current.done) {
+      return;
+    }
+    const index = listed.findIndex((account) => account.id === view.accountId);
+    if (index < 0 || !mailboxes[index]?.isSuccess || mailboxes[index]?.isFetching) {
+      return;
+    }
+    const account = listed[index];
+    if (!account) {
+      return;
+    }
+    const ancestors = ancestorsOfView(trees[index] ?? [], account.id, view);
+    if (ancestors === null) {
+      return;
+    }
+    revealed.current.done = true;
+    for (const ancestor of ancestors) {
+      setFolderExpanded(queryClient, account.id, ancestor.path, true);
+    }
+  }, [listed, mailboxes, queryClient, trees, view]);
   const unavailable = (account: Account) =>
     folderManagementUnavailable(
       account.appearance.name,
@@ -183,9 +201,13 @@ type FolderItemsProps = {
 };
 
 /** The folders above the one on screen, outermost first, for the account that holds it. */
-function ancestorsOfView(nodes: FolderNode[], accountId: number, view: SidebarView): FolderNode[] {
+export function ancestorsOfView(
+  nodes: FolderNode[],
+  accountId: number,
+  view: SidebarView,
+): FolderNode[] | null {
   if (view.accountId !== accountId || !view.inInbox) {
-    return [];
+    return null;
   }
   const isViewed = (node: FolderNode) =>
     node.mailbox ? view.mailboxId === node.mailbox.id : view.folder?.toLowerCase() === node.key;
@@ -201,7 +223,7 @@ function ancestorsOfView(nodes: FolderNode[], accountId: number, view: SidebarVi
     }
     return null;
   };
-  return search(nodes, []) ?? [];
+  return search(nodes, []);
 }
 
 /** The native menu of a folder. Changes the provider would have to accept are disabled offline. */
