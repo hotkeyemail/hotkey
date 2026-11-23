@@ -9,7 +9,7 @@ import {
 } from "@hotkey/ui";
 import {
   Folder2FillIcon,
-  FolderAddIcon,
+  FolderAddFillIcon,
   FolderOpenFillIcon,
 } from "@hotkey/ui/icons";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
@@ -126,7 +126,7 @@ export function SidebarFolders({ accounts, scope, view }: SidebarFoldersProps) {
               />
             }
           >
-            <FolderAddIcon size={14} />
+            <FolderAddFillIcon size={14} />
           </TooltipTrigger>
           <TooltipContent side="right">{addUnavailable ?? "New folder"}</TooltipContent>
         </Tooltip>
