@@ -14,7 +14,7 @@ export function NameAccountStep({ account, onDone }: { account: Account; onDone:
   const formId = useId();
   const nameId = useId();
   const nameInput = useRef<HTMLInputElement>(null);
-  const { appearance, setAppearance, valid, save } = identity;
+  const { appearance, setAppearance, valid, problem, save } = identity;
 
   // Typing starts at once, replacing the suggested name.
   useEffect(() => {
@@ -70,9 +70,15 @@ export function NameAccountStep({ account, onDone }: { account: Account; onDone:
                 value={appearance.name}
                 maxLength={MAX_ACCOUNT_NAME_CHARS}
                 aria-invalid={!valid}
+                aria-describedby={problem ? `${nameId}-problem` : undefined}
                 placeholder="Account name"
                 onChange={(event) => setAppearance({ ...appearance, name: event.target.value })}
               />
+              {problem && (
+                <p id={`${nameId}-problem`} className="field-problem" aria-live="polite">
+                  {problem}
+                </p>
+              )}
               <p className="profile-card-email">{account.label}</p>
             </div>
           </div>

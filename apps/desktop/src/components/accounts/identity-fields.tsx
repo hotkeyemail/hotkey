@@ -1,7 +1,7 @@
 import { Input } from "@hotkey/ui";
 import { useId, useState } from "react";
 import {
-  isValidAccountName,
+  accountNameProblem,
   MAX_ACCOUNT_NAME_CHARS,
   useSetAccountAppearance,
 } from "../../lib/account-profile";
@@ -16,7 +16,8 @@ import { AccountIconPicker } from "./icon-picker";
 export function useAccountIdentity(account: Account, onDone: () => void) {
   const save = useSetAccountAppearance();
   const [appearance, setAppearance] = useState<AccountAppearance>(account.appearance);
-  const valid = isValidAccountName(appearance.name);
+  const problem = accountNameProblem(appearance.name);
+  const valid = problem === undefined;
   const unchanged =
     appearance.name.trim() === account.appearance.name &&
     appearance.color === account.appearance.color &&
@@ -36,7 +37,7 @@ export function useAccountIdentity(account: Account, onDone: () => void) {
     );
   }
 
-  return { appearance, setAppearance, valid, save, submit };
+  return { appearance, setAppearance, valid, problem, save, submit };
 }
 
 type AccountIdentityFieldsProps = {
@@ -52,7 +53,7 @@ export function AccountIdentityFields({
   portalContainer,
 }: AccountIdentityFieldsProps) {
   const nameId = useId();
-  const { appearance, setAppearance, valid, save } = identity;
+  const { appearance, setAppearance, valid, problem, save } = identity;
   return (
     <>
       <label htmlFor={nameId}>Name</label>
@@ -71,9 +72,15 @@ export function AccountIdentityFields({
           value={appearance.name}
           maxLength={MAX_ACCOUNT_NAME_CHARS}
           aria-invalid={!valid}
+          aria-describedby={problem ? `${nameId}-problem` : undefined}
           onChange={(event) => setAppearance({ ...appearance, name: event.target.value })}
         />
       </div>
+      {problem && (
+        <p id={`${nameId}-problem`} className="field-problem" aria-live="polite">
+          {problem}
+        </p>
+      )}
       {save.isError && <p role="alert">{describeError(save.error)}</p>}
     </>
   );

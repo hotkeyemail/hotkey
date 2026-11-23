@@ -1,6 +1,12 @@
 import { describe, expect, it } from "bun:test";
 import type { Account, AccountStatus } from "../tauri/generated/bindings";
-import { accountColors, accountIcons, isValidAccountName, orderedAccounts } from "./index";
+import {
+  accountColors,
+  accountIcons,
+  accountNameProblem,
+  isValidAccountName,
+  orderedAccounts,
+} from "./index";
 
 const appearance = (name: string) => ({ name, color: "red", icon: "provider" }) as const;
 
@@ -57,5 +63,16 @@ describe("orderedAccounts", () => {
     expect(orderedAccounts([account(3), account(1)], undefined).map((item) => item.id)).toEqual([
       3, 1,
     ]);
+  });
+});
+
+describe("accountNameProblem", () => {
+  it("says why a name cannot be saved", () => {
+    expect(accountNameProblem("   ")).toBe("Enter a name.");
+    expect(accountNameProblem("x".repeat(41))).toBe("Use at most 40 characters.");
+    expect(accountNameProblem("Work\tMail")).toBe(
+      "Remove tabs, line breaks and other control characters.",
+    );
+    expect(accountNameProblem(" Work ")).toBeUndefined();
   });
 });

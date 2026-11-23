@@ -85,15 +85,25 @@ export function accountIconName(icon: AccountIcon): string {
 /** The longest account name Rust accepts, in characters. */
 export const MAX_ACCOUNT_NAME_CHARS = 40;
 
+/** Why a name cannot be saved, in words for the person, or `undefined` when Rust will accept it. */
+export function accountNameProblem(name: string): string | undefined {
+  const trimmed = name.trim();
+  if (trimmed.length === 0) {
+    return "Enter a name.";
+  }
+  if ([...trimmed].length > MAX_ACCOUNT_NAME_CHARS) {
+    return `Use at most ${MAX_ACCOUNT_NAME_CHARS} characters.`;
+  }
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: rejecting control characters is the point
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(trimmed)) {
+    return "Remove tabs, line breaks and other control characters.";
+  }
+  return undefined;
+}
+
 /** What the editor may submit: a trimmed name that Rust will accept. */
 export function isValidAccountName(name: string): boolean {
-  const trimmed = name.trim();
-  return (
-    trimmed.length > 0 &&
-    [...trimmed].length <= MAX_ACCOUNT_NAME_CHARS &&
-    // biome-ignore lint/suspicious/noControlCharactersInRegex: rejecting control characters is the point
-    !/[\u0000-\u001f\u007f-\u009f]/.test(trimmed)
-  );
+  return accountNameProblem(name) === undefined;
 }
 
 /** Changes the account's appearance; cached snapshots change only after Rust acknowledges it. */

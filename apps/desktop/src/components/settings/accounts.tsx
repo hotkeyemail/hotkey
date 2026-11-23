@@ -12,6 +12,7 @@ import { GripIcon, TrashIcon, UserAddIcon } from "@hotkey/ui/icons";
 import { getRouteApi } from "@tanstack/react-router";
 import { useState } from "react";
 import {
+  accountNameProblem,
   isValidAccountName,
   MAX_ACCOUNT_NAME_CHARS,
   useReorderAccounts,
@@ -40,6 +41,8 @@ export function AccountsSettings() {
     ids: accounts.map((account) => account.id),
     label: (id) => accounts.find((account) => account.id === id)?.appearance.name ?? "Account",
     onReorder: (order) => reorder.mutate(order),
+    // Reorders never overlap, so a refused one cannot restore an order that was never stored.
+    disabled: reorder.isPending,
   });
   const ordered = sortable.order
     .map((id) => accounts.find((account) => account.id === id))
@@ -113,8 +116,8 @@ function AccountCard({ account, status, standing, handle }: AccountCardProps) {
   function commitName(next: string) {
     const trimmed = next.trim();
     // A blank name just goes back; anything else rejected says why.
-    if (trimmed !== "" && trimmed !== name && !isValidAccountName(trimmed)) {
-      setNameProblem(`Use 1 to ${MAX_ACCOUNT_NAME_CHARS} characters, without tabs or line breaks.`);
+    if (trimmed !== "" && trimmed !== name) {
+      setNameProblem(accountNameProblem(trimmed) ?? null);
     }
     if (trimmed === name || !isValidAccountName(trimmed)) {
       setDraft(name);
