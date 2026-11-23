@@ -519,16 +519,13 @@
     background: currentColor;
     display: inline-block;
   }
-  .account-action ul {
-    margin: 6px 0 0;
-    padding-left: 18px;
-    font-size: 12px;
-  }
-  .account-action-acknowledge {
+  .account-action {
     display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 12px;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .account-action > p {
+    margin: 0;
   }
   .workspace {
     background: var(--bg);

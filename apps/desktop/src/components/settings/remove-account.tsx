@@ -1,4 +1,5 @@
-import { Button, Dialog } from "@hotkey/ui";
+import { Button, Checkbox, Dialog } from "@hotkey/ui";
+import { ErrorIcon, InfoIcon } from "@hotkey/ui/icons";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import {
@@ -165,11 +166,10 @@ export function AccountActionDialog({ account, action, onClose }: Props) {
               </section>
             )}
             {needsAcknowledgement && (
-              <label className="account-action-acknowledge">
-                <input
-                  type="checkbox"
+              <label className="flex cursor-default items-center gap-3 border border-input px-3 py-2.5 text-xs">
+                <Checkbox
                   checked={acknowledged}
-                  onChange={(event) => setAcknowledged(event.target.checked)}
+                  onCheckedChange={(checked) => setAcknowledged(checked)}
                 />
                 {lossIsKnown
                   ? "I understand this work will be lost."
@@ -247,11 +247,20 @@ function UnsentWorkSummary({ removing, loading, failed, known, loss }: SummaryPr
     return <p>Nothing is waiting to be sent or confirmed.</p>;
   }
   return (
-    <div>
-      <p>{removing ? "These will be lost:" : "These stay on this device and wait:"}</p>
-      <ul>
+    <div className="space-y-2">
+      <p className="text-xs font-medium">
+        {removing ? "These will be lost" : "These stay on this device and wait"}
+      </p>
+      <ul className="divide-y divide-border border border-input">
         {loss.map((line) => (
-          <li key={line}>{line}</li>
+          <li key={line} className="flex items-center gap-2.5 px-3 py-2 text-xs">
+            {removing ? (
+              <ErrorIcon size={14} className="shrink-0 text-destructive" />
+            ) : (
+              <InfoIcon size={14} className="shrink-0 text-muted-foreground" />
+            )}
+            {line}
+          </li>
         ))}
       </ul>
     </div>
