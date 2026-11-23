@@ -4,7 +4,7 @@ import {
   useMutation,
   useQueryClient,
 } from "@tanstack/react-query";
-import { describeCommandError } from "../error";
+import { DesktopRequestError, describeCommandError } from "../error";
 import { type FolderNode, folderAndDescendants } from "../folders";
 import { mailKeys } from "../mail";
 import { type AccountStatus, commands } from "../tauri/generated/bindings";
@@ -145,15 +145,28 @@ export function useRenameFolderTree() {
   });
 }
 
-/** Deletes a folder and the folders below it, deepest first. Mail is never deleted. */
-export function useDeleteFolderTree() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ accountId, mailboxIds }: { accountId: number; mailboxIds: number[] }) => {
+export type DeleteFolderTreeRequest = { accountId: number; mailboxIds: number[] };
+
+/** Deletes deepest first. A mailbox already deleted by an earlier attempt is complete. */
+export function deleteFolderTreeMutation(
+  queryClient: QueryClient,
+): MutationOptions<void, Error, DeleteFolderTreeRequest> {
+  return {
+    mutationFn: async ({ accountId, mailboxIds }) => {
       for (const mailboxId of mailboxIds) {
-        await readCommand(commands.deleteFolder(accountId, mailboxId), describeCommandError);
+        try {
+          await readCommand(commands.deleteFolder(accountId, mailboxId), describeCommandError);
+        } catch (error) {
+          if (!(error instanceof DesktopRequestError && error.kind === "mailboxNotFound")) {
+            throw error;
+          }
+        }
       }
     },
     onSettled: (_result, _error, { accountId }) => refreshAccount(queryClient, accountId),
-  });
+  };
+}
+
+export function useDeleteFolderTree() {
+  return useMutation(deleteFolderTreeMutation(useQueryClient()));
 }

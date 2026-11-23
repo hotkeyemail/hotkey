@@ -159,3 +159,32 @@ test("folders can be changed only for a connected, online account that can organ
   );
   expect(folderManagementUnavailable("Work", true, undefined)).toContain("Connect");
 });
+
+test("retrying a partial folder deletion skips already-absent children and finishes the parent", async () => {
+  const { deleteFolderTreeMutation } = await import("./index");
+  const deleted = new Set<number>();
+  let failChild = true;
+  handle = async (command, args) => {
+    if (command !== "delete_folder") {
+      return [];
+    }
+    const id = args?.mailboxId as number;
+    if (deleted.has(id)) {
+      throw { kind: "mailboxNotFound" };
+    }
+    if (id === 2 && failChild) {
+      failChild = false;
+      throw { kind: "providerUnreachable" };
+    }
+    deleted.add(id);
+    return null;
+  };
+  const client = createQueryClient();
+  const mutation = new MutationObserver(client, deleteFolderTreeMutation(client));
+  const request = { accountId: 1, mailboxIds: [3, 2, 1] };
+  await expect(mutation.mutate(request)).rejects.toThrow();
+  expect([...deleted]).toEqual([3]);
+  await mutation.mutate(request);
+  expect([...deleted]).toEqual([3, 2, 1]);
+  client.clear();
+});
