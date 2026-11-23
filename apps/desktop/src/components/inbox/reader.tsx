@@ -12,7 +12,7 @@ import {
   StarIcon as Star,
   TrashIcon as Trash2,
 } from "@hotkey/ui/icons";
-import { useEffect, useState } from "react";
+import { type UIEvent, useEffect, useState } from "react";
 import type { FolderChoice, FolderCreation } from "../../lib/folder-actions";
 import type { CommandId } from "../../lib/shortcuts/core";
 import type {
@@ -107,6 +107,19 @@ export function MessageReader({
     ? describeUnavailableActions(organizeUnavailable, spamUnavailable, starUnavailable)
     : "";
   const describedBy = (reason: string | undefined) => (reason ? ACTION_NOTE_ID : undefined);
+  // The thread's own subject scrolled out of view, so the toolbar carries it instead.
+  const [subjectHidden, setSubjectHidden] = useState(false);
+  const threadId = message?.threadId;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: A different conversation starts with its subject in view.
+  useEffect(() => setSubjectHidden(false), [accountId, threadId]);
+  function trackSubject(event: UIEvent<HTMLDivElement>) {
+    const subject = event.currentTarget.querySelector("h1");
+    if (subject) {
+      setSubjectHidden(
+        subject.getBoundingClientRect().bottom < event.currentTarget.getBoundingClientRect().top,
+      );
+    }
+  }
   useEffect(() =>
     shortcuts.register("moveToFolder", {
       run: () => setFoldersOpen(true),
@@ -188,6 +201,9 @@ export function MessageReader({
             <FolderIcon />
           </Button>
         </div>
+        <p className="reader-subject" data-visible={subjectHidden} aria-hidden="true">
+          {message?.subject}
+        </p>
         <Button
           className="reader-menu-button"
           variant="ghost"
@@ -205,7 +221,7 @@ export function MessageReader({
       )}
       {message ? (
         <>
-          <div className="reader-scroll">
+          <div className="reader-scroll" onScroll={trackSubject}>
             {accountLabel && <p className="reader-account">{`In ${accountLabel}`}</p>}
             <ThreadView
               key={`${accountId}:${message.threadId}`}

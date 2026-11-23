@@ -784,6 +784,32 @@
   .reader-menu-button {
     margin-left: auto;
   }
+  .reader-subject {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text);
+    opacity: 0;
+    translate: 0 8px;
+    pointer-events: none;
+    transition:
+      opacity 180ms ease-out,
+      translate 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .reader-subject[data-visible="true"] {
+    opacity: 1;
+    translate: 0 0;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .reader-subject {
+      transition: none;
+    }
+  }
   .reader-note {
     margin: 0;
     padding: 8px 20px;
@@ -875,9 +901,9 @@
     animation: content-in 100ms ease-out;
   }
   .message-content h1 {
-    font-size: 23px;
+    font-size: 17px;
     line-height: 1.4;
-    letter-spacing: -0.8px;
+    letter-spacing: -0.4px;
     font-weight: 500;
     margin: 0 0 25px;
     max-width: 650px;
@@ -1729,7 +1755,7 @@
       padding: 27px 26px;
     }
     .message-content h1 {
-      font-size: 21px;
+      font-size: 16px;
     }
     .reader-footer > span {
       display: none;
@@ -1763,7 +1789,7 @@
       padding: 26px 22px;
     }
     .message-content h1 {
-      font-size: 20px;
+      font-size: 15px;
     }
     .settings-layout {
       grid-template-columns: 155px minmax(0, 1fr);
