@@ -30,8 +30,6 @@ type MailboxProps = {
   look: TitleLook | undefined;
   accounts: Account[];
   scope: AccountScope;
-  /** Whether the list is of one account. */
-  singleAccount: boolean;
   account: { label: string } | undefined;
   /** One row per conversation. */
   entries: ListEntry[];
@@ -75,7 +73,6 @@ export function Mailbox({
   look,
   accounts,
   scope,
-  singleAccount,
   account,
   entries,
   selected,
