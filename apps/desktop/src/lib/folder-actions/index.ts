@@ -64,16 +64,6 @@ export function useCreateFolder() {
   return useMutation(createFolderMutation(queryClient));
 }
 
-export function useRenameFolder() {
-  const queryClient = useQueryClient();
-  return useMutation(renameFolderMutation(queryClient));
-}
-
-export function useDeleteFolder() {
-  const queryClient = useQueryClient();
-  return useMutation(deleteFolderMutation(queryClient));
-}
-
 /** What a rename or delete changes: a folder of the tree and every folder below it. */
 export type FolderChange = { mailboxId: number; name: string };
 

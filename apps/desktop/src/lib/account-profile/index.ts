@@ -1,11 +1,10 @@
 import {
   type MutationOptions,
   type QueryClient,
-  queryOptions,
   useMutation,
   useQueryClient,
 } from "@tanstack/react-query";
-import { describeAccountError, describeCommandError } from "../error";
+import { describeAccountError } from "../error";
 import { mailKeys } from "../mail";
 import {
   type AccountAppearance,
@@ -97,21 +96,6 @@ export function isValidAccountName(name: string): boolean {
   );
 }
 
-/** The accounts' IDs with one moved to a new place, for the order Rust is asked to store. */
-export function movedAccountOrder(
-  order: readonly number[],
-  accountId: number,
-  toIndex: number,
-): number[] {
-  const from = order.indexOf(accountId);
-  if (from === -1) {
-    return [...order];
-  }
-  const next = order.filter((id) => id !== accountId);
-  next.splice(Math.max(0, Math.min(toIndex, next.length)), 0, accountId);
-  return next;
-}
-
 /** Changes the account's appearance; cached snapshots change only after Rust acknowledges it. */
 export type AccountAppearanceSave = { accountId: number; appearance: AccountAppearance };
 
@@ -145,14 +129,5 @@ export function useReorderAccounts() {
           : current,
       ),
     onSettled: () => queryClient.invalidateQueries({ queryKey: mailKeys.accountStatus }),
-  });
-}
-
-/** What the account's stored mail adds up to. Read from the local database, never the provider. */
-export function accountStatsQuery(accountId: number) {
-  return queryOptions({
-    queryKey: [...mailKeys.account(accountId), "stats"],
-    queryFn: () => readCommand(commands.accountStats(accountId), describeCommandError),
-    staleTime: 30_000,
   });
 }

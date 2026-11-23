@@ -1,12 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import type { Account, AccountStatus } from "../tauri/generated/bindings";
-import {
-  accountColors,
-  accountIcons,
-  isValidAccountName,
-  movedAccountOrder,
-  orderedAccounts,
-} from "./index";
+import { accountColors, accountIcons, isValidAccountName, orderedAccounts } from "./index";
 
 const appearance = (name: string) => ({ name, color: "red", icon: "provider" }) as const;
 
@@ -63,17 +57,5 @@ describe("orderedAccounts", () => {
     expect(orderedAccounts([account(3), account(1)], undefined).map((item) => item.id)).toEqual([
       3, 1,
     ]);
-  });
-});
-
-describe("movedAccountOrder", () => {
-  it("moves an account to a new place", () => {
-    expect(movedAccountOrder([1, 2, 3], 3, 0)).toEqual([3, 1, 2]);
-    expect(movedAccountOrder([1, 2, 3], 1, 2)).toEqual([2, 3, 1]);
-  });
-
-  it("clamps the place and ignores an unknown account", () => {
-    expect(movedAccountOrder([1, 2, 3], 1, 99)).toEqual([2, 3, 1]);
-    expect(movedAccountOrder([1, 2, 3], 9, 0)).toEqual([1, 2, 3]);
   });
 });
