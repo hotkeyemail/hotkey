@@ -286,6 +286,10 @@
     color: var(--text);
     font-size: 11px;
   }
+  .attention-indicator:hover,
+  .attention-indicator:focus-visible {
+    background: var(--hover);
+  }
   .attention-count {
     margin-left: auto;
     font-variant-numeric: tabular-nums;
@@ -2046,6 +2050,11 @@
     border: 0;
     display: grid;
     gap: 6px;
+  }
+  .field-problem {
+    margin: 0;
+    font-size: 10px;
+    color: var(--destructive);
   }
   .identity-actions {
     display: flex;

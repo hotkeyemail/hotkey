@@ -5,7 +5,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { DesktopRequestError, describeCommandError, describeError } from "../error";
-import { type FolderNode, folderAndDescendants } from "../folders";
+import { type FolderNode, folderAndDescendants, hasBracketSegment } from "../folders";
 import { mailKeys } from "../mail";
 import { type AccountStatus, commands } from "../tauri/generated/bindings";
 import { readCommand } from "../tauri/result";
@@ -19,6 +19,16 @@ import { readCommand } from "../tauri/result";
 
 /** The longest folder name Rust accepts, shown to the person as a field limit. */
 export const MAX_FOLDER_NAME_LENGTH = 225;
+
+/**
+ * Why a folder name cannot be used, if it cannot. A bracketed part such as `[2026]` is a tool's
+ * namespace, which the sidebar and the folder picker do not list, so such a folder would vanish.
+ */
+export function folderNameProblem(name: string): string | undefined {
+  return hasBracketSegment(name.trim())
+    ? "Folder names can’t include a part in square brackets, such as [2026]."
+    : undefined;
+}
 
 function refreshAccount(queryClient: QueryClient, accountId: number) {
   // After a failure too: the transport may have failed after Rust finished.

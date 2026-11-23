@@ -211,3 +211,11 @@ test("creating a folder waits for the move and retains its ID after a refused mo
   expect(result.folder).toEqual({ id: 42, name: "Receipts" });
   expect(result.error).toContain("conversation could not be moved");
 });
+
+test("a bracketed part, which the sidebar would hide, is refused before creating", async () => {
+  const { folderNameProblem } = await import("./index");
+  expect(folderNameProblem("Clients/[2026]")).toBeDefined();
+  expect(folderNameProblem(" [Archive] ")).toBeDefined();
+  expect(folderNameProblem("Clients/2026")).toBeUndefined();
+  expect(folderNameProblem("Notes [draft")).toBeUndefined();
+});

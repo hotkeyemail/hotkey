@@ -10,6 +10,7 @@ import {
 import { useId, useState } from "react";
 import { describeError } from "../../lib/error";
 import {
+  folderNameProblem,
   MAX_FOLDER_NAME_LENGTH,
   renamedFolders,
   useCreateFolder,
@@ -51,6 +52,7 @@ export function FolderNameDialog(props: FolderNameDialogProps) {
   const failure = create.error ?? rename.error;
   const trimmed = name.trim();
   const unchanged = props.kind === "rename" && trimmed === props.node.name;
+  const problem = folderNameProblem(trimmed);
   const parent = props.kind === "create" ? props.parent : null;
   const title = renaming
     ? `Rename ${props.node.name}`
@@ -59,7 +61,7 @@ export function FolderNameDialog(props: FolderNameDialogProps) {
       : `New folder inside ${parent}`;
 
   function submit() {
-    if (trimmed === "" || unchanged || pending || accountId === undefined) {
+    if (trimmed === "" || unchanged || problem || pending || accountId === undefined) {
       return;
     }
     if (props.kind === "rename") {
@@ -104,9 +106,16 @@ export function FolderNameDialog(props: FolderNameDialogProps) {
           maxLength={MAX_FOLDER_NAME_LENGTH}
           disabled={pending}
           autoComplete="off"
+          aria-invalid={problem !== undefined}
+          aria-describedby={problem ? `${fieldId}-problem` : undefined}
           onFocus={(event) => event.currentTarget.select()}
           onChange={(event) => setName(event.target.value)}
         />
+        {problem && (
+          <p id={`${fieldId}-problem`} className="field-problem" aria-live="polite">
+            {problem}
+          </p>
+        )}
         {props.kind === "create" && props.accounts.length > 1 && (
           <>
             <span className="identity-label" id={`${fieldId}-account`}>
@@ -146,7 +155,7 @@ export function FolderNameDialog(props: FolderNameDialogProps) {
           <Button type="button" variant="ghost" disabled={pending} onClick={props.onClose}>
             Cancel
           </Button>
-          <Button type="submit" disabled={trimmed === "" || unchanged || pending}>
+          <Button type="submit" disabled={trimmed === "" || unchanged || !!problem || pending}>
             {renaming ? (pending ? "Renaming…" : "Rename") : pending ? "Creating…" : "Create"}
           </Button>
         </div>

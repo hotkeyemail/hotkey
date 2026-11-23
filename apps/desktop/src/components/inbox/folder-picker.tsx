@@ -3,6 +3,7 @@ import { type FormEvent, useState } from "react";
 import {
   type FolderChoice,
   type FolderCreation,
+  folderNameProblem,
   MAX_FOLDER_NAME_LENGTH,
 } from "../../lib/folder-actions";
 import { searchBy } from "../../lib/folders";
@@ -38,10 +39,11 @@ export function FolderPicker({ folders, busy, onMove, onCreate, onClose }: Folde
   const [moving, setMoving] = useState(false);
   const pending = busy || creating || moving;
   const [createError, setCreateError] = useState<string | null>(null);
+  const nameProblem = folderNameProblem(newName);
 
   async function createFolder(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending || newName.trim() === "") {
+    if (pending || newName.trim() === "" || nameProblem) {
       return;
     }
     setCreating(true);
@@ -120,12 +122,24 @@ export function FolderPicker({ folders, busy, onMove, onCreate, onClose }: Folde
           maxLength={MAX_FOLDER_NAME_LENGTH}
           placeholder="New folder"
           autoComplete="off"
-          aria-describedby={createError ? "new-folder-error" : undefined}
+          aria-invalid={nameProblem !== undefined}
+          aria-describedby={
+            nameProblem ? "new-folder-problem" : createError ? "new-folder-error" : undefined
+          }
           onChange={(event) => setNewName(event.target.value)}
         />
-        <Button type="submit" variant="outline" disabled={pending || newName.trim() === ""}>
+        <Button
+          type="submit"
+          variant="outline"
+          disabled={pending || newName.trim() === "" || !!nameProblem}
+        >
           {creating ? "Creating…" : "Create and move"}
         </Button>
+        {nameProblem && (
+          <p id="new-folder-problem" className="field-problem" aria-live="polite">
+            {nameProblem}
+          </p>
+        )}
         {createError && (
           <p id="new-folder-error" role="alert">
             {createError}
