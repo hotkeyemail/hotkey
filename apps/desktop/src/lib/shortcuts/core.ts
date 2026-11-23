@@ -208,7 +208,11 @@ export const actionCatalog: PaletteAction[] = [
 ];
 
 /** Shared context eligibility; search ranking is stable and never records usage. */
-export function paletteActions(context: Context, query: string): PaletteAction[] {
+export function paletteActions(
+  context: Context,
+  query: string,
+  titles: Partial<Record<ActionId, string>> = {},
+): PaletteAction[] {
   const search = query.trim().toLowerCase();
   const words = search.split(/\s+/);
   function rank(action: PaletteAction): number {
@@ -225,6 +229,7 @@ export function paletteActions(context: Context, query: string): PaletteAction[]
     return 3;
   }
   return actionCatalog
+    .map((action) => ({ ...action, title: titles[action.id] ?? action.title }))
     .filter((action) => {
       if (action.id === "commands" || action.hideFromPalette || !applicable(action, context)) {
         return false;

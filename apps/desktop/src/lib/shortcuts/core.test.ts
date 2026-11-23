@@ -482,3 +482,14 @@ test("account shortcuts work with single-key shortcuts disabled but stay out of 
     );
   }
 });
+
+test("palette filtering and ranking use the displayed account name without losing aliases", () => {
+  const titles = { showAccount2: "Show Personal-Zebra-482" };
+  expect(paletteActions("inbox", "personal-zebra-482", titles).map((action) => action.id)).toEqual([
+    "showAccount2",
+  ]);
+  expect(
+    paletteActions("inbox", "account 2", titles).find((action) => action.id === "showAccount2")
+      ?.title,
+  ).toBe("Show Personal-Zebra-482");
+});

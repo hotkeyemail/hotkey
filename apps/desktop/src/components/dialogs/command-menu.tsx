@@ -44,6 +44,7 @@ import { mailboxesQuery } from "../../lib/mailboxes";
 import { useDebugBuild } from "../../lib/preferences";
 import {
   type ActionId,
+  accountCommandIds,
   accountNumberOf,
   type CommandId,
   paletteActions,
@@ -144,16 +145,17 @@ export function CommandMenu() {
   const debugBuild = useDebugBuild();
   // Developer tools exist only in debug builds, so release builds do not offer them.
   const { accounts } = useAccounts();
-  const actions = paletteActions(shortcuts.context, query)
+  const accountTitles = Object.fromEntries(
+    accountCommandIds.flatMap((id, index) => {
+      const account = accounts[index];
+      return account ? [[id, `Show ${account.appearance.name}`]] : [];
+    }),
+  );
+  const actions = paletteActions(shortcuts.context, query, accountTitles)
     .filter((action) => debugBuild || action.id !== "openDeveloperTools")
-    // "Show account 2" is only offered for an account that exists, under its own name.
-    .flatMap((action) => {
+    .filter((action) => {
       const number = accountNumberOf(action.id as CommandId);
-      if (number === undefined) {
-        return [action];
-      }
-      const account = accounts[number - 1];
-      return account ? [{ ...action, title: `Show ${account.appearance.name}` }] : [];
+      return number === undefined || accounts[number - 1] !== undefined;
     });
   return (
     <Command label="Find a command" loop shouldFilter={false}>
