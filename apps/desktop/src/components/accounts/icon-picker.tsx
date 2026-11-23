@@ -1,5 +1,5 @@
 import { Popover, PopoverContent, PopoverTrigger } from "@hotkey/ui";
-import { useState } from "react";
+import { type ComponentProps, useState } from "react";
 import {
   accountColorName,
   accountColors,
@@ -21,6 +21,7 @@ type AccountIconPickerProps = {
   /** The tile's accessible name. */
   label: string;
   disabled?: boolean;
+  portalContainer?: ComponentProps<typeof PopoverContent>["container"];
 };
 
 /** Keeps the icon grid open while a color popover is centered over the selected icon. */
@@ -30,6 +31,7 @@ export function AccountIconPicker({
   onChange,
   label,
   disabled = false,
+  portalContainer,
 }: AccountIconPickerProps) {
   const [open, setOpen] = useState(false);
   const [selectedIcon, setSelectedIcon] = useState<AccountIcon | null>(null);
@@ -52,7 +54,12 @@ export function AccountIconPicker({
       >
         <AccountMark appearance={appearance} providerLabel={providerLabel} size={16} />
       </PopoverTrigger>
-      <PopoverContent align="start" className="icon-popover" aria-label="Choose an account icon">
+      <PopoverContent
+        container={portalContainer}
+        align="start"
+        className="icon-popover"
+        aria-label="Choose an account icon"
+      >
         <ul className="identity-grid" aria-label="Icons">
           {accountIcons.map((icon) => (
             <li key={icon}>
@@ -74,6 +81,7 @@ export function AccountIconPicker({
                   />
                 </PopoverTrigger>
                 <PopoverContent
+                  container={portalContainer}
                   side="bottom"
                   align="center"
                   sideOffset={({ anchor, positioner }) => -(anchor.height + positioner.height) / 2}

@@ -1,5 +1,5 @@
 import { Button, Dialog } from "@hotkey/ui";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import {
   isValidAccountName,
   MAX_ACCOUNT_NAME_CHARS,
@@ -23,6 +23,7 @@ export function AccountIdentityDialog({ account, onClose }: IdentityDialogProps)
   const save = useSetAccountAppearance();
   const [appearance, setAppearance] = useState<AccountAppearance>(account.appearance);
   const nameId = useId();
+  const dialogRef = useRef<HTMLDialogElement>(null);
   const valid = isValidAccountName(appearance.name);
   const unchanged =
     appearance.name.trim() === account.appearance.name &&
@@ -45,6 +46,7 @@ export function AccountIdentityDialog({ account, onClose }: IdentityDialogProps)
 
   return (
     <Dialog
+      dialogRef={dialogRef}
       open
       title="Name your account"
       hideHeader
@@ -69,6 +71,7 @@ export function AccountIdentityDialog({ account, onClose }: IdentityDialogProps)
             providerLabel={account.providerLabel}
             label="Change icon and color"
             disabled={save.isPending}
+            portalContainer={dialogRef}
             onChange={(change) => setAppearance({ ...appearance, ...change })}
           />
           <input

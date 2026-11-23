@@ -1,9 +1,10 @@
-import { type ReactNode, useEffect, useId, useRef } from "react";
+import { type ReactNode, type RefObject, useEffect, useId, useRef } from "react";
 import { CloseIcon } from "../../icons/close";
 import { Button } from "../button";
 
 export type DialogProps = {
   open: boolean;
+  dialogRef?: RefObject<HTMLDialogElement | null>;
   title: string;
   hideHeader?: boolean;
   onClose: () => void;
@@ -14,13 +15,15 @@ export type DialogProps = {
 /** Native modal with focus containment/return, dismissal, and initial input focus. */
 export function Dialog({
   open,
+  dialogRef,
   title,
   hideHeader = false,
   onClose,
   className = "",
   children,
 }: DialogProps) {
-  const ref = useRef<HTMLDialogElement>(null);
+  const ownedRef = useRef<HTMLDialogElement>(null);
+  const ref = dialogRef ?? ownedRef;
   const titleId = useId();
   const returnFocus = useRef<HTMLElement | null>(null);
 
