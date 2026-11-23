@@ -355,108 +355,6 @@
     transition: none;
   }
   /* The status line above the build label: gray text that gives way to the account list. */
-  .status-text {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .status-footer {
-    position: relative;
-    margin: 0;
-    border: 0;
-    min-width: 0;
-    min-height: 22px;
-    outline: none;
-    font-size: 10px;
-    color: var(--muted-text);
-  }
-  .status-line {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    min-height: 22px;
-    padding: 0 9px;
-    transition:
-      opacity 100ms ease 100ms,
-      transform 100ms ease 100ms;
-  }
-  .status-footer {
-    --status-shift: 4px;
-  }
-  .status-line[data-tone="attention"] {
-    color: var(--destructive);
-  }
-  /* A quiet signal beside the text: calm when idle, pulsing while syncing, red when it needs you. */
-  .status-dot {
-    flex: none;
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: color-mix(in oklch, var(--muted-text) 55%, transparent);
-  }
-  .status-line[data-tone="attention"] .status-dot {
-    background: currentColor;
-  }
-  .status-dot[data-active="true"],
-  .status-text[data-active="true"] {
-    animation: status-pulse 1.6s ease-in-out infinite;
-  }
-  @keyframes status-pulse {
-    50% {
-      opacity: 0.45;
-    }
-  }
-  .status-list {
-    position: absolute;
-    inset: auto 0 0 0;
-    margin: 0;
-    padding: 0 9px;
-    list-style: none;
-    display: grid;
-    gap: 4px;
-    max-height: min(420px, 70vh);
-    overflow-y: auto;
-    z-index: 20;
-    pointer-events: none;
-    opacity: 0;
-    visibility: hidden;
-    transform: translateY(var(--status-shift));
-    transition:
-      opacity 100ms ease,
-      transform 100ms ease,
-      visibility 0s linear 100ms;
-  }
-  .status-footer:hover .status-line,
-  .status-footer:focus-within .status-line {
-    opacity: 0;
-    transform: translateY(calc(var(--status-shift) * -1));
-    transition-delay: 0s;
-  }
-  .status-footer:hover .status-list,
-  .status-footer:focus-within .status-list {
-    opacity: 1;
-    visibility: visible;
-    transform: none;
-    pointer-events: auto;
-    transition-delay: 100ms, 100ms, 0s;
-  }
-  :root[data-motion="off"] .status-text,
-  :root[data-motion="off"] .status-dot,
-  :root[data-motion="off"] .status-line,
-  :root[data-motion="off"] .status-list {
-    animation: none;
-    transition: none;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .status-dot[data-active="true"],
-    .status-text[data-active="true"] {
-      animation: none;
-    }
-    .status-footer {
-      --status-shift: 0px;
-    }
-  }
   .nav-note-inline {
     margin-inline-start: auto;
     max-width: 90px;
@@ -2522,42 +2420,6 @@
   }
 }
 @layer components {
-  /* The account list that replaces the status line: tall rows, name over its state. */
-  .status-list li {
-    display: grid;
-    grid-template-columns: 28px minmax(0, 1fr);
-    align-items: start;
-    gap: 10px;
-    min-width: 0;
-    padding-block: 8px;
-  }
-  .status-account-icon {
-    display: grid;
-    place-items: center;
-    height: 28px;
-    border: 1px solid var(--line);
-  }
-  .status-address {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: 10px;
-    color: var(--subtle);
-  }
-  .status-item-text {
-    display: grid;
-    gap: 2px;
-    flex: 1;
-    min-width: 0;
-  }
-  .status-name {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    color: var(--text);
-    font-size: 11px;
-    font-weight: 500;
-  }
   .status-link {
     min-width: 0;
     color: inherit;
@@ -2574,9 +2436,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  .status-item-text .account-status-text {
-    margin-top: 3px;
   }
   .account-status-text[data-standing="attention"] {
     color: var(--destructive);

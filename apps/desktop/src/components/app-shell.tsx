@@ -6,10 +6,7 @@ import {
   SidebarHeader,
   TooltipProvider,
 } from "@hotkey/ui";
-import {
-  PencilIcon as Pencil,
-  SettingsIcon as Settings,
-} from "@hotkey/ui/icons";
+import { PencilIcon as Pencil, SettingsIcon as Settings } from "@hotkey/ui/icons";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link, Outlet, useLocation } from "@tanstack/react-router";
 import { type CSSProperties, useEffect, useState } from "react";
@@ -25,12 +22,7 @@ import { ConfigFileNotices } from "./config-files";
 import { Dialogs } from "./dialogs";
 import { PerformanceMetrics } from "./performance-metrics";
 import { useShortcuts } from "./shortcuts/provider";
-import {
-  AccountSelector,
-  SidebarNavigation,
-  SidebarStatusFooter,
-  type SidebarView,
-} from "./sidebar";
+import { AccountSelector, SidebarNavigation, type SidebarView } from "./sidebar";
 import {
   clampSidebarWidth,
   DEFAULT_SIDEBAR_WIDTH,
@@ -154,7 +146,6 @@ export function AppShell() {
             </SidebarContent>
             <SidebarFooter className="sidebar-bottom">
               <AttentionIndicator />
-              <SidebarStatusFooter accounts={accounts} />
               <div className="build-label">
                 <span>{appInfo.data ? `${appInfo.data.version} Stable` : null}</span>
                 <UpdateIndicator />

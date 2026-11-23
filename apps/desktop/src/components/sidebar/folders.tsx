@@ -7,11 +7,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@hotkey/ui";
-import {
-  Folder2FillIcon,
-  FolderAddFillIcon,
-  FolderOpenFillIcon,
-} from "@hotkey/ui/icons";
+import { Folder2FillIcon, FolderAddFillIcon, FolderOpenFillIcon } from "@hotkey/ui/icons";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { type CSSProperties, type ReactElement, useEffect, useRef, useState } from "react";
