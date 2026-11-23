@@ -291,6 +291,8 @@ function FolderItems(props: FolderItemsProps) {
     const openMenu = () =>
       void popUpMenu(folderMenu(node, account, unavailable, setEditing)).catch(() => undefined);
     const toggle = () => setFolderExpanded(queryClient, account.id, node.path, !open);
+    // A parent that is only a container has nothing of its own to open.
+    const onlyToggles = hasChildren && node.mailbox === null;
     const row = (
       // biome-ignore lint/a11y/noStaticElementInteractions: the menu key and right-click open the native menu; the row's own link and buttons are the interactive parts
       <div
@@ -310,7 +312,7 @@ function FolderItems(props: FolderItemsProps) {
         <SidebarMenuButton
           className="folder-link"
           render={
-            hasChildren ? (
+            onlyToggles ? (
               <button type="button" />
             ) : (
               <Link to="/" search={{ account: account.id, ...folderTarget(node) }} />
@@ -319,8 +321,15 @@ function FolderItems(props: FolderItemsProps) {
           isActive={active}
           aria-expanded={hasChildren ? open : undefined}
           onClick={(event) => {
-            if (hasChildren) {
+            if (!hasChildren) {
+              return;
+            }
+            // A parent with its own mail opens it and shows its folders; clicking it again
+            // while it is open on screen folds them away. Any other parent only folds.
+            if (onlyToggles || (open && active)) {
               event.preventDefault();
+              toggle();
+            } else if (!open) {
               toggle();
             }
           }}
