@@ -694,10 +694,18 @@
     margin: 0;
     padding: 0;
   }
+  /* Always present, so the line appearing once the thread loads moves nothing. */
   .thread-summary {
     margin: -15px 0 15px;
+    min-height: 15px;
     font-size: 10px;
+    line-height: 15px;
     color: var(--muted-text);
+  }
+  /* Stands where the first message header will be while the thread loads. */
+  .thread-placeholder {
+    height: 68px;
+    border-bottom: 1px solid var(--line);
   }
   .thread-message-header {
     width: 100%;
@@ -1022,6 +1030,11 @@
     display: block;
     width: 100%;
     border: 0;
+    opacity: 0;
+    transition: opacity 120ms ease-out;
+  }
+  .email-frame[data-measured="true"] {
+    opacity: 1;
   }
   .email-body p {
     white-space: pre-line;

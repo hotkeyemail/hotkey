@@ -56,7 +56,14 @@ export function ThreadView({ accountId, threadId, subject }: ThreadViewProps) {
   return (
     <article className="message-content">
       <h1 data-selectable>{subject}</h1>
-      {thread.isPending && <p role="status">Loading the conversation…</p>}
+      {thread.isPending && (
+        <>
+          <p role="status" className="sr-only">
+            Loading the conversation…
+          </p>
+          <div className="thread-placeholder" aria-hidden="true" />
+        </>
+      )}
       {thread.isError && (
         <div role="alert">
           <p>{describeError(thread.error)}</p>
@@ -65,9 +72,9 @@ export function ThreadView({ accountId, threadId, subject }: ThreadViewProps) {
           </Button>
         </div>
       )}
-      {messages.length > 1 && (
-        <p className="thread-summary">{`${messages.length} messages in this conversation`}</p>
-      )}
+      <p className="thread-summary">
+        {messages.length > 1 ? `${messages.length} messages in this conversation` : null}
+      </p>
       <ol className="thread-messages">
         {messages.map((message) => (
           <ThreadMessage
