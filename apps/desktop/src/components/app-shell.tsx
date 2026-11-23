@@ -7,7 +7,6 @@ import {
   TooltipProvider,
 } from "@hotkey/ui";
 import {
-  CircleIcon as Circle,
   PencilIcon as Pencil,
   SettingsIcon as Settings,
 } from "@hotkey/ui/icons";
@@ -157,9 +156,7 @@ export function AppShell() {
               <AttentionIndicator />
               <SidebarStatusFooter accounts={accounts} />
               <div className="build-label">
-                <Circle size={7} fill="currentColor" />
-                Hotkey
-                <span>{appInfo.data ? `v${appInfo.data.version}` : null}</span>
+                <span>{appInfo.data ? `${appInfo.data.version} Stable` : null}</span>
                 <UpdateIndicator />
                 <Link
                   to="/settings"
