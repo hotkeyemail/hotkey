@@ -113,21 +113,38 @@ export function useSetAccountAppearance() {
   return useMutation(setAccountAppearanceMutation(useQueryClient()));
 }
 
+/** The accounts arranged by `order`; any not named in it keep their place at the end. */
+function inOrder(accounts: readonly AccountStatus[], order: readonly number[]): AccountStatus[] {
+  const named = order.flatMap((id) => accounts.filter((item) => item.id === id));
+  return [...named, ...accounts.filter((item) => !order.includes(item.id))];
+}
+
 /** Stores the order of the accounts, first first. A refusal puts the stored order back. */
 export function useReorderAccounts() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (order: number[]) =>
       readCommand(commands.reorderAccounts(order), describeAccountError),
-    onMutate: (order) =>
+    onMutate: (order) => {
+      const acknowledged = queryClient
+        .getQueryData<{ accounts: AccountStatus[] }>(mailKeys.accountStatus)
+        ?.accounts.map((item) => item.id);
       queryClient.setQueryData<{ accounts: AccountStatus[] }>(mailKeys.accountStatus, (current) =>
-        current
-          ? {
-              ...current,
-              accounts: order.flatMap((id) => current.accounts.filter((item) => item.id === id)),
-            }
-          : current,
-      ),
+        current ? { ...current, accounts: inOrder(current.accounts, order) } : current,
+      );
+      return { acknowledged };
+    },
+    // Puts the order Rust has back at once, keeping any fresher status the cache holds.
+    onError: (_error, _order, context) => {
+      const acknowledged = context?.acknowledged;
+      if (acknowledged) {
+        queryClient.setQueryData<{ accounts: AccountStatus[] }>(
+          mailKeys.accountStatus,
+          (current) =>
+            current ? { ...current, accounts: inOrder(current.accounts, acknowledged) } : current,
+        );
+      }
+    },
     onSettled: () => queryClient.invalidateQueries({ queryKey: mailKeys.accountStatus }),
   });
 }
