@@ -1402,8 +1402,8 @@
     text-align: left;
   }
   .theme-option.chosen {
-    border-color: var(--text);
-    outline: 1px solid var(--text);
+    border-color: var(--ring);
+    outline: none;
   }
   /* biome-ignore lint/style/noDescendingSpecificity: These selectors target separate component structures; source order does not change their cascade. */
   .theme-option > span {
@@ -2475,7 +2475,7 @@
     background: var(--hover);
   }
   .identity-cell[aria-pressed="true"] {
-    border-color: var(--text);
+    border-color: var(--ring);
     background: var(--selected);
   }
 }
@@ -2587,7 +2587,7 @@
   .account-tile:hover,
   .account-tile[data-popup-open] {
     background: var(--hover);
-    border-color: var(--text);
+    border-color: var(--ring);
   }
   .icon-popover,
   .color-popover {
@@ -2628,8 +2628,8 @@
   }
   .account-name-preview:focus-visible,
   .account-name-input:focus {
-    border-color: var(--text);
-    outline: 1px solid var(--text);
+    border-color: var(--ring);
+    outline: none;
     outline-offset: -1px;
   }
 }

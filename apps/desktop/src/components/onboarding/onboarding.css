@@ -223,7 +223,7 @@
   }
   .onboarding-provider:not(:disabled):hover,
   .onboarding-provider:focus-visible {
-    border-color: var(--text);
+    border-color: var(--ring);
     background: var(--selected);
   }
   .onboarding-provider:disabled {
@@ -339,12 +339,12 @@
     background: var(--selected);
   }
   .onboarding-preset[data-chosen="true"] {
-    border-color: var(--text);
-    outline: 1px solid var(--text);
+    border-color: var(--ring);
+    outline: none;
   }
   .onboarding-preset:has(input:focus-visible),
   .onboarding-themes .theme-option:has(input:focus-visible) {
-    outline: 2px solid var(--text);
+    outline: 1px solid var(--ring);
   }
   .onboarding-keymap {
     display: grid;
@@ -408,7 +408,7 @@
     transition: background-color 200ms ease;
   }
   .profile-card:focus-within {
-    border-color: var(--text);
+    border-color: var(--ring);
   }
   .profile-card-head {
     display: flex;
@@ -467,7 +467,7 @@
   }
   .profile-card-name:focus {
     outline: none;
-    border-bottom-color: var(--text);
+    border-bottom-color: var(--ring);
   }
   .profile-card-name[aria-invalid="true"] {
     border-bottom-color: var(--destructive);
