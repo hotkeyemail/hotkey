@@ -212,13 +212,21 @@ function Inbox({
   usePrefetchSenderLogos(page.entries);
   const [actionError, setActionError] = useState("");
   const [listWidth, setListWidth] = useState(DEFAULT_LIST_WIDTH);
-  const workspaceRef = useRef<HTMLElement>(null);
+  // A state ref, so the observer attaches whenever the workspace mounts.
+  const [workspace, setWorkspace] = useState<HTMLElement | null>(null);
+  // The workspace is what the sidebar leaves, so the list is clamped against it, not the window.
+  const clampToWorkspace = useCallback(
+    (width: number) => clampListWidth(width, workspace?.clientWidth ?? window.innerWidth),
+    [workspace],
+  );
   useEffect(() => {
-    const fit = () => setListWidth((width) => clampListWidth(width));
-    fit();
-    window.addEventListener("resize", fit);
-    return () => window.removeEventListener("resize", fit);
-  }, []);
+    if (!workspace) {
+      return;
+    }
+    const observer = new ResizeObserver(() => setListWidth(clampToWorkspace));
+    observer.observe(workspace);
+    return () => observer.disconnect();
+  }, [workspace, clampToWorkspace]);
   const shortcuts = useShortcuts();
   const navigate = Route.useNavigate();
   // A failed refresh keeps the last page visible and explains why it is not newer.
@@ -574,7 +582,7 @@ function Inbox({
   });
   return (
     <main
-      ref={workspaceRef}
+      ref={setWorkspace}
       className="workspace"
       style={{ "--list-width": `${listWidth}px` } as CSSProperties}
     >
@@ -615,10 +623,8 @@ function Inbox({
             min={MIN_LIST_WIDTH}
             max={MAX_LIST_WIDTH}
             defaultWidth={DEFAULT_LIST_WIDTH}
-            clamp={clampListWidth}
-            preview={(width) =>
-              workspaceRef.current?.style.setProperty("--list-width", `${width}px`)
-            }
+            clamp={clampToWorkspace}
+            preview={(width) => workspace?.style.setProperty("--list-width", `${width}px`)}
             onResize={setListWidth}
           />
         }
