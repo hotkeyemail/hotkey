@@ -76,7 +76,6 @@
     width: 100%;
     margin: 0;
     justify-content: flex-start;
-    min-height: 36px;
   }
   .compose-button kbd {
     margin-left: auto;
@@ -86,29 +85,36 @@
   }
   .main-nav {
     display: grid;
-    gap: 3px;
+    gap: 2px;
   }
+  /* The same row as a folder: 32px tall, 12px text, square, one accent for hover and current. */
   .nav-item {
-    height: 34px;
+    height: 32px;
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 0 9px;
+    gap: 8px;
+    padding: 0 8px;
     width: 100%;
     text-align: left;
     background: none;
     color: var(--text);
     border: 0;
+    border-radius: 0;
     font-size: 12px;
+    transition: background-color 120ms ease;
   }
   .nav-item svg {
-    width: 15px;
-    height: 15px;
+    width: 16px;
+    height: 16px;
     color: var(--muted-text);
   }
   .nav-item:hover:not(:disabled),
   .nav-item.selected {
-    background: var(--selected);
+    background: var(--sidebar-accent);
+    color: var(--sidebar-accent-foreground);
+  }
+  .nav-item.selected {
+    font-weight: 500;
   }
   .nav-item kbd {
     margin-left: auto;
@@ -2385,19 +2391,26 @@
     align-items: center;
     gap: 8px;
     width: 100%;
-    height: 34px;
+    height: 32px;
     padding: 0 10px;
-    border: 1px solid var(--line);
-    background: var(--bg);
+    border: 1px solid var(--input);
+    border-radius: 0;
+    background: transparent;
     color: var(--text);
     font: inherit;
-    font-size: 10.5px;
+    font-size: 12px;
     text-align: left;
     cursor: default;
+    transition: background-color 120ms ease;
   }
   .account-selector:hover,
   .account-selector[data-popup-open] {
-    background: var(--hover);
+    background: var(--muted);
+  }
+  .account-selector:focus-visible {
+    outline: none;
+    border-color: var(--ring);
+    box-shadow: 0 0 0 1px color-mix(in oklch, var(--ring) 50%, transparent);
   }
   .account-selector > .account-mark,
   .account-selector > svg:first-child {
@@ -2590,7 +2603,8 @@
     color: var(--destructive);
   }
   .account-selector-menu [data-slot="dropdown-menu-radio-item"] {
-    min-height: 40px;
+    min-height: 32px;
+    font-size: 12px;
   }
   /* A small square with the account's icon in its color; the button opens the icon popover. */
   .account-tile {
