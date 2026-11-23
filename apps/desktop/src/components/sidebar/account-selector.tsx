@@ -44,9 +44,10 @@ export function AccountSelector({ accounts, scope, variant = "sidebar" }: Accoun
   const value = scope.kind === "all" ? ALL : String(scope.accountId);
   const selected = scope.kind === "account" ? accounts.find((a) => a.id === scope.accountId) : null;
 
-  async function choose(next: string) {
+  function choose(next: string) {
     const accountId = next === ALL ? null : Number(next);
-    await navigateAccountScope(queryClient, accountId, router);
+    // A failed navigation leaves the current scope in place; there is nothing to recover.
+    navigateAccountScope(queryClient, accountId, router).catch(() => undefined);
   }
 
   return (
@@ -54,7 +55,7 @@ export function AccountSelector({ accounts, scope, variant = "sidebar" }: Accoun
       <DropdownMenuTrigger
         className={variant === "crumb" ? "account-crumb" : "compose-button account-selector"}
         render={variant === "crumb" ? undefined : <Button variant="outline" />}
-        aria-label="Show mail from"
+        aria-label={`Show mail from: ${selected ? selected.appearance.name : "All Accounts"}`}
       >
         {selected ? (
           <AccountMark appearance={selected.appearance} providerLabel={selected.providerLabel} />

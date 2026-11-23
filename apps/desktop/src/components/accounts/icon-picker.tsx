@@ -24,7 +24,6 @@ type AccountIconPickerProps = {
   portalContainer?: ComponentProps<typeof PopoverContent>["container"];
 };
 
-/** Keeps the icon grid open while a color popover is centered over the selected icon. */
 /** The color popover's inner padding, which the first color is offset by. */
 const COLOR_POPOVER_PADDING = 10;
 

@@ -44,7 +44,11 @@ export function AccountActionDialog({ account, action, onClose }: Props) {
     enabled: removing,
     staleTime: 0,
     refetchOnMount: "always",
-    refetchInterval: 1000,
+    // Polls only while a send is still being settled; nothing else here changes on its own.
+    refetchInterval: (query) =>
+      query.state.data?.some((entry) => entry.state === "sending" || entry.state === "uncertain")
+        ? 1000
+        : false,
   });
   const unresolved = (delivery.data ?? []).filter(
     (entry) => entry.state === "sending" || entry.state === "uncertain",

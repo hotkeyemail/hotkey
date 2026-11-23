@@ -93,7 +93,7 @@ export function NameAccountStep({ account, onDone }: { account: Account; onDone:
                 {[
                   account.canReadInbox && "Read",
                   account.canOrganize && "Organize",
-                  account.supportsStars && "Stars & labels",
+                  account.supportsStars && "Stars",
                 ]
                   .filter(Boolean)
                   .join(" · ") || "Limited"}

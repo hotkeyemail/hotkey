@@ -346,7 +346,7 @@ function Inbox({
   } else if (!account?.canOrganize) {
     organizeUnavailable = "This account does not support organizing messages.";
   }
-  // Stars and labels are memberships of labelled mailboxes; folder accounts have no such thing yet.
+  // Stars are memberships of labelled mailboxes; folder accounts have no such thing yet.
   let starUnavailable = organizeUnavailable;
   if (starUnavailable === undefined && !account?.supportsStars) {
     starUnavailable = "Stars are not available for this account yet.";
@@ -458,8 +458,8 @@ function Inbox({
       starred ? "Starred" : "Removed the star",
     );
   };
-  // Creates a label for the open message's account and puts it on that message, so the
-  // person's intent ("a new label for this one") takes one step. A refused move keeps
+  // Creates a folder in the open message's account and moves the message into it, so the
+  // person's intent ("a new folder for this one") takes one step. A refused move keeps
   // the created folder available in the picker for another attempt.
   const createFolderFor = (name: string) =>
     createAndMoveFolder(

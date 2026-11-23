@@ -26,7 +26,6 @@ type MailboxProps = {
   page: Listing;
   /** The mailbox's name: "Inbox", "Starred", a label's own name. */
   title: string;
-  /** The icon of the view, for the heading. */
   accounts: Account[];
   scope: AccountScope;
   account: { label: string } | undefined;

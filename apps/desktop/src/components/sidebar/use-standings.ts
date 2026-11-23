@@ -13,7 +13,7 @@ import { useClock } from "./use-clock";
 
 /**
  * Every account's standing, from the status Rust pushes, its sync snapshot and the work waiting
- * on the person. The footer, the account list and Settings read the same words from here.
+ * on the person. Settings reads the same words from here.
  */
 export function useAccountStandings(accounts: readonly Account[]): AccountStanding[] {
   const status = useAccountStatus();

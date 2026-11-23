@@ -102,9 +102,11 @@ function ThreadMessage({ accountId, message, expanded, toggle }: ThreadMessagePr
   const received = messageTime(message.receivedAt, "full");
   const address = senderAddress(message.sender);
   const preview = bodyPreview(message.body);
-  // A message open from the start arrives with the thread's own entrance; only opening one
-  // later fades it in.
-  const startedOpen = useRef(expanded).current;
+  // A message open from the start appears at once; one the person opens later fades in.
+  const openFromStart = useRef(expanded);
+  if (!expanded) {
+    openFromStart.current = false;
+  }
   return (
     <li className="thread-message" data-unread={message.unread}>
       <button
@@ -125,7 +127,7 @@ function ThreadMessage({ accountId, message, expanded, toggle }: ThreadMessagePr
         {received && <time dateTime={received.dateTime}>{received.label}</time>}
       </button>
       {expanded && (
-        <div className="thread-message-body" data-fade={!startedOpen}>
+        <div className="thread-message-body" data-fade={!openFromStart.current}>
           <Recipients to={message.to} cc={message.cc} />
           <MessageBody accountId={accountId} message={message} />
           <MessageAttachments
