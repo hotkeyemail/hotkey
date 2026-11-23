@@ -825,4 +825,25 @@ The Mail changes settings section and its entry points have been removed at the
 user's request, superseding the UI locations described above. The engine retains
 its durable queues; an uncertain send is never retried automatically. Parent
 folder rows toggle their children. The account settings rows have no expandable
-statistics, and the color picker is nested above the chosen icon.
+statistics, and the color picker overlays the chosen icon.
+
+### Account interface review follow-through
+
+Presentation-only updates preserve credential availability atomically in the
+Rust status hub. Account appearance snapshots change after acknowledgment; a
+refused save leaves the stored appearance available for retry. Scope selections
+reconcile their cache after successful as well as failed writes. The composer and
+mailbox breadcrumb validate their account context.
+
+Folder deletion retries treat an acknowledged missing child as complete. Folder
+creation waits for the conversation move, keeps the created folder ID available
+when that move fails, and disables competing choices while a request runs. Fake
+folder providers enumerate custom scopes and report Archive arrivals to saved
+cursors. Regression checks cover these recovery paths, variable-height sorting,
+account palette names, and Alt+digit bindings with single-key shortcuts disabled.
+
+The latest visual changes center colors over their selected icon, outline the
+editable name, separate account identity from status/actions, sequence footer
+fades and align the collapsed-sidebar breadcrumb. The native automation surface
+could not attach to the running development executable, so native placement,
+motion and layout verification remain outstanding.
