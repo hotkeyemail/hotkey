@@ -104,6 +104,8 @@ impl Engine {
 
     /// Deletes a folder. Its messages are kept: on a provider with labels they only lose the
     /// label, and on a provider with one folder per message they move to the Archive.
+    /// The provider's report of moved copies is stored before the local folder is removed,
+    /// so retrying a deletion whose local step failed still records where each copy went.
     ///
     /// # Errors
     /// As [`Engine::rename_folder`], without the name checks, and `FolderRejected` when a

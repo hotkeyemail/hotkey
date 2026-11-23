@@ -63,8 +63,12 @@ To the interface a label and a folder are the same thing, a folder. An adapter t
 manages them implements `supports_folder_management`, `create_folder`, `rename_folder` and
 `delete_folder`, whatever the provider calls them. Deletion returns a `FolderDeletion`
 receipt: label providers return no relocations; folder providers report the old
-server location and every replacement location for each moved message. The engine
-persists those locations in the same transaction that removes the local folder.
+server location and every replacement location for each moved copy, one entry per copy.
+The engine commits that receipt as soon as the provider answers, then replaces the moved
+copies in the transaction that removes the local folder, so a retry after a failed local
+removal still applies the moves even though the provider then reports the folder already
+gone. A push answered after the deletion stores the replacement copies instead of the moved
+one. If committing the receipt itself fails, the moves are lost until the next sync.
 The engine's `Change::MoveToMailbox` moves a message into one with the provider's
 own meaning. A provider with one folder per
 message must resolve each fixed role in this order: the declared special-use flag (RFC 6154

@@ -1385,3 +1385,241 @@ async fn deleting_a_folder_replaces_its_old_server_location_atomically() -> Test
     );
     Ok(())
 }
+
+fn location(scope: &str, reference: &str) -> RemoteLocation {
+    RemoteLocation {
+        scope: scope.into(),
+        reference: reference.into(),
+    }
+}
+
+impl AccountStore {
+    async fn locations_of(&self, message: MessageId) -> Result<Vec<RemoteLocation>, StoreError> {
+        let rows: Vec<(String, String)> = sqlx::query_as(
+            "SELECT scope, reference FROM message_locations
+             WHERE message_id = ? ORDER BY scope, reference",
+        )
+        .bind(i64::from(message.0))
+        .fetch_all(&self.readers)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(scope, reference)| RemoteLocation { scope, reference })
+            .collect())
+    }
+
+    async fn add_location(&self, message: MessageId, copy: &RemoteLocation) -> TestResult {
+        let mut guard = self.writer.lock().await;
+        sqlx::query(
+            "INSERT INTO message_locations (message_id, scope, reference) VALUES (?, ?, ?)",
+        )
+        .bind(i64::from(message.0))
+        .bind(&copy.scope)
+        .bind(&copy.reference)
+        .execute(super::open_writer(&mut guard)?)
+        .await?;
+        Ok(())
+    }
+
+    async fn folder_relocation_count(&self) -> Result<i64, StoreError> {
+        Ok(
+            sqlx::query_scalar("SELECT COUNT(*) FROM folder_relocations")
+                .fetch_one(&self.readers)
+                .await?,
+        )
+    }
+
+    async fn execute_raw(&self, statement: &'static str) -> TestResult {
+        let mut guard = self.writer.lock().await;
+        sqlx::query(statement)
+            .execute(super::open_writer(&mut guard)?)
+            .await?;
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn deleting_a_folder_relocates_every_copy_of_one_message() -> TestResult {
+    let directory = DisposableDirectory::new("delete-folder-copies")?;
+    let (store, [_, _, projects]) = labelled_store(&directory.0).await?;
+    let archive = store
+        .add_mailboxes(&[mailbox("Archive", Some(Role::Archive), "ARCHIVE")])
+        .await?[0];
+    let id = store
+        .add_messages(&[located(1, &[projects], "first-copy")])
+        .await?[0];
+    store
+        .add_location(id, &location("account", "second-copy"))
+        .await?;
+    store
+        .add_location(id, &location("ELSEWHERE", "kept-copy"))
+        .await?;
+    let relocations = [
+        crate::provider::FolderRelocation {
+            previous: location("account", "first-copy"),
+            locations: vec![location("ARCHIVE", "first-archived")],
+        },
+        crate::provider::FolderRelocation {
+            previous: location("account", "second-copy"),
+            locations: vec![location("ARCHIVE", "second-archived")],
+        },
+    ];
+
+    store
+        .delete_folder_relocated(projects, Some(archive), &relocations)
+        .await?;
+
+    assert_eq!(
+        store.locations_of(id).await?,
+        [
+            location("ARCHIVE", "first-archived"),
+            location("ARCHIVE", "second-archived"),
+            location("ELSEWHERE", "kept-copy"),
+        ],
+        "each moved copy is replaced and the copy outside the folder stays"
+    );
+    assert_eq!(store.folder_relocation_count().await?, 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_relocation_without_a_destination_is_refused_before_anything_changes() -> TestResult {
+    let directory = DisposableDirectory::new("delete-folder-empty-relocation")?;
+    let (store, [_, _, projects]) = labelled_store(&directory.0).await?;
+    let archive = store
+        .add_mailboxes(&[mailbox("Archive", Some(Role::Archive), "ARCHIVE")])
+        .await?[0];
+    let id = store
+        .add_messages(&[located(1, &[projects], "old-copy")])
+        .await?[0];
+    let nowhere = crate::provider::FolderRelocation {
+        previous: location("account", "old-copy"),
+        locations: Vec::new(),
+    };
+
+    let result = store
+        .delete_folder_relocated(projects, Some(archive), &[nowhere])
+        .await;
+
+    assert!(matches!(result, Err(StoreError::Corrupt)));
+    assert_eq!(
+        store.locations_of(id).await?,
+        [location("account", "old-copy")]
+    );
+    assert_eq!(
+        store.message(id).await?.ok_or("message")?.mailboxes,
+        [projects]
+    );
+    assert_eq!(store.folder_relocation_count().await?, 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn retrying_a_failed_folder_removal_still_relocates_the_moved_copies() -> TestResult {
+    let directory = DisposableDirectory::new("delete-folder-retry")?;
+    let (store, [_, _, projects]) = labelled_store(&directory.0).await?;
+    let archive = store
+        .add_mailboxes(&[mailbox("Archive", Some(Role::Archive), "ARCHIVE")])
+        .await?[0];
+    let id = store
+        .add_messages(&[located(1, &[projects], "old-copy")])
+        .await?[0];
+    let moved = crate::provider::FolderRelocation {
+        previous: location("account", "old-copy"),
+        locations: vec![location("ARCHIVE", "new-copy")],
+    };
+    // The provider has moved the mail and deleted the folder, but the local removal fails.
+    store
+        .execute_raw(
+            "CREATE TRIGGER refuse_mailbox_removal BEFORE DELETE ON mailboxes
+             BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+        )
+        .await?;
+    assert!(
+        store
+            .delete_folder_relocated(projects, Some(archive), &[moved])
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        store.locations_of(id).await?,
+        [location("account", "old-copy")]
+    );
+    store
+        .execute_raw("DROP TRIGGER refuse_mailbox_removal")
+        .await?;
+
+    // The provider reports a folder that is already gone without any moves.
+    store
+        .delete_folder_relocated(projects, Some(archive), &[])
+        .await?;
+
+    assert_eq!(
+        store.locations_of(id).await?,
+        [location("ARCHIVE", "new-copy")]
+    );
+    assert_eq!(
+        store.message(id).await?.ok_or("message")?.mailboxes,
+        [archive]
+    );
+    assert_eq!(store.folder_relocation_count().await?, 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_push_answered_after_its_destination_was_deleted_keeps_the_archived_copy() -> TestResult {
+    let directory = DisposableDirectory::new("delete-folder-during-push")?;
+    let (store, [inbox, _, projects]) = labelled_store(&directory.0).await?;
+    let archive = store
+        .add_mailboxes(&[mailbox("Archive", Some(Role::Archive), "ARCHIVE")])
+        .await?[0];
+    let id = store
+        .add_messages(&[located(1, &[inbox], "inbox-copy")])
+        .await?[0];
+    store
+        .record(
+            id,
+            &Change::MoveToMailbox(projects),
+            MembershipModel::Folders,
+        )
+        .await?;
+    let batch = store
+        .prepare_push(MembershipModel::Folders)
+        .await?
+        .ok_or("batch")?;
+    // The provider moved the message into the folder, then the folder's deletion moved it on
+    // to the Archive, all before the push's answer reached the store.
+    let moved_copy = location("PROJECTS", "moved-copy");
+    let archived_copy = location("ARCHIVE", "archived-copy");
+    store
+        .delete_folder_relocated(
+            projects,
+            Some(archive),
+            &[crate::provider::FolderRelocation {
+                previous: moved_copy.clone(),
+                locations: vec![archived_copy.clone()],
+            }],
+        )
+        .await?;
+    assert_eq!(
+        store.folder_relocation_count().await?,
+        1,
+        "kept for the push in flight"
+    );
+
+    store
+        .finish_push(
+            batch,
+            crate::provider::ApplyResult::Relocated(vec![moved_copy]),
+            MembershipModel::Folders,
+        )
+        .await?;
+
+    assert_eq!(store.locations_of(id).await?, [archived_copy]);
+    assert_eq!(
+        store.message(id).await?.ok_or("message")?.mailboxes,
+        [archive]
+    );
+    assert_eq!(store.folder_relocation_count().await?, 0);
+    Ok(())
+}

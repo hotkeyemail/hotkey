@@ -1,10 +1,12 @@
 //! Mailboxes: Gmail labels and IMAP folders alike, with the fixed roles the
 //! engine's organizing rules rely on.
+use std::collections::BTreeMap;
+
 use sqlx::SqliteConnection;
 
 use super::{AccountStore, StoreError, WriteTransaction, id_from_column, open_writer};
 use crate::organize::RoleMailboxes;
-use crate::{Mailbox, MailboxId, MailboxKind, NewMailbox, Role};
+use crate::{Mailbox, MailboxId, MailboxKind, NewMailbox, RemoteLocation, Role};
 use sqlx::Connection;
 
 struct MailboxRow {
@@ -136,7 +138,7 @@ impl AccountStore {
                     id
                 }
                 None => {
-                    sqlx::query_scalar!(
+                    let id = sqlx::query_scalar!(
                         r#"INSERT INTO mailboxes (name, role, provider_ref, kind, color)
                            VALUES (?, ?, ?, ?, ?)
                            RETURNING mailbox_id AS "mailbox_id!""#,
@@ -147,7 +149,13 @@ impl AccountStore {
                         mailbox.color
                     )
                     .fetch_one(&mut *transaction)
-                    .await?
+                    .await?;
+                    // SQLite can reuse a deleted folder's ID; its deletion receipt is not this one's.
+                    sqlx::query("DELETE FROM folder_relocations WHERE mailbox_id = ?")
+                        .bind(id)
+                        .execute(&mut *transaction)
+                        .await?;
+                    id
                 }
             };
             ids.push(MailboxId(id_from_column(id)?));
@@ -286,29 +294,46 @@ impl AccountStore {
         self.delete_folder_relocated(mailbox, keep_in, &[]).await
     }
 
-    /// Replaces moved server locations in the same transaction as folder removal.
+    /// Removes a folder after the provider moved its mail, replacing each moved server copy
+    /// with the copies that replaced it.
+    ///
+    /// The provider reports its moves only once, so the receipt is committed on its own
+    /// before the folder is removed: when removal fails, a retry whose provider call finds the
+    /// folder already gone still replaces every moved copy.
     pub(crate) async fn delete_folder_relocated(
         &self,
         mailbox: MailboxId,
         keep_in: Option<MailboxId>,
         relocated: &[crate::provider::FolderRelocation],
     ) -> Result<(), StoreError> {
+        // A moved copy always has somewhere it went.
+        if relocated.iter().any(|moved| moved.locations.is_empty()) {
+            return Err(StoreError::Corrupt);
+        }
         let mailbox_id = i64::from(mailbox.0);
         let mut guard = self.writer.lock().await;
-        let mut transaction = open_writer(&mut guard)?.begin().await?;
-        for moved in relocated {
-            let message: Option<i64> = sqlx::query_scalar(
-                "SELECT message_id FROM message_locations WHERE scope = ? AND reference = ?",
-            )
-            .bind(&moved.previous.scope)
-            .bind(&moved.previous.reference)
-            .fetch_optional(&mut *transaction)
-            .await?;
-            if let Some(message) = message {
-                super::outbox::replace_locations(&mut transaction, message, &moved.locations)
+        if !relocated.is_empty() {
+            let mut receipt = open_writer(&mut guard)?.begin().await?;
+            for moved in relocated {
+                for location in &moved.locations {
+                    sqlx::query(
+                        "INSERT OR IGNORE INTO folder_relocations
+                         (mailbox_id, previous_scope, previous_reference, scope, reference)
+                         VALUES (?, ?, ?, ?, ?)",
+                    )
+                    .bind(mailbox_id)
+                    .bind(&moved.previous.scope)
+                    .bind(&moved.previous.reference)
+                    .bind(&location.scope)
+                    .bind(&location.reference)
+                    .execute(&mut *receipt)
                     .await?;
+                }
             }
+            receipt.commit().await?;
         }
+        let mut transaction = open_writer(&mut guard)?.begin().await?;
+        relocate_folder_copies(&mut transaction, mailbox_id).await?;
         if let Some(destination) = keep_in {
             sqlx::query(
                 "INSERT OR IGNORE INTO message_mailboxes (message_id, mailbox_id)
@@ -361,9 +386,125 @@ impl AccountStore {
         )
         .execute(&mut *transaction)
         .await?;
+        // A push already with the provider may still report a copy this deletion moved.
+        sqlx::query(
+            "DELETE FROM folder_relocations
+             WHERE mailbox_id NOT IN (SELECT mailbox_id FROM mailboxes)
+               AND NOT EXISTS (SELECT 1 FROM pending_operations
+                               WHERE attempted = 1 AND status IN ('queued', 'failed', 'uncertain'))",
+        )
+        .execute(&mut *transaction)
+        .await?;
         transaction.commit().await?;
         drop(guard);
         self.notify_change();
         Ok(())
+    }
+}
+
+/// Applies a folder's stored deletion receipt: every stored copy the provider moved is
+/// replaced by the copies it moved to, and the message's other copies stay. A message can
+/// have several copies in the folder, so all of them are resolved before any changes.
+async fn relocate_folder_copies(
+    transaction: &mut WriteTransaction<'_>,
+    mailbox_id: i64,
+) -> Result<(), StoreError> {
+    let receipt: Vec<(String, String, String, String)> = sqlx::query_as(
+        "SELECT previous_scope, previous_reference, scope, reference
+         FROM folder_relocations WHERE mailbox_id = ? ORDER BY rowid",
+    )
+    .bind(mailbox_id)
+    .fetch_all(&mut **transaction)
+    .await?;
+    let mut moves: BTreeMap<i64, (Vec<RemoteLocation>, Vec<RemoteLocation>)> = BTreeMap::new();
+    for (previous_scope, previous_reference, scope, reference) in receipt {
+        let message: Option<i64> = sqlx::query_scalar(
+            "SELECT message_id FROM message_locations WHERE scope = ? AND reference = ?",
+        )
+        .bind(&previous_scope)
+        .bind(&previous_reference)
+        .fetch_optional(&mut **transaction)
+        .await?;
+        let Some(message) = message else {
+            continue;
+        };
+        let (previous, replacements) = moves.entry(message).or_default();
+        push_unique(
+            previous,
+            RemoteLocation {
+                scope: previous_scope,
+                reference: previous_reference,
+            },
+        );
+        push_unique(replacements, RemoteLocation { scope, reference });
+    }
+    for (message, (previous, replacements)) in moves {
+        for location in previous.iter().chain(&replacements) {
+            sqlx::query(
+                "DELETE FROM message_locations
+                 WHERE message_id = ? AND scope = ? AND reference = ?",
+            )
+            .bind(message)
+            .bind(&location.scope)
+            .bind(&location.reference)
+            .execute(&mut **transaction)
+            .await?;
+        }
+        for location in &replacements {
+            sqlx::query(
+                "INSERT INTO message_locations (message_id, scope, reference) VALUES (?, ?, ?)",
+            )
+            .bind(message)
+            .bind(&location.scope)
+            .bind(&location.reference)
+            .execute(&mut **transaction)
+            .await?;
+        }
+    }
+    Ok(())
+}
+
+/// The copies a push reported, with each copy a folder deletion has since moved replaced by
+/// where it went: the provider moved it before this push's result reached the store.
+pub(super) async fn follow_folder_relocations(
+    transaction: &mut WriteTransaction<'_>,
+    locations: Vec<RemoteLocation>,
+) -> Result<Vec<RemoteLocation>, StoreError> {
+    let mut followed = Vec::with_capacity(locations.len());
+    for location in locations {
+        let moved: Vec<(String, String)> = sqlx::query_as(
+            "SELECT scope, reference FROM folder_relocations
+             WHERE previous_scope = ? AND previous_reference = ? ORDER BY rowid",
+        )
+        .bind(&location.scope)
+        .bind(&location.reference)
+        .fetch_all(&mut **transaction)
+        .await?;
+        if moved.is_empty() {
+            push_unique(&mut followed, location);
+        }
+        for (scope, reference) in moved {
+            push_unique(&mut followed, RemoteLocation { scope, reference });
+        }
+    }
+    Ok(followed)
+}
+
+/// Forgets the receipts of folders removed locally. Called once the account's push in flight
+/// has followed them; receipts of a removal that has not committed yet stay for its retry.
+pub(super) async fn prune_folder_relocations(
+    transaction: &mut WriteTransaction<'_>,
+) -> Result<(), StoreError> {
+    sqlx::query(
+        "DELETE FROM folder_relocations WHERE mailbox_id NOT IN (SELECT mailbox_id FROM mailboxes)",
+    )
+    .execute(&mut **transaction)
+    .await?;
+    Ok(())
+}
+
+fn push_unique(locations: &mut Vec<RemoteLocation>, location: RemoteLocation) {
+    if !locations.contains(&location) {
+        locations.push(location);
     }
 }

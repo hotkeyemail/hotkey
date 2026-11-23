@@ -1,5 +1,7 @@
 //! Outbox writes and the confirmed state used to project queued changes.
-use super::mailboxes::{mailbox_exists, role_mailboxes};
+use super::mailboxes::{
+    follow_folder_relocations, mailbox_exists, prune_folder_relocations, role_mailboxes,
+};
 use super::{
     AccountStore, StoreError, WriteTransaction, id_from_column, membership_of, open_writer,
 };
@@ -477,6 +479,9 @@ impl AccountStore {
             }
             let mut base = confirmed(&mut tx, batch.message_id).await?;
             if let ApplyResult::Relocated(locations) = result {
+                // A folder deletion may have moved the reported copy while the provider
+                // answered; never keep a copy in a folder that no longer exists.
+                let locations = follow_folder_relocations(&mut tx, locations).await?;
                 replace_locations(&mut tx, batch.message_id, &locations).await?;
             }
             if applied {
@@ -495,6 +500,7 @@ impl AccountStore {
             project(&mut tx, batch.message_id, base, model).await?;
             prune_finished(&mut tx).await?;
         }
+        prune_folder_relocations(&mut tx).await?;
         tx.commit().await?;
         self.notify_change();
         Ok(())
