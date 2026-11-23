@@ -25,6 +25,9 @@ type AccountIconPickerProps = {
 };
 
 /** Keeps the icon grid open while a color popover is centered over the selected icon. */
+/** The color popover's inner padding, which the first color is offset by. */
+const COLOR_POPOVER_PADDING = 10;
+
 export function AccountIconPicker({
   appearance,
   providerLabel,
@@ -83,8 +86,10 @@ export function AccountIconPicker({
                 <PopoverContent
                   container={portalContainer}
                   side="bottom"
-                  align="center"
-                  sideOffset={({ anchor, positioner }) => -(anchor.height + positioner.height) / 2}
+                  align="start"
+                  // Grows down and to the right, with its first color over the clicked icon.
+                  sideOffset={({ anchor }) => -anchor.height - COLOR_POPOVER_PADDING}
+                  alignOffset={-COLOR_POPOVER_PADDING}
                   collisionAvoidance={{ side: "shift", align: "shift" }}
                   className="color-popover"
                   aria-label={`Color for ${accountIconName(icon)}`}
