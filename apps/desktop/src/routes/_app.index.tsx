@@ -84,7 +84,7 @@ export const Route = createFileRoute("/_app/")({
     // beside it wins.
     const named = deps.mailbox !== undefined || deps.folder !== undefined;
     // Under All Accounts the Inbox itself is the merged one.
-    const mergedInbox = !named && showsMergedInbox(accountScope, deps);
+    const mergedInbox = deps.q === undefined && !named && showsMergedInbox(accountScope, deps);
     const unified = named ? undefined : (deps.unified ?? (mergedInbox ? "inbox" : undefined));
     const category = named || unified !== undefined ? undefined : deps.category;
     const folder = deps.mailbox === undefined ? deps.folder : undefined;

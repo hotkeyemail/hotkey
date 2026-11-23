@@ -7,8 +7,8 @@ import {
 } from "@hotkey/ui";
 import { ChevronDownIcon, UsersIcon } from "@hotkey/ui/icons";
 import { useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
-import { type AccountScope, setAccountScope } from "../../lib/account-scope";
+import { useRouter } from "@tanstack/react-router";
+import { type AccountScope, navigateAccountScope } from "../../lib/account-scope";
 import { accountCommandIds } from "../../lib/shortcuts/core";
 import type { Account } from "../../lib/tauri/generated/bindings";
 import { AccountMark } from "../account-mark";
@@ -35,7 +35,7 @@ type AccountSelectorProps = {
  */
 export function AccountSelector({ accounts, scope, variant = "sidebar" }: AccountSelectorProps) {
   const queryClient = useQueryClient();
-  const navigate = useNavigate();
+  const router = useRouter();
   const shortcuts = useShortcuts();
   if (accounts.length < 2) {
     return null;
@@ -43,10 +43,9 @@ export function AccountSelector({ accounts, scope, variant = "sidebar" }: Accoun
   const value = scope.kind === "all" ? ALL : String(scope.accountId);
   const selected = scope.kind === "account" ? accounts.find((a) => a.id === scope.accountId) : null;
 
-  function choose(next: string) {
+  async function choose(next: string) {
     const accountId = next === ALL ? null : Number(next);
-    setAccountScope(queryClient, accountId);
-    void navigate({ to: "/", search: accountId === null ? {} : { account: accountId } });
+    await navigateAccountScope(queryClient, accountId, router);
   }
 
   return (

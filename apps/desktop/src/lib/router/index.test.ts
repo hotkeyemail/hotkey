@@ -36,7 +36,10 @@ let inboxStarted: (() => void) | null = null;
 const tauriCore = { ...(await import("@tauri-apps/api/core")) };
 mock.module("@tauri-apps/api/core", () => ({
   ...tauriCore,
-  invoke: async (command: string, args?: { request: (typeof requests)[number] }) => {
+  invoke: async (
+    command: string,
+    args?: { request: (typeof requests)[number]; accountId?: number | null },
+  ) => {
     commandCalls.push(command);
     if (command === "accounts") {
       if (noAccounts) {
@@ -60,6 +63,10 @@ mock.module("@tauri-apps/api/core", () => ({
         },
         file: { problem: null, ignoredKeys: [] },
       };
+    }
+    if (command === "set_last_viewed_account") {
+      selectedAccount = args?.accountId ?? null;
+      return null;
     }
     if (command === "load_preferences") {
       return {
@@ -469,4 +476,28 @@ test("a failed search keeps the mail layout and the screen, which explains the f
   await router.load();
 
   expect(router.state.matches.at(-1)?.status).toBe("success");
+});
+
+test("an unnamed search under All Accounts remains a search", async () => {
+  selectedAccount = null;
+  const router = routerAt("/?q=invoice");
+  await router.load();
+  expect(router.state.matches.at(-1)?.loaderData).toMatchObject({
+    searchText: "invoice",
+    unified: undefined,
+  });
+  expect(searchRequests.at(-1)).toMatchObject({ query: "invoice" });
+});
+
+test("choosing All Accounts reloads an already unnamed Inbox", async () => {
+  const { navigateAccountScope } = await import("../account-scope");
+  selectedAccount = 2;
+  const router = routerAt("/");
+  await router.load();
+  expect(router.state.matches.at(-1)?.loaderData).toMatchObject({
+    accountId: 2,
+    unified: undefined,
+  });
+  await navigateAccountScope(router.options.context.queryClient, null, router);
+  expect(router.state.matches.at(-1)?.loaderData).toMatchObject({ unified: "inbox" });
 });

@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useLocation, useNavigate } from "@tanstack/react-router";
-import { resolveScope, setAccountScope } from "../../lib/account-scope";
+import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
+import { navigateAccountScope, resolveScope, setAccountScope } from "../../lib/account-scope";
 import { describeError } from "../../lib/error";
 import { useAccounts } from "../../lib/mail";
 import { mailboxesQuery } from "../../lib/mailboxes";
@@ -55,6 +55,7 @@ export type MailNavigation = {
 export function useMailNavigation(viewedAccountId: number | null): MailNavigation {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const router = useRouter();
   const pathname = useLocation().pathname;
   const { accounts } = useAccounts();
   const { stored } = useUiPreferences();
@@ -101,6 +102,7 @@ export function useMailNavigation(viewedAccountId: number | null): MailNavigatio
     if (!next) {
       return "No account is connected.";
     }
+    setAccountScope(queryClient, next.id);
     // Staying in Drafts shows the next account's drafts; anywhere else opens its Inbox.
     if (pathname === "/drafts") {
       await navigate({ to: "/drafts", search: { account: next.id } });
@@ -112,8 +114,7 @@ export function useMailNavigation(viewedAccountId: number | null): MailNavigatio
 
   /** Shows All Accounts, or the account with this number in the person's order. */
   async function showScope(accountId: number | null): Promise<string | null> {
-    setAccountScope(queryClient, accountId);
-    await navigate({ to: "/", search: accountId === null ? {} : { account: accountId } });
+    await navigateAccountScope(queryClient, accountId, router);
     return null;
   }
 

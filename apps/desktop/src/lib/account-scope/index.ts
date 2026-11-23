@@ -68,3 +68,21 @@ export function showsMergedInbox(scope: AccountScope, search: ViewSearch): boole
     search.category === undefined
   );
 }
+
+export type AccountScopeRouter = {
+  navigate: (options: { to: "/"; search: { account?: number } }) => Promise<void>;
+  invalidate: () => Promise<unknown>;
+};
+
+/** Reload All Accounts even if navigation leaves an already unnamed Inbox URL unchanged. */
+export async function navigateAccountScope(
+  queryClient: QueryClient,
+  accountId: number | null,
+  router: AccountScopeRouter,
+): Promise<void> {
+  setAccountScope(queryClient, accountId);
+  await router.navigate({ to: "/", search: accountId === null ? {} : { account: accountId } });
+  if (accountId === null) {
+    await router.invalidate();
+  }
+}
