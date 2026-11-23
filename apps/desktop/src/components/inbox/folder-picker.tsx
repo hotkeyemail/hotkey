@@ -1,4 +1,4 @@
-import { Button, Dialog } from "@hotkey/ui";
+import { Button, Dialog, Input } from "@hotkey/ui";
 import { type FormEvent, useState } from "react";
 import {
   type FolderChoice,
@@ -81,7 +81,7 @@ export function FolderPicker({ folders, busy, onMove, onCreate, onClose }: Folde
       className="label-dialog"
     >
       {choices.length > 0 && (
-        <input
+        <Input
           className="label-filter"
           value={filter}
           disabled={pending}
@@ -113,7 +113,7 @@ export function FolderPicker({ folders, busy, onMove, onCreate, onClose }: Folde
         <label htmlFor="new-folder-name" className="sr-only">
           New folder name
         </label>
-        <input
+        <Input
           id="new-folder-name"
           value={newName}
           disabled={pending}
@@ -123,12 +123,7 @@ export function FolderPicker({ folders, busy, onMove, onCreate, onClose }: Folde
           aria-describedby={createError ? "new-folder-error" : undefined}
           onChange={(event) => setNewName(event.target.value)}
         />
-        <Button
-          type="submit"
-          variant="outline"
-          size="sm"
-          disabled={pending || newName.trim() === ""}
-        >
+        <Button type="submit" variant="outline" disabled={pending || newName.trim() === ""}>
           {creating ? "Creating…" : "Create and move"}
         </Button>
         {createError && (

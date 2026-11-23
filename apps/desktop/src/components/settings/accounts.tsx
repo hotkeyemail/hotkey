@@ -161,7 +161,7 @@ function AccountCard({ account, status, standing, handle }: AccountCardProps) {
             >
               <EditableArea className="account-name-area h-[30px]">
                 <EditablePreview
-                  className="account-name-preview rounded-none border-input bg-background px-2 text-xs font-medium hover:border-foreground/50 hover:bg-accent"
+                  className="account-name-preview rounded-none border-input bg-background px-2 text-xs font-medium hover:border-ring hover:bg-(--hover)"
                   title="Click to rename"
                 />
                 <EditableInput

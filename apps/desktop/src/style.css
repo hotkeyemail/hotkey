@@ -146,13 +146,8 @@
     border: 0;
   }
   .label-filter {
-    display: block;
     width: calc(100% - 36px);
     margin: 8px 18px 0;
-    padding: 6px 8px;
-    border: 1px solid var(--line);
-    background: transparent;
-    color: var(--text);
   }
   ul.label-list {
     list-style: none;
@@ -202,17 +197,8 @@
     gap: 8px;
     padding: 0 18px 18px;
   }
-  .label-create input,
-  .label-rename input {
+  .label-create input {
     flex: 1;
-    min-width: 0;
-    height: 28px;
-    padding: 0 8px;
-    font: inherit;
-    font-size: 12px;
-    color: var(--text);
-    background: var(--panel);
-    border: 1px solid var(--line);
   }
   .label-create p,
   .label-rename p {
@@ -308,8 +294,8 @@
     grid-template-rows: 0fr;
     opacity: 0;
     transition:
-      grid-template-rows 200ms ease,
-      opacity 160ms ease;
+      grid-template-rows 160ms ease-out,
+      opacity 160ms ease-out;
   }
   .folder-collapse[data-open="true"] {
     grid-template-rows: 1fr;
@@ -402,14 +388,10 @@
     gap: 6px;
     margin-bottom: 6px;
     padding: 8px 10px;
-    border: 1px solid var(--text);
+    border: 1px solid var(--line);
     background: var(--panel);
     color: var(--text);
     font-size: 11px;
-  }
-  .attention-indicator:hover,
-  .attention-indicator:focus-visible {
-    background: var(--line);
   }
   .attention-count {
     margin-left: auto;
@@ -633,8 +615,11 @@
     cursor: pointer;
     padding-block: 12px;
   }
+  .thread-message-header {
+    transition: background-color 140ms ease-out;
+  }
   .thread-message-header:hover {
-    background: var(--hover);
+    background: color-mix(in oklch, var(--hover) 60%, transparent);
   }
   .thread-message[data-unread="true"] .thread-message-header strong {
     font-weight: 700;
@@ -864,7 +849,7 @@
     display: grid;
     place-items: center;
     width: 32px;
-    height: 34px;
+    height: 32px;
     background: var(--panel);
     border: 1px solid var(--line);
     font-size: 10px;
@@ -1033,7 +1018,7 @@
     flex-direction: column;
   }
   .page-header {
-    height: 57px;
+    height: var(--mail-header-height);
     border-bottom: 1px solid var(--line);
     display: flex;
     align-items: center;
@@ -1089,7 +1074,7 @@
   .settings-nav button.active > svg:last-child {
     opacity: 0.6;
   }
-  .settings-nav button:hover {
+  .settings-nav button:hover:not(.active) {
     background: var(--hover);
   }
   .settings-content {
@@ -1310,6 +1295,9 @@
     background: var(--bg);
     color: var(--text);
     text-align: left;
+  }
+  .theme-option:hover {
+    background: var(--hover);
   }
   .theme-option.chosen {
     border-color: var(--ring);
@@ -1775,8 +1763,8 @@
     font-size: 12px;
   }
   .compose-fields [data-slot="input"]:focus-visible {
-    outline: 2px solid var(--ring);
-    outline-offset: 4px;
+    outline: 1px solid var(--ring);
+    outline-offset: 2px;
     box-shadow: none;
   }
 }
@@ -1816,7 +1804,6 @@
   }
   .shortcut-status button {
     margin-left: auto;
-    padding: 4px 8px;
   }
   /* Sits above the organizing undo notice, which uses the same corner. */
   .send-status {
@@ -2167,11 +2154,11 @@
   width: min(22rem, 75vw);
   max-height: 65vh;
   overflow: auto;
-  padding: 1rem;
-  border: 1px solid var(--border);
-  border-radius: 0.5rem;
-  background: var(--background);
-  color: var(--foreground);
+  padding: 12px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
+  font-size: 12px;
 }
 @layer components {
   .identity-dialog {
@@ -2202,18 +2189,6 @@
     border: 0;
     display: grid;
     gap: 6px;
-  }
-  .identity-form input {
-    height: 32px;
-    padding: 0 10px;
-    font: inherit;
-    font-size: 13px;
-    color: var(--text);
-    background: var(--panel);
-    border: 1px solid var(--line);
-  }
-  .identity-form input[aria-invalid="true"] {
-    border-color: var(--destructive);
   }
   .identity-actions {
     display: flex;
@@ -2492,10 +2467,6 @@
     font: inherit;
     font-size: 12px;
     font-weight: 500;
-  }
-  .account-name-preview:hover {
-    border-color: var(--muted-text);
-    background: var(--hover);
   }
   .account-name-preview:focus-visible,
   .account-name-input:focus {

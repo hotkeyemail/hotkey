@@ -26,6 +26,7 @@ import {
 } from "../../lib/folders";
 import { useAccounts, useOrganizeMessage } from "../../lib/mail";
 import { mailboxesQuery, unifiedTitle, viewTitle } from "../../lib/mailboxes";
+import { motionAllowed } from "../../lib/motion";
 import { useLastChange } from "../../lib/organize-undo";
 import { searchQuery } from "../../lib/search";
 import type { CommandId } from "../../lib/shortcuts/core";
@@ -484,7 +485,7 @@ function Inbox({
         return;
       }
       row.focus({ preventScroll: true });
-      scrollRowIntoView(list, row, ui.motion);
+      scrollRowIntoView(list, row, motionAllowed());
     };
     const move = (id: ListMove) => {
       const target = rowAfterMove(

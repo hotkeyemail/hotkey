@@ -188,8 +188,9 @@
     --line: var(--border);
     --text: var(--foreground);
     --muted-text: var(--muted-foreground);
-    --selected: var(--accent);
-    --hover: var(--secondary);
+    /* Hover is the lighter wash and selected the firmer one, so the two never look alike. */
+    --hover: color-mix(in oklch, var(--foreground) 4%, var(--background));
+    --selected: color-mix(in oklch, var(--foreground) 8%, var(--background));
     --subtle: var(--muted-foreground);
   }
   :root.dark {
@@ -345,7 +346,7 @@
     backdrop-filter: blur(3px);
   }
   .dialog-top {
-    height: 49px;
+    height: 48px;
     border-bottom: 1px solid var(--line);
     display: flex;
     justify-content: space-between;

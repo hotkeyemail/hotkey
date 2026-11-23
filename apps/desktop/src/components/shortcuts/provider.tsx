@@ -1,3 +1,5 @@
+import { Button } from "@hotkey/ui";
+import { CloseIcon } from "@hotkey/ui/icons";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, useLocation, useNavigate } from "@tanstack/react-router";
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
@@ -389,9 +391,14 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
       {notice && (
         <div className="shortcut-status" role="status">
           {notice}
-          <button type="button" onClick={() => setNotice("")} aria-label="Dismiss shortcut notice">
-            ×
-          </button>
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            onClick={() => setNotice("")}
+            aria-label="Dismiss shortcut notice"
+          >
+            <CloseIcon />
+          </Button>
         </div>
       )}
     </ShortcutContext.Provider>

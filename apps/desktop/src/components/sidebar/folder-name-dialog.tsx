@@ -1,4 +1,12 @@
-import { Button, Dialog, Select, SelectContent, SelectItem, SelectTrigger } from "@hotkey/ui";
+import {
+  Button,
+  Dialog,
+  Input,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+} from "@hotkey/ui";
 import { useId, useState } from "react";
 import { describeError } from "../../lib/error";
 import {
@@ -90,7 +98,7 @@ export function FolderNameDialog(props: FolderNameDialogProps) {
           )}
         </header>
         <label htmlFor={fieldId}>Name</label>
-        <input
+        <Input
           id={fieldId}
           value={name}
           maxLength={MAX_FOLDER_NAME_LENGTH}

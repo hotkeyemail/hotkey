@@ -1,3 +1,4 @@
+import { Input } from "@hotkey/ui";
 import { useId, useState } from "react";
 import {
   isValidAccountName,
@@ -64,7 +65,7 @@ export function AccountIdentityFields({
           portalContainer={portalContainer}
           onChange={(change) => setAppearance({ ...appearance, ...change })}
         />
-        <input
+        <Input
           id={nameId}
           disabled={save.isPending}
           value={appearance.name}

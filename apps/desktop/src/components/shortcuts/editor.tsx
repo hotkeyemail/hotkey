@@ -1,6 +1,7 @@
 import {
   Button,
   Dialog,
+  Input,
   Select,
   SelectContent,
   SelectItem,
@@ -9,7 +10,7 @@ import {
   Toggle,
 } from "@hotkey/ui";
 import { useBlocker } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   bindingProblem,
@@ -43,6 +44,7 @@ export function ShortcutEditor() {
   // outside the app in the meantime is kept even though this draft still holds the old value.
   const [baseline, setBaseline] = useState<Config>(() => clone(shortcuts.config));
   const [query, setQuery] = useState("");
+  const searchId = useId();
   const [recording, setRecording] = useState<CommandId | null>(null);
   const [strokes, setStrokes] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -315,16 +317,17 @@ export function ShortcutEditor() {
         </p>
       </div>
       <div className="shortcut-editor-toolbar">
-        <label className="shortcut-search">
-          <span>Find a command</span>
-          <input
+        <div className="shortcut-search">
+          <label htmlFor={searchId}>Find a command</label>
+          <Input
+            id={searchId}
             type="search"
             disabled={!!recording}
             placeholder="Search commands or contexts…"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
           />
-        </label>
+        </div>
         <Button
           variant="outline"
           size="sm"
