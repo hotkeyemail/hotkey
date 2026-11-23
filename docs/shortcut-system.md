@@ -32,7 +32,8 @@ Navigation commands are part of the Rust-owned schema (`goStarred`, `goSent`,
 and run in `components/shortcuts/navigation.ts`. Each is only a router navigation: under one
 account the go-to commands open that account's mailbox with the fixed role (Rust's mailbox
 list decides whether the account has it, and a missing one is explained, not guessed), and
-under All Accounts they open the merged role. `switchAccount` (`Mod+Shift+O`) opens the next
+under All Accounts they open the merged role. Drafts are the exception: `goDrafts`
+opens the last-viewed account’s drafts, because merged drafts are not implemented. `switchAccount` (`Mod+Shift+O`) opens the next
 connected account's Inbox, or its drafts when Drafts is showing. `showAccount1` to
 `showAccount9` (Option or Alt plus the digit) show the first to ninth account in the
 person's order and `showAllAccounts` (Option or Alt plus 0) shows All Accounts. They match the

@@ -256,7 +256,8 @@ for automated tests. Follows build steps 1–5 of the
     checks of the folder tree, Hidden list, picker and palette.
   - [ ] Editing label colors (not started).
 - [x] Account identity and the account-scoped sidebar (2026-11-23): name, color, icon and
-  order per account, the account selector, folders managed from the sidebar through a
+  order per account, the account selector, user folders (except bracketed provider/tool
+  paths) managed from the sidebar through a
   provider-neutral folder API, the status line, Option or Alt plus a digit to switch account.
   Native keyboard, VoiceOver and live Gmail checks of these surfaces remain open.
 - [x] Measure conversation lists against the 100,000-message storage-gate database;

@@ -2543,7 +2543,7 @@ and the Labels page. Implemented in one pull request, in small commits.
 - Top to bottom: Compose, the account selector (**All Accounts** or one account, hidden with
   a single account) as a dropdown menu as wide as Compose and right under it (the shadcn
   `dropdown-menu`, added with the pinned CLI), seven fixed rows (Inbox, Starred, Drafts, Sent, Archive, Spam, Trash),
-  and below them the **folders the person made** (no divider line), with a ghost `folder-add`
+  and below them the **folders the person made** (excluding paths with bracketed provider/tool segments; no divider line), with a ghost `folder-add`
   button.
   Provider bookkeeping (Gmail categories, Important, Chat, colored stars, All Mail) and names
   with a bracketed segment are not listed, and there is no setting to show them yet.
@@ -2650,3 +2650,17 @@ aligned column. Sidebar account status rows use the same neutral icon treatment
 with name, address and state. The footer fades the list out before restoring its
 summary. Nested folder glyphs switch without animation. The collapsed-sidebar
 header uses a compact, aligned account / mailbox breadcrumb with less left inset.
+
+## Review recovery corrections — 2026-11-23
+
+Mail changes stays removed. The account-removal dialog instead lists persisted
+unresolved sends and lets the user record confirmed delivery or keep an uncertain
+message as a draft. It blocks deletion while delivery is still in flight or
+uncertain; cancellation preserves the sending row for the worker's next lookup.
+Folder-deletion receipts carry replacement server locations, persisted atomically
+with membership removal. Late outbox acknowledgments cannot re-add deleted mailbox
+IDs and preserve Archive for messages moving into the deleted folder.
+
+The user requested stopping the review loop after the current findings are handled
+to concentrate on quick UI changes. Do not request another review round as part of
+this follow-up; keep the PR draft and hand it back after verification and push.
