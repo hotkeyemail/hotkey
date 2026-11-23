@@ -2,6 +2,8 @@ import { Button } from "@hotkey/ui";
 import { keepPreviousData, useQueries, useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { accountColorValue } from "../../lib/account-profile";
+import { resolveScope } from "../../lib/account-scope";
 import {
   categoryScope,
   type ListEntry,
@@ -45,6 +47,7 @@ import { scrollRowIntoView } from "./scroll";
 import { MailboxUnavailable } from "./unavailable";
 import { useMarkReadOnOpen } from "./use-mark-read-on-open";
 import { usePrefetchSenderLogos } from "./use-prefetch-sender-logos";
+import { viewLook } from "./view-look";
 
 const Route = getRouteApi("/_app/");
 const noMailboxes: Mailbox_Serialize[] = [];
@@ -174,6 +177,19 @@ function Inbox({
       folder !== undefined && mailboxId === undefined ? folder : viewTitle(mailboxes, mailboxId);
   }
   const searching = searchText !== undefined;
+  const accountScope = resolveScope(
+    accounts.map((item) => item.id),
+    ui.stored.values.lastViewedAccountId,
+  );
+  const viewedAccount = accounts.find((item) => item.id === accountId);
+  const titleLook = viewLook({
+    searching,
+    unified,
+    category,
+    mailbox: mailboxes.find((candidate) => candidate.id === mailboxId),
+    folder,
+    accountColor: viewedAccount ? accountColorValue(viewedAccount.appearance.color) : undefined,
+  });
   let scope: ListScope = { kind: "mailbox", accountId, mailboxId };
   if (unified !== undefined) {
     scope = unifiedScope(unified);
@@ -596,6 +612,10 @@ function Inbox({
       <Mailbox
         page={page}
         title={title}
+        look={titleLook}
+        accounts={accounts}
+        scope={accountScope}
+        singleAccount={!merged}
         account={merged ? { label: "All accounts" } : account}
         entries={entries}
         selected={selected}

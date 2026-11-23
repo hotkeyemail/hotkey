@@ -2617,3 +2617,98 @@
     margin-top: 6px;
   }
 }
+@layer components {
+  /* The list's heading: the mailbox's icon slides in on hover, and stays with the sidebar closed. */
+  .mailbox-heading-main {
+    width: 100%;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .mailbox-count {
+    margin-inline-start: auto;
+  }
+  .mailbox-title {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    margin: 0;
+  }
+  .mailbox-title > span:last-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .mailbox-title-icon {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 0;
+    margin-right: 0;
+    overflow: hidden;
+    opacity: 0;
+    transform: translateX(-10px);
+    color: var(--title-color, var(--muted-text));
+    transition:
+      width 180ms ease,
+      margin-right 180ms ease,
+      opacity 160ms ease,
+      transform 180ms ease;
+  }
+  .mailbox-title:hover .mailbox-title-icon,
+  /* biome-ignore lint/style/noDescendingSpecificity: These selectors target separate component structures; source order does not change their cascade. */
+  .sidebar-hidden .mailbox-title-icon {
+    width: 16px;
+    margin-right: 8px;
+    opacity: 1;
+    transform: none;
+  }
+  /* Which account the list is of, when the sidebar that says so is closed. */
+  .mailbox-crumb {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    max-width: 0;
+    overflow: hidden;
+    opacity: 0;
+    pointer-events: none;
+    white-space: nowrap;
+    transition:
+      max-width 200ms ease,
+      opacity 160ms ease;
+  }
+  .sidebar-hidden .mailbox-crumb {
+    max-width: 220px;
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .account-crumb {
+    height: 26px;
+    gap: 6px;
+    padding: 0 6px;
+    border: 0;
+    background: none;
+    font-size: 14px;
+    letter-spacing: -0.3px;
+  }
+  .account-crumb > svg:last-child {
+    display: none;
+  }
+  .mailbox-crumb-slash {
+    color: var(--subtle);
+  }
+  :root[data-motion="off"] .mailbox-title-icon,
+  :root[data-motion="off"] .mailbox-crumb {
+    transition: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .mailbox-title-icon {
+      transform: none;
+      transition: opacity 160ms ease;
+    }
+    .mailbox-crumb {
+      transition: opacity 160ms ease;
+    }
+  }
+}

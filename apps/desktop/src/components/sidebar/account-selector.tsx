@@ -12,13 +12,15 @@ const ALL = "all";
 type AccountSelectorProps = {
   accounts: Account[];
   scope: AccountScope;
+  /** `crumb` is the small trigger in the message list's heading while the sidebar is closed. */
+  variant?: "sidebar" | "crumb";
 };
 
 /**
  * Chooses which mail the sidebar lists: every account together or one account. With a single
  * account there is nothing to choose, so it is not shown. Choosing opens that scope's Inbox.
  */
-export function AccountSelector({ accounts, scope }: AccountSelectorProps) {
+export function AccountSelector({ accounts, scope, variant = "sidebar" }: AccountSelectorProps) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const shortcuts = useShortcuts();
@@ -39,7 +41,10 @@ export function AccountSelector({ accounts, scope }: AccountSelectorProps) {
 
   return (
     <Select value={value} onValueChange={choose}>
-      <SelectTrigger className="account-selector" aria-label="Show mail from">
+      <SelectTrigger
+        className={variant === "crumb" ? "account-crumb" : "account-selector"}
+        aria-label="Show mail from"
+      >
         {selected ? (
           <>
             <AccountMark appearance={selected.appearance} providerLabel={selected.providerLabel} />

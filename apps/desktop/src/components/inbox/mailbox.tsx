@@ -5,10 +5,12 @@ import {
   StarIcon as Star,
   CloseIcon as X,
 } from "@hotkey/ui/icons";
+import type { AccountScope } from "../../lib/account-scope";
 import type { ListEntry, Listing } from "../../lib/conversations";
 import { describeSearchCoverage, MAX_SEARCH_TEXT_LENGTH, useSearchDraft } from "../../lib/search";
-import type { MailboxStarColor } from "../../lib/tauri/generated/bindings";
+import type { Account, MailboxStarColor } from "../../lib/tauri/generated/bindings";
 import { useShortcuts } from "../shortcuts/provider";
+import { MailboxHeading, type TitleLook } from "./heading";
 import { messageTime, senderName } from "./presentation";
 import { useLoadOlderNearEnd } from "./use-load-older-near-end";
 
@@ -19,6 +21,12 @@ type MailboxProps = {
   page: Listing;
   /** The mailbox's name: "Inbox", "Starred", a label's own name. */
   title: string;
+  /** The icon of the view, for the heading. */
+  look: TitleLook | undefined;
+  accounts: Account[];
+  scope: AccountScope;
+  /** Whether the list is of one account. */
+  singleAccount: boolean;
   account: { label: string } | undefined;
   /** One row per conversation. */
   entries: ListEntry[];
@@ -56,6 +64,10 @@ type MailboxProps = {
 export function Mailbox({
   page,
   title,
+  look,
+  accounts,
+  scope,
+  singleAccount,
   account,
   entries,
   selected,
@@ -91,10 +103,14 @@ export function Mailbox({
   return (
     <section className="mailbox" aria-label={title}>
       <header className="mailbox-heading" data-tauri-drag-region="deep">
-        <div>
-          <h1>{title}</h1>
-          <span className="mailbox-count">{countLabel}</span>
-        </div>
+        <MailboxHeading
+          title={title}
+          count={countLabel}
+          look={look}
+          accounts={accounts}
+          scope={scope}
+          singleAccount={singleAccount}
+        />
         <p className="sr-only">{account?.label ?? "Your workspace"}</p>
       </header>
       <div className="mailbox-controls">

@@ -1,17 +1,6 @@
 import { SidebarGroup, SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "@hotkey/ui";
-import {
-  ArchiveIcon,
-  DraftIcon,
-  type IconProps,
-  InboxIcon,
-  SentIcon,
-  SpamIcon,
-  StarIcon,
-  TrashIcon,
-} from "@hotkey/ui/icons";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import type { ComponentType } from "react";
 import type { AccountScope } from "../../lib/account-scope";
 import {
   type UnifiedRole,
@@ -21,31 +10,9 @@ import {
 } from "../../lib/conversations";
 import { mailboxesQuery, showsUnreadCount } from "../../lib/mailboxes";
 import type { Account, MailboxRole } from "../../lib/tauri/generated/bindings";
+import { type FixedRole, fixedRoles, rows } from "./role-icons";
 import { UnreadCount } from "./unread-count";
 import type { SidebarView } from "./view-state";
-
-/** The rows every provider shows, in the order they are listed. */
-export const fixedRoles = [
-  "inbox",
-  "starred",
-  "drafts",
-  "sent",
-  "archive",
-  "spam",
-  "trash",
-] as const;
-export type FixedRole = (typeof fixedRoles)[number];
-
-// Exhaustive so a new row must choose its icon and title.
-const rows: Record<FixedRole, { title: string; Icon: ComponentType<IconProps> }> = {
-  inbox: { title: "Inbox", Icon: InboxIcon },
-  starred: { title: "Starred", Icon: StarIcon },
-  drafts: { title: "Drafts", Icon: DraftIcon },
-  sent: { title: "Sent", Icon: SentIcon },
-  archive: { title: "Archive", Icon: ArchiveIcon },
-  spam: { title: "Spam", Icon: SpamIcon },
-  trash: { title: "Trash", Icon: TrashIcon },
-};
 
 /** Whether a role is one of the merged lists Rust offers across accounts. */
 function mergedRole(role: FixedRole): UnifiedRole | undefined {
