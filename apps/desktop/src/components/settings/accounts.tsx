@@ -56,7 +56,7 @@ export function AccountsSettings() {
       </div>
       {status.isPending && <p role="status">Loading accounts…</p>}
       {status.isError && <p role="alert">{describeError(status.error)}</p>}
-      {accountsError && <p role="alert">{describeError(accountsError)}</p>}
+      {accountsError && <p role="alert">{accountsError}</p>}
       {status.data?.accounts.length === 0 && <p>No accounts connected.</p>}
       {reorder.isError && <p role="alert">{describeError(reorder.error)}</p>}
       <ul className="account-list" ref={sortable.containerRef as React.RefObject<HTMLUListElement>}>
