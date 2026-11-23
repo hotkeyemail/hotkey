@@ -43,6 +43,7 @@ pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             account_management::unsent_work,
             attention::needs_attention,
             sync_control::sync_snapshot,
+            sync_control::account_stats,
             sync_control::sync_account_now,
             sync_control::set_downloads_paused,
             account_management::connect_account,

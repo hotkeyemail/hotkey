@@ -13,6 +13,7 @@ fn main() {
             "unsent_work",
             "needs_attention",
             "sync_snapshot",
+            "account_stats",
             "sync_account_now",
             "set_downloads_paused",
             "connect_account",

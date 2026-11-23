@@ -58,7 +58,9 @@ pub use search::{
 };
 pub use storage_events::{StorageEvent, StorageProblem};
 pub use store::database;
-pub use sync::{SyncActivity, SyncCoverage, SyncEvent, SyncFailure, SyncObserver, SyncSettings};
+pub use sync::{
+    AccountStats, SyncActivity, SyncCoverage, SyncEvent, SyncFailure, SyncObserver, SyncSettings,
+};
 pub use threads::{RecordedChange, ThreadOutcome};
 
 use std::collections::BTreeMap;

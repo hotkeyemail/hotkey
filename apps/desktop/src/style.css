@@ -1382,12 +1382,170 @@
   .group-heading h3 {
     margin: 0;
   }
+  .account-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    position: relative;
+  }
+  .account-list-item {
+    position: relative;
+    background: var(--bg);
+    transition: transform 160ms ease;
+  }
+  .account-list-item[data-dragging] {
+    z-index: 2;
+    transition: none;
+    box-shadow: 0 6px 18px rgb(0 0 0 / 0.18);
+  }
+  .account-list-item[data-dragging][data-settling] {
+    transition: transform 160ms ease;
+  }
+  :root[data-motion="off"] .account-list-item {
+    transition: none;
+  }
   .account-card {
-    display: flex;
-    gap: 12px;
-    align-items: center;
     border-top: 1px solid var(--line);
-    padding: 20px 0;
+    padding: 12px 0;
+  }
+  .account-card-row {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    min-width: 0;
+  }
+  .account-grip,
+  .account-chevron {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--muted-text);
+    cursor: default;
+  }
+  .account-grip {
+    touch-action: none;
+    cursor: grab;
+  }
+  .account-grip[aria-pressed="true"],
+  .account-grip:hover,
+  .account-chevron:hover {
+    color: var(--text);
+  }
+  .account-chevron {
+    position: relative;
+  }
+  /* biome-ignore lint/style/noDescendingSpecificity: These selectors target separate component structures; source order does not change their cascade. */
+  .account-chevron svg {
+    transition: transform 160ms ease;
+  }
+  .account-card[data-open] .account-chevron svg {
+    transform: rotate(90deg);
+  }
+  .account-identity {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 4px 6px;
+    border: 0;
+    background: none;
+    color: var(--text);
+    text-align: left;
+  }
+  .account-identity:hover {
+    background: var(--hover);
+  }
+  .account-identity-text {
+    min-width: 0;
+  }
+  .account-identity-text small {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .account-number {
+    flex: none;
+    border: 0;
+    padding: 0;
+    font-size: 10px;
+    color: var(--muted-text);
+  }
+  .account-note {
+    margin: 4px 0 0 34px;
+  }
+  .account-details-collapse {
+    display: grid;
+    grid-template-rows: 0fr;
+    transition: grid-template-rows 200ms ease;
+  }
+  .account-details-collapse[data-open="true"] {
+    grid-template-rows: 1fr;
+  }
+  .account-details {
+    min-height: 0;
+    overflow: hidden;
+    padding-left: 34px;
+  }
+  .account-facts {
+    padding-top: 12px;
+  }
+  .account-facts dl {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 28px;
+    margin: 0 0 12px;
+  }
+  .account-facts dl div {
+    display: grid;
+    gap: 2px;
+  }
+  .account-facts dt {
+    font-size: 10px;
+    color: var(--muted-text);
+  }
+  .account-facts dd {
+    margin: 0;
+    font-size: 12px;
+  }
+  .account-stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin: 0 0 12px;
+    padding: 0;
+    list-style: none;
+  }
+  .account-stats li {
+    display: grid;
+    gap: 2px;
+    min-width: 120px;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+  }
+  /* biome-ignore lint/style/noDescendingSpecificity: These selectors target separate component structures; source order does not change their cascade. */
+  .account-stats strong {
+    font-size: 16px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  /* biome-ignore lint/style/noDescendingSpecificity: These selectors target separate component structures; source order does not change their cascade. */
+  .account-stats span {
+    font-size: 10px;
+    color: var(--muted-text);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .account-list-item,
+    .account-details-collapse,
+    .account-chevron svg {
+      transition: none;
+    }
   }
   /* biome-ignore lint/style/noDescendingSpecificity: These selectors target separate component structures; source order does not change their cascade. */
   .account-card strong {
@@ -1403,11 +1561,6 @@
     display: block;
     font-size: 10px;
     color: var(--subtle);
-  }
-  .account-card-details {
-    flex: 1;
-    min-width: 0;
-    overflow-wrap: anywhere;
   }
   .account-card-actions {
     display: flex;
@@ -1515,6 +1668,7 @@
     background: #fafafa;
     border: 1px solid #dedede;
   }
+  /* biome-ignore lint/style/noDescendingSpecificity: These selectors target separate component structures; source order does not change their cascade. */
   .theme-preview > div {
     width: 23%;
     background: #ededed;
@@ -1593,6 +1747,7 @@
     gap: 12px;
     font-size: 13px;
   }
+  /* biome-ignore lint/style/noDescendingSpecificity: These selectors target separate component structures; source order does not change their cascade. */
   .command-dialog [data-slot="command-item"] > svg {
     width: 20px;
     height: 20px;
@@ -2358,4 +2513,107 @@
   border-radius: 0.5rem;
   background: var(--background);
   color: var(--foreground);
+}
+@layer components {
+  .identity-dialog {
+    width: min(420px, calc(100vw - 32px));
+  }
+  .identity-form {
+    display: grid;
+    gap: 10px;
+    padding: 18px;
+  }
+  .identity-form header h2 {
+    margin: 0;
+    font-size: 15px;
+  }
+  .identity-form header p {
+    margin: 2px 0 0;
+    font-size: 11px;
+    color: var(--muted-text);
+  }
+  .identity-form label,
+  .identity-form legend {
+    font-size: 11px;
+    color: var(--muted-text);
+  }
+  .identity-form fieldset {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    display: grid;
+    gap: 6px;
+  }
+  .identity-form input {
+    height: 32px;
+    padding: 0 10px;
+    font: inherit;
+    font-size: 13px;
+    color: var(--text);
+    background: var(--panel);
+    border: 1px solid var(--line);
+  }
+  .identity-form input[aria-invalid="true"] {
+    border-color: var(--destructive);
+  }
+  .identity-preview {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+  }
+  .identity-swatches,
+  .identity-icons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .identity-option {
+    position: relative;
+    display: grid;
+  }
+  .identity-option input {
+    position: absolute;
+    inset: 0;
+    margin: 0;
+    opacity: 0;
+    cursor: default;
+  }
+  .identity-swatch {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    border: 2px solid transparent;
+  }
+  .identity-icon {
+    width: 32px;
+    height: 32px;
+    display: grid;
+    place-items: center;
+    border: 1px solid transparent;
+  }
+  .identity-option:hover .identity-icon {
+    background: var(--hover);
+  }
+  .identity-option input:checked + .identity-swatch {
+    border-color: var(--bg);
+    outline: 2px solid var(--text);
+  }
+  .identity-option input:checked + .identity-icon {
+    border-color: var(--text);
+    background: var(--selected);
+  }
+  .identity-option input:focus-visible + .identity-swatch,
+  .identity-option input:focus-visible + .identity-icon {
+    outline: 2px solid var(--ring, var(--text));
+    outline-offset: 2px;
+  }
+  .identity-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 6px;
+  }
 }

@@ -203,6 +203,16 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
       case "goTrash":
       case "goSpam":
       case "switchAccount":
+      case "showAllAccounts":
+      case "showAccount1":
+      case "showAccount2":
+      case "showAccount3":
+      case "showAccount4":
+      case "showAccount5":
+      case "showAccount6":
+      case "showAccount7":
+      case "showAccount8":
+      case "showAccount9":
         ui.setOverlay(null);
         void navigation.run(id).then((failure) => {
           if (failure) {

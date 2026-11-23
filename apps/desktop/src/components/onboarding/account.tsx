@@ -4,10 +4,16 @@ import {
   ChevronRightIcon as ChevronRight,
   ShieldCheckIcon as ShieldCheck,
 } from "@hotkey/ui/icons";
+import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { type RefObject, useEffect, useReducer, useRef } from "react";
+import { type RefObject, useEffect, useReducer, useRef, useState } from "react";
 import { describeError } from "../../lib/error";
-import { cancelConnectAccount, useConnectAccount } from "../../lib/mail";
+import {
+  accountsQuery,
+  cancelConnectAccount,
+  useAccounts,
+  useConnectAccount,
+} from "../../lib/mail";
 import {
   findSignInProvider,
   initialSignInState,
@@ -18,6 +24,7 @@ import {
   signInProviders,
   signInReducer,
 } from "../../lib/onboarding";
+import { AccountIdentityDialog } from "../accounts/identity-dialog";
 import { StepFrame } from "./step-frame";
 import { useAutofocus } from "./use-autofocus";
 
@@ -32,6 +39,10 @@ export function AccountStep() {
   const [state, dispatch] = useReducer(signInReducer, initialSignInState);
   const connectAccount = useConnectAccount();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const { accounts } = useAccounts();
+  // The account just connected, until the person has chosen how it looks.
+  const [naming, setNaming] = useState<number | null>(null);
 
   const selectProvider = (provider: SignInProviderId) => {
     // The reducer decides whether this starts a sign-in and numbers the attempt;
@@ -42,8 +53,14 @@ export function AccountStep() {
     }
     dispatch({ type: "select", provider });
     const { attempt } = started;
+    const known = new Set(queryClient.getQueryData(accountsQuery.queryKey)?.map((a) => a.id));
     connectAccount.mutateAsync(null).then(
-      () => dispatch({ type: "succeeded", attempt }),
+      (accountId) => {
+        if (!known.has(accountId)) {
+          setNaming(accountId);
+        }
+        dispatch({ type: "succeeded", attempt });
+      },
       (error: unknown) => dispatch({ type: "failed", attempt, message: describeError(error) }),
     );
   };
@@ -65,6 +82,7 @@ export function AccountStep() {
   useChooserKeys(state, selectProvider);
 
   const { onBack, backLabel } = backBehaviorFor(state, cancel);
+  const namingAccount = accounts.find((account) => account.id === naming);
 
   return (
     <StepFrame
@@ -85,6 +103,9 @@ export function AccountStep() {
       )}
       {state.phase === "connected" && (
         <ConnectedSummary provider={findSignInProvider(state.provider)} />
+      )}
+      {namingAccount && (
+        <AccountIdentityDialog account={namingAccount} mode="new" onClose={() => setNaming(null)} />
       )}
       <p className="onboarding-notice">
         <ShieldCheck size={14} />

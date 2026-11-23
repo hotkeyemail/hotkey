@@ -101,6 +101,36 @@ fn ensure_account_exists(engine: &Engine, account: AccountId) -> Result<(), Comm
     Err(CommandError::UnknownAccount)
 }
 
+/// What an account's stored mail adds up to.
+#[derive(Debug, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountStats {
+    /// Messages stored on this device.
+    received: u32,
+    /// Messages in the Sent mailbox.
+    sent: u32,
+    /// Messages the provider's spam filter put in Spam.
+    spam_caught: u32,
+}
+
+/// Counts of the account's stored mail, for the account details. Reads the local database only.
+#[tauri::command]
+#[specta::specta]
+pub async fn account_stats(
+    account_id: u32,
+    mail: State<'_, Arc<MailRuntime>>,
+) -> Result<AccountStats, CommandError> {
+    let engine = mail.engine();
+    let account = AccountId(account_id);
+    ensure_account_exists(engine, account)?;
+    let stats = engine.account_stats(account).await?;
+    Ok(AccountStats {
+        received: stats.received,
+        sent: stats.sent,
+        spam_caught: stats.spam_caught,
+    })
+}
+
 /// Reads the local database only; it never contacts the provider.
 #[tauri::command]
 #[specta::specta]

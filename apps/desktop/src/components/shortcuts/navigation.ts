@@ -1,13 +1,22 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "@tanstack/react-router";
+import { resolveScope, setAccountScope } from "../../lib/account-scope";
 import { describeError } from "../../lib/error";
 import { useAccounts } from "../../lib/mail";
 import { mailboxesQuery } from "../../lib/mailboxes";
-import type { ActionId, CommandId } from "../../lib/shortcuts/core";
+import {
+  type ActionId,
+  accountCommandIds,
+  accountNumberOf,
+  type CommandId,
+} from "../../lib/shortcuts/core";
 import type { MailboxRole } from "../../lib/tauri/generated/bindings";
+import { useUiPreferences } from "../ui-preferences";
 
 /** The go-to commands that open a mailbox the provider lists, and the role each one means. */
-const mailboxRoleForCommand: Partial<Record<CommandId, MailboxRole>> = {
+const mailboxRoleForCommand: Partial<
+  Record<CommandId, Extract<MailboxRole, "starred" | "sent" | "trash" | "spam">>
+> = {
   goStarred: "starred",
   goSent: "sent",
   goTrash: "trash",
@@ -23,6 +32,8 @@ export const navigationCommands: CommandId[] = [
   "goTrash",
   "goSpam",
   "switchAccount",
+  "showAllAccounts",
+  ...accountCommandIds,
 ];
 
 export function isNavigationCommand(id: ActionId): id is CommandId {
@@ -46,17 +57,26 @@ export function useMailNavigation(viewedAccountId: number | null): MailNavigatio
   const navigate = useNavigate();
   const pathname = useLocation().pathname;
   const { accounts } = useAccounts();
+  const { stored } = useUiPreferences();
+  const scope = resolveScope(
+    accounts.map((account) => account.id),
+    stored.values.lastViewedAccountId,
+  );
 
   function unavailable(id: CommandId): string | undefined {
     // The Inbox is the place with nothing to read yet, so it opens with no account too.
     if (id === "inbox") {
       return undefined;
     }
-    if (viewedAccountId === null) {
+    if (viewedAccountId === null && accountNumberOf(id) === undefined && id !== "showAllAccounts") {
       return "No account is connected.";
     }
-    if (id === "switchAccount" && accounts.length < 2) {
+    if ((id === "switchAccount" || id === "showAllAccounts") && accounts.length < 2) {
       return "Only one account is connected.";
+    }
+    const number = accountNumberOf(id);
+    if (number !== undefined && accounts[number - 1] === undefined) {
+      return `There is no account ${number}.`;
     }
     return undefined;
   }
@@ -90,9 +110,25 @@ export function useMailNavigation(viewedAccountId: number | null): MailNavigatio
     return null;
   }
 
+  /** Shows All Accounts, or the account with this number in the person's order. */
+  async function showScope(accountId: number | null): Promise<string | null> {
+    setAccountScope(queryClient, accountId);
+    await navigate({ to: "/", search: accountId === null ? {} : { account: accountId } });
+    return null;
+  }
+
   async function run(id: CommandId): Promise<string | null> {
+    if (id === "showAllAccounts") {
+      return showScope(null);
+    }
+    const number = accountNumberOf(id);
+    if (number !== undefined) {
+      const account = accounts[number - 1];
+      return account ? showScope(account.id) : `There is no account ${number}.`;
+    }
     if (id === "inbox") {
-      await navigate({ to: "/", search: { account: viewedAccountId ?? undefined } });
+      // Without an account in the address the Inbox follows the sidebar's scope.
+      await navigate({ to: "/", search: {} });
       return null;
     }
     if (viewedAccountId === null) {
@@ -106,7 +142,15 @@ export function useMailNavigation(viewedAccountId: number | null): MailNavigatio
       return switchToNextAccount(viewedAccountId);
     }
     const role = mailboxRoleForCommand[id];
-    return role ? goToRole(viewedAccountId, role) : null;
+    if (role === undefined) {
+      return null;
+    }
+    // Under All Accounts a role lists that role from every account.
+    if (scope.kind === "all" && accounts.length > 1) {
+      await navigate({ to: "/", search: { unified: role } });
+      return null;
+    }
+    return goToRole(viewedAccountId, role);
   }
 
   return { unavailable, run };

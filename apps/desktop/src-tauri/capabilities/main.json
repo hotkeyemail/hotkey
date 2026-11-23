@@ -10,6 +10,7 @@
     "allow-unsent-work",
     "allow-needs-attention",
     "allow-sync-snapshot",
+    "allow-account-stats",
     "allow-sync-account-now",
     "allow-set-downloads-paused",
     "allow-connect-account",

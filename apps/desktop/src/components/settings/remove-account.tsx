@@ -8,6 +8,7 @@ import {
   readUnsentWork,
   useRemoveAccount,
 } from "../../lib/account-removal";
+import { attentionQuery } from "../../lib/attention";
 import { describeError } from "../../lib/error";
 import { useDisconnectAccount } from "../../lib/mail";
 import type { AccountStatus } from "../../lib/tauri/generated/bindings";
@@ -37,6 +38,12 @@ export function AccountActionDialog({ account, action, onClose }: Props) {
     gcTime: 0,
     staleTime: 0,
   });
+  const attention = useQuery(attentionQuery);
+  // A message that may or may not have been sent has to be reconciled before the account goes,
+  // or the person could never learn whether it reached anyone.
+  const uncertainSends =
+    attention.data?.find((entry) => entry.accountId === account.id)?.uncertainMessages ?? 0;
+  const blockedByUncertainSend = removing && uncertainSends > 0;
   const remove = useRemoveAccount();
   const disconnect = useDisconnectAccount();
   const [acknowledged, setAcknowledged] = useState(false);
@@ -51,6 +58,7 @@ export function AccountActionDialog({ account, action, onClose }: Props) {
     !operation.isPending &&
     !unsentWork.isPending &&
     (!needsAcknowledgement || acknowledged) &&
+    !blockedByUncertainSend &&
     !finished;
 
   function close() {
@@ -82,6 +90,15 @@ export function AccountActionDialog({ account, action, onClose }: Props) {
               known={lossIsKnown}
               loss={loss}
             />
+            {blockedByUncertainSend && (
+              <p role="alert">
+                {uncertainSends === 1
+                  ? "One message may or may not have been sent."
+                  : `${uncertainSends} messages may or may not have been sent.`}{" "}
+                Open Mail changes for this account and mark each as sent or send it again before
+                removing the account.
+              </p>
+            )}
             {needsAcknowledgement && (
               <label className="account-action-acknowledge">
                 <input

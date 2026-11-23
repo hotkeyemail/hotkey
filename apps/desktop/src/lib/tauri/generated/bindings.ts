@@ -31,6 +31,8 @@ export const commands = {
 	needsAttention: (options?: InvokeOptions) => typedError<AccountAttention[], CommandError>(__TAURI_INVOKE("needs_attention", undefined, options)),
 	/**  Reads the local database only; it never contacts the provider. */
 	syncSnapshot: (accountId: number, options?: InvokeOptions) => typedError<SyncSnapshot, CommandError>(__TAURI_INVOKE("sync_snapshot", { accountId }, options)),
+	/**  Counts of the account's stored mail, for the account details. Reads the local database only. */
+	accountStats: (accountId: number, options?: InvokeOptions) => typedError<AccountStats, CommandError>(__TAURI_INVOKE("account_stats", { accountId }, options)),
 	/**  Asks the account's worker to check for mail now instead of waiting. */
 	syncAccountNow: (accountId: number, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("sync_account_now", { accountId }, options)),
 	/**
@@ -268,6 +270,16 @@ export type AccountError = { kind: "accountNotFound" } | { kind: "identityMismat
 
 /**  The provider's logo, or one icon of the curated set. */
 export type AccountIcon = "provider" | "briefcase" | "home" | "heart" | "star" | "user" | "users" | "building" | "graduation" | "shopping" | "code" | "game" | "music" | "camera" | "plane" | "car" | "book" | "coffee" | "rocket" | "shield" | "globe" | "wallet" | "gift" | "leaf" | "bolt";
+
+/**  What an account's stored mail adds up to. */
+export type AccountStats = {
+	/**  Messages stored on this device. */
+	received: number,
+	/**  Messages in the Sent mailbox. */
+	sent: number,
+	/**  Messages the provider's spam filter put in Spam. */
+	spamCaught: number,
+};
 
 export type AccountStatus = AccountStatus_Serialize | AccountStatus_Deserialize;
 

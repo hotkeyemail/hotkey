@@ -1,5 +1,5 @@
-import { type QueryClient, useMutation, useQueryClient } from "@tanstack/react-query";
-import { describeAccountError } from "../error";
+import { type QueryClient, queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
+import { describeAccountError, describeCommandError } from "../error";
 import { mailKeys } from "../mail";
 import {
   type AccountAppearance,
@@ -154,5 +154,14 @@ export function useReorderAccounts() {
           : current,
       ),
     onSettled: () => queryClient.invalidateQueries({ queryKey: mailKeys.accountStatus }),
+  });
+}
+
+/** What the account's stored mail adds up to. Read from the local database, never the provider. */
+export function accountStatsQuery(accountId: number) {
+  return queryOptions({
+    queryKey: [...mailKeys.account(accountId), "stats"],
+    queryFn: () => readCommand(commands.accountStats(accountId), describeCommandError),
+    staleTime: 30_000,
   });
 }
