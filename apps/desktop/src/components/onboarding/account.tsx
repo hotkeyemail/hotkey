@@ -46,6 +46,9 @@ export function AccountStep() {
   const { accounts } = useAccounts();
   // The account just connected, until the person has chosen how it looks.
   const [naming, setNaming] = useState<number | null>(null);
+  // The latest state, so a sign-in that resolves late can tell whether it still counts.
+  const latestState = useRef(state);
+  latestState.current = state;
 
   const selectProvider = (provider: SignInProviderId) => {
     // The reducer decides whether this starts a sign-in and numbers the attempt;
@@ -59,10 +62,12 @@ export function AccountStep() {
     const known = new Set(queryClient.getQueryData(accountsQuery.queryKey)?.map((a) => a.id));
     connectAccount.mutateAsync(null).then(
       (accountId) => {
-        if (!known.has(accountId)) {
+        // A cancelled or superseded attempt is ignored by the reducer, and is not named either.
+        const outcome = signInReducer(latestState.current, { type: "succeeded", attempt });
+        dispatch({ type: "succeeded", attempt });
+        if (outcome.phase === "connected" && !known.has(accountId)) {
           setNaming(accountId);
         }
-        dispatch({ type: "succeeded", attempt });
       },
       (error: unknown) => dispatch({ type: "failed", attempt, message: describeError(error) }),
     );
