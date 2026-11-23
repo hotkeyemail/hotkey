@@ -563,12 +563,24 @@ impl MailProvider for FakeProvider {
                     .retain(|(existing, _)| existing != reference);
                 for message in &mut state.messages {
                     if message.mailboxes.iter().any(|label| label == reference) {
+                        let old_scope = self.scope_of(&message.mailboxes);
                         message.mailboxes.retain(|label| label != reference);
-                        // Like Gmail, a label is only taken off the messages. A folder provider
-                        // keeps each message somewhere, so they move to the Archive.
+                        // A folder provider moves mail to Archive; a label provider removes
+                        // only the label. Both changes must be visible to saved cursors.
                         if self.shape == Shape::Folders {
                             message.mailboxes.push("Archive".to_owned());
                         }
+                        let new_scope = self.scope_of(&message.mailboxes);
+                        state.version += 1;
+                        let version = state.version;
+                        if old_scope != new_scope {
+                            state
+                                .log
+                                .push((version, old_scope, message.reference.clone(), true));
+                        }
+                        state
+                            .log
+                            .push((version, new_scope, message.reference.clone(), false));
                     }
                 }
                 Ok(())
@@ -838,6 +850,13 @@ impl MailProvider for FakeProvider {
                     if self.omit_archive.load(Ordering::SeqCst) {
                         scopes.retain(|scope| scope != "Archive");
                     }
+                    scopes.extend(self.with_state(|state| {
+                        state
+                            .custom_labels
+                            .iter()
+                            .map(|(reference, _)| reference.clone())
+                            .collect::<Vec<_>>()
+                    }));
                     scopes
                 }
             })

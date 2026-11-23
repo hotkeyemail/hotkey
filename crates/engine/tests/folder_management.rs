@@ -430,3 +430,34 @@ async fn a_folder_provider_without_an_archive_refuses_to_delete_a_folder_that_ho
     assert_eq!(provider.custom_labels().len(), 1);
     Ok(())
 }
+
+#[tokio::test]
+async fn fake_folder_deletion_reports_archive_arrival_to_saved_cursors() -> TestResult {
+    let provider = FakeProvider::new(Shape::Folders);
+    provider.enable_folder_management();
+    let folder = provider.create_folder("Receipts").await?;
+    assert!(provider.scopes().await?.contains(&folder.reference));
+    provider.deliver_to("folder-fixture", "Fixture", 10, &[&folder.reference]);
+    let cursor = provider.current_cursor("Archive").await?;
+
+    provider.delete_folder(&folder.reference).await?;
+    let changes = provider.changes_since("Archive", &cursor).await?;
+    assert_eq!(changes.changed, ["folder-fixture"]);
+    assert_eq!(
+        provider
+            .changes_since(&folder.reference, &cursor)
+            .await?
+            .removed,
+        ["folder-fixture"]
+    );
+    assert!(!provider.scopes().await?.contains(&folder.reference));
+    provider.delete_folder(&folder.reference).await?;
+    assert!(
+        provider
+            .changes_since("Archive", &changes.cursor)
+            .await?
+            .changed
+            .is_empty()
+    );
+    Ok(())
+}
