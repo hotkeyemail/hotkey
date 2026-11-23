@@ -18,10 +18,8 @@ type MailboxHeadingProps = {
 };
 
 /**
- * The list's heading. With the sidebar open the mailbox's icon slides in from the left when the
- * title is hovered; with it closed the icon is always shown, and under one of several accounts the
- * heading reads `(account) Personal / (icon) Inbox`, so the place is clear without the sidebar.
- * The motion is plain CSS keyed on the shell's `sidebar-hidden` class.
+ * A compact account / mailbox breadcrumb when the sidebar is closed. The mailbox title
+ * stays next to the account selector, and the count stays at the trailing edge.
  */
 export function MailboxHeading({
   title,

@@ -314,22 +314,10 @@
     margin: 0;
     padding: 0;
   }
-  @keyframes folder-glyph-in {
-    from {
-      opacity: 0;
-      transform: scale(0.85);
-    }
-  }
   @media (prefers-reduced-motion: reduce) {
     .folder-collapse {
       transition: none;
     }
-    .folder-glyph {
-      animation: none;
-    }
-  }
-  :root[data-motion="off"] .folder-glyph {
-    animation: none;
   }
   :root[data-motion="off"] .folder-collapse {
     transition: none;
@@ -357,8 +345,8 @@
     min-height: 22px;
     padding: 0 9px;
     transition:
-      opacity 160ms ease,
-      transform 160ms ease;
+      opacity 100ms ease 100ms,
+      transform 100ms ease 100ms;
   }
   .status-footer {
     --status-shift: 4px;
@@ -385,26 +373,32 @@
     padding: 0 9px;
     list-style: none;
     display: grid;
-    gap: 14px;
+    gap: 4px;
+    max-height: min(420px, 70vh);
+    overflow-y: auto;
+    z-index: 20;
+    pointer-events: none;
     opacity: 0;
     visibility: hidden;
     transform: translateY(var(--status-shift));
     transition:
-      opacity 160ms ease 120ms,
-      transform 160ms ease 120ms,
-      visibility 0s linear 280ms;
+      opacity 100ms ease,
+      transform 100ms ease,
+      visibility 0s linear 100ms;
   }
   .status-footer:hover .status-line,
   .status-footer:focus-within .status-line {
     opacity: 0;
     transform: translateY(calc(var(--status-shift) * -1));
+    transition-delay: 0s;
   }
   .status-footer:hover .status-list,
   .status-footer:focus-within .status-list {
     opacity: 1;
     visibility: visible;
     transform: none;
-    transition-delay: 0s;
+    pointer-events: auto;
+    transition-delay: 100ms, 100ms, 0s;
   }
   :root[data-motion="off"] .status-text,
   :root[data-motion="off"] .status-line,
@@ -2065,11 +2059,14 @@
     align-items: center;
     z-index: 20;
   }
+  .sidebar-hidden .mailbox-heading {
+    padding-inline: 12px;
+  }
   .sidebar-hidden .mailbox-heading > div {
-    padding-left: 116px;
+    padding-left: 112px;
   }
   .sidebar-hidden .page-header {
-    padding-left: 136px;
+    padding-left: 124px;
   }
 }
 
@@ -2273,20 +2270,19 @@
   }
 }
 @layer components {
-  /* The list's heading: the mailbox's icon slides in on hover, and stays with the sidebar closed. */
-  .mailbox-heading-main {
-    width: 100%;
-    min-width: 0;
-    display: flex;
-    align-items: center;
-    gap: 8px;
+  /* The account and mailbox form one breadcrumb; counts stay at the trailing edge. */
+  .mailbox-heading > .mailbox-heading-main {
+    justify-content: flex-start;
+    gap: 6px;
   }
   .mailbox-count {
     margin-inline-start: auto;
+    flex: none;
   }
   .mailbox-title {
     display: flex;
     align-items: center;
+    gap: 6px;
     min-width: 0;
     margin: 0;
   }
@@ -2299,72 +2295,41 @@
     display: grid;
     place-items: center;
     flex: none;
-    width: 0;
-    margin-right: 0;
-    overflow: hidden;
-    opacity: 0;
-    transform: translateX(-10px);
     color: var(--title-color, var(--muted-text));
-    transition:
-      width 180ms ease,
-      margin-right 180ms ease,
-      opacity 160ms ease,
-      transform 180ms ease;
   }
-  .mailbox-title:hover .mailbox-title-icon,
-  /* biome-ignore lint/style/noDescendingSpecificity: These selectors target separate component structures; source order does not change their cascade. */
-  .sidebar-hidden .mailbox-title-icon {
-    width: 16px;
-    margin-right: 8px;
-    opacity: 1;
-    transform: none;
-  }
-  /* Which account the list is of, when the sidebar that says so is closed. */
   .mailbox-crumb {
-    display: flex;
+    display: none;
     align-items: center;
-    gap: 8px;
-    max-width: 0;
-    overflow: hidden;
-    opacity: 0;
-    pointer-events: none;
-    white-space: nowrap;
-    transition:
-      max-width 200ms ease,
-      opacity 160ms ease;
+    gap: 6px;
+    min-width: 0;
+    flex: 0 1 auto;
   }
   .sidebar-hidden .mailbox-crumb {
-    max-width: 220px;
-    opacity: 1;
-    pointer-events: auto;
+    display: inline-flex;
   }
   .account-crumb {
-    height: 26px;
-    gap: 6px;
-    padding: 0 6px;
+    display: inline-flex;
+    align-items: center;
+    min-width: 0;
+    max-width: 140px;
+    height: 28px;
+    gap: 5px;
+    padding: 0 4px;
     border: 0;
     background: none;
-    font-size: 14px;
-    letter-spacing: -0.3px;
+    color: var(--muted-text);
+    font: inherit;
+    font-size: 11px;
+    cursor: default;
   }
-  .account-crumb > svg:last-child {
-    display: none;
+  .account-crumb:hover,
+  .account-crumb[data-popup-open] {
+    color: var(--text);
+    background: var(--hover);
   }
   .mailbox-crumb-slash {
     color: var(--subtle);
-  }
-  :root[data-motion="off"] .mailbox-title-icon,
-  :root[data-motion="off"] .mailbox-crumb {
-    transition: none;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .mailbox-title-icon {
-      transform: none;
-      transition: opacity 160ms ease;
-    }
-    .mailbox-crumb {
-      transition: opacity 160ms ease;
-    }
+    font-size: 12px;
   }
 }
 @layer components {
@@ -2445,7 +2410,6 @@
   }
   .folder-glyph {
     color: var(--folder-color);
-    animation: folder-glyph-in 160ms ease;
   }
   .folder-more {
     position: absolute;
@@ -2530,11 +2494,22 @@
   }
 }
 @layer components {
+  .account-card-row {
+    display: grid;
+    grid-template-columns: 24px 32px minmax(0, 1fr) auto;
+    gap: 12px;
+  }
+  .account-card-side {
+    display: grid;
+    justify-items: end;
+    align-content: center;
+    gap: 8px;
+  }
   .account-identity-text {
     flex: 1;
     min-width: 0;
     display: grid;
-    gap: 2px;
+    gap: 6px;
   }
   .account-identity-text small {
     overflow: hidden;
@@ -2545,11 +2520,25 @@
 @layer components {
   /* The account list that replaces the status line: tall rows, name over its state. */
   .status-list li {
-    display: flex;
-    align-items: center;
+    display: grid;
+    grid-template-columns: 28px minmax(0, 1fr);
+    align-items: start;
     gap: 10px;
     min-width: 0;
-    min-height: 34px;
+    padding-block: 8px;
+  }
+  .status-account-icon {
+    display: grid;
+    place-items: center;
+    height: 28px;
+    border: 1px solid var(--line);
+  }
+  .status-address {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 10px;
+    color: var(--subtle);
   }
   .status-item-text {
     display: grid;
@@ -2562,6 +2551,8 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     color: var(--text);
+    font-size: 11px;
+    font-weight: 500;
   }
   .status-link {
     min-width: 0;
@@ -2579,6 +2570,9 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .status-item-text .account-status-text {
+    margin-top: 3px;
   }
   .account-status-text[data-standing="attention"] {
     color: var(--destructive);
@@ -2611,13 +2605,6 @@
     grid-template-columns: repeat(6, 1fr);
     max-height: 248px;
   }
-  .account-address-status {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 4px 10px;
-    min-width: 0;
-  }
   .system-trash-icon {
     color: var(--destructive);
   }
@@ -2625,27 +2612,31 @@
     height: 32px;
   }
   .account-name-editable {
-    width: 100%;
+    width: min(100%, 240px);
     min-width: 0;
   }
   .account-name-area {
-    height: 22px;
+    height: 30px;
   }
-  .account-name-preview {
-    padding: 0 4px;
-    margin-left: -4px;
-    font-size: 12px;
-    font-weight: 500;
-    border-radius: 0;
-  }
+  .account-name-preview,
   .account-name-input {
-    padding: 0 4px;
-    margin-left: -4px;
+    padding: 0 8px;
+    border: 1px solid var(--line);
+    border-radius: 0;
+    background: var(--panel);
+    color: var(--text);
     font: inherit;
     font-size: 12px;
     font-weight: 500;
-    color: var(--text);
-    background: var(--panel);
-    border: 1px solid var(--text);
+  }
+  .account-name-preview:hover {
+    border-color: var(--muted-text);
+    background: var(--hover);
+  }
+  .account-name-preview:focus-visible,
+  .account-name-input:focus {
+    border-color: var(--text);
+    outline: 1px solid var(--text);
+    outline-offset: -1px;
   }
 }

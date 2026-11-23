@@ -63,9 +63,10 @@ export function AccountSelector({ accounts, scope, variant = "sidebar" }: Accoun
         <span className="account-selector-name">
           {selected ? selected.appearance.name : "All Accounts"}
         </span>
-        {variant === "sidebar" && (
-          <ChevronDownIcon size={14} className="account-selector-chevron" />
-        )}
+        <ChevronDownIcon
+          size={variant === "sidebar" ? 14 : 10}
+          className="account-selector-chevron"
+        />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" sideOffset={4} className="account-selector-menu">
         <DropdownMenuRadioGroup value={value} onValueChange={choose}>

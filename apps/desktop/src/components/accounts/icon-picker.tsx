@@ -23,7 +23,7 @@ type AccountIconPickerProps = {
   disabled?: boolean;
 };
 
-/** Keeps the icon grid open while a color popover is anchored above the selected icon. */
+/** Keeps the icon grid open while a color popover is centered over the selected icon. */
 export function AccountIconPicker({
   appearance,
   providerLabel,
@@ -74,8 +74,10 @@ export function AccountIconPicker({
                   />
                 </PopoverTrigger>
                 <PopoverContent
-                  side="top"
+                  side="bottom"
                   align="center"
+                  sideOffset={({ anchor, positioner }) => -(anchor.height + positioner.height) / 2}
+                  collisionAvoidance={{ side: "shift", align: "shift" }}
                   className="color-popover"
                   aria-label={`Color for ${accountIconName(icon)}`}
                 >

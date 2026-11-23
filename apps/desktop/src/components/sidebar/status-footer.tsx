@@ -8,7 +8,7 @@ import { useAccountStandings } from "./use-standings";
 /**
  * A gray line saying how many accounts are connected, syncing or in need of attention. It
  * pulses while mail is syncing. Hovering or focusing it swaps the line for a transparent list of
- * the accounts, each with a badge whose tooltip says exactly how that account is doing.
+ * the accounts, with a readable identity and state for each.
  */
 export function SidebarStatusFooter({ accounts }: { accounts: Account[] }) {
   const standings = useAccountStandings(accounts);
@@ -30,9 +30,18 @@ export function SidebarStatusFooter({ accounts }: { accounts: Account[] }) {
           const standing = standings.find((item) => item.accountId === account.id);
           return (
             <li key={account.id}>
-              <AccountMark appearance={account.appearance} providerLabel={account.providerLabel} />
+              <span className="status-account-icon">
+                <AccountMark
+                  appearance={account.appearance}
+                  providerLabel={account.providerLabel}
+                  size={16}
+                />
+              </span>
               <span className="status-item-text">
                 <span className="status-name">{account.appearance.name}</span>
+                <span className="status-address" title={account.label}>
+                  {account.label}
+                </span>
                 <AccountStatusText standing={standing} />
               </span>
             </li>

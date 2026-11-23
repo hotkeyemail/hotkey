@@ -160,46 +160,46 @@ function AccountCard({ account, status, standing, handle }: AccountCardProps) {
               className="account-name-editable"
             >
               <EditableArea className="account-name-area">
-                <EditablePreview className="account-name-preview" />
+                <EditablePreview className="account-name-preview" title="Click to rename" />
                 <EditableInput className="account-name-input" aria-label={`Name of ${name}`} />
               </EditableArea>
             </Editable>
-            <span className="account-address-status">
-              <small>{status.email}</small>
-              <AccountStatusText standing={standing} />
-            </span>
+            <small className="account-address">{status.email}</small>
           </span>
-          <div className="account-card-actions">
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={pending || status.authentication === "connecting"}
-              onClick={() => {
-                if (connected && !needsReconnect) {
-                  setPendingAction("disconnect");
-                } else {
-                  connect.mutate(account.id);
-                }
-              }}
-            >
-              {connectLabel}
-            </Button>
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <Button
-                    variant="destructive"
-                    size="icon-sm"
-                    disabled={pending || status.authentication === "connecting"}
-                    aria-label={`Remove ${name}`}
-                    onClick={() => setPendingAction("remove")}
-                  />
-                }
+          <div className="account-card-side">
+            <AccountStatusText standing={standing} />
+            <div className="account-card-actions">
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={pending || status.authentication === "connecting"}
+                onClick={() => {
+                  if (connected && !needsReconnect) {
+                    setPendingAction("disconnect");
+                  } else {
+                    connect.mutate(account.id);
+                  }
+                }}
               >
-                <TrashIcon />
-              </TooltipTrigger>
-              <TooltipContent side="top">Remove account</TooltipContent>
-            </Tooltip>
+                {connectLabel}
+              </Button>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      variant="destructive"
+                      size="icon-sm"
+                      disabled={pending || status.authentication === "connecting"}
+                      aria-label={`Remove ${name}`}
+                      onClick={() => setPendingAction("remove")}
+                    />
+                  }
+                >
+                  <TrashIcon />
+                </TooltipTrigger>
+                <TooltipContent side="top">Remove account</TooltipContent>
+              </Tooltip>
+            </div>
           </div>
         </div>
         {(connect.error || save.error) && (
