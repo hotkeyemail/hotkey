@@ -2344,7 +2344,7 @@
     max-width: 140px;
     height: 28px;
     gap: 5px;
-    padding: 0 10px;
+    padding: 0 4px;
     border: 0;
     background: none;
     color: var(--muted-text);
@@ -2352,10 +2352,10 @@
     font-size: 11px;
     cursor: default;
   }
-  /* Hovering keeps the account's own colors; only a faint wash shows the target. */
   .account-crumb:hover,
   .account-crumb[data-popup-open] {
-    background: color-mix(in oklch, currentColor 8%, transparent);
+    color: var(--text);
+    background: var(--hover);
   }
   .account-crumb .account-selector-name,
   .account-crumb .account-selector-chevron {
@@ -2610,9 +2610,6 @@
   }
   .account-status-text[data-standing="attention"] {
     color: var(--destructive);
-  }
-  .account-selector-menu {
-    min-width: 220px;
   }
   .account-selector-menu [data-slot="dropdown-menu-radio-item"] {
     min-height: 40px;
