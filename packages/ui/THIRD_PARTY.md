@@ -32,6 +32,14 @@ command registry snapshots from `https://ui.shadcn.com/r/styles/base-lyra/`:
 - collapsible.json: `804c4f88bd8babb75cc04aa4c5c394334358fc0765240b13ff2e9544017a9da1`
 - popover.json: `f138b6e27abbd76c0ecb0bf3bfb3ff15ceee273e9bee225effbc9386d68fdd9e`
 - dropdown-menu.json: `a12bd6c29422b6aa44b3581cceb2be786f6c81e8498bed3096dbe0b6d857e674`
+- button.json: `d4fa1b8055c871576601a95c6993e399db880f62e00e21b7c0c83b9e6190760b`
+- input.json: `23d2a71863af80e17277cdf25f9ebc172e6e286d536a7abd4f01302a13e57cab`
+- label.json: `b59fd09e97cb48eb8af617b358e178f645d31dcec668eaebe326a194e326e8f6`
+- checkbox.json: `f02307dc40b572715b4214b23c8374d514c1a9cd11df121f60609484f0181bec`
+
+Button, Input and Label were refreshed from these snapshots on 2026-11-23, replacing the older
+adapted versions; Checkbox draws its check with the local `CheckIcon` instead of the registry's
+icon placeholder.
 
 `components.json` configures the pinned shadcn 4.23.0 CLI for the base-lyra style, so further
 components arrive with `bunx --no-install shadcn add <name>` and are then adapted to the
@@ -45,7 +53,8 @@ dependencies `@ark-ui/react` 5.40.1 (Editable) and `tailwind-variants` 4.0.2 (St
 Menus and popovers fade in through the package's `.ui-popup-fade` keyframes instead of the
 `tw-animate-css` classes the generated source used.
 
-`GoogleIcon` is a single-colour Google "G" mark added by the maintainer.
+`GoogleIcon` is a single-colour Google "G" mark added by the maintainer. `MicrosoftIcon` and
+`FolderAddFillIcon` use Remix Icon geometry like the other local icons.
 
 ## Font provenance
 

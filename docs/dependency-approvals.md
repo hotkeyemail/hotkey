@@ -661,3 +661,8 @@ advisory audit of that graph has not been run. Alternatives considered: a local 
 and a local dot, which would have added no dependency. Verification: `bun install --frozen-lockfile`
 and `bun run verify`. The shadcn `popover` and `dropdown-menu` came from the already approved
 base-lyra registry through the pinned shadcn 4.23.0 CLI.
+
+On 2026-11-23 the maintainer approved refreshing Button, Input and Label from their current
+base-lyra registry snapshots and adding the base-lyra Checkbox. All four use only the already
+approved Base UI, class-variance-authority and `cn` stack; no package was added. Snapshot hashes are
+recorded in [UI source attribution](../packages/ui/THIRD_PARTY.md).
