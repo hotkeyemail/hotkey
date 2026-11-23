@@ -380,13 +380,6 @@
 }
 
 @layer components {
-  /* On the page itself the form needs no dialog padding. */
-  .onboarding-step-body .identity-form {
-    padding: 0;
-  }
-}
-
-@layer components {
   .name-account {
     display: grid;
     gap: 12px;
@@ -475,13 +468,5 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .name-account {
-      animation: none;
-    }
-  }
-  :root[data-motion="off"] .name-account {
-    animation: none;
   }
 }

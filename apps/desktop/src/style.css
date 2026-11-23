@@ -87,64 +87,6 @@
     display: grid;
     gap: 3px;
   }
-  .nav-item {
-    height: 34px;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 0 9px;
-    width: 100%;
-    text-align: left;
-    background: none;
-    color: var(--text);
-    border: 0;
-    font-size: 12px;
-  }
-  .nav-item svg {
-    width: 15px;
-    height: 15px;
-    color: var(--muted-text);
-  }
-  .nav-item:hover:not(:disabled),
-  .nav-item.selected {
-    background: var(--selected);
-  }
-  .nav-item kbd {
-    margin-left: auto;
-    border: 0;
-    padding: 0;
-  }
-  .nav-note {
-    padding: 4px 9px;
-    font-size: 10px;
-    color: var(--muted-text);
-  }
-  .label-section {
-    margin-top: 18px;
-  }
-  .label-subheading {
-    margin: 14px 0 2px;
-    font-size: 11px;
-  }
-  .label-hint {
-    margin: 0 0 8px;
-    font-size: 10px;
-    color: var(--muted-text);
-  }
-  .label-hidden {
-    margin-top: 14px;
-  }
-  .label-hidden summary {
-    cursor: default;
-    font-size: 11px;
-  }
-  .label-mode {
-    display: flex;
-    gap: 6px;
-    margin: 0;
-    padding: 8px 18px 0;
-    border: 0;
-  }
   .label-filter {
     width: calc(100% - 36px);
     margin: 8px 18px 0;
@@ -189,8 +131,7 @@
     font-size: 12px;
     color: var(--muted-text);
   }
-  .label-create,
-  .label-rename {
+  .label-create {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -200,33 +141,10 @@
   .label-create input {
     flex: 1;
   }
-  .label-create p,
-  .label-rename p {
+  .label-create p {
     flex-basis: 100%;
     margin: 0;
     font-size: 11px;
-  }
-  .label-manager {
-    margin: 0 0 12px;
-    padding: 0;
-    list-style: none;
-  }
-  .label-manager li {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    min-height: 40px;
-    border-top: 1px solid var(--line);
-  }
-  .label-manager .label-rename {
-    flex: 1;
-    padding: 6px 0;
-  }
-  .label-name {
-    min-width: 0;
-    overflow-wrap: anywhere;
-    font-size: 12px;
   }
   .settings-group .label-create {
     padding: 0 0 18px;
@@ -318,31 +236,6 @@
   .folder-collapse[data-open="true"] > .folder-children {
     animation: expand-in 160ms cubic-bezier(0.22, 1, 0.36, 1);
   }
-  @media (prefers-reduced-motion: reduce) {
-    .folder-collapse {
-      transition: none;
-    }
-    .thread-message-body,
-    .folder-collapse > .folder-children {
-      animation: none;
-    }
-  }
-  :root[data-motion="off"] .folder-collapse {
-    transition: none;
-  }
-  :root[data-motion="off"] .thread-message-body,
-  :root[data-motion="off"] .folder-collapse > .folder-children {
-    animation: none;
-  }
-  .nav-note-inline {
-    margin-inline-start: auto;
-    max-width: 90px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: 10px;
-    color: var(--muted-text);
-  }
   .sidebar-bottom {
     margin-top: auto;
     padding-top: 20px;
@@ -397,12 +290,6 @@
     margin-left: auto;
     font-variant-numeric: tabular-nums;
   }
-  .attention-dot {
-    width: 6px;
-    height: 6px;
-    background: currentColor;
-    display: inline-block;
-  }
   .account-action {
     display: flex;
     flex-direction: column;
@@ -446,6 +333,8 @@
     letter-spacing: -0.3px;
   }
   .mailbox-count {
+    margin-inline-start: auto;
+    flex: none;
     font-size: 12px;
     color: var(--subtle);
   }
@@ -730,16 +619,6 @@
   .reader-subject[data-visible="true"] {
     opacity: 1;
     translate: 0 0;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .reader-actions,
-    .reader-subject {
-      transition: none;
-    }
-  }
-  :root[data-motion="off"] .reader-actions,
-  :root[data-motion="off"] .reader-subject {
-    transition: none;
   }
   .reader-note {
     margin: 0;
@@ -1360,14 +1239,6 @@
     color: var(--muted-text);
     white-space: nowrap;
   }
-  .locked-value {
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    font-size: 10px;
-    color: var(--muted-text);
-    white-space: nowrap;
-  }
   .about-identity {
     display: flex;
     flex-direction: column;
@@ -1708,10 +1579,6 @@
       width: 164px;
       padding: 0 10px;
     }
-    .nav-item {
-      font-size: 10px;
-      gap: 8px;
-    }
     .message-content {
       padding: 26px 22px;
     }
@@ -1829,10 +1696,6 @@
   }
   .config-notices-live:empty {
     display: none;
-  }
-  .send-status-link {
-    margin-left: auto;
-    text-decoration: underline;
   }
   .command-reason {
     display: block;
@@ -2197,10 +2060,6 @@
     justify-content: flex-start;
     gap: 6px;
   }
-  .mailbox-count {
-    margin-inline-start: auto;
-    flex: none;
-  }
   .mailbox-title {
     min-width: 0;
     margin: 0;
@@ -2390,10 +2249,6 @@
   }
 }
 @layer components {
-  .status-link {
-    min-width: 0;
-    color: inherit;
-  }
   .account-status-text {
     display: flex;
     align-items: center;
