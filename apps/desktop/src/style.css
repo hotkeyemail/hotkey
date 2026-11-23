@@ -1,5 +1,13 @@
 @import "@hotkey/ui/styles.css";
 @source "./**/*.{ts,tsx}";
+/* Links and images are never dragged out of the window as a file or URL. */
+@layer components {
+  a,
+  img {
+    -webkit-user-drag: none;
+    user-drag: none;
+  }
+}
 @layer components {
   /* Folder and star colors. `light-dark()` follows the theme's color-scheme. */
   :root {
