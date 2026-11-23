@@ -102,12 +102,13 @@ test("a parent counts the unread conversations below it", () => {
 test("colored stars are never folders but color the star of a message", () => {
   const red = system("RED_STAR", { kind: "star", color: "red" });
   const blue = system("BLUE_STAR", { kind: "star", color: "blue" });
-  const colors = starColors([red, blue, label("Work")]);
+  const work = label("Work");
+  const colors = starColors([red, blue, work]);
 
   expect(isUserFolder(red)).toBe(false);
-  expect(starColorOf([1, red.id], colors)).toBe("red");
+  expect(starColorOf([work.id, red.id], colors)).toBe("red");
   expect(starColorOf([blue.id, red.id], colors)).toBe("red");
-  expect(starColorOf([1, 2], colors)).toBeUndefined();
+  expect(starColorOf([work.id], colors)).toBeUndefined();
 });
 
 test("only folders the person made are listed: no provider bookkeeping, no tool namespaces", () => {
