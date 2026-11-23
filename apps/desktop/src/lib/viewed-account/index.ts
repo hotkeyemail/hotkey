@@ -20,10 +20,11 @@ const viewedAccountQuery = queryOptions<number | null>({
   gcTime: Number.POSITIVE_INFINITY,
 });
 
+/**
+ * Records the account a view resolved to for this session. Written every time, because the value
+ * read back may come from the stored scope, which choosing All Accounts clears.
+ */
 export function rememberViewedAccount(queryClient: QueryClient, accountId: number): void {
-  if (readViewedAccount(queryClient) === accountId) {
-    return;
-  }
   queryClient.setQueryData(viewedAccountQuery.queryKey, accountId);
 }
 

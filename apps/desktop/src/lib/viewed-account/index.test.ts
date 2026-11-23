@@ -47,3 +47,19 @@ test("the account Rust remembered is used until this session views another, with
   // Viewing another account's folder is not choosing it in the sidebar.
   expect(queryClient.getQueryData(preferencesQuery.queryKey)?.values.lastViewedAccountId).toBe(4);
 });
+
+test("an account read from the stored scope is kept after All Accounts clears the scope", () => {
+  const queryClient = createQueryClient();
+  queryClient.setQueryData(preferencesQuery.queryKey, {
+    values: { lastViewedAccountId: 2 },
+    limits: {},
+  } as never);
+  rememberViewedAccount(queryClient, 2);
+
+  queryClient.setQueryData(preferencesQuery.queryKey, {
+    values: { lastViewedAccountId: null },
+    limits: {},
+  } as never);
+
+  expect(readViewedAccount(queryClient)).toBe(2);
+});
