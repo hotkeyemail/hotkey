@@ -77,7 +77,7 @@ export function AccountIconPicker({
                   <AccountMark
                     appearance={{ ...appearance, icon }}
                     providerLabel={providerLabel}
-                    size={24}
+                    size={20}
                   />
                 </PopoverTrigger>
                 <PopoverContent
@@ -107,7 +107,7 @@ export function AccountIconPicker({
                           <AccountMark
                             appearance={{ ...appearance, icon, color }}
                             providerLabel={providerLabel}
-                            size={24}
+                            size={20}
                           />
                         </button>
                       </li>
