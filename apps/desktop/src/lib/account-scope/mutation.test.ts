@@ -124,3 +124,24 @@ test("an older navigation failing after a newer one does not undo the newer scop
   expect(writes).toEqual([2, 3]);
   client.clear();
 });
+
+test("a refused account choice returns the address to the stored account", async () => {
+  handle = async () => {
+    throw { kind: "storageUnavailable", message: "The settings file is read-only." };
+  };
+  const client = clientShowing(1);
+  const returned = deferred<void>();
+  const router = {
+    navigate: mock(async (_options: { search: { account?: number } }) => undefined),
+    invalidate: mock(async () => returned.resolve()),
+  };
+  await navigateAccountScope(client, 2, router);
+
+  await returned.promise;
+  expect(router.navigate.mock.calls.map(([options]) => options.search)).toEqual([
+    { account: 2 },
+    { account: 1 },
+  ]);
+  expect(shown(client)).toBe(1);
+  client.clear();
+});

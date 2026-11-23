@@ -102,8 +102,8 @@ export type AccountScopeRouter = {
 
 /**
  * Shows the chosen scope's Inbox. All Accounts reloads even if navigation leaves an already
- * unnamed Inbox URL unchanged. A refused write reloads the view with the restored scope, and a
- * failed navigation puts the previous scope back, so the sidebar and the list always agree.
+ * unnamed Inbox URL unchanged. A refused write returns the address to the restored scope, and
+ * a failed navigation puts the previous scope back, so the sidebar and the list always agree.
  */
 export async function navigateAccountScope(
   queryClient: QueryClient,
@@ -112,7 +112,18 @@ export async function navigateAccountScope(
 ): Promise<void> {
   const previous = readSelectedAccount(queryClient);
   const navigation = ++latestScopeNavigation;
-  setAccountScope(queryClient, accountId, () => void router.invalidate());
+  const showStoredScope = async () => {
+    if (navigation !== latestScopeNavigation) {
+      return;
+    }
+    const stored = readSelectedAccount(queryClient);
+    await router.navigate({ to: "/", search: stored === null ? {} : { account: stored } });
+    await router.invalidate();
+  };
+  setAccountScope(queryClient, accountId, () => {
+    // The address may still name the refused account; nothing more can be done if this fails.
+    showStoredScope().catch(() => undefined);
+  });
   try {
     await router.navigate({ to: "/", search: accountId === null ? {} : { account: accountId } });
   } catch (error) {
