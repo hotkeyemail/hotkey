@@ -545,12 +545,12 @@
   }
   .page-filter {
     position: relative;
-    margin: 10px 12px;
+    margin: 0;
     color: var(--muted-text);
   }
   .page-filter > svg {
     position: absolute;
-    left: 10px;
+    left: 20px;
     top: 50%;
     translate: 0 -50%;
     pointer-events: none;
@@ -558,7 +558,7 @@
   .page-filter kbd,
   .page-filter button {
     position: absolute;
-    right: 10px;
+    right: 20px;
     top: 50%;
     translate: 0 -50%;
     border: 0;
