@@ -388,50 +388,65 @@
 
 @layer components {
   .name-account {
-    gap: 16px;
+    display: grid;
+    gap: 12px;
     animation: content-in 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
   }
-  .name-account-fields {
-    display: grid;
-    gap: 8px;
-  }
-  .name-account-fields .identity-name-row input {
-    height: 48px;
-    font-size: 15px;
-  }
-  .name-account-fields .account-tile {
-    width: 48px;
-    height: 48px;
-  }
-  .name-account-suggestions {
+  /* The new account as a card: its icon on the left, its name to edit and its details beside it. */
+  .profile-card {
     display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin: 0;
-    padding: 0;
-    border: 0;
-  }
-  .name-account-chip {
-    height: 28px;
-    padding: 0 12px;
+    align-items: center;
+    gap: 20px;
+    padding: 20px;
     border: 1px solid var(--line);
+    background: color-mix(in oklch, var(--bg) 78%, transparent);
+    transition: border-color 120ms ease;
+  }
+  .profile-card:focus-within {
+    border-color: var(--text);
+  }
+  .profile-card .account-tile {
+    width: 64px;
+    height: 64px;
+  }
+  .profile-card-text {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+    gap: 2px;
+  }
+  .profile-card-name {
+    width: 100%;
+    padding: 2px 0;
+    border: 0;
+    border-bottom: 1px solid transparent;
     background: none;
-    color: var(--muted-text);
+    font-size: 18px;
+    font-weight: 500;
+    letter-spacing: -0.4px;
+  }
+  .profile-card-name:hover {
+    border-bottom-color: var(--line);
+  }
+  .profile-card-name:focus {
+    outline: none;
+    border-bottom-color: var(--text);
+  }
+  .profile-card-name[aria-invalid="true"] {
+    border-bottom-color: var(--destructive);
+  }
+  .profile-card-email,
+  .profile-card-provider {
+    margin: 0;
     font-size: 11px;
-    transition:
-      color 120ms ease,
-      border-color 120ms ease,
-      background-color 120ms ease;
+    color: var(--muted-text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
-  .name-account-chip:not(:disabled):hover,
-  .name-account-chip:focus-visible {
-    color: var(--text);
-    border-color: var(--text);
-  }
-  .name-account-chip[aria-pressed="true"] {
-    color: var(--text);
-    border-color: var(--text);
-    background: var(--selected);
+  .profile-card-provider {
+    font-size: 10px;
+    opacity: 0.8;
   }
   @media (prefers-reduced-motion: reduce) {
     .name-account {

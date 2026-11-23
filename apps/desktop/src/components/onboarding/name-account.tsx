@@ -1,29 +1,24 @@
 import { Button } from "@hotkey/ui";
 import { useEffect, useId, useRef } from "react";
+import { MAX_ACCOUNT_NAME_CHARS } from "../../lib/account-profile";
+import { describeError } from "../../lib/error";
 import type { Account } from "../../lib/tauri/generated/bindings";
-import { AccountIdentityFields, useAccountIdentity } from "../accounts/identity-fields";
+import { AccountIconPicker } from "../accounts/icon-picker";
+import { useAccountIdentity } from "../accounts/identity-fields";
 import { StepFrame } from "./step-frame";
 
-/** Names people commonly give an account; one click fills the field. */
-const SUGGESTIONS = ["Personal", "Work", "School", "Side project"];
-
-/** The step after signing in: the new account's name, icon and color, on the page itself. */
+/** The step after signing in: a profile card to edit the new account's name, icon and color. */
 export function NameAccountStep({ account, onDone }: { account: Account; onDone: () => void }) {
   const identity = useAccountIdentity(account, onDone);
   const formId = useId();
-  const form = useRef<HTMLFormElement>(null);
-  const { appearance, setAppearance } = identity;
-  const name = appearance.name.trim();
+  const nameId = useId();
+  const nameInput = useRef<HTMLInputElement>(null);
+  const { appearance, setAppearance, valid, save } = identity;
 
   // Typing starts at once, replacing the suggested name.
   useEffect(() => {
-    form.current?.querySelector("input")?.select();
+    nameInput.current?.select();
   }, []);
-
-  function suggest(suggestion: string) {
-    setAppearance({ ...appearance, name: suggestion });
-    form.current?.querySelector("input")?.focus();
-  }
 
   return (
     <StepFrame
@@ -36,39 +31,48 @@ export function NameAccountStep({ account, onDone }: { account: Account; onDone:
           type="submit"
           form={formId}
           className="onboarding-primary"
-          disabled={!identity.valid || identity.save.isPending}
+          disabled={!valid || save.isPending}
         >
           Continue<kbd>↵</kbd>
         </Button>
       }
     >
       <form
-        ref={form}
         id={formId}
-        className="identity-form name-account"
+        className="name-account"
         onSubmit={(event) => {
           event.preventDefault();
           identity.submit();
         }}
       >
-        <div className="name-account-fields">
-          <AccountIdentityFields account={account} identity={identity} />
+        <div className="profile-card">
+          <AccountIconPicker
+            appearance={appearance}
+            providerLabel={account.providerLabel}
+            label="Change icon and color"
+            disabled={save.isPending}
+            onChange={(change) => setAppearance({ ...appearance, ...change })}
+          />
+          <div className="profile-card-text">
+            <label htmlFor={nameId} className="sr-only">
+              Name
+            </label>
+            <input
+              ref={nameInput}
+              id={nameId}
+              className="profile-card-name"
+              disabled={save.isPending}
+              value={appearance.name}
+              maxLength={MAX_ACCOUNT_NAME_CHARS}
+              aria-invalid={!valid}
+              placeholder="Account name"
+              onChange={(event) => setAppearance({ ...appearance, name: event.target.value })}
+            />
+            <p className="profile-card-email">{account.label}</p>
+            <p className="profile-card-provider">{account.providerLabel}</p>
+          </div>
         </div>
-        <fieldset className="name-account-suggestions">
-          <legend className="sr-only">Suggested names</legend>
-          {SUGGESTIONS.map((suggestion) => (
-            <button
-              key={suggestion}
-              type="button"
-              className="name-account-chip"
-              aria-pressed={name === suggestion}
-              disabled={identity.save.isPending}
-              onClick={() => suggest(suggestion)}
-            >
-              {suggestion}
-            </button>
-          ))}
-        </fieldset>
+        {save.isError && <p role="alert">{describeError(save.error)}</p>}
       </form>
     </StepFrame>
   );
