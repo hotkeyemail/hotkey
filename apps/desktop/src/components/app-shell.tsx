@@ -147,7 +147,7 @@ export function AppShell() {
             <SidebarFooter className="sidebar-bottom">
               <AttentionIndicator />
               <div className="build-label">
-                <span>{appInfo.data ? `${appInfo.data.version} Stable` : null}</span>
+                <span>{appInfo.data ? `${appInfo.data.version} Preview` : null}</span>
                 <UpdateIndicator />
                 <Link
                   to="/settings"
