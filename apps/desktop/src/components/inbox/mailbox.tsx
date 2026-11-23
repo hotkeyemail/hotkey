@@ -224,7 +224,7 @@ export function Mailbox({
         <span>
           {searchActive
             ? `${page.entries.length} found in downloaded mail`
-            : `${page.entries.length.toLocaleString()} of ${page.total.toLocaleString()} conversations in local ${title}${unreadOnly ? " · unread" : ""}`}
+            : `${page.entries.length.toLocaleString()} of ${page.total.toLocaleString()} conversations in ${title}${unreadOnly ? " · unread" : ""}`}
         </span>
       </footer>
     </section>
