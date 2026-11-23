@@ -314,13 +314,32 @@
     margin: 0;
     padding: 0;
   }
+  /* An opened thread message and an opened folder share one small fade-in. */
+  @keyframes expand-in {
+    from {
+      opacity: 0;
+      translate: 0 -4px;
+    }
+  }
+  .thread-message-body,
+  .folder-collapse[data-open="true"] > .folder-children {
+    animation: expand-in 180ms ease-out;
+  }
   @media (prefers-reduced-motion: reduce) {
     .folder-collapse {
       transition: none;
     }
+    .thread-message-body,
+    .folder-collapse > .folder-children {
+      animation: none;
+    }
   }
   :root[data-motion="off"] .folder-collapse {
     transition: none;
+  }
+  :root[data-motion="off"] .thread-message-body,
+  :root[data-motion="off"] .folder-collapse > .folder-children {
+    animation: none;
   }
   /* The status line above the build label: gray text that gives way to the account list. */
   .status-text {

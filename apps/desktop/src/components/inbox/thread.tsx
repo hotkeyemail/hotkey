@@ -115,7 +115,7 @@ function ThreadMessage({ accountId, message, expanded, toggle }: ThreadMessagePr
         {received && <time dateTime={received.dateTime}>{received.label}</time>}
       </button>
       {expanded && (
-        <>
+        <div className="thread-message-body">
           <Recipients to={message.to} cc={message.cc} />
           <MessageBody accountId={accountId} message={message} />
           <MessageAttachments
@@ -123,7 +123,7 @@ function ThreadMessage({ accountId, message, expanded, toggle }: ThreadMessagePr
             messageId={message.id}
             ready={message.bodyComplete}
           />
-        </>
+        </div>
       )}
     </li>
   );
