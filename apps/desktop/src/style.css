@@ -514,7 +514,7 @@
     color: var(--foreground);
   }
   .search-notice {
-    margin: 0 16px 10px;
+    margin: 10px 20px;
     font-size: 10px;
     line-height: 1.4;
     color: var(--muted-text);

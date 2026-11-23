@@ -108,12 +108,7 @@ export function Mailbox({
     <section className="mailbox" aria-label={title}>
       {resizeHandle}
       <header className="mailbox-heading" data-tauri-drag-region="deep">
-        <MailboxHeading
-          title={title}
-          count={countLabel}
-          accounts={accounts}
-          scope={scope}
-        />
+        <MailboxHeading title={title} count={countLabel} accounts={accounts} scope={scope} />
         <p className="sr-only">{account?.label ?? "Your workspace"}</p>
       </header>
       <search className="page-filter">
@@ -121,7 +116,7 @@ export function Mailbox({
         <Input
           ref={searchRef}
           type="search"
-          className="h-12 border-0 bg-transparent pr-14 pl-11 text-xs shadow-none focus-visible:ring-1 focus-visible:ring-inset md:text-xs dark:bg-transparent"
+          className="h-12 border-0 bg-transparent pr-14 pl-12 text-xs shadow-none focus-visible:ring-1 focus-visible:ring-inset md:text-xs dark:bg-transparent [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden"
           aria-label="Search mail"
           placeholder="Search mail…"
           maxLength={MAX_SEARCH_TEXT_LENGTH}
