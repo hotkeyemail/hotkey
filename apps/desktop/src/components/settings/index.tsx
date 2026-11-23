@@ -8,6 +8,7 @@ import { AccountsSettings } from "./accounts";
 import { AppearanceSettings } from "./appearance";
 import { GeneralSettings } from "./general";
 import { LabsSettings } from "./labs";
+import { MailChangesSettings } from "./mail-changes-settings";
 import { PrivacySettings } from "./privacy";
 import { debugOnlySections, type Section, sections } from "./sections";
 
@@ -58,6 +59,7 @@ export function Settings() {
           {saveError && <p role="alert">{saveError}</p>}
           {section === "general" && <GeneralSettings />}
           {section === "accounts" && <AccountsSettings />}
+          {section === "mailChanges" && <MailChangesSettings />}
           {section === "appearance" && <AppearanceSettings />}
           {section === "shortcuts" && <ShortcutEditor />}
           {section === "labs" && debugBuild && <LabsSettings />}

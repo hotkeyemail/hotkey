@@ -11,8 +11,10 @@ export type Standing = "attention" | "syncing" | "offline" | "disconnected" | "s
 export type AccountStanding = {
   accountId: number;
   standing: Standing;
-  /** One sentence for the badge's tooltip. */
+  /** One sentence with the detail, for a tooltip. */
   phrase: string;
+  /** A few words, for the line under an account's name. */
+  summary: string;
 };
 
 /**
@@ -59,6 +61,23 @@ export function standingPhrase(
     return count === 1 ? "1 item needs your attention" : `${count} items need your attention`;
   }
   return indicator.label;
+}
+
+/** The few words that say how an account is doing, such as "Up to date" or "2 items need you". */
+export function standingSummary(
+  standing: Standing,
+  indicator: SyncIndicator,
+  attention: AccountAttention | undefined,
+  storageIssue: StorageIssue | null,
+): string {
+  if (storageIssue !== null) {
+    return "Mail can't be opened";
+  }
+  if (standing === "attention" && attention !== undefined && attentionCount(attention) > 0) {
+    const count = attentionCount(attention);
+    return count === 1 ? "1 item needs you" : `${count} items need you`;
+  }
+  return indicator.summary;
 }
 
 export type FooterSummary = {

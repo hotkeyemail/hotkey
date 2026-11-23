@@ -25,7 +25,7 @@ export function AttentionIndicator() {
       {accountId !== null && (
         <Link
           to="/settings"
-          search={{ section: "accounts", account: accountId }}
+          search={{ section: "mailChanges", account: accountId }}
           className="attention-indicator"
           aria-label={`${description}. Open mail changes.`}
         >

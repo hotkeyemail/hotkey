@@ -53,7 +53,6 @@ export function ConnectAccount() {
     return (
       <AccountIdentityDialog
         account={named}
-        mode="new"
         onClose={() => {
           // Showing the new account's mail is the natural next step; the scope follows.
           setAccountScope(queryClient, named.id);

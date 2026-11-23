@@ -269,7 +269,6 @@
     flex: 1;
     min-height: 0;
     padding: 6px 8px 0;
-    border-top: 1px solid var(--line);
     margin-top: 6px;
   }
   .folders-heading {
@@ -386,7 +385,7 @@
     padding: 0 9px;
     list-style: none;
     display: grid;
-    gap: 6px;
+    gap: 14px;
     opacity: 0;
     visibility: hidden;
     transform: translateY(var(--status-shift));
@@ -394,43 +393,6 @@
       opacity 160ms ease 120ms,
       transform 160ms ease 120ms,
       visibility 0s linear 280ms;
-  }
-  .status-list li {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-width: 0;
-  }
-  .status-name {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .status-badge {
-    flex: none;
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: var(--badge, var(--muted-text));
-  }
-  .status-badge:focus-visible {
-    outline: 2px solid var(--text);
-    outline-offset: 2px;
-  }
-  .status-badge[data-standing="synced"] {
-    --badge: light-dark(oklch(0.62 0.15 150), oklch(0.76 0.16 150));
-  }
-  .status-badge[data-standing="syncing"] {
-    --badge: light-dark(oklch(0.7 0.16 70), oklch(0.82 0.15 80));
-  }
-  .status-badge[data-standing="offline"],
-  .status-badge[data-standing="disconnected"] {
-    --badge: var(--muted-text);
-  }
-  .status-badge[data-standing="attention"] {
-    --badge: var(--destructive);
   }
   .status-footer:hover .status-line,
   .status-footer:focus-within .status-line {
@@ -2561,9 +2523,6 @@
     white-space: nowrap;
     font-size: inherit;
   }
-  .account-selector-menu {
-    font-size: 10px;
-  }
   .account-selector-chevron {
     flex: none;
     color: var(--muted-text);
@@ -2652,21 +2611,6 @@
     flex: 1;
     min-width: 0;
   }
-  .identity-tile {
-    flex: none;
-    display: grid;
-    place-items: center;
-    width: 32px;
-    height: 32px;
-    border: 1px solid var(--line);
-    background: var(--panel);
-    cursor: default;
-  }
-  .identity-tile:hover,
-  .identity-tile[aria-expanded="true"] {
-    background: var(--hover);
-    border-color: var(--text);
-  }
   .identity-picker {
     display: grid;
     gap: 8px;
@@ -2732,17 +2676,6 @@
   }
 }
 @layer components {
-  /* A square with the account's icon in its color, then its name and address. */
-  .account-tile {
-    flex: none;
-    display: grid;
-    place-items: center;
-    width: 40px;
-    height: 40px;
-    color: var(--tile-color);
-    border: 1px solid color-mix(in oklch, var(--tile-color) 35%, var(--line));
-    background: color-mix(in oklch, var(--tile-color) 12%, var(--bg));
-  }
   .account-card-actions {
     flex: none;
     flex-wrap: nowrap;
@@ -2760,5 +2693,112 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+}
+@layer components {
+  /* The account list that replaces the status line: tall rows, name over its state. */
+  .status-list li {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    min-height: 34px;
+  }
+  .status-item-text {
+    display: grid;
+    gap: 2px;
+    flex: 1;
+    min-width: 0;
+  }
+  .status-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text);
+  }
+  .status-link {
+    min-width: 0;
+    color: inherit;
+  }
+  .account-status-text {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    font-size: 10px;
+    color: var(--muted-text);
+  }
+  .account-status-text > span:last-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .account-status-text[data-standing="attention"] {
+    color: var(--destructive);
+  }
+  .account-selector-menu [data-slot="dropdown-menu-radio-item"] {
+    min-height: 40px;
+  }
+  /* A small square with the account's icon in its color; the button opens the icon popover. */
+  .account-tile {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    cursor: default;
+  }
+  .account-tile:hover,
+  .account-tile[data-popup-open] {
+    background: var(--hover);
+    border-color: var(--text);
+  }
+  .icon-popover {
+    width: 280px;
+  }
+  .icon-popover .identity-grid {
+    max-height: 200px;
+  }
+  .identity-picker-title {
+    margin: 0;
+  }
+  .identity-name-row .account-tile {
+    height: 32px;
+  }
+  .account-name-editable {
+    width: 100%;
+    min-width: 0;
+  }
+  .account-name-area {
+    height: 22px;
+  }
+  .account-name-preview {
+    padding: 0 4px;
+    margin-left: -4px;
+    font-size: 12px;
+    font-weight: 500;
+    border-radius: 0;
+  }
+  .account-name-input {
+    padding: 0 4px;
+    margin-left: -4px;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text);
+    background: var(--panel);
+    border: 1px solid var(--text);
+  }
+  .mail-changes-account + .mail-changes-account {
+    margin-top: 24px;
+  }
+  .mail-changes-heading {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 8px;
+    font-size: 12px;
   }
 }

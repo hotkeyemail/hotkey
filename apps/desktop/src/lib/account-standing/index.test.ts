@@ -42,7 +42,12 @@ describe("standingOf", () => {
 
 describe("summarizeStandings", () => {
   const of = (...standings: AccountStanding["standing"][]): AccountStanding[] =>
-    standings.map((standing, index) => ({ accountId: index + 1, standing, phrase: "" }));
+    standings.map((standing, index) => ({
+      accountId: index + 1,
+      standing,
+      phrase: "",
+      summary: "",
+    }));
 
   it("counts connected accounts when nothing else needs saying", () => {
     expect(summarizeStandings(of("synced", "synced")).text).toBe("2 accounts connected");

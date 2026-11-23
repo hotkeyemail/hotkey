@@ -89,7 +89,7 @@ function FollowedMessage({ accountId, queued }: { accountId: number; queued: Out
         <Link
           className="send-status-link"
           to="/settings"
-          search={{ section: "accounts", account: accountId }}
+          search={{ section: "mailChanges", account: accountId }}
         >
           Review in Mail changes
         </Link>

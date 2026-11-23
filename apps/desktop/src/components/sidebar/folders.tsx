@@ -9,9 +9,8 @@ import {
 } from "@hotkey/ui";
 import {
   Folder2FillIcon,
-  Folder2LineIcon,
   FolderAddIcon,
-  FolderOpenLineIcon,
+  FolderOpenFillIcon,
   MoreHorizontalIcon,
 } from "@hotkey/ui/icons";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
@@ -37,7 +36,6 @@ import type {
   ExpandedFolder,
   MailboxUnreadCount,
 } from "../../lib/tauri/generated/bindings";
-import { AccountDot } from "../account-mark";
 import { useUiPreferences } from "../ui-preferences";
 import { DeleteFolderDialog } from "./delete-folder";
 import { FolderNameDialog } from "./folder-name-dialog";
@@ -250,14 +248,11 @@ function FolderItems(props: FolderItemsProps) {
     // The label's own color wins; without one the account's color tells the accounts apart.
     const ownColor = node.mailbox?.color ?? undefined;
     const color = ownColor ?? accountColorValue(account.appearance.color);
-    const glyph = hasChildren ? (
-      open ? (
-        <FolderOpenLineIcon key="open" size={15} className="folder-glyph" />
-      ) : (
-        <Folder2FillIcon key="closed" size={15} className="folder-glyph" />
-      )
+    // Every folder is the filled icon; one that is open shows the open folder.
+    const glyph = open ? (
+      <FolderOpenFillIcon key="open" size={15} className="folder-glyph" />
     ) : (
-      <Folder2LineIcon key="leaf" size={15} className="folder-glyph" />
+      <Folder2FillIcon key="closed" size={15} className="folder-glyph" />
     );
     const openMenu = (anchor?: Element) =>
       void popUpMenu(
@@ -309,7 +304,6 @@ function FolderItems(props: FolderItemsProps) {
               {open ? ", open, has folders inside" : ", closed, has folders inside"}
             </span>
           )}
-          {showAccount && ownColor !== undefined && <AccountDot appearance={account.appearance} />}
           <UnreadCount count={folderUnread(node, (id) => unreadCountOf(counts, id))} />
         </SidebarMenuButton>
         <button

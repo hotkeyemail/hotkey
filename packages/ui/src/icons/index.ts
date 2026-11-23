@@ -25,6 +25,7 @@ export * from "./folder";
 export * from "./folder-2-fill";
 export * from "./folder-2-line";
 export * from "./folder-add";
+export * from "./folder-open-fill";
 export * from "./folder-open-line";
 export * from "./forward";
 export * from "./game";

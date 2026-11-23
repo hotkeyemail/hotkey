@@ -1,9 +1,9 @@
-import { Tooltip, TooltipContent, TooltipTrigger } from "@hotkey/ui";
 import { InfoIcon } from "@hotkey/ui/icons";
 import { Link } from "@tanstack/react-router";
 import { summarizeStandings } from "../../lib/account-standing";
 import type { Account } from "../../lib/tauri/generated/bindings";
 import { AccountMark } from "../account-mark";
+import { AccountStatusText } from "../accounts/status-text";
 import { useAccountStandings } from "./use-standings";
 
 /**
@@ -32,32 +32,16 @@ export function SidebarStatusFooter({ accounts }: { accounts: Account[] }) {
           return (
             <li key={account.id}>
               <AccountMark appearance={account.appearance} providerLabel={account.providerLabel} />
-              <span className="status-name">{account.appearance.name}</span>
-              {standing && (
-                <Tooltip>
-                  <TooltipTrigger
-                    render={
-                      standing.standing === "attention" ? (
-                        <Link
-                          to="/settings"
-                          search={{ section: "accounts" }}
-                          className="status-badge"
-                          data-standing={standing.standing}
-                          aria-label={`${account.appearance.name}: ${standing.phrase}`}
-                        />
-                      ) : (
-                        <button
-                          type="button"
-                          className="status-badge"
-                          data-standing={standing.standing}
-                          aria-label={`${account.appearance.name}: ${standing.phrase}`}
-                        />
-                      )
-                    }
-                  />
-                  <TooltipContent side="right">{standing.phrase}</TooltipContent>
-                </Tooltip>
-              )}
+              <span className="status-item-text">
+                <span className="status-name">{account.appearance.name}</span>
+                {standing?.standing === "attention" ? (
+                  <Link to="/settings" search={{ section: "mailChanges" }} className="status-link">
+                    <AccountStatusText standing={standing} />
+                  </Link>
+                ) : (
+                  <AccountStatusText standing={standing} />
+                )}
+              </span>
             </li>
           );
         })}

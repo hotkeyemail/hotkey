@@ -105,7 +105,7 @@ export function AccountStep() {
         <ConnectedSummary provider={findSignInProvider(state.provider)} />
       )}
       {namingAccount && (
-        <AccountIdentityDialog account={namingAccount} mode="new" onClose={() => setNaming(null)} />
+        <AccountIdentityDialog account={namingAccount} onClose={() => setNaming(null)} />
       )}
       <p className="onboarding-notice">
         <ShieldCheck size={14} />

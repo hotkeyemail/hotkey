@@ -11,11 +11,14 @@ export {
 } from "./command";
 export { Dialog, type DialogProps } from "./dialog";
 export * from "./dropdown-menu";
+export * from "./editable";
 export { Input } from "./input";
 export { Label } from "./label";
 export { Notice } from "./notice";
+export * from "./popover";
 export * from "./select";
 export * from "./sidebar";
 export { Spinner } from "./spinner";
+export * from "./status";
 export { Toggle, type ToggleProps } from "./toggle";
 export * from "./tooltip";

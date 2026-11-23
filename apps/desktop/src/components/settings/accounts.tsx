@@ -1,33 +1,36 @@
-import { Button, Tooltip, TooltipContent, TooltipTrigger } from "@hotkey/ui";
 import {
-  ChevronLeftIcon,
-  GripIcon,
-  PencilIcon,
-  UserAddIcon,
-  UserUnfollowIcon,
-} from "@hotkey/ui/icons";
+  Button,
+  Editable,
+  EditableArea,
+  EditableInput,
+  EditablePreview,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@hotkey/ui";
+import { ChevronLeftIcon, GripIcon, UserAddIcon, UserUnfollowIcon } from "@hotkey/ui/icons";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
-import { type CSSProperties, useId, useState } from "react";
+import { useId, useState } from "react";
 import {
-  accountColorValue,
   accountStatsQuery,
+  isValidAccountName,
+  MAX_ACCOUNT_NAME_CHARS,
   useReorderAccounts,
+  useSetAccountAppearance,
 } from "../../lib/account-profile";
 import { describeAgo, describeCount, describeMoment } from "../../lib/account-profile/format";
 import type { AccountStanding } from "../../lib/account-standing";
-import { attentionCount, attentionQuery } from "../../lib/attention";
 import { describeError } from "../../lib/error";
 import { useAccountStatus, useAccounts, useConnectAccount } from "../../lib/mail";
 import { type SortableHandleProps, useSortableList } from "../../lib/sortable";
 import { syncSnapshotQuery } from "../../lib/sync";
 import type { Account, AccountStatus } from "../../lib/tauri/generated/bindings";
-import { AccountMark } from "../account-mark";
-import { AccountIdentityDialog } from "../accounts/identity-dialog";
+import { AccountIconPicker } from "../accounts/icon-picker";
+import { AccountStatusText } from "../accounts/status-text";
 import { useClock } from "../sidebar/use-clock";
 import { useAccountStandings } from "../sidebar/use-standings";
 import { useUiPreferences } from "../ui-preferences";
-import { MailChanges } from "./mail-changes";
 import { type AccountAction, AccountActionDialog } from "./remove-account";
 
 const Route = getRouteApi("/_app/settings");
@@ -82,27 +85,6 @@ export function AccountsSettings() {
   );
 }
 
-function StatusBadge({ standing, name }: { standing: AccountStanding | undefined; name: string }) {
-  if (!standing) {
-    return null;
-  }
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <button
-            type="button"
-            className="status-badge"
-            data-standing={standing.standing}
-            aria-label={`${name}: ${standing.phrase}`}
-          />
-        }
-      />
-      <TooltipContent side="top">{standing.phrase}</TooltipContent>
-    </Tooltip>
-  );
-}
-
 type AccountCardProps = {
   account: Account;
   status: AccountStatus;
@@ -111,24 +93,18 @@ type AccountCardProps = {
 };
 
 function AccountCard({ account, status, standing, handle }: AccountCardProps) {
-  const attention = useQuery(attentionQuery);
-  const accountAttention = attention.data?.find((entry) => entry.accountId === account.id);
-  // Stuck work is the reason the person usually arrives here from the indicator, so show it.
-  const hasStuckWork = accountAttention !== undefined && attentionCount(accountAttention) > 0;
   const [detailsOpen, setDetailsOpen] = useState(false);
-  const [changesChoice, setChangesChoice] = useState<boolean | null>(null);
-  const changesOpen = changesChoice ?? hasStuckWork;
   const [pendingAction, setPendingAction] = useState<AccountAction | null>(null);
-  const [editing, setEditing] = useState(false);
   const navigate = Route.useNavigate();
   const detailsId = useId();
-  const changesId = useId();
   const connect = useConnectAccount();
+  const save = useSetAccountAppearance();
   const pending = connect.isPending;
   const connected = status.authentication === "authenticated";
   const needsReconnect = status.authentication === "reconnectRequired" || status.syncFailed;
   const connectLabel = needsReconnect ? "Reconnect" : connected ? "Disconnect" : "Connect";
   const name = account.appearance.name;
+  const [draft, setDraft] = useState(name);
 
   function finishAction(completed: boolean) {
     const removed = completed && pendingAction === "remove";
@@ -137,6 +113,18 @@ function AccountCard({ account, status, standing, handle }: AccountCardProps) {
       // The address bar may still name the removed account.
       void navigate({ search: (previous) => ({ ...previous, account: undefined }) });
     }
+  }
+
+  function commitName(next: string) {
+    const trimmed = next.trim();
+    if (trimmed === name || !isValidAccountName(trimmed)) {
+      setDraft(name);
+      return;
+    }
+    save.mutate(
+      { accountId: account.id, appearance: { ...account.appearance, name: trimmed } },
+      { onError: () => setDraft(name) },
+    );
   }
 
   return (
@@ -152,48 +140,38 @@ function AccountCard({ account, status, standing, handle }: AccountCardProps) {
           >
             <GripIcon size={14} />
           </button>
-          <span
-            className="account-tile"
-            style={{ "--tile-color": accountColorValue(account.appearance.color) } as CSSProperties}
-          >
-            <AccountMark
-              appearance={account.appearance}
-              providerLabel={account.providerLabel}
-              size={20}
-            />
-          </span>
+          <AccountIconPicker
+            appearance={account.appearance}
+            providerLabel={account.providerLabel}
+            label={`Change the icon of ${name}`}
+            onChange={(change) =>
+              save.mutate({
+                accountId: account.id,
+                appearance: { ...account.appearance, ...change },
+              })
+            }
+          />
           <span className="account-identity-text">
-            <strong>{name}</strong>
-            <small>{status.email}</small>
-          </span>
-          <StatusBadge standing={standing} name={name} />
-          <div className="account-card-actions">
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={`Edit ${name}`}
-                    onClick={() => setEditing(true)}
-                  />
-                }
-              >
-                <PencilIcon />
-              </TooltipTrigger>
-              <TooltipContent side="top">Edit name, color and icon</TooltipContent>
-            </Tooltip>
-            <Button
-              variant="outline"
-              size="sm"
-              aria-expanded={changesOpen}
-              aria-controls={changesOpen ? changesId : undefined}
-              aria-label={`Mail changes for ${name}`}
-              onClick={() => setChangesChoice(!changesOpen)}
+            <Editable
+              value={draft}
+              activationMode="click"
+              submitMode="both"
+              maxLength={MAX_ACCOUNT_NAME_CHARS}
+              onValueChange={({ value }) => setDraft(value)}
+              onValueCommit={({ value }) => commitName(value)}
+              onValueRevert={() => setDraft(name)}
+              aria-label={`Name of ${name}`}
+              className="account-name-editable"
             >
-              {hasStuckWork && <span className="attention-dot" aria-hidden="true" />}
-              Mail changes
-            </Button>
+              <EditableArea className="account-name-area">
+                <EditablePreview className="account-name-preview" />
+                <EditableInput className="account-name-input" aria-label={`Name of ${name}`} />
+              </EditableArea>
+            </Editable>
+            <small>{status.email}</small>
+            <AccountStatusText standing={standing} />
+          </span>
+          <div className="account-card-actions">
             <Button
               variant="outline"
               size="sm"
@@ -212,7 +190,7 @@ function AccountCard({ account, status, standing, handle }: AccountCardProps) {
               <TooltipTrigger
                 render={
                   <Button
-                    variant="ghost"
+                    variant="destructive"
                     size="icon-sm"
                     disabled={pending || status.authentication === "connecting"}
                     aria-label={`Remove ${name}`}
@@ -236,7 +214,9 @@ function AccountCard({ account, status, standing, handle }: AccountCardProps) {
             <ChevronLeftIcon size={14} />
           </button>
         </div>
-        {connect.error && <p role="alert">{describeError(connect.error)}</p>}
+        {(connect.error || save.error) && (
+          <p role="alert">{describeError(connect.error ?? save.error)}</p>
+        )}
         {status.remoteRevocationPending && (
           <p className="account-note">Google has not confirmed access was revoked.</p>
         )}
@@ -245,11 +225,7 @@ function AccountCard({ account, status, standing, handle }: AccountCardProps) {
             {detailsOpen && <AccountDetails account={account} status={status} />}
           </div>
         </div>
-        {changesOpen && <MailChanges accountId={account.id} id={changesId} />}
       </div>
-      {editing && (
-        <AccountIdentityDialog account={account} mode="edit" onClose={() => setEditing(false)} />
-      )}
       {pendingAction && (
         <AccountActionDialog account={status} action={pendingAction} onClose={finishAction} />
       )}

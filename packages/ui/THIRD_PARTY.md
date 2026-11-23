@@ -30,12 +30,21 @@ command registry snapshots from `https://ui.shadcn.com/r/styles/base-lyra/`:
 - command.json: `9e018bbc843b9e7547d92c8c8c254fdb52d348dc6d309c501f1b80cdb8b8d9ae`
 - tooltip.json: `865ab7806455ec56117ad293470b8fb5ef0c767c0f4abbee11efc2fd1683f193`
 - collapsible.json: `804c4f88bd8babb75cc04aa4c5c394334358fc0765240b13ff2e9544017a9da1`
+- popover.json: `f138b6e27abbd76c0ecb0bf3bfb3ff15ceee273e9bee225effbc9386d68fdd9e`
 - dropdown-menu.json: `a12bd6c29422b6aa44b3581cceb2be786f6c81e8498bed3096dbe0b6d857e674`
 
 `components.json` configures the pinned shadcn 4.23.0 CLI for the base-lyra style, so further
 components arrive with `bunx --no-install shadcn add <name>` and are then adapted to the
 local folder layout and relative imports. `shadcn init` cannot detect a framework in this
 source-only package, so the file was written by hand following the manual installation guide.
+The **Status** and **Editable** components, and the as-child helper Status needs, come from
+[shadcn.io](https://www.shadcn.io) (MIT), which serves them only with a free account token. The
+registry items downloaded on 2026-11-23 have these SHA-256 hashes: status.json `1358a3dcabf4afcd2d9fd722bf15ed2b50656c9c3cb60e21985c63ad789b00bc`,
+editable.json `5d4cd753dd808cc6dd32543806867193d455db8aa7510179d9f753dae1d8a8d5`. They are vendored with only their imports changed, and add the exact
+dependencies `@ark-ui/react` 5.40.1 (Editable) and `tailwind-variants` 4.0.2 (Status), both MIT.
+Menus and popovers fade in through the package's `.ui-popup-fade` keyframes instead of the
+`tw-animate-css` classes the generated source used.
+
 `GoogleIcon` is a single-colour Google "G" mark added by the maintainer.
 
 ## Font provenance
@@ -81,6 +90,7 @@ Source paths are relative to the Remix Icon v4.6.0 repository's `icons/` directo
 | user-round.tsx | User%20%26%20Faces/user-fill.svg | `ae089e9c4b7209ad824c984bfdbee0847c50479961983b01f5c93452edf8d225` |
 | side-bar.tsx | System/side-bar-line.svg | `ae6159841ea31099c9ad12114e8c79f806000639b8a2fb83a6f692371c2f3e08` |
 | sidebar-unfold.tsx | System/sidebar-unfold-line.svg | `6c4a88a78b63c5983d40ece0c8cbf18d8a1b1207f3aecc34ae860eb01625f820` |
+| folder-open-fill.tsx | Document/folder-open-fill.svg | `6f0f99e49039e2f88b0d537745508294c1817b24fd37b9f6a47c8aee2f665501` |
 | folder-2-line.tsx | Document/folder-2-line.svg | `454ce410bbc9c6b971897e95ee0d2aa14d61c02bb69d5af5feff4c12ca173625` |
 | folder-2-fill.tsx | Document/folder-2-fill.svg | `48e9b18c0627be4b173462b42b7195faeafd28333fd102d554cce2825449990d` |
 | folder-open-line.tsx | Document/folder-open-line.svg | `0e77568cc54466cbf150837352b470bd714bbe4488195a47d2600abdd90a6867` |

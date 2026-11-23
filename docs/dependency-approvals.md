@@ -642,3 +642,22 @@ twenty account icons). Their upstream paths and SHA-256 hashes are in
 [UI attribution](../packages/ui/THIRD_PARTY.md). No dependency, tool or service was added;
 drag and drop is written in the application rather than taken from a library, and native
 menus use Tauri's own menu API.
+
+## shadcn.io Status and Editable — 2026-11-23
+
+The user asked for the shadcn.io `Status` and `Editable` components. They were downloaded from
+the shadcn.io registry (it requires a free account token, which was supplied for the download
+and is not stored in the repository), vendored in `packages/ui` with only their imports changed,
+and their hashes are in [UI attribution](../packages/ui/THIRD_PARTY.md). Their dependencies were
+added with exact versions:
+
+| Package | Version | Used by | License |
+| --- | --- | --- | --- |
+| @ark-ui/react | 5.40.1 | Editable (inline name editing) | MIT |
+| tailwind-variants | 4.0.2 | Status (the state dot) | MIT |
+
+`@ark-ui/react` brings its state-machine packages (about 80 transitive packages in total); a full
+advisory audit of that graph has not been run. Alternatives considered: a local inline editor
+and a local dot, which would have added no dependency. Verification: `bun install --frozen-lockfile`
+and `bun run verify`. The shadcn `popover` and `dropdown-menu` came from the already approved
+base-lyra registry through the pinned shadcn 4.23.0 CLI.

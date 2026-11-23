@@ -1,5 +1,10 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { type AccountStanding, standingOf, standingPhrase } from "../../lib/account-standing";
+import {
+  type AccountStanding,
+  standingOf,
+  standingPhrase,
+  standingSummary,
+} from "../../lib/account-standing";
 import { attentionQuery } from "../../lib/attention";
 import { useAccountStatus } from "../../lib/mail";
 import { describeAccountSync, syncSnapshotQuery } from "../../lib/sync";
@@ -30,6 +35,7 @@ export function useAccountStandings(accounts: readonly Account[]): AccountStandi
       accountId: account.id,
       standing,
       phrase: standingPhrase(standing, indicator, stuck, storageIssue),
+      summary: standingSummary(standing, indicator, stuck, storageIssue),
     };
   });
 }

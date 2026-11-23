@@ -2543,7 +2543,8 @@ and the Labels page. Implemented in one pull request, in small commits.
 - Top to bottom: Compose, the account selector (**All Accounts** or one account, hidden with
   a single account) as a dropdown menu as wide as Compose and right under it (the shadcn
   `dropdown-menu`, added with the pinned CLI), seven fixed rows (Inbox, Starred, Drafts, Sent, Archive, Spam, Trash),
-  and below a separator the **folders the person made**, with a ghost `folder-add` button.
+  and below them the **folders the person made** (no divider line), with a ghost `folder-add`
+  button.
   Provider bookkeeping (Gmail categories, Important, Chat, colored stars, All Mail) and names
   with a bracketed segment are not listed, and there is no setting to show them yet.
 - The scope is saved in the machine state (`lastViewedAccountId`; `null` is All) and restored
@@ -2551,10 +2552,10 @@ and the Labels page. Implemented in one pull request, in small commits.
   changes the scope. Under All Accounts the Inbox is the merged Inbox, role rows merge their
   role across accounts with summed counts, and Drafts open the account viewed last (drafts
   are per account).
-- **Folder rows.** Icon `folder-2-line`, `folder-2-fill` with subfolders, `folder-open-line`
-  when open; the label's own color, else the account's. Under All Accounts every account's
-  folders are listed, grouped by account in the person's order, a tooltip names the account,
-  and a label with a color of its own also gets a dot in the account's color. Clicking the
+- **Folder rows.** Every folder is `folder-2-fill` (`folder-open-fill` while open), in the
+  label's own color, else the account's. Under All Accounts every account's folders are
+  listed, grouped by account in the person's order, and a tooltip names the account. Rows carry
+  no badges, only the unread count. Clicking the
   icon toggles, the name navigates, arrow keys expand and collapse, children animate. A folder
   is one row: the icon, name and count are inside the same button. Showing a folder inside
   others opens the ones above it once; after that they open and close only by hand. The list
@@ -2562,9 +2563,10 @@ and the Labels page. Implemented in one pull request, in small commits.
   sidebar: the palette is opened with its shortcut.
 - **Status line.** One gray line, most urgent first: "N need attention" (red text), "N syncing"
   (pulses), "N offline", "N connected". A disconnected account never warns. Hover or focus
-  swaps it for a transparent list: each account's icon, name and a badge dot whose tooltip says
-  how it is doing; an attention badge links to Settings. One shared vocabulary
-  (`lib/account-standing`) serves the footer and Settings.
+  swaps it for a transparent list of tall, well-spaced rows: each account's icon, its name and
+  under it a few words on how it is doing, led by the shadcn.io `Status` dot; an account with
+  stuck work links to Settings → Mail changes. One shared vocabulary (`lib/account-standing`)
+  serves the footer and Settings.
 - **List heading.** The mailbox icon slides in on hover; with the sidebar closed it stays, and
   under one of several accounts the heading reads `(account) Personal / (icon) Inbox` with the
   account opening the same selector.
@@ -2601,16 +2603,24 @@ and the Labels page. Implemented in one pull request, in small commits.
 
 **Settings → Accounts**
 
-- Add account (`user-add`); per row the grip, a square tile with the icon in its color, the name
-  and address, a status badge, an edit button (pencil), Mail changes, Connect, Reconnect or
-  Disconnect, Remove (`user-unfollow`) and a chevron that points left and turns down when open.
-  The chevron opens only the provider, first connection time and the counts of mail received,
-  sent and caught as spam by the provider's filter, from the new local `account_stats` query;
-  Mail changes keep their own button. The counts are of mail on the device, so they read "so far" until the
+- Add account (`user-add`); per row the grip, a small square with the icon in its color (a
+  button: it opens a popover of icons, choosing one opens a second popover of colors anchored to
+  the same square, and choosing a color applies both), the name (edited in place with the
+  shadcn.io `Editable`), the address, a short status line, Connect, Reconnect or Disconnect, a
+  danger-variant Remove (`user-unfollow`) and a chevron that points left and turns down when
+  open. The chevron opens only the provider, first connection time and the counts of mail
+  received, sent and caught as spam by the provider's filter, from the new local `account_stats`
+  query. What Hotkey has sent to the provider (undo, retry, discard) moved to its own
+  **Settings → Mail changes** section; the sidebar's attention link and the send notice open it. The counts are of mail on the device, so they read "so far" until the
   history has arrived. Removal is blocked while a send is uncertain.
 
-**Dependencies and attribution.** No dependency was added. Twenty-eight Remix Icon v4.6.0 SVGs
-(already an approved source) were vendored with their hashes in `packages/ui/THIRD_PARTY.md`.
+**Dependencies and attribution.** Twenty-nine Remix Icon v4.6.0 SVGs (an approved source) were
+vendored with their hashes in `packages/ui/THIRD_PARTY.md`, and the shadcn `dropdown-menu` and
+`popover` were added with the pinned CLI. At the user's explicit request two components from
+shadcn.io (MIT; a free account token is needed to download them) were vendored, which added
+the exact dependencies `@ark-ui/react` 5.40.1 (Editable) and `tailwind-variants` 4.0.2
+(Status), see [dependency approvals](dependency-approvals.md). Menus and popovers fade in with
+one small keyframe in `packages/ui`.
 
 **Not done.** Emoji, free colors, editing a label's color, showing provider labels again,
 account reordering by the palette, a merged Drafts list, an IMAP adapter, native keyboard,
