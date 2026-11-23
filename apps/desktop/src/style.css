@@ -1020,11 +1020,6 @@
     display: block;
     width: 100%;
     border: 0;
-    opacity: 0;
-    transition: opacity 120ms ease-out;
-  }
-  .email-frame[data-measured="true"] {
-    opacity: 1;
   }
   .email-body p {
     white-space: pre-line;

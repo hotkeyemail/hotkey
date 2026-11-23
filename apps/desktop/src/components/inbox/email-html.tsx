@@ -164,9 +164,8 @@ export function EmailHtml({
 <style>${FRAME_BASE_STYLE}</style>
 </head><body>${html}<script>${FRAME_SCRIPT}</script></body></html>`;
   const frame = useRef<HTMLIFrameElement>(null);
-  // Hidden at a placeholder height until the frame reports its real one, so the page never
-  // shows the text jumping to fit.
-  const [height, setHeight] = useState<number | null>(null);
+  // A placeholder height until the frame reports its real one.
+    const [height, setHeight] = useState<number | null>(null);
   const openLink = useRef(onOpenLink);
   openLink.current = onOpenLink;
   useEffect(() => {
@@ -195,7 +194,6 @@ export function EmailHtml({
     <iframe
       ref={frame}
       style={{ height: height ?? 240 }}
-      data-measured={height !== null}
       key={`${remoteImages}:${remoteStyles}`}
       title="Email content"
       sandbox="allow-scripts"
