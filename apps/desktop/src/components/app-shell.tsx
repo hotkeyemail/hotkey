@@ -9,7 +9,7 @@ import {
 import { PencilIcon as Pencil, SettingsIcon as Settings } from "@hotkey/ui/icons";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link, Outlet, useLocation } from "@tanstack/react-router";
-import { type CSSProperties, useEffect, useState } from "react";
+import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { resolveScope, showsMergedInbox } from "../lib/account-scope";
 import { useAccountStatus, useAccounts } from "../lib/mail";
 import { appInfoQuery } from "../lib/preferences";
@@ -21,12 +21,14 @@ import { SendStatus } from "./composer/send-status";
 import { ConfigFileNotices } from "./config-files";
 import { Dialogs } from "./dialogs";
 import { PerformanceMetrics } from "./performance-metrics";
+import { ResizeHandle } from "./resize-handle";
 import { useShortcuts } from "./shortcuts/provider";
 import { AccountSelector, SidebarNavigation, type SidebarView } from "./sidebar";
 import {
   clampSidebarWidth,
   DEFAULT_SIDEBAR_WIDTH,
-  SidebarResizeHandle,
+  MAX_SIDEBAR_WIDTH,
+  MIN_SIDEBAR_WIDTH,
   SidebarToggle,
 } from "./sidebar-controls";
 import { useUiPreferences } from "./ui-preferences";
@@ -37,6 +39,7 @@ const Route = getRouteApi("/_app");
 export function AppShell() {
   const [sidebarHidden, setSidebarHidden] = useState(false);
   const [sidebarWidth, setSidebarWidth] = useState(DEFAULT_SIDEBAR_WIDTH);
+  const shellRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const resize = () => setSidebarWidth((width) => clampSidebarWidth(width));
     resize();
@@ -123,6 +126,7 @@ export function AppShell() {
   };
   return (
     <div
+      ref={shellRef}
       className={`shell ${sidebarHidden ? "sidebar-hidden" : ""}`}
       style={{ "--sidebar-width": `${sidebarWidth}px` } as CSSProperties}
     >
@@ -131,8 +135,20 @@ export function AppShell() {
       </div>
       <div className="sidebar-slot" inert={sidebarHidden} aria-hidden={sidebarHidden}>
         <TooltipProvider delay={300}>
-          <Sidebar id="main-sidebar" style={{ width: sidebarWidth }}>
-            <SidebarResizeHandle width={sidebarWidth} onResize={setSidebarWidth} />
+          <Sidebar id="main-sidebar" style={{ width: "var(--sidebar-width)" }}>
+            <ResizeHandle
+              label="Resize sidebar"
+              controls="main-sidebar"
+              width={sidebarWidth}
+              min={MIN_SIDEBAR_WIDTH}
+              max={MAX_SIDEBAR_WIDTH}
+              defaultWidth={DEFAULT_SIDEBAR_WIDTH}
+              clamp={clampSidebarWidth}
+              preview={(width) =>
+                shellRef.current?.style.setProperty("--sidebar-width", `${width}px`)
+              }
+              onResize={setSidebarWidth}
+            />
             <SidebarHeader>
               <div className="sidebar-chrome" data-tauri-drag-region />
               <Button className="compose-button" onClick={composer.startNewMessage}>

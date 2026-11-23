@@ -414,7 +414,7 @@
   .workspace {
     background: var(--bg);
     display: grid;
-    grid-template-columns: 330px minmax(0, 1fr);
+    grid-template-columns: var(--list-width, 330px) minmax(0, 1fr);
     flex: 1;
     min-width: 0;
   }
@@ -1681,9 +1681,6 @@
       width: 180px;
       padding: 0 11px;
     }
-    .workspace {
-      grid-template-columns: 300px minmax(0, 1fr);
-    }
     .message-content {
       padding: 27px 26px;
     }
@@ -1710,9 +1707,6 @@
     .sidebar {
       width: 164px;
       padding: 0 10px;
-    }
-    .workspace {
-      grid-template-columns: 280px minmax(0, 1fr);
     }
     .nav-item {
       font-size: 10px;
@@ -1971,7 +1965,7 @@
   .sidebar-toggle {
     flex-shrink: 0;
   }
-  .sidebar-resize-handle {
+  .resize-handle {
     height: auto;
     margin: 0;
     border: 0;
@@ -1984,8 +1978,8 @@
     cursor: col-resize;
     touch-action: none;
   }
-  .sidebar-resize-handle:hover,
-  .sidebar-resize-handle:focus-visible {
+  .resize-handle:hover,
+  .resize-handle:focus-visible {
     background: color-mix(in oklch, var(--text) 15%, transparent);
     outline: 1px solid var(--ring);
     outline-offset: -2px;
@@ -2030,7 +2024,7 @@
     transform: translateX(-100%);
     opacity: 0;
   }
-  .sidebar-slot:has(.sidebar-resize-handle:active) {
+  .sidebar-slot:has(.resize-handle:active) {
     transition: none;
   }
 }

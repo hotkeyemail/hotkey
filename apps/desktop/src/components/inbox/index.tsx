@@ -1,7 +1,7 @@
 import { Button } from "@hotkey/ui";
 import { keepPreviousData, useQueries, useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { resolveScope } from "../../lib/account-scope";
 import {
   categoryScope,
@@ -38,9 +38,10 @@ import type {
   ReplyMode,
 } from "../../lib/tauri/generated/bindings";
 import { useComposerControls } from "../composer/provider";
+import { ResizeHandle } from "../resize-handle";
 import { useShortcuts } from "../shortcuts/provider";
 import { useUiPreferences } from "../ui-preferences";
-import { DEFAULT_LIST_WIDTH, ListResizeHandle } from "./list-resize-handle";
+import { clampListWidth, DEFAULT_LIST_WIDTH, MAX_LIST_WIDTH, MIN_LIST_WIDTH } from "./list-width";
 import { Mailbox } from "./mailbox";
 import { type ListMove, rowAfterMove } from "./presentation";
 import { MessageReader } from "./reader";
@@ -211,6 +212,13 @@ function Inbox({
   usePrefetchSenderLogos(page.entries);
   const [actionError, setActionError] = useState("");
   const [listWidth, setListWidth] = useState(DEFAULT_LIST_WIDTH);
+  const workspaceRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const fit = () => setListWidth((width) => clampListWidth(width));
+    fit();
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, []);
   const shortcuts = useShortcuts();
   const navigate = Route.useNavigate();
   // A failed refresh keeps the last page visible and explains why it is not newer.
@@ -565,7 +573,11 @@ function Inbox({
       });
   });
   return (
-    <main className="workspace" style={{ gridTemplateColumns: `${listWidth}px minmax(0, 1fr)` }}>
+    <main
+      ref={workspaceRef}
+      className="workspace"
+      style={{ "--list-width": `${listWidth}px` } as CSSProperties}
+    >
       {actionError && <p role="alert">{actionError}</p>}
       {refreshError && (
         <p role="alert">
@@ -596,7 +608,20 @@ function Inbox({
         </div>
       )}
       <Mailbox
-        resizeHandle={<ListResizeHandle width={listWidth} onResize={setListWidth} />}
+        resizeHandle={
+          <ResizeHandle
+            label="Resize message list"
+            width={listWidth}
+            min={MIN_LIST_WIDTH}
+            max={MAX_LIST_WIDTH}
+            defaultWidth={DEFAULT_LIST_WIDTH}
+            clamp={clampListWidth}
+            preview={(width) =>
+              workspaceRef.current?.style.setProperty("--list-width", `${width}px`)
+            }
+            onResize={setListWidth}
+          />
+        }
         page={page}
         title={title}
         accounts={accounts}
