@@ -330,7 +330,8 @@
       transition: none;
     }
     .thread-message-body,
-    .folder-collapse > .folder-children {
+    .folder-collapse > .folder-children,
+    .message-content {
       animation: none;
     }
   }
@@ -339,6 +340,7 @@
   }
   :root[data-motion="off"] .thread-message-body,
   :root[data-motion="off"] .folder-collapse > .folder-children,
+  :root[data-motion="off"] .message-content,
   :root[data-motion="off"] .reader-actions,
   :root[data-motion="off"] .reader-subject {
     animation: none;
@@ -927,6 +929,7 @@
   }
   .message-content {
     padding: 32px 32px 20px;
+    animation: content-in 160ms cubic-bezier(0.22, 1, 0.36, 1);
   }
   .message-content h1 {
     font-size: 17px;
@@ -1184,6 +1187,7 @@
     overflow: auto;
     padding: 37px 35px;
     max-width: 850px;
+    animation: content-in 170ms ease-out;
   }
   .settings-title {
     margin-bottom: 34px;
