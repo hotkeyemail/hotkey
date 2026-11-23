@@ -2531,7 +2531,8 @@ and the Labels page. Implemented in one pull request, in small commits.
   migration the same way, without replaying the dialog.
 - **The dialog is enforced** after a new connection (onboarding and Settings): prefilled, it
   can be accepted with Continue and cannot be dismissed otherwise. Reconnecting an account
-  that exists does not show it. Settings reuses the editor, with Cancel.
+  that exists does not show it. Settings reuses the editor, with Cancel. The icon is chosen in
+  a filterable grid; choosing an icon asks for its color, and choosing the color applies both.
 - **Order** is the person's, stored as `position`, edited by drag and drop in Settings with a
   dependency-free sortable (grip handle, pointer drag, and Space, arrows, Space, Escape from
   the keyboard with announcements). It drives the selector, the status list and the account
@@ -2540,7 +2541,8 @@ and the Labels page. Implemented in one pull request, in small commits.
 **Sidebar**
 
 - Top to bottom: Compose, the account selector (**All Accounts** or one account, hidden with
-  a single account), seven fixed rows (Inbox, Starred, Drafts, Sent, Archive, Spam, Trash),
+  a single account) as a dropdown menu as wide as Compose and right under it (the shadcn
+  `dropdown-menu`, added with the pinned CLI), seven fixed rows (Inbox, Starred, Drafts, Sent, Archive, Spam, Trash),
   and below a separator the **folders the person made**, with a ghost `folder-add` button.
   Provider bookkeeping (Gmail categories, Important, Chat, colored stars, All Mail) and names
   with a bracketed segment are not listed, and there is no setting to show them yet.
@@ -2553,8 +2555,11 @@ and the Labels page. Implemented in one pull request, in small commits.
   when open; the label's own color, else the account's. Under All Accounts every account's
   folders are listed, grouped by account in the person's order, a tooltip names the account,
   and a label with a color of its own also gets a dot in the account's color. Clicking the
-  icon toggles, the name navigates, arrow keys expand and collapse, children animate. The list
-  scrolls on its own and fades into the status line.
+  icon toggles, the name navigates, arrow keys expand and collapse, children animate. A folder
+  is one row: the icon, name and count are inside the same button. Showing a folder inside
+  others opens the ones above it once; after that they open and close only by hand. The list
+  scrolls on its own and fades into the status line. The Commands button is gone from the
+  sidebar: the palette is opened with its shortcut.
 - **Status line.** One gray line, most urgent first: "N need attention" (red text), "N syncing"
   (pulses), "N offline", "N connected". A disconnected account never warns. Hover or focus
   swaps it for a transparent list: each account's icon, name and a badge dot whose tooltip says
@@ -2591,15 +2596,17 @@ and the Labels page. Implemented in one pull request, in small commits.
   controls are disabled with a reason for an account that is offline, disconnected or needs to
   reconnect. Folder actions are in the sidebar: a ghost button creates, and a **native** menu
   (Tauri's menu API, so the system draws it) offers New subfolder, Rename and Delete on
-  right-click, the menu key or a hover button.
+  right-click, the menu key or a hover button. Creating, a subfolder and renaming share one
+  name dialog (with an account field under All Accounts), not an inline field.
 
 **Settings → Accounts**
 
-- Add account (`user-add`); per row the grip, icon and name (opens the editor), address, the
-  `⌥N` hint, a status badge, Connect, Reconnect or Disconnect, Remove (`user-unfollow`) and a
-  chevron. The chevron opens the provider, first connection time, last sync and the counts of
-  mail received, sent and caught as spam by the provider's filter, from the new local
-  `account_stats` query. The counts are of mail on the device, so they read "so far" until the
+- Add account (`user-add`); per row the grip, a square tile with the icon in its color, the name
+  and address, a status badge, an edit button (pencil), Mail changes, Connect, Reconnect or
+  Disconnect, Remove (`user-unfollow`) and a chevron that points left and turns down when open.
+  The chevron opens only the provider, first connection time and the counts of mail received,
+  sent and caught as spam by the provider's filter, from the new local `account_stats` query;
+  Mail changes keep their own button. The counts are of mail on the device, so they read "so far" until the
   history has arrived. Removal is blocked while a send is uncertain.
 
 **Dependencies and attribution.** No dependency was added. Twenty-eight Remix Icon v4.6.0 SVGs

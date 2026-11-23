@@ -16,14 +16,13 @@ import {
 } from "@hotkey/ui/icons";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { type CSSProperties, type ReactElement, useState } from "react";
+import { type CSSProperties, type ReactElement, useEffect, useState } from "react";
 import { accountColorValue } from "../../lib/account-profile";
 import type { AccountScope } from "../../lib/account-scope";
 import { unreadCountOf, unreadCountsQuery } from "../../lib/conversations";
 import { folderManagementUnavailable } from "../../lib/folder-actions";
 import {
   type FolderNode,
-  folderAndDescendants,
   folderTarget,
   folderTree,
   folderUnread,
@@ -41,8 +40,7 @@ import type {
 import { AccountDot } from "../account-mark";
 import { useUiPreferences } from "../ui-preferences";
 import { DeleteFolderDialog } from "./delete-folder";
-import { NewFolderRow } from "./new-folder";
-import { RenameFolderRow } from "./rename-folder";
+import { FolderNameDialog } from "./folder-name-dialog";
 import { UnreadCount } from "./unread-count";
 import type { SidebarView } from "./view-state";
 
@@ -55,7 +53,7 @@ type SidebarFoldersProps = {
 /** What the person is doing to a folder right now, if anything. */
 type Editing =
   | { kind: "create"; accountId: number | null; parent: string | null }
-  | { kind: "rename"; accountId: number; key: string }
+  | { kind: "rename"; accountId: number; node: FolderNode }
   | { kind: "delete"; accountId: number; node: FolderNode };
 
 /**
@@ -75,6 +73,17 @@ export function SidebarFolders({ accounts, scope, view }: SidebarFoldersProps) {
   const [editing, setEditing] = useState<Editing | null>(null);
   const trees = mailboxes.map((query) => folderTree(query.data ?? []));
   const showAccount = scope.kind === "all" && accounts.length > 1;
+  const queryClient = useQueryClient();
+  // Showing a folder inside others opens the ones above it once. After that the person is in
+  // charge, so they can still close them.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only a change of the viewed folder reveals it
+  useEffect(() => {
+    listed.forEach((account, index) => {
+      for (const ancestor of ancestorsOfView(trees[index] ?? [], account.id, view)) {
+        setFolderExpanded(queryClient, account.id, ancestor.path, true);
+      }
+    });
+  }, [view.accountId, view.mailboxId, view.folder]);
   const unavailable = (account: Account) =>
     folderManagementUnavailable(
       account.appearance.name,
@@ -108,16 +117,6 @@ export function SidebarFolders({ accounts, scope, view }: SidebarFoldersProps) {
         </Tooltip>
       </div>
       <div className="folders-scroll">
-        {editing?.kind === "create" && (
-          <NewFolderRow
-            accounts={manageable}
-            parent={editing.parent}
-            defaultAccountId={
-              editing.accountId ?? (listed.length === 1 ? listed[0]?.id : view.accountId)
-            }
-            onDone={() => setEditing(null)}
-          />
-        )}
         <nav aria-label="Folders">
           <SidebarMenu>
             {listed.map((account, index) => (
@@ -138,6 +137,27 @@ export function SidebarFolders({ accounts, scope, view }: SidebarFoldersProps) {
           </SidebarMenu>
         </nav>
       </div>
+      {editing?.kind === "create" && manageable.length > 0 && (
+        <FolderNameDialog
+          kind="create"
+          accounts={manageable}
+          parent={editing.parent}
+          defaultAccountId={
+            editing.accountId ?? (listed.length === 1 ? listed[0]?.id : view.accountId)
+          }
+          onClose={() => setEditing(null)}
+        />
+      )}
+      {editing?.kind === "rename" && (
+        <FolderNameDialog
+          kind="rename"
+          account={
+            listed.find((account) => account.id === editing.accountId) ?? (listed[0] as Account)
+          }
+          node={editing.node}
+          onClose={() => setEditing(null)}
+        />
+      )}
       {editing?.kind === "delete" && (
         <DeleteFolderDialog
           account={listed.find((account) => account.id === editing.accountId)}
@@ -163,16 +183,26 @@ type FolderItemsProps = {
   setEditing: (editing: Editing | null) => void;
 };
 
-/** Whether the folder on screen is this one or lies below it, so its parents stay open. */
-function holdsCurrentView(node: FolderNode, accountId: number, view: SidebarView): boolean {
-  return (
-    view.accountId === accountId &&
-    folderAndDescendants(node).some((candidate) =>
-      candidate.mailbox
-        ? view.mailboxId === candidate.mailbox.id
-        : view.folder?.toLowerCase() === candidate.key,
-    )
-  );
+/** The folders above the one on screen, outermost first, for the account that holds it. */
+function ancestorsOfView(nodes: FolderNode[], accountId: number, view: SidebarView): FolderNode[] {
+  if (view.accountId !== accountId || !view.inInbox) {
+    return [];
+  }
+  const isViewed = (node: FolderNode) =>
+    node.mailbox ? view.mailboxId === node.mailbox.id : view.folder?.toLowerCase() === node.key;
+  const search = (level: FolderNode[], above: FolderNode[]): FolderNode[] | null => {
+    for (const node of level) {
+      if (isViewed(node)) {
+        return above;
+      }
+      const found = search(node.children, [...above, node]);
+      if (found) {
+        return found;
+      }
+    }
+    return null;
+  };
+  return search(nodes, []) ?? [];
 }
 
 /** The native menu of a folder. Changes the provider would have to accept are disabled offline. */
@@ -194,7 +224,7 @@ function folderMenu(
       kind: "item",
       text: "Rename",
       enabled,
-      action: () => setEditing({ kind: "rename", accountId: account.id, key: node.key }),
+      action: () => setEditing({ kind: "rename", accountId: account.id, node }),
     },
     { kind: "separator" },
     {
@@ -208,14 +238,11 @@ function folderMenu(
 
 function FolderItems(props: FolderItemsProps) {
   const { account, nodes, depth, expanded, counts, view, showAccount, unavailable } = props;
-  const { editing, setEditing } = props;
+  const { setEditing } = props;
   const queryClient = useQueryClient();
   return nodes.map((node) => {
     const hasChildren = node.children.length > 0;
-    const open =
-      hasChildren &&
-      (isFolderExpanded(expanded, account.id, node.key) ||
-        holdsCurrentView(node, account.id, view));
+    const open = hasChildren && isFolderExpanded(expanded, account.id, node.key);
     const active =
       view.inInbox &&
       view.accountId === account.id &&
@@ -232,59 +259,56 @@ function FolderItems(props: FolderItemsProps) {
     ) : (
       <Folder2LineIcon key="leaf" size={15} className="folder-glyph" />
     );
-    const renaming =
-      editing?.kind === "rename" && editing.accountId === account.id && editing.key === node.key;
     const openMenu = (anchor?: Element) =>
       void popUpMenu(
         folderMenu(node, account, unavailable, setEditing),
         anchor ? anchorBelow(anchor) : undefined,
       ).catch(() => undefined);
-    const row = renaming ? (
-      <RenameFolderRow
-        account={account}
-        node={node}
-        depth={depth}
-        onDone={() => setEditing(null)}
-      />
-    ) : (
+    const toggle = () => setFolderExpanded(queryClient, account.id, node.path, !open);
+    const row = (
       // biome-ignore lint/a11y/noStaticElementInteractions: the menu key and right-click open the native menu; the row's own link and buttons are the interactive parts
       <div
-        className="folder-row"
-        data-active={active || undefined}
+        className="folder-item"
         style={{ "--folder-depth": depth, "--folder-color": color } as CSSProperties}
         onContextMenu={(event) => {
           event.preventDefault();
           openMenu();
         }}
       >
-        {hasChildren ? (
-          <button
-            type="button"
-            className="folder-toggle"
-            aria-expanded={open}
-            aria-label={`${open ? "Collapse" : "Expand"} ${node.name}`}
-            onClick={() => setFolderExpanded(queryClient, account.id, node.path, !open)}
-            onKeyDown={(event) => {
-              if (event.key === "ArrowRight" && !open) {
-                setFolderExpanded(queryClient, account.id, node.path, true);
-              } else if (event.key === "ArrowLeft" && open) {
-                setFolderExpanded(queryClient, account.id, node.path, false);
-              }
-            }}
-          >
-            {glyph}
-          </button>
-        ) : (
-          <span className="folder-toggle" aria-hidden="true">
-            {glyph}
-          </span>
-        )}
         <SidebarMenuButton
           className="folder-link"
           render={<Link to="/" search={{ account: account.id, ...folderTarget(node) }} />}
           isActive={active}
+          onKeyDown={(event) => {
+            if (hasChildren && event.key === "ArrowRight" && !open) {
+              toggle();
+            } else if (hasChildren && event.key === "ArrowLeft" && open) {
+              toggle();
+            }
+          }}
         >
+          {/* The icon opens and closes a folder that has others inside; the name opens the folder. */}
+          {/* biome-ignore lint/a11y/noStaticElementInteractions: a pointer shortcut; the arrow keys on the link do the same for the keyboard */}
+          {/* biome-ignore lint/a11y/useKeyWithClickEvents: see above */}
+          <span
+            className="folder-glyph-box"
+            data-toggle={hasChildren || undefined}
+            onClick={(event) => {
+              if (hasChildren) {
+                event.preventDefault();
+                event.stopPropagation();
+                toggle();
+              }
+            }}
+          >
+            {glyph}
+          </span>
           <span className="folder-name">{node.name}</span>
+          {hasChildren && (
+            <span className="sr-only">
+              {open ? ", open, has folders inside" : ", closed, has folders inside"}
+            </span>
+          )}
           {showAccount && ownColor !== undefined && <AccountDot appearance={account.appearance} />}
           <UnreadCount count={folderUnread(node, (id) => unreadCountOf(counts, id))} />
         </SidebarMenuButton>
@@ -301,7 +325,7 @@ function FolderItems(props: FolderItemsProps) {
     );
     return (
       <SidebarMenuItem key={node.key}>
-        {showAccount && !renaming ? (
+        {showAccount ? (
           <Tooltip>
             <TooltipTrigger render={row as ReactElement} />
             <TooltipContent side="right">{account.appearance.name}</TooltipContent>

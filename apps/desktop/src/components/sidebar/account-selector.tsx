@@ -1,4 +1,11 @@
-import { Select, SelectContent, SelectItem, SelectTrigger } from "@hotkey/ui";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@hotkey/ui";
+import { ChevronDownIcon, UsersIcon } from "@hotkey/ui/icons";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { type AccountScope, setAccountScope } from "../../lib/account-scope";
@@ -9,6 +16,11 @@ import { useShortcuts } from "../shortcuts/provider";
 
 const ALL = "all";
 
+/** A short form of a shortcut for a menu: "⌥1" rather than "Option + 1". */
+function compactKey(label: string): string {
+  return label.replace("Option + ", "⌥").replace("Alt + ", "Alt+");
+}
+
 type AccountSelectorProps = {
   accounts: Account[];
   scope: AccountScope;
@@ -17,8 +29,9 @@ type AccountSelectorProps = {
 };
 
 /**
- * Chooses which mail the sidebar lists: every account together or one account. With a single
- * account there is nothing to choose, so it is not shown. Choosing opens that scope's Inbox.
+ * Chooses which mail the sidebar lists: every account together or one account. It sits right
+ * under Compose, as wide as it. With a single account there is nothing to choose, so it is not
+ * shown. Choosing opens that scope's Inbox.
  */
 export function AccountSelector({ accounts, scope, variant = "sidebar" }: AccountSelectorProps) {
   const queryClient = useQueryClient();
@@ -30,47 +43,52 @@ export function AccountSelector({ accounts, scope, variant = "sidebar" }: Accoun
   const value = scope.kind === "all" ? ALL : String(scope.accountId);
   const selected = scope.kind === "account" ? accounts.find((a) => a.id === scope.accountId) : null;
 
-  function choose(next: string | null) {
-    if (next === null) {
-      return;
-    }
+  function choose(next: string) {
     const accountId = next === ALL ? null : Number(next);
     setAccountScope(queryClient, accountId);
     void navigate({ to: "/", search: accountId === null ? {} : { account: accountId } });
   }
 
   return (
-    <Select value={value} onValueChange={choose}>
-      <SelectTrigger
+    <DropdownMenu>
+      <DropdownMenuTrigger
         className={variant === "crumb" ? "account-crumb" : "account-selector"}
         aria-label="Show mail from"
       >
         {selected ? (
-          <>
-            <AccountMark appearance={selected.appearance} providerLabel={selected.providerLabel} />
-            <span className="account-selector-name">{selected.appearance.name}</span>
-          </>
+          <AccountMark appearance={selected.appearance} providerLabel={selected.providerLabel} />
         ) : (
-          <span className="account-selector-name">All Accounts</span>
+          <UsersIcon size={15} />
         )}
-      </SelectTrigger>
-      <SelectContent alignItemWithTrigger={false} className="account-selector-menu">
-        <SelectItem value={ALL}>
-          <span>All Accounts</span>
-          <kbd className="account-selector-key">{shortcuts.label("showAllAccounts")}</kbd>
-        </SelectItem>
-        {accounts.map((account, index) => (
-          <SelectItem key={account.id} value={String(account.id)}>
-            <AccountMark appearance={account.appearance} providerLabel={account.providerLabel} />
-            <span>{account.appearance.name}</span>
-            {accountCommandIds[index] && (
-              <kbd className="account-selector-key">
-                {shortcuts.label(accountCommandIds[index])}
-              </kbd>
-            )}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
+        <span className="account-selector-name">
+          {selected ? selected.appearance.name : "All Accounts"}
+        </span>
+        {variant === "sidebar" && (
+          <ChevronDownIcon size={14} className="account-selector-chevron" />
+        )}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" sideOffset={4} className="account-selector-menu">
+        <DropdownMenuRadioGroup value={value} onValueChange={choose}>
+          <DropdownMenuRadioItem value={ALL}>
+            <UsersIcon size={15} />
+            <span className="account-menu-name">All Accounts</span>
+            <kbd className="account-selector-key">
+              {compactKey(shortcuts.label("showAllAccounts"))}
+            </kbd>
+          </DropdownMenuRadioItem>
+          {accounts.map((account, index) => (
+            <DropdownMenuRadioItem key={account.id} value={String(account.id)}>
+              <AccountMark appearance={account.appearance} providerLabel={account.providerLabel} />
+              <span className="account-menu-name">{account.appearance.name}</span>
+              {accountCommandIds[index] && (
+                <kbd className="account-selector-key">
+                  {compactKey(shortcuts.label(accountCommandIds[index]))}
+                </kbd>
+              )}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

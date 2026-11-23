@@ -1,21 +1,29 @@
 import { Button, Tooltip, TooltipContent, TooltipTrigger } from "@hotkey/ui";
-import { ChevronRightIcon, GripIcon, UserAddIcon, UserUnfollowIcon } from "@hotkey/ui/icons";
+import {
+  ChevronLeftIcon,
+  GripIcon,
+  PencilIcon,
+  UserAddIcon,
+  UserUnfollowIcon,
+} from "@hotkey/ui/icons";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
-import { useId, useState } from "react";
-import { accountStatsQuery, useReorderAccounts } from "../../lib/account-profile";
+import { type CSSProperties, useId, useState } from "react";
+import {
+  accountColorValue,
+  accountStatsQuery,
+  useReorderAccounts,
+} from "../../lib/account-profile";
 import { describeAgo, describeCount, describeMoment } from "../../lib/account-profile/format";
 import type { AccountStanding } from "../../lib/account-standing";
 import { attentionCount, attentionQuery } from "../../lib/attention";
 import { describeError } from "../../lib/error";
 import { useAccountStatus, useAccounts, useConnectAccount } from "../../lib/mail";
-import { accountCommandIds } from "../../lib/shortcuts/core";
 import { type SortableHandleProps, useSortableList } from "../../lib/sortable";
-import { describeElapsed, syncSnapshotQuery } from "../../lib/sync";
+import { syncSnapshotQuery } from "../../lib/sync";
 import type { Account, AccountStatus } from "../../lib/tauri/generated/bindings";
 import { AccountMark } from "../account-mark";
 import { AccountIdentityDialog } from "../accounts/identity-dialog";
-import { useShortcuts } from "../shortcuts/provider";
 import { useClock } from "../sidebar/use-clock";
 import { useAccountStandings } from "../sidebar/use-standings";
 import { useUiPreferences } from "../ui-preferences";
@@ -53,7 +61,7 @@ export function AccountsSettings() {
       {status.data?.accounts.length === 0 && <p>No accounts connected.</p>}
       {reorder.isError && <p role="alert">{describeError(reorder.error)}</p>}
       <ul className="account-list" ref={sortable.containerRef as React.RefObject<HTMLUListElement>}>
-        {ordered.map((account, index) => {
+        {ordered.map((account) => {
           const accountStatus = status.data?.accounts.find((item) => item.id === account.id);
           return accountStatus ? (
             <li key={account.id} {...sortable.itemProps(account.id)} className="account-list-item">
@@ -61,7 +69,6 @@ export function AccountsSettings() {
                 account={account}
                 status={accountStatus}
                 standing={standings.find((item) => item.accountId === account.id)}
-                position={index}
                 handle={sortable.handleProps(account.id)}
               />
             </li>
@@ -100,30 +107,28 @@ type AccountCardProps = {
   account: Account;
   status: AccountStatus;
   standing: AccountStanding | undefined;
-  /** Zero-based place in the person's order. */
-  position: number;
   handle: SortableHandleProps;
 };
 
-function AccountCard({ account, status, standing, position, handle }: AccountCardProps) {
+function AccountCard({ account, status, standing, handle }: AccountCardProps) {
   const attention = useQuery(attentionQuery);
   const accountAttention = attention.data?.find((entry) => entry.accountId === account.id);
   // Stuck work is the reason the person usually arrives here from the indicator, so show it.
   const hasStuckWork = accountAttention !== undefined && attentionCount(accountAttention) > 0;
-  const [openChoice, setOpen] = useState<boolean | null>(null);
-  const open = openChoice ?? hasStuckWork;
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [changesChoice, setChangesChoice] = useState<boolean | null>(null);
+  const changesOpen = changesChoice ?? hasStuckWork;
   const [pendingAction, setPendingAction] = useState<AccountAction | null>(null);
   const [editing, setEditing] = useState(false);
   const navigate = Route.useNavigate();
   const detailsId = useId();
+  const changesId = useId();
   const connect = useConnectAccount();
-  const shortcuts = useShortcuts();
   const pending = connect.isPending;
   const connected = status.authentication === "authenticated";
   const needsReconnect = status.authentication === "reconnectRequired" || status.syncFailed;
   const connectLabel = needsReconnect ? "Reconnect" : connected ? "Disconnect" : "Connect";
   const name = account.appearance.name;
-  const numberHint = accountCommandIds[position];
 
   function finishAction(completed: boolean) {
     const removed = completed && pendingAction === "remove";
@@ -136,7 +141,7 @@ function AccountCard({ account, status, standing, position, handle }: AccountCar
 
   return (
     <>
-      <div className="account-card" data-open={open || undefined}>
+      <div className="account-card" data-open={detailsOpen || undefined}>
         <div className="account-card-row">
           <button
             type="button"
@@ -147,29 +152,48 @@ function AccountCard({ account, status, standing, position, handle }: AccountCar
           >
             <GripIcon size={14} />
           </button>
-          <button
-            type="button"
-            className="account-identity"
-            aria-label={`Edit ${name}`}
-            onClick={() => setEditing(true)}
+          <span
+            className="account-tile"
+            style={{ "--tile-color": accountColorValue(account.appearance.color) } as CSSProperties}
           >
             <AccountMark
               appearance={account.appearance}
               providerLabel={account.providerLabel}
-              size={18}
+              size={20}
             />
-            <span className="account-identity-text">
-              <strong>{name}</strong>
-              <small>{status.email}</small>
-            </span>
-          </button>
-          {numberHint && (
-            <kbd className="account-number" title="Shortcut to show this account">
-              {shortcuts.label(numberHint)}
-            </kbd>
-          )}
+          </span>
+          <span className="account-identity-text">
+            <strong>{name}</strong>
+            <small>{status.email}</small>
+          </span>
           <StatusBadge standing={standing} name={name} />
           <div className="account-card-actions">
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={`Edit ${name}`}
+                    onClick={() => setEditing(true)}
+                  />
+                }
+              >
+                <PencilIcon />
+              </TooltipTrigger>
+              <TooltipContent side="top">Edit name, color and icon</TooltipContent>
+            </Tooltip>
+            <Button
+              variant="outline"
+              size="sm"
+              aria-expanded={changesOpen}
+              aria-controls={changesOpen ? changesId : undefined}
+              aria-label={`Mail changes for ${name}`}
+              onClick={() => setChangesChoice(!changesOpen)}
+            >
+              {hasStuckWork && <span className="attention-dot" aria-hidden="true" />}
+              Mail changes
+            </Button>
             <Button
               variant="outline"
               size="sm"
@@ -204,25 +228,24 @@ function AccountCard({ account, status, standing, position, handle }: AccountCar
           <button
             type="button"
             className="account-chevron"
-            aria-expanded={open}
+            aria-expanded={detailsOpen}
             aria-controls={detailsId}
-            aria-label={`${open ? "Hide" : "Show"} details of ${name}`}
-            onClick={() => setOpen(!open)}
+            aria-label={`${detailsOpen ? "Hide" : "Show"} details of ${name}`}
+            onClick={() => setDetailsOpen(!detailsOpen)}
           >
-            {hasStuckWork && <span className="attention-dot" aria-hidden="true" />}
-            <ChevronRightIcon size={14} />
+            <ChevronLeftIcon size={14} />
           </button>
         </div>
         {connect.error && <p role="alert">{describeError(connect.error)}</p>}
         {status.remoteRevocationPending && (
           <p className="account-note">Google has not confirmed access was revoked.</p>
         )}
-        <div className="account-details-collapse" data-open={open}>
-          <div id={detailsId} className="account-details" inert={!open}>
-            {open && <AccountDetails account={account} status={status} />}
-            {open && <MailChanges accountId={account.id} id={`${detailsId}-changes`} />}
+        <div className="account-details-collapse" data-open={detailsOpen}>
+          <div id={detailsId} className="account-details" inert={!detailsOpen}>
+            {detailsOpen && <AccountDetails account={account} status={status} />}
           </div>
         </div>
+        {changesOpen && <MailChanges accountId={account.id} id={changesId} />}
       </div>
       {editing && (
         <AccountIdentityDialog account={account} mode="edit" onClose={() => setEditing(false)} />
@@ -256,10 +279,6 @@ function AccountDetails({ account, status }: { account: Account; status: Account
             </dd>
           </div>
         )}
-        <div>
-          <dt>Last synced</dt>
-          <dd>{status.lastSyncedAt ? describeElapsed(status.lastSyncedAt, now) : "Not yet"}</dd>
-        </div>
       </dl>
       {stats.data && (
         <ul className="account-stats" aria-label="Mail on this device">

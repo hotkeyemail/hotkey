@@ -64,24 +64,6 @@
     display: flex;
     flex-direction: column;
   }
-  .command-launcher {
-    margin-bottom: 16px;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    height: 34px;
-    padding: 0 8px;
-    border: 1px solid var(--line);
-    background: var(--bg);
-    color: var(--muted-text);
-    text-align: left;
-    font-size: 10px;
-  }
-  .command-launcher kbd {
-    margin-left: auto;
-    border: 0;
-    padding: 0;
-  }
   .compose-button {
     width: 100%;
     margin: 0;
@@ -277,33 +259,6 @@
     height: 6px;
     border-radius: 50%;
   }
-  /* The selector below Compose: one account or all of them. */
-  .sidebar-scope {
-    padding: 0 8px;
-  }
-  .account-selector {
-    width: 100%;
-    height: 32px;
-    gap: 8px;
-    justify-content: flex-start;
-    border-color: var(--line);
-  }
-  .account-selector > svg:last-child {
-    margin-inline-start: auto;
-  }
-  .account-selector-name {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: 12px;
-  }
-  .account-selector-key {
-    margin-inline-start: auto;
-    border: 0;
-    padding: 0;
-    font-size: 10px;
-    color: var(--muted-text);
-  }
   /* The folders below the fixed rows scroll on their own, fading into the status line. */
   .sidebar-body {
     overflow: hidden;
@@ -336,37 +291,6 @@
   }
   .folders-scroll::-webkit-scrollbar {
     display: none;
-  }
-  .folder-row {
-    display: flex;
-    align-items: center;
-    position: relative;
-    padding-left: calc(var(--folder-depth, 0) * 14px);
-  }
-  .folder-link {
-    flex: 1;
-    min-width: 0;
-  }
-  .folder-row[data-active] {
-    background: var(--selected);
-  }
-  .folder-toggle {
-    flex: none;
-    width: 28px;
-    height: 34px;
-    display: grid;
-    place-items: center;
-    padding: 0 0 0 9px;
-    border: 0;
-    background: none;
-    color: var(--folder-color, var(--muted-text));
-  }
-  .folder-glyph {
-    color: var(--folder-color);
-    animation: folder-glyph-in 160ms ease;
-  }
-  button.folder-toggle {
-    cursor: default;
   }
   .folder-name {
     overflow: hidden;
@@ -408,40 +332,15 @@
   :root[data-motion="off"] .folder-glyph {
     animation: none;
   }
-  button.folder-toggle:hover .folder-glyph {
-    filter: brightness(1.15);
-  }
   :root[data-motion="off"] .folder-collapse {
     transition: none;
   }
-  .new-folder {
-    padding: 0 2px 6px;
-  }
-  .new-folder-fields {
-    display: flex;
-    gap: 6px;
-  }
-  .new-folder input {
-    flex: 1;
-    min-width: 0;
-    height: 28px;
-    padding: 0 8px;
-    font: inherit;
-    font-size: 12px;
-    color: var(--text);
-    background: var(--panel);
-    border: 1px solid var(--line);
-  }
-  .new-folder-account {
-    width: 44px;
-    padding: 0 6px;
-  }
-  .new-folder-error {
-    margin: 4px 0 0;
-    font-size: 10px;
-    color: var(--destructive);
-  }
   /* The status line above the build label: gray text that gives way to the account list. */
+  .status-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .status-footer {
     position: relative;
     margin: 0;
@@ -1444,37 +1343,7 @@
     transition: transform 160ms ease;
   }
   .account-card[data-open] .account-chevron svg {
-    transform: rotate(90deg);
-  }
-  .account-identity {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 4px 6px;
-    border: 0;
-    background: none;
-    color: var(--text);
-    text-align: left;
-  }
-  .account-identity:hover {
-    background: var(--hover);
-  }
-  .account-identity-text {
-    min-width: 0;
-  }
-  .account-identity-text small {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .account-number {
-    flex: none;
-    border: 0;
-    padding: 0;
-    font-size: 10px;
-    color: var(--muted-text);
+    transform: rotate(-90deg);
   }
   .account-note {
     margin: 4px 0 0 34px;
@@ -2064,12 +1933,6 @@
     .workspace {
       grid-template-columns: 280px minmax(0, 1fr);
     }
-    .command-launcher {
-      font-size: 10px;
-    }
-    .command-launcher kbd {
-      font-size: 10px;
-    }
     .nav-item {
       font-size: 10px;
       gap: 8px;
@@ -2556,60 +2419,6 @@
   .identity-form input[aria-invalid="true"] {
     border-color: var(--destructive);
   }
-  .identity-preview {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 10px 12px;
-    border: 1px solid var(--line);
-    background: var(--panel);
-  }
-  .identity-swatches,
-  .identity-icons {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-  .identity-option {
-    position: relative;
-    display: grid;
-  }
-  .identity-option input {
-    position: absolute;
-    inset: 0;
-    margin: 0;
-    opacity: 0;
-    cursor: default;
-  }
-  .identity-swatch {
-    width: 22px;
-    height: 22px;
-    border-radius: 50%;
-    border: 2px solid transparent;
-  }
-  .identity-icon {
-    width: 32px;
-    height: 32px;
-    display: grid;
-    place-items: center;
-    border: 1px solid transparent;
-  }
-  .identity-option:hover .identity-icon {
-    background: var(--hover);
-  }
-  .identity-option input:checked + .identity-swatch {
-    border-color: var(--bg);
-    outline: 2px solid var(--text);
-  }
-  .identity-option input:checked + .identity-icon {
-    border-color: var(--text);
-    background: var(--selected);
-  }
-  .identity-option input:focus-visible + .identity-swatch,
-  .identity-option input:focus-visible + .identity-icon {
-    outline: 2px solid var(--ring, var(--text));
-    outline-offset: 2px;
-  }
   .identity-actions {
     display: flex;
     justify-content: flex-end;
@@ -2713,8 +2522,93 @@
   }
 }
 @layer components {
-  .folder-more {
+  .row-account {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+}
+@layer components {
+  /* Compose and the account selector are one stack, the same width. */
+  .account-selector {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    height: 34px;
+    padding: 0 10px;
+    border: 1px solid var(--line);
+    background: var(--bg);
+    color: var(--text);
+    font: inherit;
+    font-size: 10.5px;
+    text-align: left;
+    cursor: default;
+  }
+  .account-selector:hover,
+  .account-selector[data-popup-open] {
+    background: var(--hover);
+  }
+  .account-selector > .account-mark,
+  .account-selector > svg:first-child {
+    color: var(--muted-text);
+  }
+  .account-selector-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: inherit;
+  }
+  .account-selector-menu {
+    font-size: 10px;
+  }
+  .account-selector-chevron {
     flex: none;
+    color: var(--muted-text);
+  }
+  .account-menu-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .account-selector-key {
+    border: 0;
+    padding: 0;
+    font-size: 10px;
+    color: var(--muted-text);
+  }
+  /* A folder is one row: the icon, the name and the count live inside the same button. */
+  .folder-item {
+    position: relative;
+    margin-left: calc(var(--folder-depth, 0) * 14px);
+  }
+  .folder-link {
+    padding-right: 28px;
+  }
+  .folder-glyph-box {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 18px;
+    height: 18px;
+    color: var(--folder-color, var(--muted-text));
+  }
+  .folder-glyph-box[data-toggle]:hover {
+    filter: brightness(1.2);
+  }
+  .folder-glyph {
+    color: var(--folder-color);
+    animation: folder-glyph-in 160ms ease;
+  }
+  .folder-more {
+    position: absolute;
+    top: 50%;
+    right: 4px;
+    transform: translateY(-50%);
     width: 22px;
     height: 24px;
     display: grid;
@@ -2726,32 +2620,145 @@
     opacity: 0;
     cursor: default;
   }
-  .folder-row:hover .folder-more,
-  .folder-row:focus-within .folder-more {
+  .folder-item:hover .folder-more,
+  .folder-item:focus-within .folder-more {
     opacity: 1;
   }
   .folder-more:hover {
     color: var(--text);
   }
-  .rename-folder {
-    padding: 2px 0 4px calc(var(--folder-depth, 0) * 14px + 4px);
+  .folder-item:hover .nav-count,
+  .folder-item:focus-within .nav-count {
+    opacity: 0;
   }
-  .rename-folder input {
+  .folder-dialog {
+    width: min(380px, calc(100vw - 32px));
+  }
+  .folder-dialog-account {
     width: 100%;
-    height: 28px;
-    padding: 0 8px;
-    font: inherit;
-    font-size: 12px;
-    color: var(--text);
-    background: var(--panel);
-    border: 1px solid var(--line);
+    justify-content: flex-start;
+  }
+  .identity-label {
+    font-size: 11px;
+    color: var(--muted-text);
   }
 }
-
 @layer components {
-  .row-account {
-    display: inline-flex;
+  .identity-name-row {
+    display: flex;
+    gap: 8px;
+  }
+  .identity-name-row input {
+    flex: 1;
+    min-width: 0;
+  }
+  .identity-tile {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    cursor: default;
+  }
+  .identity-tile:hover,
+  .identity-tile[aria-expanded="true"] {
+    background: var(--hover);
+    border-color: var(--text);
+  }
+  .identity-picker {
+    display: grid;
+    gap: 8px;
+    padding: 10px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+  }
+  .identity-picker-search {
+    display: flex;
     align-items: center;
-    gap: 5px;
+    gap: 8px;
+    padding: 0 8px;
+    border: 1px solid var(--line);
+    background: var(--bg);
+    color: var(--muted-text);
+  }
+  .identity-form .identity-picker-search input {
+    flex: 1;
+    min-width: 0;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    background: none;
+    font-size: 12px;
+  }
+  .identity-picker-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    color: var(--muted-text);
+  }
+  .identity-grid {
+    display: grid;
+    grid-template-columns: repeat(8, 1fr);
+    gap: 4px;
+    max-height: 168px;
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+  }
+  .identity-cell {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    aspect-ratio: 1;
+    border: 1px solid transparent;
+    background: none;
+    cursor: default;
+  }
+  .identity-cell:hover {
+    background: var(--hover);
+  }
+  .identity-cell[aria-pressed="true"] {
+    border-color: var(--text);
+    background: var(--selected);
+  }
+  .identity-none {
+    margin: 0;
+    font-size: 11px;
+    color: var(--muted-text);
+  }
+}
+@layer components {
+  /* A square with the account's icon in its color, then its name and address. */
+  .account-tile {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    color: var(--tile-color);
+    border: 1px solid color-mix(in oklch, var(--tile-color) 35%, var(--line));
+    background: color-mix(in oklch, var(--tile-color) 12%, var(--bg));
+  }
+  .account-card-actions {
+    flex: none;
+    flex-wrap: nowrap;
+    align-items: center;
+  }
+}
+@layer components {
+  .account-identity-text {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+    gap: 2px;
+  }
+  .account-identity-text small {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 }

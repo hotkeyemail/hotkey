@@ -10,7 +10,6 @@ import {
   CircleIcon as Circle,
   PencilIcon as Pencil,
   SettingsIcon as Settings,
-  TerminalIcon as Terminal,
 } from "@hotkey/ui/icons";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link, Outlet, useLocation } from "@tanstack/react-router";
@@ -27,7 +26,12 @@ import { ConfigFileNotices } from "./config-files";
 import { Dialogs } from "./dialogs";
 import { PerformanceMetrics } from "./performance-metrics";
 import { useShortcuts } from "./shortcuts/provider";
-import { SidebarNavigation, SidebarStatusFooter, type SidebarView } from "./sidebar";
+import {
+  AccountSelector,
+  SidebarNavigation,
+  SidebarStatusFooter,
+  type SidebarView,
+} from "./sidebar";
 import {
   clampSidebarWidth,
   DEFAULT_SIDEBAR_WIDTH,
@@ -49,7 +53,7 @@ export function AppShell() {
     return () => window.removeEventListener("resize", resize);
   }, []);
   const toggleSidebar = () => setSidebarHidden((hidden) => !hidden);
-  const { setOverlay, developerMetrics, stored } = useUiPreferences();
+  const { developerMetrics, stored } = useUiPreferences();
   const appInfo = useQuery(appInfoQuery);
   const composer = useComposerControls();
   const { accounts } = useAccounts();
@@ -144,16 +148,7 @@ export function AppShell() {
                 <Pencil size={15} />
                 Compose<kbd>{shortcuts.label("compose")}</kbd>
               </Button>
-              <button
-                type="button"
-                className="command-launcher"
-                aria-label="Open command palette"
-                title={`Find and run a command · ${shortcuts.label("commands")}`}
-                onClick={() => setOverlay("commands")}
-              >
-                <Terminal size={15} />
-                <span>Commands</span>
-              </button>
+              <AccountSelector accounts={accounts} scope={scope} />
             </SidebarHeader>
             <SidebarContent className="sidebar-body">
               <SidebarNavigation accounts={accounts} scope={scope} view={view} />

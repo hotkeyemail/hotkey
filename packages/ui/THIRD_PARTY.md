@@ -30,6 +30,7 @@ command registry snapshots from `https://ui.shadcn.com/r/styles/base-lyra/`:
 - command.json: `9e018bbc843b9e7547d92c8c8c254fdb52d348dc6d309c501f1b80cdb8b8d9ae`
 - tooltip.json: `865ab7806455ec56117ad293470b8fb5ef0c767c0f4abbee11efc2fd1683f193`
 - collapsible.json: `804c4f88bd8babb75cc04aa4c5c394334358fc0765240b13ff2e9544017a9da1`
+- dropdown-menu.json: `a12bd6c29422b6aa44b3581cceb2be786f6c81e8498bed3096dbe0b6d857e674`
 
 `components.json` configures the pinned shadcn 4.23.0 CLI for the base-lyra style, so further
 components arrive with `bunx --no-install shadcn add <name>` and are then adapted to the

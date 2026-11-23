@@ -10,6 +10,7 @@ export {
   CommandShortcut,
 } from "./command";
 export { Dialog, type DialogProps } from "./dialog";
+export * from "./dropdown-menu";
 export { Input } from "./input";
 export { Label } from "./label";
 export { Notice } from "./notice";

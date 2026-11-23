@@ -216,6 +216,9 @@ credentials or personal mailbox content.
 
 ## Sidebar action order and command launcher
 
+> The Commands button described here was removed on 2026-11-23; the command palette opens
+> with its shortcut (and from the reader's menu). The account selector now sits under Compose.
+
 Compose now comes before the command palette launcher. The launcher reads
 “Commands”, displays its configured shortcut, and uses a locally drawn terminal
 prompt icon (no external source/dependency added). Its accessible name is
