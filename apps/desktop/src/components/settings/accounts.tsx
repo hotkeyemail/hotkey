@@ -99,6 +99,7 @@ function AccountCard({ account, status, standing, handle }: AccountCardProps) {
   const connectLabel = needsReconnect ? "Reconnect" : connected ? "Disconnect" : "Connect";
   const name = account.appearance.name;
   const [draft, setDraft] = useState(name);
+  const [nameProblem, setNameProblem] = useState<string | null>(null);
 
   function finishAction(completed: boolean) {
     const removed = completed && pendingAction === "remove";
@@ -111,6 +112,10 @@ function AccountCard({ account, status, standing, handle }: AccountCardProps) {
 
   function commitName(next: string) {
     const trimmed = next.trim();
+    // A blank name just goes back; anything else rejected says why.
+    if (trimmed !== "" && trimmed !== name && !isValidAccountName(trimmed)) {
+      setNameProblem(`Use 1 to ${MAX_ACCOUNT_NAME_CHARS} characters, without tabs or line breaks.`);
+    }
     if (trimmed === name || !isValidAccountName(trimmed)) {
       setDraft(name);
       return;
@@ -153,7 +158,10 @@ function AccountCard({ account, status, standing, handle }: AccountCardProps) {
               activationMode="click"
               submitMode="both"
               maxLength={MAX_ACCOUNT_NAME_CHARS}
-              onValueChange={({ value }) => setDraft(value)}
+              onValueChange={({ value }) => {
+                setDraft(value);
+                setNameProblem(null);
+              }}
               onValueCommit={({ value }) => commitName(value)}
               onValueRevert={() => setDraft(name)}
               aria-label={`Name of ${name}`}
@@ -171,6 +179,11 @@ function AccountCard({ account, status, standing, handle }: AccountCardProps) {
               </EditableArea>
             </Editable>
             <small className="account-address">{status.email}</small>
+            {nameProblem && (
+              <small className="field-problem" role="status">
+                {nameProblem}
+              </small>
+            )}
           </span>
           <div className="account-card-side">
             <AccountStatusText standing={standing} />
