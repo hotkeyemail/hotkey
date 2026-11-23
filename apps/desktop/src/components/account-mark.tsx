@@ -79,10 +79,10 @@ export function AccountMark({ appearance, providerLabel, size = 15, className }:
   return (
     <span
       className={className ? `account-mark ${className}` : "account-mark"}
-      style={{ color: accountColorValue(appearance.color) }}
+      style={{ color: accountColorValue(appearance.color), width: size, height: size }}
       aria-hidden="true"
     >
-      <Icon size={size} />
+      <Icon size={size} className="size-full" />
     </span>
   );
 }

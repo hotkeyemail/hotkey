@@ -1,4 +1,3 @@
-import { cn } from "../lib";
 import type { IconProps } from "./types";
 
 export const WalletIcon = (props: IconProps) => (
@@ -7,7 +6,7 @@ export const WalletIcon = (props: IconProps) => (
     aria-hidden={props["aria-label"] ? undefined : true}
     width={props.size ?? 16}
     height={props.size ?? 16}
-    className={cn("h-4 w-4", props.className)}
+    className={props.className}
     xmlns="http://www.w3.org/2000/svg"
     viewBox="0 0 24 24"
     fill="currentColor"
