@@ -68,10 +68,12 @@ export function AccountIdentityDialog({ account, onClose }: IdentityDialogProps)
             appearance={appearance}
             providerLabel={account.providerLabel}
             label="Change icon and color"
+            disabled={save.isPending}
             onChange={(change) => setAppearance({ ...appearance, ...change })}
           />
           <input
             id={nameId}
+            disabled={save.isPending}
             value={appearance.name}
             maxLength={MAX_ACCOUNT_NAME_CHARS}
             aria-invalid={!valid}

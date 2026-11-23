@@ -1,4 +1,10 @@
-import { type QueryClient, queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+  type MutationOptions,
+  type QueryClient,
+  queryOptions,
+  useMutation,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { describeAccountError, describeCommandError } from "../error";
 import { mailKeys } from "../mail";
 import {
@@ -106,36 +112,21 @@ export function movedAccountOrder(
   return next;
 }
 
-/** Writes the edit into the cached status snapshot, so the interface shows it at once. */
-function previewAppearance(
-  queryClient: QueryClient,
-  accountId: number,
-  appearance: AccountAppearance,
-): void {
-  queryClient.setQueryData<{ accounts: AccountStatus[] }>(mailKeys.accountStatus, (current) =>
-    current
-      ? {
-          ...current,
-          accounts: current.accounts.map((status) =>
-            status.id === accountId ? { ...status, appearance } : status,
-          ),
-        }
-      : current,
-  );
-}
+/** Changes the account's appearance; cached snapshots change only after Rust acknowledges it. */
+export type AccountAppearanceSave = { accountId: number; appearance: AccountAppearance };
 
-/**
- * Changes an account's name, color and icon. The change shows at once; Rust's pushed snapshot
- * confirms it, and a refusal (a taken name) puts the stored values back.
- */
-export function useSetAccountAppearance() {
-  const queryClient = useQueryClient();
-  return useMutation({
+export function setAccountAppearanceMutation(
+  queryClient: QueryClient,
+): MutationOptions<null, Error, AccountAppearanceSave> {
+  return {
     mutationFn: ({ accountId, appearance }: { accountId: number; appearance: AccountAppearance }) =>
       readCommand(commands.setAccountAppearance(accountId, appearance), describeAccountError),
-    onMutate: ({ accountId, appearance }) => previewAppearance(queryClient, accountId, appearance),
     onSettled: () => queryClient.invalidateQueries({ queryKey: mailKeys.accountStatus }),
-  });
+  };
+}
+
+export function useSetAccountAppearance() {
+  return useMutation(setAccountAppearanceMutation(useQueryClient()));
 }
 
 /** Stores the order of the accounts, first first. A refusal puts the stored order back. */
