@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { moveItem, shiftOf, targetIndex } from "./index";
+import { dragLayout, moveItem, shiftOf, targetIndex } from "./index";
 
 const boxes = [0, 1, 2, 3].map((index) => ({ top: index * 50, height: 40 }));
 
@@ -45,4 +45,16 @@ describe("shiftOf", () => {
       expect(shiftOf(index, 2, 2, 50)).toBe(0);
     }
   });
+});
+
+it("moves a tall card past a short card by the short height while displacing its sibling by the tall height", () => {
+  const varied = [
+    { top: 0, height: 80 },
+    { top: 90, height: 200 },
+    { top: 300, height: 80 },
+  ];
+  expect(dragLayout(varied, 1, 2)).toEqual({ step: 210, offset: 90 });
+  expect(shiftOf(2, 1, 2, dragLayout(varied, 1, 2).step)).toBe(-210);
+  expect(dragLayout(varied, 1, 0)).toEqual({ step: 210, offset: -90 });
+  expect(dragLayout(varied, 2, 0)).toEqual({ step: 90, offset: -300 });
 });

@@ -70,6 +70,33 @@ export function shiftOf(index: number, draggedIndex: number, target: number, ste
   return 0;
 }
 
+/** Measured sibling displacement and the dragged item's final top after reordering. */
+export function dragLayout(
+  boxes: readonly ItemBox[],
+  from: number,
+  to: number,
+): { step: number; offset: number } {
+  const source = boxes[from];
+  const destination = boxes[to];
+  if (!source || !destination) {
+    return { step: 0, offset: 0 };
+  }
+  const next = boxes[from + 1];
+  const previous = boxes[from - 1];
+  const gap = next
+    ? next.top - source.top - source.height
+    : previous
+      ? source.top - previous.top - previous.height
+      : 0;
+  return {
+    step: source.height + gap,
+    offset:
+      to > from
+        ? destination.top + destination.height - source.top - source.height
+        : destination.top - source.top,
+  };
+}
+
 /** Milliseconds a dropped item takes to settle; matches the CSS transition. */
 export const SETTLE_MILLISECONDS = 160;
 
@@ -128,10 +155,7 @@ export function useSortableList({ ids, label, onReorder }: Options) {
   const draggedIndex = drag ? ids.indexOf(drag.id) : -1;
   const target =
     drag && draggedIndex !== -1 ? targetIndex(drag.boxes, draggedIndex, drag.offset) : -1;
-  const step =
-    drag && draggedIndex !== -1 && drag.boxes[1] && drag.boxes[0]
-      ? drag.boxes[1].top - drag.boxes[0].top
-      : 0;
+  const step = drag ? dragLayout(drag.boxes, draggedIndex, target).step : 0;
 
   function finishDrop(id: number, order: number[]) {
     settling.current = null;
@@ -177,9 +201,7 @@ export function useSortableList({ ids, label, onReorder }: Options) {
       const from = ids.indexOf(id);
       const offset = upEvent.clientY - started.startY;
       const to = cancelled ? from : targetIndex(started.boxes, from, offset);
-      const fromBox = started.boxes[from];
-      const toBox = started.boxes[to];
-      const settleOffset = fromBox && toBox ? toBox.top - fromBox.top : 0;
+      const settleOffset = dragLayout(started.boxes, from, to).offset;
       setDrag({ ...started, offset, settledTo: settleOffset });
       settling.current = setTimeout(
         () => finishDrop(id, moveItem(ids, from, to)),
