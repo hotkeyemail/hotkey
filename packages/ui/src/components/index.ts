@@ -1,3 +1,4 @@
+export * from "./alert";
 export { Button } from "./button";
 export * from "./collapsible";
 export {

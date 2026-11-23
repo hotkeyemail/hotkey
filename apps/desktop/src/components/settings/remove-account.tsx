@@ -1,4 +1,5 @@
-import { Button, Dialog } from "@hotkey/ui";
+import { Alert, AlertDescription, AlertTitle, Button, Dialog } from "@hotkey/ui";
+import { ErrorIcon, InfoIcon } from "@hotkey/ui/icons";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import {
@@ -247,14 +248,19 @@ function UnsentWorkSummary({ removing, loading, failed, known, loss }: SummaryPr
     return <p>Nothing is waiting to be sent or confirmed.</p>;
   }
   return (
-    <div>
-      <p>{removing ? "These will be lost:" : "These stay on this device and wait:"}</p>
-      <ul>
-        {loss.map((line) => (
-          <li key={line}>{line}</li>
-        ))}
-      </ul>
-    </div>
+    <Alert variant={removing ? "destructive" : "default"} role={removing ? "alert" : "status"}>
+      {removing ? <ErrorIcon /> : <InfoIcon />}
+      <AlertTitle>
+        {removing ? "These will be lost" : "These stay on this device and wait"}
+      </AlertTitle>
+      <AlertDescription>
+        <ul className="list-inside list-disc">
+          {loss.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+      </AlertDescription>
+    </Alert>
   );
 }
 
