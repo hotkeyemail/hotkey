@@ -153,10 +153,12 @@ export function CommandMenu() {
   );
   const actions = paletteActions(shortcuts.context, query, accountTitles)
     .filter((action) => debugBuild || action.id !== "openDeveloperTools")
-    .filter((action) => {
-      const number = accountNumberOf(action.id as CommandId);
-      return number === undefined || accounts[number - 1] !== undefined;
-    });
+    // An account command is offered only for an account that exists, which is exactly when it
+    // has a title.
+    .filter(
+      (action) =>
+        accountNumberOf(action.id as CommandId) === undefined || action.id in accountTitles,
+    );
   return (
     <Command label="Find a command" loop shouldFilter={false}>
       <div className="palette-search">
