@@ -493,3 +493,11 @@ test("palette filtering and ranking use the displayed account name without losin
       ?.title,
   ).toBe("Show Personal-Zebra-482");
 });
+
+test("a numbered account command stays findable by its number under a name without digits", () => {
+  const titles = { showAccount2: "Show Work" };
+  const found = paletteActions("inbox", "account 2", titles).find(
+    (action) => action.id === "showAccount2",
+  );
+  expect(found?.title).toBe("Show Work");
+});

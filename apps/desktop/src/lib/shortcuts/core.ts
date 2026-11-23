@@ -229,14 +229,18 @@ export function paletteActions(
     return 3;
   }
   return actionCatalog
-    .map((action) => ({ ...action, title: titles[action.id] ?? action.title }))
     .filter((action) => {
       if (action.id === "commands" || action.hideFromPalette || !applicable(action, context)) {
         return false;
       }
-      const text = [action.title, ...(action.aliases ?? [])].join(" ").toLowerCase();
+      // The catalog title stays searchable under a custom one: "account 2" still finds a
+      // numbered account command the person named "Work".
+      const text = [titles[action.id] ?? "", action.title, ...(action.aliases ?? [])]
+        .join(" ")
+        .toLowerCase();
       return words.every((word) => text.includes(word));
     })
+    .map((action) => ({ ...action, title: titles[action.id] ?? action.title }))
     .sort((left, right) => {
       if (search) {
         return rank(left) - rank(right);
