@@ -31,18 +31,32 @@ export function readSelectedAccount(queryClient: QueryClient): number | null {
   return queryClient.getQueryData(preferencesQuery.queryKey)?.values.lastViewedAccountId ?? null;
 }
 
+/** Scope writes run one after another, so the last choice is the one stored last. */
+let scopeWrites: Promise<unknown> = Promise.resolve();
+let latestScopeChoice = 0;
+
 /**
  * Chooses the account the sidebar lists, or All Accounts with `null`. The choice shows at once;
- * if Rust cannot store it, the cache returns to what Rust has.
+ * if Rust cannot store it, the cache returns to what Rust has. Writes are serialized, and only
+ * the newest choice reads the stored value back, so a quick series of choices ends on the last.
  */
 export function setAccountScope(queryClient: QueryClient, accountId: number | null): void {
+  const choice = ++latestScopeChoice;
   void queryClient.cancelQueries({ queryKey: preferencesQuery.queryKey });
   queryClient.setQueryData(preferencesQuery.queryKey, (state) =>
     state ? { ...state, values: { ...state.values, lastViewedAccountId: accountId } } : state,
   );
-  const restoreStored = () =>
-    queryClient.invalidateQueries({ queryKey: preferencesQuery.queryKey, refetchType: "all" });
-  void settleCommand(commands.setLastViewedAccount(accountId)).then(restoreStored, restoreStored);
+  const restoreStored = () => {
+    if (choice === latestScopeChoice) {
+      void queryClient.invalidateQueries({
+        queryKey: preferencesQuery.queryKey,
+        refetchType: "all",
+      });
+    }
+  };
+  scopeWrites = scopeWrites
+    .then(() => settleCommand(commands.setLastViewedAccount(accountId)))
+    .then(restoreStored, restoreStored);
 }
 
 /** What the address says about the view: the pieces that name a mailbox, folder or merged list. */
