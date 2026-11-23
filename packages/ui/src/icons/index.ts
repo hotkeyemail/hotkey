@@ -43,6 +43,7 @@ export * from "./keyboard";
 export * from "./leaf";
 export * from "./lock";
 export * from "./mail";
+export * from "./microsoft";
 export * from "./message";
 export * from "./messages";
 export * from "./monitor";

@@ -2,6 +2,9 @@ import { Button, Spinner } from "@hotkey/ui";
 import {
   CheckIcon as Check,
   ChevronRightIcon as ChevronRight,
+  GoogleIcon,
+  MailIcon,
+  MicrosoftIcon,
   ShieldCheckIcon as ShieldCheck,
 } from "@hotkey/ui/icons";
 import { useQueryClient } from "@tanstack/react-query";
@@ -196,9 +199,7 @@ function ProviderList({ onSelect }: { onSelect: (provider: SignInProviderId) => 
             disabled={!provider.available}
             onClick={() => onSelect(provider.id)}
           >
-            <span className="onboarding-monogram" aria-hidden="true">
-              {provider.name[0]}
-            </span>
+            <ProviderMark provider={provider} />
             <span className="onboarding-provider-text">
               <strong>{provider.name}</strong>
               <small>{provider.summary}</small>
@@ -209,6 +210,17 @@ function ProviderList({ onSelect }: { onSelect: (provider: SignInProviderId) => 
         </li>
       ))}
     </ul>
+  );
+}
+
+/** The provider's own mark in the framed square the cards share. */
+function ProviderMark({ provider }: { provider: SignInProvider }) {
+  const Icon =
+    provider.id === "gmail" ? GoogleIcon : provider.id === "outlook" ? MicrosoftIcon : MailIcon;
+  return (
+    <span className="onboarding-monogram" aria-hidden="true">
+      <Icon size={18} />
+    </span>
   );
 }
 
@@ -231,9 +243,7 @@ function SignInProgress({ provider }: { provider: SignInProvider }) {
 function SignInFailure({ provider, message }: { provider: SignInProvider; message: string }) {
   return (
     <div className="onboarding-connected" role="alert">
-      <span className="onboarding-monogram" aria-hidden="true">
-        {provider.name[0]}
-      </span>
+      <ProviderMark provider={provider} />
       <div>
         <h2>{provider.name} was not connected</h2>
         <p>{message}</p>
