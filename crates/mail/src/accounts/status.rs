@@ -143,6 +143,16 @@ impl StatusHub {
     /// Shows an acknowledged account, keeping its runtime-only connection and
     /// attempt state. Unacknowledged (`Pending`) setup is never shown.
     pub(crate) fn show(&self, record: &AccountRecord, credentials_unavailable: bool) {
+        self.show_record(record, Some(credentials_unavailable));
+    }
+
+    /// Refreshes persisted presentation without changing credential availability.
+    /// Read and publication share the status lock so a concurrent sync result wins.
+    pub(crate) fn refresh(&self, record: &AccountRecord) {
+        self.show_record(record, None);
+    }
+
+    fn show_record(&self, record: &AccountRecord, credentials_unavailable: Option<bool>) {
         self.change(|state| {
             if record.authentication == StoredAuthentication::Pending {
                 state.accounts.remove(&record.id);
@@ -159,7 +169,9 @@ impl StatusHub {
                     position: record.position,
                     connected_at: record.connected_at,
                     stored: record.authentication,
-                    credentials_unavailable,
+                    credentials_unavailable: credentials_unavailable.unwrap_or_else(|| {
+                        previous.is_some_and(|entry| entry.credentials_unavailable)
+                    }),
                     remote_revocation_pending: record.remote_revocation_pending,
                     connection,
                     sync_failed: previous.is_some_and(|entry| entry.sync_failed),
@@ -169,15 +181,6 @@ impl StatusHub {
                 },
             );
         });
-    }
-
-    /// Whether the account's stored credentials were last found unreadable, so a
-    /// refresh of its record keeps showing that.
-    pub(crate) fn credentials_unavailable(&self, id: AccountId) -> bool {
-        self.lock()
-            .accounts
-            .get(&id)
-            .is_some_and(|entry| entry.credentials_unavailable)
     }
 
     pub(crate) fn hide(&self, id: AccountId) {

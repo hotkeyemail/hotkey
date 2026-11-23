@@ -1701,3 +1701,35 @@ async fn removal_keeps_credentials_and_mail_while_delivery_is_uncertain() -> Tes
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn presentation_edits_preserve_current_credential_availability() -> TestResult {
+    let mut harness = Harness::new("presentation-credentials").await?;
+    let id = harness
+        .connect_new("subject-presentation", "fixture@example.invalid")
+        .await?;
+    harness.credentials.fail(|faults| faults.reads = true);
+    harness.restart().await?;
+    assert_eq!(
+        harness.status_of(id)?.authentication,
+        Authentication::CredentialsUnavailable
+    );
+
+    harness
+        .lifecycle
+        .set_appearance(id, &sample_appearance())
+        .await?;
+    harness.lifecycle.reorder(&[id]).await?;
+    assert_eq!(
+        harness.status_of(id)?.authentication,
+        Authentication::CredentialsUnavailable
+    );
+
+    harness.lifecycle.status().record_sync_success(id, 123);
+    harness.lifecycle.reorder(&[id]).await?;
+    assert_eq!(
+        harness.status_of(id)?.authentication,
+        Authentication::Authenticated
+    );
+    Ok(())
+}

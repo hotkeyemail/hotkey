@@ -563,7 +563,7 @@ impl AccountLifecycle {
         let _commit = self.commit.lock().await;
         self.acknowledged_account(id).await?;
         self.persistence.update_appearance(id, appearance).await?;
-        self.show_stored(id).await?;
+        self.status.refresh(&self.acknowledged_account(id).await?);
         Ok(())
     }
 
@@ -577,8 +577,7 @@ impl AccountLifecycle {
         self.persistence.reorder_accounts(order).await?;
         for record in self.persistence.accounts().await? {
             if record.authentication != StoredAuthentication::Pending {
-                self.status
-                    .show(&record, self.status.credentials_unavailable(record.id));
+                self.status.refresh(&record);
             }
         }
         Ok(())
