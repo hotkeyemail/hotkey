@@ -92,7 +92,7 @@ test("a refused or unreachable folder change is explained and the list is still 
     .catch((error: unknown) => error);
   unsubscribe();
 
-  expect(describeError(failure)).toContain("folder name cannot be used");
+  expect(describeError(failure)).toContain("folder change was refused");
   expect(calls).toEqual(["create_folder", "mailboxes"]);
   expect(describeError({ kind: "providerUnreachable" })).toContain("nothing was changed");
 });

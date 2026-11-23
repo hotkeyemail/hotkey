@@ -24,7 +24,8 @@ const commandMessages = {
   messageTooLarge: "This message is too large to send. Shorten it and try again.",
   providerUnreachable:
     "Gmail could not be reached, so nothing was changed. Check your connection and try again.",
-  folderRejected: "That folder name cannot be used. It may be empty, too long, or already taken.",
+  folderRejected:
+    "That folder change was refused. Check its name, or whether its mail can be kept in Archive when deleting it.",
   sourceUnavailable: "The local mailbox is unavailable.",
   rawCopyUnavailable: "The original message is not stored on this device.",
   attachmentNotFound: "That attachment no longer exists.",
