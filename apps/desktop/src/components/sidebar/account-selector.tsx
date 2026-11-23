@@ -46,7 +46,7 @@ export function AccountSelector({ accounts, scope, variant = "sidebar" }: Accoun
 
   function choose(next: string) {
     const accountId = next === ALL ? null : Number(next);
-    // A failed navigation leaves the current scope in place; there is nothing to recover.
+    // A failed navigation has already put the previous scope back; the view never changed.
     navigateAccountScope(queryClient, accountId, router).catch(() => undefined);
   }
 

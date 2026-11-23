@@ -37,26 +37,33 @@ let latestScopeChoice = 0;
 
 /**
  * Chooses the account the sidebar lists, or All Accounts with `null`. The choice shows at once;
- * if Rust cannot store it, the cache returns to what Rust has. Writes are serialized, and only
- * the newest choice reads the stored value back, so a quick series of choices ends on the last.
+ * if Rust cannot store it, the cache returns to what Rust has and `onRestored` runs, so views
+ * built from the refused choice can reload. Writes are serialized, and only the newest choice
+ * reads the stored value back, so a quick series of choices ends on the last.
  */
-export function setAccountScope(queryClient: QueryClient, accountId: number | null): void {
+export function setAccountScope(
+  queryClient: QueryClient,
+  accountId: number | null,
+  onRestored?: () => void,
+): void {
   const choice = ++latestScopeChoice;
   void queryClient.cancelQueries({ queryKey: preferencesQuery.queryKey });
   queryClient.setQueryData(preferencesQuery.queryKey, (state) =>
     state ? { ...state, values: { ...state.values, lastViewedAccountId: accountId } } : state,
   );
-  const restoreStored = () => {
-    if (choice === latestScopeChoice) {
-      void queryClient.invalidateQueries({
-        queryKey: preferencesQuery.queryKey,
-        refetchType: "all",
-      });
-    }
-  };
+  const readStored = () =>
+    queryClient.invalidateQueries({ queryKey: preferencesQuery.queryKey, refetchType: "all" });
   scopeWrites = scopeWrites
     .then(() => settleCommand(commands.setLastViewedAccount(accountId)))
-    .then(restoreStored, restoreStored);
+    .then(
+      () => (choice === latestScopeChoice ? readStored() : undefined),
+      async () => {
+        if (choice === latestScopeChoice) {
+          await readStored();
+          onRestored?.();
+        }
+      },
+    );
 }
 
 /** What the address says about the view: the pieces that name a mailbox, folder or merged list. */
@@ -88,14 +95,24 @@ export type AccountScopeRouter = {
   invalidate: () => Promise<unknown>;
 };
 
-/** Reload All Accounts even if navigation leaves an already unnamed Inbox URL unchanged. */
+/**
+ * Shows the chosen scope's Inbox. All Accounts reloads even if navigation leaves an already
+ * unnamed Inbox URL unchanged. A refused write reloads the view with the restored scope, and a
+ * failed navigation puts the previous scope back, so the sidebar and the list always agree.
+ */
 export async function navigateAccountScope(
   queryClient: QueryClient,
   accountId: number | null,
   router: AccountScopeRouter,
 ): Promise<void> {
-  setAccountScope(queryClient, accountId);
-  await router.navigate({ to: "/", search: accountId === null ? {} : { account: accountId } });
+  const previous = readSelectedAccount(queryClient);
+  setAccountScope(queryClient, accountId, () => void router.invalidate());
+  try {
+    await router.navigate({ to: "/", search: accountId === null ? {} : { account: accountId } });
+  } catch (error) {
+    setAccountScope(queryClient, previous);
+    throw error;
+  }
   if (accountId === null) {
     await router.invalidate();
   }
