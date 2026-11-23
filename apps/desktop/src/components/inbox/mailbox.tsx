@@ -1,4 +1,4 @@
-import { Button } from "@hotkey/ui";
+import { Button, Input } from "@hotkey/ui";
 import {
   InboxIcon,
   SearchIcon as Search,
@@ -121,7 +121,7 @@ export function Mailbox({
       </header>
       <search className="page-filter">
         <Search size={14} />
-        <input
+        <Input
           ref={searchRef}
           type="search"
           aria-label="Search mail"

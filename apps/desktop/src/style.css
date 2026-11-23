@@ -544,63 +544,40 @@
     color: var(--subtle);
   }
   .page-filter {
-    display: flex;
-    gap: 8px;
-    align-items: center;
-    height: 32px;
+    position: relative;
     margin: 10px 12px;
-    padding: 0 10px;
-    border: 1px solid var(--line);
-    border-radius: 8px;
     color: var(--muted-text);
-    transition: border-color 120ms ease, background-color 120ms ease;
-  }
-  .page-filter:hover {
-    border-color: var(--subtle);
-  }
-  .page-filter:focus-within {
-    border-color: var(--foreground, currentColor);
-    color: var(--foreground, inherit);
   }
   .page-filter > svg {
-    flex-shrink: 0;
+    position: absolute;
+    left: 10px;
+    top: 50%;
+    translate: 0 -50%;
+    pointer-events: none;
   }
-  .page-filter input {
-    flex: 1;
-    width: 100%;
-    min-width: 0;
-    height: 100%;
-    padding: 0;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    box-shadow: none;
-    outline: none;
+  .page-filter [data-slot="input"] {
+    height: 32px;
+    padding: 0 36px 0 30px;
     font-size: 12px;
-    color: var(--foreground, inherit);
   }
-  .page-filter input:focus,
-  .page-filter input:focus-visible {
-    border: 0;
-    box-shadow: none;
-    outline: none;
-  }
-  .page-filter kbd {
-    flex-shrink: 0;
+  .page-filter kbd,
+  .page-filter button {
+    position: absolute;
+    right: 10px;
+    top: 50%;
+    translate: 0 -50%;
     border: 0;
     padding: 0;
-    font-size: 11px;
-  }
-  .page-filter button {
-    flex-shrink: 0;
-    border: 0;
     background: none;
     color: var(--muted-text);
     display: flex;
+    font-size: 11px;
+  }
+  .page-filter button {
     cursor: pointer;
   }
   .page-filter button:hover {
-    color: var(--foreground, inherit);
+    color: var(--foreground);
   }
   .search-notice {
     margin: 0 16px 10px;
