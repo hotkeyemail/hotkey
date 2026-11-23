@@ -2640,3 +2640,19 @@
     outline-offset: -1px;
   }
 }
+
+@layer components {
+  .delivery-recovery {
+    border-block: 1px solid var(--line);
+    padding-block: 12px;
+  }
+  .delivery-recovery-item {
+    display: grid;
+    gap: 8px;
+    padding-block: 8px;
+  }
+  .delivery-recovery-item strong {
+    font-size: 12px;
+    overflow-wrap: anywhere;
+  }
+}

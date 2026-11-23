@@ -24,7 +24,7 @@ use std::{
 };
 
 use hotkey_engine::{
-    AccountId, AccountProfile, Capabilities, Engine, SyncEvent, SyncSettings,
+    AccountId, AccountProfile, Capabilities, Engine, OutgoingState, SyncEvent, SyncSettings,
     account::{Connection, Recovery, RemoteRevocation, StoredAuthentication, recover},
 };
 use tokio::sync::{Mutex, watch};
@@ -500,9 +500,16 @@ impl AccountLifecycle {
             // Stop delivery before inspecting authoritative storage: a worker must not
             // create an uncertain send between this check and deleting the account.
             self.engine.stop_sync(id).await;
-            let attention = self.engine.needs_attention(id).await;
-            let failure = match attention {
-                Ok(attention) if attention.uncertain_messages > 0 => {
+            let deliveries = self.engine.outgoing(id).await;
+            let failure = match deliveries {
+                Ok(entries)
+                    if entries.iter().any(|entry| {
+                        matches!(
+                            entry.state,
+                            OutgoingState::Sending | OutgoingState::Uncertain
+                        )
+                    }) =>
+                {
                     Some(LifecycleError::UncertainMessages)
                 }
                 Ok(_) => None,

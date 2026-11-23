@@ -48,6 +48,7 @@ const outgoingMutationScope = { id: "outgoing-message" };
 async function reloadOutgoing(queryClient: QueryClient, accountId: number): Promise<void> {
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: outgoingKey(accountId) }),
+    queryClient.invalidateQueries({ queryKey: mailKeys.attention }),
     reloadDrafts(queryClient, accountId),
   ]);
 }

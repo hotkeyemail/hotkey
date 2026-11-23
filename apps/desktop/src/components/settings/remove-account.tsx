@@ -8,9 +8,9 @@ import {
   readUnsentWork,
   useRemoveAccount,
 } from "../../lib/account-removal";
-import { attentionQuery } from "../../lib/attention";
 import { describeError } from "../../lib/error";
 import { useDisconnectAccount } from "../../lib/mail";
+import { outgoingQuery, useSettle, useTakeBack } from "../../lib/outgoing";
 import type { AccountStatus } from "../../lib/tauri/generated/bindings";
 
 export type AccountAction = "disconnect" | "remove";
@@ -38,12 +38,20 @@ export function AccountActionDialog({ account, action, onClose }: Props) {
     gcTime: 0,
     staleTime: 0,
   });
-  const attention = useQuery(attentionQuery);
-  // A message that may or may not have been sent has to be reconciled before the account goes,
-  // or the person could never learn whether it reached anyone.
-  const uncertainSends =
-    attention.data?.find((entry) => entry.accountId === account.id)?.uncertainMessages ?? 0;
-  const blockedByUncertainSend = removing && uncertainSends > 0;
+  const delivery = useQuery({
+    ...outgoingQuery(account.id),
+    enabled: removing,
+    staleTime: 0,
+    refetchOnMount: "always",
+    refetchInterval: 1000,
+  });
+  const unresolved = (delivery.data ?? []).filter(
+    (entry) => entry.state === "sending" || entry.state === "uncertain",
+  );
+  const blockedByUncertainSend = removing && unresolved.length > 0;
+  const settle = useSettle();
+  const takeBack = useTakeBack();
+  const resolving = settle.isPending || takeBack.isPending;
   const remove = useRemoveAccount();
   const disconnect = useDisconnectAccount();
   const [acknowledged, setAcknowledged] = useState(false);
@@ -58,13 +66,14 @@ export function AccountActionDialog({ account, action, onClose }: Props) {
     !operation.isPending &&
     !unsentWork.isPending &&
     (!needsAcknowledgement || acknowledged) &&
-    (!removing || attention.isSuccess) &&
+    (!removing || delivery.isSuccess) &&
+    !resolving &&
     !blockedByUncertainSend &&
     !finished;
 
   function close() {
     // The dialog can report closing more than once; a running action must not be abandoned.
-    if (!operation.isPending) {
+    if (!operation.isPending && !resolving) {
       onClose(finished);
     }
   }
@@ -91,20 +100,69 @@ export function AccountActionDialog({ account, action, onClose }: Props) {
               known={lossIsKnown}
               loss={loss}
             />
-            {removing && attention.isPending && <p role="status">Checking delivery status…</p>}
-            {removing && attention.isError && (
+            {removing && delivery.isPending && <p role="status">Checking delivery status…</p>}
+            {removing && delivery.isError && (
               <p role="alert">
                 Delivery status could not be checked. Close this dialog and try again.
               </p>
             )}
             {blockedByUncertainSend && (
-              <p role="alert">
-                {uncertainSends === 1
-                  ? "One message may or may not have been sent."
-                  : `${uncertainSends} messages may or may not have been sent.`}{" "}
-                Account removal is blocked while delivery is uncertain. Check your Sent mailbox in
-                your provider to confirm delivery.
-              </p>
+              <section className="delivery-recovery" aria-label="Resolve message delivery">
+                <p>
+                  Confirm delivery before removing this account. Check Sent in your provider, then
+                  record what happened here.
+                </p>
+                {unresolved.map((entry) => (
+                  <div key={entry.id} className="delivery-recovery-item">
+                    <strong>{entry.subject || "(No subject)"}</strong>
+                    {entry.state === "sending" ? (
+                      <p role="status">
+                        Delivery is being checked. Reconnect if the provider is unavailable.
+                      </p>
+                    ) : (
+                      <div className="account-card-actions">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={resolving}
+                          onClick={() =>
+                            settle.mutate(
+                              { accountId: account.id, outgoingId: entry.id, action: "markSent" },
+                              {
+                                onSettled: () => {
+                                  void unsentWork.refetch();
+                                },
+                              },
+                            )
+                          }
+                        >
+                          Mark as sent
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={resolving}
+                          onClick={() =>
+                            takeBack.mutate(
+                              { accountId: account.id, outgoingId: entry.id, action: "discard" },
+                              {
+                                onSettled: () => {
+                                  void unsentWork.refetch();
+                                },
+                              },
+                            )
+                          }
+                        >
+                          Keep as draft
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+                {(settle.error || takeBack.error) && (
+                  <p role="alert">{describeError(settle.error ?? takeBack.error)}</p>
+                )}
+              </section>
             )}
             {needsAcknowledgement && (
               <label className="account-action-acknowledge">

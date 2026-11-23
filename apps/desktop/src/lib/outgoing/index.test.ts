@@ -245,3 +245,37 @@ test("send notices outlast undo but expire when delivery waits offline", async (
   expect(sendNoticeMilliseconds("999999999", 1000)).toBe(68000);
   expect(sendNoticeMilliseconds("invalid", 1000)).toBe(8000);
 });
+
+test("resolving a persisted uncertain message refreshes the attention count", async () => {
+  const { attentionQuery } = await import("../attention");
+  let uncertain = true;
+  handle = async (command) => {
+    if (command === "mark_sent") {
+      uncertain = false;
+      return null;
+    }
+    if (command === "needs_attention") {
+      return [
+        {
+          accountId: 1,
+          failedOperations: 0,
+          failedMessages: 0,
+          uncertainMessages: uncertain ? 1 : 0,
+        },
+      ];
+    }
+    return [];
+  };
+  const client = createQueryClient();
+  const visible = new QueryObserver(client, attentionQuery);
+  const unsubscribe = visible.subscribe(() => {});
+  await visible.refetch();
+  await new MutationObserver(client, settleMutation(client)).mutate({
+    accountId: 1,
+    outgoingId: "5",
+    action: "markSent",
+  });
+  expect(client.getQueryData(attentionQuery.queryKey)?.[0]?.uncertainMessages).toBe(0);
+  unsubscribe();
+  client.clear();
+});

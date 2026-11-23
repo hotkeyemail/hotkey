@@ -1675,7 +1675,7 @@ async fn migration_gives_existing_accounts_default_profiles() -> TestResult {
 }
 
 #[tokio::test]
-async fn removal_keeps_credentials_and_mail_while_delivery_is_uncertain() -> TestResult {
+async fn removal_keeps_credentials_and_mail_while_delivery_is_unresolved() -> TestResult {
     let harness = Harness::new("remove-uncertain").await?;
     let id = harness
         .connect_new("subject-uncertain", "fixture@example.invalid")
@@ -1689,10 +1689,27 @@ async fn removal_keeps_credentials_and_mail_while_delivery_is_uncertain() -> Tes
     ).execute(&mut connection).await?;
     connection.close().await?;
 
-    assert_eq!(
-        harness.lifecycle.remove(id).await,
-        Err(LifecycleError::UncertainMessages)
-    );
+    for state in ["uncertain", "sending"] {
+        let mut connection =
+            SqliteConnection::connect(&format!("sqlite:{}", path.display())).await?;
+        sqlx::query("UPDATE outgoing_messages SET status = ?")
+            .bind(state)
+            .execute(&mut connection)
+            .await?;
+        connection.close().await?;
+        assert_eq!(
+            harness.lifecycle.remove(id).await,
+            Err(LifecycleError::UncertainMessages)
+        );
+        assert_eq!(
+            harness.engine.outgoing(id).await?[0].state,
+            if state == "sending" {
+                hotkey_engine::OutgoingState::Sending
+            } else {
+                hotkey_engine::OutgoingState::Uncertain
+            }
+        );
+    }
     assert!(harness.credentials.contains(id));
     assert!(harness.mail_directory(id).exists());
     assert_eq!(
