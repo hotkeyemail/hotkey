@@ -8,6 +8,8 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { Channel } from "@tauri-apps/api/core";
+import { useMemo } from "react";
+import { orderedAccounts } from "../account-profile/order";
 import { describeAccountError, describeCommandError, describeError } from "../error";
 import {
   type Account,
@@ -222,8 +224,16 @@ const noAccounts: Account[] = [];
 /** Registered accounts, or none with a safe explanation when Rust could not list them. */
 export function useAccounts(): { accounts: Account[]; error: string | null } {
   const query = useQuery(accountsQuery);
+  const status = useQuery(accountStatusQuery);
+  const statuses = status.data?.accounts;
+  // The list is read once; the pushed status carries each account's current appearance and the
+  // person's order, so the two are merged here.
+  const accounts = useMemo(
+    () => (query.data ? orderedAccounts(query.data, statuses) : noAccounts),
+    [query.data, statuses],
+  );
   return {
-    accounts: query.data ?? noAccounts,
+    accounts,
     error: query.error ? describeError(query.error) : null,
   };
 }

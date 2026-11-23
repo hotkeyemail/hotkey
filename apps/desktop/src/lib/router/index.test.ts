@@ -29,6 +29,8 @@ let commandCalls: string[] = [];
 let unavailable = false;
 let noAccounts = false;
 let shortcutsUnavailable = false;
+/** The account the sidebar is filtered to; `null` is All Accounts. */
+let selectedAccount: number | null = 1;
 let inboxGate: Promise<void> | null = null;
 let inboxStarted: (() => void) | null = null;
 const tauriCore = { ...(await import("@tauri-apps/api/core")) };
@@ -61,7 +63,13 @@ mock.module("@tauri-apps/api/core", () => ({
     }
     if (command === "load_preferences") {
       return {
-        values: { version: 1, theme: "system", compact: false, animations: true },
+        values: {
+          version: 1,
+          theme: "system",
+          compact: false,
+          animations: true,
+          lastViewedAccountId: selectedAccount,
+        },
         limits: {},
       };
     }
@@ -135,6 +143,7 @@ beforeEach(() => {
   unavailable = false;
   noAccounts = false;
   shortcutsUnavailable = false;
+  selectedAccount = 1;
   inboxGate = null;
   inboxStarted = null;
 });
@@ -400,6 +409,27 @@ test("the unified inbox reads every account's Inbox and ignores a mailbox or sea
   });
 });
 
+test("under All Accounts the Inbox lists every account together, and a named account anchors it", async () => {
+  selectedAccount = null;
+  const merged = routerAt("/");
+  await merged.load();
+  expect(merged.state.matches.at(-1)?.loaderData).toMatchObject({ unified: "inbox" });
+  expect(unifiedRequests).toBe(1);
+
+  const anchored = routerAt("/?account=2");
+  await anchored.load();
+  expect(anchored.state.matches.at(-1)?.loaderData).toMatchObject({ accountId: 2 });
+  expect(anchored.state.matches.at(-1)?.loaderData).not.toMatchObject({ unified: "inbox" });
+});
+
+test("a stored account filters the sidebar's Inbox to that account", async () => {
+  selectedAccount = 2;
+  const router = routerAt("/");
+  await router.load();
+  expect(router.state.matches.at(-1)?.loaderData).toMatchObject({ accountId: 2 });
+  expect(unifiedRequests).toBe(0);
+});
+
 test("another role of every account is read as its own merged view", async () => {
   const router = routerAt("/?unified=sent");
   await router.load();
@@ -410,7 +440,7 @@ test("another role of every account is read as its own merged view", async () =>
   expect(router.state.matches.at(-1)?.loaderData).toMatchObject({ unified: "sent" });
 });
 
-test("an inbox opened without an account returns to the account viewed last", async () => {
+test("viewing another account does not change which account the sidebar lists", async () => {
   const queryClient = createQueryClient();
   const router = createAppRouter(
     createMemoryHistory({ initialEntries: ["/?account=2"] }),
@@ -420,7 +450,8 @@ test("an inbox opened without an account returns to the account viewed last", as
   await router.load();
   await router.navigate({ to: "/" });
 
-  expect(requests.at(-1)?.accountId).toBe(2);
+  // The stored scope is account 1; opening account 2's mail by address did not replace it.
+  expect(requests.at(-1)?.accountId).toBe(1);
 });
 
 test("the unread filter reaches Rust for a mailbox page and for a search", async () => {

@@ -1,6 +1,6 @@
-//! The machine-local part of the preferences: the account last viewed, folded sidebar
-//! sections, label visibility choices and open folders. These hold local account ids,
-//! so they stay out of the settings file that a person keeps in a dotfiles repository.
+//! The machine-local part of the preferences: the selected account scope and open
+//! folders. These hold local account ids, so they stay out of the settings file that a
+//! person keeps in a dotfiles repository.
 use std::{
     path::{Path, PathBuf},
     sync::{Mutex, PoisonError},
@@ -8,20 +8,15 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use super::{
-    ExpandedFolder, LabelVisibility, MAX_COLLAPSED_ACCOUNTS, MAX_EXPANDED_FOLDERS,
-    MAX_LABEL_OVERRIDES, PreferencesError, is_folder_path,
-};
+use super::{ExpandedFolder, MAX_EXPANDED_FOLDERS, PreferencesError, is_folder_path};
 use crate::file;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct State {
     pub update_channel: super::UpdateChannel,
+    /// The account the sidebar is filtered to; `None` is All Accounts.
     pub last_viewed_account_id: Option<u32>,
-    /// Sorted and unique: `set_account_collapsed` relies on it.
-    pub collapsed_accounts: Vec<u32>,
-    pub label_visibility: Vec<LabelVisibility>,
     pub expanded_folders: Vec<ExpandedFolder>,
 }
 
@@ -83,67 +78,6 @@ impl StateStore {
         self.write(
             State {
                 last_viewed_account_id: account_id,
-                ..current
-            },
-            &mut reconcile,
-            file::write,
-        )
-    }
-
-    pub fn set_account_collapsed(
-        &self,
-        account_id: u32,
-        collapsed: bool,
-    ) -> Result<(), PreferencesError> {
-        let mut reconcile = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
-        self.reconcile(*reconcile)?;
-        let current = self.current();
-        let mut collapsed_accounts = current.collapsed_accounts.clone();
-        match (collapsed_accounts.binary_search(&account_id), collapsed) {
-            (Err(position), true) => collapsed_accounts.insert(position, account_id),
-            (Ok(position), false) => {
-                collapsed_accounts.remove(position);
-            }
-            _ if !*reconcile => return Ok(()),
-            _ => {}
-        }
-        self.write(
-            State {
-                collapsed_accounts,
-                ..current
-            },
-            &mut reconcile,
-            file::write,
-        )
-    }
-
-    pub fn set_label_visibility(
-        &self,
-        account_id: u32,
-        changes: &[(u32, Option<bool>)],
-    ) -> Result<(), PreferencesError> {
-        let mut reconcile = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
-        self.reconcile(*reconcile)?;
-        let current = self.current();
-        let mut label_visibility = current.label_visibility.clone();
-        for (mailbox_id, shown) in changes {
-            label_visibility
-                .retain(|entry| entry.account_id != account_id || entry.mailbox_id != *mailbox_id);
-            if let Some(shown) = shown {
-                label_visibility.push(LabelVisibility {
-                    account_id,
-                    mailbox_id: *mailbox_id,
-                    shown: *shown,
-                });
-            }
-        }
-        label_visibility.sort_by_key(|entry| (entry.account_id, entry.mailbox_id));
-        if label_visibility == current.label_visibility && !*reconcile {
-            return Ok(());
-        }
-        self.write(
-            State {
-                label_visibility,
                 ..current
             },
             &mut reconcile,
@@ -216,11 +150,7 @@ impl StateStore {
         reconcile: &mut bool,
         write: impl FnOnce(&Path, &str) -> Result<file::FileStamp, file::FileError>,
     ) -> Result<(), PreferencesError> {
-        if state.collapsed_accounts.len() > MAX_COLLAPSED_ACCOUNTS {
-            return Err(PreferencesError::Invalid);
-        }
-        if state.label_visibility.len() > MAX_LABEL_OVERRIDES
-            || state.expanded_folders.len() > MAX_EXPANDED_FOLDERS
+        if state.expanded_folders.len() > MAX_EXPANDED_FOLDERS
             || state
                 .expanded_folders
                 .iter()
@@ -244,21 +174,6 @@ impl StateStore {
 fn read_saved(path: &Path) -> Option<State> {
     let json = file::read(path).ok()??.text;
     let mut state: State = serde_json::from_str(&json).ok()?;
-    // A hand-edited file may repeat or misorder the folded accounts.
-    state.collapsed_accounts.sort_unstable();
-    state.collapsed_accounts.dedup();
-    let mut choices = std::collections::BTreeMap::new();
-    for entry in state.label_visibility {
-        choices.insert((entry.account_id, entry.mailbox_id), entry.shown);
-    }
-    state.label_visibility = choices
-        .into_iter()
-        .map(|((account_id, mailbox_id), shown)| LabelVisibility {
-            account_id,
-            mailbox_id,
-            shown,
-        })
-        .collect();
     state.expanded_folders.sort_by(|first, second| {
         first.account_id.cmp(&second.account_id).then_with(|| {
             first
@@ -270,9 +185,7 @@ fn read_saved(path: &Path) -> Option<State> {
     state.expanded_folders.dedup_by(|first, second| {
         first.account_id == second.account_id && first.path.eq_ignore_ascii_case(&second.path)
     });
-    (state.collapsed_accounts.len() <= MAX_COLLAPSED_ACCOUNTS
-        && state.label_visibility.len() <= MAX_LABEL_OVERRIDES
-        && state.expanded_folders.len() <= MAX_EXPANDED_FOLDERS
+    (state.expanded_folders.len() <= MAX_EXPANDED_FOLDERS
         && state
             .expanded_folders
             .iter()
@@ -400,7 +313,7 @@ mod tests {
         let store = StateStore::open(path(&dir));
         uncertain_account_write(&store);
         store
-            .set_account_collapsed(2, false)
+            .set_folder_expanded(2, "Work", false)
             .expect("retry replacement and sync");
         assert!(!*store.writing.lock().expect("lock"));
         assert_eq!(
@@ -416,7 +329,7 @@ mod tests {
         let dir = TestDirectory::new();
         let store = StateStore::open(path(&dir));
         uncertain_account_write(&store);
-        store.set_account_collapsed(2, true).expect("fold");
+        store.set_folder_expanded(2, "Work", true).expect("open");
         assert_eq!(store.current().last_viewed_account_id, Some(7));
         assert_eq!(StateStore::open(path(&dir)).current(), store.current());
     }
@@ -428,12 +341,12 @@ mod tests {
         uncertain_account_write(&store);
         fs::write(path(&dir), "broken").expect("corrupt");
         assert_eq!(
-            store.set_account_collapsed(2, true),
+            store.set_folder_expanded(2, "Work", true),
             Err(PreferencesError::Unavailable)
         );
         assert_eq!(fs::read_to_string(path(&dir)).expect("file"), "broken");
         fs::write(path(&dir), r#"{"lastViewedAccountId":7}"#).expect("repair");
-        store.set_account_collapsed(2, true).expect("fold");
+        store.set_folder_expanded(2, "Work", true).expect("open");
         assert_eq!(store.current().last_viewed_account_id, Some(7));
     }
 
@@ -451,58 +364,6 @@ mod tests {
         );
         store.remember_account(None).expect("forget");
         assert_eq!(store.current().last_viewed_account_id, None);
-    }
-
-    #[test]
-    fn folded_accounts_are_kept_sorted_and_survive_restarts() {
-        let dir = TestDirectory::new();
-        let store = StateStore::open(path(&dir));
-        store.set_account_collapsed(5, true).expect("fold 5");
-        store.set_account_collapsed(2, true).expect("fold 2");
-        store.set_account_collapsed(5, true).expect("again");
-        assert_eq!(store.current().collapsed_accounts, vec![2, 5]);
-        assert_eq!(
-            StateStore::open(path(&dir)).current().collapsed_accounts,
-            vec![2, 5]
-        );
-        store.set_account_collapsed(2, false).expect("unfold");
-        store
-            .set_account_collapsed(9, false)
-            .expect("unfolding an unknown account changes nothing");
-        assert_eq!(store.current().collapsed_accounts, vec![5]);
-    }
-
-    #[test]
-    fn a_hand_edited_list_of_folded_accounts_is_sorted_and_deduplicated_on_load() {
-        let dir = TestDirectory::new();
-        fs::write(
-            path(&dir),
-            r#"{"collapsedAccounts":[5,2,5,2],"lastViewedAccountId":3}"#,
-        )
-        .expect("write file");
-        let store = StateStore::open(path(&dir));
-        assert_eq!(store.current().collapsed_accounts, vec![2, 5]);
-        assert_eq!(store.current().last_viewed_account_id, Some(3));
-        store.set_account_collapsed(2, false).expect("unfold");
-        assert_eq!(store.current().collapsed_accounts, vec![5]);
-    }
-
-    #[test]
-    fn only_a_bounded_number_of_folded_accounts_is_remembered() {
-        let dir = TestDirectory::new();
-        let store = StateStore::open(path(&dir));
-        let limit = u32::try_from(MAX_COLLAPSED_ACCOUNTS).expect("small limit");
-        for id in 0..limit {
-            store.set_account_collapsed(id, true).expect("fold");
-        }
-        assert_eq!(
-            store.set_account_collapsed(limit, true),
-            Err(PreferencesError::Invalid)
-        );
-        assert_eq!(
-            store.current().collapsed_accounts.len(),
-            MAX_COLLAPSED_ACCOUNTS
-        );
     }
 
     #[test]

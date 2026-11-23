@@ -15,20 +15,17 @@ import {
   useOrganizeThread,
 } from "../../lib/conversations";
 import { describeError } from "../../lib/error";
+import { useCreateFolder } from "../../lib/folder-actions";
 import {
   categoryTitles,
   type FolderCategory,
-  noChoices,
-  pickerLabels,
+  pickerFolders,
   starColorOf,
   starColors,
-  visibilityChoices,
 } from "../../lib/folders";
-import { useCreateLabel } from "../../lib/labels";
 import { useAccounts, useOrganizeMessage } from "../../lib/mail";
 import { mailboxesQuery, unifiedTitle, viewTitle } from "../../lib/mailboxes";
 import { useLastChange } from "../../lib/organize-undo";
-import { preferencesQuery } from "../../lib/preferences";
 import { searchQuery } from "../../lib/search";
 import type { CommandId } from "../../lib/shortcuts/core";
 import type {
@@ -294,15 +291,11 @@ function Inbox({
   // the name would only repeat what the sidebar says.
   const accountLabelFor =
     merged && accounts.length > 1
-      ? (id: number) => accounts.find((item) => item.id === id)?.label
+      ? (id: number) => accounts.find((item) => item.id === id)?.appearance.name
       : undefined;
   const account = accounts.find((item) => item.id === selectedAccountId);
   const selectedMailboxes = useQuery(mailboxesQuery(selectedAccountId)).data ?? noMailboxes;
-  const labelChoices = useQuery(preferencesQuery).data?.values.labelVisibility;
-  const labels = pickerLabels(
-    selectedMailboxes,
-    labelChoices ? visibilityChoices(labelChoices, selectedAccountId) : noChoices,
-  );
+  const labels = pickerFolders(selectedMailboxes);
   // The color of each row's star comes from the colored-star labels of the row's own account.
   const rowAccounts = [...new Set(entries.map((entry) => entry.accountId))];
   const accountMailboxes = useQueries({
@@ -317,7 +310,7 @@ function Inbox({
   };
   const organizeMutation = useOrganizeMessage();
   const organizeThread = useOrganizeThread();
-  const createLabel = useCreateLabel();
+  const createLabel = useCreateFolder();
   // Not while only unread mail is listed: a conversation that left the list when it was read
   // would hand the selection to the next one, which would be read and vanish in turn.
   useMarkReadOnOpen(selected, Boolean(account?.canOrganize) && !unreadOnly);

@@ -186,15 +186,10 @@ export const commands = {
 	loadPreferences: (options?: InvokeOptions) => __TAURI_INVOKE<PreferencesState_Serialize>("load_preferences", undefined, options),
 	savePreferences: (preferences: Preferences_Deserialize, baseline: Preferences_Deserialize, options?: InvokeOptions) => typedError<null, PreferencesError>(__TAURI_INVOKE("save_preferences", { preferences, baseline }, options)),
 	/**
-	 *  Records the account the person is viewing, so the next launch starts there. An
-	 *  account the engine does not know is refused.
+	 *  Records which account the sidebar is filtered to (`None` is All Accounts), so the next
+	 *  launch starts there. An account the engine does not know is refused.
 	 */
 	setLastViewedAccount: (accountId: number | null, options?: InvokeOptions) => typedError<null, PreferencesError>(__TAURI_INVOKE("set_last_viewed_account", { accountId }, options)),
-	/**
-	 *  Remembers whether an account's sidebar section is folded. An account the engine does
-	 *  not know is refused, except to unfold it, so a removed account's entry can be cleared.
-	 */
-	setAccountCollapsed: (accountId: number, collapsed: boolean, options?: InvokeOptions) => typedError<null, PreferencesError>(__TAURI_INVOKE("set_account_collapsed", { accountId, collapsed }, options)),
 	/**
 	 *  Takes in any edit made to `config.toml` or `shortcuts.toml` since they were last
 	 *  looked at. Cheap when nothing changed: it compares each file's modified time and size.
@@ -205,8 +200,6 @@ export const commands = {
 	 *  This is how a person gets out of a file Hotkey cannot use without editing it by hand.
 	 */
 	resetConfigFile: (file: ConfigFileKind, options?: InvokeOptions) => typedError<null, ConfigFileError>(__TAURI_INVOKE("reset_config_file", { file }, options)),
-	/**  Remembers which of an account's labels the person shows or hides. */
-	setLabelVisibility: (accountId: number, changes: LabelVisibilityChange_Deserialize[], options?: InvokeOptions) => typedError<null, PreferencesError>(__TAURI_INVOKE("set_label_visibility", { accountId, changes }, options)),
 	/**  Remembers whether a folder of an account's label tree is open. */
 	setFolderExpanded: (accountId: number, path: string, expanded: boolean, options?: InvokeOptions) => typedError<null, PreferencesError>(__TAURI_INVOKE("set_folder_expanded", { accountId, path, expanded }, options)),
 	searchMail: (request: SearchRequest_Deserialize, options?: InvokeOptions) => typedError<SearchResponse_Serialize, CommandError>(__TAURI_INVOKE("search_mail", { request }, options)),
@@ -780,28 +773,6 @@ export type IntegrationError = { kind: "installedAppRequired" } | { kind: "start
 /**  The address is not a web link, so it is not handed to the system. */
 { kind: "linkNotOpenable" } | { kind: "browserUnavailable" };
 
-/**  A person's choice to show or hide one label, against the default rule. */
-export type LabelVisibility = {
-	accountId: number,
-	mailboxId: number,
-	shown: boolean,
-};
-
-/**  One label's show or hide choice. `None` returns it to the default rule. */
-export type LabelVisibilityChange = LabelVisibilityChange_Serialize | LabelVisibilityChange_Deserialize;
-
-/**  One label's show or hide choice. `None` returns it to the default rule. */
-export type LabelVisibilityChange_Deserialize = {
-	mailboxId: number,
-	shown?: boolean | null,
-};
-
-/**  One label's show or hide choice. `None` returns it to the default rule. */
-export type LabelVisibilityChange_Serialize = {
-	mailboxId: number,
-	shown: boolean | null,
-};
-
 /**
  *  What the three lanes of the request budget have done: the person's own work,
  *  keeping up with the provider, and downloading history.
@@ -1189,22 +1160,10 @@ export type Preferences_Deserialize = {
 	mailNotifications?: boolean,
 	/**  Download verified official updates silently; installation always requires consent. */
 	automaticUpdateDownloads?: boolean,
-	sidebarLayout?: SidebarLayout,
 	undoWindowSeconds?: number,
 	pollIntervalSeconds?: number,
 	uncertainRecheckSeconds?: number,
 	draftPushDelaySeconds?: number,
-	/**
-	 *  Accounts whose sidebar section is folded, sorted. Machine-local state, never in
-	 *  `config.toml`: only folding or unfolding a section changes it, and saving the
-	 *  settings never does.
-	 */
-	collapsedAccounts?: number[],
-	/**
-	 *  Labels the person chose to show or hide against the default rule.
-	 *  Machine-local state, never in `config.toml`.
-	 */
-	labelVisibility?: LabelVisibility[],
 	/**  Open folders of the label tree. Machine-local state, never in `config.toml`. */
 	expandedFolders?: ExpandedFolder[],
 	/**
@@ -1244,22 +1203,10 @@ export type Preferences_Serialize = {
 	mailNotifications: boolean,
 	/**  Download verified official updates silently; installation always requires consent. */
 	automaticUpdateDownloads: boolean,
-	sidebarLayout: SidebarLayout,
 	undoWindowSeconds: number,
 	pollIntervalSeconds: number,
 	uncertainRecheckSeconds: number,
 	draftPushDelaySeconds: number,
-	/**
-	 *  Accounts whose sidebar section is folded, sorted. Machine-local state, never in
-	 *  `config.toml`: only folding or unfolding a section changes it, and saving the
-	 *  settings never does.
-	 */
-	collapsedAccounts: number[],
-	/**
-	 *  Labels the person chose to show or hide against the default rule.
-	 *  Machine-local state, never in `config.toml`.
-	 */
-	labelVisibility: LabelVisibility[],
 	/**  Open folders of the label tree. Machine-local state, never in `config.toml`. */
 	expandedFolders: ExpandedFolder[],
 	/**
@@ -1423,8 +1370,12 @@ export type SenderLogoRequest = {
 export type ShortcutCommandId = "exitSettings" | "listTop" | "toggleSidebar" | "commands" | "compose" | "settings" | "shortcuts" | "inbox" | "goStarred" | "goSent" | "goDrafts" | "goTrash" | "goSpam" | 
 /**  Moves to the next connected account, wrapping after the last. */
 "switchAccount" | 
-/**  Opens the label picker for the open message. */
-"openLabels" | 
+/**  Shows the mail of every account together. */
+"showAllAccounts" | 
+/**  Shows one account's mail: the first, second and so on in the person's order. */
+"showAccount1" | "showAccount2" | "showAccount3" | "showAccount4" | "showAccount5" | "showAccount6" | "showAccount7" | "showAccount8" | "showAccount9" | 
+/**  Opens the folder picker for the open message. */
+"moveToFolder" | 
 /**  Focuses the search box. */
 "search" | "next" | "previous" | "first" | "last" | "reply" | "replyAll" | "forward" | "star" | "archive" | "trash" | 
 /**  Reports the selected message as spam, or, in Spam, marks it as not spam. */
@@ -1508,9 +1459,6 @@ export type ShortcutsState_Serialize = {
 	config: ShortcutConfig_Serialize,
 	file: ConfigFileStatus_Serialize,
 };
-
-/**  How the sidebar lists mail: one section per account, or every account's folders merged. */
-export type SidebarLayout = "accounts" | "grouped";
 
 export type StatusSnapshot = StatusSnapshot_Serialize | StatusSnapshot_Deserialize;
 

@@ -14,6 +14,17 @@
     --star-purple: light-dark(oklch(0.55 0.19 305), oklch(0.74 0.15 305));
     --star-blue: light-dark(oklch(0.55 0.17 255), oklch(0.74 0.13 250));
     --star-green: light-dark(oklch(0.58 0.15 150), oklch(0.76 0.16 150));
+    /* The account palette. Rust stores the keys; these are their swatches in each theme. */
+    --account-red: light-dark(oklch(0.6 0.2 25), oklch(0.72 0.17 25));
+    --account-blue: light-dark(oklch(0.55 0.17 255), oklch(0.74 0.13 250));
+    --account-green: light-dark(oklch(0.58 0.15 150), oklch(0.76 0.16 150));
+    --account-orange: light-dark(oklch(0.66 0.17 55), oklch(0.78 0.15 58));
+    --account-purple: light-dark(oklch(0.55 0.19 305), oklch(0.74 0.15 305));
+    --account-teal: light-dark(oklch(0.58 0.11 195), oklch(0.76 0.11 195));
+    --account-pink: light-dark(oklch(0.62 0.19 350), oklch(0.76 0.15 350));
+    --account-yellow: light-dark(oklch(0.72 0.16 90), oklch(0.84 0.15 92));
+    --account-indigo: light-dark(oklch(0.5 0.19 280), oklch(0.72 0.14 280));
+    --account-gray: light-dark(oklch(0.55 0.02 260), oklch(0.72 0.02 260));
   }
   [data-star-color="yellow"] {
     color: var(--star-yellow);
@@ -121,44 +132,6 @@
   }
   .label-section {
     margin-top: 18px;
-  }
-  .folder-row {
-    display: flex;
-    align-items: center;
-    padding-left: calc(var(--folder-depth, 0) * 12px);
-  }
-  .folder-row > :last-child {
-    flex: 1;
-    min-width: 0;
-  }
-  .folder-toggle {
-    flex: none;
-    width: 16px;
-    height: 24px;
-    display: grid;
-    place-items: center;
-    padding: 0;
-    border: 0;
-    background: none;
-    color: var(--muted-text);
-  }
-  button.folder-toggle:hover {
-    color: var(--text);
-  }
-  .folder-chevron {
-    transition: transform 120ms ease;
-  }
-  .folder-chevron.open {
-    transform: rotate(90deg);
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .folder-chevron {
-      transition: none;
-    }
-  }
-  .folder-children {
-    margin: 0;
-    padding: 0;
   }
   .label-subheading {
     margin: 14px 0 2px;
@@ -293,83 +266,298 @@
     color: var(--muted-text);
     margin-bottom: 10px;
   }
-  .account-section + .account-section {
-    margin-top: 6px;
+  .account-mark {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
   }
-  .account-header {
-    display: flex;
-    align-items: center;
-    gap: 8px;
+  .account-dot {
+    flex: none;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+  }
+  /* The selector below Compose: one account or all of them. */
+  .sidebar-scope {
+    padding: 0 8px;
+  }
+  .account-selector {
     width: 100%;
-    min-height: 30px;
-    padding: 0 9px;
-    border: 0;
-    background: none;
-    color: var(--text);
-    font-size: 11px;
-    text-align: left;
+    height: 32px;
+    gap: 8px;
+    justify-content: flex-start;
+    border-color: var(--line);
   }
-  .account-header:hover {
-    background: var(--hover);
+  .account-selector > svg:last-child {
+    margin-inline-start: auto;
   }
-  .account-name {
+  .account-selector-name {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    min-width: 0;
+    font-size: 12px;
   }
-  .account-chevron {
+  .account-selector-key {
     margin-inline-start: auto;
-    flex-shrink: 0;
-    color: var(--muted-text);
-    transition: transform 150ms ease;
-  }
-  .account-header[data-panel-open] .account-chevron {
-    transform: rotate(90deg);
-  }
-  .account-sync {
-    display: grid;
-    place-items: center;
-    flex: 0 0 18px;
-    color: var(--muted-text);
-  }
-  .account-sync[data-state="idle"] {
-    color: var(--text);
-  }
-  .account-sync[data-state="error"] {
-    color: var(--destructive);
-  }
-  @media (prefers-reduced-motion: no-preference) {
-    :root:not([data-motion="off"]) .account-sync[data-state="working"] svg {
-      animation: account-sync-spin 1.4s linear infinite;
-    }
-  }
-  @keyframes account-sync-spin {
-    to {
-      transform: rotate(1turn);
-    }
-  }
-  .account-add {
-    margin-top: 8px;
-  }
-  .account-add button {
-    justify-content: flex-start;
-    color: var(--muted-text);
-  }
-  .account-sync-list {
-    list-style: none;
-    margin: 0 0 6px;
-    padding: 8px 9px 0;
-    display: grid;
-    gap: 4px;
+    border: 0;
+    padding: 0;
     font-size: 10px;
     color: var(--muted-text);
   }
-  .account-sync-list li {
+  /* The folders below the fixed rows scroll on their own, fading into the status line. */
+  .sidebar-body {
+    overflow: hidden;
+  }
+  .sidebar-folders {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    padding: 6px 8px 0;
+    border-top: 1px solid var(--line);
+    margin-top: 6px;
+  }
+  .folders-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 2px 4px 9px;
+  }
+  .folders-heading .section-label {
+    margin: 0;
+  }
+  .folders-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding-bottom: 34px;
+    scrollbar-width: none;
+    mask-image: linear-gradient(to bottom, black calc(100% - 38px), transparent);
+  }
+  .folders-scroll::-webkit-scrollbar {
+    display: none;
+  }
+  .folder-row {
+    display: flex;
+    align-items: center;
+    position: relative;
+    padding-left: calc(var(--folder-depth, 0) * 14px);
+  }
+  .folder-row > :last-child {
+    flex: 1;
+    min-width: 0;
+  }
+  .folder-row[data-active] {
+    background: var(--selected);
+  }
+  .folder-toggle {
+    flex: none;
+    width: 28px;
+    height: 34px;
+    display: grid;
+    place-items: center;
+    padding: 0 0 0 9px;
+    border: 0;
+    background: none;
+    color: var(--folder-color, var(--muted-text));
+  }
+  .folder-glyph {
+    color: var(--folder-color);
+    animation: folder-glyph-in 160ms ease;
+  }
+  button.folder-toggle {
+    cursor: default;
+  }
+  .folder-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .folder-collapse {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transition:
+      grid-template-rows 200ms ease,
+      opacity 160ms ease;
+  }
+  .folder-collapse[data-open="true"] {
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+  .folder-collapse > .folder-children {
+    min-height: 0;
+    overflow: hidden;
+    margin: 0;
+    padding: 0;
+  }
+  @keyframes folder-glyph-in {
+    from {
+      opacity: 0;
+      transform: scale(0.85);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .folder-collapse {
+      transition: none;
+    }
+    .folder-glyph {
+      animation: none;
+    }
+  }
+  :root[data-motion="off"] .folder-glyph {
+    animation: none;
+  }
+  button.folder-toggle:hover .folder-glyph {
+    filter: brightness(1.15);
+  }
+  :root[data-motion="off"] .folder-collapse {
+    transition: none;
+  }
+  .new-folder {
+    padding: 0 2px 6px;
+  }
+  .new-folder-fields {
+    display: flex;
+    gap: 6px;
+  }
+  .new-folder input {
+    flex: 1;
+    min-width: 0;
+    height: 28px;
+    padding: 0 8px;
+    font: inherit;
+    font-size: 12px;
+    color: var(--text);
+    background: var(--panel);
+    border: 1px solid var(--line);
+  }
+  .new-folder-account {
+    width: 44px;
+    padding: 0 6px;
+  }
+  .new-folder-error {
+    margin: 4px 0 0;
+    font-size: 10px;
+    color: var(--destructive);
+  }
+  /* The status line above the build label: gray text that gives way to the account list. */
+  .status-footer {
+    position: relative;
+    margin: 0;
+    border: 0;
+    min-width: 0;
+    min-height: 22px;
+    outline: none;
+    font-size: 10px;
+    color: var(--muted-text);
+  }
+  .status-line {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 22px;
+    padding: 0 9px;
+    transition:
+      opacity 160ms ease,
+      transform 160ms ease;
+  }
+  .status-footer {
+    --status-shift: 4px;
+  }
+  .status-line[data-tone="attention"] {
+    color: var(--destructive);
+  }
+  .status-hint {
+    flex: none;
+    opacity: 0.6;
+  }
+  .status-text[data-active="true"] {
+    animation: status-pulse 1.6s ease-in-out infinite;
+  }
+  @keyframes status-pulse {
+    50% {
+      opacity: 0.45;
+    }
+  }
+  .status-list {
+    position: absolute;
+    inset: auto 0 0 0;
+    margin: 0;
+    padding: 0 9px;
+    list-style: none;
+    display: grid;
+    gap: 6px;
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(var(--status-shift));
+    transition:
+      opacity 160ms ease 120ms,
+      transform 160ms ease 120ms,
+      visibility 0s linear 280ms;
+  }
+  .status-list li {
     display: flex;
     align-items: center;
     gap: 8px;
     min-width: 0;
+  }
+  .status-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .status-badge {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--badge, var(--muted-text));
+  }
+  .status-badge:focus-visible {
+    outline: 2px solid var(--text);
+    outline-offset: 2px;
+  }
+  .status-badge[data-standing="synced"] {
+    --badge: light-dark(oklch(0.62 0.15 150), oklch(0.76 0.16 150));
+  }
+  .status-badge[data-standing="syncing"] {
+    --badge: light-dark(oklch(0.7 0.16 70), oklch(0.82 0.15 80));
+  }
+  .status-badge[data-standing="offline"],
+  .status-badge[data-standing="disconnected"] {
+    --badge: var(--muted-text);
+  }
+  .status-badge[data-standing="attention"] {
+    --badge: var(--destructive);
+  }
+  .status-footer:hover .status-line,
+  .status-footer:focus-within .status-line {
+    opacity: 0;
+    transform: translateY(calc(var(--status-shift) * -1));
+  }
+  .status-footer:hover .status-list,
+  .status-footer:focus-within .status-list {
+    opacity: 1;
+    visibility: visible;
+    transform: none;
+    transition-delay: 0s;
+  }
+  :root[data-motion="off"] .status-text,
+  :root[data-motion="off"] .status-line,
+  :root[data-motion="off"] .status-list {
+    animation: none;
+    transition: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .status-text[data-active="true"] {
+      animation: none;
+    }
+    .status-footer {
+      --status-shift: 0px;
+    }
   }
   .nav-note-inline {
     margin-inline-start: auto;

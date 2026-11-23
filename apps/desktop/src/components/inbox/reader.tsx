@@ -110,7 +110,7 @@ export function MessageReader({
     : "";
   const describedBy = (reason: string | undefined) => (reason ? ACTION_NOTE_ID : undefined);
   useEffect(() =>
-    shortcuts.register("openLabels", {
+    shortcuts.register("moveToFolder", {
       run: () => setLabelsOpen(true),
       unavailable: message ? labelPickerUnavailable : "No message is selected.",
     }),

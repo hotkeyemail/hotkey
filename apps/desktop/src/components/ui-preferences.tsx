@@ -10,7 +10,6 @@ import {
   updatePreferences,
   useSavePreferences,
 } from "../lib/preferences";
-import type { SidebarLayout } from "../lib/sidebar";
 import type { PreferencesState_Serialize as PreferencesState } from "../lib/tauri/generated/bindings";
 import { syncWindowTheme } from "../lib/window";
 
@@ -31,8 +30,6 @@ type UiPreferences = {
   /** Whether the sync inspector shows. Debug builds only. */
   syncInspector: boolean;
   setSyncInspector: (value: boolean) => void;
-  sidebarLayout: SidebarLayout;
-  setSidebarLayout: (layout: SidebarLayout) => void;
   motion: boolean;
   setMotion: (value: boolean) => void;
   overlay: Overlay;
@@ -78,8 +75,6 @@ export function UiPreferencesProvider({ children }: { children: ReactNode }) {
         setDeveloperMetrics: (performanceMetrics) => update({ performanceMetrics }),
         syncInspector: debugBuild && preferences.syncInspector,
         setSyncInspector: (syncInspector) => update({ syncInspector }),
-        sidebarLayout: preferences.sidebarLayout,
-        setSidebarLayout: (sidebarLayout) => update({ sidebarLayout }),
         motion: preferences.animations,
         setMotion: (animations) => update({ animations }),
         overlay,

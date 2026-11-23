@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  accountNumberOf,
   actionCatalog,
   applicable,
   bindingProblem,
@@ -227,6 +228,23 @@ describe("layout-aware normalization", () => {
     expect(eventStroke(event("Dead"), true)).toBeNull();
     expect(eventStroke(event("œ", { altKey: true }), true)).toBeNull();
     expect(eventStroke({ ...event("@"), getModifierState: () => true }, false)).toBeNull();
+  });
+  test("Option or Alt with a digit resolves by the physical key, nothing else with Option does", () => {
+    const alt = (key: string, code: string, extra = {}) =>
+      eventStroke({ ...event(key, { altKey: true, ...extra }), code }, true);
+    expect(alt("¡", "Digit1")).toBe("Alt+1");
+    expect(alt("º", "Digit0")).toBe("Alt+0");
+    expect(alt("¡", "Digit1", { shiftKey: true })).toBeNull();
+    expect(alt("¡", "Digit1", { metaKey: true })).toBeNull();
+    expect(alt("å", "KeyA")).toBeNull();
+  });
+  test("account numbers bind to Alt and digits only for the account commands", () => {
+    const show = catalog.find((command) => command.id === "showAccount2");
+    const compose = catalog.find((command) => command.id === "compose");
+    expect(show && bindingProblem("Alt+2", show)).toBeNull();
+    expect(compose && bindingProblem("Alt+2", compose)).not.toBeNull();
+    expect(accountNumberOf("showAccount9")).toBe(9);
+    expect(accountNumberOf("compose")).toBeUndefined();
   });
   test("labels distinguish combinations and sequences", () => {
     expect(formatBinding("g i")).toBe("G then I");

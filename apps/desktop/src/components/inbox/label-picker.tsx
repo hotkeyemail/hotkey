@@ -1,7 +1,7 @@
 import { Button, Dialog } from "@hotkey/ui";
 import { type FormEvent, useState } from "react";
+import { MAX_FOLDER_NAME_LENGTH } from "../../lib/folder-actions";
 import { searchBy } from "../../lib/folders";
-import { MAX_LABEL_NAME_LENGTH } from "../../lib/labels";
 import type { Mailbox_Serialize } from "../../lib/tauri/generated/bindings";
 
 type LabelPickerProps = {
@@ -139,7 +139,7 @@ export function LabelPicker({
         <input
           id="new-label-name"
           value={newName}
-          maxLength={MAX_LABEL_NAME_LENGTH}
+          maxLength={MAX_FOLDER_NAME_LENGTH}
           placeholder="New label"
           autoComplete="off"
           aria-describedby={createError ? "new-label-error" : undefined}
