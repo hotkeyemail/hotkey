@@ -544,7 +544,7 @@
   .message-row:hover {
     background: color-mix(in oklch, var(--hover) 60%, transparent);
   }
-  /* The open conversation is a gentle tint and a soft edge, not a hard highlight. */
+  /* The open conversation is a gentle tint and a soft full-height edge. */
   .message-row[aria-selected="true"] {
     background: color-mix(in oklch, var(--selected) 55%, transparent);
   }
@@ -552,8 +552,8 @@
     content: "";
     position: absolute;
     left: 0;
-    top: 12px;
-    bottom: 12px;
+    top: 0;
+    bottom: 0;
     width: 2px;
     background: var(--ring);
     opacity: 0;
