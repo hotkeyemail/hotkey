@@ -1,6 +1,10 @@
 import { Button, Dialog } from "@hotkey/ui";
 import { type FormEvent, useState } from "react";
-import { MAX_FOLDER_NAME_LENGTH } from "../../lib/folder-actions";
+import {
+  type FolderChoice,
+  type FolderCreation,
+  MAX_FOLDER_NAME_LENGTH,
+} from "../../lib/folder-actions";
 import { searchBy } from "../../lib/folders";
 import type { Mailbox_Serialize } from "../../lib/tauri/generated/bindings";
 
@@ -10,9 +14,9 @@ type FolderPickerProps = {
   /** Rust is still recording the last change; moving waits for it. */
   busy: boolean;
   /** Moves the conversation into the folder. */
-  onMove: (folder: Mailbox_Serialize) => void;
-  /** Creates a folder and moves the message into it. Resolves to an error message, or null. */
-  onCreate: (name: string) => Promise<string | null>;
+  onMove: (folder: FolderChoice) => Promise<boolean>;
+  /** Creates a folder, waits for movement, and retains the created ID on a move failure. */
+  onCreate: (name: string) => Promise<FolderCreation>;
   onClose: () => void;
 };
 
@@ -23,53 +27,82 @@ type FolderPickerProps = {
  */
 export function FolderPicker({ folders, busy, onMove, onCreate, onClose }: FolderPickerProps) {
   const [filter, setFilter] = useState("");
-  const shown = searchBy(folders, filter, (folder) => folder.name);
+  const [createdFolder, setCreatedFolder] = useState<FolderChoice | null>(null);
+  const choices =
+    createdFolder && !folders.some((folder) => folder.id === createdFolder.id)
+      ? [...folders, createdFolder]
+      : folders;
+  const shown = searchBy(choices, filter, (folder) => folder.name);
   const [newName, setNewName] = useState("");
   const [creating, setCreating] = useState(false);
+  const [moving, setMoving] = useState(false);
+  const pending = busy || creating || moving;
   const [createError, setCreateError] = useState<string | null>(null);
 
   async function createFolder(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (creating || newName.trim() === "") {
+    if (pending || newName.trim() === "") {
       return;
     }
     setCreating(true);
     setCreateError(null);
-    const failure = await onCreate(newName);
+    const result = await onCreate(newName);
     setCreating(false);
-    setCreateError(failure);
-    if (failure === null) {
+    setCreateError(result.error);
+    setCreatedFolder(result.folder);
+    if (result.error === null) {
       onClose();
     }
   }
 
+  async function moveFolder(folder: FolderChoice) {
+    if (pending) {
+      return;
+    }
+    setMoving(true);
+    const moved = await onMove(folder);
+    setMoving(false);
+    if (moved) {
+      onClose();
+    } else {
+      setCreateError("The conversation could not be moved. Try again.");
+    }
+  }
+
   return (
-    <Dialog open title="Move to folder" onClose={onClose} className="label-dialog">
-      {folders.length > 0 && (
+    <Dialog
+      open
+      title="Move to folder"
+      onClose={() => {
+        if (!pending) {
+          onClose();
+        }
+      }}
+      className="label-dialog"
+    >
+      {choices.length > 0 && (
         <input
           className="label-filter"
           value={filter}
+          disabled={pending}
           placeholder="Find a folder"
           aria-label="Find a folder"
           autoComplete="off"
           onChange={(event) => setFilter(event.target.value)}
         />
       )}
-      {folders.length === 0 && <p className="label-empty">This account has no folders yet.</p>}
-      {folders.length > 0 && shown.length === 0 && (
+      {choices.length === 0 && <p className="label-empty">This account has no folders yet.</p>}
+      {choices.length > 0 && shown.length === 0 && (
         <p className="label-empty">No folder matches.</p>
       )}
-      <ul className="label-list" aria-busy={busy} aria-label="Folders to move to">
+      <ul className="label-list" aria-busy={pending} aria-label="Folders to move to">
         {shown.map((folder) => (
           <li key={folder.id}>
             <button
               type="button"
               className="label-move"
-              disabled={busy}
-              onClick={() => {
-                onMove(folder);
-                onClose();
-              }}
+              disabled={pending}
+              onClick={() => void moveFolder(folder)}
             >
               {folder.name}
             </button>
@@ -83,6 +116,7 @@ export function FolderPicker({ folders, busy, onMove, onCreate, onClose }: Folde
         <input
           id="new-folder-name"
           value={newName}
+          disabled={pending}
           maxLength={MAX_FOLDER_NAME_LENGTH}
           placeholder="New folder"
           autoComplete="off"
@@ -93,7 +127,7 @@ export function FolderPicker({ folders, busy, onMove, onCreate, onClose }: Folde
           type="submit"
           variant="outline"
           size="sm"
-          disabled={creating || busy || newName.trim() === ""}
+          disabled={pending || newName.trim() === ""}
         >
           {creating ? "Creating…" : "Create and move"}
         </Button>

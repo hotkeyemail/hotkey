@@ -188,3 +188,26 @@ test("retrying a partial folder deletion skips already-absent children and finis
   expect([...deleted]).toEqual([3, 2, 1]);
   client.clear();
 });
+
+test("creating a folder waits for the move and retains its ID after a refused move", async () => {
+  const { createAndMoveFolder } = await import("./index");
+  let finishMove!: (value: boolean) => void;
+  const move = new Promise<boolean>((resolve) => {
+    finishMove = resolve;
+  });
+  let settled = false;
+  const pending = createAndMoveFolder(
+    " Receipts ",
+    async () => 42,
+    async () => move,
+  ).then((result) => {
+    settled = true;
+    return result;
+  });
+  await Promise.resolve();
+  expect(settled).toBe(false);
+  finishMove(false);
+  const result = await pending;
+  expect(result.folder).toEqual({ id: 42, name: "Receipts" });
+  expect(result.error).toContain("conversation could not be moved");
+});

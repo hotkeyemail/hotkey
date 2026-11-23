@@ -4,7 +4,7 @@ import {
   useMutation,
   useQueryClient,
 } from "@tanstack/react-query";
-import { DesktopRequestError, describeCommandError } from "../error";
+import { DesktopRequestError, describeCommandError, describeError } from "../error";
 import { type FolderNode, folderAndDescendants } from "../folders";
 import { mailKeys } from "../mail";
 import { type AccountStatus, commands } from "../tauri/generated/bindings";
@@ -169,4 +169,32 @@ export function deleteFolderTreeMutation(
 
 export function useDeleteFolderTree() {
   return useMutation(deleteFolderTreeMutation(useQueryClient()));
+}
+
+export type FolderChoice = { id: number; name: string };
+export type FolderCreation = { folder: FolderChoice | null; error: string | null };
+
+/** Retains a created folder for retry if the subsequent conversation move is refused. */
+export async function createAndMoveFolder(
+  name: string,
+  create: (name: string) => Promise<number>,
+  move: (folder: FolderChoice) => Promise<boolean>,
+): Promise<FolderCreation> {
+  let folder: FolderChoice;
+  try {
+    folder = { id: await create(name), name: name.trim() };
+  } catch (error) {
+    return { folder: null, error: describeError(error) };
+  }
+  try {
+    if (await move(folder)) {
+      return { folder, error: null };
+    }
+  } catch {
+    // The folder was acknowledged even if the move's transport result is unavailable.
+  }
+  return {
+    folder,
+    error: `Created ${folder.name}, but the conversation could not be moved. Select the folder to try again.`,
+  };
 }

@@ -17,7 +17,7 @@ import {
   useOrganizeThread,
 } from "../../lib/conversations";
 import { describeError } from "../../lib/error";
-import { useCreateFolder } from "../../lib/folder-actions";
+import { createAndMoveFolder, useCreateFolder } from "../../lib/folder-actions";
 import {
   categoryTitles,
   type FolderCategory,
@@ -379,9 +379,9 @@ function Inbox({
 
   // Changes apply to the whole conversation. Rust records one operation per message it
   // touches, and the single Undo below sends all of their undos.
-  async function organizeSelected(change: Change, summary: string) {
+  async function organizeSelected(change: Change, summary: string): Promise<boolean> {
     if (!selected) {
-      return;
+      return false;
     }
     // A conversation that leaves the inbox hands the selection to its neighbor
     // instead of letting it jump back to the top of the list.
@@ -393,7 +393,7 @@ function Inbox({
       change,
     });
     if (outcome?.kind !== "recorded") {
-      return;
+      return outcome?.kind === "unchanged";
     }
     setLastChange({ summary, undo: outcome.undo, threadKey: selected.key });
     const viewedFolder = viewedMoveFolder(
@@ -412,6 +412,7 @@ function Inbox({
     if (leftView && neighbor) {
       setSelectedKey(neighbor.key);
     }
+    return true;
   }
 
   async function undoLastChange() {
@@ -463,22 +464,20 @@ function Inbox({
     );
   };
   // Creates a label for the open message's account and puts it on that message, so the
-  // person's intent ("a new label for this one") takes one step. Resolves to an error
-  // message, or null on success.
-  const createFolderFor = async (name: string): Promise<string | null> => {
-    try {
-      const mailboxId = await createFolder.mutateAsync({ accountId: selectedAccountId, name });
-      moveToFolder({ id: mailboxId, name: name.trim() });
-      return null;
-    } catch (error) {
-      return describeError(error);
-    }
-  };
-  const moveToFolder = (folder: Pick<Mailbox_Serialize, "id" | "name">) =>
-    void organizeSelected(
+  // person's intent ("a new label for this one") takes one step. A refused move keeps
+  // the created folder available in the picker for another attempt.
+  const createFolderFor = (name: string) =>
+    createAndMoveFolder(
+      name,
+      (folderName) => createFolder.mutateAsync({ accountId: selectedAccountId, name: folderName }),
+      moveToFolder,
+    );
+  function moveToFolder(folder: Pick<Mailbox_Serialize, "id" | "name">): Promise<boolean> {
+    return organizeSelected(
       { kind: "moveToMailbox", mailboxId: folder.id },
       `Moved to ${folder.name}`,
     );
+  }
   const reply = async (mode: ReplyMode) => {
     if (!message) {
       return;

@@ -13,6 +13,7 @@ import {
   TrashIcon as Trash2,
 } from "@hotkey/ui/icons";
 import { useEffect, useState } from "react";
+import type { FolderChoice, FolderCreation } from "../../lib/folder-actions";
 import type { CommandId } from "../../lib/shortcuts/core";
 import type {
   Mailbox_Serialize,
@@ -56,11 +57,11 @@ type ReaderProps = {
   /** Why reporting spam is disabled, if it is. */
   spamUnavailable: string | undefined;
   /** Creates a folder, resolving to an error message or null once it is created and moved to. */
-  createFolder: (name: string) => Promise<string | null>;
+  createFolder: (name: string) => Promise<FolderCreation>;
   toggleRead: () => void;
   toggleStar: () => void;
   /** Moves the conversation into the folder. */
-  moveToFolder: (folder: Mailbox_Serialize) => void;
+  moveToFolder: (folder: FolderChoice) => Promise<boolean>;
   reply: (mode: ReplyMode) => void;
   openCommands: () => void;
 };
