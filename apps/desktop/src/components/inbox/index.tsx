@@ -614,7 +614,7 @@ function Inbox({
         title={title}
         look={titleLook}
         accounts={accounts}
-        scope={accountScope}
+        scope={merged ? accountScope : { kind: "account", accountId }}
         singleAccount={!merged}
         account={merged ? { label: "All accounts" } : account}
         entries={entries}

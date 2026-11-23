@@ -37,7 +37,7 @@ import type {
   ReplyMode,
 } from "../../lib/tauri/generated/bindings";
 import { observeUpdateRestart } from "../../lib/updater";
-import { readViewedAccount } from "../../lib/viewed-account";
+import { readViewedAccount, resolveAccountId } from "../../lib/viewed-account";
 import { useUiPreferences } from "../ui-preferences";
 
 const appRoute = getRouteApi("/_app");
@@ -119,12 +119,17 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
     accounts.map((item) => item.id),
     ui.stored.values.lastViewedAccountId,
   );
+  const namedAccountId = appRoute.useSearch().account;
   const viewedAccountId =
-    appRoute.useSearch().account ??
-    (accountScope.kind === "account" ? accountScope.accountId : null) ??
-    readViewedAccount(queryClient) ??
-    accounts[0]?.id ??
-    null;
+    resolveAccountId(
+      accounts.map((account) => account.id),
+      accounts.some((account) => account.id === namedAccountId)
+        ? namedAccountId
+        : accountScope.kind === "account"
+          ? accountScope.accountId
+          : undefined,
+      readViewedAccount(queryClient),
+    ) ?? null;
   const [composer, setComposer] = useState<ComposerSnapshot | null>(null);
   const [tracked, setTracked] = useState<TrackedMessage | null>(null);
 
