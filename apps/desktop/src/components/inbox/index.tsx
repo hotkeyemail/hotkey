@@ -40,6 +40,7 @@ import type {
 import { useComposerControls } from "../composer/provider";
 import { useShortcuts } from "../shortcuts/provider";
 import { useUiPreferences } from "../ui-preferences";
+import { DEFAULT_LIST_WIDTH, ListResizeHandle } from "./list-resize-handle";
 import { Mailbox } from "./mailbox";
 import { type ListMove, rowAfterMove } from "./presentation";
 import { MessageReader } from "./reader";
@@ -219,6 +220,7 @@ function Inbox({
   const page = loadedListing ?? emptyListing;
   usePrefetchSenderLogos(page.entries);
   const [actionError, setActionError] = useState("");
+  const [listWidth, setListWidth] = useState(DEFAULT_LIST_WIDTH);
   const shortcuts = useShortcuts();
   const navigate = Route.useNavigate();
   // A failed refresh keeps the last page visible and explains why it is not newer.
@@ -573,7 +575,7 @@ function Inbox({
       });
   });
   return (
-    <main className="workspace">
+    <main className="workspace" style={{ gridTemplateColumns: `${listWidth}px minmax(0, 1fr)` }}>
       {actionError && <p role="alert">{actionError}</p>}
       {refreshError && (
         <p role="alert">
@@ -604,6 +606,7 @@ function Inbox({
         </div>
       )}
       <Mailbox
+        resizeHandle={<ListResizeHandle width={listWidth} onResize={setListWidth} />}
         page={page}
         title={title}
         look={titleLook}

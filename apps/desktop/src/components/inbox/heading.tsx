@@ -13,8 +13,6 @@ type MailboxHeadingProps = {
   look: TitleLook | undefined;
   accounts: Account[];
   scope: AccountScope;
-  /** Whether the list is of one account, so the heading can say which. */
-  singleAccount: boolean;
 };
 
 /**
@@ -27,9 +25,8 @@ export function MailboxHeading({
   look,
   accounts,
   scope,
-  singleAccount,
 }: MailboxHeadingProps) {
-  const showCrumb = singleAccount && accounts.length > 1 && scope.kind === "account";
+  const showCrumb = accounts.length > 1;
   return (
     <div className="mailbox-heading-main">
       {showCrumb && (

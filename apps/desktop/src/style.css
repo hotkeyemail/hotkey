@@ -506,6 +506,7 @@
     min-width: 0;
   }
   .mailbox {
+    position: relative;
     display: flex;
     flex-direction: column;
     min-height: 0;
@@ -2307,6 +2308,10 @@
   .account-crumb[data-popup-open] {
     color: var(--text);
     background: var(--hover);
+  }
+  .account-crumb .account-selector-name,
+  .account-crumb .account-selector-chevron {
+    display: none;
   }
   .mailbox-crumb-slash {
     color: var(--subtle);

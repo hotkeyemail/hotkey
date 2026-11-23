@@ -66,6 +66,8 @@ type MailboxProps = {
   showMoreResults: () => void;
   setSelectedKey: (key: string) => void;
   searchRef: React.RefObject<HTMLInputElement | null>;
+  /** The drag edge that resizes the list. */
+  resizeHandle: React.ReactNode;
 };
 export function Mailbox({
   page,
@@ -92,6 +94,7 @@ export function Mailbox({
   showMoreResults,
   setSelectedKey,
   searchRef,
+  resizeHandle,
 }: MailboxProps) {
   const shortcuts = useShortcuts();
   const older = useLoadOlderNearEnd(loadOlder, entries.length);
@@ -108,6 +111,7 @@ export function Mailbox({
   });
   return (
     <section className="mailbox" aria-label={title}>
+      {resizeHandle}
       <header className="mailbox-heading" data-tauri-drag-region="deep">
         <MailboxHeading
           title={title}
@@ -115,7 +119,6 @@ export function Mailbox({
           look={look}
           accounts={accounts}
           scope={scope}
-          singleAccount={singleAccount}
         />
         <p className="sr-only">{account?.label ?? "Your workspace"}</p>
       </header>
