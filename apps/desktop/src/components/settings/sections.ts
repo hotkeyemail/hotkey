@@ -1,5 +1,4 @@
 import {
-  ArchiveIcon as Archive,
   InfoIcon as Info,
   KeyboardIcon as Keyboard,
   PaletteIcon as Palette,
@@ -12,7 +11,6 @@ import {
 export type Section =
   | "general"
   | "accounts"
-  | "mailChanges"
   | "appearance"
   | "shortcuts"
   | "privacy"
@@ -30,12 +28,6 @@ export const sections = [
     name: "Accounts",
     icon: UserRound,
     description: "Connected mail accounts.",
-  },
-  {
-    id: "mailChanges",
-    name: "Mail changes",
-    icon: Archive,
-    description: "What Hotkey has sent to your providers: undo, retry or discard.",
   },
   {
     id: "appearance",

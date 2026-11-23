@@ -8,27 +8,22 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@hotkey/ui";
-import { ChevronLeftIcon, GripIcon, UserAddIcon, UserUnfollowIcon } from "@hotkey/ui/icons";
-import { useQuery } from "@tanstack/react-query";
+import { GripIcon, TrashIcon, UserAddIcon } from "@hotkey/ui/icons";
 import { getRouteApi } from "@tanstack/react-router";
-import { useId, useState } from "react";
+import { useState } from "react";
 import {
-  accountStatsQuery,
   isValidAccountName,
   MAX_ACCOUNT_NAME_CHARS,
   useReorderAccounts,
   useSetAccountAppearance,
 } from "../../lib/account-profile";
-import { describeAgo, describeCount, describeMoment } from "../../lib/account-profile/format";
 import type { AccountStanding } from "../../lib/account-standing";
 import { describeError } from "../../lib/error";
 import { useAccountStatus, useAccounts, useConnectAccount } from "../../lib/mail";
 import { type SortableHandleProps, useSortableList } from "../../lib/sortable";
-import { syncSnapshotQuery } from "../../lib/sync";
 import type { Account, AccountStatus } from "../../lib/tauri/generated/bindings";
 import { AccountIconPicker } from "../accounts/icon-picker";
 import { AccountStatusText } from "../accounts/status-text";
-import { useClock } from "../sidebar/use-clock";
 import { useAccountStandings } from "../sidebar/use-standings";
 import { useUiPreferences } from "../ui-preferences";
 import { type AccountAction, AccountActionDialog } from "./remove-account";
@@ -93,10 +88,8 @@ type AccountCardProps = {
 };
 
 function AccountCard({ account, status, standing, handle }: AccountCardProps) {
-  const [detailsOpen, setDetailsOpen] = useState(false);
   const [pendingAction, setPendingAction] = useState<AccountAction | null>(null);
   const navigate = Route.useNavigate();
-  const detailsId = useId();
   const connect = useConnectAccount();
   const save = useSetAccountAppearance();
   const pending = connect.isPending;
@@ -129,7 +122,7 @@ function AccountCard({ account, status, standing, handle }: AccountCardProps) {
 
   return (
     <>
-      <div className="account-card" data-open={detailsOpen || undefined}>
+      <div className="account-card">
         <div className="account-card-row">
           <button
             type="button"
@@ -168,8 +161,10 @@ function AccountCard({ account, status, standing, handle }: AccountCardProps) {
                 <EditableInput className="account-name-input" aria-label={`Name of ${name}`} />
               </EditableArea>
             </Editable>
-            <small>{status.email}</small>
-            <AccountStatusText standing={standing} />
+            <span className="account-address-status">
+              <small>{status.email}</small>
+              <AccountStatusText standing={standing} />
+            </span>
           </span>
           <div className="account-card-actions">
             <Button
@@ -198,21 +193,11 @@ function AccountCard({ account, status, standing, handle }: AccountCardProps) {
                   />
                 }
               >
-                <UserUnfollowIcon />
+                <TrashIcon />
               </TooltipTrigger>
               <TooltipContent side="top">Remove account</TooltipContent>
             </Tooltip>
           </div>
-          <button
-            type="button"
-            className="account-chevron"
-            aria-expanded={detailsOpen}
-            aria-controls={detailsId}
-            aria-label={`${detailsOpen ? "Hide" : "Show"} details of ${name}`}
-            onClick={() => setDetailsOpen(!detailsOpen)}
-          >
-            <ChevronLeftIcon size={14} />
-          </button>
         </div>
         {(connect.error || save.error) && (
           <p role="alert">{describeError(connect.error ?? save.error)}</p>
@@ -220,61 +205,10 @@ function AccountCard({ account, status, standing, handle }: AccountCardProps) {
         {status.remoteRevocationPending && (
           <p className="account-note">Google has not confirmed access was revoked.</p>
         )}
-        <div className="account-details-collapse" data-open={detailsOpen}>
-          <div id={detailsId} className="account-details" inert={!detailsOpen}>
-            {detailsOpen && <AccountDetails account={account} status={status} />}
-          </div>
-        </div>
       </div>
       {pendingAction && (
         <AccountActionDialog account={status} action={pendingAction} onClose={finishAction} />
       )}
     </>
-  );
-}
-
-/** Facts about one account and what its stored mail adds up to. */
-function AccountDetails({ account, status }: { account: Account; status: AccountStatus }) {
-  const now = useClock();
-  const stats = useQuery(accountStatsQuery(account.id));
-  const snapshot = useQuery(syncSnapshotQuery(account.id));
-  // Counts are of mail on this device: complete only once the whole history has arrived.
-  const complete = snapshot.data?.coverage === "complete";
-  return (
-    <div className="account-facts">
-      <dl>
-        <div>
-          <dt>Provider</dt>
-          <dd>{account.providerLabel === "Gmail" ? "Google (Gmail)" : account.providerLabel}</dd>
-        </div>
-        {status.connectedAt && (
-          <div>
-            <dt>Connected</dt>
-            <dd title={describeMoment(status.connectedAt)}>
-              {describeAgo(status.connectedAt, now)}
-            </dd>
-          </div>
-        )}
-      </dl>
-      {stats.data && (
-        <ul className="account-stats" aria-label="Mail on this device">
-          <li>
-            <strong>{describeCount(stats.data.received, complete)}</strong>
-            <span>received</span>
-          </li>
-          <li>
-            <strong>{describeCount(stats.data.sent, complete)}</strong>
-            <span>sent</span>
-          </li>
-          <li>
-            <strong>{describeCount(stats.data.spamCaught, complete)}</strong>
-            <span>
-              spam caught by {account.providerLabel === "Gmail" ? "Google" : "your provider"}
-            </span>
-          </li>
-        </ul>
-      )}
-      {stats.isError && <p role="alert">{describeError(stats.error)}</p>}
-    </div>
   );
 }

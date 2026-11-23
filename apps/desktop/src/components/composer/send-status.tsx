@@ -1,6 +1,5 @@
 import { Button } from "@hotkey/ui";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { outgoingQuery, secondsUntilSend, sendNoticeMilliseconds } from "../../lib/outgoing";
 import type { OutgoingMessage } from "../../lib/tauri/generated/bindings";
@@ -84,15 +83,6 @@ function FollowedMessage({ accountId, queued }: { accountId: number; queued: Out
         <Button variant="ghost" size="sm" disabled={undoing} onClick={() => void undo()}>
           Undo
         </Button>
-      )}
-      {(entry.state === "failed" || entry.state === "uncertain") && (
-        <Link
-          className="send-status-link"
-          to="/settings"
-          search={{ section: "mailChanges", account: accountId }}
-        >
-          Review in Mail changes
-        </Link>
       )}
       <Button variant="ghost" size="sm" onClick={controls.stopTracking}>
         Dismiss

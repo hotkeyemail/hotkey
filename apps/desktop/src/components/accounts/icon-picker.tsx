@@ -1,6 +1,5 @@
 import { Popover, PopoverContent, PopoverTrigger } from "@hotkey/ui";
-import { SearchIcon } from "@hotkey/ui/icons";
-import { type ReactNode, useRef, useState } from "react";
+import { useState } from "react";
 import {
   accountColorName,
   accountColors,
@@ -22,13 +21,9 @@ type AccountIconPickerProps = {
   /** The tile's accessible name. */
   label: string;
   disabled?: boolean;
-  children?: ReactNode;
 };
 
-/**
- * The account's icon as a small square. Clicking it opens a popover of icons; choosing one opens
- * a second popover, anchored to the same square, with the colors; choosing a color applies both.
- */
+/** Keeps the icon grid open while a color popover is anchored above the selected icon. */
 export function AccountIconPicker({
   appearance,
   providerLabel,
@@ -36,108 +31,84 @@ export function AccountIconPicker({
   label,
   disabled = false,
 }: AccountIconPickerProps) {
-  const tile = useRef<HTMLButtonElement>(null);
-  const [stage, setStage] = useState<"closed" | "icons" | "colors">("closed");
-  const [icon, setIcon] = useState<AccountIcon>(appearance.icon);
-  const [filter, setFilter] = useState("");
-  const shown = accountIcons.filter((item) =>
-    accountIconName(item).toLowerCase().includes(filter.trim().toLowerCase()),
-  );
-
-  function chooseIcon(next: AccountIcon) {
-    setIcon(next);
-    setStage("colors");
-  }
+  const [open, setOpen] = useState(false);
+  const [selectedIcon, setSelectedIcon] = useState<AccountIcon | null>(null);
 
   return (
-    <>
-      <Popover
-        open={stage === "icons"}
-        onOpenChange={(open) => {
-          setFilter("");
-          setStage(open ? "icons" : "closed");
-        }}
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) {
+          setSelectedIcon(null);
+        }
+      }}
+    >
+      <PopoverTrigger
+        disabled={disabled}
+        className="account-tile"
+        aria-label={label}
+        render={<button type="button" />}
       >
-        <PopoverTrigger
-          ref={tile}
-          disabled={disabled}
-          className="account-tile"
-          aria-label={label}
-          render={<button type="button" />}
-        >
-          <AccountMark appearance={appearance} providerLabel={providerLabel} size={16} />
-        </PopoverTrigger>
-        <PopoverContent align="start" className="icon-popover">
-          <div className="identity-picker-search">
-            <SearchIcon size={14} />
-            <input
-              value={filter}
-              placeholder="Filter…"
-              aria-label="Filter icons"
-              autoComplete="off"
-              onChange={(event) => setFilter(event.target.value)}
-              onKeyDown={(event) => {
-                const first = shown[0];
-                if (event.key === "Enter" && first) {
-                  event.preventDefault();
-                  chooseIcon(first);
-                }
-              }}
-            />
-          </div>
-          <ul className="identity-grid" aria-label="Icons">
-            {shown.map((item) => (
-              <li key={item}>
-                <button
-                  type="button"
+        <AccountMark appearance={appearance} providerLabel={providerLabel} size={16} />
+      </PopoverTrigger>
+      <PopoverContent align="start" className="icon-popover" aria-label="Choose an account icon">
+        <ul className="identity-grid" aria-label="Icons">
+          {accountIcons.map((icon) => (
+            <li key={icon}>
+              <Popover
+                open={selectedIcon === icon}
+                onOpenChange={(next) => setSelectedIcon(next ? icon : null)}
+              >
+                <PopoverTrigger
                   className="identity-cell"
-                  aria-label={accountIconName(item)}
-                  title={accountIconName(item)}
-                  aria-pressed={appearance.icon === item}
-                  onClick={() => chooseIcon(item)}
+                  aria-label={accountIconName(icon)}
+                  title={accountIconName(icon)}
+                  aria-pressed={appearance.icon === icon}
+                  render={<button type="button" />}
                 >
                   <AccountMark
-                    appearance={{ ...appearance, icon: item }}
+                    appearance={{ ...appearance, icon }}
                     providerLabel={providerLabel}
+                    size={24}
                   />
-                </button>
-              </li>
-            ))}
-          </ul>
-          {shown.length === 0 && <p className="identity-none">No icon matches.</p>}
-        </PopoverContent>
-      </Popover>
-      <Popover
-        open={stage === "colors"}
-        onOpenChange={(open) => setStage(open ? "colors" : "closed")}
-      >
-        <PopoverContent align="start" anchor={tile} className="icon-popover">
-          <p className="identity-picker-title">Color for {accountIconName(icon)}</p>
-          <ul className="identity-grid" aria-label="Colors">
-            {accountColors.map((item) => (
-              <li key={item}>
-                <button
-                  type="button"
-                  className="identity-cell"
-                  aria-label={accountColorName(item)}
-                  title={accountColorName(item)}
-                  aria-pressed={appearance.color === item && appearance.icon === icon}
-                  onClick={() => {
-                    setStage("closed");
-                    onChange({ icon, color: item });
-                  }}
+                </PopoverTrigger>
+                <PopoverContent
+                  side="top"
+                  align="center"
+                  className="color-popover"
+                  aria-label={`Color for ${accountIconName(icon)}`}
                 >
-                  <AccountMark
-                    appearance={{ ...appearance, icon, color: item }}
-                    providerLabel={providerLabel}
-                    size={18}
-                  />
-                </button>
-              </li>
-            ))}
-          </ul>
-        </PopoverContent>
-      </Popover>
-    </>
+                  <ul className="identity-grid" aria-label="Colors">
+                    {accountColors.map((color) => (
+                      <li key={color}>
+                        <button
+                          type="button"
+                          className="identity-cell"
+                          aria-label={accountColorName(color)}
+                          title={accountColorName(color)}
+                          aria-pressed={appearance.color === color && appearance.icon === icon}
+                          onClick={() => {
+                            onChange({ icon, color });
+                            setSelectedIcon(null);
+                            setOpen(false);
+                          }}
+                        >
+                          <AccountMark
+                            appearance={{ ...appearance, icon, color }}
+                            providerLabel={providerLabel}
+                            size={24}
+                          />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </PopoverContent>
+              </Popover>
+            </li>
+          ))}
+        </ul>
+      </PopoverContent>
+    </Popover>
   );
 }

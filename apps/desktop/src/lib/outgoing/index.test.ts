@@ -134,7 +134,7 @@ test("a transport failure still re-reads the queue and never invites repeating t
   unsubscribe();
 
   expect(failure).toBeInstanceOf(DesktopTransportError);
-  expect(describeOutgoingError(failure)).toContain("Check Mail changes");
+  expect(describeOutgoingError(failure)).toContain("Check your Sent mailbox");
   expect(calls).toEqual(["send_draft", "outgoing_messages"]);
   expect(queryClient.getQueryData(outgoingQuery(1).queryKey)).toEqual([queued]);
 });

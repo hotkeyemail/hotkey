@@ -84,7 +84,7 @@ export function SidebarFixedRows({ accounts, scope, view }: FixedRowsProps) {
             return (
               <SidebarMenuItem key={role}>
                 <SidebarMenuButton render={link} isActive={active}>
-                  <Icon />
+                  <Icon className={role === "trash" ? "system-trash-icon" : undefined} />
                   <span>{title}</span>
                   {role !== "drafts" &&
                     showsUnreadCount(role) &&

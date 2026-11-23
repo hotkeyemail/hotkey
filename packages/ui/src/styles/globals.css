@@ -401,17 +401,12 @@
   transition: none !important;
 }
 
-/* Menus and popovers fade in quickly; the keyframes are the whole animation. */
-@keyframes ui-popup-fade-in {
-  from {
-    opacity: 0;
-  }
-}
+/* Base UI toggles starting-style on entry, including when a mounted popup reopens. */
 .ui-popup-fade {
-  animation: ui-popup-fade-in 120ms ease-out;
+  opacity: 1;
+  transition: opacity 120ms ease-out;
 }
-@media (prefers-reduced-motion: reduce) {
-  .ui-popup-fade {
-    animation: none;
-  }
+.ui-popup-fade[data-starting-style],
+.ui-popup-fade[data-ending-style] {
+  opacity: 0;
 }

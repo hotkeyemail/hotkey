@@ -1,5 +1,4 @@
 import { InfoIcon } from "@hotkey/ui/icons";
-import { Link } from "@tanstack/react-router";
 import { summarizeStandings } from "../../lib/account-standing";
 import type { Account } from "../../lib/tauri/generated/bindings";
 import { AccountMark } from "../account-mark";
@@ -34,13 +33,7 @@ export function SidebarStatusFooter({ accounts }: { accounts: Account[] }) {
               <AccountMark appearance={account.appearance} providerLabel={account.providerLabel} />
               <span className="status-item-text">
                 <span className="status-name">{account.appearance.name}</span>
-                {standing?.standing === "attention" ? (
-                  <Link to="/settings" search={{ section: "mailChanges" }} className="status-link">
-                    <AccountStatusText standing={standing} />
-                  </Link>
-                ) : (
-                  <AccountStatusText standing={standing} />
-                )}
+                <AccountStatusText standing={standing} />
               </span>
             </li>
           );

@@ -144,7 +144,7 @@ export function useSettle() {
  */
 export function describeOutgoingError(error: unknown): string {
   if (error instanceof DesktopTransportError) {
-    return "Hotkey could not confirm what happened to this message. Check Mail changes before trying again.";
+    return "Hotkey could not confirm what happened to this message. Check your Sent mailbox in your provider before trying again.";
   }
   return describeError(error);
 }

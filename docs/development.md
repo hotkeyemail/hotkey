@@ -818,3 +818,11 @@ network:
 cargo test -p hotkey-desktop
 bun run --cwd apps/desktop test:frontend
 ```
+
+## Account interface follow-up — 2026-11-23
+
+The Mail changes settings section and its entry points have been removed at the
+user's request, superseding the UI locations described above. The engine retains
+its durable queues; an uncertain send is never retried automatically. Parent
+folder rows toggle their children. The account settings rows have no expandable
+statistics, and the color picker is nested above the chosen icon.

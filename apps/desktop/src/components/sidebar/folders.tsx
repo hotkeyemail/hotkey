@@ -272,8 +272,21 @@ function FolderItems(props: FolderItemsProps) {
       >
         <SidebarMenuButton
           className="folder-link"
-          render={<Link to="/" search={{ account: account.id, ...folderTarget(node) }} />}
+          render={
+            hasChildren ? (
+              <button type="button" />
+            ) : (
+              <Link to="/" search={{ account: account.id, ...folderTarget(node) }} />
+            )
+          }
           isActive={active}
+          aria-expanded={hasChildren ? open : undefined}
+          onClick={(event) => {
+            if (hasChildren) {
+              event.preventDefault();
+              toggle();
+            }
+          }}
           onKeyDown={(event) => {
             if (hasChildren && event.key === "ArrowRight" && !open) {
               toggle();
@@ -282,22 +295,7 @@ function FolderItems(props: FolderItemsProps) {
             }
           }}
         >
-          {/* The icon opens and closes a folder that has others inside; the name opens the folder. */}
-          {/* biome-ignore lint/a11y/noStaticElementInteractions: a pointer shortcut; the arrow keys on the link do the same for the keyboard */}
-          {/* biome-ignore lint/a11y/useKeyWithClickEvents: see above */}
-          <span
-            className="folder-glyph-box"
-            data-toggle={hasChildren || undefined}
-            onClick={(event) => {
-              if (hasChildren) {
-                event.preventDefault();
-                event.stopPropagation();
-                toggle();
-              }
-            }}
-          >
-            {glyph}
-          </span>
+          <span className="folder-glyph-box">{glyph}</span>
           <span className="folder-name">{node.name}</span>
           {hasChildren && (
             <span className="sr-only">

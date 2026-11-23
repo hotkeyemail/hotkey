@@ -1275,8 +1275,7 @@
     align-items: center;
     min-width: 0;
   }
-  .account-grip,
-  .account-chevron {
+  .account-grip {
     flex: none;
     display: grid;
     place-items: center;
@@ -1293,88 +1292,14 @@
     cursor: grab;
   }
   .account-grip[aria-pressed="true"],
-  .account-grip:hover,
-  .account-chevron:hover {
+  .account-grip:hover {
     color: var(--text);
-  }
-  .account-chevron {
-    position: relative;
-  }
-  /* biome-ignore lint/style/noDescendingSpecificity: These selectors target separate component structures; source order does not change their cascade. */
-  .account-chevron svg {
-    transition: transform 160ms ease;
-  }
-  .account-card[data-open] .account-chevron svg {
-    transform: rotate(-90deg);
   }
   .account-note {
     margin: 4px 0 0 34px;
   }
-  .account-details-collapse {
-    display: grid;
-    grid-template-rows: 0fr;
-    transition: grid-template-rows 200ms ease;
-  }
-  .account-details-collapse[data-open="true"] {
-    grid-template-rows: 1fr;
-  }
-  .account-details {
-    min-height: 0;
-    overflow: hidden;
-    padding-left: 34px;
-  }
-  .account-facts {
-    padding-top: 12px;
-  }
-  .account-facts dl {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px 28px;
-    margin: 0 0 12px;
-  }
-  .account-facts dl div {
-    display: grid;
-    gap: 2px;
-  }
-  .account-facts dt {
-    font-size: 10px;
-    color: var(--muted-text);
-  }
-  .account-facts dd {
-    margin: 0;
-    font-size: 12px;
-  }
-  .account-stats {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
-    margin: 0 0 12px;
-    padding: 0;
-    list-style: none;
-  }
-  .account-stats li {
-    display: grid;
-    gap: 2px;
-    min-width: 120px;
-    padding: 10px 12px;
-    border: 1px solid var(--line);
-    background: var(--panel);
-  }
-  /* biome-ignore lint/style/noDescendingSpecificity: These selectors target separate component structures; source order does not change their cascade. */
-  .account-stats strong {
-    font-size: 16px;
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
-  }
-  /* biome-ignore lint/style/noDescendingSpecificity: These selectors target separate component structures; source order does not change their cascade. */
-  .account-stats span {
-    font-size: 10px;
-    color: var(--muted-text);
-  }
   @media (prefers-reduced-motion: reduce) {
-    .account-list-item,
-    .account-details-collapse,
-    .account-chevron svg {
+    .account-list-item {
       transition: none;
     }
   }
@@ -1397,45 +1322,6 @@
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
-  }
-  .mail-changes {
-    margin-bottom: 20px;
-    padding: 12px 16px;
-    border: 1px solid var(--line);
-    background: var(--panel);
-  }
-  .mail-changes ul {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-  .mail-changes li {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding-block: 8px;
-  }
-  .mail-changes li + li {
-    border-top: 1px solid var(--line);
-  }
-  .mail-change-subject,
-  .mail-change-status {
-    display: block;
-    font-size: 12px;
-  }
-  .mail-change-status {
-    color: var(--muted-text);
-  }
-  .mail-change-explanation {
-    display: block;
-    margin-top: 4px;
-    font-size: 11px;
-    line-height: 1.6;
-  }
-  .outgoing-changes:not(:empty) {
-    margin-bottom: 8px;
-    padding-bottom: 8px;
-    border-bottom: 1px solid var(--line);
   }
   .settings-callout {
     display: flex;
@@ -1499,7 +1385,6 @@
     background: #fafafa;
     border: 1px solid #dedede;
   }
-  /* biome-ignore lint/style/noDescendingSpecificity: These selectors target separate component structures; source order does not change their cascade. */
   .theme-preview > div {
     width: 23%;
     background: #ededed;
@@ -1578,7 +1463,6 @@
     gap: 12px;
     font-size: 13px;
   }
-  /* biome-ignore lint/style/noDescendingSpecificity: These selectors target separate component structures; source order does not change their cascade. */
   .command-dialog [data-slot="command-item"] > svg {
     width: 20px;
     height: 20px;
@@ -2611,38 +2495,6 @@
     flex: 1;
     min-width: 0;
   }
-  .identity-picker {
-    display: grid;
-    gap: 8px;
-    padding: 10px;
-    border: 1px solid var(--line);
-    background: var(--panel);
-  }
-  .identity-picker-search {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 0 8px;
-    border: 1px solid var(--line);
-    background: var(--bg);
-    color: var(--muted-text);
-  }
-  .identity-form .identity-picker-search input {
-    flex: 1;
-    min-width: 0;
-    height: 28px;
-    padding: 0;
-    border: 0;
-    background: none;
-    font-size: 12px;
-  }
-  .identity-picker-title {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 11px;
-    color: var(--muted-text);
-  }
   .identity-grid {
     display: grid;
     grid-template-columns: repeat(8, 1fr);
@@ -2668,11 +2520,6 @@
   .identity-cell[aria-pressed="true"] {
     border-color: var(--text);
     background: var(--selected);
-  }
-  .identity-none {
-    margin: 0;
-    font-size: 11px;
-    color: var(--muted-text);
   }
 }
 @layer components {
@@ -2755,14 +2602,24 @@
     background: var(--hover);
     border-color: var(--text);
   }
-  .icon-popover {
-    width: 280px;
+  .icon-popover,
+  .color-popover {
+    width: 288px;
   }
-  .icon-popover .identity-grid {
-    max-height: 200px;
+  .icon-popover .identity-grid,
+  .color-popover .identity-grid {
+    grid-template-columns: repeat(6, 1fr);
+    max-height: 248px;
   }
-  .identity-picker-title {
-    margin: 0;
+  .account-address-status {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    min-width: 0;
+  }
+  .system-trash-icon {
+    color: var(--destructive);
   }
   .identity-name-row .account-tile {
     height: 32px;
@@ -2790,15 +2647,5 @@
     color: var(--text);
     background: var(--panel);
     border: 1px solid var(--text);
-  }
-  .mail-changes-account + .mail-changes-account {
-    margin-top: 24px;
-  }
-  .mail-changes-heading {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin: 0 0 8px;
-    font-size: 12px;
   }
 }

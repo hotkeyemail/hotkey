@@ -32,7 +32,9 @@ export function viewLook({
   }
   if (unified !== undefined) {
     const Icon = roleIcon(unified);
-    return Icon ? { Icon, color: undefined } : undefined;
+    return Icon
+      ? { Icon, color: unified === "trash" ? "var(--destructive)" : undefined }
+      : undefined;
   }
   if (category !== undefined) {
     return categoryLook(category);
@@ -44,7 +46,7 @@ export function viewLook({
   }
   const Icon = roleIcon(mailbox.role);
   if (Icon) {
-    return { Icon, color: undefined };
+    return { Icon, color: mailbox.role === "trash" ? "var(--destructive)" : undefined };
   }
   if (isUserFolder(mailbox) && folderCategoryOf(mailbox) === undefined) {
     return { Icon: FolderIcon, color: mailbox.color ?? accountColor };

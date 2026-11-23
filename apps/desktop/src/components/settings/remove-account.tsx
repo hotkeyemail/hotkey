@@ -95,8 +95,8 @@ export function AccountActionDialog({ account, action, onClose }: Props) {
                 {uncertainSends === 1
                   ? "One message may or may not have been sent."
                   : `${uncertainSends} messages may or may not have been sent.`}{" "}
-                Open Mail changes for this account and mark each as sent or send it again before
-                removing the account.
+                Account removal is blocked while delivery is uncertain. Check your Sent mailbox in
+                your provider to confirm delivery.
               </p>
             )}
             {needsAcknowledgement && (
