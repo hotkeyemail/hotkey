@@ -1,4 +1,3 @@
-import { InfoIcon } from "@hotkey/ui/icons";
 import { summarizeStandings } from "../../lib/account-standing";
 import type { Account } from "../../lib/tauri/generated/bindings";
 import { AccountMark } from "../account-mark";
@@ -20,10 +19,10 @@ export function SidebarStatusFooter({ accounts }: { accounts: Account[] }) {
     // biome-ignore lint/a11y/noNoninteractiveTabindex: the footer is focusable so keyboard users can open the account list
     <fieldset className="status-footer" tabIndex={0} aria-label="Account status">
       <div className="status-line" data-tone={summary.tone}>
+        <span className="status-dot" data-active={summary.active} aria-hidden="true" />
         <span className="status-text" data-active={summary.active} role="status">
           {summary.text}
         </span>
-        <InfoIcon size={12} className="status-hint" />
       </div>
       <ul className="status-list" aria-label="Accounts">
         {accounts.map((account) => {

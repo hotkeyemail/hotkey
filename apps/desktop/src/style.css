@@ -373,6 +373,7 @@
   .status-line {
     display: flex;
     align-items: center;
+    justify-content: center;
     gap: 6px;
     min-height: 22px;
     padding: 0 9px;
@@ -386,10 +387,18 @@
   .status-line[data-tone="attention"] {
     color: var(--destructive);
   }
-  .status-hint {
+  /* A quiet signal beside the text: calm when idle, pulsing while syncing, red when it needs you. */
+  .status-dot {
     flex: none;
-    opacity: 0.6;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: color-mix(in oklch, var(--muted-text) 55%, transparent);
   }
+  .status-line[data-tone="attention"] .status-dot {
+    background: currentColor;
+  }
+  .status-dot[data-active="true"],
   .status-text[data-active="true"] {
     animation: status-pulse 1.6s ease-in-out infinite;
   }
@@ -433,12 +442,14 @@
     transition-delay: 100ms, 100ms, 0s;
   }
   :root[data-motion="off"] .status-text,
+  :root[data-motion="off"] .status-dot,
   :root[data-motion="off"] .status-line,
   :root[data-motion="off"] .status-list {
     animation: none;
     transition: none;
   }
   @media (prefers-reduced-motion: reduce) {
+    .status-dot[data-active="true"],
     .status-text[data-active="true"] {
       animation: none;
     }
