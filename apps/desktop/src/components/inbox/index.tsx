@@ -621,7 +621,6 @@ function Inbox({
       />
       <MessageReader
         message={message}
-        unread={(selected?.unreadCount ?? 0) > 0}
         accountId={selectedAccountId}
         emptyMessage={readerEmptyMessage}
         organizeUnavailable={organizeUnavailable}
@@ -635,7 +634,6 @@ function Inbox({
         inSpam={Boolean(messageInSpam)}
         spamUnavailable={spamUnavailable}
         createFolder={createFolderFor}
-        toggleRead={() => void toggleRead()}
         toggleStar={() => void toggleStar()}
         moveToFolder={moveToFolder}
         reply={(mode) => void reply(mode)}

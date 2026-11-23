@@ -1,7 +1,6 @@
 import { Button } from "@hotkey/ui";
 import {
   ArchiveIcon as Archive,
-  CircleIcon,
   FolderIcon,
   ForwardIcon as Forward,
   InboxIcon,
@@ -31,8 +30,6 @@ const ACTION_NOTE_ID = "reader-action-note";
 type ReaderProps = {
   /** The conversation's newest message in the list. The reader shows the whole thread. */
   message: Message | undefined;
-  /** Some message of the conversation is unread. */
-  unread: boolean;
   /** The account the conversation belongs to. */
   accountId: number;
   /** The account's name, shown when the list merges several accounts. */
@@ -57,7 +54,6 @@ type ReaderProps = {
   spamUnavailable: string | undefined;
   /** Creates a folder, resolving to an error message or null once it is created and moved to. */
   createFolder: (name: string) => Promise<FolderCreation>;
-  toggleRead: () => void;
   toggleStar: () => void;
   /** Moves the conversation into the folder. */
   moveToFolder: (folder: FolderChoice) => Promise<boolean>;
@@ -66,7 +62,6 @@ type ReaderProps = {
 };
 export function MessageReader({
   message,
-  unread,
   accountId,
   emptyMessage,
   organizeUnavailable,
@@ -80,7 +75,6 @@ export function MessageReader({
   inSpam,
   spamUnavailable,
   createFolder,
-  toggleRead,
   toggleStar,
   moveToFolder,
   reply,
@@ -94,9 +88,6 @@ export function MessageReader({
     const keys = commandIds.map((id) => shortcuts.label(id)).find((label) => label !== "");
     return keys ? `${action} · ${keys}` : action;
   }
-  const readToggleTitle = unread
-    ? titleWithShortcut("Mark as read", "markRead", "toggleRead")
-    : titleWithShortcut("Mark as unread", "markUnread", "toggleRead");
   // An account with no folders yet can still open the picker to create one.
   const folderPickerUnavailable = organizeUnavailable;
   const spamActionName = inSpam ? "Not spam" : "Report spam";
@@ -162,17 +153,6 @@ export function MessageReader({
             onClick={reportSpam}
           >
             <Spam />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            disabled={organizeUnavailable !== undefined}
-            title={organizeUnavailable ?? readToggleTitle}
-            aria-label={unread ? "Mark as read" : "Mark as unread"}
-            aria-describedby={describedBy(organizeUnavailable)}
-            onClick={toggleRead}
-          >
-            <CircleIcon style={{ opacity: unread ? 1 : 0.45 }} />
           </Button>
           <span className="toolbar-divider" />
           <Button
