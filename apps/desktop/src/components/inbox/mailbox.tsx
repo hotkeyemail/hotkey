@@ -124,6 +124,7 @@ export function Mailbox({
         <Input
           ref={searchRef}
           type="search"
+          className="h-8 pr-10 pl-8 text-xs md:text-xs"
           aria-label="Search mail"
           placeholder="Search mail…"
           maxLength={MAX_SEARCH_TEXT_LENGTH}

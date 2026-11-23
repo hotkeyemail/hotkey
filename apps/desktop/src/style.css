@@ -555,11 +555,6 @@
     translate: 0 -50%;
     pointer-events: none;
   }
-  .page-filter [data-slot="input"] {
-    height: 32px;
-    padding: 0 36px 0 30px;
-    font-size: 12px;
-  }
   .page-filter kbd,
   .page-filter button {
     position: absolute;
