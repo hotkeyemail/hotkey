@@ -378,3 +378,10 @@
     }
   }
 }
+
+@layer components {
+  /* On the page itself the form needs no dialog padding. */
+  .onboarding-step-body .identity-form {
+    padding: 0;
+  }
+}
