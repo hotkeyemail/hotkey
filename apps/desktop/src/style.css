@@ -2045,7 +2045,7 @@
     padding-inline: 12px;
   }
   .sidebar-hidden .mailbox-heading > div {
-    padding-left: 112px;
+    padding-left: 104px;
   }
   .sidebar-hidden .page-header {
     padding-left: 124px;
@@ -2262,22 +2262,11 @@
     flex: none;
   }
   .mailbox-title {
-    display: flex;
-    align-items: center;
-    gap: 6px;
     min-width: 0;
     margin: 0;
-  }
-  .mailbox-title > span:last-child {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  .mailbox-title-icon {
-    display: grid;
-    place-items: center;
-    flex: none;
-    color: var(--title-color, var(--muted-text));
   }
   .mailbox-crumb {
     display: none;

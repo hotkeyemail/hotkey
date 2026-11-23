@@ -15,7 +15,7 @@ import type {
 } from "../../lib/tauri/generated/bindings";
 import { AccountDot } from "../account-mark";
 import { useShortcuts } from "../shortcuts/provider";
-import { MailboxHeading, type TitleLook } from "./heading";
+import { MailboxHeading } from "./heading";
 import { messageTime, senderName } from "./presentation";
 import { useLoadOlderNearEnd } from "./use-load-older-near-end";
 
@@ -27,7 +27,6 @@ type MailboxProps = {
   /** The mailbox's name: "Inbox", "Starred", a label's own name. */
   title: string;
   /** The icon of the view, for the heading. */
-  look: TitleLook | undefined;
   accounts: Account[];
   scope: AccountScope;
   account: { label: string } | undefined;
@@ -70,7 +69,6 @@ type MailboxProps = {
 export function Mailbox({
   page,
   title,
-  look,
   accounts,
   scope,
   account,
@@ -113,7 +111,6 @@ export function Mailbox({
         <MailboxHeading
           title={title}
           count={countLabel}
-          look={look}
           accounts={accounts}
           scope={scope}
         />
