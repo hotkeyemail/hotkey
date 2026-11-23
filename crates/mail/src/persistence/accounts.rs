@@ -245,8 +245,17 @@ impl Persistence {
         email: &str,
         connected_at: i64,
     ) -> Result<(), StorageError> {
-        let id = i64::from(id.0);
         let mut writer = self.writer.lock().await;
+        // Only pending setup can establish a first-connection timestamp. A migrated
+        // acknowledged account with no timestamp must keep that history unknown.
+        let connected_at = match self.account(id).await? {
+            Some(record) if record.authentication == StoredAuthentication::Pending => {
+                Some(connected_at)
+            }
+            Some(record) => record.connected_at,
+            None => return Err(StorageError::NotFound),
+        };
+        let id = i64::from(id.0);
         let result = sqlx::query!(
             "UPDATE accounts
              SET state = 'authenticated', email = ?, remote_revocation_pending = 0,

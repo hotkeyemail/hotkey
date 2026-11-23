@@ -1750,3 +1750,21 @@ async fn presentation_edits_preserve_current_credential_availability() -> TestRe
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn reconnecting_an_account_with_unknown_connection_time_keeps_it_unknown() -> TestResult {
+    let harness = Harness::new("reconnect-migrated-time").await?;
+    let id = harness
+        .connect_new("subject-migrated", "fixture@example.invalid")
+        .await?;
+    harness
+        .execute("UPDATE accounts SET connected_at = NULL")
+        .await?;
+    harness.lifecycle.credentials_rejected(id).await?;
+    harness
+        .provider
+        .succeed_with("subject-migrated", "fixture@example.invalid")?;
+    harness.lifecycle.connect(Some(id)).await?;
+    assert_eq!(presentation_of(&harness, id)?.connected_at, None);
+    Ok(())
+}
