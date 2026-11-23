@@ -1274,3 +1274,37 @@ async fn ordinary_provider_counts_do_not_override_the_colored_star_union() -> Te
     assert_eq!(store.provider_unread_conversations().await?, [(inbox, 20)]);
     Ok(())
 }
+
+#[tokio::test]
+async fn deleting_a_folder_preserves_the_destination_after_a_pending_push() -> TestResult {
+    let directory = DisposableDirectory::new("delete-folder-pending")?;
+    let (store, [_, _, projects]) = labelled_store(&directory.0).await?;
+    let archive = store
+        .add_mailboxes(&[mailbox("Archive", Some(Role::Archive), "ARCHIVE")])
+        .await?[0];
+    let id = store
+        .add_messages(&[located(1, &[projects], "pending")])
+        .await?[0];
+    store
+        .record(id, &Change::SetUnread(false), MembershipModel::Folders)
+        .await?;
+    let batch = store
+        .prepare_push(MembershipModel::Folders)
+        .await?
+        .ok_or("batch")?;
+
+    store.delete_folder(projects, Some(archive)).await?;
+    store
+        .finish_push(
+            batch,
+            crate::provider::ApplyResult::Applied,
+            MembershipModel::Folders,
+        )
+        .await?;
+
+    assert_eq!(
+        store.message(id).await?.ok_or("message")?.mailboxes,
+        [archive]
+    );
+    Ok(())
+}

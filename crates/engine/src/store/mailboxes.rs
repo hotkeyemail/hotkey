@@ -297,6 +297,17 @@ impl AccountStore {
             .bind(i64::from(destination.0))
             .execute(&mut *transaction)
             .await?;
+            // A later pending-operation acknowledgment reprojects these base memberships.
+            sqlx::query(
+                "INSERT OR IGNORE INTO outbox_base_mailboxes (message_id, mailbox_id)
+                 SELECT message_id, ?2 FROM outbox_base_mailboxes
+                 WHERE mailbox_id = ?1
+                   AND EXISTS (SELECT 1 FROM mailboxes WHERE mailbox_id = ?1 AND role IS NULL)",
+            )
+            .bind(mailbox_id)
+            .bind(i64::from(destination.0))
+            .execute(&mut *transaction)
+            .await?;
         }
         sqlx::query!(
             "DELETE FROM message_mailboxes WHERE mailbox_id = ?1
