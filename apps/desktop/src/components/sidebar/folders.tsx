@@ -52,8 +52,9 @@ type Editing =
 /**
  * The folders the person made, below the fixed rows. Under All Accounts every account's folders
  * are listed, grouped by account; under one account only its own. The list scrolls on its own
- * and fades into the status text below it. Each folder has a native menu (New subfolder, Rename,
- * Delete); changes ask the provider, so they are offered only for an account that is connected.
+ * and fades out at its foot. Each folder has a native menu, opened by right-click, Shift+F10 or
+ * the menu key; changes ask the provider, so they are offered only for an account that is
+ * connected.
  */
 export function SidebarFolders({ accounts, scope, view }: SidebarFoldersProps) {
   const listed =
@@ -95,6 +96,10 @@ export function SidebarFolders({ accounts, scope, view }: SidebarFoldersProps) {
       setFolderExpanded(queryClient, account.id, ancestor.path, true);
     }
   }, [listed, mailboxes, queryClient, trees, view]);
+  const renaming =
+    editing?.kind === "rename"
+      ? listed.find((account) => account.id === editing.accountId)
+      : undefined;
   const unavailable = (account: Account) =>
     folderManagementUnavailable(
       account.appearance.name,
@@ -160,12 +165,10 @@ export function SidebarFolders({ accounts, scope, view }: SidebarFoldersProps) {
           onClose={() => setEditing(null)}
         />
       )}
-      {editing?.kind === "rename" && (
+      {editing?.kind === "rename" && renaming && (
         <FolderNameDialog
           kind="rename"
-          account={
-            listed.find((account) => account.id === editing.accountId) ?? (listed[0] as Account)
-          }
+          account={renaming}
           node={editing.node}
           onClose={() => setEditing(null)}
         />
@@ -229,11 +232,11 @@ function folderMenu(
   setEditing: (editing: Editing | null) => void,
 ): NativeMenuItem[] {
   const enabled = unavailable === undefined;
-  // Placeholder actions that only fill the menu out until they are built.
+  // Actions still to be built, shown disabled so the menu previews what is coming.
   const placeholder = (text: string): NativeMenuItem => ({
     kind: "item",
     text,
-    enabled,
+    enabled: false,
     action: () => undefined,
   });
   return [
@@ -296,6 +299,12 @@ function FolderItems(props: FolderItemsProps) {
         onContextMenu={(event) => {
           event.preventDefault();
           openMenu();
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+            event.preventDefault();
+            openMenu();
+          }
         }}
       >
         <SidebarMenuButton
