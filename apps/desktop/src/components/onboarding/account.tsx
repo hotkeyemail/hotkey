@@ -27,7 +27,7 @@ import {
   signInProviders,
   signInReducer,
 } from "../../lib/onboarding";
-import { AccountIdentityDialog } from "../accounts/identity-dialog";
+import { NameAccountStep } from "./name-account";
 import { StepFrame } from "./step-frame";
 import { useAutofocus } from "./use-autofocus";
 
@@ -87,6 +87,10 @@ export function AccountStep() {
   const { onBack, backLabel } = backBehaviorFor(state, cancel);
   const namingAccount = accounts.find((account) => account.id === naming);
 
+  if (namingAccount) {
+    return <NameAccountStep account={namingAccount} onDone={() => setNaming(null)} />;
+  }
+
   return (
     <StepFrame
       step="account"
@@ -106,9 +110,6 @@ export function AccountStep() {
       )}
       {state.phase === "connected" && (
         <ConnectedSummary provider={findSignInProvider(state.provider)} />
-      )}
-      {namingAccount && (
-        <AccountIdentityDialog account={namingAccount} onClose={() => setNaming(null)} />
       )}
       <p className="onboarding-notice">
         <ShieldCheck size={14} />

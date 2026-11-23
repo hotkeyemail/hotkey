@@ -1,13 +1,7 @@
 import { Button, Dialog } from "@hotkey/ui";
-import { useId, useRef, useState } from "react";
-import {
-  isValidAccountName,
-  MAX_ACCOUNT_NAME_CHARS,
-  useSetAccountAppearance,
-} from "../../lib/account-profile";
-import { describeError } from "../../lib/error";
-import type { Account, AccountAppearance } from "../../lib/tauri/generated/bindings";
-import { AccountIconPicker } from "./icon-picker";
+import { useRef } from "react";
+import type { Account } from "../../lib/tauri/generated/bindings";
+import { AccountIdentityFields, useAccountIdentity } from "./identity-fields";
 
 type IdentityDialogProps = {
   account: Account;
@@ -20,29 +14,8 @@ type IdentityDialogProps = {
  * always one click away.
  */
 export function AccountIdentityDialog({ account, onClose }: IdentityDialogProps) {
-  const save = useSetAccountAppearance();
-  const [appearance, setAppearance] = useState<AccountAppearance>(account.appearance);
-  const nameId = useId();
+  const identity = useAccountIdentity(account, onClose);
   const dialogRef = useRef<HTMLDialogElement>(null);
-  const valid = isValidAccountName(appearance.name);
-  const unchanged =
-    appearance.name.trim() === account.appearance.name &&
-    appearance.color === account.appearance.color &&
-    appearance.icon === account.appearance.icon;
-
-  function submit() {
-    if (!valid) {
-      return;
-    }
-    if (unchanged) {
-      onClose();
-      return;
-    }
-    save.mutate(
-      { accountId: account.id, appearance: { ...appearance, name: appearance.name.trim() } },
-      { onSuccess: onClose },
-    );
-  }
 
   return (
     <Dialog
@@ -57,35 +30,16 @@ export function AccountIdentityDialog({ account, onClose }: IdentityDialogProps)
         className="identity-form"
         onSubmit={(event) => {
           event.preventDefault();
-          submit();
+          identity.submit();
         }}
       >
         <header>
           <h2>Name your account</h2>
           <p>{account.label}</p>
         </header>
-        <label htmlFor={nameId}>Name</label>
-        <div className="identity-name-row">
-          <AccountIconPicker
-            appearance={appearance}
-            providerLabel={account.providerLabel}
-            label="Change icon and color"
-            disabled={save.isPending}
-            portalContainer={dialogRef}
-            onChange={(change) => setAppearance({ ...appearance, ...change })}
-          />
-          <input
-            id={nameId}
-            disabled={save.isPending}
-            value={appearance.name}
-            maxLength={MAX_ACCOUNT_NAME_CHARS}
-            aria-invalid={!valid}
-            onChange={(event) => setAppearance({ ...appearance, name: event.target.value })}
-          />
-        </div>
-        {save.isError && <p role="alert">{describeError(save.error)}</p>}
+        <AccountIdentityFields account={account} identity={identity} portalContainer={dialogRef} />
         <div className="identity-actions">
-          <Button type="submit" disabled={!valid || save.isPending}>
+          <Button type="submit" disabled={!identity.valid || identity.save.isPending}>
             Continue
           </Button>
         </div>
