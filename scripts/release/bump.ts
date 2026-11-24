@@ -39,7 +39,7 @@ export function bumpVersion(root: string, breaking: boolean): string {
   for (const path of workspacePackagePaths(root, read)) {
     replacements.push({
       path,
-      pattern: new RegExp(`("version": ")${current}(")`),
+      pattern: new RegExp(`^(  "version": ")${current}(")`, "m"),
       replacement: `$1${next}$2`,
     });
     if (path !== "package.json") {
@@ -68,7 +68,7 @@ export function bumpVersion(root: string, breaking: boolean): string {
   if (JSON.parse(read(tauriPath)).version !== undefined) {
     replacements.push({
       path: tauriPath,
-      pattern: new RegExp(`("version": ")${current}(")`),
+      pattern: new RegExp(`^(  "version": ")${current}(")`, "m"),
       replacement: `$1${next}$2`,
     });
   }

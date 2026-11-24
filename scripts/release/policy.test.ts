@@ -98,10 +98,15 @@ test("bump moves every version location together and stays consistent", () => {
     const tauri = join(root, "apps/desktop/src-tauri/tauri.conf.json");
     writeFileSync(
       tauri,
-      readFileSync(tauri, "utf8").replace(/^\{/, `{\n  "version": "${major}.${minor + 1}.0",`),
+      readFileSync(tauri, "utf8").replace(
+        /^\{/,
+        `{\n  "injected": { "nested": { "version": "${major}.${minor + 1}.0" } },\n  "version": "${major}.${minor + 1}.0",`,
+      ),
     );
     expect(bumpVersion(root, false)).toBe(`${major}.${minor + 1}.1`);
-    expect(JSON.parse(readFileSync(tauri, "utf8")).version).toBe(`${major}.${minor + 1}.1`);
+    const bumped = JSON.parse(readFileSync(tauri, "utf8"));
+    expect(bumped.version).toBe(`${major}.${minor + 1}.1`);
+    expect(bumped.injected.nested.version).toBe(`${major}.${minor + 1}.0`);
 
     const cargoToml = readFileSync(join(root, "Cargo.toml"), "utf8");
     const manifest = join(root, "packages/ui/package.json");
