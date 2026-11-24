@@ -95,12 +95,15 @@ digest), started by an opt-in script into a temporary directory, never part of
   license is unaffected. The AGPL's obligations would apply only if we modified it and
   offered it as a network service. License review before public source distribution
   should still list it.
-- **Written in Rust**; documents IMAP4rev1/rev2, SMTP and many extensions. **Not
-  verified:** which of `CONDSTORE`, `QRESYNC`, `NOTIFY`, `MOVE` and `UIDPLUS` it
-  advertises. The harness records the advertised `CAPABILITY` list as test output, and
-  cases it cannot cover use recorded transcripts.
-- **Setup cost:** a binary or container download; no accounts. **Not verified:** the
-  smallest configuration that provides plaintext-free local TLS with a test certificate.
+- **Written in Rust**; documents IMAP4rev1/rev2, SMTP and many extensions. **Verified
+  2026-11-24 against the v1.2.0 Linux build:** after login it advertises `IDLE`,
+  `UIDPLUS`, `MOVE`, `CONDSTORE`, `QRESYNC`, `SPECIAL-USE`, `LIST-STATUS`, `ESEARCH`,
+  `UIDONLY` and `METADATA`, and not `NOTIFY`. Cases it cannot cover (`NOTIFY`, servers
+  without `MOVE` or `UIDPLUS`) use recorded transcripts.
+- **Setup cost:** a binary or container download; no accounts. The harness
+  provisions it through its JMAP management API with a recovery administrator, a test
+  domain and account, a generated test certificate and extra `STARTTLS` listeners,
+  then restarts it so the listeners take effect.
 - **Alternative: Dovecot** (more extension coverage, C, MIT/LGPL mix). Kept as the
   second server if Stalwart lacks a needed extension.
 - **Verification.** The shared behavior suite and the IMAP-specific cases pass against
