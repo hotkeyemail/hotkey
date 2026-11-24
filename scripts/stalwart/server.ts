@@ -94,10 +94,15 @@ async function generateCertificate(runDir: string): Promise<{ certificate: strin
   return { certificate: readFileSync(certificatePath, "utf8"), key: readFileSync(keyPath, "utf8") };
 }
 
+function childEnvironment(adminPassword: string): Record<string, string | undefined> {
+  const { CONFIG_PATH: _inherited, ...environment } = process.env;
+  return { ...environment, STALWART_RECOVERY_ADMIN: `admin:${adminPassword}` };
+}
+
 function startProcess(paths: Layout, adminPassword: string, logName: string): number {
   const child = Bun.spawn([paths.binary, "-c", join(paths.runDir, "config.json")], {
     cwd: paths.runDir,
-    env: { ...process.env, STALWART_RECOVERY_ADMIN: `admin:${adminPassword}` },
+    env: childEnvironment(adminPassword),
     stdout: Bun.file(join(paths.runDir, logName)),
     stderr: Bun.file(join(paths.runDir, logName)),
   });
@@ -217,6 +222,8 @@ async function provision(
   ]);
 }
 
+const PROBE_DEADLINE_MS = 5000;
+
 function readCapabilities(
   caCertificate: string,
   credentials?: { username: string; password: string },
@@ -228,27 +235,59 @@ function readCapabilities(
       ca: caCertificate,
       servername: "localhost",
     });
+    socket.setTimeout(PROBE_DEADLINE_MS, () => {
+      socket.destroy(new Error("IMAP capability probe timed out"));
+    });
     let received = "";
     let loginSent = false;
+    let settled = false;
+    const finish = (outcome: () => void): void => {
+      if (!settled) {
+        settled = true;
+        outcome();
+      }
+    };
+    const capabilitiesIn = (text: string): string[] =>
+      /\[CAPABILITY ([^\]]+)\]/.exec(text)?.[1]?.split(" ") ?? [];
     socket.on("data", (chunk) => {
       received += chunk.toString("utf8");
-      if (credentials !== undefined && !loginSent && received.includes("\r\n")) {
+      if (!received.includes("\r\n")) {
+        return;
+      }
+      if (credentials === undefined) {
+        finish(() => resolveCapabilities(capabilitiesIn(received)));
+        socket.end();
+      } else if (!loginSent) {
         loginSent = true;
         received = "";
         socket.write(`a1 LOGIN "${credentials.username}" "${credentials.password}"\r\n`);
-      } else if (
-        received.includes("\r\n") &&
-        (credentials === undefined || received.startsWith("a1 "))
-      ) {
-        socket.end();
+      } else {
+        const reply = received.split("\r\n").find((line) => line.startsWith("a1 "));
+        if (reply !== undefined) {
+          finish(() =>
+            reply.startsWith("a1 OK")
+              ? resolveCapabilities(capabilitiesIn(reply))
+              : reject(new Error(`IMAP login was refused: ${reply}`)),
+          );
+          socket.end();
+        }
       }
     });
-    socket.on("error", reject);
-    socket.on("close", () => {
-      const match = /\[CAPABILITY ([^\]]+)\]/.exec(received);
-      resolveCapabilities(match?.[1]?.split(" ") ?? []);
-    });
+    socket.on("error", (error) => finish(() => reject(error)));
+    socket.on("close", () =>
+      finish(() => reject(new Error("IMAP connection closed before the probe finished"))),
+    );
   });
+}
+
+async function isHarnessProcess(paths: Layout, pid: number): Promise<boolean> {
+  const ps = Bun.spawn(["ps", "-p", String(pid), "-o", "command="], {
+    stdout: "pipe",
+    stderr: "ignore",
+  });
+  const command = await new Response(ps.stdout).text();
+  await ps.exited;
+  return command.includes(paths.binary);
 }
 
 export async function stop(paths: Layout): Promise<void> {
@@ -256,20 +295,12 @@ export async function stop(paths: Layout): Promise<void> {
     return;
   }
   const pid = Number(readFileSync(paths.pidFile, "utf8"));
-  try {
-    process.kill(pid, "SIGTERM");
-  } catch {
+  if (!(await isHarnessProcess(paths, pid))) {
     rmSync(paths.pidFile);
     return;
   }
-  await waitUntil("Stalwart to stop", async () => {
-    try {
-      process.kill(pid, 0);
-      return false;
-    } catch {
-      return true;
-    }
-  });
+  process.kill(pid, "SIGTERM");
+  await waitUntil("Stalwart to stop", async () => !(await isHarnessProcess(paths, pid)));
   rmSync(paths.pidFile);
 }
 
@@ -277,6 +308,15 @@ export async function start(repositoryRoot: string): Promise<Endpoint> {
   const paths = layout(repositoryRoot);
   await stop(paths);
   await ensureBinary(paths);
+  try {
+    return await launch(paths);
+  } catch (error) {
+    await stop(paths);
+    throw error;
+  }
+}
+
+async function launch(paths: Layout): Promise<Endpoint> {
   rmSync(paths.runDir, { recursive: true, force: true });
   mkdirSync(paths.runDir, { recursive: true });
   writeFileSync(
