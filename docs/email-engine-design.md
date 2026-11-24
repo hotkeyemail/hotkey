@@ -433,6 +433,9 @@ the first storage probe saw about 109 ms waits with 100-message batches.
   time-based inbox freshness.
 - **Pagination is keyset-based**: each page returns a cursor over `(date,
   account, id)`, stable while synchronization inserts mail.
+- A conversation's [message signals](#message-signals) are one read, `thread_signals`,
+  cached under the account's query key, so the change event that follows a body
+  download refetches them. Backfill emits no event; its results show on the next read.
 
 ### Unified and per-account views
 
