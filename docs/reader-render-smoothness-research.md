@@ -311,10 +311,12 @@ distributions, as `project-spec.md:91` requires. No measurement has been done fo
 ## Outcome
 
 Built in `lib/reader-swap` and `components/inbox/reader*.tsx`: a selection reached by stepping
-through the list settles (120 ms) and a chosen one does not, the next conversation is built
+through the list settles (160 ms) and a chosen one does not, the next conversation is built
 behind the one on screen and replaces it when its frames have loaded and been sized and its
-attachments are known (cap 300 ms, see the [later decision](decisions.md)), and the two
-conversations either side of the selection are built ahead once nothing else is being built. The height cache (option 1) was not built.
+attachments are known (cap 300 ms), and the four conversations ahead of the selection are built
+once nothing else is being built. A selection withheld while a key is held is shown from the
+list's own data until it is built. The height cache (option 1) was not built. The
+[later decisions](decisions.md) record the changes since this note was written.
 
 Differences from the plan above, each from measurement or use:
 
