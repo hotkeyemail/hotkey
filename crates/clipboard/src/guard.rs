@@ -13,7 +13,7 @@ struct Pending {
 pub struct ClipboardGuard<P: Pasteboard> {
     pasteboard: Arc<P>,
     delay: Duration,
-    pending: Mutex<Option<Pending>>,
+    pending: Arc<Mutex<Option<Pending>>>,
 }
 
 impl<P: Pasteboard> ClipboardGuard<P> {
@@ -21,7 +21,7 @@ impl<P: Pasteboard> ClipboardGuard<P> {
         Self {
             pasteboard: Arc::new(pasteboard),
             delay,
-            pending: Mutex::new(None),
+            pending: Arc::new(Mutex::new(None)),
         }
     }
 
@@ -29,11 +29,18 @@ impl<P: Pasteboard> ClipboardGuard<P> {
         let mut pending = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
         let count = self.pasteboard.write_text(text)?;
         let pasteboard = Arc::clone(&self.pasteboard);
+        let state = Arc::clone(&self.pending);
         let delay = self.delay;
         let task = tokio::spawn(async move {
             tokio::time::sleep(delay).await;
-            if pasteboard.change_count() == count {
+            let mut pending = state.lock().unwrap_or_else(PoisonError::into_inner);
+            if pending
+                .as_ref()
+                .is_some_and(|current| current.count == count)
+                && pasteboard.change_count() == count
+            {
                 pasteboard.clear();
+                *pending = None;
             }
         });
         if let Some(previous) = pending.replace(Pending { count, task }) {
@@ -43,14 +50,10 @@ impl<P: Pasteboard> ClipboardGuard<P> {
     }
 
     pub fn release(&self) {
-        let pending = self
-            .pending
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take();
-        if let Some(pending) = pending {
-            pending.task.abort();
-            if self.pasteboard.change_count() == pending.count {
+        let mut pending = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(current) = pending.take() {
+            current.task.abort();
+            if self.pasteboard.change_count() == current.count {
                 self.pasteboard.clear();
             }
         }

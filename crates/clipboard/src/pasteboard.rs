@@ -31,23 +31,29 @@ mod macos {
 
     const PLAIN_TEXT_TYPE: &str = "public.utf8-plain-text";
 
-    fn count(pasteboard: &NSPasteboard) -> u64 {
+    pub(super) fn count(pasteboard: &NSPasteboard) -> u64 {
         u64::try_from(pasteboard.changeCount()).unwrap_or(0)
+    }
+
+    pub(super) fn take_ownership(
+        pasteboard: &NSPasteboard,
+        text: &str,
+    ) -> Result<u64, ClipboardError> {
+        let ownership = pasteboard.clearContents();
+        let written = pasteboard.setString_forType(
+            &NSString::from_str(text),
+            &NSString::from_str(PLAIN_TEXT_TYPE),
+        );
+        if written {
+            Ok(u64::try_from(ownership).unwrap_or(0))
+        } else {
+            Err(ClipboardError::Unavailable)
+        }
     }
 
     impl Pasteboard for SystemPasteboard {
         fn write_text(&self, text: &str) -> Result<u64, ClipboardError> {
-            let pasteboard = NSPasteboard::generalPasteboard();
-            pasteboard.clearContents();
-            let written = pasteboard.setString_forType(
-                &NSString::from_str(text),
-                &NSString::from_str(PLAIN_TEXT_TYPE),
-            );
-            if written {
-                Ok(count(&pasteboard))
-            } else {
-                Err(ClipboardError::Unavailable)
-            }
+            take_ownership(&NSPasteboard::generalPasteboard(), text)
         }
 
         fn change_count(&self) -> u64 {
@@ -74,5 +80,50 @@ mod unsupported {
         }
 
         fn clear(&self) {}
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod macos_tests {
+    use objc2_app_kit::NSPasteboard;
+    use objc2_foundation::NSString;
+
+    use super::macos::{count, take_ownership};
+
+    const PLAIN_TEXT_TYPE: &str = "public.utf8-plain-text";
+
+    #[test]
+    fn writing_after_taking_ownership_does_not_change_the_ownership_count() {
+        let pasteboard = NSPasteboard::pasteboardWithUniqueName();
+
+        let token = take_ownership(&pasteboard, "482913").expect("write");
+
+        assert_eq!(count(&pasteboard), token);
+        let stored = pasteboard.stringForType(&NSString::from_str(PLAIN_TEXT_TYPE));
+        assert_eq!(
+            stored.map(|text| text.to_string()),
+            Some("482913".to_owned())
+        );
+    }
+
+    #[test]
+    fn another_owner_changes_the_count_so_the_token_no_longer_matches() {
+        let pasteboard = NSPasteboard::pasteboardWithUniqueName();
+        let token = take_ownership(&pasteboard, "482913").expect("write");
+
+        pasteboard.clearContents();
+
+        assert_ne!(count(&pasteboard), token);
+    }
+
+    #[test]
+    fn each_write_has_its_own_token() {
+        let pasteboard = NSPasteboard::pasteboardWithUniqueName();
+
+        let first = take_ownership(&pasteboard, "111111").expect("write");
+        let second = take_ownership(&pasteboard, "222222").expect("write");
+
+        assert_ne!(first, second);
+        assert_eq!(count(&pasteboard), second);
     }
 }

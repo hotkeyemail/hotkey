@@ -21,6 +21,9 @@ struct FakePasteboard(Arc<Mutex<State>>, Arc<Hold>);
 struct Hold {
     first_write: AtomicBool,
     released: AtomicBool,
+    next_count_read: AtomicBool,
+    inside_count_read: AtomicBool,
+    count_read_released: AtomicBool,
 }
 
 impl FakePasteboard {
@@ -40,6 +43,18 @@ impl FakePasteboard {
 
     fn release_held_write(&self) {
         self.1.released.store(true, Ordering::SeqCst);
+    }
+
+    fn hold_next_count_read(&self) {
+        self.1.next_count_read.store(true, Ordering::SeqCst);
+    }
+
+    fn inside_count_read(&self) -> bool {
+        self.1.inside_count_read.load(Ordering::SeqCst)
+    }
+
+    fn release_count_read(&self) {
+        self.1.count_read_released.store(true, Ordering::SeqCst);
     }
 
     fn fail_writes(&self) {
@@ -66,7 +81,14 @@ impl Pasteboard for FakePasteboard {
     }
 
     fn change_count(&self) -> u64 {
-        self.0.lock().expect("fake state").count
+        let count = self.0.lock().expect("fake state").count;
+        if self.1.next_count_read.swap(false, Ordering::SeqCst) {
+            self.1.inside_count_read.store(true, Ordering::SeqCst);
+            while !self.1.count_read_released.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+        count
     }
 
     fn clear(&self) {
@@ -182,12 +204,16 @@ async fn a_failed_write_reports_it_and_waits_for_nothing() {
     assert_eq!(pasteboard.text(), "kept");
 }
 
-async fn until(condition: impl Fn() -> bool) {
-    for _ in 0..200 {
+fn until(condition: impl Fn() -> bool) {
+    wait_up_to(3000, condition);
+}
+
+fn wait_up_to(milliseconds: u32, condition: impl Fn() -> bool) {
+    for _ in 0..milliseconds {
         if condition() {
             return;
         }
-        tokio::time::sleep(Duration::from_millis(1)).await;
+        std::thread::sleep(Duration::from_millis(1));
     }
 }
 
@@ -203,12 +229,12 @@ async fn a_copy_that_finishes_late_cannot_cancel_the_clear_of_a_newer_one() {
         let guard = Arc::clone(&guard);
         tokio::spawn(async move { guard.copy("first").await.expect("copy") })
     };
-    until(|| pasteboard.change_count() == 1).await;
+    until(|| pasteboard.change_count() == 1);
     let second = {
         let guard = Arc::clone(&guard);
         tokio::spawn(async move { guard.copy("second").await.expect("copy") })
     };
-    until(|| pasteboard.change_count() == 2).await;
+    wait_up_to(100, || pasteboard.change_count() == 2);
     pasteboard.release_held_write();
     first.await.expect("task");
     second.await.expect("task");
@@ -216,4 +242,26 @@ async fn a_copy_that_finishes_late_cannot_cancel_the_clear_of_a_newer_one() {
     tokio::time::sleep(Duration::from_millis(400)).await;
 
     assert_eq!(pasteboard.text(), "");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_copy_cannot_land_between_the_cleanup_check_and_its_clear() {
+    let pasteboard = FakePasteboard::default();
+    let guard = Arc::new(ClipboardGuard::new(
+        pasteboard.clone(),
+        Duration::from_millis(300),
+    ));
+    guard.copy("first").await.expect("copy");
+    pasteboard.hold_next_count_read();
+    until(|| pasteboard.inside_count_read());
+    let second = {
+        let guard = Arc::clone(&guard);
+        tokio::spawn(async move { guard.copy("second").await.expect("copy") })
+    };
+    std::thread::sleep(Duration::from_millis(40));
+    pasteboard.release_count_read();
+    second.await.expect("task");
+    std::thread::sleep(Duration::from_millis(60));
+
+    assert_eq!(pasteboard.text(), "second");
 }
