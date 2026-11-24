@@ -59,7 +59,9 @@ The later pipeline must implement these requirements:
 
 `bun scripts/release/cli.ts eligible input.json` accepts `now` and
 `lastSuccessfulNightly` ISO timestamps (null before first success), `changedPaths`
-from main since the last successful nightly, and boolean `manual`. It returns a
+from main since the last successful nightly, and boolean `manual`. Compute
+`changedPaths` without the standalone `chore(release): bump version` commits, which
+touch manifests and lockfiles in every PR and would make docs-only PRs eligible. It returns a
 boolean. The later daily Actions check automatically builds only at least 72 hours
 since the last successful nightly and with relevant changes. Markdown/docs-only
 changes skip; other paths conservatively qualify, including app, dependencies,
