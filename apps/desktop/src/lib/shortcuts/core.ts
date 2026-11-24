@@ -645,12 +645,6 @@ export function applicable(command: Pick<Command, "contexts">, context: Context)
     ((context === "list" || context === "reader") && command.contexts.includes("inbox"))
   );
 }
-export const REPEAT_INTERVAL_MS = 70;
-
-export function repeatDue(lastRunAt: number | null, now: number): boolean {
-  return lastRunAt === null || now - lastRunAt >= REPEAT_INTERVAL_MS;
-}
-
 export class Resolver {
   private prefix = "";
   reset(): void {

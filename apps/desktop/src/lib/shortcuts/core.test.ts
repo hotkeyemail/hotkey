@@ -13,10 +13,8 @@ import {
   formatBinding,
   paletteActions,
   presets,
-  REPEAT_INTERVAL_MS,
   Resolver,
   type ResolveState,
-  repeatDue,
   validateBindings,
 } from "./core";
 
@@ -502,14 +500,4 @@ test("a numbered account command stays findable by its number under a name witho
     (action) => action.id === "showAccount2",
   );
   expect(found?.title).toBe("Show Work");
-});
-
-describe("key repeat rate", () => {
-  test("the first repeat after a press is always due", () => {
-    expect(repeatDue(null, 500)).toBe(true);
-  });
-  test("a repeat sooner than the interval is skipped and one at the interval runs", () => {
-    expect(repeatDue(1000, 1000 + REPEAT_INTERVAL_MS - 1)).toBe(false);
-    expect(repeatDue(1000, 1000 + REPEAT_INTERVAL_MS)).toBe(true);
-  });
 });

@@ -1,10 +1,8 @@
 /**
- * How long a stepped-to selection must rest before the reader builds it. A held key moves at
- * most every [`REPEAT_INTERVAL_MS`], and a skipped repeat doubles that gap, so this is longer
- * than two intervals: it never gets here during a hold and builds nothing, while a person
- * stepping through the list does.
+ * How long the selection must rest before the reader builds it. A held key repeats every 30 to
+ * 90 ms, so it never gets here and builds nothing; a person stepping through the list does.
  */
-export const SETTLE_MS = 160;
+export const SETTLE_MS = 120;
 
 /**
  * The longest the reader keeps the previous conversation while the next one gets ready. It
@@ -15,7 +13,7 @@ export const SETTLE_MS = 160;
 export const SWAP_CAP_MS = 300;
 
 /** How long the selection must rest before the conversations around it are built ahead. */
-export const NEIGHBOUR_SETTLE_MS = 160;
+export const NEIGHBOUR_SETTLE_MS = 110;
 
 /** How many conversations either side of the selection are built ahead when no direction is known. */
 export const NEIGHBOUR_RADIUS = 2;
