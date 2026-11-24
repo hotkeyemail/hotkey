@@ -100,15 +100,14 @@ impl Pasteboard for FakePasteboard {
         {
             return None;
         }
-        let count = self.0.lock().expect("fake state").count;
         if self.1.next_count_read.swap(false, Ordering::SeqCst) {
             self.1.inside_count_read.store(true, Ordering::SeqCst);
             while !self.1.count_read_released.load(Ordering::SeqCst) {
                 std::thread::sleep(Duration::from_millis(1));
             }
         }
-        if count == expected {
-            let mut state = self.0.lock().expect("fake state");
+        let mut state = self.0.lock().expect("fake state");
+        if state.count == expected {
             state.text.clear();
             state.count += 1;
             Some(true)
@@ -265,7 +264,7 @@ async fn a_copy_that_finishes_late_cannot_cancel_the_clear_of_a_newer_one() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_copy_cannot_land_between_the_cleanup_check_and_its_clear() {
+async fn a_copy_made_while_a_clear_is_queued_is_never_erased() {
     let pasteboard = FakePasteboard::default();
     let guard = Arc::new(ClipboardGuard::new(
         pasteboard.clone(),
@@ -314,4 +313,29 @@ async fn a_clipboard_that_stays_unavailable_is_given_up_on_after_the_attempts() 
     pass(CLEAR_RETRY * 10).await;
 
     assert_eq!(pasteboard.text(), "482913");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn quitting_does_not_wait_for_a_clear_that_is_in_flight() {
+    let pasteboard = FakePasteboard::default();
+    let guard = Arc::new(ClipboardGuard::new(
+        pasteboard.clone(),
+        Duration::from_millis(100),
+    ));
+    guard.copy("482913").await.expect("copy");
+    pasteboard.hold_next_count_read();
+    until(|| pasteboard.inside_count_read());
+
+    let (done, finished) = std::sync::mpsc::channel();
+    let quitting = Arc::clone(&guard);
+    std::thread::spawn(move || {
+        quitting.release();
+        let _ = done.send(());
+    });
+
+    finished
+        .recv_timeout(Duration::from_secs(2))
+        .expect("release must not wait for the clear in flight");
+    assert_eq!(pasteboard.text(), "");
+    pasteboard.release_count_read();
 }

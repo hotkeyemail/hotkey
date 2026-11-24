@@ -16,10 +16,16 @@ reverted; the real change matches them.
 - `ClipboardGuard` takes a `Pasteboard` trait so the ordinary suite uses a fake one with paused
   time. The desktop registers one guard, exposes `copy_sensitive_text`, and releases it on
   `RunEvent::Exit`, which covers every way the app quits.
-- Copies, the delayed clear and the clear at quit are mutually exclusive: one lock is held across
-  the write and the registration, and across each compare-and-clear. Overlapping copies cannot
-  register in the opposite order, and a copy through the guard cannot land between a clear's
-  counter check and its clear.
+- Every pasteboard operation runs on the main thread, one at a time, and the compare-and-clear
+  is a single main-thread task. That serializes a copy's write against a clear: a copy made
+  while a clear is queued changes the count first, so the clear finds it changed and leaves it.
+  A `Pasteboard` implementation must make `clear_if_unchanged` atomic with respect to
+  `write_text`; the main-thread wrapper provides that. The guard's lock only orders copies and
+  their registration, so overlapping copies cannot register in the opposite order and cancel the
+  clear of the code actually on the clipboard.
+- The delayed clear does not hold that lock while it waits for the main thread, so quitting
+  never waits for a clear in flight. A copy that is itself mid-hop at the instant of quitting can
+  delay the quit by at most the two-second hop limit.
 - The ownership token is the change count `clearContents` returns when Hotkey takes the
   pasteboard, not a re-read after the write, so another app copying in between cannot hand
   Hotkey its count. Native tests on a private pasteboard (never the real clipboard) confirm

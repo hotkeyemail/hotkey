@@ -13,6 +13,24 @@ struct Pending {
     task: JoinHandle<()>,
 }
 
+fn is_current(state: &Mutex<Option<Pending>>, count: u64) -> bool {
+    state
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .as_ref()
+        .is_some_and(|current| current.count == count)
+}
+
+fn forget(state: &Mutex<Option<Pending>>, count: u64) {
+    let mut pending = state.lock().unwrap_or_else(PoisonError::into_inner);
+    if pending
+        .as_ref()
+        .is_some_and(|current| current.count == count)
+    {
+        *pending = None;
+    }
+}
+
 pub struct ClipboardGuard<P: Pasteboard> {
     pasteboard: Arc<P>,
     delay: Duration,
@@ -37,18 +55,12 @@ impl<P: Pasteboard> ClipboardGuard<P> {
         let task = tokio::spawn(async move {
             tokio::time::sleep(delay).await;
             for _ in 0..CLEAR_ATTEMPTS {
-                {
-                    let mut pending = state.lock().unwrap_or_else(PoisonError::into_inner);
-                    if !pending
-                        .as_ref()
-                        .is_some_and(|current| current.count == count)
-                    {
-                        return;
-                    }
-                    if pasteboard.clear_if_unchanged(count).is_some() {
-                        *pending = None;
-                        return;
-                    }
+                if !is_current(&state, count) {
+                    return;
+                }
+                if pasteboard.clear_if_unchanged(count).is_some() {
+                    forget(&state, count);
+                    return;
                 }
                 tokio::time::sleep(CLEAR_RETRY).await;
             }
