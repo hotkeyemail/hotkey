@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT messages.message_id AS \"message_id!\", messages.subject, messages.body\n               FROM messages\n               LEFT JOIN message_signal_runs ON message_signal_runs.message_id = messages.message_id\n               WHERE messages.message_id >= ? AND messages.message_id < ?\n                 AND messages.body_complete = 1\n                 AND (message_signal_runs.message_id IS NULL\n                      OR message_signal_runs.extractor_version < ?)\n               ORDER BY messages.message_id DESC LIMIT ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "message_id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "message_id"
+          }
+        }
+      },
+      {
+        "name": "subject",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "subject"
+          }
+        }
+      },
+      {
+        "name": "body",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "body"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      null,
+      false,
+      false
+    ]
+  },
+  "hash": "345c140ccf54bfd9b95a69156542db8bb487de181de4453c1834635003dd71e7"
+}

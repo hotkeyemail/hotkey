@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT COALESCE(MAX(message_id), 0) + 1 AS \"upper!: i64\" FROM messages",
+  "describe": {
+    "columns": [
+      {
+        "name": "upper!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "8bd11d2fdf6acd5f569cb026781b5fe0daeee1a73db86ba92c0177fa31b3afb5"
+}
