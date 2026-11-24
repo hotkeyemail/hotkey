@@ -17,7 +17,7 @@ import {
   organizeMutationScope,
   pageCachePolicy,
 } from "../mail";
-import type { MailListing, SearchSummary } from "../search";
+import type { MailListing, SearchSummary, UnifiedSearchResults } from "../search";
 import {
   type Change,
   type ConversationScope,
@@ -252,6 +252,23 @@ export function listingFromSearch(accountId: number, results: MailListing): List
       unreadCount: message.unread ? 1 : 0,
     })),
     total: results.total,
+    coverage: results.coverage,
+    older: null,
+    newer: null,
+    search: results.search,
+  };
+}
+
+export function listingFromUnifiedSearch(results: UnifiedSearchResults): Listing {
+  return {
+    entries: results.hits.map(({ accountId, message }) => ({
+      key: threadKey(accountId, message.threadId),
+      accountId,
+      message,
+      messageCount: 1,
+      unreadCount: message.unread ? 1 : 0,
+    })),
+    total: results.hits.length,
     coverage: results.coverage,
     older: null,
     newer: null,

@@ -2447,6 +2447,12 @@ alerts carry no sender or subject.
   `UNUserNotificationCenter` code with FFI and is a separate decision.
 - **While quit.** Not required now. Alerts stop when Hotkey quits. Revisit with the Gmail
   push relay and a background-process design; closing the window still quits the app.
+- **Sound.** Every alert, including the test alert, plays a sound. macOS plays the bundled
+  `new-mail.caf` sound (the name needs its extension), `sounds/new-mail.caf` placed in the app's `Resources` by `tauri.conf.json`
+  (see [dependency approvals](dependency-approvals.md#notification-sound--2026-11-24)).
+  The user chose macOS only, so Windows keeps the system `Default` sound and Linux and
+  BSD the `message-new-instant` theme sound. There is no Hotkey setting; the system's
+  per-app notification settings and Do Not Disturb decide whether it plays.
 - **Dependencies.** No new crate; see
   [dependency approvals](dependency-approvals.md#notification-click-handling--2026-11-22).
 
@@ -2561,12 +2567,12 @@ and the Labels page. Implemented in one pull request, in small commits.
   others opens the ones above it once; after that they open and close only by hand. The list
   scrolls on its own and fades into the status line. The Commands button is gone from the
   sidebar: the palette is opened with its shortcut.
-- **Status line.** One gray line, most urgent first: "N need attention" (red text), "N syncing"
-  (pulses), "N offline", "N connected". A disconnected account never warns. Hover or focus
-  swaps it for a transparent list of tall, well-spaced rows: each account's icon, its name and
-  under it a few words on how it is doing, led by the shadcn.io `Status` dot; an account with
-  stuck work links to Settings → Mail changes. One shared vocabulary (`lib/account-standing`)
-  serves the footer and Settings.
+- **Status line.** One gray line above the build label, shown for one account too, with a
+  quiet dot. A single account reads in its own words ("Up to date", "Syncing"); several are
+  counted, most urgent first: "N need attention" (red text), "N syncing" (pulses), "N offline",
+  "N connected". A disconnected account never warns. Each account's own state is in Settings →
+  Accounts; `lib/account-standing` supplies the same words to both. The hover list of accounts
+  was removed.
 - **List heading.** The mailbox icon slides in on hover; with the sidebar closed it stays, and
   under one of several accounts the heading reads `(account) Personal / (icon) Inbox` with the
   account opening the same selector.
@@ -2772,3 +2778,37 @@ search from sender and Join meeting; E Unsubscribe, Add to calendar and Copy cod
 F RSVP. The integrations that read message content or contact senders (meeting hosts,
 unsubscribe, calendar, codes) are marked on the roadmap for a later review to make them
 stronger and more reliable.
+
+## Alert clicks open the narrowest view — 2026-11-24
+
+The user found that clicking an alert always landed on All Inboxes. This supersedes the
+**Clicks** rule in [notification content, clicks and permission](#notification-content-clicks-and-permission--2026-11-22).
+A click opens the narrowest view its mail allows: one message selects its conversation in
+its account's Inbox, a burst from one account opens that account's Inbox, and mail from
+several accounts opens the merged Inbox. The stored account scope is not changed by a click.
+The test alert and an unreadable target still open the merged Inbox.
+
+## Search across accounts — 2026-11-24
+
+Accepted. This supersedes "search stays per account" in
+[the unified Inbox decision](#conversations-unread-counts-and-the-unified-inbox--2026-11-19)
+and in the grouped sidebar decision, which disabled the search box in merged views.
+
+- **Scope follows the view.** Under All Accounts, and in any merged role or category, the
+  search box searches every readable account; a view that names an account searches
+  only that account, as before. Results still cover the whole account, never one mailbox.
+- **IPC:** `search_all_mail(query, limit 1-99, unreadOnly, after)` wraps
+  `Engine::search_unified` with the same validation as `search_mail`: queries over 256
+  characters, limits outside 1-99 and malformed cursors fail with `invalidSearch`, and
+  query text is never logged. Each hit carries its account. The cursor is
+  `<arrival>.<account>.<message>`. `coverage` lists each searched account, and `complete`
+  is true only when all of them are fully downloaded.
+- **Same syntax as one account.** `search_unified` now reads `from:`, `to:`,
+  `has:attachment`, `after:`, `before:` and `in:` words and returns one hit per
+  conversation, through the parser `search_page` uses. An `in:` name is looked up in each
+  account, and an account without that mailbox has no matches.
+- **Coverage warning.** The warning names the accounts that are missing mail, each with
+  its reason, instead of one account-wide sentence.
+- **Caching.** Results sit under the shared unified key, so any account's change event
+  refreshes them.
+- **Not done:** manual keyboard, VoiceOver and live Gmail checks of this search.

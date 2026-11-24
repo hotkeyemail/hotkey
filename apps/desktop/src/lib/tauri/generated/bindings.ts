@@ -205,6 +205,7 @@ export const commands = {
 	/**  Remembers whether a folder of an account's label tree is open. */
 	setFolderExpanded: (accountId: number, path: string, expanded: boolean, options?: InvokeOptions) => typedError<null, PreferencesError>(__TAURI_INVOKE("set_folder_expanded", { accountId, path, expanded }, options)),
 	searchMail: (request: SearchRequest_Deserialize, options?: InvokeOptions) => typedError<SearchResponse_Serialize, CommandError>(__TAURI_INVOKE("search_mail", { request }, options)),
+	searchAllMail: (request: UnifiedSearchRequest_Deserialize, options?: InvokeOptions) => typedError<UnifiedSearchResponse_Serialize, CommandError>(__TAURI_INVOKE("search_all_mail", { request }, options)),
 	/**
 	 *  Recreates the account's search index from its stored messages. The index is
 	 *  disposable; this repairs one that was lost or damaged.
@@ -259,6 +260,11 @@ export type AccountAttention = {
 
 /**  A swatch from the fixed account palette. */
 export type AccountColor = "red" | "blue" | "green" | "orange" | "purple" | "teal" | "pink" | "yellow" | "indigo" | "gray";
+
+export type AccountCoverage = {
+	accountId: number,
+	coverage: MailCoverage,
+};
 
 export type AccountError = { kind: "accountNotFound" } | { kind: "identityMismatch" } | { kind: "authorizationDenied" } | { kind: "authorizationTimedOut" } | { kind: "authorizationCancelled" } | { kind: "providerUnavailable" } | { kind: "providerFailed" } | { kind: "credentialStoreUnavailable" } | { kind: "storageUnavailable" } | 
 /**  The account name is empty, too long or has control characters. */
@@ -966,10 +972,11 @@ export type NotificationProblem = "queueUnavailable" | "preparationFailed" |
 "limitReached";
 
 /**
- *  Where clicking an alert takes the person. It rides in the alert itself and is read
- *  back leniently on click, so a malformed payload can only fall back to the Inbox.
+ *  Where clicking an alert takes the person, as narrow as the alert's mail allows. It rides
+ *  in the alert itself and is read back leniently on click, so a malformed payload can only
+ *  fall back to the Inbox of every account.
  */
-export type OpenTarget = { kind: "conversation"; accountId: number; threadId: number } | { kind: "inbox" };
+export type OpenTarget = { kind: "conversation"; accountId: number; threadId: number } | { kind: "accountInbox"; accountId: number } | { kind: "inbox" };
 
 export type OrganizeOutcome = 
 /**  The message was already in the requested state. */
@@ -1533,6 +1540,52 @@ export type Theme = "system" | "light" | "dark";
 export type ThreadRequest = {
 	accountId: number,
 	threadId: number,
+};
+
+export type UnifiedSearchHit = UnifiedSearchHit_Serialize | UnifiedSearchHit_Deserialize;
+
+export type UnifiedSearchHit_Deserialize = {
+	accountId: number,
+	message: Message_Deserialize,
+};
+
+export type UnifiedSearchHit_Serialize = {
+	accountId: number,
+	message: Message_Serialize,
+};
+
+export type UnifiedSearchRequest = UnifiedSearchRequest_Serialize | UnifiedSearchRequest_Deserialize;
+
+export type UnifiedSearchRequest_Deserialize = {
+	query: string,
+	limit: number,
+	unreadOnly: boolean,
+	after?: string | null,
+};
+
+export type UnifiedSearchRequest_Serialize = {
+	query: string,
+	limit: number,
+	unreadOnly: boolean,
+	after: string | null,
+};
+
+export type UnifiedSearchResponse = UnifiedSearchResponse_Serialize | UnifiedSearchResponse_Deserialize;
+
+export type UnifiedSearchResponse_Deserialize = {
+	hits: UnifiedSearchHit_Deserialize[],
+	coverage: AccountCoverage[],
+	complete: boolean,
+	moreAvailable: boolean,
+	next?: string | null,
+};
+
+export type UnifiedSearchResponse_Serialize = {
+	hits: UnifiedSearchHit_Serialize[],
+	coverage: AccountCoverage[],
+	complete: boolean,
+	moreAvailable: boolean,
+	next: string | null,
 };
 
 /**  Local work that removing an account would destroy. */

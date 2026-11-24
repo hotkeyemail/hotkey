@@ -744,6 +744,13 @@ terminal) and then Windows:
   Also note whether dismissing alerts lowers the count, which the cap cannot see.
 - Check that a subject containing `<b>x</b>` and `&` shows as literal text on Linux.
 - Confirm alerts stop when the preference is off and when Hotkey quits.
+- On an installed macOS build, confirm `Hotkey.app/Contents/Resources/new-mail.caf`
+  exists, hear it with a single, a counted and a test alert, and confirm it is silent when
+  the system mutes sounds for Hotkey. A development build is attributed to the terminal
+  and may not find the bundled sound. The system resolves the sound through the bundle
+  identifier, so remove other builds with `dev.hotkey.desktop` (such as an old
+  `/Applications/Hotkey.app`) first, or it plays the default tone. A banner does not show
+  while Hotkey is the front app, so switch to another app right after sending the test.
 
 ## Official desktop updater — 2026-11-22
 

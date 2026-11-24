@@ -1,5 +1,6 @@
-import { Button } from "@hotkey/ui";
-import { SideBarIcon, SidebarUnfoldIcon } from "@hotkey/ui/icons";
+import { Button, buttonVariants } from "@hotkey/ui";
+import { SettingsIcon, SideBarIcon, SidebarUnfoldIcon } from "@hotkey/ui/icons";
+import { Link } from "@tanstack/react-router";
 import { useShortcuts } from "./shortcuts/provider";
 
 export const MIN_SIDEBAR_WIDTH = 164;
@@ -13,7 +14,7 @@ export function SidebarToggle({ hidden, onToggle }: { hidden: boolean; onToggle:
   const shortcut = useShortcuts().label("toggleSidebar");
   return (
     <Button
-      variant="ghost"
+      variant="ghost-translucent"
       size="icon-sm"
       className="sidebar-toggle"
       aria-label={hidden ? "Show sidebar" : "Hide sidebar"}
@@ -24,5 +25,30 @@ export function SidebarToggle({ hidden, onToggle }: { hidden: boolean; onToggle:
     >
       {hidden ? <SidebarUnfoldIcon /> : <SideBarIcon />}
     </Button>
+  );
+}
+
+export function SidebarSettingsLink({
+  accountId,
+  mailbox,
+}: {
+  accountId: number | null;
+  mailbox: number | undefined;
+}) {
+  const shortcut = useShortcuts().label("settings");
+  return (
+    <Link
+      to="/settings"
+      search={{ account: accountId ?? undefined, mailbox }}
+      className={buttonVariants({
+        variant: "ghost-translucent",
+        size: "icon-sm",
+        className: "ml-auto",
+      })}
+      aria-label="Settings"
+      title={`Settings · ${shortcut}`}
+    >
+      <SettingsIcon />
+    </Link>
   );
 }

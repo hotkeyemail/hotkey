@@ -25,4 +25,5 @@ export function SidebarNavigation({ accounts, scope, view }: SidebarNavigationPr
 }
 
 export { AccountSelector } from "./account-selector";
+export { SidebarStatusLine } from "./status-line";
 export type { SidebarView } from "./view-state";

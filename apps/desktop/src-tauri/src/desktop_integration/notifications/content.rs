@@ -6,8 +6,9 @@ use specta::Type;
 const TITLE_LIMIT: usize = 60;
 const BODY_LIMIT: usize = 120;
 
-/// Where clicking an alert takes the person. It rides in the alert itself and is read
-/// back leniently on click, so a malformed payload can only fall back to the Inbox.
+/// Where clicking an alert takes the person, as narrow as the alert's mail allows. It rides
+/// in the alert itself and is read back leniently on click, so a malformed payload can only
+/// fall back to the Inbox of every account.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(
     tag = "kind",
@@ -16,6 +17,7 @@ const BODY_LIMIT: usize = 120;
 )]
 pub enum OpenTarget {
     Conversation { account_id: u32, thread_id: u32 },
+    AccountInbox { account_id: u32 },
     Inbox,
 }
 
@@ -33,15 +35,20 @@ pub struct Arrivals {
 }
 
 impl Alert {
-    /// One message names its sender and subject and opens its conversation. A burst, or
-    /// mail from several accounts, only counts the arrivals and opens the Inbox.
+    /// One message names its sender and subject and opens its conversation. A burst only
+    /// counts the arrivals and opens the Inbox of the one account that received them, or
+    /// the Inbox of every account when several did.
     pub fn for_arrivals(arrivals: &[Arrivals]) -> Option<Self> {
-        let total = arrivals
+        let received: Vec<&Arrivals> = arrivals
+            .iter()
+            .filter(|found| found.alerts.count > 0)
+            .collect();
+        let total = received
             .iter()
             .fold(0_u32, |sum, found| sum.saturating_add(found.alerts.count));
-        match (total, arrivals) {
-            (0, _) => None,
-            (1, [only]) => Some(Self {
+        match received.as_slice() {
+            [] => None,
+            [only] if total == 1 => Some(Self {
                 title: tidy(&only.alerts.newest.sender, TITLE_LIMIT, "New message"),
                 body: tidy(&only.alerts.newest.subject, BODY_LIMIT, "(no subject)"),
                 target: OpenTarget::Conversation {
@@ -49,11 +56,21 @@ impl Alert {
                     thread_id: only.alerts.newest.thread_id.0,
                 },
             }),
-            _ => Some(Self {
-                title: "Hotkey".to_owned(),
-                body: format!("{total} new messages"),
-                target: OpenTarget::Inbox,
-            }),
+            [only] => Some(Self::burst(
+                total,
+                OpenTarget::AccountInbox {
+                    account_id: only.account.0,
+                },
+            )),
+            _ => Some(Self::burst(total, OpenTarget::Inbox)),
+        }
+    }
+
+    fn burst(total: u32, target: OpenTarget) -> Self {
+        Self {
+            title: "Hotkey".to_owned(),
+            body: format!("{total} new messages"),
+            target,
         }
     }
 
@@ -127,20 +144,30 @@ mod tests {
     }
 
     #[test]
-    fn a_burst_or_several_accounts_count_the_mail_and_open_the_inbox() {
-        for found in [
-            vec![arrivals(1, 3, "Ada", "One")],
-            vec![arrivals(1, 1, "Ada", "One"), arrivals(2, 1, "Bo", "Two")],
-        ] {
-            let alert = Alert::for_arrivals(&found).expect("an alert");
-            assert_eq!(alert.target, OpenTarget::Inbox);
-            assert!(alert.body.ends_with("new messages"));
-        }
+    fn a_burst_opens_the_inbox_of_its_account_and_several_accounts_open_every_inbox() {
+        let burst = Alert::for_arrivals(&[arrivals(4, 3, "Ada", "One")]).expect("an alert");
+        assert_eq!(burst.target, OpenTarget::AccountInbox { account_id: 4 });
+        assert_eq!(burst.body, "3 new messages");
+
         let two_accounts = [arrivals(1, 1, "Ada", "One"), arrivals(2, 1, "Bo", "Two")];
+        let merged = Alert::for_arrivals(&two_accounts).expect("an alert");
+        assert_eq!(merged.target, OpenTarget::Inbox);
+        assert_eq!(merged.body, "2 new messages");
+    }
+
+    #[test]
+    fn an_account_without_arrivals_does_not_widen_the_target() {
+        let found = [arrivals(1, 0, "Ada", "Old"), arrivals(2, 1, "Bo", "New")];
+        let alert = Alert::for_arrivals(&found).expect("an alert");
+        assert_eq!(alert.title, "Bo");
         assert_eq!(
-            Alert::for_arrivals(&two_accounts).map(|alert| alert.body),
-            Some("2 new messages".to_owned())
+            alert.target,
+            OpenTarget::Conversation {
+                account_id: 2,
+                thread_id: 9
+            }
         );
+        assert_eq!(Alert::for_arrivals(&[arrivals(1, 0, "Ada", "Old")]), None);
     }
 
     #[test]

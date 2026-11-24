@@ -58,15 +58,20 @@ export function useSendTestNotification() {
 }
 
 /**
- * The address that shows what a clicked alert is about. It replaces the whole search, so
- * a filter or search left on screen cannot hide the conversation: a single message
- * selects its conversation in the merged Inbox, anything else lands on the Inbox.
+ * The address that shows what a clicked alert is about, as narrow as the alert's mail: a
+ * single message selects its conversation in its account's Inbox, a burst opens the Inbox of
+ * the account that received it, and only mail from several accounts opens the merged Inbox.
+ * It replaces the whole search, so a filter or search left on screen cannot hide the mail.
  */
 export function notificationSearch(target: OpenTarget) {
-  const inbox = { unified: "inbox" } as const;
-  return target.kind === "conversation"
-    ? { ...inbox, account: target.accountId, thread: target.threadId }
-    : inbox;
+  switch (target.kind) {
+    case "conversation":
+      return { account: target.accountId, thread: target.threadId };
+    case "accountInbox":
+      return { account: target.accountId };
+    case "inbox":
+      return { unified: "inbox" } as const;
+  }
 }
 
 /** Calls `open` when the person clicks an alert. Returns the cleanup. */

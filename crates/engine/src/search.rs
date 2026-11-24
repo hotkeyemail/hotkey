@@ -124,7 +124,64 @@ fn search_date(value: &str) -> Option<i64> {
     date.to_timestamp().checked_mul(1000)
 }
 
+struct ParsedQuery {
+    words: String,
+    filters: SearchFilters,
+    mailbox_name: Option<String>,
+}
+
+fn parse_query(text: &str, mut filters: SearchFilters) -> ParsedQuery {
+    let mut words = Vec::new();
+    let mut mailbox_name = None;
+    for word in text.split_whitespace() {
+        let Some((key, value)) = word.split_once(':').filter(|(_, value)| !value.is_empty()) else {
+            words.push(word);
+            continue;
+        };
+        match key {
+            "from" if filters.sender.is_none() => filters.sender = Some(value.into()),
+            "to" if filters.recipient.is_none() => filters.recipient = Some(value.into()),
+            "has" if value == "attachment" => filters.has_attachment = true,
+            "after" if filters.received_after.is_none() => {
+                if let Some(date) = search_date(value) {
+                    filters.received_after = Some(date);
+                } else {
+                    words.push(word);
+                }
+            }
+            "before" if filters.received_before.is_none() => {
+                if let Some(date) = search_date(value) {
+                    filters.received_before = Some(date);
+                } else {
+                    words.push(word);
+                }
+            }
+            "in" if mailbox_name.is_none() && filters.mailbox.is_none() => {
+                mailbox_name = Some(value.to_owned());
+            }
+            _ => words.push(word),
+        }
+    }
+    ParsedQuery {
+        words: words.join(" "),
+        filters,
+        mailbox_name,
+    }
+}
+
 impl Engine {
+    async fn mailbox_named(
+        &self,
+        account: AccountId,
+        name: &str,
+    ) -> Result<Option<MailboxId>, Error> {
+        let mailboxes = self.readable(account)?.mailboxes().await?;
+        Ok(mailboxes
+            .iter()
+            .find(|mailbox| mailbox.name.eq_ignore_ascii_case(name))
+            .map(|mailbox| mailbox.id))
+    }
+
     /// Searches the account's downloaded mail, once per matching conversation, excluding Trash and mail the
     /// provider no longer has. At most [`MAX_SEARCH_RESULTS`] come back, newest
     /// first. Text with no searchable word finds nothing.
@@ -169,55 +226,26 @@ impl Engine {
         unread_only: bool,
         after: Option<SearchCursor>,
     ) -> Result<SearchResults, Error> {
-        let mut filters = SearchFilters {
-            conversations: true,
-            ..Default::default()
-        };
-        let mut words = Vec::new();
-        for word in text.split_whitespace() {
-            let Some((key, value)) = word.split_once(':').filter(|(_, value)| !value.is_empty())
-            else {
-                words.push(word);
-                continue;
+        let mut parsed = parse_query(
+            text,
+            SearchFilters {
+                conversations: true,
+                ..Default::default()
+            },
+        );
+        if let Some(name) = &parsed.mailbox_name {
+            let Some(mailbox) = self.mailbox_named(account, name).await? else {
+                return Ok(SearchResults {
+                    messages: Vec::new(),
+                    coverage: self.readable(account)?.sync_coverage().await?,
+                });
             };
-            match key {
-                "from" if filters.sender.is_none() => filters.sender = Some(value.into()),
-                "to" if filters.recipient.is_none() => filters.recipient = Some(value.into()),
-                "has" if value == "attachment" => filters.has_attachment = true,
-                "after" if filters.received_after.is_none() => {
-                    if let Some(date) = search_date(value) {
-                        filters.received_after = Some(date);
-                    } else {
-                        words.push(word);
-                    }
-                }
-                "before" if filters.received_before.is_none() => {
-                    if let Some(date) = search_date(value) {
-                        filters.received_before = Some(date);
-                    } else {
-                        words.push(word);
-                    }
-                }
-                "in" if filters.mailbox.is_none() => {
-                    let mailboxes = self.readable(account)?.mailboxes().await?;
-                    let Some(mailbox) = mailboxes
-                        .iter()
-                        .find(|mailbox| mailbox.name.eq_ignore_ascii_case(value))
-                    else {
-                        return Ok(SearchResults {
-                            messages: Vec::new(),
-                            coverage: self.readable(account)?.sync_coverage().await?,
-                        });
-                    };
-                    filters.mailbox = Some(mailbox.id);
-                }
-                _ => words.push(word),
-            }
+            parsed.filters.mailbox = Some(mailbox);
         }
         self.search_with_filters(
             account,
-            &words.join(" "),
-            &filters,
+            &parsed.words,
+            &parsed.filters,
             limit,
             unread_only,
             after,
@@ -256,7 +284,10 @@ impl Engine {
     }
 
     /// Searches every readable account, with stable arrival/account/message ordering.
-    /// Account-scoped mailbox filters should be used with single-account search.
+    /// The text takes the same `from:`, `to:`, `has:attachment`, `after:`, `before:` and
+    /// `in:` words as [`Engine::search_page`]; an `in:` name is looked up in each account
+    /// and an account without such a mailbox has no matches. `filters` applies on top and
+    /// cannot name a mailbox, which belongs to one account.
     ///
     /// # Errors
     /// Returns `InvalidPage` for a mailbox filter, or a storage/read error.
@@ -271,6 +302,7 @@ impl Engine {
         if filters.mailbox.is_some() {
             return Err(Error::InvalidPage);
         }
+        let parsed = parse_query(text, filters.clone());
         let accounts: Vec<AccountId> = self
             .accounts
             .read()
@@ -294,8 +326,23 @@ impl Engine {
                     MessageId(0)
                 },
             });
+            let mut account_filters = parsed.filters.clone();
+            if let Some(name) = &parsed.mailbox_name {
+                let Some(mailbox) = self.mailbox_named(account, name).await? else {
+                    coverage.push((account, self.readable(account)?.sync_coverage().await?));
+                    continue;
+                };
+                account_filters.mailbox = Some(mailbox);
+            }
             let results = self
-                .search_with_filters(account, text, filters, limit + 1, unread_only, cursor)
+                .search_with_filters(
+                    account,
+                    &parsed.words,
+                    &account_filters,
+                    limit + 1,
+                    unread_only,
+                    cursor,
+                )
                 .await?;
             coverage.push((account, results.coverage));
             hits.extend(results.messages.into_iter().map(|message| SearchHit {

@@ -19,6 +19,7 @@ const {
   MAX_SEARCH_TEXT_LENGTH,
   searchQuery,
   searchTextFromParam,
+  unifiedSearchQuery,
   unreadOnlyFromParam,
 } = await import("./index");
 
@@ -148,4 +149,90 @@ test("coverage warnings say what is missing, and fully downloaded mail has no wa
   expect(describeSearchCoverage({ ...search, coverage: "notStarted", complete: false })).toContain(
     "no mail has been downloaded",
   );
+});
+
+test("a search across accounts sends no account, keeps each hit's account and reports the least downloaded coverage", async () => {
+  handle = async () => ({
+    hits: [
+      { accountId: 2, message: { id: 4, threadId: 9 } },
+      { accountId: 1, message: { id: 3, threadId: 9 } },
+    ],
+    coverage: [
+      { accountId: 1, coverage: "complete" },
+      { accountId: 2, coverage: "history" },
+    ],
+    complete: false,
+    moreAvailable: false,
+    next: null,
+  });
+  const queryClient = createQueryClient();
+
+  const results = await queryClient.fetchQuery(unifiedSearchQuery("invoice", true));
+
+  expect(requests).toEqual([
+    {
+      command: "search_all_mail",
+      args: { request: { query: "invoice", limit: 50, unreadOnly: true, after: null } },
+    },
+  ]);
+  expect(results.hits.map((hit) => hit.accountId)).toEqual([2, 1]);
+  expect(results.coverage).toBe("history");
+  expect(results.search).toMatchObject({ complete: false, coverage: "history" });
+});
+
+test("showing more across accounts continues after the cursor and appends the hits", async () => {
+  const responses = [
+    { hits: [{ accountId: 1, message: { id: 2 } }], next: "-2.1.2", moreAvailable: true },
+    { hits: [{ accountId: 2, message: { id: 1 } }], next: null, moreAvailable: false },
+  ];
+  handle = async () => ({
+    coverage: [{ accountId: 1, coverage: "complete" }],
+    complete: true,
+    ...responses.shift(),
+  });
+  const queryClient = createQueryClient();
+
+  const results = await queryClient.fetchQuery(unifiedSearchQuery("invoice", false, 2));
+
+  expect(results.hits.map((hit) => [hit.accountId, hit.message.id])).toEqual([
+    [1, 2],
+    [2, 1],
+  ]);
+  expect(requests).toMatchObject([
+    { args: { request: { after: null } } },
+    { args: { request: { after: "-2.1.2" } } },
+  ]);
+});
+
+test("searches across accounts refresh with any account's mail, not one account's", async () => {
+  const queryClient = createQueryClient();
+  await queryClient.ensureQueryData(unifiedSearchQuery("a", false));
+
+  await queryClient.invalidateQueries({ queryKey: mailKeys.unified });
+
+  expect(queryClient.getQueryState(unifiedSearchQuery("a", false).queryKey)?.isInvalidated).toBe(
+    true,
+  );
+  expect(queryClient.getQueryState(searchQuery(1, "a", false).queryKey)).toBeUndefined();
+});
+
+test("a coverage warning across accounts names only the accounts missing mail", () => {
+  const names: Record<number, string> = { 1: "Work", 2: "Home", 3: "Club" };
+  const summary = {
+    coverage: "notStarted" as const,
+    complete: false,
+    moreAvailable: false,
+    accounts: [
+      { accountId: 1, coverage: "complete" as const },
+      { accountId: 2, coverage: "history" as const },
+      { accountId: 3, coverage: "notStarted" as const },
+    ],
+  };
+
+  const warning = describeSearchCoverage(summary, (id) => names[id]);
+
+  expect(warning).toBe(
+    "Results may be missing from Home (older mail is still downloading); Club (no mail has been downloaded yet).",
+  );
+  expect(describeSearchCoverage({ ...summary, complete: true })).toBeNull();
 });

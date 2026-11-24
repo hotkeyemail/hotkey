@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import type { AccountStatus } from "../tauri/generated/bindings";
-import { standingOf } from "./index";
+import { type AccountStanding, standingOf, summarizeStandings } from "./index";
 
 const status = (authentication: AccountStatus["authentication"]) =>
   ({ authentication }) as AccountStatus;
@@ -37,5 +37,47 @@ describe("standingOf", () => {
     expect(standingOf(status("authenticated"), indicator("working"), none, null)).toBe("syncing");
     expect(standingOf(status("authenticated"), indicator("offline"), none, null)).toBe("offline");
     expect(standingOf(status("authenticated"), indicator("idle"), none, null)).toBe("synced");
+  });
+});
+
+const standing = (
+  accountId: number,
+  kind: AccountStanding["standing"],
+  summary: string = kind,
+) => ({
+  accountId,
+  standing: kind,
+  phrase: summary,
+  summary,
+});
+
+describe("summarizeStandings", () => {
+  it("reads a single account in its own words", () => {
+    expect(summarizeStandings([standing(1, "synced", "Up to date")])).toEqual({
+      text: "Up to date",
+      tone: "normal",
+      active: false,
+    });
+    expect(summarizeStandings([standing(1, "syncing", "Syncing")]).active).toBe(true);
+    expect(summarizeStandings([standing(1, "attention", "Sync stopped")]).tone).toBe("attention");
+  });
+
+  it("counts several accounts, most urgent first", () => {
+    const all = [standing(1, "synced"), standing(2, "syncing"), standing(3, "offline")];
+    expect(summarizeStandings(all).text).toBe("1 account syncing");
+    expect(summarizeStandings([...all, standing(4, "attention")])).toEqual({
+      text: "1 account needs attention",
+      tone: "attention",
+      active: false,
+    });
+    expect(summarizeStandings([standing(1, "synced"), standing(2, "synced")]).text).toBe(
+      "2 accounts connected",
+    );
+  });
+
+  it("never warns about an account the person disconnected", () => {
+    expect(
+      summarizeStandings([standing(1, "disconnected"), standing(2, "disconnected")]).tone,
+    ).toBe("normal");
   });
 });
