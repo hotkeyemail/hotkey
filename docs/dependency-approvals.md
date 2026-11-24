@@ -666,3 +666,17 @@ On 2026-11-23 the maintainer approved refreshing Button, Input and Label from th
 base-lyra registry snapshots and adding the base-lyra Checkbox. All four use only the already
 approved Base UI, class-variance-authority and `cn` stack; no package was added. Snapshot hashes are
 recorded in [UI source attribution](../packages/ui/THIRD_PARTY.md).
+
+## Notification sound — 2026-11-24
+
+The user supplied `freesoundeffects-notification-291236.mp3` for macOS alerts. macOS only plays
+`.aiff`, `.wav` or `.caf` notification sounds, so it was converted with the system tool and
+vendored as `apps/desktop/src-tauri/sounds/new-mail.caf` (1.1 s, 193 KB, SHA-256
+`45be16e375f5dc581bf804bd47d2b8a2f6cc63177867030588ffc786c76dd31a`):
+
+```text
+afconvert -f caff -d LEI16 freesoundeffects-notification-291236.mp3 new-mail.caf
+```
+
+No dependency or tool was added. The licence terms of the source file have not been
+recorded; they must be confirmed before a release ships it.
