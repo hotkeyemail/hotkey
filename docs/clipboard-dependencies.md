@@ -1,8 +1,26 @@
 # Clipboard guard for copied codes: dependency proposal
 
-Status: **proposed, awaiting explicit approval**. Nothing has been added or installed.
-Registry metadata and lockfile deltas below were measured on 2026-11-24 in a throwaway
-change that was reverted.
+Status: **approved by the user and implemented 2026-11-24** with a 60-second delay. The
+recommendation below was adopted unchanged apart from the points under "As built". Registry
+metadata and lockfile deltas were measured on 2026-11-24 in a throwaway change that was
+reverted; the real change matches them.
+
+## As built
+
+- New macOS-only workspace crate `crates/clipboard` (`hotkey-clipboard`) with the workspace's
+  `forbid(unsafe_code)` inherited. The calls compile as safe functions, as predicted.
+- Direct dependencies: `objc2-app-kit =0.3.2` (features `std`, `NSPasteboard`) and
+  `objc2-foundation =0.3.2` (features `std`, `NSString`), both already locked at these exact
+  versions, plus the pinned `tokio =1.54.1` (`rt`, `time`). The lockfile gained only the new
+  workspace member and its edges.
+- `ClipboardGuard` takes a `Pasteboard` trait so the ordinary suite uses a fake one with paused
+  time. The desktop registers one guard, exposes `copy_sensitive_text`, and releases it on
+  `RunEvent::Exit`, which covers every way the app quits.
+- **Not built:** the concealed-item marker. Declaring a second pasteboard type needs the unsafe
+  `declareTypes:owner:`, which is a separate decision. Until then clipboard managers may record
+  the code.
+- **Not yet verified:** the native checks in "Verification after approval", and whether the
+  pasteboard calls are safe off the main thread. Both need an installed `.app`.
 
 ## Need
 

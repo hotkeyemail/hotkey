@@ -474,9 +474,10 @@ licenses, maintenance, costs, risks, alternatives and verification are in the
 
 ## Clipboard guard for copied codes
 
-Status: **proposed, awaiting explicit approval**. Recommended: enable the `NSPasteboard`
-feature on the already approved `objc2-app-kit =0.3.2`, in a new macOS-only crate with unsafe
-code forbidden. No new crate and no lockfile change. Alternatives, measured deltas, behavior
+Status: **approved by the user and implemented 2026-11-24**. The `NSPasteboard` feature on
+the already approved `objc2-app-kit =0.3.2`, in a new macOS-only crate with unsafe code
+forbidden, plus a direct edge to the locked `objc2-foundation =0.3.2`. No new third-party
+crate; the lockfile gained only the workspace member. Alternatives, measured deltas, behavior
 and verification are in the [proposal](clipboard-dependencies.md).
 
 ## Notification click handling — 2026-11-22
