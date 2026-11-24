@@ -26,13 +26,14 @@ start so the shared design is not Gmail-shaped.
 11. [Storage](#storage)
 12. [Scheduling, retries and failure states](#scheduling-retries-and-failure-states)
 13. [Interface integration](#interface-integration)
-14. [Content safety](#content-safety)
-15. [Runtime and lifecycle](#runtime-and-lifecycle)
-16. [Testing](#testing)
-17. [Build order](#build-order)
-18. [Accounts integration](#accounts-integration)
-19. [Dependency candidates](#dependency-candidates)
-20. [Relationship to existing code](#relationship-to-existing-code)
+14. [Message signals](#message-signals)
+15. [Content safety](#content-safety)
+16. [Runtime and lifecycle](#runtime-and-lifecycle)
+17. [Testing](#testing)
+18. [Build order](#build-order)
+19. [Accounts integration](#accounts-integration)
+20. [Dependency candidates](#dependency-candidates)
+21. [Relationship to existing code](#relationship-to-existing-code)
 
 ## Responsibilities and boundaries
 
@@ -457,6 +458,28 @@ A view is an **account scope** (all, a chosen set, or one account) combined with
 Local only: word-based FTS5 with sender, recipient, date, mailbox and
 attachment filters, showing coverage while backfill runs. Provider-side search
 for not-yet-downloaded history is deferred and not designed.
+
+## Message signals
+
+Facts found in a message's text, such as a verification code, that the interface can
+offer as actions. They are derived data in the account database.
+
+- The extractor runs whenever a body becomes complete: when a complete message is added
+  and when sync downloads a body. It reads at most the first 64 KiB of the subject and of
+  the body with linear-time scanning and no new dependency. Extraction runs before the
+  writer lock is taken on the download path, and the signals commit with the body.
+- A run row records the extractor version that analyzed a message, so "found nothing"
+  differs from "not analyzed yet". Bumping `EXTRACTOR_VERSION` hides older signals until
+  they are recomputed.
+- Only the newest message of a conversation counts, so an old signal never outlives a
+  newer reply. A message without a complete body has no signals.
+- Each signal has a kind, a value, a short whitespace-collapsed excerpt as evidence and a
+  confidence from 0 to 100. Precision beats recall: a signal is emitted only when the
+  text names its purpose near the value. The list per message is bounded.
+- Signals are message content: no `Debug` output of values, never logged.
+
+The extractors and their fixtures are synthetic. Backfilling mail stored before the
+extractor existed and the desktop read are separate steps.
 
 ## Content safety
 

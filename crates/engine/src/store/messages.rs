@@ -297,6 +297,7 @@ impl AccountStore {
         let search_line = sender_search_line(&parsed.sender);
         let sender_name = parsed.sender.name.as_deref().unwrap_or_default();
         let snippet = snippet_of(&parsed.body);
+        let signals = crate::signals::extract(&parsed.subject, &parsed.body);
         let mut guard = self.writer.lock().await;
         let mut transaction = open_writer(&mut guard)?.begin().await?;
         let message_id = sqlx::query_scalar!(
@@ -333,6 +334,7 @@ impl AccountStore {
         )
         .execute(&mut *transaction)
         .await?;
+        super::signals::record(&mut transaction, message_id, &signals).await?;
         let thread = sqlx::query!(
             "SELECT messages.thread_id, threads.provider_ref FROM messages
              JOIN threads ON threads.thread_id = messages.thread_id WHERE message_id = ?",
@@ -501,6 +503,10 @@ pub(super) async fn add_message(
     )
     .fetch_one(&mut **transaction)
     .await?;
+    if body == BodyState::Complete {
+        let signals = crate::signals::extract(&message.subject, &message.body);
+        super::signals::record(transaction, message_id, &signals).await?;
+    }
 
     let membership: BTreeSet<MailboxId> = message.mailboxes.iter().copied().collect();
     for mailbox in membership {
