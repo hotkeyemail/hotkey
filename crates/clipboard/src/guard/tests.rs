@@ -117,6 +117,15 @@ impl Pasteboard for FakePasteboard {
     }
 }
 
+struct ReleaseGates(FakePasteboard);
+
+impl Drop for ReleaseGates {
+    fn drop(&mut self) {
+        self.0.release_held_write();
+        self.0.release_count_read();
+    }
+}
+
 async fn settle() {
     for _ in 0..3 {
         tokio::task::yield_now().await;
@@ -240,6 +249,7 @@ fn wait_up_to(milliseconds: u32, condition: impl Fn() -> bool) {
 async fn a_copy_that_finishes_late_cannot_cancel_the_clear_of_a_newer_one() {
     let pasteboard = FakePasteboard::default();
     pasteboard.hold_first_write();
+    let _gates = ReleaseGates(pasteboard.clone());
     let guard = Arc::new(ClipboardGuard::new(
         pasteboard.clone(),
         Duration::from_millis(60),
@@ -272,6 +282,7 @@ async fn a_copy_made_while_a_clear_is_queued_is_never_erased() {
     ));
     guard.copy("first").await.expect("copy");
     pasteboard.hold_next_count_read();
+    let _gates = ReleaseGates(pasteboard.clone());
     until(|| pasteboard.inside_count_read());
     let second = {
         let guard = Arc::clone(&guard);
@@ -324,6 +335,7 @@ async fn quitting_does_not_wait_for_a_clear_that_is_in_flight() {
     ));
     guard.copy("482913").await.expect("copy");
     pasteboard.hold_next_count_read();
+    let _gates = ReleaseGates(pasteboard.clone());
     until(|| pasteboard.inside_count_read());
 
     let (done, finished) = std::sync::mpsc::channel();
