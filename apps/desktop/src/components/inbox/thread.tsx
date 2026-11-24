@@ -1,13 +1,11 @@
 import { Button } from "@hotkey/ui";
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { messageAttachmentsQuery } from "../../lib/attachments";
 import { draftFromMailto } from "../../lib/composer";
 import { expansionFor, threadQuery } from "../../lib/conversations";
 import { useOpenLink } from "../../lib/desktop-integration";
 import { describeError } from "../../lib/error";
 import { useRequestMessageBody } from "../../lib/mail";
-import { isThreadReady } from "../../lib/reader-swap";
 import type { EmailAddress, MessageDetail } from "../../lib/tauri/generated/bindings";
 import { useComposerControls } from "../composer/provider";
 import { useUiPreferences } from "../ui-preferences";
@@ -21,6 +19,7 @@ import {
   senderName,
 } from "./presentation";
 import { SenderAvatar } from "./sender-avatar";
+import { useThreadReady } from "./use-thread-ready";
 
 type ThreadViewProps = {
   accountId: number;
@@ -50,27 +49,13 @@ export function ThreadView({ accountId, threadId, subject, onReady }: ThreadView
     }
   }, [expansion, choices]);
 
-  const [sized, setSized] = useState<ReadonlySet<number>>(new Set());
-  const attachments = useQueries({
-    queries: messages.map((message) => ({
-      ...messageAttachmentsQuery(accountId, message.id),
-      enabled: message.bodyComplete,
-    })),
-  });
-  const ready = isThreadReady({
+  const markFrameReady = useThreadReady({
+    accountId,
     loaded: !thread.isPending,
-    frames: messages.map((message, index) => ({
-      open: expansion.get(message.id) ?? false,
-      needsFrame: message.bodyComplete && Boolean(message.html),
-      sized: sized.has(message.id),
-      attachmentsLoaded: !message.bodyComplete || !attachments[index]?.isPending,
-    })),
+    messages,
+    expansion,
+    onReady,
   });
-  useEffect(() => {
-    if (ready) {
-      onReady?.();
-    }
-  }, [ready, onReady]);
 
   function toggle(messageId: number) {
     setChoices((previous) => {
@@ -109,7 +94,7 @@ export function ThreadView({ accountId, threadId, subject, onReady }: ThreadView
             message={message}
             expanded={expansion.get(message.id) ?? false}
             toggle={() => toggle(message.id)}
-            onSized={() => setSized((previous) => new Set(previous).add(message.id))}
+            onFrameReady={() => markFrameReady(message.id)}
           />
         ))}
       </ol>
@@ -123,11 +108,11 @@ type ThreadMessageProps = {
   expanded: boolean;
   toggle: () => void;
   /** The message's HTML frame has loaded and has its height. */
-  onSized: () => void;
+  onFrameReady: () => void;
 };
 
 /** One message of the thread: a header that opens and closes it, and its text when open. */
-function ThreadMessage({ accountId, message, expanded, toggle, onSized }: ThreadMessageProps) {
+function ThreadMessage({ accountId, message, expanded, toggle, onFrameReady }: ThreadMessageProps) {
   const received = messageTime(message.receivedAt, "full");
   const address = senderAddress(message.sender);
   const preview = bodyPreview(message.body);
@@ -158,7 +143,7 @@ function ThreadMessage({ accountId, message, expanded, toggle, onSized }: Thread
       {expanded && (
         <div className="thread-message-body" data-fade={!openFromStart.current}>
           <Recipients to={message.to} cc={message.cc} />
-          <MessageBody accountId={accountId} message={message} onSized={onSized} />
+          <MessageBody accountId={accountId} message={message} onFrameReady={onFrameReady} />
           <MessageAttachments
             accountId={accountId}
             messageId={message.id}
@@ -177,11 +162,11 @@ function ThreadMessage({ accountId, message, expanded, toggle, onSized }: Thread
 function MessageBody({
   accountId,
   message,
-  onSized,
+  onFrameReady,
 }: {
   accountId: number;
   message: MessageDetail;
-  onSized: () => void;
+  onFrameReady: () => void;
 }) {
   const { stored } = useUiPreferences();
   const requestBody = useRequestMessageBody();
@@ -220,7 +205,7 @@ function MessageBody({
           remoteImages={stored.values.remoteImages}
           remoteStyles={stored.values.remoteStyles}
           onOpenLink={followLink}
-          onLoaded={onSized}
+          onReady={onFrameReady}
         />
       )}
       {linkProblem && <p role="alert">{linkProblem}</p>}

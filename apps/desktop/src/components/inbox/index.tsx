@@ -28,7 +28,7 @@ import { useAccounts, useOrganizeMessage } from "../../lib/mail";
 import { mailboxesQuery, unifiedTitle, viewTitle } from "../../lib/mailboxes";
 import { motionAllowed } from "../../lib/motion";
 import { useLastChange } from "../../lib/organize-undo";
-import { neighbours, WARM_RADIUS } from "../../lib/reader-swap";
+import { around, NEIGHBOUR_RADIUS, readerTarget } from "../../lib/reader-swap";
 import { searchQuery } from "../../lib/search";
 import type { CommandId } from "../../lib/shortcuts/core";
 import type {
@@ -296,14 +296,11 @@ function Inbox({
     [canLoadOlder, fetchNextPage],
   );
   const selectedIndex = entries.findIndex((entry) => entry.key === selected?.key);
-  const warm = useMemo(
+  const neighbours = useMemo(
     () =>
-      neighbours(entries, selectedIndex, WARM_RADIUS).map((entry) => ({
-        key: entry.key,
-        accountId: entry.accountId,
-        threadId: entry.message.threadId,
-        subject: entry.message.subject,
-      })),
+      around(entries, selectedIndex, NEIGHBOUR_RADIUS).map((entry) =>
+        readerTarget(entry.accountId, entry.message.threadId, entry.message.subject),
+      ),
     [entries, selectedIndex],
   );
   useEffect(() => {
@@ -664,7 +661,7 @@ function Inbox({
       />
       <MessageReader
         message={message}
-        warm={warm}
+        neighbours={neighbours}
         accountId={selectedAccountId}
         emptyMessage={readerEmptyMessage}
         organizeUnavailable={organizeUnavailable}

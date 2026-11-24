@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { recordReaderTiming } from "../../lib/reader-swap";
 
 export type EmailResourcePolicy = { remoteImages: boolean; remoteStyles: boolean };
 
@@ -144,6 +143,24 @@ function reportedKeyDown(value: unknown): KeyboardEvent | null {
 }
 
 /**
+ * Calls `onReady` once, when the frame has both loaded and reported its height, in either
+ * order. Returns what to call as each happens.
+ */
+function useFrameReady(onReady: (() => void) | undefined): (step: "loaded" | "sized") => void {
+  const callback = useRef(onReady);
+  callback.current = onReady;
+  const progress = useRef({ loaded: false, sized: false, notified: false });
+  return useCallback((step) => {
+    progress.current[step] = true;
+    const { loaded, sized, notified } = progress.current;
+    if (loaded && sized && !notified) {
+      progress.current.notified = true;
+      callback.current?.();
+    }
+  }, []);
+}
+
+/**
  * Sanitizer output stays in an opaque-origin frame, never in the application DOM. A link
  * the person clicks there reaches `onOpenLink` as its address; the frame never navigates.
  */
@@ -152,12 +169,12 @@ export function EmailHtml({
   remoteImages,
   remoteStyles,
   onOpenLink,
-  onLoaded,
+  onReady,
 }: {
   html: string;
   onOpenLink: (href: string) => void;
   /** Called once the frame has loaded, images and fonts included, and reported its height. */
-  onLoaded?: () => void;
+  onReady?: () => void;
 } & EmailResourcePolicy) {
   const document = useMemo(() => {
     // Images embedded in the message arrive as data: URLs and are never remote requests.
@@ -175,23 +192,9 @@ export function EmailHtml({
   const frame = useRef<HTMLIFrameElement>(null);
   // A placeholder height until the frame reports its real one.
   const [height, setHeight] = useState<number | null>(null);
-  const heightRef = useRef<number | null>(null);
   const openLink = useRef(onOpenLink);
   openLink.current = onOpenLink;
-  const loadedCallback = useRef(onLoaded);
-  loadedCallback.current = onLoaded;
-  // A frame is ready only when both have happened, in either order.
-  const progress = useRef({ loaded: false, sized: false });
-  const mountedAt = useRef(performance.now());
-  const advance = useCallback((step: "loaded" | "sized") => {
-    if (!progress.current[step]) {
-      recordReaderTiming("frame", mountedAt.current, { step });
-    }
-    progress.current[step] = true;
-    if (progress.current.loaded && progress.current.sized) {
-      loadedCallback.current?.();
-    }
-  }, []);
+  const markFrame = useFrameReady(onReady);
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       if (event.source !== frame.current?.contentWindow) {
@@ -199,18 +202,8 @@ export function EmailHtml({
       }
       const reported: unknown = event.data?.hotkeyEmailHeight;
       if (typeof reported === "number" && Number.isFinite(reported) && reported >= 0) {
-        const next = Math.min(Math.ceil(reported), MAX_FRAME_HEIGHT);
-        if (progress.current.sized && next !== heightRef.current) {
-          recordReaderTiming("frame", mountedAt.current, {
-            step: "height-changed-later",
-            from: heightRef.current ?? 0,
-            to: next,
-            onScreen: frame.current?.closest(".reader-incoming") === null,
-          });
-        }
-        heightRef.current = next;
-        setHeight(next);
-        advance("sized");
+        setHeight(Math.min(Math.ceil(reported), MAX_FRAME_HEIGHT));
+        markFrame("sized");
       }
       const link: unknown = event.data?.hotkeyOpenLink;
       if (typeof link === "string" && link.length <= MAX_LINK_LENGTH) {
@@ -224,7 +217,7 @@ export function EmailHtml({
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [advance]);
+  }, [markFrame]);
   return (
     <iframe
       ref={frame}
@@ -234,7 +227,7 @@ export function EmailHtml({
       title="Email content"
       sandbox="allow-scripts"
       referrerPolicy="no-referrer"
-      onLoad={() => advance("loaded")}
+      onLoad={() => markFrame("loaded")}
       srcDoc={document}
       className="email-frame"
     />

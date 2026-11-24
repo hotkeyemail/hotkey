@@ -13,13 +13,7 @@ import {
 } from "@hotkey/ui/icons";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FolderChoice, FolderCreation } from "../../lib/folder-actions";
-import {
-  builtConversations,
-  type ReaderTarget,
-  useReaderLayers,
-  useSettled,
-  WARM_SETTLE_MS,
-} from "../../lib/reader-swap";
+import { type ReaderTarget, readerTarget, useReaderLayers } from "../../lib/reader-swap";
 import type { CommandId } from "../../lib/shortcuts/core";
 import type {
   Mailbox_Serialize,
@@ -66,7 +60,7 @@ type ReaderProps = {
   reply: (mode: ReplyMode) => void;
   openCommands: () => void;
   /** Conversations near the selected one, built out of sight so they open already rendered. */
-  warm: ReaderTarget[];
+  neighbours: readonly ReaderTarget[];
 };
 export function MessageReader({
   message,
@@ -87,11 +81,22 @@ export function MessageReader({
   moveToFolder,
   reply,
   openCommands,
-  warm,
+  neighbours,
 }: ReaderProps) {
   const shortcuts = useShortcuts();
+  const threadId = message?.threadId;
+  const subject = message?.subject;
+  const selected = useMemo(
+    () =>
+      threadId === undefined || subject === undefined
+        ? null
+        : readerTarget(accountId, threadId, subject),
+    [accountId, threadId, subject],
+  );
+  const { layers, held, ready } = useReaderLayers(selected, neighbours);
+  const [scrollRef, subjectHidden] = useSubjectScrolledAway(layers.committed?.key ?? null);
   // The picker belongs to the conversation it was opened on, and closes when another is selected.
-  const selectionKey = message ? `${accountId}:${message.threadId}` : null;
+  const selectionKey = selected?.key ?? null;
   const [pickerFor, setPickerFor] = useState<string | null>(null);
   const foldersOpen = pickerFor !== null && pickerFor === selectionKey;
   const setFoldersOpen = (open: boolean) => setPickerFor(open ? selectionKey : null);
@@ -107,25 +112,6 @@ export function MessageReader({
     ? describeUnavailableActions(organizeUnavailable, spamUnavailable, starUnavailable)
     : "";
   const describedBy = (reason: string | undefined) => (reason ? ACTION_NOTE_ID : undefined);
-  const threadId = message?.threadId;
-  const subject = message?.subject;
-  const target = useMemo<ReaderTarget | null>(
-    () =>
-      threadId === undefined || subject === undefined
-        ? null
-        : { key: `${accountId}:${threadId}`, accountId, threadId, subject },
-    [accountId, threadId, subject],
-  );
-  // The conversations built on the last render, so moving onto one of them need not wait.
-  const built = useRef<ReadonlySet<string>>(new Set());
-  const { layers, ready } = useReaderLayers(target, built.current);
-  // A held key moves the selection faster than neighbours are worth building.
-  const settledWarm = useSettled(warm, WARM_SETTLE_MS);
-  const shown = builtConversations(layers, settledWarm);
-  useEffect(() => {
-    built.current = new Set(shown.map((layer) => layer.key));
-  });
-  const [scrollRef, subjectHidden] = useSubjectScrolledAway(layers.committed?.key ?? null);
   useEffect(() =>
     shortcuts.register("moveToFolder", {
       run: () => setFoldersOpen(true),
@@ -220,7 +206,7 @@ export function MessageReader({
               each opens at its top, and so the incoming one is kept, not rebuilt, when it
               replaces the other. */}
           <div className="reader-body">
-            {shown.map((layer) => (
+            {held.map((layer) => (
               <ReaderLayer
                 key={layer.key}
                 conversationKey={layer.key}

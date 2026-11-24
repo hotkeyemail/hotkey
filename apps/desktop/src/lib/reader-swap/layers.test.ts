@@ -1,16 +1,17 @@
 import { expect, test } from "bun:test";
 import {
-  builtConversations,
+  around,
   commitIncoming,
-  isThreadReady,
+  heldConversations,
   layersFor,
-  neighbours,
   noLayers,
   type ReaderTarget,
-} from "./index";
+  readerTarget,
+  selectionToShow,
+} from "./layers";
 
 function target(threadId: number, subject = `Thread ${threadId}`): ReaderTarget {
-  return { key: `1:${threadId}`, accountId: 1, threadId, subject };
+  return readerTarget(1, threadId, subject);
 }
 
 test("the first conversation is shown at once", () => {
@@ -57,49 +58,40 @@ test("nothing selected clears both layers", () => {
   expect(layersFor(building, null)).toBe(noLayers);
 });
 
+test("with nothing on screen the selection is followed at once", () => {
+  expect(selectionToShow(target(2), target(1), noLayers, new Set())).toEqual(target(2));
+});
+
+test("a held conversation is followed at once, any other once it has settled", () => {
+  const shown = layersFor(noLayers, target(1));
+  const held = new Set(["1:2"]);
+  expect(selectionToShow(target(2), target(1), shown, held)).toEqual(target(2));
+  expect(selectionToShow(target(3), target(1), shown, held)).toEqual(target(1));
+  expect(selectionToShow(null, target(1), shown, held)).toBeNull();
+});
+
 test("neighbours are the nearest items either side, without the selected one", () => {
-  expect(neighbours([0, 1, 2, 3, 4, 5], 2, 2)).toEqual([3, 1, 4, 0]);
+  expect(around([0, 1, 2, 3, 4, 5], 2, 2)).toEqual([3, 1, 4, 0]);
 });
 
 test("neighbours stop at the ends of the list", () => {
-  expect(neighbours([0, 1, 2], 0, 2)).toEqual([1, 2]);
-  expect(neighbours([0, 1, 2], 2, 2)).toEqual([1, 0]);
+  expect(around([0, 1, 2], 0, 2)).toEqual([1, 2]);
+  expect(around([0, 1, 2], 2, 2)).toEqual([1, 0]);
 });
 
 test("nothing selected has no neighbours", () => {
-  expect(neighbours([0, 1, 2], -1, 2)).toEqual([]);
+  expect(around([0, 1, 2], -1, 2)).toEqual([]);
 });
 
-test("a thread is ready once its open messages are loaded, sized and know their attachments", () => {
-  const frame = { open: true, needsFrame: true, sized: true, attachmentsLoaded: true };
-  expect(isThreadReady({ loaded: true, frames: [frame] })).toBe(true);
-  expect(isThreadReady({ loaded: false, frames: [] })).toBe(false);
-  expect(isThreadReady({ loaded: true, frames: [{ ...frame, sized: false }] })).toBe(false);
-  expect(isThreadReady({ loaded: true, frames: [{ ...frame, attachmentsLoaded: false }] })).toBe(
-    false,
-  );
-});
-
-test("a closed message, or one with no frame, does not hold the thread back", () => {
-  const frame = { open: true, needsFrame: false, sized: false, attachmentsLoaded: true };
-  expect(isThreadReady({ loaded: true, frames: [frame] })).toBe(true);
-  expect(
-    isThreadReady({
-      loaded: true,
-      frames: [{ open: false, needsFrame: true, sized: false, attachmentsLoaded: false }],
-    }),
-  ).toBe(true);
-});
-
-test("built conversations keep their order whatever role each plays", () => {
+test("held conversations keep their order whatever role each plays", () => {
   const [a, b, c, d] = [target(1), target(2), target(3), target(4)];
-  const before = builtConversations({ committed: b, incoming: null }, [c, a, d]);
-  const after = builtConversations({ committed: c, incoming: null }, [b, d, a]);
-  expect(before.map((layer) => layer.key)).toEqual(["1:1", "1:2", "1:3", "1:4"]);
-  expect(after.map((layer) => layer.key)).toEqual(["1:1", "1:2", "1:3", "1:4"]);
+  const before = heldConversations({ committed: b, incoming: null }, [c, a, d]);
+  const after = heldConversations({ committed: c, incoming: null }, [b, d, a]);
+  expect(before.map((conversation) => conversation.key)).toEqual(["1:1", "1:2", "1:3", "1:4"]);
+  expect(after.map((conversation) => conversation.key)).toEqual(["1:1", "1:2", "1:3", "1:4"]);
 });
 
-test("a conversation that is committed and a neighbour is built once", () => {
+test("a conversation that is committed and a neighbour is held once", () => {
   const a = target(1);
-  expect(builtConversations({ committed: a, incoming: a }, [a])).toEqual([a]);
+  expect(heldConversations({ committed: a, incoming: a }, [a])).toEqual([a]);
 });
