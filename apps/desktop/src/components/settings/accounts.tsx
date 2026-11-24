@@ -8,7 +8,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@hotkey/ui";
-import { GripIcon, TrashIcon, UserAddIcon } from "@hotkey/ui/icons";
+import { GripIcon, TrashIcon, UserAddIcon, UsersIcon as Users } from "@hotkey/ui/icons";
 import { getRouteApi } from "@tanstack/react-router";
 import { useState } from "react";
 import {
@@ -51,7 +51,10 @@ export function AccountsSettings() {
   return (
     <div className="settings-group">
       <div className="group-heading">
-        <h3>Your accounts</h3>
+        <h3>
+          <Users size={14} aria-hidden="true" />
+          Your accounts
+        </h3>
         <Button variant="outline" size="sm" onClick={() => setOverlay("connect")}>
           <UserAddIcon />
           Add account

@@ -1,4 +1,5 @@
 import { Button, Toggle } from "@hotkey/ui";
+import { BellIcon as Bell, MonitorIcon as Monitor } from "@hotkey/ui/icons";
 import { useQuery } from "@tanstack/react-query";
 import {
   desktopSettingsQuery,
@@ -27,7 +28,10 @@ export function DesktopIntegrationSettings() {
   return (
     <>
       <div className="settings-group">
-        <h3>Startup</h3>
+        <h3>
+          <Monitor size={14} aria-hidden="true" />
+          Startup
+        </h3>
         {settings.isPending && <p role="status">Reading the system setting…</p>}
         {settings.isError && (
           <div role="alert">
@@ -77,16 +81,14 @@ export function DesktopIntegrationSettings() {
         {launch.isError && <p role="alert">{describeError(launch.error)}</p>}
       </div>
       <div className="settings-group">
-        <h3>Notifications</h3>
+        <h3>
+          <Bell size={14} aria-hidden="true" />
+          Notifications
+        </h3>
         <div className="setting-row">
           <div>
             <strong>New mail notifications</strong>
-            <p>
-              Show an alert for new unread Inbox mail while Hotkey is running, including in the
-              background. One message shows its sender and subject, and clicking it opens the
-              conversation. Several messages are counted and open the Inbox. Message text is never
-              shown.
-            </p>
+            <p>Show alerts for new Inbox mail while Hotkey is running.</p>
           </div>
           <Toggle
             checked={app.stored.values.mailNotifications}
@@ -94,26 +96,33 @@ export function DesktopIntegrationSettings() {
             label="New mail notifications"
           />
         </div>
-        <p className="fine-print">
-          System settings control whether alerts appear, and Hotkey cannot read that permission, so
-          send a test alert to check. Alerts can stay in the system's notification history and on
-          the lock screen. At most one alert is shown a minute. Initial downloads and older mail do
-          not trigger alerts, and alerts stop when Hotkey quits.
-        </p>
-        <Button
-          variant="outline"
-          disabled={notificationSettings.isPending}
-          onClick={() => notificationSettings.mutate()}
-        >
-          Open system notification settings
-        </Button>
-        <Button
-          variant="outline"
-          disabled={testNotification.isPending}
-          onClick={() => testNotification.mutate()}
-        >
-          Send a test alert
-        </Button>
+        <details className="settings-details">
+          <summary>Notification help</summary>
+          <p className="fine-print">
+            Alerts show sender and subject and may appear on your lock screen. Click an alert to
+            open the conversation, or the Inbox for grouped mail. Message text is never shown.
+            Alerts are limited to one per minute and exclude older mail and initial downloads.
+          </p>
+          <p className="fine-print">
+            Your system controls notification permission. Send a test to check delivery.
+          </p>
+          <div className="settings-actions">
+            <Button
+              variant="outline"
+              disabled={notificationSettings.isPending}
+              onClick={() => notificationSettings.mutate()}
+            >
+              System settings
+            </Button>
+            <Button
+              variant="outline"
+              disabled={testNotification.isPending}
+              onClick={() => testNotification.mutate()}
+            >
+              Send test alert
+            </Button>
+          </div>
+        </details>
         {testNotification.isSuccess && (
           <p role="status">
             Test alert requested. If you did not see it, open the system notification settings.

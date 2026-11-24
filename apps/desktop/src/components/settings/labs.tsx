@@ -1,4 +1,5 @@
 import { Toggle } from "@hotkey/ui";
+import { TerminalIcon as Terminal } from "@hotkey/ui/icons";
 import { DeveloperTools } from "../developer-tools";
 import { SyncInspector } from "../sync-inspector";
 import { useUiPreferences } from "../ui-preferences";
@@ -8,14 +9,14 @@ export function LabsSettings() {
   return (
     <>
       <div className="settings-group">
-        <h3>Developer tools</h3>
+        <h3>
+          <Terminal size={14} aria-hidden="true" />
+          Developer tools
+        </h3>
         <div className="setting-row">
           <div>
             <strong>Performance monitors</strong>
-            <p>
-              Show UI frame-time graphs and live IPC latency, failure and concurrency measurements
-              across the app. Bounded history stays on this device.
-            </p>
+            <p>Show local performance and connection measurements.</p>
           </div>
           <Toggle
             checked={app.developerMetrics}
@@ -40,7 +41,10 @@ export function LabsSettings() {
         monitoring stops.
       </p>
       {app.syncInspector && <SyncInspector />}
-      <DeveloperTools />
+      <details className="settings-details">
+        <summary>Advanced developer actions</summary>
+        <DeveloperTools />
+      </details>
     </>
   );
 }

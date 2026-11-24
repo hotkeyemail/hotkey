@@ -1,5 +1,10 @@
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@hotkey/ui";
-import { InfoIcon as Info } from "@hotkey/ui/icons";
+import {
+  InfoIcon as Info,
+  MonitorIcon as Monitor,
+  RefreshCwIcon as RefreshCw,
+  SentIcon as Sent,
+} from "@hotkey/ui/icons";
 import { getRouteApi } from "@tanstack/react-router";
 import { useAccounts } from "../../lib/mail";
 import {
@@ -27,13 +32,14 @@ export function GeneralSettings() {
   return (
     <>
       <div className="settings-group">
-        <h3>Workspace</h3>
+        <h3>
+          <Monitor size={14} aria-hidden="true" />
+          Workspace
+        </h3>
         <div className="setting-row">
           <div>
             <strong>Viewed account</strong>
-            <p>
-              The account whose mail the window shows. Hotkey remembers it for your next launch.
-            </p>
+            <p>Choose the account shown in this settings view.</p>
           </div>
           <Select
             items={accounts.map((account) => ({
@@ -63,14 +69,14 @@ export function GeneralSettings() {
       <DesktopIntegrationSettings />
       <UpdateSettings />
       <div className="settings-group">
-        <h3>Sending</h3>
+        <h3>
+          <Sent size={14} aria-hidden="true" />
+          Sending
+        </h3>
         <div className="setting-row">
           <div>
             <strong>Undo send</strong>
-            <p>
-              How long a sent message waits before it leaves, so you can take it back. Applies to
-              the next message you send.
-            </p>
+            <p>Delay delivery to give yourself time to undo.</p>
           </div>
           <SecondsSelect
             label="Undo send window"
@@ -81,7 +87,10 @@ export function GeneralSettings() {
         </div>
       </div>
       <div className="settings-group">
-        <h3>Sync</h3>
+        <h3>
+          <RefreshCw size={14} aria-hidden="true" />
+          Sync
+        </h3>
         <div className="setting-row">
           <div>
             <strong>Check for new mail</strong>
@@ -101,7 +110,7 @@ export function GeneralSettings() {
         <div className="setting-row">
           <div>
             <strong>Re-check uncertain sends</strong>
-            <p>How often a message with an unknown outcome is looked for in sent mail.</p>
+            <p>Check Sent for messages with an unknown delivery status.</p>
           </div>
           <SecondsSelect
             label="Re-check uncertain sends every"
@@ -117,9 +126,7 @@ export function GeneralSettings() {
         <div className="setting-row">
           <div>
             <strong>Upload drafts</strong>
-            <p>
-              How long a draft is left alone after an edit before it is uploaded to your provider.
-            </p>
+            <p>Upload drafts after you stop typing.</p>
           </div>
           <SecondsSelect
             label="Upload drafts after"
