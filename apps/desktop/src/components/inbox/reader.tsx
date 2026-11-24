@@ -13,7 +13,7 @@ import {
 } from "@hotkey/ui/icons";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FolderChoice, FolderCreation } from "../../lib/folder-actions";
-import { type ReaderTarget, useReaderLayers } from "../../lib/reader-swap";
+import { builtConversations, type ReaderTarget, useReaderLayers } from "../../lib/reader-swap";
 import type { CommandId } from "../../lib/shortcuts/core";
 import type {
   Mailbox_Serialize,
@@ -113,10 +113,7 @@ export function MessageReader({
   // The conversations built on the last render, so moving onto one of them need not wait.
   const built = useRef<ReadonlySet<string>>(new Set());
   const { layers, ready } = useReaderLayers(target, built.current);
-  const shown = [layers.committed, layers.incoming, ...warm].filter(
-    (layer, position, all): layer is ReaderTarget =>
-      layer !== null && all.findIndex((other) => other?.key === layer.key) === position,
-  );
+  const shown = builtConversations(layers, warm);
   useEffect(() => {
     built.current = new Set(shown.map((layer) => layer.key));
   });

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import {
+  builtConversations,
   commitIncoming,
   isThreadReady,
   layersFor,
@@ -88,4 +89,17 @@ test("a closed message, or one with no frame, does not hold the thread back", ()
       frames: [{ open: false, needsFrame: true, sized: false, attachmentsLoaded: false }],
     }),
   ).toBe(true);
+});
+
+test("built conversations keep their order whatever role each plays", () => {
+  const [a, b, c, d] = [target(1), target(2), target(3), target(4)];
+  const before = builtConversations({ committed: b, incoming: null }, [c, a, d]);
+  const after = builtConversations({ committed: c, incoming: null }, [b, d, a]);
+  expect(before.map((layer) => layer.key)).toEqual(["1:1", "1:2", "1:3", "1:4"]);
+  expect(after.map((layer) => layer.key)).toEqual(["1:1", "1:2", "1:3", "1:4"]);
+});
+
+test("a conversation that is committed and a neighbour is built once", () => {
+  const a = target(1);
+  expect(builtConversations({ committed: a, incoming: a }, [a])).toEqual([a]);
 });

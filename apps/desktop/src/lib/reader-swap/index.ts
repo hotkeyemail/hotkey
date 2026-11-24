@@ -102,6 +102,24 @@ export function commitIncoming(layers: ReaderLayers, key: string): ReaderLayers 
   return layers.incoming?.key === key ? { committed: layers.incoming, incoming: null } : layers;
 }
 
+/**
+ * Every conversation the reader holds, once each, in an order that depends only on the
+ * conversations. React moves a node whose place among its siblings changes, and moving an
+ * iframe reloads it, so an order that followed each conversation's role would reload frames
+ * with every selection.
+ */
+export function builtConversations(
+  layers: ReaderLayers,
+  warm: readonly ReaderTarget[],
+): ReaderTarget[] {
+  const all = [layers.committed, layers.incoming, ...warm].filter(
+    (layer): layer is ReaderTarget => layer !== null,
+  );
+  return all
+    .filter((layer, position) => all.findIndex((other) => other.key === layer.key) === position)
+    .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+}
+
 /** What a thread needs to be loaded before it is shown without moving afterwards. */
 export type ThreadReadiness = {
   /** The messages are loaded. */
