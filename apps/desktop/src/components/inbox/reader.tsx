@@ -95,6 +95,9 @@ export function MessageReader({
   );
   const { layers, held, ready } = useReaderLayers(selected, neighbours);
   const [scrollRef, subjectHidden] = useSubjectScrolledAway(layers.committed?.key ?? null);
+  // The buttons act on the selection, so they wait until the conversation they act on is the one
+  // on screen.
+  const swapping = (layers.committed?.key ?? null) !== (selected?.key ?? null);
   // The picker belongs to the conversation it was opened on, and closes when another is selected.
   const selectionKey = selected?.key ?? null;
   const [pickerFor, setPickerFor] = useState<string | null>(null);
@@ -127,7 +130,7 @@ export function MessageReader({
           <Button
             variant="ghost"
             size="icon-sm"
-            disabled={organizeUnavailable !== undefined}
+            disabled={swapping || organizeUnavailable !== undefined}
             title={organizeUnavailable ?? titleWithShortcut("Archive", "archive")}
             aria-label="Archive"
             aria-describedby={describedBy(organizeUnavailable)}
@@ -138,7 +141,7 @@ export function MessageReader({
           <Button
             variant="ghost"
             size="icon-sm"
-            disabled={organizeUnavailable !== undefined}
+            disabled={swapping || organizeUnavailable !== undefined}
             title={organizeUnavailable ?? titleWithShortcut("Move to trash", "trash")}
             aria-label="Move to trash"
             aria-describedby={describedBy(organizeUnavailable)}
@@ -149,7 +152,7 @@ export function MessageReader({
           <Button
             variant="ghost"
             size="icon-sm"
-            disabled={spamUnavailable !== undefined}
+            disabled={swapping || spamUnavailable !== undefined}
             title={spamUnavailable ?? titleWithShortcut(spamActionName, "spam")}
             aria-label={spamActionName}
             aria-describedby={describedBy(spamUnavailable)}
@@ -161,7 +164,7 @@ export function MessageReader({
           <Button
             variant="ghost"
             size="icon-sm"
-            disabled={!message || starUnavailable !== undefined}
+            disabled={swapping || !message || starUnavailable !== undefined}
             title={starUnavailable ?? titleWithShortcut(starred ? "Remove star" : "Star", "star")}
             aria-label={starred ? "Remove star" : "Star"}
             aria-pressed={starred}
@@ -173,7 +176,7 @@ export function MessageReader({
           <Button
             variant="ghost"
             size="icon-sm"
-            disabled={!message || organizeUnavailable !== undefined}
+            disabled={swapping || !message || organizeUnavailable !== undefined}
             title={organizeUnavailable ?? titleWithShortcut("Move to folder", "moveToFolder")}
             aria-label="Move to folder"
             aria-describedby={describedBy(organizeUnavailable)}
@@ -223,6 +226,7 @@ export function MessageReader({
           <footer className="reader-footer">
             <Button
               variant="outline"
+              disabled={swapping}
               title={shortcuts.label("reply")}
               onClick={() => reply("reply")}
             >
@@ -231,6 +235,7 @@ export function MessageReader({
             </Button>
             <Button
               variant="ghost"
+              disabled={swapping}
               title={shortcuts.label("replyAll")}
               onClick={() => reply("all")}
             >
@@ -239,6 +244,7 @@ export function MessageReader({
             </Button>
             <Button
               variant="ghost"
+              disabled={swapping}
               title={shortcuts.label("forward")}
               onClick={() => reply("forward")}
             >
