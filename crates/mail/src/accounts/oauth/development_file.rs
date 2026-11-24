@@ -23,7 +23,7 @@ mod reader {
     const DEVELOPMENT_FILE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.env");
 
     /// The value of `name` in the development file, if the file exists and sets it.
-    pub(in crate::accounts::google) fn lookup(name: &str) -> Option<String> {
+    pub(in crate::accounts) fn lookup(name: &str) -> Option<String> {
         lookup_in(Path::new(DEVELOPMENT_FILE), name)
     }
 

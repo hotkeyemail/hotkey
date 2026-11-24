@@ -16,6 +16,7 @@ mod development_store;
 mod google;
 mod keychain;
 mod lifecycle;
+mod oauth;
 mod provider;
 mod status;
 #[cfg(test)]

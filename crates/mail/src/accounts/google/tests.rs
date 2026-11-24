@@ -19,11 +19,12 @@ use tokio::{
 };
 use url::Url;
 
-use super::{GoogleProvider, OpenBrowser, pkce::challenge_for};
+use super::GoogleProvider;
 use crate::{
     accounts::{
         AccountLifecycle, CredentialStore, Credentials, LifecycleConfig, ProviderError,
         credentials::{CredentialStoreError, Secret},
+        oauth::{BrowserLaunchFailed, OpenBrowser, pkce::challenge_for},
         provider::{AuthorizationRequest, IdentityProvider},
     },
     persistence::Persistence,
@@ -270,9 +271,9 @@ impl FakeBrowser {
         let google_state = Arc::clone(&google.state);
         let open: OpenBrowser = Arc::new(move |url| {
             if matches!(behavior, Browser::CannotOpen) {
-                return Err(super::BrowserLaunchFailed);
+                return Err(BrowserLaunchFailed);
             }
-            let url = Url::parse(url).map_err(|_| super::BrowserLaunchFailed)?;
+            let url = Url::parse(url).map_err(|_| BrowserLaunchFailed)?;
             let query: HashMap<String, String> = url.query_pairs().into_owned().collect();
             if let Ok(mut state) = google_state.lock() {
                 state.nonce = query.get("nonce").cloned().unwrap_or_default();
@@ -636,8 +637,8 @@ async fn an_unreachable_provider_fails_revocation_instead_of_hanging() -> TestRe
     let google = FakeGoogle::start().await?;
     let browser = FakeBrowser::new(Browser::Approves, &google);
     let mut unreachable = provider(&google, &browser);
-    unreachable.http = super::token_client::TokenClient::new(
-        super::token_client::ClientCredentials {
+    unreachable.http = crate::accounts::oauth::token_client::TokenClient::new(
+        crate::accounts::oauth::token_client::ClientCredentials {
             id: CLIENT_ID.to_owned(),
             secret: zeroize::Zeroizing::new("client-secret".to_owned()),
         },
