@@ -58,13 +58,21 @@ pub(crate) fn extract(subject: &str, body: &str) -> Vec<Signal> {
 }
 
 fn bounded_text(subject: &str, body: &str) -> String {
-    let mut text = String::with_capacity(
-        subject.len().min(MAX_TEXT_BYTES) + 1 + body.len().min(MAX_TEXT_BYTES),
-    );
-    text.push_str(&subject[..subject.floor_char_boundary(MAX_TEXT_BYTES)]);
+    let subject = whole_tokens(subject);
+    let body = whole_tokens(body);
+    let mut text = String::with_capacity(subject.len() + 1 + body.len());
+    text.push_str(subject);
     text.push('\n');
-    text.push_str(&body[..body.floor_char_boundary(MAX_TEXT_BYTES)]);
+    text.push_str(body);
     text
+}
+
+fn whole_tokens(part: &str) -> &str {
+    if part.len() <= MAX_TEXT_BYTES {
+        return part;
+    }
+    let cut = &part[..part.floor_char_boundary(MAX_TEXT_BYTES)];
+    cut.rfind(char::is_whitespace).map_or("", |end| &cut[..end])
 }
 
 impl Engine {
