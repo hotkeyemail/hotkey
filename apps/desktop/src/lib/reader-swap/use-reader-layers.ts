@@ -28,6 +28,7 @@ export function useReaderLayers(
   const settledNeighbours = useSettled(neighbours, NEIGHBOUR_SETTLE_MS);
   const [layers, setLayers] = useState(noLayers);
   const heldNow = useRef<readonly ReaderTarget[]>([]);
+  const heldNeighbours = useRef<readonly ReaderTarget[]>([]);
 
   const wanted = selectionToShow(
     selected,
@@ -41,12 +42,11 @@ export function useReaderLayers(
     // Adjusted while rendering, so the first conversation never shows an empty frame.
     setLayers(current);
   }
-  const held = heldConversations(
-    current,
-    neighboursToHold(settledNeighbours, current, heldNow.current),
-  );
+  const neighbourList = neighboursToHold(settledNeighbours, current, heldNeighbours.current);
+  const held = heldConversations(current, neighbourList);
   useEffect(() => {
     heldNow.current = held;
+    heldNeighbours.current = neighbourList;
   });
 
   const incomingKey = current.incoming?.key;
