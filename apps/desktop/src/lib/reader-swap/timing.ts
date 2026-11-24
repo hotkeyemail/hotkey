@@ -18,5 +18,4 @@ export const NEIGHBOUR_SETTLE_MS = 110;
 /** How many conversations either side of the selection are built ahead when no direction is known. */
 export const NEIGHBOUR_RADIUS = 2;
 
-/** How many conversations are built ahead in the direction the selection is moving. */
 export const NEIGHBOUR_AHEAD = 4;

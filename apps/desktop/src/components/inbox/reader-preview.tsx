@@ -26,9 +26,7 @@ export function ReaderPreview({ accountId, message }: ReaderPreviewProps) {
               {received && <time dateTime={received.dateTime}>{received.label}</time>}
             </div>
             <div className="thread-message-body">
-              <div className="email-body">
-                <p>{message.snippet}</p>
-              </div>
+              <div className="email-body">{message.snippet && <p>{message.snippet}</p>}</div>
             </div>
           </li>
         </ol>

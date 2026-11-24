@@ -29,14 +29,7 @@ import { useAccounts, useOrganizeMessage } from "../../lib/mail";
 import { mailboxesQuery, unifiedTitle, viewTitle } from "../../lib/mailboxes";
 import { motionAllowed } from "../../lib/motion";
 import { useLastChange } from "../../lib/organize-undo";
-import {
-  ahead,
-  around,
-  NEIGHBOUR_AHEAD,
-  NEIGHBOUR_RADIUS,
-  readerTarget,
-  type StepDirection,
-} from "../../lib/reader-swap";
+import { type Arrival, chosen, neighbourhood, readerTarget } from "../../lib/reader-swap";
 import { searchQuery, unifiedSearchQuery } from "../../lib/search";
 import type { CommandId } from "../../lib/shortcuts/core";
 import type {
@@ -52,7 +45,7 @@ import { useShortcuts } from "../shortcuts/provider";
 import { useUiPreferences } from "../ui-preferences";
 import { clampListWidth, DEFAULT_LIST_WIDTH, MAX_LIST_WIDTH, MIN_LIST_WIDTH } from "./list-width";
 import { Mailbox } from "./mailbox";
-import { type ListMove, rowAfterMove } from "./presentation";
+import { arrivalAfter, type ListMove, rowAfterMove } from "./presentation";
 import { MessageReader } from "./reader";
 import { scrollRowIntoView } from "./scroll";
 import { MailboxUnavailable } from "./unavailable";
@@ -252,14 +245,13 @@ function Inbox({
   const loadError = inbox.isError && !loadedListing ? describeError(inbox.error) : "";
   // Conversations are selected by thread and account, which stay the same while a newer
   // message moves a conversation's row.
-  const [selection, setSelection] = useState<{
-    key: string | null;
-    stepping: boolean;
-    direction: StepDirection | null;
-  }>({ key: null, stepping: false, direction: null });
+  const [selection, setSelection] = useState<{ key: string | null; arrival: Arrival }>({
+    key: null,
+    arrival: chosen,
+  });
   const selectedKey = selection.key;
   const setSelectedKey = useCallback(
-    (key: string | null) => setSelection({ key, stepping: false, direction: null }),
+    (key: string | null) => setSelection({ key, arrival: chosen }),
     [],
   );
   // A clicked alert names the conversation to show. Once the list has loaded it is selected, or
@@ -321,16 +313,13 @@ function Inbox({
     [canLoadOlder, fetchNextPage],
   );
   const selectedIndex = entries.findIndex((entry) => entry.key === selected?.key);
-  const stepDirection = selection.direction;
+  const arrival = selection.arrival;
   const neighbours = useMemo(
     () =>
-      (stepDirection === null
-        ? around(entries, selectedIndex, NEIGHBOUR_RADIUS)
-        : ahead(entries, selectedIndex, stepDirection, NEIGHBOUR_AHEAD)
-      ).map((entry) =>
+      neighbourhood(entries, selectedIndex, arrival).map((entry) =>
         readerTarget(entry.accountId, entry.message.threadId, entry.message.subject),
       ),
-    [entries, selectedIndex, stepDirection],
+    [entries, selectedIndex, arrival],
   );
   useEffect(() => {
     if (loadOlder && selectedIndex >= 0 && selectedIndex >= entries.length - LOAD_AHEAD_ROWS) {
@@ -549,11 +538,7 @@ function Inbox({
       if (target === undefined) {
         return;
       }
-      setSelection({
-        key: target,
-        stepping: id === "next" || id === "previous",
-        direction: id === "next" || id === "first" ? "forward" : "backward",
-      });
+      setSelection({ key: target, arrival: arrivalAfter(id) });
       revealMessageRow(target);
     };
     // Moving through the list needs rows, not a selection; replying needs a message.
@@ -694,7 +679,7 @@ function Inbox({
       <MessageReader
         message={message}
         neighbours={neighbours}
-        stepping={selection.stepping}
+        stepping={arrival.kind === "stepped"}
         accountId={selectedAccountId}
         emptyMessage={readerEmptyMessage}
         organizeUnavailable={organizeUnavailable}

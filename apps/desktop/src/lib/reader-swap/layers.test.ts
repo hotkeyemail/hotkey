@@ -1,13 +1,15 @@
 import { expect, test } from "bun:test";
 import {
-  ahead,
-  around,
+  advance,
   commitIncoming,
+  commitReady,
   heldConversations,
   layersFor,
   neighboursToHold,
   noLayers,
+  noReader,
   previewing,
+  type ReaderInput,
   type ReaderTarget,
   readerTarget,
   selectionToShow,
@@ -62,12 +64,12 @@ test("nothing selected clears both layers", () => {
 });
 
 test("with nothing on screen the selection is followed at once", () => {
-  expect(selectionToShow(target(2), target(1), noLayers, new Set(), true)).toEqual(target(2));
+  expect(selectionToShow(target(2), target(1), noLayers, [], true)).toEqual(target(2));
 });
 
 test("a held conversation is followed at once, any other once it has rested", () => {
   const shown = layersFor(noLayers, target(1));
-  const held = new Set(["1:2"]);
+  const held = [target(2)];
   expect(selectionToShow(target(2), target(1), shown, held, true)).toEqual(target(2));
   expect(selectionToShow(target(3), target(1), shown, held, true)).toEqual(target(1));
   expect(selectionToShow(target(3), target(3), shown, held, true)).toEqual(target(3));
@@ -76,33 +78,20 @@ test("a held conversation is followed at once, any other once it has rested", ()
 
 test("a conversation that was chosen is followed at once, without resting", () => {
   const shown = layersFor(noLayers, target(1));
-  expect(selectionToShow(target(5), target(1), shown, new Set(), false)).toEqual(target(5));
+  expect(selectionToShow(target(5), target(1), shown, [], false)).toEqual(target(5));
 });
 
 test("a selection that moves past the incoming conversation drops it", () => {
   const building = layersFor(layersFor(noLayers, target(1)), target(2));
-  const wanted = selectionToShow(target(3), target(2), building, new Set(), true);
+  const wanted = selectionToShow(target(3), target(2), building, [], true);
   expect(layersFor(building, wanted)).toEqual({ committed: target(1), incoming: null });
 });
 
 test("the first conversation stays shown while the settled selection is still empty", () => {
   const shown = layersFor(noLayers, target(1));
-  const wanted = selectionToShow(target(1), null, shown, new Set(), true);
+  const wanted = selectionToShow(target(1), null, shown, [], true);
   expect(wanted).toEqual(target(1));
   expect(layersFor(shown, wanted)).toBe(shown);
-});
-
-test("neighbours are the nearest items either side, without the selected one", () => {
-  expect(around([0, 1, 2, 3, 4, 5], 2, 2)).toEqual([3, 1, 4, 0]);
-});
-
-test("neighbours stop at the ends of the list", () => {
-  expect(around([0, 1, 2], 0, 2)).toEqual([1, 2]);
-  expect(around([0, 1, 2], 2, 2)).toEqual([1, 0]);
-});
-
-test("nothing selected has no neighbours", () => {
-  expect(around([0, 1, 2], -1, 2)).toEqual([]);
 });
 
 test("held conversations keep their order whatever role each plays", () => {
@@ -121,27 +110,13 @@ test("a conversation that is committed and a neighbour is held once", () => {
 test("neighbours are built once nothing is being built for the screen", () => {
   const shown = layersFor(noLayers, target(1));
   const neighbours = [target(2), target(3)];
-  expect(neighboursToHold(neighbours, shown, new Set())).toEqual(neighbours);
+  expect(neighboursToHold(neighbours, shown, [])).toEqual(neighbours);
 });
 
 test("a conversation being built for the screen keeps the neighbours held until now", () => {
   const building = layersFor(layersFor(noLayers, target(1)), target(5));
   const held = [target(2), target(3)];
   expect(neighboursToHold([target(4), target(6)], building, held)).toEqual(held);
-});
-
-test("a forward step builds the next items below the selection and none above", () => {
-  expect(ahead([0, 1, 2, 3, 4, 5, 6], 1, "forward", 4)).toEqual([2, 3, 4, 5]);
-});
-
-test("a backward step builds the items above the selection, nearest first", () => {
-  expect(ahead([0, 1, 2, 3, 4, 5, 6], 5, "backward", 4)).toEqual([4, 3, 2, 1]);
-});
-
-test("building ahead stops at the end of the list and with nothing selected", () => {
-  expect(ahead([0, 1, 2], 1, "forward", 4)).toEqual([2]);
-  expect(ahead([0, 1, 2], 1, "backward", 4)).toEqual([0]);
-  expect(ahead([0, 1, 2], -1, "forward", 4)).toEqual([]);
 });
 
 test("a selection withheld while a key is held is previewed", () => {
@@ -164,4 +139,68 @@ test("the conversation on screen, the first one and an empty selection are not p
 test("a selection stays previewed while it is built behind the conversation on screen", () => {
   const building = layersFor(layersFor(noLayers, target(1)), target(9));
   expect(previewing(target(9), building, [target(2)])).toBe(true);
+});
+
+function input(selected: ReaderTarget | null, overrides: Partial<ReaderInput> = {}): ReaderInput {
+  return {
+    selected,
+    settledSelection: selected,
+    settledNeighbours: [],
+    stepping: false,
+    ...overrides,
+  };
+}
+
+test("the reader shows the first selection at once", () => {
+  const state = advance(noReader, input(target(1)));
+  expect(state.layers).toEqual({ committed: target(1), incoming: null });
+});
+
+test("advancing with the same input changes nothing", () => {
+  const state = advance(noReader, input(target(1), { settledNeighbours: [target(2)] }));
+  expect(advance(state, input(target(1), { settledNeighbours: [target(2)] }))).toBe(state);
+});
+
+test("neighbours equal in content do not replace the held ones", () => {
+  const state = advance(noReader, input(target(1), { settledNeighbours: [target(2), target(3)] }));
+  const refreshed = input(target(1), { settledNeighbours: [target(2), target(3)] });
+  expect(advance(state, refreshed)).toBe(state);
+});
+
+test("stepping onto a neighbour built ahead opens it without a preview", () => {
+  const start = advance(noReader, input(target(1), { settledNeighbours: [target(2), target(3)] }));
+  const stepped = advance(
+    start,
+    input(target(2), {
+      settledSelection: target(1),
+      settledNeighbours: [target(2), target(3)],
+      stepping: true,
+    }),
+  );
+  expect(stepped.layers).toEqual({ committed: target(1), incoming: target(2) });
+  expect(previewing(target(2), stepped.layers, stepped.neighbours)).toBe(false);
+});
+
+test("a conversation opening keeps the neighbours held until it is shown", () => {
+  const start = advance(noReader, input(target(1), { settledNeighbours: [target(2), target(3)] }));
+  const nearNew = [target(10), target(11)];
+  const opening = advance(start, input(target(9), { settledNeighbours: nearNew }));
+  expect(opening.layers.incoming).toEqual(target(9));
+  expect(opening.neighbours).toEqual([target(2), target(3)]);
+
+  const passedOver = advance(opening, input(target(10), { settledNeighbours: nearNew }));
+  expect(passedOver.layers.incoming).toEqual(target(10));
+  expect(passedOver.neighbours).toEqual([target(2), target(3)]);
+
+  const shown = commitReady(passedOver, "1:10");
+  expect(shown.layers).toEqual({ committed: target(10), incoming: null });
+  expect(advance(shown, input(target(10), { settledNeighbours: nearNew })).neighbours).toEqual(
+    nearNew,
+  );
+});
+
+test("a ready signal for a superseded conversation changes nothing", () => {
+  const start = advance(noReader, input(target(1)));
+  const opening = advance(start, input(target(2)));
+  expect(commitReady(opening, "1:9")).toBe(opening);
 });

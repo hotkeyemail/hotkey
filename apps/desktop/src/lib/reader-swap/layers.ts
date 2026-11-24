@@ -36,9 +36,17 @@ function sameTarget(a: ReaderTarget | null, b: ReaderTarget | null): boolean {
   );
 }
 
+function isListed(targets: readonly ReaderTarget[], key: string): boolean {
+  return targets.some((target) => target.key === key);
+}
+
+function sameTargets(a: readonly ReaderTarget[], b: readonly ReaderTarget[]): boolean {
+  return a.length === b.length && a.every((target, index) => sameTarget(target, b[index] ?? null));
+}
+
 /**
  * The conversation the reader should work towards. The selection is followed at once when
- * nothing is on screen, when it is the conversation on screen, when it is already held, or when
+ * nothing is on screen, when it is the conversation on screen, when it is already built ahead, or when
  * it was chosen rather than stepped to, because a choice is not one of a run. Otherwise it is
  * followed only once it has rested (`settled` is the same conversation), and until then the
  * conversation on screen is kept, so a key held down builds nothing on the way and a
@@ -48,7 +56,7 @@ export function selectionToShow(
   selected: ReaderTarget | null,
   settled: ReaderTarget | null,
   layers: ReaderLayers,
-  heldKeys: ReadonlySet<string>,
+  neighbours: readonly ReaderTarget[],
   stepping: boolean,
 ): ReaderTarget | null {
   if (selected === null) {
@@ -59,7 +67,7 @@ export function selectionToShow(
     !stepping ||
     committed === null ||
     committed.key === selected.key ||
-    heldKeys.has(selected.key)
+    isListed(neighbours, selected.key)
   ) {
     return selected;
   }
@@ -90,71 +98,19 @@ export function commitIncoming(layers: ReaderLayers, key: string): ReaderLayers 
   return layers.incoming?.key === key ? { committed: layers.incoming, incoming: null } : layers;
 }
 
-/** The items within `radius` places of `index`, nearest first, without the one at `index`. */
-export function around<T>(items: readonly T[], index: number, radius: number): T[] {
-  if (index < 0) {
-    return [];
-  }
-  const found: T[] = [];
-  for (let distance = 1; distance <= radius; distance++) {
-    for (const item of [items[index + distance], items[index - distance]]) {
-      if (item !== undefined) {
-        found.push(item);
-      }
-    }
-  }
-  return found;
-}
-
-/**
- * Whether the selection is shown from the list's own data until its conversation is on screen:
- * it is not the conversation on screen, and it was not built ahead, so it is not about to
- * replace that one at once.
- */
 export function previewing(
   selected: ReaderTarget | null,
   layers: ReaderLayers,
-  builtAhead: readonly ReaderTarget[],
+  neighbours: readonly ReaderTarget[],
 ): boolean {
   return (
     selected !== null &&
     layers.committed !== null &&
     layers.committed.key !== selected.key &&
-    !builtAhead.some((target) => target.key === selected.key)
+    !isListed(neighbours, selected.key)
   );
 }
 
-/** Which way the selection last moved through the list. */
-export type StepDirection = "forward" | "backward";
-
-/** The next `count` items from `index` in `direction`, nearest first, without the one at `index`. */
-export function ahead<T>(
-  items: readonly T[],
-  index: number,
-  direction: StepDirection,
-  count: number,
-): T[] {
-  if (index < 0) {
-    return [];
-  }
-  const step = direction === "forward" ? 1 : -1;
-  const found: T[] = [];
-  for (let distance = 1; distance <= count; distance++) {
-    const item = items[index + step * distance];
-    if (item === undefined) {
-      break;
-    }
-    found.push(item);
-  }
-  return found;
-}
-
-/**
- * The neighbours to hold. While a conversation is being built for the screen, the ones held
- * until now stay, whether or not they are still near the selection, and no new one starts, so
- * the conversation the person asked for does not compete with the ones built ahead for the
- * network and the main thread.
- */
 export function neighboursToHold(
   neighbours: readonly ReaderTarget[],
   layers: ReaderLayers,
@@ -180,4 +136,41 @@ export function heldConversations(
     }
   }
   return [...byKey.values()].sort((a, b) => a.key.localeCompare(b.key));
+}
+
+export type ReaderState = {
+  layers: ReaderLayers;
+  neighbours: readonly ReaderTarget[];
+};
+
+export const noReader: ReaderState = { layers: noLayers, neighbours: [] };
+
+export type ReaderInput = {
+  selected: ReaderTarget | null;
+  settledSelection: ReaderTarget | null;
+  settledNeighbours: readonly ReaderTarget[];
+  stepping: boolean;
+};
+
+export function advance(previous: ReaderState, input: ReaderInput): ReaderState {
+  const wanted = selectionToShow(
+    input.selected,
+    input.settledSelection,
+    previous.layers,
+    previous.neighbours,
+    input.stepping,
+  );
+  const layers = layersFor(previous.layers, wanted);
+  const wantedNeighbours = neighboursToHold(input.settledNeighbours, layers, previous.neighbours);
+  const neighbours = sameTargets(wantedNeighbours, previous.neighbours)
+    ? previous.neighbours
+    : wantedNeighbours;
+  return layers === previous.layers && neighbours === previous.neighbours
+    ? previous
+    : { layers, neighbours };
+}
+
+export function commitReady(state: ReaderState, key: string): ReaderState {
+  const layers = commitIncoming(state.layers, key);
+  return layers === state.layers ? state : { ...state, layers };
 }
