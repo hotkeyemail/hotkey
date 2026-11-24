@@ -1,0 +1,50 @@
+import { expect, test } from "bun:test";
+import { commitIncoming, layersFor, noLayers, type ReaderTarget } from "./index";
+
+function target(threadId: number, subject = `Thread ${threadId}`): ReaderTarget {
+  return { key: `1:${threadId}`, accountId: 1, threadId, subject };
+}
+
+test("the first conversation is shown at once", () => {
+  expect(layersFor(noLayers, target(1))).toEqual({ committed: target(1), incoming: null });
+});
+
+test("another conversation is built behind the one on screen", () => {
+  const shown = layersFor(noLayers, target(1));
+  expect(layersFor(shown, target(2))).toEqual({ committed: target(1), incoming: target(2) });
+});
+
+test("a conversation passed over before it is ready is dropped", () => {
+  const building = layersFor(layersFor(noLayers, target(1)), target(2));
+  expect(layersFor(building, target(3))).toEqual({ committed: target(1), incoming: target(3) });
+  expect(commitIncoming(building, "1:3")).toBe(building);
+});
+
+test("returning to the conversation on screen drops the incoming one", () => {
+  const building = layersFor(layersFor(noLayers, target(1)), target(2));
+  expect(layersFor(building, target(1))).toEqual({ committed: target(1), incoming: null });
+});
+
+test("a ready conversation replaces the one on screen", () => {
+  const building = layersFor(layersFor(noLayers, target(1)), target(2));
+  const committed = commitIncoming(building, "1:2");
+  expect(committed).toEqual({ committed: target(2), incoming: null });
+  expect(layersFor(committed, target(2))).toBe(committed);
+});
+
+test("unchanged input keeps the same layers", () => {
+  const shown = layersFor(noLayers, target(1));
+  expect(layersFor(shown, target(1))).toBe(shown);
+  const building = layersFor(shown, target(2));
+  expect(layersFor(building, target(2))).toBe(building);
+});
+
+test("a changed subject refreshes the conversation on screen", () => {
+  const shown = layersFor(noLayers, target(1));
+  expect(layersFor(shown, target(1, "Renamed")).committed?.subject).toBe("Renamed");
+});
+
+test("nothing selected clears both layers", () => {
+  const building = layersFor(layersFor(noLayers, target(1)), target(2));
+  expect(layersFor(building, null)).toBe(noLayers);
+});
