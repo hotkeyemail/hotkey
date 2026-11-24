@@ -147,3 +147,22 @@ async fn a_message_without_a_body_is_left_alone_until_its_body_arrives() -> Test
     assert_eq!(analyzed, 0);
     Ok(())
 }
+
+#[tokio::test]
+async fn a_mailbox_larger_than_one_window_is_analyzed_across_windows() -> TestResult {
+    let provider = Arc::new(FakeProvider::new(Shape::Labels));
+    let test = TestEngine::new().with_account(1, "Backfill", 0).await?;
+    let messages: Vec<NewMessage> = (1..=1_100).map(coded).collect();
+    let ids = test.engine.add_messages(ACCOUNT, &messages).await?;
+    let threads = threads_of(&test.engine, &ids).await?;
+    let mut connection = database(&test).await?;
+    sqlx::query("DELETE FROM message_signal_runs")
+        .execute(&mut connection)
+        .await?;
+
+    run_worker(&test, &provider).await?;
+
+    assert!(analyzed_within(&test.engine, &threads, threads.len()).await?);
+    test.engine.stop_sync(ACCOUNT).await;
+    Ok(())
+}

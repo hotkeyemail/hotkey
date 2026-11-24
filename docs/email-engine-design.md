@@ -479,11 +479,13 @@ offer as actions. They are derived data in the account database.
 - Signals are message content: no `Debug` output of values, never logged.
 
 Mail stored before an extractor existed, or analyzed by an older version, is analyzed by
-the last step of the history lane: once history has nothing left to download, steps of 32
-messages run newest first. A step reads a batch, extracts outside the writer lock and
-commits the batch in one transaction, so cancelling a step for more urgent work loses
-nothing. The cursor lives in the worker, so a restart rescans once. Pausing downloads
-pauses it too. New mail needs no backfill because its signals commit with its body.
+the last step of the history lane: once history has nothing left to download, steps run
+newest first. A step inspects at most 1,024 message IDs and analyzes at most 32 of them,
+then advances past everything it inspected, so a mailbox that is already analyzed costs
+nothing more after one pass. It extracts outside the writer lock and commits the batch in
+one transaction, so cancelling a step for more urgent work loses nothing. The cursor
+lives in the worker, so a restart rescans once. Pausing downloads pauses it too. New mail
+needs no backfill because its signals commit with its body.
 
 The extractors and their fixtures are synthetic. The desktop read is a separate step.
 

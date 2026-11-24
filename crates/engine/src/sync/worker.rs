@@ -471,7 +471,7 @@ fn spawn_worker(
         let lanes = Lanes::new(&provider);
         provider.set_request_budget(settings.budget_percent);
         let mut clocks = Clocks::new(Instant::now());
-        let mut signals_cursor = i64::MAX;
+        let mut signals_cursor: Option<i64> = None;
         // The monitor ends with the worker, however the worker ends.
         let _monitor = AbortOnDrop(tokio::spawn(monitor::run(
             move || {
@@ -743,7 +743,7 @@ async fn history_step(
     lanes: &Lanes,
     settings: SyncSettings,
     reporter: &Reporter,
-    signals_cursor: &mut i64,
+    signals_cursor: &mut Option<i64>,
 ) -> Result<Step, SyncFailure> {
     let _synchronization = store.synchronization.lock().await;
     let report = |activity| reporter.activity(activity);
@@ -764,10 +764,13 @@ async fn history_step(
         .await?
     {
         Some(next) => {
-            *signals_cursor = next;
+            *signals_cursor = Some(next);
             Ok(Step::Worked)
         }
-        None => Ok(Step::Idle),
+        None => {
+            *signals_cursor = Some(0);
+            Ok(Step::Idle)
+        }
     }
 }
 
