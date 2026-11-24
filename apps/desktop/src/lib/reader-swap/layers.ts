@@ -37,9 +37,11 @@ function sameTarget(a: ReaderTarget | null, b: ReaderTarget | null): boolean {
 }
 
 /**
- * The conversation the reader should work towards. With nothing on screen, or when the
- * conversation is already held, the selection is followed at once; otherwise it is followed
- * only once it has settled, so a key held down builds nothing on the way.
+ * The conversation the reader should work towards. The selection is followed at once when
+ * nothing is on screen, when it is the conversation on screen, or when it is already held.
+ * Otherwise it is followed only once it has rested (`settled` is the same conversation), and
+ * until then the conversation on screen is kept, so a key held down builds nothing on the way
+ * and a conversation passed over is dropped.
  */
 export function selectionToShow(
   selected: ReaderTarget | null,
@@ -50,7 +52,11 @@ export function selectionToShow(
   if (selected === null) {
     return null;
   }
-  return layers.committed === null || heldKeys.has(selected.key) ? selected : settled;
+  const { committed } = layers;
+  if (committed === null || committed.key === selected.key || heldKeys.has(selected.key)) {
+    return selected;
+  }
+  return settled?.key === selected.key ? selected : committed;
 }
 
 /**

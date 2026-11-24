@@ -62,12 +62,26 @@ test("with nothing on screen the selection is followed at once", () => {
   expect(selectionToShow(target(2), target(1), noLayers, new Set())).toEqual(target(2));
 });
 
-test("a held conversation is followed at once, any other once it has settled", () => {
+test("a held conversation is followed at once, any other once it has rested", () => {
   const shown = layersFor(noLayers, target(1));
   const held = new Set(["1:2"]);
   expect(selectionToShow(target(2), target(1), shown, held)).toEqual(target(2));
   expect(selectionToShow(target(3), target(1), shown, held)).toEqual(target(1));
+  expect(selectionToShow(target(3), target(3), shown, held)).toEqual(target(3));
   expect(selectionToShow(null, target(1), shown, held)).toBeNull();
+});
+
+test("a selection that moves past the incoming conversation drops it", () => {
+  const building = layersFor(layersFor(noLayers, target(1)), target(2));
+  const wanted = selectionToShow(target(3), target(2), building, new Set());
+  expect(layersFor(building, wanted)).toEqual({ committed: target(1), incoming: null });
+});
+
+test("the first conversation stays shown while the settled selection is still empty", () => {
+  const shown = layersFor(noLayers, target(1));
+  const wanted = selectionToShow(target(1), null, shown, new Set());
+  expect(wanted).toEqual(target(1));
+  expect(layersFor(shown, wanted)).toBe(shown);
 });
 
 test("neighbours are the nearest items either side, without the selected one", () => {
