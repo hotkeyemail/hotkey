@@ -48,6 +48,14 @@ trait NotificationSink {
     /// Gives back a reservation that did not end in a shown alert.
     fn release(&self);
 }
+
+#[cfg(target_os = "macos")]
+const ALERT_SOUND: &str = "Default";
+#[cfg(windows)]
+const ALERT_SOUND: &str = "Default";
+#[cfg(all(unix, not(target_os = "macos")))]
+const ALERT_SOUND: &str = "message-new-instant";
+
 struct NativeSink {
     app: tauri::AppHandle,
     budget: Arc<WaiterBudget>,
@@ -64,6 +72,7 @@ impl NotificationSink for NativeSink {
             .builder()
             .title(&alert.title)
             .body(body)
+            .sound(ALERT_SOUND)
             .extra(click::TARGET_KEY, alert.target)
             .show()
             .map_err(|_| NotificationProblem::PreparationFailed)

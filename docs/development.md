@@ -744,6 +744,8 @@ terminal) and then Windows:
   Also note whether dismissing alerts lowers the count, which the cap cannot see.
 - Check that a subject containing `<b>x</b>` and `&` shows as literal text on Linux.
 - Confirm alerts stop when the preference is off and when Hotkey quits.
+- Hear the system alert sound with a single, a counted and a test alert, and confirm it
+  is silent when the system mutes sounds for Hotkey.
 
 ## Official desktop updater — 2026-11-22
 

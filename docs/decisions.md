@@ -2447,6 +2447,10 @@ alerts carry no sender or subject.
   `UNUserNotificationCenter` code with FFI and is a separate decision.
 - **While quit.** Not required now. Alerts stop when Hotkey quits. Revisit with the Gmail
   push relay and a background-process design; closing the window still quits the app.
+- **Sound.** Every alert, including the test alert, asks the system for its default
+  alert sound: "Default" on macOS and Windows, `message-new-instant` on Linux and BSD.
+  There is no Hotkey setting for it; the system's per-app notification settings and Do
+  Not Disturb decide whether it plays.
 - **Dependencies.** No new crate; see
   [dependency approvals](dependency-approvals.md#notification-click-handling--2026-11-22).
 
