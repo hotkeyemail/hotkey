@@ -2,8 +2,9 @@
 
 ## Unreleased
 
-Changes after the baseline belong here. Declare breaking changes explicitly in the
-release allocation input; Conventional Commit subjects alone are not authoritative.
+Changes after the baseline belong here. Declare breaking changes explicitly with
+`bun run release:bump -- --breaking`; Conventional Commit subjects alone are not
+authoritative.
 
 - Accounts have a name, color and icon, and an order the person sets. The sidebar lists
   All Accounts or one account, with the basic folders and the folders the person made.

@@ -7,61 +7,55 @@ by these scripts. No release-please dependency or service is used.
 Cargo workspace.package.version is canonical. All private JS packages and their
 Bun lock entries match; every Cargo member inherits it. Tauri omits its version
 and inherits the desktop Cargo package. `bun run release:check` checks this contract
-and Cargo.lock; root verify also runs release policy tests. To change versions,
-edit the canonical version and all private package versions, run `cargo check
---workspace --all-targets --offline` and `bun install --lockfile-only --offline`,
-Bun 1.2.20 can retain stale workspace version fields; synchronize those existing
-fields explicitly (the root lock entry has no version), then verify and inspect lock diffs for version-only changes. No dependency approval
-is implied by this procedure. Build jobs must synchronize to the reserved version
-before compiling; never relabel an already compiled artifact.
+and Cargo.lock; root verify also runs release policy tests. No dependency approval
+is implied here.
 
 Plain MAJOR.MINOR.PATCH only, beginning at 0.1.0. Stable and nightly share one
-increasing allocation sequence. Each new build consumes a unique version. Ordinary
-included changes increment patch; explicitly declared breaking changes increment
-minor and reset patch. 1.0 is reserved for the public M3 milestone and requires a
-policy update. Stable promotes an exact tested, already signed nightly artifact;
-it does not allocate, rebuild, re-sign or change its embedded version/build identity.
+increasing sequence, and the version on `main` is the version of the next build.
+Every approved PR consumes one version: ordinary changes increment patch, and
+explicitly declared breaking changes increment minor and reset patch. Docs-only PRs
+bump too, so any two commits on `main` that differ carry different versions. 1.0 is
+reserved for the public M3 milestone and requires a policy update. Stable promotes an
+exact tested, already signed nightly artifact; it does not rebuild, re-sign or change
+its embedded version/build identity.
 
-## Planner interface
+## Bumping on approval
 
-Run `bun scripts/release/cli.ts allocate input.json`. Input:
+When a PR is approved, rebase it on the latest `main` and run
+`bun run release:bump`, or `bun run release:bump -- --breaking` when the PR declares a
+breaking change. The script edits the workspace version, every private package version,
+the Bun workspace lock entries and the Cargo.lock entries together, then runs the
+`release:check` contract. Commit the result alone as
+`chore(release): bump version to X.Y.Z` and push it before merging. Do not bump while
+the PR is under review: concurrent PRs would all edit the same lines. If another PR
+merges first, drop the bump commit, rebase and bump again. Build jobs compile the
+version in the source; never relabel an already compiled artifact, and reject a build
+whose version has already been built.
 
-```json
-{
-  "reservations": [],
-  "sourceCommit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-  "buildId": "actions-run-123-attempt-1",
-  "breaking": false
-}
-```
+## Publication requirements
 
-Output is a reservation `{version, sourceCommit, buildId, breaking}`. Reservations
-are ordered, append-only and include failed/abandoned/uncertain builds. Empty
-history allocates 0.1.0. A repeated buildId fails: reconcile it rather than silently
-creating a replacement. The planner is pure; its output is not a durable reservation
-or a publication authorization. The later pipeline must implement these requirements:
+The later pipeline must implement these requirements:
 
-1. Serialize all nightly allocation, stable promotion and publication under one
-   repository-wide lock. Fetch authoritative reservation history and remote tags,
-   releases and asset receipts under that lock. Reject incomplete or conflicting
-   history; never infer the high-water mark from successful releases alone.
-2. Durably append the reservation with compare-and-swap before compilation or any
-   upload. A lost response must be read back by buildId. Never reuse reserved
-   numbers, including failed builds. Retain the lock or equivalent fencing through
-   publication so a slow older build cannot publish after a newer one.
-3. Compile once from recorded source with the reserved version. Persist a receipt
+1. Serialize nightly builds, stable promotion and publication under one
+   repository-wide lock. Fetch remote tags, releases and asset receipts under that
+   lock, reject incomplete or conflicting history, and retain the lock or equivalent
+   fencing through publication so a slow older build cannot publish after a newer one.
+2. Compile once from recorded source at the version it carries. Persist a receipt
    with schemaVersion 1, version, sourceCommit, buildId, buildChannel `nightly`,
    target `darwin`, arch `aarch64`, artifact SHA-256, size, immutable asset identity,
    updater signature, publication UTC timestamp and exact UTF-8 notes. Channel of
    distribution is separate from immutable buildChannel; desktop must not infer
    installed build eligibility from the currently selected update channel.
-4. Create assets without overwrite. On timeout/uncertain publication, inspect remote
+3. Create assets without overwrite. On timeout/uncertain publication, inspect remote
    identity, bytes/hash and receipt before continuing. Exact match permits completing
    the same publication; mismatch or unverifiable state pauses distribution. Never
-   delete/re-upload to force success. Rebuilds consume a new reservation.
-5. Stable promotion references that receipt and identical bytes/signature. Record
+   delete/re-upload to force success. A rebuild of the same version is rejected; fix
+   forward with a new bumped PR.
+4. Stable promotion references that receipt and identical bytes/signature. Record
    stable channel membership separately. Reject promotion below the existing stable
-   version. Retain historical reservations and promoted/required bridge artifacts.
+   version. Retain promoted/required bridge artifacts.
+
+## Scheduling and promotion interfaces
 
 `bun scripts/release/cli.ts eligible input.json` accepts `now` and
 `lastSuccessfulNightly` ISO timestamps (null before first success), `changedPaths`
