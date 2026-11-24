@@ -4,6 +4,7 @@ mod account_management;
 mod app_info;
 mod attachments;
 mod attention;
+mod clipboard;
 mod commands;
 mod config_files;
 mod conversations;
@@ -73,6 +74,7 @@ pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             conversations::conversation_page,
             conversations::thread_messages,
             signals::thread_signals,
+            clipboard::copy_sensitive_text,
             conversations::organize_thread,
             conversations::unread_counts,
             message::message,
@@ -268,6 +270,7 @@ pub fn run() -> Result<(), &'static str> {
         .manage(window_motion::Opening::default())
         .manage(account_management::StatusWatchers::default())
         .manage(quit_flush::QuitFlush::default())
+        .manage(clipboard::guard())
         .manage(update_restart::RestartSafety::default())
         .manage(std::sync::Arc::new(sender_logos::SenderLogos::new(
             std::sync::Arc::new(sender_logos::GlyphsSource::from_environment()),
@@ -401,7 +404,12 @@ fn handle_run_event(app: &tauri::AppHandle, event: tauri::RunEvent) {
                 api.prevent_exit();
             }
         }
-        tauri::RunEvent::Exit => shut_down_mail(app),
+        tauri::RunEvent::Exit => {
+            if let Some(guard) = app.try_state::<clipboard::Guard>() {
+                guard.release();
+            }
+            shut_down_mail(app);
+        }
         _ => {}
     }
 }

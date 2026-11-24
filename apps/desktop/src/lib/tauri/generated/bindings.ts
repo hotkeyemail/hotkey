@@ -85,6 +85,7 @@ export const commands = {
 	/**  Every message of a thread with its text, oldest first. */
 	threadMessages: (request: ThreadRequest, options?: InvokeOptions) => typedError<MessageDetail_Serialize[], CommandError>(__TAURI_INVOKE("thread_messages", { request }, options)),
 	threadSignals: (request: ThreadSignalsRequest, options?: InvokeOptions) => typedError<SignalSummary[], CommandError>(__TAURI_INVOKE("thread_signals", { request }, options)),
+	copySensitiveText: (text: string, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("copy_sensitive_text", { text }, options)),
 	/**  Applies a change to a whole thread. Each message gets its own recorded operation. */
 	organizeThread: (request: OrganizeThreadRequest, options?: InvokeOptions) => typedError<OrganizeThreadOutcome, CommandError>(__TAURI_INVOKE("organize_thread", { request }, options)),
 	/**  For each mailbox of an account with unread mail, the conversations that have some. */

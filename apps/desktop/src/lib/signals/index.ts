@@ -41,6 +41,6 @@ export function codeSuggestions(signals: readonly SignalSummary[] | undefined): 
 }
 
 export async function copyCode(value: string): Promise<string> {
-  await navigator.clipboard.writeText(value);
+  await readCommand(commands.copySensitiveText(value), describeCommandError);
   return "Copied the code";
 }

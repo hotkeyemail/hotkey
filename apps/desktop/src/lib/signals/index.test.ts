@@ -86,15 +86,20 @@ test("verification codes become copy suggestions, most confident first and at mo
   expect(codeSuggestions([])).toEqual([]);
 });
 
-test("copying a code writes only the code to the clipboard", async () => {
-  const written: string[] = [];
-  Object.defineProperty(globalThis, "navigator", {
-    configurable: true,
-    value: { clipboard: { writeText: async (text: string) => void written.push(text) } },
-  });
+test("copying a code hands only the code to Rust, which clears it later", async () => {
+  handle = async () => null;
 
   const notice = await copyCode("482913");
 
-  expect(written).toEqual(["482913"]);
+  expect(requests[0]?.command).toBe("copy_sensitive_text");
+  expect(requests[0]?.args).toEqual({ text: "482913" });
   expect(notice).toBe("Copied the code");
+});
+
+test("a copy Rust could not make fails instead of reporting success", async () => {
+  handle = async () => {
+    throw new Error("clipboard path");
+  };
+
+  await expect(copyCode("482913")).rejects.toThrow();
 });
