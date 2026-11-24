@@ -12,14 +12,17 @@ export type MessageReadiness = {
 
 /**
  * Whether a thread can be shown without content arriving inside it or below it: its messages
- * are loaded, and every open message has its frame ready and its attachments known.
+ * are loaded, and every open message has its body downloaded, its frame ready and its
+ * attachments known.
  */
 export function isThreadReady(loaded: boolean, messages: readonly MessageReadiness[]): boolean {
-  return (
-    loaded &&
-    messages.every(
-      (message) =>
-        !message.open || ((!message.needsFrame || message.frameReady) && message.attachmentsKnown),
-    )
-  );
+  return loaded && messages.every(isMessageReady);
+}
+
+function isMessageReady(message: MessageReadiness): boolean {
+  if (!message.open) {
+    return true;
+  }
+  const frameSettled = !message.needsFrame || message.frameReady;
+  return message.bodyComplete && frameSettled && message.attachmentsKnown;
 }

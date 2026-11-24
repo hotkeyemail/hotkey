@@ -31,12 +31,9 @@ test("a closed message does not hold the thread back", () => {
   expect(isThreadReady(true, [closed])).toBe(true);
 });
 
-test("an open message whose body has not downloaded is not ready", () => {
-  const downloading = {
-    ...settled,
-    bodyComplete: false,
-    needsFrame: false,
-    attachmentsKnown: false,
-  };
+test("an open message whose body has not downloaded is not ready, whatever else is settled", () => {
+  // Every other signal says ready, so only the missing body can hold the thread back.
+  const downloading = { ...settled, bodyComplete: false, needsFrame: false };
   expect(isThreadReady(true, [downloading])).toBe(false);
+  expect(isThreadReady(true, [{ ...downloading, bodyComplete: true }])).toBe(true);
 });
