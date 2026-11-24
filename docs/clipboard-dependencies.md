@@ -25,7 +25,7 @@ reverted; the real change matches them.
   clear of the code actually on the clipboard.
 - The delayed clear does not hold that lock while it waits for the main thread, so quitting
   never waits for a clear in flight. A copy that is itself mid-hop at the instant of quitting can
-  delay the quit by at most the two-second hop limit.
+  delay the quit until that hop is cancelled (two seconds if it has not started) or finishes.
 - The ownership token is the change count `clearContents` returns when Hotkey takes the
   pasteboard, not a re-read after the write, so another app copying in between cannot hand
   Hotkey its count. Native tests on a private pasteboard (never the real clipboard) confirm
@@ -40,11 +40,11 @@ reverted; the real change matches them.
   pasteboard call therefore runs on the main thread: `MainThreadPasteboard` wraps the system
   pasteboard and hops through an injected `MainThread`, which the desktop implements with Tauri's
   `run_on_main_thread`. A call already on the main thread runs inline, so the clear at quit
-  cannot wait on itself, and every hop waits at most two seconds so a stuck event loop cannot
-  hold the guard's lock forever. A hop that times out is cancelled before it runs, so a late
-  main thread never performs a write the guard already reported as failed; a hop that has already
-  started is waited for, so its result is not lost. Without a main thread a write fails and
-  nothing is cleared.
+  cannot wait on itself. A hop that has not started after two seconds is cancelled before it
+  runs, so a stuck or late main thread never performs a write the guard already reported as
+  failed. A hop that has already started is waited for without a deadline, so a completed write
+  keeps its clear registration; if the native call itself hung, the guard's lock would be held
+  for as long. Without a main thread a write fails and nothing is cleared.
 - The check and the clear are one call, `clear_if_unchanged`, which reports "unavailable"
   separately from "the clipboard changed". The delayed clear retries an unavailable clipboard
   five times, two seconds apart, then gives up and leaves the code, since clearing blindly could

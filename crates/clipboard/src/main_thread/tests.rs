@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, ThreadId};
@@ -48,6 +49,24 @@ impl MainThread for Main {
     }
 }
 
+struct AfterWriteEntry {
+    main: Main,
+    recording: RecordingPasteboard,
+}
+
+impl MainThread for AfterWriteEntry {
+    fn is_current(&self) -> bool {
+        false
+    }
+
+    fn run(&self, task: Task) {
+        self.main.run(task);
+        while !self.recording.write_has_entered() {
+            thread::sleep(Duration::from_millis(1));
+        }
+    }
+}
+
 #[derive(Default, Clone)]
 struct Stalled(Arc<Mutex<Vec<Task>>>);
 
@@ -74,6 +93,7 @@ impl MainThread for Stalled {
 struct Recording {
     threads: Mutex<Vec<ThreadId>>,
     write_takes: Mutex<Duration>,
+    write_entered: AtomicBool,
 }
 
 #[derive(Clone, Default)]
@@ -92,6 +112,10 @@ impl RecordingPasteboard {
             .push(thread::current().id());
     }
 
+    fn write_has_entered(&self) -> bool {
+        self.0.write_entered.load(Ordering::SeqCst)
+    }
+
     fn writes_take(&self, time: Duration) {
         *self.0.write_takes.lock().expect("takes") = time;
     }
@@ -99,6 +123,7 @@ impl RecordingPasteboard {
 
 impl Pasteboard for RecordingPasteboard {
     fn write_text(&self, _text: &str) -> Result<u64, ClipboardError> {
+        self.0.write_entered.store(true, Ordering::SeqCst);
         self.note();
         thread::sleep(*self.0.write_takes.lock().expect("takes"));
         Ok(7)
@@ -231,7 +256,10 @@ fn a_task_already_running_at_the_timeout_is_waited_for_so_its_result_is_not_lost
     let loop_thread = LoopThread::start();
     let wrapped = MainThreadPasteboard::with_timeout(
         recording.clone(),
-        Main(Arc::clone(&loop_thread)),
+        AfterWriteEntry {
+            main: Main(Arc::clone(&loop_thread)),
+            recording: recording.clone(),
+        },
         Duration::from_millis(50),
     );
 
