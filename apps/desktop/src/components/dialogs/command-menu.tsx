@@ -38,7 +38,8 @@ import {
 import { useQueries } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { type ComponentType, useState } from "react";
-import { type FolderEntry, folderEntries, searchBy } from "../../lib/folders";
+import { type FolderEntry, folderEntries } from "../../lib/folders";
+import { searchBy } from "../../lib/fuzzy";
 import { useAccounts } from "../../lib/mail";
 import { mailboxesQuery } from "../../lib/mailboxes";
 import { useDebugBuild } from "../../lib/preferences";
