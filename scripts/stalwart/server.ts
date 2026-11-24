@@ -287,7 +287,8 @@ async function isHarnessProcess(paths: Layout, pid: number): Promise<boolean> {
   });
   const command = await new Response(ps.stdout).text();
   await ps.exited;
-  return command.includes(paths.binary);
+  const executable = command.trim();
+  return executable === paths.binary || executable.startsWith(`${paths.binary} `);
 }
 
 export async function stop(paths: Layout): Promise<void> {
