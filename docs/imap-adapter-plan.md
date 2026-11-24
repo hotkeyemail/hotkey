@@ -29,8 +29,9 @@ outside the adapter. Credentials stay with desktop Rust and the OS credential st
   is its own scope, INBOX first. `\Noselect` and `\NonExistent` are skipped.
 - **Import.** Envelope, flags, `BODYSTRUCTURE` and the indexed headers, newest UID
   first. Raw MIME is fetched on demand; background prefetch uses the budget lanes.
-- **Incremental sync.** `CONDSTORE` where advertised, flag rescans otherwise
-  (`QRESYNC` if the client supports it; see the proposal).
+- **Incremental sync.** `CONDSTORE` where advertised, flag rescans otherwise. `QRESYNC`
+  and `NOTIFY` are not used in the first release because the approved client lacks them;
+  they may be added later.
 - **`UIDVALIDITY` change.** The folder's cursor expires. It is re-imported and old
   messages are matched by `Message-ID` plus a header fingerprint. Local state and queued
   operations carry over only when the match is unambiguous. Otherwise the old downloaded
@@ -79,7 +80,5 @@ in M4.
 
 ## Not decided
 
-- Whether `CONDSTORE` plus flag rescans is enough or `QRESYNC` is required, which decides
-  the IMAP client.
 - Outlook, including `XOAUTH2` and Outlook.com against Microsoft 365.
 - Trust for self-signed certificates.
