@@ -281,7 +281,7 @@ function readCapabilities(
 }
 
 async function isHarnessProcess(paths: Layout, pid: number): Promise<boolean> {
-  const ps = Bun.spawn(["ps", "-p", String(pid), "-o", "command="], {
+  const ps = Bun.spawn(["ps", "-ww", "-p", String(pid), "-o", "command="], {
     stdout: "pipe",
     stderr: "ignore",
   });
