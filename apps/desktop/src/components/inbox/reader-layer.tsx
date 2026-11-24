@@ -9,6 +9,8 @@ type ReaderLayerProps = {
   subject: string;
   /** The conversation on screen; every other one is built out of sight. */
   showing: boolean;
+  /** Something is shown over the conversation on screen, so it takes no input. */
+  covered: boolean;
   /** The conversation that will replace the one on screen once it is ready. */
   incoming: boolean;
   /** Attached to the scroll area of the conversation on screen. */
@@ -27,6 +29,7 @@ export const ReaderLayer = memo(function ReaderLayer({
   threadId,
   subject,
   showing,
+  covered,
   incoming,
   scrollRef,
   ready,
@@ -36,7 +39,7 @@ export const ReaderLayer = memo(function ReaderLayer({
     <div
       ref={showing ? scrollRef : undefined}
       className={showing ? "reader-scroll" : "reader-incoming"}
-      inert={!showing}
+      inert={!showing || covered}
       aria-hidden={!showing}
     >
       <ThreadView

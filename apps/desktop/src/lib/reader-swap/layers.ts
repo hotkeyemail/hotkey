@@ -36,24 +36,39 @@ function sameTarget(a: ReaderTarget | null, b: ReaderTarget | null): boolean {
   );
 }
 
+function isListed(targets: readonly ReaderTarget[], key: string): boolean {
+  return targets.some((target) => target.key === key);
+}
+
+function sameTargets(a: readonly ReaderTarget[], b: readonly ReaderTarget[]): boolean {
+  return a.length === b.length && a.every((target, index) => sameTarget(target, b[index] ?? null));
+}
+
 /**
  * The conversation the reader should work towards. The selection is followed at once when
- * nothing is on screen, when it is the conversation on screen, or when it is already held.
- * Otherwise it is followed only once it has rested (`settled` is the same conversation), and
- * until then the conversation on screen is kept, so a key held down builds nothing on the way
- * and a conversation passed over is dropped.
+ * nothing is on screen, when it is the conversation on screen, when it is already built ahead, or when
+ * it was chosen rather than stepped to, because a choice is not one of a run. Otherwise it is
+ * followed only once it has rested (`settled` is the same conversation), and until then the
+ * conversation on screen is kept, so a key held down builds nothing on the way and a
+ * conversation passed over is dropped.
  */
 export function selectionToShow(
   selected: ReaderTarget | null,
   settled: ReaderTarget | null,
   layers: ReaderLayers,
-  heldKeys: ReadonlySet<string>,
+  neighbours: readonly ReaderTarget[],
+  stepping: boolean,
 ): ReaderTarget | null {
   if (selected === null) {
     return null;
   }
   const { committed } = layers;
-  if (committed === null || committed.key === selected.key || heldKeys.has(selected.key)) {
+  if (
+    !stepping ||
+    committed === null ||
+    committed.key === selected.key ||
+    isListed(neighbours, selected.key)
+  ) {
     return selected;
   }
   return settled?.key === selected.key ? selected : committed;
@@ -83,20 +98,25 @@ export function commitIncoming(layers: ReaderLayers, key: string): ReaderLayers 
   return layers.incoming?.key === key ? { committed: layers.incoming, incoming: null } : layers;
 }
 
-/** The items within `radius` places of `index`, nearest first, without the one at `index`. */
-export function around<T>(items: readonly T[], index: number, radius: number): T[] {
-  if (index < 0) {
-    return [];
-  }
-  const found: T[] = [];
-  for (let distance = 1; distance <= radius; distance++) {
-    for (const item of [items[index + distance], items[index - distance]]) {
-      if (item !== undefined) {
-        found.push(item);
-      }
-    }
-  }
-  return found;
+export function previewing(
+  selected: ReaderTarget | null,
+  layers: ReaderLayers,
+  neighbours: readonly ReaderTarget[],
+): boolean {
+  return (
+    selected !== null &&
+    layers.committed !== null &&
+    layers.committed.key !== selected.key &&
+    !isListed(neighbours, selected.key)
+  );
+}
+
+export function neighboursToHold(
+  neighbours: readonly ReaderTarget[],
+  layers: ReaderLayers,
+  held: readonly ReaderTarget[],
+): readonly ReaderTarget[] {
+  return layers.incoming === null ? neighbours : held;
 }
 
 /**
@@ -116,4 +136,41 @@ export function heldConversations(
     }
   }
   return [...byKey.values()].sort((a, b) => a.key.localeCompare(b.key));
+}
+
+export type ReaderState = {
+  layers: ReaderLayers;
+  neighbours: readonly ReaderTarget[];
+};
+
+export const noReader: ReaderState = { layers: noLayers, neighbours: [] };
+
+export type ReaderInput = {
+  selected: ReaderTarget | null;
+  settledSelection: ReaderTarget | null;
+  settledNeighbours: readonly ReaderTarget[];
+  stepping: boolean;
+};
+
+export function advance(previous: ReaderState, input: ReaderInput): ReaderState {
+  const wanted = selectionToShow(
+    input.selected,
+    input.settledSelection,
+    previous.layers,
+    previous.neighbours,
+    input.stepping,
+  );
+  const layers = layersFor(previous.layers, wanted);
+  const wantedNeighbours = neighboursToHold(input.settledNeighbours, layers, previous.neighbours);
+  const neighbours = sameTargets(wantedNeighbours, previous.neighbours)
+    ? previous.neighbours
+    : wantedNeighbours;
+  return layers === previous.layers && neighbours === previous.neighbours
+    ? previous
+    : { layers, neighbours };
+}
+
+export function commitReady(state: ReaderState, key: string): ReaderState {
+  const layers = commitIncoming(state.layers, key);
+  return layers === state.layers ? state : { ...state, layers };
 }
