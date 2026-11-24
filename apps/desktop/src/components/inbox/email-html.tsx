@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { recordReaderTiming } from "../../lib/reader-swap";
 
 export type EmailResourcePolicy = { remoteImages: boolean; remoteStyles: boolean };
 
@@ -172,13 +173,18 @@ export function EmailHtml({
   const frame = useRef<HTMLIFrameElement>(null);
   // A placeholder height until the frame reports its real one.
   const [height, setHeight] = useState<number | null>(null);
+  const heightRef = useRef<number | null>(null);
   const openLink = useRef(onOpenLink);
   openLink.current = onOpenLink;
   const loadedCallback = useRef(onLoaded);
   loadedCallback.current = onLoaded;
   // A frame is ready only when both have happened, in either order.
   const progress = useRef({ loaded: false, sized: false });
+  const mountedAt = useRef(performance.now());
   const advance = useCallback((step: "loaded" | "sized") => {
+    if (!progress.current[step]) {
+      recordReaderTiming("frame", mountedAt.current, { step });
+    }
     progress.current[step] = true;
     if (progress.current.loaded && progress.current.sized) {
       loadedCallback.current?.();
@@ -191,7 +197,17 @@ export function EmailHtml({
       }
       const reported: unknown = event.data?.hotkeyEmailHeight;
       if (typeof reported === "number" && Number.isFinite(reported) && reported >= 0) {
-        setHeight(Math.min(Math.ceil(reported), MAX_FRAME_HEIGHT));
+        const next = Math.min(Math.ceil(reported), MAX_FRAME_HEIGHT);
+        if (progress.current.sized && next !== heightRef.current) {
+          recordReaderTiming("frame", mountedAt.current, {
+            step: "height-changed-later",
+            from: heightRef.current ?? 0,
+            to: next,
+            onScreen: frame.current?.closest(".reader-incoming") === null,
+          });
+        }
+        heightRef.current = next;
+        setHeight(next);
         advance("sized");
       }
       const link: unknown = event.data?.hotkeyOpenLink;

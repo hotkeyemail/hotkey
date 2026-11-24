@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 /**
  * How long the selection must rest before the reader builds it. Moving through the list with
@@ -26,6 +26,20 @@ export function neighbours<T>(items: readonly T[], index: number, radius: number
     }
   }
   return found;
+}
+
+/**
+ * Records how a conversation reaches the screen as `performance.measure` entries, so the slow
+ * stage can be found in the real app: read `performance.getEntriesByType("measure")` in the Web
+ * Inspector. `reader swap` runs from selection to the swap and `reader frame` from a frame's
+ * mount. Entries carry durations and flags only, never message content or addresses.
+ */
+export function recordReaderTiming(
+  name: "swap" | "frame",
+  start: number,
+  detail: Record<string, number | boolean | string>,
+): void {
+  performance.measure(`reader ${name}`, { start, end: performance.now(), detail });
 }
 
 /** The conversation a reader layer shows. */
@@ -112,17 +126,40 @@ export function useReaderLayers(target: ReaderTarget | null, built: ReadonlySet<
     // Adjusted while rendering, so the first conversation never shows an empty frame.
     setLayers(next);
   }
+  const selectionKey = target?.key;
+  const selection = useRef({ at: 0, wasBuilt: false });
+  const reason = useRef<"ready" | "cap">("ready");
+  const builtNow = built;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only a change of selection starts a timing.
+  useEffect(() => {
+    selection.current = {
+      at: performance.now(),
+      wasBuilt: selectionKey !== undefined && builtNow.has(selectionKey),
+    };
+  }, [selectionKey]);
+  const committedKey = layers.committed?.key;
+  useEffect(() => {
+    if (committedKey !== undefined && committedKey === selectionKey) {
+      recordReaderTiming("swap", selection.current.at, {
+        wasBuiltBeforeSelection: selection.current.wasBuilt,
+        committedBy: reason.current,
+      });
+    }
+  }, [committedKey, selectionKey]);
   const incomingKey = layers.incoming?.key;
   useEffect(() => {
     if (incomingKey === undefined) {
       return;
     }
-    const timer = setTimeout(
-      () => setLayers((now) => commitIncoming(now, incomingKey)),
-      SWAP_CAP_MS,
-    );
+    const timer = setTimeout(() => {
+      reason.current = "cap";
+      setLayers((now) => commitIncoming(now, incomingKey));
+    }, SWAP_CAP_MS);
     return () => clearTimeout(timer);
   }, [incomingKey]);
-  const ready = useCallback((key: string) => setLayers((now) => commitIncoming(now, key)), []);
+  const ready = useCallback((key: string) => {
+    reason.current = "ready";
+    setLayers((now) => commitIncoming(now, key));
+  }, []);
   return { layers: next, ready };
 }
