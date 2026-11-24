@@ -154,9 +154,10 @@ sets the rules; this is the delivery order. Each step leaves the app working.
 - [ ] Open: palette usage ranking, an OS-scheduled alert for reminders while the app is
   closed.
 - [ ] Copy code clears the clipboard after 60 seconds if nothing else was copied, and when the
-  app quits ([approved](clipboard-dependencies.md)). Built and tested with a fake pasteboard;
-  the native check on an installed `.app`, and the concealed-item marker (needs an unsafe
-  call and its own decision), remain open.
+  app quits ([approved](clipboard-dependencies.md)). Built, with every pasteboard call on the
+  main thread, and tested with a fake pasteboard and on private system pasteboards; the run
+  on an installed `.app` against the real clipboard, and the concealed-item marker (needs an
+  unsafe call and its own decision), remain open.
 
 ## M0 — Production interface acceptance
 

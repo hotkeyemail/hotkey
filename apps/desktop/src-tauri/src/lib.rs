@@ -270,7 +270,6 @@ pub fn run() -> Result<(), &'static str> {
         .manage(window_motion::Opening::default())
         .manage(account_management::StatusWatchers::default())
         .manage(quit_flush::QuitFlush::default())
-        .manage(clipboard::guard())
         .manage(update_restart::RestartSafety::default())
         .manage(std::sync::Arc::new(sender_logos::SenderLogos::new(
             std::sync::Arc::new(sender_logos::GlyphsSource::from_environment()),
@@ -317,6 +316,7 @@ pub fn run() -> Result<(), &'static str> {
             ));
             shortcuts.create_missing();
             app.manage(shortcuts);
+            app.manage(clipboard::guard(app.handle().clone()));
             attachments::remove_opened_copies(&app.path().app_cache_dir()?);
             let credentials = credential_store(&data_directory, &app.config().identifier);
             // Startup is the one place that waits for storage: the window needs the

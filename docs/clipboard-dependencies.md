@@ -29,11 +29,24 @@ reverted; the real change matches them.
   the instant between the change-counter check and the clear is cleared too. Hotkey's own
   copies cannot hit this window; another app's can. The window is two calls apart, and the cost
   is one lost copy.
+- **Main thread.** Apple does not document `NSPasteboard`'s thread safety, and reports (a
+  WebKit bug, a 2026 write-up quoting Apple) say it is not safe off the main thread. Every
+  pasteboard call therefore runs on the main thread: `MainThreadPasteboard` wraps the system
+  pasteboard and hops through an injected `MainThread`, which the desktop implements with Tauri's
+  `run_on_main_thread`. A call already on the main thread runs inline, so the clear at quit
+  cannot wait on itself, and every hop waits at most two seconds so a stuck event loop cannot
+  hold the guard's lock forever. Without a main thread a write fails and nothing is cleared.
+- **Native evidence, on private pasteboards only** (never the real clipboard): the system
+  pasteboard behind the full guard clears after the delay, leaves another app's later copy alone,
+  clears at once on release, and survives 160 copies from 8 threads at once with no crash and
+  nothing left behind. These run in the ordinary suite on macOS.
 - **Not built:** the concealed-item marker. Declaring a second pasteboard type needs the unsafe
   `declareTypes:owner:`, which is a separate decision. Until then clipboard managers may record
   the code.
-- **Not yet verified:** the native checks in "Verification after approval", and whether the
-  pasteboard calls are safe off the main thread. Both need an installed `.app`.
+- **Not yet verified:** the run on an installed `.app` against the real clipboard, which
+  confirms the main-thread hop works inside Tauri's event loop and that the code lands and clears
+  in a real app. Nothing else in "Verification after approval" is open except which clipboard
+  managers honor a concealed marker, which is not built.
 
 ## Need
 

@@ -19,11 +19,22 @@ pub trait Pasteboard: Send + Sync + 'static {
     fn clear(&self);
 }
 
-#[derive(Debug, Default, Clone, Copy)]
-pub struct SystemPasteboard;
+#[derive(Debug, Default, Clone)]
+pub struct SystemPasteboard {
+    name: Option<String>,
+}
+
+impl SystemPasteboard {
+    pub fn named(name: impl Into<String>) -> Self {
+        Self {
+            name: Some(name.into()),
+        }
+    }
+}
 
 #[cfg(target_os = "macos")]
 mod macos {
+    use objc2::rc::Retained;
     use objc2_app_kit::NSPasteboard;
     use objc2_foundation::NSString;
 
@@ -51,17 +62,26 @@ mod macos {
         }
     }
 
+    impl SystemPasteboard {
+        fn pasteboard(&self) -> Retained<NSPasteboard> {
+            match &self.name {
+                Some(name) => NSPasteboard::pasteboardWithName(&NSString::from_str(name)),
+                None => NSPasteboard::generalPasteboard(),
+            }
+        }
+    }
+
     impl Pasteboard for SystemPasteboard {
         fn write_text(&self, text: &str) -> Result<u64, ClipboardError> {
-            take_ownership(&NSPasteboard::generalPasteboard(), text)
+            take_ownership(&self.pasteboard(), text)
         }
 
         fn change_count(&self) -> u64 {
-            count(&NSPasteboard::generalPasteboard())
+            count(&self.pasteboard())
         }
 
         fn clear(&self) {
-            NSPasteboard::generalPasteboard().clearContents();
+            self.pasteboard().clearContents();
         }
     }
 }
