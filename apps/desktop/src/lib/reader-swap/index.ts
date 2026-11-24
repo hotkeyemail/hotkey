@@ -9,12 +9,6 @@ export const SETTLE_MS = 120;
 /** The longest the reader keeps the previous conversation while the next one gets ready. */
 export const SWAP_CAP_MS = 250;
 
-/**
- * How long the selection must rest before its neighbours are built ahead. This is longer than
- * [`SETTLE_MS`], so the conversation being opened is built first.
- */
-export const WARM_SETTLE_MS = 300;
-
 /** How many conversations either side of the selection are built ahead. */
 export const WARM_RADIUS = 2;
 
@@ -104,13 +98,15 @@ export function useSettled<T>(value: T, delayMs: number): T {
  * Turns the selected conversation into the reader's layers. A conversation is built only once
  * the selection has settled, and it replaces the one on screen when `ready` is called for it
  * or after [`SWAP_CAP_MS`], whichever comes first. A selection that is passed over before then
- * is dropped. `target` must keep its identity while its fields are unchanged.
+ * is dropped. A conversation in `built` is already on its way, so it need not settle first.
+ * `target` must keep its identity while its fields are unchanged.
  */
-export function useReaderLayers(target: ReaderTarget | null) {
+export function useReaderLayers(target: ReaderTarget | null, built: ReadonlySet<string>) {
   const settled = useSettled(target, SETTLE_MS);
   const [layers, setLayers] = useState(noLayers);
   // With nothing on screen there is nothing to keep, so the first conversation need not settle.
-  const wanted = target === null ? null : layers.committed === null ? target : settled;
+  const wanted =
+    target === null ? null : layers.committed === null || built.has(target.key) ? target : settled;
   const next = layersFor(layers, wanted);
   if (next !== layers) {
     // Adjusted while rendering, so the first conversation never shows an empty frame.

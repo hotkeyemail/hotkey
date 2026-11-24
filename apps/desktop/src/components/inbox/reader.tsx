@@ -13,12 +13,7 @@ import {
 } from "@hotkey/ui/icons";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FolderChoice, FolderCreation } from "../../lib/folder-actions";
-import {
-  type ReaderTarget,
-  useReaderLayers,
-  useSettled,
-  WARM_SETTLE_MS,
-} from "../../lib/reader-swap";
+import { type ReaderTarget, useReaderLayers } from "../../lib/reader-swap";
 import type { CommandId } from "../../lib/shortcuts/core";
 import type {
   Mailbox_Serialize,
@@ -115,8 +110,16 @@ export function MessageReader({
         : { key: `${accountId}:${threadId}`, accountId, threadId, subject },
     [accountId, threadId, subject],
   );
-  const { layers, ready } = useReaderLayers(target);
-  const settledWarm = useSettled(warm, WARM_SETTLE_MS);
+  // The conversations built on the last render, so moving onto one of them need not wait.
+  const built = useRef<ReadonlySet<string>>(new Set());
+  const { layers, ready } = useReaderLayers(target, built.current);
+  const shown = [layers.committed, layers.incoming, ...warm].filter(
+    (layer, position, all): layer is ReaderTarget =>
+      layer !== null && all.findIndex((other) => other?.key === layer.key) === position,
+  );
+  useEffect(() => {
+    built.current = new Set(shown.map((layer) => layer.key));
+  });
   const [scrollRef, subjectHidden] = useSubjectScrolledAway(layers.committed?.key ?? null);
   useEffect(() =>
     shortcuts.register("moveToFolder", {
@@ -212,14 +215,7 @@ export function MessageReader({
               each opens at its top, and so the incoming one is kept, not rebuilt, when it
               replaces the other. */}
           <div className="reader-body">
-            {[layers.committed, layers.incoming, ...settledWarm].map((layer, position, all) => {
-              // The same conversation can be committed, incoming and a neighbour; it is built once.
-              if (
-                layer === null ||
-                all.findIndex((other) => other?.key === layer.key) !== position
-              ) {
-                return null;
-              }
+            {shown.map((layer) => {
               const showing = layer.key === layers.committed?.key;
               return (
                 <div
