@@ -166,3 +166,26 @@ async fn a_mailbox_larger_than_one_window_is_analyzed_across_windows() -> TestRe
     test.engine.stop_sync(ACCOUNT).await;
     Ok(())
 }
+
+#[tokio::test]
+async fn an_empty_newest_window_advances_to_older_mail_instead_of_ending() -> TestResult {
+    let provider = Arc::new(FakeProvider::new(Shape::Labels));
+    let test = TestEngine::new().with_account(1, "Backfill", 0).await?;
+    let messages: Vec<NewMessage> = (1..=1_100).map(coded).collect();
+    let ids = test.engine.add_messages(ACCOUNT, &messages).await?;
+    let threads = threads_of(&test.engine, &ids).await?;
+    let mut connection = database(&test).await?;
+    sqlx::query("DELETE FROM message_signal_runs WHERE message_id <= 76")
+        .execute(&mut connection)
+        .await?;
+    assert_eq!(
+        coded_count(&test.engine, &threads).await?,
+        threads.len() - 76
+    );
+
+    run_worker(&test, &provider).await?;
+
+    assert!(analyzed_within(&test.engine, &threads, threads.len()).await?);
+    test.engine.stop_sync(ACCOUNT).await;
+    Ok(())
+}
