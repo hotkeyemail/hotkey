@@ -3,6 +3,7 @@ import { isThreadReady, type MessageReadiness } from "./readiness";
 
 const settled: MessageReadiness = {
   open: true,
+  bodyComplete: true,
   needsFrame: true,
   frameReady: true,
   attachmentsKnown: true,
@@ -20,6 +21,22 @@ test("a message with no frame does not wait for one", () => {
 });
 
 test("a closed message does not hold the thread back", () => {
-  const closed = { open: false, needsFrame: true, frameReady: false, attachmentsKnown: false };
+  const closed = {
+    open: false,
+    bodyComplete: false,
+    needsFrame: true,
+    frameReady: false,
+    attachmentsKnown: false,
+  };
   expect(isThreadReady(true, [closed])).toBe(true);
+});
+
+test("an open message whose body has not downloaded is not ready", () => {
+  const downloading = {
+    ...settled,
+    bodyComplete: false,
+    needsFrame: false,
+    attachmentsKnown: false,
+  };
+  expect(isThreadReady(true, [downloading])).toBe(false);
 });

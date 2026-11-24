@@ -143,19 +143,32 @@ function reportedKeyDown(value: unknown): KeyboardEvent | null {
 }
 
 /**
- * Calls `onReady` once, when the frame has both loaded and reported its height, in either
- * order. Returns what to call as each happens.
+ * Reports through `onReadyChange` whether the frame's current document has loaded and reported
+ * its height, in either order. A replacement document starts again, and the frame stops being
+ * ready when it is replaced or unmounted. Returns what to call as each step happens.
  */
-function useFrameReady(onReady: (() => void) | undefined): (step: "loaded" | "sized") => void {
-  const callback = useRef(onReady);
-  callback.current = onReady;
-  const progress = useRef({ loaded: false, sized: false, notified: false });
+function useFrameReady(
+  onReadyChange: ((ready: boolean) => void) | undefined,
+  document: string,
+): (step: "loaded" | "sized") => void {
+  const callback = useRef(onReadyChange);
+  callback.current = onReadyChange;
+  const progress = useRef({ loaded: false, sized: false, ready: false });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new document is a new frame to wait for.
+  useEffect(() => {
+    progress.current = { loaded: false, sized: false, ready: false };
+    return () => {
+      if (progress.current.ready) {
+        callback.current?.(false);
+      }
+    };
+  }, [document]);
   return useCallback((step) => {
     progress.current[step] = true;
-    const { loaded, sized, notified } = progress.current;
-    if (loaded && sized && !notified) {
-      progress.current.notified = true;
-      callback.current?.();
+    const { loaded, sized, ready } = progress.current;
+    if (loaded && sized && !ready) {
+      progress.current.ready = true;
+      callback.current?.(true);
     }
   }, []);
 }
@@ -169,12 +182,15 @@ export function EmailHtml({
   remoteImages,
   remoteStyles,
   onOpenLink,
-  onReady,
+  onReadyChange,
 }: {
   html: string;
   onOpenLink: (href: string) => void;
-  /** Called once the frame has loaded, images and fonts included, and reported its height. */
-  onReady?: () => void;
+  /**
+   * Called with true once the frame has loaded, images and fonts included, and reported its
+   * height, and with false when that document is replaced or the frame goes away.
+   */
+  onReadyChange?: (ready: boolean) => void;
 } & EmailResourcePolicy) {
   const document = useMemo(() => {
     // Images embedded in the message arrive as data: URLs and are never remote requests.
@@ -194,7 +210,7 @@ export function EmailHtml({
   const [height, setHeight] = useState<number | null>(null);
   const openLink = useRef(onOpenLink);
   openLink.current = onOpenLink;
-  const markFrame = useFrameReady(onReady);
+  const markFrame = useFrameReady(onReadyChange, document);
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       if (event.source !== frame.current?.contentWindow) {

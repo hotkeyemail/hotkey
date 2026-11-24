@@ -1,6 +1,8 @@
 /** What decides whether one message of a thread has settled. */
 export type MessageReadiness = {
   open: boolean;
+  /** Its body has downloaded, so neither text nor attachments will arrive later. */
+  bodyComplete: boolean;
   /** Its HTML is shown in a frame, which has to load and report a height. */
   needsFrame: boolean;
   frameReady: boolean;

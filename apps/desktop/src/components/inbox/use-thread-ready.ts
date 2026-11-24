@@ -17,7 +17,8 @@ type ThreadReadyOptions = {
 /**
  * Calls `onReady` while the conversation can be shown without anything arriving later: its
  * messages are loaded, every open message's frame has loaded and been sized, and its
- * attachments are known. Returns what a message's frame calls once it is ready.
+ * attachments are known. Returns what a message's frame calls as it becomes ready or stops
+ * being ready.
  */
 export function useThreadReady({
   accountId,
@@ -25,8 +26,8 @@ export function useThreadReady({
   messages,
   expansion,
   onReady,
-}: ThreadReadyOptions): (messageId: number) => void {
-  const [framed, setFramed] = useState<ReadonlySet<number>>(new Set());
+}: ThreadReadyOptions): (messageId: number, ready: boolean) => void {
+  const [readyFrames, setReadyFrames] = useState<ReadonlySet<number>>(new Set());
   const attachments = useQueries({
     queries: messages.map((message) => ({
       ...messageAttachmentsQuery(accountId, message.id),
@@ -37,9 +38,10 @@ export function useThreadReady({
     loaded,
     messages.map((message, index) => ({
       open: expansion.get(message.id) ?? false,
+      bodyComplete: message.bodyComplete,
       needsFrame: message.bodyComplete && Boolean(message.html),
-      frameReady: framed.has(message.id),
-      attachmentsKnown: !message.bodyComplete || !attachments[index]?.isPending,
+      frameReady: readyFrames.has(message.id),
+      attachmentsKnown: !attachments[index]?.isPending,
     })),
   );
   useEffect(() => {
@@ -47,11 +49,18 @@ export function useThreadReady({
       onReady?.();
     }
   }, [ready, onReady]);
-  return useCallback(
-    (messageId) =>
-      setFramed((previous) =>
-        previous.has(messageId) ? previous : new Set(previous).add(messageId),
-      ),
-    [],
-  );
+  return useCallback((messageId, frameReady) => {
+    setReadyFrames((previous) => {
+      if (previous.has(messageId) === frameReady) {
+        return previous;
+      }
+      const next = new Set(previous);
+      if (frameReady) {
+        next.add(messageId);
+      } else {
+        next.delete(messageId);
+      }
+      return next;
+    });
+  }, []);
 }

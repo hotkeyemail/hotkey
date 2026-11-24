@@ -49,7 +49,7 @@ export function ThreadView({ accountId, threadId, subject, onReady }: ThreadView
     }
   }, [expansion, choices]);
 
-  const markFrameReady = useThreadReady({
+  const setFrameReady = useThreadReady({
     accountId,
     loaded: !thread.isPending,
     messages,
@@ -94,7 +94,7 @@ export function ThreadView({ accountId, threadId, subject, onReady }: ThreadView
             message={message}
             expanded={expansion.get(message.id) ?? false}
             toggle={() => toggle(message.id)}
-            onFrameReady={() => markFrameReady(message.id)}
+            onFrameReadyChange={(frameReady) => setFrameReady(message.id, frameReady)}
           />
         ))}
       </ol>
@@ -107,12 +107,18 @@ type ThreadMessageProps = {
   message: MessageDetail;
   expanded: boolean;
   toggle: () => void;
-  /** The message's HTML frame has loaded and has its height. */
-  onFrameReady: () => void;
+  /** Whether the message's HTML frame has loaded and has its height. */
+  onFrameReadyChange: (ready: boolean) => void;
 };
 
 /** One message of the thread: a header that opens and closes it, and its text when open. */
-function ThreadMessage({ accountId, message, expanded, toggle, onFrameReady }: ThreadMessageProps) {
+function ThreadMessage({
+  accountId,
+  message,
+  expanded,
+  toggle,
+  onFrameReadyChange,
+}: ThreadMessageProps) {
   const received = messageTime(message.receivedAt, "full");
   const address = senderAddress(message.sender);
   const preview = bodyPreview(message.body);
@@ -143,7 +149,11 @@ function ThreadMessage({ accountId, message, expanded, toggle, onFrameReady }: T
       {expanded && (
         <div className="thread-message-body" data-fade={!openFromStart.current}>
           <Recipients to={message.to} cc={message.cc} />
-          <MessageBody accountId={accountId} message={message} onFrameReady={onFrameReady} />
+          <MessageBody
+            accountId={accountId}
+            message={message}
+            onFrameReadyChange={onFrameReadyChange}
+          />
           <MessageAttachments
             accountId={accountId}
             messageId={message.id}
@@ -162,11 +172,11 @@ function ThreadMessage({ accountId, message, expanded, toggle, onFrameReady }: T
 function MessageBody({
   accountId,
   message,
-  onFrameReady,
+  onFrameReadyChange,
 }: {
   accountId: number;
   message: MessageDetail;
-  onFrameReady: () => void;
+  onFrameReadyChange: (ready: boolean) => void;
 }) {
   const { stored } = useUiPreferences();
   const requestBody = useRequestMessageBody();
@@ -205,7 +215,7 @@ function MessageBody({
           remoteImages={stored.values.remoteImages}
           remoteStyles={stored.values.remoteStyles}
           onOpenLink={followLink}
-          onReady={onFrameReady}
+          onReadyChange={onFrameReadyChange}
         />
       )}
       {linkProblem && <p role="alert">{linkProblem}</p>}
