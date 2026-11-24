@@ -9,6 +9,8 @@ type ReaderLayerProps = {
   subject: string;
   /** The conversation on screen; every other one is built out of sight. */
   showing: boolean;
+  /** The conversation that will replace the one on screen once it is ready. */
+  incoming: boolean;
   /** Attached to the scroll area of the conversation on screen. */
   scrollRef: RefObject<HTMLDivElement | null>;
   /** Tells the reader the conversation is ready to replace the one on screen. */
@@ -25,6 +27,7 @@ export const ReaderLayer = memo(function ReaderLayer({
   threadId,
   subject,
   showing,
+  incoming,
   scrollRef,
   ready,
 }: ReaderLayerProps) {
@@ -40,7 +43,9 @@ export const ReaderLayer = memo(function ReaderLayer({
         accountId={accountId}
         threadId={threadId}
         subject={subject}
-        onReady={showing ? undefined : onReady}
+        // Only the incoming layer is asked, so a conversation that was already ready while it
+        // was out of sight reports again at the moment it becomes incoming.
+        onReady={incoming ? onReady : undefined}
       />
     </div>
   );
