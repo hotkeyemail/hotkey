@@ -6,7 +6,7 @@ import {
   folderNameProblem,
   MAX_FOLDER_NAME_LENGTH,
 } from "../../lib/folder-actions";
-import { searchBy } from "../../lib/folders";
+import { searchBy } from "../../lib/fuzzy";
 import type { Mailbox_Serialize } from "../../lib/tauri/generated/bindings";
 
 type FolderPickerProps = {

@@ -38,7 +38,8 @@ import {
 import { useQueries } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { type ComponentType, useState } from "react";
-import { type FolderEntry, folderEntries, searchBy } from "../../lib/folders";
+import { type FolderEntry, folderEntries } from "../../lib/folders";
+import { searchBy } from "../../lib/fuzzy";
 import { useAccounts } from "../../lib/mail";
 import { mailboxesQuery } from "../../lib/mailboxes";
 import { useDebugBuild } from "../../lib/preferences";
@@ -46,9 +47,10 @@ import {
   type ActionId,
   accountCommandIds,
   accountNumberOf,
+  actionCatalog,
   type CommandId,
-  paletteActions,
 } from "../../lib/shortcuts/core";
+import { rankActions } from "../../lib/shortcuts/palette";
 import { useShortcuts } from "../shortcuts/provider";
 import { folderLook, iconStyle } from "../sidebar/folder-icons";
 import { useUiPreferences } from "../ui-preferences";
@@ -151,14 +153,21 @@ export function CommandMenu() {
       return account ? [[id, `Show ${account.appearance.name}`]] : [];
     }),
   );
-  const actions = paletteActions(shortcuts.context, query, accountTitles)
-    .filter((action) => debugBuild || action.id !== "openDeveloperTools")
-    // An account command is offered only for an account that exists, which is exactly when it
-    // has a title.
-    .filter(
-      (action) =>
-        accountNumberOf(action.id as CommandId) === undefined || action.id in accountTitles,
-    );
+  const registeredTitles = Object.fromEntries(
+    actionCatalog.flatMap((action) => {
+      const title = shortcuts.title(action.id);
+      return title ? [[action.id, title]] : [];
+    }),
+  );
+  const actions = rankActions({
+    context: shortcuts.context,
+    query,
+    titles: { ...registeredTitles, ...accountTitles },
+    unavailable: shortcuts.unavailable,
+    offered: (action) =>
+      (debugBuild || action.id !== "openDeveloperTools") &&
+      (accountNumberOf(action.id as CommandId) === undefined || action.id in accountTitles),
+  });
   return (
     <Command label="Find a command" loop shouldFilter={false}>
       <div className="palette-search">
@@ -195,10 +204,13 @@ export function CommandMenu() {
                 <Icon />
                 <span className="command-description">
                   {action.title}
+                  {action.matchedAlias && (
+                    <small className="command-alias">({action.matchedAlias})</small>
+                  )}
                   {reason && <small className="command-reason">{reason}</small>}
                 </span>
-                {action.shortcut && (
-                  <CommandShortcut>{shortcuts.label(action.shortcut)}</CommandShortcut>
+                {shortcuts.hint(action.id) && (
+                  <CommandShortcut>{shortcuts.hint(action.id)}</CommandShortcut>
                 )}
               </CommandItem>
             );

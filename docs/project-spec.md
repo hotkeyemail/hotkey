@@ -25,7 +25,7 @@ Multiple Gmail accounts; inbox and mailbox navigation; conversation threads; loc
 
 Keyboard operation must cover the complete core workflow with discoverable commands and visible focus. Final bindings and interaction design remain implementation work.
 
-Deferred: calendars, shared inboxes, snoozing, send-later, public extensions, plugin marketplace, and AI. Generic IMAP/SMTP and Outlook follow the first Gmail milestone. JMAP is a planned future adapter, not a first-release commitment.
+Deferred: calendars, shared inboxes, send-later, public extensions, plugin marketplace, and AI. Generic IMAP/SMTP and Outlook follow the first Gmail milestone. JMAP is a planned future adapter, not a first-release commitment.
 
 ## Offline and synchronization behavior
 
@@ -92,7 +92,7 @@ Measure while synchronization runs. Record hardware, OS, build mode, dataset, co
 
 ## Future extensions and AI
 
-Start with permission-based commands and selected-message actions. Defer a marketplace and unrestricted plugin access. Local AI should assist writing and suggest organization; users explicitly accept suggestions. Automatic mailbox changes are outside the first AI milestone. Model installation is optional, and model licenses must satisfy the dependency policy. Cloud inference is not required and needs a separate explicit opt-in policy if introduced.
+Start with permission-based commands and selected-message actions. Defer a marketplace and unrestricted plugin access. Local AI should assist writing and suggest organization; users explicitly accept suggestions. Automatic mailbox changes are outside the first AI milestone. Read-only, on-device suggestions from message content may ship earlier, under the [2026-11-24 decision](decisions.md#context-aware-palette-reminders-and-on-device-suggestions--2026-11-24). Model installation is optional, and model licenses must satisfy the dependency policy. Cloud inference is not required and needs a separate explicit opt-in policy if introduced.
 
 ## Open-source policy
 
