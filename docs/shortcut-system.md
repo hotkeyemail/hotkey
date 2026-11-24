@@ -307,8 +307,9 @@ Every action has a weight in `weights.ts`; the record is exhaustive, so a new ac
 choose one. With an empty query the palette lists the six heaviest actions that can run
 now. Actions that cannot run and weight-0 actions, such as moving between messages, are
 left out. A typed query matches the title, the account name and aliases by fuzzy match on
-every word; an exact title scores highest and an alias match a little less. The weight
-breaks ties between matches. Actions that cannot run still appear when typed, below the
+every word. An action's score is its match score, plus a bonus for an exact title, plus its
+weight, so a heavier action can outrank a slightly closer match; an alias match scores a
+little less than a title match. Actions that cannot run still appear when typed, below the
 ones that can, with their reason, and are skipped by selection. The row limit applies only
 to the empty query. Ranking never records usage.
 
