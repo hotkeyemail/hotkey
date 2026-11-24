@@ -33,8 +33,9 @@ outside the adapter. Credentials stay with desktop Rust and the OS credential st
   (`QRESYNC` if the client supports it; see the proposal).
 - **`UIDVALIDITY` change.** The folder's cursor expires. It is re-imported and old
   messages are matched by `Message-ID` plus a header fingerprint. Local state and queued
-  operations carry over only when the match is unambiguous; otherwise the old copy is
-  dropped and the operation becomes a recovery state.
+  operations carry over only when the match is unambiguous. Otherwise the old downloaded
+  copy stays available locally until the user removes it, and the operation becomes a
+  recovery state that is not applied to an uncertain match.
 - **Connections.** Up to three per account: foreground (organize, send, drafts),
   background sync, and notifications. Servers that allow fewer lower the cap. Connection
   refusals back off and do not count as failures. Foreground work never waits behind
@@ -48,8 +49,11 @@ outside the adapter. Credentials stay with desktop Rust and the OS credential st
   are preserved but not shown as labels.
 - **SMTP.** Its own host, port and TLS mode, with credentials defaulting to the IMAP ones.
   After a send, `APPEND` to Sent unless the provider table says the server saves it.
-  Both paths dedupe by the generated `Message-ID`. An ambiguous outcome is resolved by
-  searching Sent for that `Message-ID`, never by retrying.
+  Both paths dedupe by the generated `Message-ID`. An ambiguous outcome is evidence of
+  delivery only when the search of Sent finds that `Message-ID`. When it does not, or when
+  the server never reached `APPEND` or does not save Sent mail, the message stays
+  uncertain, is rechecked, and the user can resolve it manually. It is never retried
+  automatically.
 - **Account setup.** Manual host, port, TLS mode and credentials first. Autoconfig, in
   order: a built-in provider table (offline), the domain's own
   `autoconfig.<domain>` and `/.well-known/autoconfig`, RFC 6186 `SRV` records, and

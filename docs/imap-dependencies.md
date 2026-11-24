@@ -67,9 +67,12 @@ so the engine keeps building messages.
 **Need.** TLS for both clients, with certificate validation always on and a typed
 failure for each cause.
 
-**Proposal.** Reuse `tokio-native-tls`, which the current HTTP stack already compiles
-(`reqwest` through `native-tls`, so macOS Security framework and the system trust store).
-Adding it to `crates/imap` and `crates/smtp` is a **scope change**, not a new crate.
+**Proposal.** `tokio-native-tls = "=0.3.1"` from crates.io, with no optional features
+(`vendored` and `alpn` stay off), in `crates/imap` and `crates/smtp`. It is the version the
+lockfile already holds, compiled for the current HTTP stack (`reqwest` through
+`native-tls 0.2.18`, so macOS Security framework and the system trust store). Adding it
+to those crates is a **scope change**, not a new crate. Confirm the unchanged feature set
+with `cargo tree -e features` after the change.
 
 - **Why not `rustls`:** it is not in the lockfile, so it would add a TLS stack and a
   second trust-store path (`rustls-platform-verifier` or `webpki-roots`) for no gain on

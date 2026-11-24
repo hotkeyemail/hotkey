@@ -692,7 +692,7 @@ The user approved the four proposals in [imap-dependencies.md](imap-dependencies
 | --- | --- | --- | --- |
 | async-imap | 0.12.0, `runtime-tokio`, no default features | `crates/imap` | MIT OR Apache-2.0 |
 | lettre | 0.11.24, `smtp-transport`, `tokio1`, `tokio1-native-tls`, no default features | `crates/smtp` | MIT |
-| tokio-native-tls | the version already in the lockfile | `crates/imap`, `crates/smtp` | MIT |
+| tokio-native-tls | 0.3.1, no optional features | `crates/imap`, `crates/smtp` | MIT |
 | Stalwart | v1.2.0, a test tool only | opt-in local test server | AGPL-3.0 |
 
 Stalwart runs as a separate process, is never linked, vendored or distributed, and is not part
