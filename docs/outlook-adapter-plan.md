@@ -1,6 +1,6 @@
 # Outlook adapter plan
 
-Status: **planned 2026-11-24.** Nothing is implemented. The decision and its rationale are in
+Status: **planned 2026-11-24.** Only step 1's sign-in provider is implemented. The decision and its rationale are in
 the [decision record](decisions.md#outlook-adapter-plan--2026-11-24). The behavioral authority
 stays [the provider contract](provider-adapter-contract.md). Outlook is built after the
 [IMAP/SMTP adapter](decisions.md#imapsmtp-ships-in-the-first-release--2026-11-24) has
@@ -78,8 +78,10 @@ restricted-scope research.
 ## Build order
 
 0. Spike and research above.
-1. Microsoft sign-in in desktop Rust, generalizing the OAuth token client; onboarding keeps
-   listing Outlook as unavailable until this lands.
+1. Microsoft sign-in in `hotkey-mail`, generalizing the OAuth pieces into `accounts/oauth`.
+   **Implemented** as `MicrosoftProvider` against a fake token endpoint; unverified against
+   Microsoft (the `localhost` redirect host and granted-scope format wait for the spike).
+   It is not offered in onboarding until the read path lands.
 2. Read path: folders, delta, raw fetch.
 3. Organizing actions: move, trash, archive, flags.
 4. Drafts and sending with uncertain-send recovery.

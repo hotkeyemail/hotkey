@@ -2,8 +2,11 @@
 //! loopback redirect listener, the token endpoint client and development settings.
 //! Provider modules own endpoints, scopes and identity rules.
 pub(super) mod development_file;
+pub(super) mod id_token;
 pub(super) mod loopback;
 pub(super) mod pkce;
+#[cfg(test)]
+pub(super) mod test_support;
 pub(super) mod token_client;
 
 use std::sync::Arc;

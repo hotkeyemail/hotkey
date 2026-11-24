@@ -13,8 +13,8 @@ pub use accounts::DevelopmentCredentialStore;
 pub use accounts::{
     AccountLifecycle, AccountPresentation, AuthorizationRequest, AuthorizedAccount,
     CredentialStore, CredentialStoreError, Credentials, GoogleProvider, IdentityProvider,
-    KeychainCredentialStore, LifecycleConfig, LifecycleError, ProviderError, ProviderFuture,
-    Secret, StatusHub, StatusSnapshot, UnavailableProvider,
+    KeychainCredentialStore, LifecycleConfig, LifecycleError, MicrosoftProvider, ProviderError,
+    ProviderFuture, Secret, StatusHub, StatusSnapshot, UnavailableProvider,
 };
 pub use appearance::{
     AccountAppearance, AccountColor, AccountIcon, AppearanceError, MAX_NAME_CHARS, ProviderKind,

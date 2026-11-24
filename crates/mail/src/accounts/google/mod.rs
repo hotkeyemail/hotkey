@@ -28,7 +28,7 @@ use super::{
     credentials::Secret,
     oauth::{
         BrowserLaunchFailed, OpenBrowser,
-        loopback::RedirectListener,
+        loopback::{RedirectHost, RedirectListener},
         pkce, setting,
         token_client::{ClientCredentials, TokenClient},
     },
@@ -58,13 +58,13 @@ impl GoogleProvider {
     pub fn new(client_id: String, client_secret: String) -> Self {
         let client = ClientCredentials {
             id: client_id,
-            secret: Zeroizing::new(client_secret),
+            secret: Some(Zeroizing::new(client_secret)),
         };
         Self {
             http: TokenClient::new(
                 client,
                 TOKEN_ENDPOINT.to_owned(),
-                REVOCATION_ENDPOINT.to_owned(),
+                Some(REVOCATION_ENDPOINT.to_owned()),
                 true,
             ),
             mail_enabled: true,
@@ -94,10 +94,10 @@ impl GoogleProvider {
     ) -> Self {
         let client = ClientCredentials {
             id: client_id.to_owned(),
-            secret: Zeroizing::new("client-secret".to_owned()),
+            secret: Some(Zeroizing::new("client-secret".to_owned())),
         };
         Self {
-            http: TokenClient::new(client, token_endpoint, revoke_endpoint, false),
+            http: TokenClient::new(client, token_endpoint, Some(revoke_endpoint), false),
             mail_enabled: false,
             authorization_endpoint,
             open_browser,
@@ -115,7 +115,7 @@ impl GoogleProvider {
 
         // Binding first means the redirect URI is known, and dropping this future
         // (cancel, timeout, disconnect) closes the port.
-        let listener = RedirectListener::bind()
+        let listener = RedirectListener::bind(RedirectHost::Loopback)
             .await
             .map_err(|_| ProviderError::Failed)?;
         let redirect_uri = listener.redirect_uri();

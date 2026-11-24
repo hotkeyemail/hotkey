@@ -143,6 +143,17 @@ account. Those files are **not encrypted**: use development accounts only. Set
 in `app.sqlite` and each account's mail in `accounts/<id>/` inside the app data
 directory. Connect an account from the onboarding account step.
 
+## Microsoft sign-in for development
+
+The Microsoft provider needs an Entra app registration: a **public client** (no secret),
+supported account types "personal Microsoft accounts and work or school accounts"
+(multitenant), and a **Mobile and desktop** redirect URI of `http://localhost`. Add the
+delegated permissions `User.Read`, `Mail.ReadWrite`, `Mail.Send` and `offline_access`.
+Set the application (client) ID as `HOTKEY_MICROSOFT_CLIENT_ID` in `.env` or the
+environment, with the same precedence rules as the Google client. The sign-in flow exists
+in `hotkey-mail`, but the desktop does not offer it until the Outlook read path lands (see
+the [Outlook adapter plan](outlook-adapter-plan.md)).
+
 Opt-in checks (they touch real machine state and are excluded from `bun run test`):
 
 ```sh

@@ -1,4 +1,4 @@
-//! HTTPS calls to Google's token and revocation endpoints.
+//! HTTPS calls to a provider's token and revocation endpoints.
 //!
 //! `ureq` is blocking, so every call runs on a blocking thread, like credential-store
 //! access. A call already in flight cannot be cancelled when its caller is dropped;
@@ -14,12 +14,22 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 /// Token responses are small; refuse anything that is not.
 const MAX_RESPONSE_BYTES: u64 = 64 * 1024;
 
-/// The OAuth client registered for this app. Google issues a secret even to
-/// desktop clients but does not treat it as confidential. It still never gets logged
-/// or committed.
+/// The OAuth client registered for this app. Google issues a secret even to desktop
+/// clients but does not treat it as confidential; public clients such as Microsoft's
+/// have none. A secret still never gets logged or committed.
 pub struct ClientCredentials {
     pub id: String,
-    pub secret: Zeroizing<String>,
+    pub secret: Option<Zeroizing<String>>,
+}
+
+impl ClientCredentials {
+    fn with_client<'a>(&'a self, mut fields: Vec<(&'a str, &'a str)>) -> Vec<(&'a str, &'a str)> {
+        fields.push(("client_id", self.id.as_str()));
+        if let Some(secret) = &self.secret {
+            fields.push(("client_secret", secret.as_str()));
+        }
+        fields
+    }
 }
 
 /// What the code exchange returns. Deliberately without `Debug`: it holds tokens.
@@ -46,17 +56,18 @@ struct ErrorResponse {
 pub struct TokenClient {
     agent: ureq::Agent,
     token_endpoint: String,
-    revoke_endpoint: String,
+    revoke_endpoint: Option<String>,
     client: Arc<ClientCredentials>,
 }
 
 impl TokenClient {
-    /// `https_only` is true for real Google endpoints. Only tests talking to a local
-    /// fake server turn it off.
+    /// `https_only` is true for real provider endpoints. Only tests talking to a local
+    /// fake server turn it off. A provider without a revocation endpoint passes `None`,
+    /// and revoking then succeeds without a request.
     pub fn new(
         client: ClientCredentials,
         token_endpoint: String,
-        revoke_endpoint: String,
+        revoke_endpoint: Option<String>,
         https_only: bool,
     ) -> Self {
         let agent = ureq::Agent::config_builder()
@@ -116,12 +127,10 @@ impl TokenClient {
             let mut response = client
                 .agent
                 .post(&client.token_endpoint)
-                .send_form([
+                .send_form(client.client.with_client(vec![
                     ("grant_type", "refresh_token"),
                     ("refresh_token", token.as_str()),
-                    ("client_id", client.client.id.as_str()),
-                    ("client_secret", client.client.secret.as_str()),
-                ])
+                ]))
                 .map_err(|_| MailError::Temporary)?;
             let status = response.status().as_u16();
             let body = read_limited(&mut response).map_err(|_| MailError::Temporary)?;
@@ -144,7 +153,7 @@ impl TokenClient {
         .map_err(|_| hotkey_engine::provider::ProviderError::Temporary)?
     }
 
-    /// Asks Google to revoke a refresh token. A token Google already considers
+    /// Asks the provider to revoke a refresh token. A token Google already considers
     /// invalid counts as revoked.
     ///
     /// # Errors
@@ -165,14 +174,12 @@ impl TokenClient {
         let mut response = self
             .agent
             .post(&self.token_endpoint)
-            .send_form([
+            .send_form(self.client.with_client(vec![
                 ("grant_type", "authorization_code"),
                 ("code", code),
                 ("code_verifier", verifier),
                 ("redirect_uri", redirect_uri),
-                ("client_id", self.client.id.as_str()),
-                ("client_secret", self.client.secret.as_str()),
-            ])
+            ]))
             .map_err(|_| ProviderError::Failed)?;
         if !response.status().is_success() {
             return Err(ProviderError::Failed);
@@ -182,9 +189,12 @@ impl TokenClient {
     }
 
     fn revoke_blocking(&self, token: &str) -> Result<(), ProviderError> {
+        let Some(endpoint) = &self.revoke_endpoint else {
+            return Ok(());
+        };
         let mut response = self
             .agent
-            .post(&self.revoke_endpoint)
+            .post(endpoint)
             .send_form([("token", token)])
             .map_err(|_| ProviderError::Failed)?;
         let status = response.status();
@@ -235,10 +245,10 @@ mod tests {
         let client = TokenClient::new(
             ClientCredentials {
                 id: "client".to_owned(),
-                secret: Zeroizing::new("secret".to_owned()),
+                secret: Some(Zeroizing::new("secret".to_owned())),
             },
             format!("https://127.0.0.1:{port}/token"),
-            format!("https://127.0.0.1:{port}/revoke"),
+            Some(format!("https://127.0.0.1:{port}/revoke")),
             true,
         );
 

@@ -28,9 +28,28 @@ const SUCCESS_PAGE: &str = "<!doctype html><meta charset=utf-8><title>Hotkey</ti
 const FAILURE_PAGE: &str = "<!doctype html><meta charset=utf-8><title>Hotkey</title>\
 <p>Sign-in did not complete. You can close this tab and return to Hotkey.";
 
+/// The host name the redirect URI and the expected `Host` header use. The listener
+/// binds `127.0.0.1` either way; a provider that registers `http://localhost` names
+/// that host so the browser's request matches its registration.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RedirectHost {
+    Loopback,
+    Localhost,
+}
+
+impl RedirectHost {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Loopback => "127.0.0.1",
+            Self::Localhost => "localhost",
+        }
+    }
+}
+
 pub struct RedirectListener {
     listener: TcpListener,
     port: u16,
+    host: RedirectHost,
 }
 
 impl RedirectListener {
@@ -38,15 +57,19 @@ impl RedirectListener {
     ///
     /// # Errors
     /// Returns the I/O error if no port could be bound.
-    pub async fn bind() -> io::Result<Self> {
+    pub async fn bind(host: RedirectHost) -> io::Result<Self> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
         let port = listener.local_addr()?.port();
-        Ok(Self { listener, port })
+        Ok(Self {
+            listener,
+            port,
+            host,
+        })
     }
 
     /// The redirect URI to register in the authorization request.
     pub fn redirect_uri(&self) -> String {
-        format!("http://127.0.0.1:{}{CALLBACK_PATH}", self.port)
+        format!("http://{}:{}{CALLBACK_PATH}", self.host.name(), self.port)
     }
 
     /// Waits for the redirect that carries `expected_state` and returns its code.
@@ -62,7 +85,7 @@ impl RedirectListener {
             let Ok((stream, _)) = self.listener.accept().await else {
                 continue;
             };
-            let host = format!("127.0.0.1:{}", self.port);
+            let host = format!("{}:{}", self.host.name(), self.port);
             let Some(outcome) = handle_connection(stream, &host, expected_state).await else {
                 continue;
             };
@@ -205,7 +228,7 @@ mod tests {
     #[tokio::test]
     async fn a_redirect_with_the_expected_state_returns_its_code()
     -> Result<(), Box<dyn std::error::Error>> {
-        let listener = RedirectListener::bind().await?;
+        let listener = RedirectListener::bind(RedirectHost::Loopback).await?;
         let port = listener.port;
         let flow = tokio::spawn(listener.receive("state-1"));
 
@@ -218,9 +241,35 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_localhost_listener_names_localhost_and_rejects_the_ip_host()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let listener = RedirectListener::bind(RedirectHost::Localhost).await?;
+        let port = listener.port;
+        assert_eq!(
+            listener.redirect_uri(),
+            format!("http://localhost:{port}/callback")
+        );
+        let flow = tokio::spawn(listener.receive("state-1"));
+
+        let by_ip = send(port, &callback(port, "code=x&state=state-1")).await?;
+        let by_name = send(
+            port,
+            &format!(
+                "GET /callback?code=ok&state=state-1 HTTP/1.1\r\nHost: localhost:{port}\r\n\r\n"
+            ),
+        )
+        .await?;
+
+        assert!(by_ip.starts_with("HTTP/1.1 400"));
+        assert!(by_name.starts_with("HTTP/1.1 200"));
+        assert_eq!(flow.await?, Ok("ok".to_owned()));
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn unrelated_or_forged_requests_do_not_complete_or_abort_the_flow()
     -> Result<(), Box<dyn std::error::Error>> {
-        let listener = RedirectListener::bind().await?;
+        let listener = RedirectListener::bind(RedirectHost::Loopback).await?;
         let port = listener.port;
         let flow = tokio::spawn(listener.receive("state-1"));
 
@@ -263,7 +312,7 @@ mod tests {
     #[tokio::test]
     async fn a_user_denial_with_the_right_state_is_reported_as_denied()
     -> Result<(), Box<dyn std::error::Error>> {
-        let listener = RedirectListener::bind().await?;
+        let listener = RedirectListener::bind(RedirectHost::Loopback).await?;
         let port = listener.port;
         let flow = tokio::spawn(listener.receive("state-1"));
 
@@ -276,7 +325,7 @@ mod tests {
     #[tokio::test]
     async fn another_provider_error_is_a_failure_not_a_denial()
     -> Result<(), Box<dyn std::error::Error>> {
-        let listener = RedirectListener::bind().await?;
+        let listener = RedirectListener::bind(RedirectHost::Loopback).await?;
         let port = listener.port;
         let flow = tokio::spawn(listener.receive("state-1"));
 
@@ -289,7 +338,7 @@ mod tests {
     #[tokio::test]
     async fn oversized_and_malformed_requests_are_bounded() -> Result<(), Box<dyn std::error::Error>>
     {
-        let listener = RedirectListener::bind().await?;
+        let listener = RedirectListener::bind(RedirectHost::Loopback).await?;
         let port = listener.port;
         let flow = tokio::spawn(listener.receive("state-1"));
 
@@ -308,7 +357,7 @@ mod tests {
 
     #[tokio::test]
     async fn dropping_the_flow_releases_the_port() -> Result<(), Box<dyn std::error::Error>> {
-        let listener = RedirectListener::bind().await?;
+        let listener = RedirectListener::bind(RedirectHost::Loopback).await?;
         let port = listener.port;
         let flow = tokio::spawn(listener.receive("state-1"));
         tokio::task::yield_now().await;
@@ -327,7 +376,7 @@ mod tests {
     #[tokio::test]
     async fn too_many_unrelated_connections_end_the_flow() -> Result<(), Box<dyn std::error::Error>>
     {
-        let listener = RedirectListener::bind().await?;
+        let listener = RedirectListener::bind(RedirectHost::Loopback).await?;
         let port = listener.port;
         let flow = tokio::spawn(listener.receive("state-1"));
 
