@@ -236,7 +236,7 @@ The bare scaffold uses Node 24.6.0, Bun 1.2.20, Rust 1.100.0, and Turbo 2.11.11.
 - Minimum macOS version and supported hardware: production requirements, finalized before release.
 - Signing, packaging, updates, rollback, and diagnostics policy: before public binary distribution.
   The [updater service design](update-server-design.md) records the agreed policy and remaining native release gates.
-- Outlook account types: before the Outlook adapter.
+- Outlook account types: decided in the [Outlook adapter plan](decisions.md#outlook-adapter-plan--2026-11-24).
 - Extension runtime, sandboxing, and permission enforcement: before public extension support.
 - Local model/runtime selection and distribution licenses: before AI implementation.
 - Next desktop platform and JMAP implementation: demand and capacity review after the core release.
@@ -2858,3 +2858,28 @@ when it began building a conversation only after the selection rests. This refin
   built instead of two either side, the same number as before. Stepping back builds the
   previous one afresh. With no direction known, as after a click, two either side are built.
 
+
+## Outlook adapter plan — 2026-11-24
+
+The user settled the Outlook design through a structured review. This resolves the deferred
+"Outlook account types" decision and the roadmap's Outlook scope item. The plan is in
+[the Outlook adapter plan](outlook-adapter-plan.md); nothing is implemented.
+
+- **Accounts.** Personal and Microsoft 365 accounts through one multi-tenant Entra app.
+  Personal accounts ship first; work accounts are documented as supported after publisher
+  verification, and blocked tenants show a "needs admin approval" state.
+- **Microsoft Graph only.** No IMAP for Outlook. The generic IMAP adapter stays separate and
+  keeps its password-first authentication.
+- **Order.** Outlook follows IMAP so the folder-provider contract is validated first.
+- **Sync.** Per-folder scopes with opaque delta tokens, immutable IDs, `conversationId`
+  threading, folders only (categories deferred) and raw MIME for content.
+- **Authentication.** Public client with PKCE and loopback redirect; scopes `offline_access`,
+  `User.Read`, `Mail.ReadWrite`, `Mail.Send`; `crates/outlook` consumes access tokens only.
+- **Sending.** MIME so the engine's `Message-ID` survives; oversized sends are refused with a
+  typed error. A spike verifies the round trip and size caps before any other work.
+- **Notifications.** Polling in v1 with a seam for a later relay that never holds tokens.
+- **Throttling.** `Retry-After` honored, per-account concurrency capped, `$batch` deferred.
+- **Dependencies.** None added; desktop Rust generalizes the Google token client.
+- **Tests.** Graph-like fake provider for ordinary tests; opt-in live tests on a personal
+  account only.
+- **Open.** The spike results and the publisher-verification requirements.

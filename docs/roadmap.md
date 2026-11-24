@@ -536,7 +536,9 @@ Build step 9 of the engine design.
 - [ ] IMAP draft synchronization by append and delete.
 - [ ] Revise the adapter contract with what the second adapter teaches; verify
   shared behavior stays free of Gmail identifiers and labels.
-- [ ] Decide Outlook.com versus Microsoft 365 scope before implementing Outlook.
+- [x] Decide Outlook.com versus Microsoft 365 scope: both, personal first
+  ([plan](outlook-adapter-plan.md)).
+- [ ] Outlook spike: MIME `Message-ID` round trip, size caps, delta bootstrap, immutable IDs.
 - [ ] Add Outlook and repeat offline, reconciliation, sending and authentication tests.
 - [ ] Reassess JMAP priority against user demand and maintenance capacity.
 
