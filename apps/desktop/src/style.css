@@ -1789,6 +1789,11 @@
   .config-notices-live:empty {
     display: none;
   }
+  .command-alias {
+    margin-left: 6px;
+    font-size: 12px;
+    color: var(--muted-text);
+  }
   .command-reason {
     display: block;
     font-size: 10px;

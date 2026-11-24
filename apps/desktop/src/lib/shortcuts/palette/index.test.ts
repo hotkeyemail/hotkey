@@ -4,9 +4,10 @@ import { EMPTY_QUERY_ROWS, eligibleActions, type RankInput, rankActions } from "
 import { actionWeights } from "./weights";
 
 const available = () => undefined;
+const noChange = (id: ActionId) => (id === "undo" ? "There is no change to undo." : undefined);
 
 function rank(context: Context, query: string, extra: Partial<RankInput> = {}): ActionId[] {
-  return rankActions({ context, query, unavailable: available, ...extra }).map(
+  return rankActions({ context, query, unavailable: noChange, ...extra }).map(
     (action) => action.id,
   );
 }
@@ -21,7 +22,9 @@ function withoutMessage(id: ActionId): string | undefined {
     "trash",
     "spam",
     "toggleRead",
-  ].includes(id) || id === "moveToFolder"
+    "moveToFolder",
+    "undo",
+  ].includes(id)
     ? "No message is selected."
     : undefined;
 }
@@ -121,7 +124,7 @@ describe("typed query", () => {
   });
 
   test("scattered letters still find a command", () => {
-    expect(rank("reader", "mkread")).toContain("markRead");
+    expect(rank("reader", "mkread")).toContain("toggleRead");
   });
 
   test("an exact title beats a longer one that contains it", () => {
@@ -165,5 +168,47 @@ describe("typed query", () => {
     expect(named.find((action) => action.id === "showAccount2")?.title).toBe(
       "Show Personal-Zebra-482",
     );
+  });
+
+  test("mark as read and unread are one row, so the palette never lists both", () => {
+    expect(rank("reader", "mark as")).not.toContain("markRead");
+    expect(rank("reader", "mark as")).not.toContain("markUnread");
+    expect(rank("reader", "unread")).toContain("toggleRead");
+  });
+
+  test("archive is titled mark done and found by either word, showing the alias used", () => {
+    const byAlias = rankActions({
+      context: "reader",
+      query: "archive",
+      unavailable: noChange,
+    });
+    expect(byAlias[0]?.id).toBe("archive");
+    expect(byAlias[0]?.title).toBe("Mark done");
+    expect(byAlias[0]?.matchedAlias).toBe("Archive");
+    const byTitle = rankActions({ context: "reader", query: "done", unavailable: noChange });
+    expect(byTitle[0]?.id).toBe("archive");
+    expect(byTitle[0]?.matchedAlias).toBeUndefined();
+  });
+
+  test("a state title replaces the catalog title and the catalog words still find it", () => {
+    const titles = { toggleRead: "Mark as unread" };
+    const shown = rankActions({
+      context: "reader",
+      query: "unread",
+      unavailable: noChange,
+      titles,
+    });
+    expect(shown.find((action) => action.id === "toggleRead")?.title).toBe("Mark as unread");
+    expect(rank("reader", "read or unread", { titles })).toContain("toggleRead");
+  });
+});
+
+describe("undo", () => {
+  test("it leads the empty palette while there is a change to undo", () => {
+    expect(rank("reader", "", { unavailable: available })[0]).toBe("undo");
+  });
+
+  test("it is absent from the empty palette when there is nothing to undo", () => {
+    expect(rank("reader", "")).not.toContain("undo");
   });
 });

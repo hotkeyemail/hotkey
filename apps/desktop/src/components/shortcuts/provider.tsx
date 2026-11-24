@@ -2,7 +2,15 @@ import { Button } from "@hotkey/ui";
 import { CloseIcon } from "@hotkey/ui/icons";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, useLocation, useNavigate } from "@tanstack/react-router";
-import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useReducer,
+  useRef,
+  useState,
+} from "react";
 import { resolveScope } from "../../lib/account-scope";
 import { useDeveloperToolsUnavailableReason } from "../../lib/developer-tools";
 import {
@@ -26,6 +34,7 @@ import {
   formatBinding,
   Resolver,
 } from "../../lib/shortcuts/core";
+import { metadataChanged, type RegisteredMetadata } from "../../lib/shortcuts/registration";
 import {
   type ShortcutOverrideRemoval,
   shortcutConfigQuery,
@@ -39,7 +48,12 @@ import { isNavigationCommand, useMailNavigation } from "./navigation";
 
 const appRoute = getRouteApi("/_app");
 
-type Action = { run: () => void; unavailable?: string };
+type Action = {
+  run: () => void;
+  unavailable?: string;
+  title?: string;
+  fallbackShortcut?: CommandId;
+};
 type Shortcuts = {
   config: Config;
   issues: string[];
@@ -50,6 +64,8 @@ type Shortcuts = {
     removals?: ShortcutOverrideRemoval[],
   ) => Promise<Config | null>;
   label: (id: CommandId) => string;
+  title: (id: ActionId) => string | undefined;
+  hint: (id: ActionId) => string;
   execute: (id: ActionId) => void;
   context: Context;
   notice: string;
@@ -89,6 +105,8 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
   const [pending, setPending] = useState<string[]>([]);
   const [notice, setNotice] = useState("");
   const actions = useRef(new Map<CommandId, Action>());
+  const registeredMetadata = useRef(new Map<CommandId, RegisteredMetadata>());
+  const [, refreshRegistered] = useReducer((count: number) => count + 1, 0);
   const resolver = useRef(new Resolver());
   const saving = useRef(false);
   const saveShortcuts = useSaveShortcuts();
@@ -142,6 +160,20 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
         ? undefined
         : "Open an inbox with a message to use this command.")
     );
+  };
+  const registeredAction = (id: ActionId) => {
+    const shortcut = actionCatalog.find((command) => command.id === id)?.shortcut;
+    return shortcut ? actions.current.get(shortcut) : undefined;
+  };
+  const labelOf = (id: CommandId) =>
+    effectiveBindings(config, id)
+      .map((binding) => formatBinding(binding, isMac()))
+      .join(" / ");
+  const hint = (id: ActionId) => {
+    const shortcut = actionCatalog.find((command) => command.id === id)?.shortcut;
+    const own = shortcut ? labelOf(shortcut) : "";
+    const fallback = registeredAction(id)?.fallbackShortcut;
+    return own || (fallback ? labelOf(fallback) : "");
   };
   const execute = (id: ActionId) => {
     const reason = unavailable(id);
@@ -369,16 +401,20 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
         unavailable,
         register: (id, action) => {
           actions.current.set(id, action);
+          const metadata = { title: action.title, fallbackShortcut: action.fallbackShortcut };
+          if (metadataChanged(registeredMetadata.current.get(id), metadata)) {
+            registeredMetadata.current.set(id, metadata);
+            refreshRegistered();
+          }
           return () => {
             if (actions.current.get(id) === action) {
               actions.current.delete(id);
             }
           };
         },
-        label: (id) =>
-          effectiveBindings(config, id)
-            .map((binding) => formatBinding(binding, isMac()))
-            .join(" / "),
+        label: labelOf,
+        title: (id) => registeredAction(id)?.title,
+        hint,
       }}
     >
       {children}

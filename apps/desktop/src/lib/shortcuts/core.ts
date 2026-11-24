@@ -18,7 +18,7 @@ export type Command = {
   repeat: boolean;
   allowInInput?: boolean;
   unavailable?: string;
-  /** Editor-local commands are discoverable in help and settings, never in the command palette. */
+  /** Commands the palette leaves out: editor-local ones, and ones another palette row covers. */
   hideFromPalette?: boolean;
 };
 
@@ -139,7 +139,7 @@ export const catalog: Command[] = [
   { id: "replyAll", title: "Reply all", contexts: ["reader"], repeat: false },
   { id: "forward", title: "Forward", contexts: ["inbox"], repeat: false },
   { id: "star", title: "Toggle star", contexts: ["inbox"], repeat: false },
-  { id: "archive", title: "Archive", aliases: ["done"], contexts: ["inbox"], repeat: false },
+  { id: "archive", title: "Mark done", aliases: ["Archive"], contexts: ["inbox"], repeat: false },
   { id: "trash", title: "Move to trash", aliases: ["delete"], contexts: ["inbox"], repeat: false },
   {
     id: "spam",
@@ -155,8 +155,20 @@ export const catalog: Command[] = [
     contexts: ["inbox"],
     repeat: false,
   },
-  { id: "markRead", title: "Mark as read", contexts: ["inbox"], repeat: false },
-  { id: "markUnread", title: "Mark as unread", contexts: ["inbox"], repeat: false },
+  {
+    id: "markRead",
+    title: "Mark as read",
+    contexts: ["inbox"],
+    repeat: false,
+    hideFromPalette: true,
+  },
+  {
+    id: "markUnread",
+    title: "Mark as unread",
+    contexts: ["inbox"],
+    repeat: false,
+    hideFromPalette: true,
+  },
   { id: "undo", title: "Undo last change", contexts: ["inbox"], repeat: false },
   {
     id: "syncNow",
