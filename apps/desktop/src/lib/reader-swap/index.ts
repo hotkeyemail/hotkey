@@ -11,6 +11,7 @@ export {
   layersFor,
   neighboursToHold,
   noLayers,
+  previewing,
   type ReaderLayers,
   type ReaderTarget,
   readerTarget,

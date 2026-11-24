@@ -5,6 +5,7 @@ import {
   layersFor,
   neighboursToHold,
   noLayers,
+  previewing,
   type ReaderTarget,
   selectionToShow,
 } from "./layers";
@@ -62,5 +63,10 @@ export function useReaderLayers(
   }, [incomingKey]);
 
   const ready = useCallback((key: string) => setLayers((now) => commitIncoming(now, key)), []);
-  return { layers: current, held, ready };
+  return {
+    layers: current,
+    held,
+    ready,
+    previewing: previewing(selected, current, heldNeighbours.current),
+  };
 }

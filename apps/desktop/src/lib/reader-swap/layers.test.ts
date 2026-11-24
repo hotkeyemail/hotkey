@@ -7,6 +7,7 @@ import {
   layersFor,
   neighboursToHold,
   noLayers,
+  previewing,
   type ReaderTarget,
   readerTarget,
   selectionToShow,
@@ -141,4 +142,26 @@ test("building ahead stops at the end of the list and with nothing selected", ()
   expect(ahead([0, 1, 2], 1, "forward", 4)).toEqual([2]);
   expect(ahead([0, 1, 2], 1, "backward", 4)).toEqual([0]);
   expect(ahead([0, 1, 2], -1, "forward", 4)).toEqual([]);
+});
+
+test("a selection withheld while a key is held is previewed", () => {
+  const shown = layersFor(noLayers, target(1));
+  expect(previewing(target(9), shown, [target(2), target(3)])).toBe(true);
+});
+
+test("a selection built ahead is not previewed, it replaces the one on screen at once", () => {
+  const shown = layersFor(noLayers, target(1));
+  expect(previewing(target(2), shown, [target(2), target(3)])).toBe(false);
+});
+
+test("the conversation on screen, the first one and an empty selection are not previewed", () => {
+  const shown = layersFor(noLayers, target(1));
+  expect(previewing(target(1), shown, [])).toBe(false);
+  expect(previewing(target(1), noLayers, [])).toBe(false);
+  expect(previewing(null, shown, [])).toBe(false);
+});
+
+test("a selection stays previewed while it is built behind the conversation on screen", () => {
+  const building = layersFor(layersFor(noLayers, target(1)), target(9));
+  expect(previewing(target(9), building, [target(2)])).toBe(true);
 });

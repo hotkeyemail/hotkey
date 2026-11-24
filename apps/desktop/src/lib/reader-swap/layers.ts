@@ -106,6 +106,24 @@ export function around<T>(items: readonly T[], index: number, radius: number): T
   return found;
 }
 
+/**
+ * Whether the selection is shown from the list's own data until its conversation is on screen:
+ * it is not the conversation on screen, and it was not built ahead, so it is not about to
+ * replace that one at once.
+ */
+export function previewing(
+  selected: ReaderTarget | null,
+  layers: ReaderLayers,
+  builtAhead: readonly ReaderTarget[],
+): boolean {
+  return (
+    selected !== null &&
+    layers.committed !== null &&
+    layers.committed.key !== selected.key &&
+    !builtAhead.some((target) => target.key === selected.key)
+  );
+}
+
 /** Which way the selection last moved through the list. */
 export type StepDirection = "forward" | "backward";
 

@@ -24,6 +24,7 @@ import type {
 import { useShortcuts } from "../shortcuts/provider";
 import { FolderPicker } from "./folder-picker";
 import { ReaderLayer } from "./reader-layer";
+import { ReaderPreview } from "./reader-preview";
 
 /** Describes the disabled actions in text, so the reason is not only a tooltip. */
 const ACTION_NOTE_ID = "reader-action-note";
@@ -96,7 +97,7 @@ export function MessageReader({
         : readerTarget(accountId, threadId, subject),
     [accountId, threadId, subject],
   );
-  const { layers, held, ready } = useReaderLayers(selected, neighbours, stepping);
+  const { layers, held, ready, previewing } = useReaderLayers(selected, neighbours, stepping);
   const [scrollRef, subjectHidden] = useSubjectScrolledAway(layers.committed?.key ?? null);
   // The buttons act on the selection, so they wait until the conversation they act on is the one
   // on screen.
@@ -225,6 +226,7 @@ export function MessageReader({
                 ready={ready}
               />
             ))}
+            {previewing && message && <ReaderPreview accountId={accountId} message={message} />}
           </div>
           <footer className="reader-footer">
             <Button
