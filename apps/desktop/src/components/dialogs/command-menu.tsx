@@ -48,8 +48,8 @@ import {
   accountCommandIds,
   accountNumberOf,
   type CommandId,
-  paletteActions,
 } from "../../lib/shortcuts/core";
+import { rankActions } from "../../lib/shortcuts/palette";
 import { useShortcuts } from "../shortcuts/provider";
 import { folderLook, iconStyle } from "../sidebar/folder-icons";
 import { useUiPreferences } from "../ui-preferences";
@@ -152,14 +152,15 @@ export function CommandMenu() {
       return account ? [[id, `Show ${account.appearance.name}`]] : [];
     }),
   );
-  const actions = paletteActions(shortcuts.context, query, accountTitles)
-    .filter((action) => debugBuild || action.id !== "openDeveloperTools")
-    // An account command is offered only for an account that exists, which is exactly when it
-    // has a title.
-    .filter(
-      (action) =>
-        accountNumberOf(action.id as CommandId) === undefined || action.id in accountTitles,
-    );
+  const actions = rankActions({
+    context: shortcuts.context,
+    query,
+    titles: accountTitles,
+    unavailable: shortcuts.unavailable,
+    offered: (action) =>
+      (debugBuild || action.id !== "openDeveloperTools") &&
+      (accountNumberOf(action.id as CommandId) === undefined || action.id in accountTitles),
+  });
   return (
     <Command label="Find a command" loop shouldFilter={false}>
       <div className="palette-search">

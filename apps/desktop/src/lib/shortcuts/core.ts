@@ -207,48 +207,6 @@ export const actionCatalog: PaletteAction[] = [
   },
 ];
 
-/** Shared context eligibility; search ranking is stable and never records usage. */
-export function paletteActions(
-  context: Context,
-  query: string,
-  titles: Partial<Record<ActionId, string>> = {},
-): PaletteAction[] {
-  const search = query.trim().toLowerCase();
-  const words = search.split(/\s+/);
-  function rank(action: PaletteAction): number {
-    const title = action.title.toLowerCase();
-    if (title === search) {
-      return 0;
-    }
-    if (title.startsWith(search)) {
-      return 1;
-    }
-    if (title.includes(search)) {
-      return 2;
-    }
-    return 3;
-  }
-  return actionCatalog
-    .filter((action) => {
-      if (action.id === "commands" || action.hideFromPalette || !applicable(action, context)) {
-        return false;
-      }
-      // The catalog title stays searchable under a custom one: "account 2" still finds a
-      // numbered account command the person named "Work".
-      const text = [titles[action.id] ?? "", action.title, ...(action.aliases ?? [])]
-        .join(" ")
-        .toLowerCase();
-      return words.every((word) => text.includes(word));
-    })
-    .map((action) => ({ ...action, title: titles[action.id] ?? action.title }))
-    .sort((left, right) => {
-      if (search) {
-        return rank(left) - rank(right);
-      }
-      return Number(left.contexts.includes("global")) - Number(right.contexts.includes("global"));
-    });
-}
-
 export const presets: Preset[] = ["superhuman", "gmail", "outlook"];
 const common: Partial<Record<CommandId, string[]>> = {
   exitSettings: ["Escape"],
