@@ -295,9 +295,13 @@ distributions, as `project-spec.md:91` requires. No measurement has been done fo
    and after, at 60 fps, and compare frame by frame.
 4. **Resource cost.** Activity Monitor or `footprint` for the web content process after 50
    switches, before and after step 3. Compare against a build with an extra live thread.
-5. **Remote requests.** With a local HTTP server and a synthetic message containing an
-   image URL, confirm that a message passed in transit with held J/K does not request it
-   after step 1, and that a pre-existing neighbour prefetch does not request it at all.
+5. **Remote requests.** Serve a synthetic message's image over HTTPS on localhost, as
+   `apps/desktop/scripts/html-isolation/fixtures.tsx` does (the frame never loads `http:`
+   images, so an HTTP fixture would show no request for an unrelated reason), with remote
+   images on. First open the message directly and confirm the request occurs: that is the
+   positive control. Then pass the same message in transit with held J/K and confirm it is
+   not requested. Check separately that a message two places from the selection is requested
+   once the selection rests, which is the neighbour build the outcome section adopts.
 6. **Checks.** `bun run verify` and `bun run test`; Rust untouched. Add native checks for
    keyboard focus and VoiceOver on the swapped layers.
 
