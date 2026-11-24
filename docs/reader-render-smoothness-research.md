@@ -299,9 +299,12 @@ distributions, as `project-spec.md:91` requires. No measurement has been done fo
    `apps/desktop/scripts/html-isolation/fixtures.tsx` does (the frame never loads `http:`
    images, so an HTTP fixture would show no request for an unrelated reason), with remote
    images on. First open the message directly and confirm the request occurs: that is the
-   positive control. Then pass the same message in transit with held J/K and confirm it is
-   not requested. Check separately that a message two places from the selection is requested
-   once the selection rests, which is the neighbour build the outcome section adopts.
+   positive control. Then pass a second copy of the message, with a fresh image URL, in
+   transit with held J/K and confirm it is not requested. Use a fresh URL, or serve the image
+   with `Cache-Control: no-store`, so a response cached by the positive control cannot make
+   the transit check pass. Check separately that a message two places from the selection is
+   requested once the selection rests, which is the neighbour build the outcome section
+   adopts.
 6. **Checks.** `bun run verify` and `bun run test`; Rust untouched. Add native checks for
    keyboard focus and VoiceOver on the swapped layers.
 
