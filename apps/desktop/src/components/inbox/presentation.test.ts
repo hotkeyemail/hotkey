@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import {
+  arrivalAfter,
   bodyPreview,
   initials,
   recipientLabel,
@@ -64,4 +65,11 @@ test("list navigation moves from the selection and enters the list when none is 
     expect(rowAfterMove(keys, undefined, move)).toBe("c");
   }
   expect(rowAfterMove([], undefined, "next")).toBeUndefined();
+});
+
+test("stepping reads the way the key moves and a jump reads the way the list continues", () => {
+  expect(arrivalAfter("next")).toEqual({ kind: "stepped", direction: "forward" });
+  expect(arrivalAfter("previous")).toEqual({ kind: "stepped", direction: "backward" });
+  expect(arrivalAfter("first")).toEqual({ kind: "jumped", direction: "forward" });
+  expect(arrivalAfter("last")).toEqual({ kind: "jumped", direction: "backward" });
 });

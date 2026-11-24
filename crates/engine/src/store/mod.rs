@@ -22,6 +22,7 @@ mod paging;
 mod provider_counts;
 mod raw;
 mod search;
+mod signals;
 mod snippet;
 mod sync_state;
 

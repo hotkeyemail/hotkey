@@ -1,3 +1,4 @@
+import type { Arrival } from "../../lib/reader-swap";
 import type { EmailAddress } from "../../lib/tauri/generated/bindings";
 
 /** Shown for a message whose sender has neither a name nor an address. */
@@ -72,6 +73,17 @@ export function bodyPreview(body: string): string {
 }
 
 export type ListMove = "first" | "last" | "next" | "previous";
+
+const arrivals: Record<ListMove, Arrival> = {
+  next: { kind: "stepped", direction: "forward" },
+  previous: { kind: "stepped", direction: "backward" },
+  first: { kind: "jumped", direction: "forward" },
+  last: { kind: "jumped", direction: "backward" },
+};
+
+export function arrivalAfter(move: ListMove): Arrival {
+  return arrivals[move];
+}
 
 /**
  * The row a list-navigation command selects. With nothing selected (an alert's conversation

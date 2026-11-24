@@ -8,19 +8,20 @@ import { initials } from "./presentation";
 type SenderAvatarProps = {
   accountId: number;
   message: Pick<MessageDetail, "id" | "sender">;
+  cachedOnly?: boolean;
 };
 
 /**
  * The sender's logo when Rust has one, else the sender's initials. A logo that fails to decode falls back to the initials.
  */
-export function SenderAvatar({ accountId, message }: SenderAvatarProps) {
+export function SenderAvatar({ accountId, message, cachedOnly = false }: SenderAvatarProps) {
   const { stored } = useUiPreferences();
   const enabled = stored.values.senderLogos;
   const logo = useQuery(
     senderLogoQuery({
       accountId,
       messageId: message.id,
-      enabled,
+      enabled: enabled && !cachedOnly,
     }),
   );
   const [brokenLogo, setBrokenLogo] = useState<string | null>(null);
