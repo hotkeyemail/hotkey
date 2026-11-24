@@ -6,8 +6,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
  */
 export const SETTLE_MS = 120;
 
-/** The longest the reader keeps the previous conversation while the next one gets ready. */
-export const SWAP_CAP_MS = 250;
+/**
+ * The longest the reader keeps the previous conversation while the next one gets ready. It is
+ * long enough for a remote image to arrive, because a swap before then lets the image push the
+ * page down once it is on screen.
+ */
+export const SWAP_CAP_MS = 800;
 
 /** How many conversations either side of the selection are built ahead. */
 export const WARM_RADIUS = 2;
@@ -96,6 +100,27 @@ export function layersFor(previous: ReaderLayers, wanted: ReaderTarget | null): 
 /** The incoming conversation replaces the one on screen. A superseded `key` changes nothing. */
 export function commitIncoming(layers: ReaderLayers, key: string): ReaderLayers {
   return layers.incoming?.key === key ? { committed: layers.incoming, incoming: null } : layers;
+}
+
+/** What a thread needs to be loaded before it is shown without moving afterwards. */
+export type ThreadReadiness = {
+  /** The messages are loaded. */
+  loaded: boolean;
+  /** The open messages, with whether their HTML frame has loaded and been sized. */
+  frames: { open: boolean; needsFrame: boolean; sized: boolean; attachmentsLoaded: boolean }[];
+};
+
+/**
+ * Whether a thread can be shown without content arriving below or inside it: its messages are
+ * loaded, and every open message has its HTML frame loaded and its attachment list known.
+ */
+export function isThreadReady({ loaded, frames }: ThreadReadiness): boolean {
+  return (
+    loaded &&
+    frames.every(
+      (frame) => !frame.open || ((!frame.needsFrame || frame.sized) && frame.attachmentsLoaded),
+    )
+  );
 }
 
 /** `value` once it has stopped changing for `delayMs`. */

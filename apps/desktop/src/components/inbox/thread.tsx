@@ -1,11 +1,13 @@
 import { Button } from "@hotkey/ui";
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
+import { messageAttachmentsQuery } from "../../lib/attachments";
 import { draftFromMailto } from "../../lib/composer";
 import { expansionFor, threadQuery } from "../../lib/conversations";
 import { useOpenLink } from "../../lib/desktop-integration";
 import { describeError } from "../../lib/error";
 import { useRequestMessageBody } from "../../lib/mail";
+import { isThreadReady } from "../../lib/reader-swap";
 import type { EmailAddress, MessageDetail } from "../../lib/tauri/generated/bindings";
 import { useComposerControls } from "../composer/provider";
 import { useUiPreferences } from "../ui-preferences";
@@ -49,15 +51,21 @@ export function ThreadView({ accountId, threadId, subject, onReady }: ThreadView
   }, [expansion, choices]);
 
   const [sized, setSized] = useState<ReadonlySet<number>>(new Set());
-  const ready =
-    !thread.isPending &&
-    messages.every(
-      (message) =>
-        !expansion.get(message.id) ||
-        !message.bodyComplete ||
-        !message.html ||
-        sized.has(message.id),
-    );
+  const attachments = useQueries({
+    queries: messages.map((message) => ({
+      ...messageAttachmentsQuery(accountId, message.id),
+      enabled: message.bodyComplete,
+    })),
+  });
+  const ready = isThreadReady({
+    loaded: !thread.isPending,
+    frames: messages.map((message, index) => ({
+      open: expansion.get(message.id) ?? false,
+      needsFrame: message.bodyComplete && Boolean(message.html),
+      sized: sized.has(message.id),
+      attachmentsLoaded: !message.bodyComplete || !attachments[index]?.isPending,
+    })),
+  });
   useEffect(() => {
     if (ready) {
       onReady?.();

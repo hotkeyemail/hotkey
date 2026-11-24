@@ -1,5 +1,12 @@
 import { expect, test } from "bun:test";
-import { commitIncoming, layersFor, neighbours, noLayers, type ReaderTarget } from "./index";
+import {
+  commitIncoming,
+  isThreadReady,
+  layersFor,
+  neighbours,
+  noLayers,
+  type ReaderTarget,
+} from "./index";
 
 function target(threadId: number, subject = `Thread ${threadId}`): ReaderTarget {
   return { key: `1:${threadId}`, accountId: 1, threadId, subject };
@@ -60,4 +67,25 @@ test("neighbours stop at the ends of the list", () => {
 
 test("nothing selected has no neighbours", () => {
   expect(neighbours([0, 1, 2], -1, 2)).toEqual([]);
+});
+
+test("a thread is ready once its open messages are loaded, sized and know their attachments", () => {
+  const frame = { open: true, needsFrame: true, sized: true, attachmentsLoaded: true };
+  expect(isThreadReady({ loaded: true, frames: [frame] })).toBe(true);
+  expect(isThreadReady({ loaded: false, frames: [] })).toBe(false);
+  expect(isThreadReady({ loaded: true, frames: [{ ...frame, sized: false }] })).toBe(false);
+  expect(isThreadReady({ loaded: true, frames: [{ ...frame, attachmentsLoaded: false }] })).toBe(
+    false,
+  );
+});
+
+test("a closed message, or one with no frame, does not hold the thread back", () => {
+  const frame = { open: true, needsFrame: false, sized: false, attachmentsLoaded: true };
+  expect(isThreadReady({ loaded: true, frames: [frame] })).toBe(true);
+  expect(
+    isThreadReady({
+      loaded: true,
+      frames: [{ open: false, needsFrame: true, sized: false, attachmentsLoaded: false }],
+    }),
+  ).toBe(true);
 });
