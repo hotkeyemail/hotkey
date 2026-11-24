@@ -9,6 +9,7 @@ import {
   type Listing,
   type ListScope,
   listingFromSearch,
+  listingFromUnifiedSearch,
   threadKey,
   type UnifiedRole,
   unifiedScope,
@@ -29,7 +30,7 @@ import { mailboxesQuery, unifiedTitle, viewTitle } from "../../lib/mailboxes";
 import { motionAllowed } from "../../lib/motion";
 import { useLastChange } from "../../lib/organize-undo";
 import { around, NEIGHBOUR_RADIUS, readerTarget } from "../../lib/reader-swap";
-import { searchQuery } from "../../lib/search";
+import { searchQuery, unifiedSearchQuery } from "../../lib/search";
 import type { CommandId } from "../../lib/shortcuts/core";
 import type {
   Change,
@@ -93,8 +94,8 @@ export function InboxRoute() {
 
 type InboxProps = {
   /**
-   * The account the view is anchored to: the one whose mailboxes name the view and whose mail
-   * is searched. Every conversation still acts on its own account.
+   * The account the view is anchored to: the one whose mailboxes name the view. A merged view
+   * searches every account instead. Every conversation still acts on its own account.
    */
   accountId: number;
   /** The mailbox being shown, or `undefined` for the Inbox. */
@@ -105,7 +106,7 @@ type InboxProps = {
   category: FolderCategory | undefined;
   /** Shows this role of every account together instead of one account's mailbox. */
   unified: UnifiedRole | undefined;
-  /** Search text. While set, the list shows results from the whole account. */
+  /** Search text. While set, the list shows results from the whole account, or every account in a merged view. */
   searchText: string | undefined;
   /** Rust lists only unread messages. */
   unreadOnly: boolean;
@@ -152,8 +153,6 @@ const NO_CONVERSATION = "none";
 /** The next older page is requested when the selection is this close to the loaded end. */
 const LOAD_AHEAD_ROWS = 10;
 
-const UNIFIED_SEARCH_NOTE = "Search covers one account at a time. Choose an account to search it.";
-
 function Inbox({
   accountId,
   mailboxId,
@@ -169,16 +168,18 @@ function Inbox({
   const mailboxes = useQuery(mailboxesQuery(accountId)).data ?? noMailboxes;
   // Several accounts' mail in one list: a merged role or a merged inbox category.
   const merged = unified !== undefined || category !== undefined;
-  let title = "Search";
-  if (unified !== undefined) {
-    title = unifiedTitle(unified);
-  } else if (category !== undefined) {
-    title = categoryTitles[category];
-  } else if (searchText === undefined) {
-    title =
-      folder !== undefined && mailboxId === undefined ? folder : viewTitle(mailboxes, mailboxId);
-  }
   const searching = searchText !== undefined;
+  let title = "Search";
+  if (!searching) {
+    if (unified !== undefined) {
+      title = unifiedTitle(unified);
+    } else if (category !== undefined) {
+      title = categoryTitles[category];
+    } else {
+      title =
+        folder !== undefined && mailboxId === undefined ? folder : viewTitle(mailboxes, mailboxId);
+    }
+  }
   const accountScope = resolveScope(
     accounts.map((item) => item.id),
     ui.stored.values.lastViewedAccountId,
@@ -195,18 +196,26 @@ function Inbox({
   // Typing changes the search many times a second; the previous results stay visible
   // until the next ones arrive instead of flashing an empty list.
   const [searchPages, setSearchPages] = useState({ key: "", pages: 1 });
-  const searchKey = `${accountId}/${searchText ?? ""}/${unreadOnly}`;
+  const searchKey = `${merged ? "all" : accountId}/${searchText ?? ""}/${unreadOnly}`;
   // Every new search starts with its first page; "Show more" adds one.
   const shownSearchPages = searchPages.key === searchKey ? searchPages.pages : 1;
-  const searchResults = useQuery({
+  const accountSearch = useQuery({
     ...searchQuery(accountId, searchText ?? "", unreadOnly, shownSearchPages),
-    enabled: searching,
+    enabled: searching && !merged,
     placeholderData: keepPreviousData,
   });
-  const searchListing = useMemo(
-    () => (searchResults.data ? listingFromSearch(accountId, searchResults.data) : undefined),
-    [accountId, searchResults.data],
-  );
+  const unifiedSearch = useQuery({
+    ...unifiedSearchQuery(searchText ?? "", unreadOnly, shownSearchPages),
+    enabled: searching && merged,
+    placeholderData: keepPreviousData,
+  });
+  const searchListing = useMemo(() => {
+    if (merged) {
+      return unifiedSearch.data ? listingFromUnifiedSearch(unifiedSearch.data) : undefined;
+    }
+    return accountSearch.data ? listingFromSearch(accountId, accountSearch.data) : undefined;
+  }, [merged, accountId, accountSearch.data, unifiedSearch.data]);
+  const searchResults = merged ? unifiedSearch : accountSearch;
   const inbox = searching ? searchResults : conversationList.query;
   const loadedListing = searching ? searchListing : conversationList.listing;
   const page = loadedListing ?? emptyListing;
@@ -653,7 +662,6 @@ function Inbox({
         selected={selected}
         accountLabelFor={accountLabelFor}
         accountAppearanceFor={accountAppearanceFor}
-        searchUnavailable={merged ? UNIFIED_SEARCH_NOTE : undefined}
         starColorFor={starColorFor}
         searchText={searchText}
         searchFor={searchFor}

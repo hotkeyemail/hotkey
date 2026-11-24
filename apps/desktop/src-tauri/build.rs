@@ -43,6 +43,7 @@ fn main() {
             "reset_config_file",
             "set_folder_expanded",
             "search_mail",
+            "search_all_mail",
             "rebuild_search_index",
             "open_developer_tools",
             "inbox",

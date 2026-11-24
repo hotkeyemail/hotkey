@@ -20,8 +20,6 @@ import { messageTime, senderName } from "./presentation";
 import { useLoadOlderNearEnd } from "./use-load-older-near-end";
 import { usePrefetchVisibleThreads } from "./use-prefetch-visible-threads";
 
-const SEARCH_NOTE_ID = "search-unavailable-note";
-
 type MailboxProps = {
   /** A page of the mailbox, or search results when `searchText` is set. */
   page: Listing;
@@ -39,8 +37,6 @@ type MailboxProps = {
   accountAppearanceFor?: (accountId: number) => AccountAppearance | undefined;
   /** The color of a row's star, when the message carries a colored star. */
   starColorFor?: (entry: ListEntry) => MailboxStarColor | undefined;
-  /** Why search is unavailable in this view, if it is. */
-  searchUnavailable?: string;
   /** What the list is searching for, or `undefined` while it shows the mailbox. */
   searchText: string | undefined;
   /** Searches for the text; empty text ends the search. */
@@ -77,7 +73,6 @@ export function Mailbox({
   accountLabelFor,
   accountAppearanceFor,
   starColorFor,
-  searchUnavailable,
   searchText,
   searchFor,
   searching,
@@ -96,7 +91,12 @@ export function Mailbox({
   usePrefetchVisibleThreads(older.listRef, entries);
 
   const [draft, setDraft, searchNow] = useSearchDraft(searchText ?? "", searchFor);
-  const searchNotice = page.search ? describeSearchCoverage(page.search) : null;
+  const searchNotice = page.search
+    ? describeSearchCoverage(
+        page.search,
+        (accountId) => accounts.find((item) => item.id === accountId)?.appearance.name,
+      )
+    : null;
   const searchActive = searchText !== undefined;
   const countLabel = searchActive && page.search?.moreAvailable ? `${page.total}+` : page.total;
   const emptyMessage = describeEmptyList({
@@ -125,12 +125,7 @@ export function Mailbox({
           spellCheck={false}
           placeholder="Search mail…"
           maxLength={MAX_SEARCH_TEXT_LENGTH}
-          disabled={searchUnavailable !== undefined}
-          aria-describedby={searchUnavailable ? SEARCH_NOTE_ID : undefined}
-          title={
-            searchUnavailable ??
-            "Filters: from:address, to:address, after:YYYY-MM-DD, before:YYYY-MM-DD, in:Inbox, has:attachment"
-          }
+          title="Filters: from:address, to:address, after:YYYY-MM-DD, before:YYYY-MM-DD, in:Inbox, has:attachment"
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={(event) => {
@@ -152,11 +147,6 @@ export function Mailbox({
           <kbd>{shortcuts.label("search")}</kbd>
         )}
       </search>
-      {searchUnavailable && (
-        <p id={SEARCH_NOTE_ID} className="search-notice">
-          {searchUnavailable}
-        </p>
-      )}
       {searchNotice && (
         <p role="status" className="search-notice">
           {searchNotice}

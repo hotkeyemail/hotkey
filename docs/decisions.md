@@ -2700,3 +2700,28 @@ new one starts while a conversation is being opened, so it does not share the ne
 them. The wait for a conversation's images is capped at 300 ms: an image that arrives later can
 push the page down after it is shown, which is accepted in exchange for opening promptly. The
 cap is `SWAP_CAP_MS` and can move if layout shifts prove more noticeable than the wait.
+
+## Search across accounts — 2026-11-24
+
+Accepted. This supersedes "search stays per account" in
+[the unified Inbox decision](#conversations-unread-counts-and-the-unified-inbox--2026-11-19)
+and in the grouped sidebar decision, which disabled the search box in merged views.
+
+- **Scope follows the view.** Under All Accounts, and in any merged role or category, the
+  search box searches every readable account; a view that names an account searches
+  only that account, as before. Results still cover the whole account, never one mailbox.
+- **IPC:** `search_all_mail(query, limit 1-99, unreadOnly, after)` wraps
+  `Engine::search_unified` with the same validation as `search_mail`: queries over 256
+  characters, limits outside 1-99 and malformed cursors fail with `invalidSearch`, and
+  query text is never logged. Each hit carries its account. The cursor is
+  `<arrival>.<account>.<message>`. `coverage` lists each searched account, and `complete`
+  is true only when all of them are fully downloaded.
+- **Same syntax as one account.** `search_unified` now reads `from:`, `to:`,
+  `has:attachment`, `after:`, `before:` and `in:` words and returns one hit per
+  conversation, through the parser `search_page` uses. An `in:` name is looked up in each
+  account, and an account without that mailbox has no matches.
+- **Coverage warning.** The warning names the accounts that are missing mail, each with
+  its reason, instead of one account-wide sentence.
+- **Caching.** Results sit under the shared unified key, so any account's change event
+  refreshes them.
+- **Not done:** manual keyboard, VoiceOver and live Gmail checks of this search.

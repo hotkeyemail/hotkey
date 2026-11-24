@@ -111,6 +111,7 @@ pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             config_files::reset_config_file,
             preference_storage::set_folder_expanded,
             search::search_mail,
+            search::search_all_mail,
             search::rebuild_search_index,
             shortcuts::load_shortcuts,
             shortcuts::save_shortcuts,
