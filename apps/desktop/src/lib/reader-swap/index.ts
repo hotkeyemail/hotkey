@@ -8,6 +8,7 @@ export {
   commitIncoming,
   heldConversations,
   layersFor,
+  neighboursToHold,
   noLayers,
   type ReaderLayers,
   type ReaderTarget,

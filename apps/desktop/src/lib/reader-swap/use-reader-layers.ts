@@ -3,6 +3,7 @@ import {
   commitIncoming,
   heldConversations,
   layersFor,
+  neighboursToHold,
   noLayers,
   type ReaderTarget,
   selectionToShow,
@@ -34,7 +35,10 @@ export function useReaderLayers(
     // Adjusted while rendering, so the first conversation never shows an empty frame.
     setLayers(current);
   }
-  const held = heldConversations(current, settledNeighbours);
+  const held = heldConversations(
+    current,
+    neighboursToHold(settledNeighbours, current, heldKeys.current),
+  );
   useEffect(() => {
     heldKeys.current = new Set(held.map((conversation) => conversation.key));
   });

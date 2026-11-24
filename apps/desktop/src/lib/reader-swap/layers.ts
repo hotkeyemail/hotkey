@@ -107,6 +107,21 @@ export function around<T>(items: readonly T[], index: number, radius: number): T
 }
 
 /**
+ * The neighbours to hold. While a conversation is being built for the screen, the ones already
+ * held stay and no new one starts, so the conversation the person asked for does not compete
+ * with the ones built ahead for the network and the main thread.
+ */
+export function neighboursToHold(
+  neighbours: readonly ReaderTarget[],
+  layers: ReaderLayers,
+  heldKeys: ReadonlySet<string>,
+): readonly ReaderTarget[] {
+  return layers.incoming === null
+    ? neighbours
+    : neighbours.filter((neighbour) => heldKeys.has(neighbour.key));
+}
+
+/**
  * Every conversation the reader holds, once each, in an order that depends only on the
  * conversations. React moves a node whose place among its siblings changes, and moving an
  * iframe reloads it, so an order that followed each conversation's role would reload frames

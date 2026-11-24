@@ -4,6 +4,7 @@ import {
   commitIncoming,
   heldConversations,
   layersFor,
+  neighboursToHold,
   noLayers,
   type ReaderTarget,
   readerTarget,
@@ -113,4 +114,16 @@ test("held conversations keep their order whatever role each plays", () => {
 test("a conversation that is committed and a neighbour is held once", () => {
   const a = target(1);
   expect(heldConversations({ committed: a, incoming: a }, [a])).toEqual([a]);
+});
+
+test("neighbours are built once nothing is being built for the screen", () => {
+  const shown = layersFor(noLayers, target(1));
+  const neighbours = [target(2), target(3)];
+  expect(neighboursToHold(neighbours, shown, new Set())).toEqual(neighbours);
+});
+
+test("a conversation being built for the screen holds back new neighbours, not held ones", () => {
+  const building = layersFor(layersFor(noLayers, target(1)), target(5));
+  const neighbours = [target(4), target(6)];
+  expect(neighboursToHold(neighbours, building, new Set(["1:4"]))).toEqual([target(4)]);
 });
