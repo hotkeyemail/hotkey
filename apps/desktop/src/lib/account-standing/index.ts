@@ -79,3 +79,54 @@ export function standingSummary(
   }
   return indicator.summary;
 }
+
+export type FooterSummary = {
+  text: string;
+  tone: "normal" | "attention";
+  /** Whether the line describes work in progress, so it pulses. */
+  active: boolean;
+};
+
+function accountsCount(count: number): string {
+  return count === 1 ? "1 account" : `${count} accounts`;
+}
+
+/**
+ * The sidebar's status line. One account reads in its own words, such as "Up to date". Several
+ * accounts are counted, most urgent first: needing attention, syncing, offline, then connected.
+ * An account the person disconnected never raises the line to a warning.
+ */
+export function summarizeStandings(standings: readonly AccountStanding[]): FooterSummary {
+  const [only] = standings;
+  if (standings.length === 1 && only) {
+    return {
+      text: only.summary,
+      tone: only.standing === "attention" ? "attention" : "normal",
+      active: only.standing === "syncing",
+    };
+  }
+  const count = (wanted: Standing) => standings.filter((item) => item.standing === wanted).length;
+  const attention = count("attention");
+  if (attention > 0) {
+    const verb = attention === 1 ? "needs" : "need";
+    return {
+      text: `${accountsCount(attention)} ${verb} attention`,
+      tone: "attention",
+      active: false,
+    };
+  }
+  const syncing = count("syncing");
+  if (syncing > 0) {
+    return { text: `${accountsCount(syncing)} syncing`, tone: "normal", active: true };
+  }
+  const offline = count("offline");
+  if (offline > 0) {
+    return { text: `${accountsCount(offline)} offline`, tone: "normal", active: false };
+  }
+  const connected = count("synced");
+  return {
+    text: connected > 0 ? `${accountsCount(connected)} connected` : "No accounts connected",
+    tone: "normal",
+    active: false,
+  };
+}
