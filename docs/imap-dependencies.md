@@ -1,7 +1,7 @@
 # IMAP/SMTP dependency proposals
 
-Status: **proposed 2026-11-24, awaiting approval. Nothing here is in any manifest.**
-Each proposal can be approved or declined on its own. They serve the
+Status: **approved 2026-11-24 (Proposals 1 to 4). Nothing here is in any manifest yet.**
+Each proposal was approved on its own. They serve the
 [IMAP/SMTP adapter plan](imap-adapter-plan.md).
 
 Registry facts were read on 2026-11-24 from crates.io, GitHub and the projects' own
@@ -24,9 +24,9 @@ special-use, `SELECT` with `CONDSTORE`, `UID FETCH` of headers and raw bodies,
 - **Does not cover:** `QRESYNC`/`ENABLE` and `NOTIFY` were not found in the client.
   Sync would use `CONDSTORE` (`CHANGEDSINCE` and `MODSEQ`) with flag rescans where it is
   missing, which the plan already allows. `QRESYNC` and `NOTIFY` would need either an
-  upstream contribution or raw commands through the client. **This is a decision for
-  the maintainer:** the planning assumption was to switch to a sans-IO codec if
-  `QRESYNC` were missing. Is `CONDSTORE` plus rescans enough for the release?
+  upstream contribution or raw commands through the client. **Decided:** `CONDSTORE`
+  plus rescans is enough for the release. `QRESYNC` and `NOTIFY` can follow by an
+  upstream contribution or raw commands.
 - **Transitive crates (from its manifest):** `imap-proto 0.17`, `nom 8`, `base64`,
   `bytes`, `chrono`, `futures-util`, `async-channel`, `stop-token`, `self_cell`,
   `pin-project`, `thiserror 1`, `log`, `tokio`. The exact new set is confirmed with
@@ -55,8 +55,8 @@ so the engine keeps building messages.
 
 - **License:** MIT. Released 2026-11-17; MSRV 1.85; about 25 million downloads.
 - **Alternative: `mail-send 0.7.0`** (Stalwart Labs, 2026-11-01). Smaller, async-first,
-  but far less used. The final choice waits on a read of how each reports a timeout
-  after `DATA`, which is the case the send contract cares about.
+  but far less used. Before the SMTP slice, read how each reports a timeout after
+  `DATA`, which is the case the send contract cares about; approval covers `lettre`.
 - **Not verified:** the exact transitive set, and whether `tokio1-native-tls` pulls
   `tokio-native-tls`, already in the graph. Confirm with `cargo tree -e features`.
 - **Verification.** Outcome-mapping tests (rejected, temporary, timeout after `DATA`)
