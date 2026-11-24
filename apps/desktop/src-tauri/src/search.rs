@@ -5,7 +5,9 @@
 //! handed on, never logged, and never part of an error.
 use std::sync::Arc;
 
-use hotkey_engine::{AccountId, Engine, MAX_SEARCH_RESULTS, MessageId, SearchCursor};
+use hotkey_engine::{
+    AccountId, Engine, MAX_SEARCH_RESULTS, MessageId, PageCursor, SearchCursor, SearchFilters,
+};
 use hotkey_mail::MailRuntime;
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -47,6 +49,39 @@ pub struct SearchResponse {
     next: Option<String>,
 }
 
+#[derive(Deserialize, Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UnifiedSearchRequest {
+    query: String,
+    limit: u32,
+    unread_only: bool,
+    after: Option<String>,
+}
+
+#[derive(Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct UnifiedSearchHit {
+    account_id: u32,
+    message: Message,
+}
+
+#[derive(Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountCoverage {
+    account_id: u32,
+    coverage: MailCoverage,
+}
+
+#[derive(Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct UnifiedSearchResponse {
+    hits: Vec<UnifiedSearchHit>,
+    coverage: Vec<AccountCoverage>,
+    complete: bool,
+    more_available: bool,
+    next: Option<String>,
+}
+
 /// Encodes a position as `<arrival time>.<message id>`.
 fn encode_cursor(cursor: SearchCursor) -> String {
     format!("{}.{}", cursor.received_at, cursor.message_id.0)
@@ -66,6 +101,37 @@ fn decode_cursor(cursor: &str) -> Result<SearchCursor, CommandError> {
     })
 }
 
+fn encode_unified_cursor(cursor: PageCursor) -> String {
+    format!(
+        "{}.{}.{}",
+        cursor.received_at, cursor.account_id.0, cursor.message_id.0
+    )
+}
+
+fn decode_unified_cursor(cursor: &str) -> Result<PageCursor, CommandError> {
+    let mut parts = cursor.split('.');
+    let (Some(received_at), Some(account_id), Some(message_id), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return Err(CommandError::InvalidSearch);
+    };
+    Ok(PageCursor {
+        received_at: received_at
+            .parse()
+            .map_err(|_| CommandError::InvalidSearch)?,
+        account_id: AccountId(
+            account_id
+                .parse()
+                .map_err(|_| CommandError::InvalidSearch)?,
+        ),
+        message_id: MessageId(
+            message_id
+                .parse()
+                .map_err(|_| CommandError::InvalidSearch)?,
+        ),
+    })
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn search_mail(
@@ -74,6 +140,16 @@ pub async fn search_mail(
 ) -> Result<SearchResponse, CommandError> {
     let engine = mail.engine();
     run_search(engine, request).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn search_all_mail(
+    request: UnifiedSearchRequest,
+    mail: tauri::State<'_, Arc<MailRuntime>>,
+) -> Result<UnifiedSearchResponse, CommandError> {
+    let engine = mail.engine();
+    run_unified_search(engine, request).await
 }
 
 /// Recreates the account's search index from its stored messages. The index is
@@ -90,6 +166,56 @@ pub async fn rebuild_search_index(
 
 async fn rebuild_index(engine: &Engine, account_id: u32) -> Result<(), CommandError> {
     Ok(engine.rebuild_search_index(AccountId(account_id)).await?)
+}
+
+async fn run_unified_search(
+    engine: &Engine,
+    request: UnifiedSearchRequest,
+) -> Result<UnifiedSearchResponse, CommandError> {
+    if !(1..MAX_SEARCH_RESULTS).contains(&request.limit)
+        || request.query.chars().count() > MAX_QUERY_CHARACTERS
+    {
+        return Err(CommandError::InvalidSearch);
+    }
+    let after = request
+        .after
+        .as_deref()
+        .map(decode_unified_cursor)
+        .transpose()?;
+    let results = engine
+        .search_unified(
+            &request.query,
+            &SearchFilters::default(),
+            request.limit,
+            request.unread_only,
+            after,
+        )
+        .await?;
+    let complete = results
+        .coverage
+        .iter()
+        .all(|(_, coverage)| *coverage == hotkey_engine::SyncCoverage::Complete);
+    Ok(UnifiedSearchResponse {
+        more_available: results.older.is_some(),
+        next: results.older.map(encode_unified_cursor),
+        hits: results
+            .hits
+            .into_iter()
+            .map(|hit| UnifiedSearchHit {
+                account_id: hit.account_id.0,
+                message: Message::from(hit.message),
+            })
+            .collect(),
+        coverage: results
+            .coverage
+            .into_iter()
+            .map(|(account_id, coverage)| AccountCoverage {
+                account_id: account_id.0,
+                coverage: coverage.into(),
+            })
+            .collect(),
+        complete,
+    })
 }
 
 async fn run_search(
@@ -321,6 +447,153 @@ mod tests {
 
         assert_eq!(unread.messages.len(), 1);
         assert_eq!(unread.messages[0].id, 2);
+        Ok(())
+    }
+
+    fn unified_request(query: &str, limit: u32) -> UnifiedSearchRequest {
+        UnifiedSearchRequest {
+            query: query.into(),
+            limit,
+            unread_only: false,
+            after: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn a_unified_search_merges_accounts_newest_first()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mail = engine_with_mail(&[(1, 2), (2, 2)]).await?;
+
+        let found = run_unified_search(&mail.engine, unified_request("subject", 10))
+            .await
+            .map_err(|_| "the unified search")?;
+
+        let order: Vec<(u32, u32)> = found
+            .hits
+            .iter()
+            .map(|hit| (hit.account_id, hit.message.id))
+            .collect();
+        assert_eq!(order, [(2, 1), (1, 1), (2, 2), (1, 2)]);
+        assert_eq!(found.coverage.len(), 2);
+        assert!(!found.complete);
+        assert!(!found.more_available && found.next.is_none());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn unified_pages_continue_across_accounts_without_repeats()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mail = engine_with_mail(&[(1, 3), (2, 2)]).await?;
+        let mut after = None;
+        let mut seen = Vec::new();
+
+        loop {
+            let page = run_unified_search(
+                &mail.engine,
+                UnifiedSearchRequest {
+                    after: after.take(),
+                    ..unified_request("subject", 2)
+                },
+            )
+            .await
+            .map_err(|_| "the unified search")?;
+            seen.extend(page.hits.iter().map(|hit| (hit.account_id, hit.message.id)));
+            assert_eq!(page.more_available, page.next.is_some());
+            after = page.next;
+            if after.is_none() {
+                break;
+            }
+        }
+
+        assert_eq!(seen, [(2, 1), (1, 1), (2, 2), (1, 2), (1, 3)]);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_unified_search_finds_only_matching_messages_of_any_account()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mail = engine_with_mail(&[(1, 3), (2, 2)]).await?;
+
+        let found = run_unified_search(&mail.engine, unified_request("subject 2", 10))
+            .await
+            .map_err(|_| "the unified search")?;
+
+        let accounts: Vec<u32> = found.hits.iter().map(|hit| hit.account_id).collect();
+        assert_eq!(accounts, [2, 1]);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn an_unread_unified_search_skips_read_messages_of_every_account()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mail = engine_with_mail(&[(1, 1), (2, 1)]).await?;
+        let mark_read = hotkey_engine::Command {
+            target: hotkey_engine::MessageTarget {
+                account_id: AccountId(2),
+                message_id: hotkey_engine::MessageId(1),
+            },
+            change: hotkey_engine::Change::SetUnread(false),
+        };
+        assert!(matches!(
+            mail.engine.execute(mark_read).await?,
+            hotkey_engine::Outcome::Recorded { .. }
+        ));
+
+        let unread = run_unified_search(
+            &mail.engine,
+            UnifiedSearchRequest {
+                unread_only: true,
+                ..unified_request("subject", 10)
+            },
+        )
+        .await
+        .map_err(|_| "the unified search")?;
+
+        let accounts: Vec<u32> = unread.hits.iter().map(|hit| hit.account_id).collect();
+        assert_eq!(accounts, [1]);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn invalid_unified_requests_fail_with_a_typed_error()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mail = engine_with_mail(&[(1, 1)]).await?;
+        let too_long = "a".repeat(MAX_QUERY_CHARACTERS + 1);
+
+        let mut rejected = vec![
+            unified_request("subject", 0),
+            unified_request("subject", 100),
+            unified_request(&too_long, 10),
+        ];
+        for after in ["", "x", "1.2", "a.b.c", "1.2.3.4", "1..3"] {
+            rejected.push(UnifiedSearchRequest {
+                after: Some(after.into()),
+                ..unified_request("subject", 10)
+            });
+        }
+        for request in rejected {
+            assert!(matches!(
+                run_unified_search(&mail.engine, request).await,
+                Err(CommandError::InvalidSearch)
+            ));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn unified_requests_use_the_documented_wire_format() -> Result<(), serde_json::Error> {
+        let request: UnifiedSearchRequest = serde_json::from_str(
+            r#"{"query":"report","limit":25,"unreadOnly":true,"after":"-5.2.7"}"#,
+        )?;
+        assert_eq!(request.limit, 25);
+        assert!(request.unread_only);
+        let cursor =
+            decode_unified_cursor("-5.2.7").map_err(|_| serde::de::Error::custom("cursor"))?;
+        assert_eq!(encode_unified_cursor(cursor), "-5.2.7");
+        let with_account = serde_json::from_str::<UnifiedSearchRequest>(
+            r#"{"accountId":2,"query":"x","limit":25,"unreadOnly":false,"after":null}"#,
+        );
+        assert!(with_account.is_err());
         Ok(())
     }
 
