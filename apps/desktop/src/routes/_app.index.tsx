@@ -12,7 +12,12 @@ import { isMailboxUnavailable } from "../lib/error";
 import { accountsQuery } from "../lib/mail";
 import { mailboxesQuery } from "../lib/mailboxes";
 import { preferencesQuery } from "../lib/preferences";
-import { searchQuery, searchTextFromParam, unreadOnlyFromParam } from "../lib/search";
+import {
+  searchQuery,
+  searchTextFromParam,
+  unifiedSearchQuery,
+  unreadOnlyFromParam,
+} from "../lib/search";
 import { readViewedAccount, rememberViewedAccount, resolveAccountId } from "../lib/viewed-account";
 
 type InboxSearch = {
@@ -84,7 +89,7 @@ export const Route = createFileRoute("/_app/")({
     // beside it wins.
     const named = deps.mailbox !== undefined || deps.folder !== undefined;
     // Under All Accounts the Inbox itself is the merged one.
-    const mergedInbox = deps.q === undefined && !named && showsMergedInbox(accountScope, deps);
+    const mergedInbox = !named && showsMergedInbox(accountScope, deps);
     const unified = named ? undefined : (deps.unified ?? (mergedInbox ? "inbox" : undefined));
     const category = named || unified !== undefined ? undefined : deps.category;
     const folder = deps.mailbox === undefined ? deps.folder : undefined;
@@ -102,11 +107,12 @@ export const Route = createFileRoute("/_app/")({
     }
     const merged = unified !== undefined || category !== undefined;
     let mailAvailable = true;
-    if (deps.q !== undefined && !merged) {
+    if (deps.q !== undefined) {
       // A failed search is explained inside the screen, next to the search box, so
-      // it is only warmed here; the person keeps their query and can edit it.
       await Promise.all([
-        queryClient.prefetchQuery(searchQuery(accountId, deps.q, deps.unread)),
+        merged
+          ? queryClient.prefetchQuery(unifiedSearchQuery(deps.q, deps.unread))
+          : queryClient.prefetchQuery(searchQuery(accountId, deps.q, deps.unread)),
         mailboxes,
       ]);
     } else {
@@ -125,8 +131,7 @@ export const Route = createFileRoute("/_app/")({
       folder,
       category,
       unified,
-      // Search covers one account at a time, so a merged view has none.
-      searchText: merged ? undefined : deps.q,
+      searchText: deps.q,
       unreadOnly: deps.unread,
       // The account's store failed to open: the screen explains it in place, beside the
       // sidebar, instead of replacing the whole workspace with the route error.
