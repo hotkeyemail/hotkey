@@ -1,0 +1,30 @@
+import { expect, mock, test } from "bun:test";
+import { MutationObserver } from "@tanstack/react-query";
+
+const tauriCore = { ...(await import("@tauri-apps/api/core")) };
+let saves = 0;
+mock.module("@tauri-apps/api/core", () => ({
+  ...tauriCore,
+  invoke: async () => {
+    saves++;
+    throw { kind: "nameTaken" };
+  },
+}));
+const { createQueryClient } = await import("../query");
+const { mailKeys } = await import("../mail");
+const { setAccountAppearanceMutation } = await import("./index");
+
+test("a refused appearance edit keeps the acknowledged name and allows retry without a refresh", async () => {
+  const client = createQueryClient();
+  const stored = { name: "Personal", color: "red", icon: "provider" } as const;
+  const snapshot = { accounts: [{ id: 1, appearance: stored }] };
+  client.setQueryData(mailKeys.accountStatus, snapshot);
+  const mutation = new MutationObserver(client, setAccountAppearanceMutation(client));
+  const request = { accountId: 1, appearance: { ...stored, name: "Taken" } };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await expect(mutation.mutate(request)).rejects.toThrow();
+    expect(client.getQueryData(mailKeys.accountStatus)).toEqual(snapshot);
+  }
+  expect(saves).toBe(2);
+  client.clear();
+});

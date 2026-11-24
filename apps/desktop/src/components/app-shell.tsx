@@ -6,15 +6,11 @@ import {
   SidebarHeader,
   TooltipProvider,
 } from "@hotkey/ui";
-import {
-  CircleIcon as Circle,
-  PencilIcon as Pencil,
-  SettingsIcon as Settings,
-  TerminalIcon as Terminal,
-} from "@hotkey/ui/icons";
+import { PencilIcon as Pencil, SettingsIcon as Settings } from "@hotkey/ui/icons";
 import { useQuery } from "@tanstack/react-query";
-import { getRouteApi, Link, Outlet, useLocation, useNavigate } from "@tanstack/react-router";
-import { type CSSProperties, useEffect, useState } from "react";
+import { getRouteApi, Link, Outlet, useLocation } from "@tanstack/react-router";
+import { type CSSProperties, useEffect, useRef, useState } from "react";
+import { resolveScope, showsMergedInbox } from "../lib/account-scope";
 import { useAccountStatus, useAccounts } from "../lib/mail";
 import { appInfoQuery } from "../lib/preferences";
 import { isFirstSync, syncSnapshotQuery, useSetDownloadsPaused, useSyncNow } from "../lib/sync";
@@ -25,12 +21,14 @@ import { SendStatus } from "./composer/send-status";
 import { ConfigFileNotices } from "./config-files";
 import { Dialogs } from "./dialogs";
 import { PerformanceMetrics } from "./performance-metrics";
+import { ResizeHandle } from "./resize-handle";
 import { useShortcuts } from "./shortcuts/provider";
-import { AccountSyncList, SidebarNavigation } from "./sidebar";
+import { AccountSelector, SidebarNavigation, type SidebarView } from "./sidebar";
 import {
   clampSidebarWidth,
   DEFAULT_SIDEBAR_WIDTH,
-  SidebarResizeHandle,
+  MAX_SIDEBAR_WIDTH,
+  MIN_SIDEBAR_WIDTH,
   SidebarToggle,
 } from "./sidebar-controls";
 import { useUiPreferences } from "./ui-preferences";
@@ -41,6 +39,7 @@ const Route = getRouteApi("/_app");
 export function AppShell() {
   const [sidebarHidden, setSidebarHidden] = useState(false);
   const [sidebarWidth, setSidebarWidth] = useState(DEFAULT_SIDEBAR_WIDTH);
+  const shellRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const resize = () => setSidebarWidth((width) => clampSidebarWidth(width));
     resize();
@@ -48,7 +47,7 @@ export function AppShell() {
     return () => window.removeEventListener("resize", resize);
   }, []);
   const toggleSidebar = () => setSidebarHidden((hidden) => !hidden);
-  const { setOverlay, developerMetrics } = useUiPreferences();
+  const { developerMetrics, stored } = useUiPreferences();
   const appInfo = useQuery(appInfoQuery);
   const composer = useComposerControls();
   const { accounts } = useAccounts();
@@ -58,9 +57,12 @@ export function AppShell() {
   const namedAccountId = accounts.some((item) => item.id === search.account)
     ? search.account
     : undefined;
+  const accountIds = accounts.map((item) => item.id);
+  const scope = resolveScope(accountIds, stored.values.lastViewedAccountId);
+  // Without an account in the address, a single-account scope shows that account.
   const shownAccountId = resolveAccountId(
-    accounts.map((item) => item.id),
-    namedAccountId,
+    accountIds,
+    namedAccountId ?? (scope.kind === "account" ? scope.accountId : undefined),
     viewedAccountId,
   );
   const account = accounts.find((item) => item.id === shownAccountId);
@@ -106,23 +108,25 @@ export function AppShell() {
   const inInbox = pathname === "/";
   const inDrafts = pathname === "/drafts";
   // A role or category merged across accounts has no mailbox of its own, so a mailbox or folder in
-  // the address wins.
+  // the address wins. Under All Accounts the Inbox itself lists every account.
   const named = search.mailbox !== undefined || search.folder !== undefined;
-  const unified = inInbox && !named ? search.unified : undefined;
+  const mergedInbox = inInbox && showsMergedInbox(scope, search);
+  const unified =
+    inInbox && !named ? (search.unified ?? (mergedInbox ? "inbox" : undefined)) : undefined;
   const category = inInbox && !named && unified === undefined ? search.category : undefined;
   const folder = search.mailbox === undefined ? search.folder : undefined;
-  const { sidebarLayout } = useUiPreferences();
-  const navigate = useNavigate();
-  const mergedViewInAccountLayout =
-    sidebarLayout === "accounts" && (unified !== undefined || category !== undefined);
-  // Only the grouped layout lists merged views, so leaving it returns to the viewed account.
-  useEffect(() => {
-    if (mergedViewInAccountLayout) {
-      void navigate({ to: "/", search: { account: accountId ?? undefined }, replace: true });
-    }
-  }, [mergedViewInAccountLayout, accountId, navigate]);
+  const view: SidebarView = {
+    accountId,
+    inInbox,
+    inDrafts,
+    mailboxId: search.mailbox,
+    folder,
+    unified,
+    category,
+  };
   return (
     <div
+      ref={shellRef}
       className={`shell ${sidebarHidden ? "sidebar-hidden" : ""}`}
       style={{ "--sidebar-width": `${sidebarWidth}px` } as CSSProperties}
     >
@@ -131,44 +135,35 @@ export function AppShell() {
       </div>
       <div className="sidebar-slot" inert={sidebarHidden} aria-hidden={sidebarHidden}>
         <TooltipProvider delay={300}>
-          <Sidebar id="main-sidebar" style={{ width: sidebarWidth }}>
-            <SidebarResizeHandle width={sidebarWidth} onResize={setSidebarWidth} />
+          <Sidebar id="main-sidebar" style={{ width: "var(--sidebar-width)" }}>
+            <ResizeHandle
+              label="Resize sidebar"
+              controls="main-sidebar"
+              width={sidebarWidth}
+              min={MIN_SIDEBAR_WIDTH}
+              max={MAX_SIDEBAR_WIDTH}
+              defaultWidth={DEFAULT_SIDEBAR_WIDTH}
+              clamp={clampSidebarWidth}
+              preview={(width) =>
+                shellRef.current?.style.setProperty("--sidebar-width", `${width}px`)
+              }
+              onResize={setSidebarWidth}
+            />
             <SidebarHeader>
               <div className="sidebar-chrome" data-tauri-drag-region />
               <Button className="compose-button" onClick={composer.startNewMessage}>
                 <Pencil size={15} />
                 Compose<kbd>{shortcuts.label("compose")}</kbd>
               </Button>
-              <button
-                type="button"
-                className="command-launcher"
-                aria-label="Open command palette"
-                title={`Find and run a command · ${shortcuts.label("commands")}`}
-                onClick={() => setOverlay("commands")}
-              >
-                <Terminal size={15} />
-                <span>Commands</span>
-              </button>
+              <AccountSelector accounts={accounts} scope={scope} />
             </SidebarHeader>
-            <SidebarContent>
-              <SidebarNavigation
-                accounts={accounts}
-                viewedAccount={account}
-                mailboxId={search.mailbox}
-                folder={folder}
-                category={category}
-                unified={unified}
-                inInbox={inInbox}
-                inDrafts={inDrafts}
-              />
+            <SidebarContent className="sidebar-body">
+              <SidebarNavigation accounts={accounts} scope={scope} view={view} />
             </SidebarContent>
             <SidebarFooter className="sidebar-bottom">
               <AttentionIndicator />
-              {sidebarLayout === "grouped" && <AccountSyncList accounts={accounts} />}
               <div className="build-label">
-                <Circle size={7} fill="currentColor" />
-                Hotkey
-                <span>{appInfo.data ? `v${appInfo.data.version}` : null}</span>
+                <span>{appInfo.data ? `${appInfo.data.version} Preview` : null}</span>
                 <UpdateIndicator />
                 <Link
                   to="/settings"

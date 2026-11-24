@@ -65,10 +65,10 @@ fn draft() -> Draft {
 #[tokio::test]
 async fn moving_into_a_label_leaves_the_inbox_and_its_receipt_undoes_it() -> TestResult {
     let provider = Arc::new(FakeProvider::new(Shape::Labels));
-    provider.enable_label_management();
+    provider.enable_folder_management();
     let (test, target) = connected(&provider).await?;
     let engine = &test.engine;
-    let receipts = engine.create_label(ACCOUNT, "Receipts").await?;
+    let receipts = engine.create_folder(ACCOUNT, "Receipts").await?;
 
     let outcome = engine
         .execute(Command {

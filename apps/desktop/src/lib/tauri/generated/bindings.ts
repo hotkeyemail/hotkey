@@ -31,6 +31,8 @@ export const commands = {
 	needsAttention: (options?: InvokeOptions) => typedError<AccountAttention[], CommandError>(__TAURI_INVOKE("needs_attention", undefined, options)),
 	/**  Reads the local database only; it never contacts the provider. */
 	syncSnapshot: (accountId: number, options?: InvokeOptions) => typedError<SyncSnapshot, CommandError>(__TAURI_INVOKE("sync_snapshot", { accountId }, options)),
+	/**  Counts of the account's stored mail, for the account details. Reads the local database only. */
+	accountStats: (accountId: number, options?: InvokeOptions) => typedError<AccountStats, CommandError>(__TAURI_INVOKE("account_stats", { accountId }, options)),
 	/**  Asks the account's worker to check for mail now instead of waiting. */
 	syncAccountNow: (accountId: number, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("sync_account_now", { accountId }, options)),
 	/**
@@ -48,6 +50,10 @@ export const commands = {
 	disconnectAccount: (accountId: number, options?: InvokeOptions) => typedError<RemoteRevocation, AccountError>(__TAURI_INVOKE("disconnect_account", { accountId }, options)),
 	/**  Permanently removes the account. Destructive: the UI must confirm first. */
 	removeAccount: (accountId: number, options?: InvokeOptions) => typedError<RemoteRevocation, AccountError>(__TAURI_INVOKE("remove_account", { accountId }, options)),
+	/**  Replaces an account's name, color and icon. */
+	setAccountAppearance: (accountId: number, appearance: AccountAppearanceRequest, options?: InvokeOptions) => typedError<null, AccountError>(__TAURI_INVOKE("set_account_appearance", { accountId, appearance }, options)),
+	/**  Stores the person's order of accounts: every connected account once, first first. */
+	reorderAccounts: (order: number[], options?: InvokeOptions) => typedError<null, AccountError>(__TAURI_INVOKE("reorder_accounts", { order }, options)),
 	/**  Empty round trip: measures transport overhead without accessing mail. */
 	bridgePing: (options?: InvokeOptions) => __TAURI_INVOKE<void>("bridge_ping", undefined, options),
 	desktopSettings: (options?: InvokeOptions) => typedError<DesktopSettings_Serialize, IntegrationError>(__TAURI_INVOKE("desktop_settings", undefined, options)),
@@ -122,11 +128,11 @@ export const commands = {
 	removeDraftAttachment: (accountId: number, draftId: string, attachmentId: string, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("remove_draft_attachment", { accountId, draftId, attachmentId }, options)),
 	mailboxes: (accountId: number, options?: InvokeOptions) => typedError<Mailbox_Serialize[], CommandError>(__TAURI_INVOKE("mailboxes", { accountId }, options)),
 	mailboxPage: (request: MailboxPageRequest, options?: InvokeOptions) => typedError<Page_Serialize, CommandError>(__TAURI_INVOKE("mailbox_page", { request }, options)),
-	/**  Creates a label and returns its mailbox ID. */
-	createLabel: (request: CreateLabelRequest, options?: InvokeOptions) => typedError<number, CommandError>(__TAURI_INVOKE("create_label", { request }, options)),
-	renameLabel: (request: RenameLabelRequest, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("rename_label", { request }, options)),
-	/**  Deletes a label. The messages that carried it are kept. */
-	deleteLabel: (accountId: number, mailboxId: number, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("delete_label", { accountId, mailboxId }, options)),
+	/**  Creates a folder and returns its mailbox ID. */
+	createFolder: (request: CreateFolderRequest, options?: InvokeOptions) => typedError<number, CommandError>(__TAURI_INVOKE("create_folder", { request }, options)),
+	renameFolder: (request: RenameFolderRequest, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("rename_folder", { request }, options)),
+	/**  Deletes a folder. Its messages are kept. */
+	deleteFolder: (accountId: number, mailboxId: number, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("delete_folder", { accountId, mailboxId }, options)),
 	organizeMessage: (request: OrganizeRequest, options?: InvokeOptions) => typedError<OrganizeOutcome, CommandError>(__TAURI_INVOKE("organize_message", { request }, options)),
 	mailOutbox: (accountId: number, before: string | null, options?: InvokeOptions) => typedError<OutboxPage_Serialize, CommandError>(__TAURI_INVOKE("mail_outbox", { accountId, before }, options)),
 	resolveMailOperation: (accountId: number, operationId: string, resolution: OutboxResolution, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("resolve_mail_operation", { accountId, operationId, resolution }, options)),
@@ -182,15 +188,10 @@ export const commands = {
 	loadPreferences: (options?: InvokeOptions) => __TAURI_INVOKE<PreferencesState_Serialize>("load_preferences", undefined, options),
 	savePreferences: (preferences: Preferences_Deserialize, baseline: Preferences_Deserialize, options?: InvokeOptions) => typedError<null, PreferencesError>(__TAURI_INVOKE("save_preferences", { preferences, baseline }, options)),
 	/**
-	 *  Records the account the person is viewing, so the next launch starts there. An
-	 *  account the engine does not know is refused.
+	 *  Records which account the sidebar is filtered to (`None` is All Accounts), so the next
+	 *  launch starts there. An account the engine does not know is refused.
 	 */
 	setLastViewedAccount: (accountId: number | null, options?: InvokeOptions) => typedError<null, PreferencesError>(__TAURI_INVOKE("set_last_viewed_account", { accountId }, options)),
-	/**
-	 *  Remembers whether an account's sidebar section is folded. An account the engine does
-	 *  not know is refused, except to unfold it, so a removed account's entry can be cleared.
-	 */
-	setAccountCollapsed: (accountId: number, collapsed: boolean, options?: InvokeOptions) => typedError<null, PreferencesError>(__TAURI_INVOKE("set_account_collapsed", { accountId, collapsed }, options)),
 	/**
 	 *  Takes in any edit made to `config.toml` or `shortcuts.toml` since they were last
 	 *  looked at. Cheap when nothing changed: it compares each file's modified time and size.
@@ -201,8 +202,6 @@ export const commands = {
 	 *  This is how a person gets out of a file Hotkey cannot use without editing it by hand.
 	 */
 	resetConfigFile: (file: ConfigFileKind, options?: InvokeOptions) => typedError<null, ConfigFileError>(__TAURI_INVOKE("reset_config_file", { file }, options)),
-	/**  Remembers which of an account's labels the person shows or hides. */
-	setLabelVisibility: (accountId: number, changes: LabelVisibilityChange_Deserialize[], options?: InvokeOptions) => typedError<null, PreferencesError>(__TAURI_INVOKE("set_label_visibility", { accountId, changes }, options)),
 	/**  Remembers whether a folder of an account's label tree is open. */
 	setFolderExpanded: (accountId: number, path: string, expanded: boolean, options?: InvokeOptions) => typedError<null, PreferencesError>(__TAURI_INVOKE("set_folder_expanded", { accountId, path, expanded }, options)),
 	searchMail: (request: SearchRequest_Deserialize, options?: InvokeOptions) => typedError<SearchResponse_Serialize, CommandError>(__TAURI_INVOKE("search_mail", { request }, options)),
@@ -233,6 +232,20 @@ export const events = {
 /* Types */
 export type Account = Account_Serialize | Account_Deserialize;
 
+/**  How the person sees an account. The name is the person's own text: no `Debug`. */
+export type AccountAppearance = {
+	name: string,
+	color: AccountColor,
+	icon: AccountIcon,
+};
+
+/**  The person's edit of an account's appearance. The name is their own text: no `Debug`. */
+export type AccountAppearanceRequest = {
+	name: string,
+	color: AccountColor,
+	icon: AccountIcon,
+};
+
 /**  Work of one account that is stuck until the person decides. */
 export type AccountAttention = {
 	accountId: number,
@@ -244,7 +257,29 @@ export type AccountAttention = {
 	uncertainMessages: number,
 };
 
-export type AccountError = { kind: "accountNotFound" } | { kind: "identityMismatch" } | { kind: "authorizationDenied" } | { kind: "authorizationTimedOut" } | { kind: "authorizationCancelled" } | { kind: "providerUnavailable" } | { kind: "providerFailed" } | { kind: "credentialStoreUnavailable" } | { kind: "storageUnavailable" };
+/**  A swatch from the fixed account palette. */
+export type AccountColor = "red" | "blue" | "green" | "orange" | "purple" | "teal" | "pink" | "yellow" | "indigo" | "gray";
+
+export type AccountError = { kind: "accountNotFound" } | { kind: "identityMismatch" } | { kind: "authorizationDenied" } | { kind: "authorizationTimedOut" } | { kind: "authorizationCancelled" } | { kind: "providerUnavailable" } | { kind: "providerFailed" } | { kind: "credentialStoreUnavailable" } | { kind: "storageUnavailable" } | 
+/**  The account name is empty, too long or has control characters. */
+{ kind: "nameInvalid" } | 
+/**  Another account already has this name. */
+{ kind: "nameTaken" } | 
+/**  The order did not list every connected account exactly once. */
+{ kind: "orderInvalid" } | { kind: "uncertainMessages" };
+
+/**  The provider's logo, or one icon of the curated set. */
+export type AccountIcon = "provider" | "briefcase" | "home" | "heart" | "star" | "user" | "users" | "building" | "graduation" | "shopping" | "code" | "game" | "music" | "camera" | "plane" | "car" | "book" | "coffee" | "rocket" | "shield" | "globe" | "wallet" | "gift" | "leaf" | "bolt";
+
+/**  What an account's stored mail adds up to. */
+export type AccountStats = {
+	/**  Messages stored on this device. */
+	received: number,
+	/**  Messages in the Sent mailbox. */
+	sent: number,
+	/**  Messages the provider's spam filter put in Spam. */
+	spamCaught: number,
+};
 
 export type AccountStatus = AccountStatus_Serialize | AccountStatus_Deserialize;
 
@@ -261,6 +296,12 @@ export type AccountStatus_Deserialize = {
 	 */
 	lastSyncedAt?: string | null,
 	remoteRevocationPending: boolean,
+	appearance: AccountAppearance,
+	/**
+	 *  Unix milliseconds of the first connection, as a string to preserve the integer;
+	 *  `null` for accounts connected before it was recorded.
+	 */
+	connectedAt?: string | null,
 };
 
 export type AccountStatus_Serialize = {
@@ -276,6 +317,12 @@ export type AccountStatus_Serialize = {
 	 */
 	lastSyncedAt: string | null,
 	remoteRevocationPending: boolean,
+	appearance: AccountAppearance,
+	/**
+	 *  Unix milliseconds of the first connection, as a string to preserve the integer;
+	 *  `null` for accounts connected before it was recorded.
+	 */
+	connectedAt: string | null,
 };
 
 export type Account_Deserialize = {
@@ -288,12 +335,14 @@ export type Account_Deserialize = {
 	 *  A message can carry several labels at once, and can be starred or labelled.
 	 *  Folder providers keep each message in exactly one folder.
 	 */
-	supportsLabels: boolean,
+	supportsStars: boolean,
 	/**
 	 *  Why the account's mail cannot be read or saved, when its database could not
 	 *  be opened (a failed migration above all). `null` when it works.
 	 */
 	storageIssue?: StorageIssue | null,
+	/**  The person's name, color and icon for the account. */
+	appearance: AccountAppearance,
 };
 
 export type Account_Serialize = {
@@ -306,12 +355,14 @@ export type Account_Serialize = {
 	 *  A message can carry several labels at once, and can be starred or labelled.
 	 *  Folder providers keep each message in exactly one folder.
 	 */
-	supportsLabels: boolean,
+	supportsStars: boolean,
 	/**
 	 *  Why the account's mail cannot be read or saved, when its database could not
 	 *  be opened (a failed migration above all). `null` when it works.
 	 */
 	storageIssue: StorageIssue | null,
+	/**  The person's name, color and icon for the account. */
+	appearance: AccountAppearance,
 };
 
 export type AddDraftAttachmentRequest = {
@@ -374,7 +425,7 @@ export type CommandError = { kind: "invalidPage" } |
 /**  The provider could not be reached for a change that cannot wait in the queue. */
 { kind: "providerUnreachable" } | 
 /**  A label name or label the provider or the engine will not accept. */
-{ kind: "labelRejected" } | 
+{ kind: "folderRejected" } | 
 /**  The message has no complete raw copy to export. */
 { kind: "rawCopyUnavailable" } | { kind: "attachmentNotFound" } | 
 /**  The attachment is larger than the limit for one file. */
@@ -597,8 +648,8 @@ export type Conversation_Serialize = {
 	latest: Message_Serialize,
 };
 
-/**  A label name is the person's own text: no `Debug`. */
-export type CreateLabelRequest = {
+/**  A folder name is the person's own text: no `Debug`. */
+export type CreateFolderRequest = {
 	accountId: number,
 	name: string,
 };
@@ -733,28 +784,6 @@ export type InboxRequest = {
 export type IntegrationError = { kind: "installedAppRequired" } | { kind: "startupUnavailable" } | { kind: "startupUpdateFailed" } | { kind: "startupUnconfirmed" } | { kind: "notificationSettingsUnavailable" } | { kind: "testNotificationFailed" } | { kind: "alertLimitReached" } | 
 /**  The address is not a web link, so it is not handed to the system. */
 { kind: "linkNotOpenable" } | { kind: "browserUnavailable" };
-
-/**  A person's choice to show or hide one label, against the default rule. */
-export type LabelVisibility = {
-	accountId: number,
-	mailboxId: number,
-	shown: boolean,
-};
-
-/**  One label's show or hide choice. `None` returns it to the default rule. */
-export type LabelVisibilityChange = LabelVisibilityChange_Serialize | LabelVisibilityChange_Deserialize;
-
-/**  One label's show or hide choice. `None` returns it to the default rule. */
-export type LabelVisibilityChange_Deserialize = {
-	mailboxId: number,
-	shown?: boolean | null,
-};
-
-/**  One label's show or hide choice. `None` returns it to the default rule. */
-export type LabelVisibilityChange_Serialize = {
-	mailboxId: number,
-	shown: boolean | null,
-};
 
 /**
  *  What the three lanes of the request budget have done: the person's own work,
@@ -1143,22 +1172,10 @@ export type Preferences_Deserialize = {
 	mailNotifications?: boolean,
 	/**  Download verified official updates silently; installation always requires consent. */
 	automaticUpdateDownloads?: boolean,
-	sidebarLayout?: SidebarLayout,
 	undoWindowSeconds?: number,
 	pollIntervalSeconds?: number,
 	uncertainRecheckSeconds?: number,
 	draftPushDelaySeconds?: number,
-	/**
-	 *  Accounts whose sidebar section is folded, sorted. Machine-local state, never in
-	 *  `config.toml`: only folding or unfolding a section changes it, and saving the
-	 *  settings never does.
-	 */
-	collapsedAccounts?: number[],
-	/**
-	 *  Labels the person chose to show or hide against the default rule.
-	 *  Machine-local state, never in `config.toml`.
-	 */
-	labelVisibility?: LabelVisibility[],
 	/**  Open folders of the label tree. Machine-local state, never in `config.toml`. */
 	expandedFolders?: ExpandedFolder[],
 	/**
@@ -1198,22 +1215,10 @@ export type Preferences_Serialize = {
 	mailNotifications: boolean,
 	/**  Download verified official updates silently; installation always requires consent. */
 	automaticUpdateDownloads: boolean,
-	sidebarLayout: SidebarLayout,
 	undoWindowSeconds: number,
 	pollIntervalSeconds: number,
 	uncertainRecheckSeconds: number,
 	draftPushDelaySeconds: number,
-	/**
-	 *  Accounts whose sidebar section is folded, sorted. Machine-local state, never in
-	 *  `config.toml`: only folding or unfolding a section changes it, and saving the
-	 *  settings never does.
-	 */
-	collapsedAccounts: number[],
-	/**
-	 *  Labels the person chose to show or hide against the default rule.
-	 *  Machine-local state, never in `config.toml`.
-	 */
-	labelVisibility: LabelVisibility[],
 	/**  Open folders of the label tree. Machine-local state, never in `config.toml`. */
 	expandedFolders: ExpandedFolder[],
 	/**
@@ -1234,7 +1239,7 @@ export type RemoteRevocation = "notNeeded" | "revoked" |
 /**  The provider could not be told; the grant may remain active there. */
 "failed";
 
-export type RenameLabelRequest = {
+export type RenameFolderRequest = {
 	accountId: number,
 	mailboxId: number,
 	name: string,
@@ -1377,8 +1382,12 @@ export type SenderLogoRequest = {
 export type ShortcutCommandId = "exitSettings" | "listTop" | "toggleSidebar" | "commands" | "compose" | "settings" | "shortcuts" | "inbox" | "goStarred" | "goSent" | "goDrafts" | "goTrash" | "goSpam" | 
 /**  Moves to the next connected account, wrapping after the last. */
 "switchAccount" | 
-/**  Opens the label picker for the open message. */
-"openLabels" | 
+/**  Shows the mail of every account together. */
+"showAllAccounts" | 
+/**  Shows one account's mail: the first, second and so on in the person's order. */
+"showAccount1" | "showAccount2" | "showAccount3" | "showAccount4" | "showAccount5" | "showAccount6" | "showAccount7" | "showAccount8" | "showAccount9" | 
+/**  Opens the folder picker for the open message. */
+"moveToFolder" | 
 /**  Focuses the search box. */
 "search" | "next" | "previous" | "first" | "last" | "reply" | "replyAll" | "forward" | "star" | "archive" | "trash" | 
 /**  Reports the selected message as spam, or, in Spam, marks it as not spam. */
@@ -1462,9 +1471,6 @@ export type ShortcutsState_Serialize = {
 	config: ShortcutConfig_Serialize,
 	file: ConfigFileStatus_Serialize,
 };
-
-/**  How the sidebar lists mail: one section per account, or every account's folders merged. */
-export type SidebarLayout = "accounts" | "grouped";
 
 export type StatusSnapshot = StatusSnapshot_Serialize | StatusSnapshot_Deserialize;
 

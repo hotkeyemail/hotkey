@@ -1,14 +1,14 @@
 import { type QueryClient, queryOptions, useQuery } from "@tanstack/react-query";
 import { preferencesQuery } from "../preferences";
-import { commands } from "../tauri/generated/bindings";
 
 /**
  * The account most recently viewed, so that opening the Inbox without naming an account returns
  * to the one the person was using instead of always the first.
  *
  * The query cache holds it for the session and the address still names the account whenever the
- * person picks one. Rust keeps no default account, but it does remember the last account viewed
- * (in the preference store), so the next launch opens where the person left off.
+ * person picks one. It is not the sidebar's scope: viewing a folder of one account while the
+ * sidebar lists every account does not change what the sidebar lists (see `lib/account-scope`).
+ * The account Rust remembers as the scope is the fallback after a launch.
  */
 const viewedAccountQuery = queryOptions<number | null>({
   queryKey: ["viewed-account"],
@@ -20,17 +20,12 @@ const viewedAccountQuery = queryOptions<number | null>({
   gcTime: Number.POSITIVE_INFINITY,
 });
 
+/**
+ * Records the account a view resolved to for this session. Written every time, because the value
+ * read back may come from the stored scope, which choosing All Accounts clears.
+ */
 export function rememberViewedAccount(queryClient: QueryClient, accountId: number): void {
-  if (readViewedAccount(queryClient) === accountId) {
-    return;
-  }
   queryClient.setQueryData(viewedAccountQuery.queryKey, accountId);
-  queryClient.setQueryData(preferencesQuery.queryKey, (state) =>
-    state ? { ...state, values: { ...state.values, lastViewedAccountId: accountId } } : state,
-  );
-  // A convenience, not a change the person is waiting on: if Rust cannot store it, the next
-  // launch opens the first account.
-  void commands.setLastViewedAccount(accountId).catch(() => undefined);
 }
 
 /** The account viewed in this session, else the one Rust remembered from the last launch. */

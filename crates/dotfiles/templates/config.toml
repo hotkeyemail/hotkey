@@ -12,7 +12,6 @@ version = 1
 theme = "system"            # "system", "light" or "dark"
 compact = false             # a denser message list
 animations = true           # interface movement; the system's reduced-motion setting still wins
-sidebarLayout = "accounts"  # "accounts" (a section per account) or "grouped" (folders merged across accounts)
 
 # Messages
 remoteImages = true         # load remote images in messages

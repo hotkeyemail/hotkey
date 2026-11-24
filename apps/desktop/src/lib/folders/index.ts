@@ -1,6 +1,5 @@
 import type {
   ExpandedFolder,
-  LabelVisibility,
   Mailbox_Serialize as Mailbox,
   MailboxCategory,
   MailboxStarColor,
@@ -67,7 +66,7 @@ export function folderEntries(accountId: number, mailboxes: readonly Mailbox[]):
         target: { mailbox: mailbox.id },
         mailbox,
       });
-    } else if (isFolderCandidate(mailbox)) {
+    } else if (isBookkeeping(mailbox)) {
       entries.push({
         key: `${accountId}:mailbox:${mailbox.id}`,
         accountId,
@@ -152,61 +151,31 @@ export function hasBracketSegment(name: string): boolean {
   return pathSegments(name).some(isBracketSegment);
 }
 
-/** The person's own labels, including the ones that are hidden. Provider bookkeeping is not. */
-export function isOwnLabel(mailbox: Mailbox): boolean {
-  return mailbox.role === null && mailbox.kind.kind === "label";
-}
-
 /**
- * A mailbox the person can show or hide: their own labels, the categories that get a folder,
- * and the importance and chat labels. Colored stars and the Primary tab never are folders.
+ * A provider bookkeeping mailbox the command palette can still open though the sidebar does not
+ * list it: a category tab, Important or Chat. Colored stars are handled apart.
  */
-export function isFolderCandidate(mailbox: Mailbox): boolean {
-  if (mailbox.role !== null) {
-    return false;
-  }
+function isBookkeeping(mailbox: Mailbox): boolean {
   switch (mailbox.kind.kind) {
-    case "label":
     case "important":
     case "chat":
       return true;
     case "category":
       return folderCategoryOf(mailbox) !== undefined;
-    case "star":
-      return false;
-  }
-}
-
-/** Shown unless it is a bracketed namespace or a label the provider adds on its own account. */
-export function isShownByDefault(mailbox: Mailbox): boolean {
-  switch (mailbox.kind.kind) {
     case "label":
-      return !hasBracketSegment(mailbox.name);
-    case "category":
-      return true;
-    case "important":
-    case "chat":
     case "star":
       return false;
   }
 }
 
-/** One account's show or hide choices, by mailbox ID. */
-export type VisibilityChoices = ReadonlyMap<number, boolean>;
-
-export const noChoices: VisibilityChoices = new Map();
-
-export function visibilityChoices(
-  choices: readonly LabelVisibility[],
-  accountId: number,
-): VisibilityChoices {
-  return new Map(
-    choices.filter((choice) => choice.accountId === accountId).map((c) => [c.mailboxId, c.shown]),
-  );
+/** A folder the person made and can see: their own, not in a tool's bracketed namespace. */
+export function isUserFolder(mailbox: Mailbox): boolean {
+  return isOwnLabel(mailbox) && !hasBracketSegment(mailbox.name);
 }
 
-export function isShown(mailbox: Mailbox, choices: VisibilityChoices): boolean {
-  return isFolderCandidate(mailbox) && (choices.get(mailbox.id) ?? isShownByDefault(mailbox));
+/** The person's own labels, including a tool's bracketed ones. Provider bookkeeping is not. */
+export function isOwnLabel(mailbox: Mailbox): boolean {
+  return mailbox.role === null && mailbox.kind.kind === "label";
 }
 
 /** Compares names the way providers do: ignoring case, with numbers in order. */
@@ -265,14 +234,13 @@ export function buildFolderTree(labels: readonly Mailbox[]): FolderNode[] {
   return sorted(roots.values());
 }
 
-/** The folders of the account's shown labels. */
-export function folderTree(
-  mailboxes: readonly Mailbox[],
-  choices: VisibilityChoices,
-): FolderNode[] {
-  return buildFolderTree(
-    mailboxes.filter((mailbox) => isOwnLabel(mailbox) && isShown(mailbox, choices)),
-  );
+/**
+ * The folders the person made: their own labels, except names with a bracketed segment such as
+ * `[Superhuman]/AI/Respond`, which a tool made for itself. The provider's own bookkeeping
+ * (categories, stars, importance, chat) is not a folder.
+ */
+export function folderTree(mailboxes: readonly Mailbox[]): FolderNode[] {
+  return buildFolderTree(mailboxes.filter(isUserFolder));
 }
 
 /** A folder and every folder below it, parents first. */
@@ -303,55 +271,14 @@ export function folderTarget(node: FolderNode): FolderTarget {
   return node.mailbox ? { mailbox: node.mailbox.id } : { folder: node.path };
 }
 
-/** The shown categories and importance or chat labels, categories first in Gmail's tab order. */
-export function systemFolders(
-  mailboxes: readonly Mailbox[],
-  choices: VisibilityChoices,
-): Mailbox[] {
-  const shown = mailboxes.filter((mailbox) => !isOwnLabel(mailbox) && isShown(mailbox, choices));
-  const rank = (mailbox: Mailbox): number => {
-    const category = folderCategoryOf(mailbox);
-    return category ? folderCategories.indexOf(category) : folderCategories.length;
-  };
-  return shown.sort((first, second) => rank(first) - rank(second) || first.id - second.id);
-}
-
-/**
- * The inbox categories to list when every account's mail is merged: those some account has and
- * shows, in Gmail's tab order.
- */
-export function mergedCategories(
-  accounts: readonly { accountId: number; mailboxes: readonly Mailbox[] }[],
-  visibility: readonly LabelVisibility[],
-): FolderCategory[] {
-  const present = new Set<FolderCategory>();
-  for (const { accountId, mailboxes } of accounts) {
-    const choices = visibilityChoices(visibility, accountId);
-    for (const mailbox of systemFolders(mailboxes, choices)) {
-      const category = folderCategoryOf(mailbox);
-      if (category) {
-        present.add(category);
-      }
-    }
-  }
-  return folderCategories.filter((category) => present.has(category));
-}
-
-/** The labels that are not shown, for Settings: bracketed namespaces and what the person hid. */
-export function hiddenLabels(mailboxes: readonly Mailbox[], choices: VisibilityChoices): Mailbox[] {
+/** The person's folders for the folder picker, by full path. */
+export function pickerFolders(mailboxes: readonly Mailbox[]): Mailbox[] {
   return mailboxes
-    .filter((mailbox) => isFolderCandidate(mailbox) && !isShown(mailbox, choices))
+    .filter(isUserFolder)
     .sort((first, second) => compareNames(first.name, second.name));
 }
 
-/** The person's own labels and shown folders for the label picker, by full path. */
-export function pickerLabels(mailboxes: readonly Mailbox[], choices: VisibilityChoices): Mailbox[] {
-  return mailboxes
-    .filter((mailbox) => isOwnLabel(mailbox) && isShown(mailbox, choices))
-    .sort((first, second) => compareNames(first.name, second.name));
-}
-
-/** The title of a system folder: the category's tab name, or the label's own name. */
+/** The title of a provider bookkeeping mailbox: the category's tab name, or the label's name. */
 export function systemFolderTitle(mailbox: Mailbox): string {
   const category = folderCategoryOf(mailbox);
   if (category) {

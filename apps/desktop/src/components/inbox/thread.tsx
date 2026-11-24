@@ -56,7 +56,14 @@ export function ThreadView({ accountId, threadId, subject }: ThreadViewProps) {
   return (
     <article className="message-content">
       <h1 data-selectable>{subject}</h1>
-      {thread.isPending && <p role="status">Loading the conversation…</p>}
+      {thread.isPending && (
+        <>
+          <p role="status" className="sr-only">
+            Loading the conversation…
+          </p>
+          <div className="thread-placeholder" aria-hidden="true" />
+        </>
+      )}
       {thread.isError && (
         <div role="alert">
           <p>{describeError(thread.error)}</p>
@@ -65,9 +72,9 @@ export function ThreadView({ accountId, threadId, subject }: ThreadViewProps) {
           </Button>
         </div>
       )}
-      {messages.length > 1 && (
-        <p className="thread-summary">{`${messages.length} messages in this conversation`}</p>
-      )}
+      <p className="thread-summary">
+        {messages.length > 1 ? `${messages.length} messages in this conversation` : null}
+      </p>
       <ol className="thread-messages">
         {messages.map((message) => (
           <ThreadMessage
@@ -95,6 +102,11 @@ function ThreadMessage({ accountId, message, expanded, toggle }: ThreadMessagePr
   const received = messageTime(message.receivedAt, "full");
   const address = senderAddress(message.sender);
   const preview = bodyPreview(message.body);
+  // A message open from the start appears at once; one the person opens later fades in.
+  const openFromStart = useRef(expanded);
+  if (!expanded) {
+    openFromStart.current = false;
+  }
   return (
     <li className="thread-message" data-unread={message.unread}>
       <button
@@ -115,7 +127,7 @@ function ThreadMessage({ accountId, message, expanded, toggle }: ThreadMessagePr
         {received && <time dateTime={received.dateTime}>{received.label}</time>}
       </button>
       {expanded && (
-        <>
+        <div className="thread-message-body" data-fade={!openFromStart.current}>
           <Recipients to={message.to} cc={message.cc} />
           <MessageBody accountId={accountId} message={message} />
           <MessageAttachments
@@ -123,7 +135,7 @@ function ThreadMessage({ accountId, message, expanded, toggle }: ThreadMessagePr
             messageId={message.id}
             ready={message.bodyComplete}
           />
-        </>
+        </div>
       )}
     </li>
   );

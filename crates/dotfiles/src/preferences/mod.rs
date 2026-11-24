@@ -51,34 +51,10 @@ impl UpdateChannel {
     }
 }
 
-/// How the sidebar lists mail: one section per account, or every account's folders merged.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
-#[serde(rename_all = "camelCase")]
-pub enum SidebarLayout {
-    #[default]
-    Accounts,
-    Grouped,
-}
-
-/// The most collapsed accounts remembered; a person has far fewer, and the cap keeps
-/// the file bounded.
-pub const MAX_COLLAPSED_ACCOUNTS: usize = 64;
-/// The most label visibility overrides and remembered open folders kept.
-pub const MAX_LABEL_OVERRIDES: usize = 1024;
+/// The most remembered open folders kept.
 pub const MAX_EXPANDED_FOLDERS: usize = 512;
 /// The longest remembered folder path, in bytes.
 pub const MAX_FOLDER_PATH_BYTES: usize = 1024;
-
-/// A person's choice to show or hide one label, against the default rule.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct LabelVisibility {
-    pub account_id: u32,
-    pub mailbox_id: u32,
-    pub shown: bool,
-}
 
 /// A folder of an account's label tree the person left open.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -164,22 +140,10 @@ pub struct Preferences {
     pub mail_notifications: bool,
     /// Download verified official updates silently; installation always requires consent.
     pub automatic_update_downloads: bool,
-    pub sidebar_layout: SidebarLayout,
     pub undo_window_seconds: u32,
     pub poll_interval_seconds: u32,
     pub uncertain_recheck_seconds: u32,
     pub draft_push_delay_seconds: u32,
-    /// Accounts whose sidebar section is folded, sorted. Machine-local state, never in
-    /// `config.toml`: only folding or unfolding a section changes it, and saving the
-    /// settings never does.
-    #[serde(deserialize_with = "ignore_machine_state")]
-    #[cfg_attr(feature = "specta", specta(type = Vec<u32>))]
-    pub collapsed_accounts: Vec<u32>,
-    /// Labels the person chose to show or hide against the default rule.
-    /// Machine-local state, never in `config.toml`.
-    #[serde(deserialize_with = "ignore_machine_state")]
-    #[cfg_attr(feature = "specta", specta(type = Vec<LabelVisibility>))]
-    pub label_visibility: Vec<LabelVisibility>,
     /// Open folders of the label tree. Machine-local state, never in `config.toml`.
     #[serde(deserialize_with = "ignore_machine_state")]
     #[cfg_attr(feature = "specta", specta(type = Vec<ExpandedFolder>))]
@@ -248,10 +212,6 @@ const KEYS: &[Entry] = &[
         kind: Kind::Value,
     },
     Entry {
-        key: "sidebarLayout",
-        kind: Kind::Value,
-    },
-    Entry {
         key: "undoWindowSeconds",
         kind: Kind::Value,
     },
@@ -292,13 +252,10 @@ impl Default for Preferences {
             sender_logos: true,
             mail_notifications: false,
             automatic_update_downloads: true,
-            sidebar_layout: SidebarLayout::default(),
             undo_window_seconds: DEFAULT_UNDO_WINDOW_SECONDS,
             poll_interval_seconds: DEFAULT_POLL_INTERVAL_SECONDS,
             uncertain_recheck_seconds: DEFAULT_UNCERTAIN_RECHECK_SECONDS,
             draft_push_delay_seconds: DEFAULT_DRAFT_PUSH_DELAY_SECONDS,
-            collapsed_accounts: Vec::new(),
-            label_visibility: Vec::new(),
             expanded_folders: Vec::new(),
             last_viewed_account_id: None,
         }
@@ -338,14 +295,6 @@ impl Preferences {
                 limits
                     .draft_push_delay
                     .contains(self.draft_push_delay_seconds),
-            ),
-            (
-                "collapsedAccounts",
-                self.collapsed_accounts.len() <= MAX_COLLAPSED_ACCOUNTS,
-            ),
-            (
-                "labelVisibility",
-                self.label_visibility.len() <= MAX_LABEL_OVERRIDES,
             ),
             (
                 "expandedFolders",
@@ -391,12 +340,7 @@ mod tests {
     use crate::document;
 
     /// The keys that `state.json` holds instead of `config.toml`.
-    const STATE_KEYS: [&str; 4] = [
-        "collapsedAccounts",
-        "expandedFolders",
-        "labelVisibility",
-        "lastViewedAccountId",
-    ];
+    const STATE_KEYS: [&str; 2] = ["expandedFolders", "lastViewedAccountId"];
 
     #[test]
     fn defaults_are_valid() {
@@ -409,7 +353,7 @@ mod tests {
     #[test]
     fn settings_outside_their_limits_are_rejected_by_key() {
         let limits = PreferenceLimits::current();
-        let invalid_edits: [InvalidEdit; 9] = [
+        let invalid_edits: [InvalidEdit; 8] = [
             ("undoWindowSeconds", |p, l| {
                 p.undo_window_seconds = l.undo_window.max + 1;
             }),
@@ -430,9 +374,6 @@ mod tests {
             }),
             ("pollIntervalSeconds", |p, _| p.poll_interval_seconds = 0),
             ("version", |p, _| p.version = 2),
-            ("collapsedAccounts", |p, _| {
-                p.collapsed_accounts = (0..=MAX_COLLAPSED_ACCOUNTS as u32).collect();
-            }),
         ];
         for (key, edit) in invalid_edits {
             let mut preferences = Preferences::default();

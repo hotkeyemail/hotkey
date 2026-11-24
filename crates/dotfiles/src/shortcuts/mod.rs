@@ -64,8 +64,20 @@ shortcut_commands! {
     GoSpam = "goSpam",
     /// Moves to the next connected account, wrapping after the last.
     SwitchAccount = "switchAccount",
-    /// Opens the label picker for the open message.
-    OpenLabels = "openLabels",
+    /// Shows the mail of every account together.
+    ShowAllAccounts = "showAllAccounts",
+    /// Shows one account's mail: the first, second and so on in the person's order.
+    ShowAccount1 = "showAccount1",
+    ShowAccount2 = "showAccount2",
+    ShowAccount3 = "showAccount3",
+    ShowAccount4 = "showAccount4",
+    ShowAccount5 = "showAccount5",
+    ShowAccount6 = "showAccount6",
+    ShowAccount7 = "showAccount7",
+    ShowAccount8 = "showAccount8",
+    ShowAccount9 = "showAccount9",
+    /// Opens the folder picker for the open message.
+    MoveToFolder = "moveToFolder",
     /// Focuses the search box.
     Search = "search",
     Next = "next",

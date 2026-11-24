@@ -27,6 +27,17 @@ pub(crate) use sending::now_ms;
 pub use settings::SyncSettings;
 pub(crate) use worker::Worker;
 
+/// How much mail an account holds on this device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AccountStats {
+    /// Every message stored, whatever its mailbox.
+    pub received: u32,
+    /// Messages in the Sent mailbox.
+    pub sent: u32,
+    /// Messages the provider's spam filter put in Spam.
+    pub spam_caught: u32,
+}
+
 use std::sync::Arc;
 
 use crate::provider::MailProvider;
@@ -125,6 +136,20 @@ impl Engine {
     pub async fn stored_message_count(&self, account: AccountId) -> Result<u32, Error> {
         let store = self.find_account(account)?.store_or_unavailable()?;
         Ok(store.stored_message_count().await?)
+    }
+
+    /// What the account's stored mail adds up to, for a summary the person can enjoy. The counts
+    /// are of mail on this device, so they are lower bounds until the history has downloaded.
+    ///
+    /// # Errors
+    /// Returns an error if the account or local mail storage is unavailable.
+    pub async fn account_stats(&self, account: AccountId) -> Result<AccountStats, Error> {
+        let store = self.find_account(account)?.store_or_unavailable()?;
+        Ok(AccountStats {
+            received: store.stored_message_count().await?,
+            sent: store.role_message_count("sent").await?,
+            spam_caught: store.role_message_count("spam").await?,
+        })
     }
 
     /// Pauses recent and historical downloads between passes. Incremental

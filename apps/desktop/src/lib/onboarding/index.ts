@@ -155,6 +155,14 @@ function lastAttemptOf(state: SignInState): number {
   }
 }
 
+/**
+ * Whether a sign-in result belongs to the attempt still on screen. A result for a cancelled or
+ * superseded attempt, or one arriving after another attempt connected, is ignored.
+ */
+export function isCurrentAttempt(state: SignInState, attempt: number): boolean {
+  return state.phase === "signing-in" && state.attempt === attempt;
+}
+
 export function signInReducer(state: SignInState, event: SignInEvent): SignInState {
   switch (event.type) {
     case "select": {

@@ -13,8 +13,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use hotkey_engine::notification::NotificationChannel;
 use hotkey_engine::provider::{
-    ApplyResult, Changes, ChangesPage, ListedPage, MailProvider, PriorityPage, ProviderError,
-    ProviderFuture, RemoteDelta, RemoteMailbox, RemoteOperation, RemoteState,
+    ApplyResult, Changes, ChangesPage, FolderDeletion, FolderRelocation, ListedPage, MailProvider,
+    PriorityPage, ProviderError, ProviderFuture, RemoteDelta, RemoteMailbox, RemoteOperation,
+    RemoteState,
 };
 use hotkey_engine::{Capabilities, RemoteLocation, Role};
 
@@ -84,7 +85,7 @@ struct State {
     draft_saves: u32,
     deleted_drafts: Vec<String>,
     labels_enabled: bool,
-    /// Labels created through `create_label`, as (reference, name).
+    /// Labels created through `create_folder`, as (reference, name).
     custom_labels: Vec<(String, String)>,
     next_label: u32,
 }
@@ -124,6 +125,8 @@ pub struct FakeProvider {
     pub shape: Shape,
     state: Mutex<State>,
     block_requests: AtomicBool,
+    /// A folder provider whose server has no Archive mailbox.
+    omit_archive: AtomicBool,
     /// Notification channels `open_notification_channel` hands out, in order. With
     /// none left the provider has no channel.
     channels: Mutex<Vec<Box<dyn NotificationChannel>>>,
@@ -183,6 +186,7 @@ impl FakeProvider {
             shape,
             state: Mutex::new(State::default()),
             block_requests: AtomicBool::new(false),
+            omit_archive: AtomicBool::new(false),
             channels: Mutex::new(Vec::new()),
         }
     }
@@ -380,7 +384,7 @@ impl FakeProvider {
         self.with_state(|state| state.lookups)
     }
 
-    pub fn enable_label_management(&self) {
+    pub fn enable_folder_management(&self) {
         self.with_state(|state| state.labels_enabled = true);
     }
 
@@ -446,6 +450,11 @@ impl FakeProvider {
         self.with_state(|state| state.priority_threads = Some(threads));
     }
 
+    /// Makes a folder provider list no Archive mailbox, like a server that has none yet.
+    pub fn omit_archive(&self) {
+        self.omit_archive.store(true, Ordering::SeqCst);
+    }
+
     pub fn block_requests(&self) {
         self.block_requests.store(true, Ordering::SeqCst);
     }
@@ -500,11 +509,11 @@ impl MailProvider for FakeProvider {
         self.with_state(|state| state.sending_enabled)
     }
 
-    fn supports_label_management(&self) -> bool {
+    fn supports_folder_management(&self) -> bool {
         self.with_state(|state| state.labels_enabled)
     }
 
-    fn create_label<'a>(&'a self, name: &'a str) -> ProviderFuture<'a, RemoteMailbox> {
+    fn create_folder<'a>(&'a self, name: &'a str) -> ProviderFuture<'a, RemoteMailbox> {
         Box::pin(async move {
             self.begin_request()?;
             self.with_state(|state| {
@@ -531,7 +540,7 @@ impl MailProvider for FakeProvider {
         })
     }
 
-    fn rename_label<'a>(&'a self, reference: &'a str, name: &'a str) -> ProviderFuture<'a, ()> {
+    fn rename_folder<'a>(&'a self, reference: &'a str, name: &'a str) -> ProviderFuture<'a, ()> {
         Box::pin(async move {
             self.begin_request()?;
             self.with_state(|state| {
@@ -546,18 +555,49 @@ impl MailProvider for FakeProvider {
         })
     }
 
-    fn delete_label<'a>(&'a self, reference: &'a str) -> ProviderFuture<'a, ()> {
+    fn delete_folder<'a>(&'a self, reference: &'a str) -> ProviderFuture<'a, FolderDeletion> {
         Box::pin(async move {
             self.begin_request()?;
             self.with_state(|state| {
                 state
                     .custom_labels
                     .retain(|(existing, _)| existing != reference);
-                // Like Gmail, deleting a label only takes it off the messages.
+                let mut relocated = Vec::new();
                 for message in &mut state.messages {
-                    message.mailboxes.retain(|label| label != reference);
+                    if message.mailboxes.iter().any(|label| label == reference) {
+                        let old_scope = self.scope_of(&message.mailboxes);
+                        message.mailboxes.retain(|label| label != reference);
+                        // A folder provider moves mail to Archive; a label provider removes
+                        // only the label. Both changes must be visible to saved cursors.
+                        if self.shape == Shape::Folders {
+                            message.mailboxes.push("Archive".to_owned());
+                        }
+                        let new_scope = self.scope_of(&message.mailboxes);
+                        if self.shape == Shape::Folders {
+                            relocated.push(FolderRelocation {
+                                previous: RemoteLocation {
+                                    scope: old_scope.clone(),
+                                    reference: message.reference.clone(),
+                                },
+                                locations: vec![RemoteLocation {
+                                    scope: new_scope.clone(),
+                                    reference: message.reference.clone(),
+                                }],
+                            });
+                        }
+                        state.version += 1;
+                        let version = state.version;
+                        if old_scope != new_scope {
+                            state
+                                .log
+                                .push((version, old_scope, message.reference.clone(), true));
+                        }
+                        state
+                            .log
+                            .push((version, new_scope, message.reference.clone(), false));
+                    }
                 }
-                Ok(())
+                Ok(FolderDeletion { relocated })
             })
         })
     }
@@ -791,11 +831,24 @@ impl MailProvider for FakeProvider {
                     }
                     mailboxes
                 }
-                Shape::Folders => vec![
-                    mailbox("INBOX", Some(Role::Inbox)),
-                    mailbox("Archive", Some(Role::Archive)),
-                    mailbox("Trash", Some(Role::Trash)),
-                ],
+                Shape::Folders => {
+                    let mut mailboxes = vec![
+                        mailbox("INBOX", Some(Role::Inbox)),
+                        mailbox("Archive", Some(Role::Archive)),
+                        mailbox("Trash", Some(Role::Trash)),
+                    ];
+                    if self.omit_archive.load(Ordering::SeqCst) {
+                        mailboxes.retain(|candidate| candidate.reference != "Archive");
+                    }
+                    let custom = self.with_state(|state| state.custom_labels.clone());
+                    mailboxes.extend(custom.into_iter().map(|(reference, name)| RemoteMailbox {
+                        reference,
+                        name,
+                        role: None,
+                        ..RemoteMailbox::default()
+                    }));
+                    mailboxes
+                }
             })
         })
     }
@@ -806,7 +859,19 @@ impl MailProvider for FakeProvider {
             Ok(match self.shape {
                 Shape::Labels => vec![ALL_SCOPE.to_owned()],
                 Shape::Folders => {
-                    vec!["INBOX".to_owned(), "Archive".to_owned(), "Trash".to_owned()]
+                    let mut scopes =
+                        vec!["INBOX".to_owned(), "Archive".to_owned(), "Trash".to_owned()];
+                    if self.omit_archive.load(Ordering::SeqCst) {
+                        scopes.retain(|scope| scope != "Archive");
+                    }
+                    scopes.extend(self.with_state(|state| {
+                        state
+                            .custom_labels
+                            .iter()
+                            .map(|(reference, _)| reference.clone())
+                            .collect::<Vec<_>>()
+                    }));
+                    scopes
                 }
             })
         })

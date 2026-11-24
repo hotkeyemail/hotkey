@@ -10,7 +10,7 @@ mod conversations;
 mod desktop_integration;
 mod developer;
 mod drafts;
-mod labels;
+mod folder_management;
 mod mailboxes;
 mod message;
 mod organize;
@@ -43,12 +43,15 @@ pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             account_management::unsent_work,
             attention::needs_attention,
             sync_control::sync_snapshot,
+            sync_control::account_stats,
             sync_control::sync_account_now,
             sync_control::set_downloads_paused,
             account_management::connect_account,
             account_management::cancel_connect_account,
             account_management::disconnect_account,
             account_management::remove_account,
+            account_management::set_account_appearance,
+            account_management::reorder_accounts,
             developer::bridge_ping,
             desktop_integration::desktop_settings,
             desktop_integration::set_launch_at_login,
@@ -82,9 +85,9 @@ pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             attachments::remove_draft_attachment,
             mailboxes::mailboxes,
             mailboxes::mailbox_page,
-            labels::create_label,
-            labels::rename_label,
-            labels::delete_label,
+            folder_management::create_folder,
+            folder_management::rename_folder,
+            folder_management::delete_folder,
             organize::organize_message,
             outbox::mail_outbox,
             outbox::resolve_mail_operation,
@@ -104,10 +107,8 @@ pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             preference_storage::load_preferences,
             preference_storage::save_preferences,
             preference_storage::set_last_viewed_account,
-            preference_storage::set_account_collapsed,
             config_files::reload_config,
             config_files::reset_config_file,
-            preference_storage::set_label_visibility,
             preference_storage::set_folder_expanded,
             search::search_mail,
             search::rebuild_search_index,

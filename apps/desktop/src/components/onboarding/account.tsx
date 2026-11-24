@@ -2,15 +2,25 @@ import { Button, Spinner } from "@hotkey/ui";
 import {
   CheckIcon as Check,
   ChevronRightIcon as ChevronRight,
+  GoogleIcon,
+  MailIcon,
+  MicrosoftIcon,
   ShieldCheckIcon as ShieldCheck,
 } from "@hotkey/ui/icons";
+import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { type RefObject, useEffect, useReducer, useRef } from "react";
+import { type RefObject, useEffect, useReducer, useRef, useState } from "react";
 import { describeError } from "../../lib/error";
-import { cancelConnectAccount, useConnectAccount } from "../../lib/mail";
+import {
+  accountsQuery,
+  cancelConnectAccount,
+  useAccounts,
+  useConnectAccount,
+} from "../../lib/mail";
 import {
   findSignInProvider,
   initialSignInState,
+  isCurrentAttempt,
   nextStep,
   type SignInProvider,
   type SignInProviderId,
@@ -18,6 +28,7 @@ import {
   signInProviders,
   signInReducer,
 } from "../../lib/onboarding";
+import { NameAccountStep } from "./name-account";
 import { StepFrame } from "./step-frame";
 import { useAutofocus } from "./use-autofocus";
 
@@ -32,6 +43,13 @@ export function AccountStep() {
   const [state, dispatch] = useReducer(signInReducer, initialSignInState);
   const connectAccount = useConnectAccount();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const { accounts } = useAccounts();
+  // The account just connected, until the person has chosen how it looks.
+  const [naming, setNaming] = useState<number | null>(null);
+  // The latest state, so a sign-in that resolves late can tell whether it still counts.
+  const latestState = useRef(state);
+  latestState.current = state;
 
   const selectProvider = (provider: SignInProviderId) => {
     // The reducer decides whether this starts a sign-in and numbers the attempt;
@@ -42,8 +60,16 @@ export function AccountStep() {
     }
     dispatch({ type: "select", provider });
     const { attempt } = started;
+    const known = new Set(queryClient.getQueryData(accountsQuery.queryKey)?.map((a) => a.id));
     connectAccount.mutateAsync(null).then(
-      () => dispatch({ type: "succeeded", attempt }),
+      (accountId) => {
+        // Only the attempt still on screen connects and is named; any other result is ignored.
+        const current = isCurrentAttempt(latestState.current, attempt);
+        dispatch({ type: "succeeded", attempt });
+        if (current && !known.has(accountId)) {
+          setNaming(accountId);
+        }
+      },
       (error: unknown) => dispatch({ type: "failed", attempt, message: describeError(error) }),
     );
   };
@@ -65,6 +91,11 @@ export function AccountStep() {
   useChooserKeys(state, selectProvider);
 
   const { onBack, backLabel } = backBehaviorFor(state, cancel);
+  const namingAccount = accounts.find((account) => account.id === naming);
+
+  if (namingAccount) {
+    return <NameAccountStep account={namingAccount} onDone={() => setNaming(null)} />;
+  }
 
   return (
     <StepFrame
@@ -175,9 +206,7 @@ function ProviderList({ onSelect }: { onSelect: (provider: SignInProviderId) => 
             disabled={!provider.available}
             onClick={() => onSelect(provider.id)}
           >
-            <span className="onboarding-monogram" aria-hidden="true">
-              {provider.name[0]}
-            </span>
+            <ProviderMark provider={provider} />
             <span className="onboarding-provider-text">
               <strong>{provider.name}</strong>
               <small>{provider.summary}</small>
@@ -188,6 +217,17 @@ function ProviderList({ onSelect }: { onSelect: (provider: SignInProviderId) => 
         </li>
       ))}
     </ul>
+  );
+}
+
+/** The provider's own mark in the framed square the cards share. */
+function ProviderMark({ provider }: { provider: SignInProvider }) {
+  const Icon =
+    provider.id === "gmail" ? GoogleIcon : provider.id === "outlook" ? MicrosoftIcon : MailIcon;
+  return (
+    <span className="onboarding-monogram" aria-hidden="true">
+      <Icon size={18} />
+    </span>
   );
 }
 
@@ -210,9 +250,7 @@ function SignInProgress({ provider }: { provider: SignInProvider }) {
 function SignInFailure({ provider, message }: { provider: SignInProvider; message: string }) {
   return (
     <div className="onboarding-connected" role="alert">
-      <span className="onboarding-monogram" aria-hidden="true">
-        {provider.name[0]}
-      </span>
+      <ProviderMark provider={provider} />
       <div>
         <h2>{provider.name} was not connected</h2>
         <p>{message}</p>

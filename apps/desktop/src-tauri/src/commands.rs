@@ -15,10 +15,12 @@ pub struct Account {
     can_organize: bool,
     /// A message can carry several labels at once, and can be starred or labelled.
     /// Folder providers keep each message in exactly one folder.
-    supports_labels: bool,
+    supports_stars: bool,
     /// Why the account's mail cannot be read or saved, when its database could not
     /// be opened (a failed migration above all). `null` when it works.
     storage_issue: Option<crate::storage_events::StorageIssue>,
+    /// The person's name, color and icon for the account.
+    appearance: crate::account_management::AccountAppearance,
 }
 
 /// Which page to read. Cursors are opaque strings that Rust returned with an
@@ -181,7 +183,7 @@ pub enum CommandError {
     /// The provider could not be reached for a change that cannot wait in the queue.
     ProviderUnreachable,
     /// A label name or label the provider or the engine will not accept.
-    LabelRejected,
+    FolderRejected,
     /// The message has no complete raw copy to export.
     RawCopyUnavailable,
     AttachmentNotFound,
@@ -212,7 +214,7 @@ impl From<hotkey_engine::Error> for CommandError {
             hotkey_engine::Error::SendUnavailable => Self::SendUnavailable,
             hotkey_engine::Error::MessageTooLarge => Self::MessageTooLarge,
             hotkey_engine::Error::ProviderUnavailable => Self::ProviderUnreachable,
-            hotkey_engine::Error::LabelRejected => Self::LabelRejected,
+            hotkey_engine::Error::FolderRejected => Self::FolderRejected,
             hotkey_engine::Error::RawCopyUnavailable => Self::RawCopyUnavailable,
             hotkey_engine::Error::AttachmentNotFound => Self::AttachmentNotFound,
             hotkey_engine::Error::AttachmentTooLarge => Self::AttachmentTooLarge,
@@ -230,21 +232,33 @@ pub async fn accounts(
     mail: tauri::State<'_, Arc<MailRuntime>>,
 ) -> Result<Vec<Account>, CommandError> {
     let engine = mail.engine();
-    Ok(engine
+    // Accounts come in the person's order. The hub lists every connected account, and the
+    // engine opens exactly those, so an account without a presentation cannot occur; it is
+    // skipped rather than invented.
+    let presentations = mail.accounts().status().snapshot().presentations;
+    let mut by_id: std::collections::BTreeMap<_, _> = engine
         .accounts()
         .into_iter()
-        .map(|account| Account {
-            id: account.id.0,
-            label: account.label,
-            provider_label: account.provider_label,
-            can_read_inbox: account.capabilities.read_inbox,
-            can_organize: account.capabilities.organize,
-            supports_labels: account.capabilities.multi_membership,
-            storage_issue: engine
-                .storage_problem(account.id)
-                .ok()
-                .flatten()
-                .map(Into::into),
+        .map(|account| (account.id, account))
+        .collect();
+    Ok(presentations
+        .iter()
+        .filter_map(|presentation| {
+            let account = by_id.remove(&presentation.id)?;
+            Some(Account {
+                id: account.id.0,
+                label: account.label,
+                provider_label: account.provider_label,
+                can_read_inbox: account.capabilities.read_inbox,
+                can_organize: account.capabilities.organize,
+                supports_stars: account.capabilities.multi_membership,
+                storage_issue: engine
+                    .storage_problem(account.id)
+                    .ok()
+                    .flatten()
+                    .map(Into::into),
+                appearance: (&presentation.appearance).into(),
+            })
         })
         .collect())
 }

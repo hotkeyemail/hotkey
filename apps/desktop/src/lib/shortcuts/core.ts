@@ -33,6 +33,37 @@ function composerFormatting(id: CommandId, title: string): Command {
     hideFromPalette: true,
   };
 }
+/** Show the first to the ninth account in the person's order. */
+export const accountCommandIds = [
+  "showAccount1",
+  "showAccount2",
+  "showAccount3",
+  "showAccount4",
+  "showAccount5",
+  "showAccount6",
+  "showAccount7",
+  "showAccount8",
+  "showAccount9",
+] as const satisfies readonly CommandId[];
+
+const accountCommands: Command[] = accountCommandIds.map((id, index) => ({
+  id,
+  title: `Show account ${index + 1}`,
+  aliases: ["account", "switch account"],
+  contexts: ["global"],
+  repeat: false,
+}));
+
+function isAccountCommand(id: CommandId): boolean {
+  return id === "showAllAccounts" || accountNumberOf(id) !== undefined;
+}
+
+/** The account number a command shows, 1 to 9, or `undefined` for any other command. */
+export function accountNumberOf(id: CommandId): number | undefined {
+  const index = (accountCommandIds as readonly CommandId[]).indexOf(id);
+  return index === -1 ? undefined : index + 1;
+}
+
 export const catalog: Command[] = [
   { id: "toggleSidebar", title: "Toggle sidebar", contexts: ["global"], repeat: false },
   {
@@ -79,9 +110,17 @@ export const catalog: Command[] = [
     repeat: false,
   },
   {
-    id: "openLabels",
-    title: "Label message",
-    aliases: ["labels", "folder", "move"],
+    id: "showAllAccounts",
+    title: "Show all accounts",
+    aliases: ["all inboxes", "every account"],
+    contexts: ["global"],
+    repeat: false,
+  },
+  ...accountCommands,
+  {
+    id: "moveToFolder",
+    title: "Move to folder",
+    aliases: ["folder", "move", "label"],
     contexts: ["inbox"],
     repeat: false,
   },
@@ -169,7 +208,11 @@ export const actionCatalog: PaletteAction[] = [
 ];
 
 /** Shared context eligibility; search ranking is stable and never records usage. */
-export function paletteActions(context: Context, query: string): PaletteAction[] {
+export function paletteActions(
+  context: Context,
+  query: string,
+  titles: Partial<Record<ActionId, string>> = {},
+): PaletteAction[] {
   const search = query.trim().toLowerCase();
   const words = search.split(/\s+/);
   function rank(action: PaletteAction): number {
@@ -190,9 +233,14 @@ export function paletteActions(context: Context, query: string): PaletteAction[]
       if (action.id === "commands" || action.hideFromPalette || !applicable(action, context)) {
         return false;
       }
-      const text = [action.title, ...(action.aliases ?? [])].join(" ").toLowerCase();
+      // The catalog title stays searchable under a custom one: "account 2" still finds a
+      // numbered account command the person named "Work".
+      const text = [titles[action.id] ?? "", action.title, ...(action.aliases ?? [])]
+        .join(" ")
+        .toLowerCase();
       return words.every((word) => text.includes(word));
     })
+    .map((action) => ({ ...action, title: titles[action.id] ?? action.title }))
     .sort((left, right) => {
       if (search) {
         return rank(left) - rank(right);
@@ -213,6 +261,17 @@ const common: Partial<Record<CommandId, string[]>> = {
   send: ["Mod+Enter"],
   syncNow: ["Mod+Shift+s"],
   switchAccount: ["Mod+Shift+o"],
+  // Physical digit keys: Option+digit types symbols on a Mac, so these never resolve in text.
+  showAllAccounts: ["Alt+0"],
+  showAccount1: ["Alt+1"],
+  showAccount2: ["Alt+2"],
+  showAccount3: ["Alt+3"],
+  showAccount4: ["Alt+4"],
+  showAccount5: ["Alt+5"],
+  showAccount6: ["Alt+6"],
+  showAccount7: ["Alt+7"],
+  showAccount8: ["Alt+8"],
+  showAccount9: ["Alt+9"],
   // Bulleted lists, numbered lists and quotes ship unbound: Shift+digit is encoded as
   // the produced character, which differs between keyboard layouts. Users can still
   // bind them in settings.
@@ -235,7 +294,7 @@ export const presetBindings: Record<Preset, Partial<Record<CommandId, string[]>>
     goDrafts: ["g d"],
     goTrash: ["g #"],
     goSpam: ["g !"],
-    openLabels: ["l"],
+    moveToFolder: ["v"],
     search: ["/"],
     next: ["j", "ArrowDown"],
     previous: ["k", "ArrowUp"],
@@ -258,7 +317,7 @@ export const presetBindings: Record<Preset, Partial<Record<CommandId, string[]>>
     goDrafts: ["g d"],
     goTrash: ["g #"],
     goSpam: ["g !"],
-    openLabels: ["l"],
+    moveToFolder: ["v"],
     search: ["/"],
     next: ["j", "ArrowDown"],
     previous: ["k", "ArrowUp"],
@@ -282,7 +341,7 @@ export const presetBindings: Record<Preset, Partial<Record<CommandId, string[]>>
     goDrafts: [],
     goTrash: [],
     goSpam: [],
-    openLabels: [],
+    moveToFolder: [],
     search: [],
     next: ["Ctrl+]", "ArrowDown"],
     previous: ["Ctrl+[", "ArrowUp"],
@@ -433,6 +492,11 @@ export function bindingProblem(binding: string, command: Command): string | null
   if (binding === "Mod+i" && command.id === "toggleItalic") {
     return null;
   }
+  // Account numbers use the physical digit key (see `eventStroke`) and never resolve in
+  // editable fields, where Option+digit types a symbol.
+  if (/^Alt\+[0-9]$/.test(binding) && isAccountCommand(command.id)) {
+    return null;
+  }
   for (const stroke of binding.split(" ")) {
     const key = stroke.split("+").at(-1) ?? missingValue();
     if (["Tab", "Escape", "Space", "Backspace"].includes(key)) {
@@ -503,7 +567,7 @@ export function configurationIssues(config: Config): string[] {
 type KeyEvent = Pick<
   KeyboardEvent,
   "key" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey" | "isComposing"
-> & { getModifierState?: (key: string) => boolean };
+> & { code?: string } & { getModifierState?: (key: string) => boolean };
 /** Character identity follows the active layout. Shift punctuation is represented by its produced character. */
 export function eventStroke(event: KeyEvent, mac: boolean): string | null {
   if (
@@ -530,7 +594,11 @@ export function eventStroke(event: KeyEvent, mac: boolean): string | null {
     return null;
   }
   if (event.altKey) {
-    return null;
+    // Only Option or Alt with a digit, read from the physical key because the layout types a
+    // symbol. Every other Option combination stays with text input.
+    const digit = /^Digit([0-9])$/.exec(event.code ?? "")?.[1];
+    const bare = !event.metaKey && !event.ctrlKey && !event.shiftKey;
+    return digit !== undefined && bare ? `Alt+${digit}` : null;
   }
   if (event.shiftKey && (event.key.length !== 1 || /\p{L}/u.test(event.key))) {
     parts.push("Shift");
@@ -623,6 +691,7 @@ export class Resolver {
                   (step) =>
                     step.includes("Mod+") ||
                     step.includes("Ctrl+") ||
+                    /^Alt\+[0-9]$/.test(step) ||
                     (step.split("+").at(-1) ?? missingValue()).length > 1,
                 ))
             );

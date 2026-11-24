@@ -24,7 +24,7 @@ use std::{
 };
 
 use hotkey_engine::{
-    AccountId, AccountProfile, Capabilities, Engine, SyncEvent, SyncSettings,
+    AccountId, AccountProfile, Capabilities, Engine, OutgoingState, SyncEvent, SyncSettings,
     account::{Connection, Recovery, RemoteRevocation, StoredAuthentication, recover},
 };
 use tokio::sync::{Mutex, watch};
@@ -36,7 +36,10 @@ use super::{
     provider::{AuthorizationRequest, AuthorizedAccount, IdentityProvider},
     status::StatusHub,
 };
-use crate::persistence::{AccountRecord, Persistence};
+use crate::{
+    appearance::AccountAppearance,
+    persistence::{AccountRecord, Persistence},
+};
 
 #[derive(Debug, Clone, Copy)]
 pub struct LifecycleConfig {
@@ -125,7 +128,7 @@ impl AccountLifecycle {
                 Recovery::CredentialsUnavailable => self.status.show(&record, true),
                 Recovery::FinalizeSetup => {
                     self.persistence
-                        .mark_authenticated(record.id, &record.email)
+                        .mark_authenticated(record.id, &record.email, unix_milliseconds())
                         .await?;
                     self.show_stored(record.id).await?;
                 }
@@ -389,7 +392,9 @@ impl AccountLifecycle {
         };
 
         // The acknowledgment: only now is the account reported as connected.
-        self.persistence.mark_authenticated(id, &email).await?;
+        self.persistence
+            .mark_authenticated(id, &email, unix_milliseconds())
+            .await?;
         let record = self.show_stored(id).await?;
         self.open_mail(&record).await;
         if self.config.start_workers {
@@ -485,11 +490,39 @@ impl AccountLifecycle {
     ///
     /// # Errors
     /// The account is kept if its credentials cannot be deleted, so they are not
-    /// orphaned in the credential store.
+    /// orphaned in the credential store. Returns `UncertainMessages` while delivery
+    /// is uncertain, or `StorageUnavailable` if delivery state cannot be checked.
     pub async fn remove(&self, id: AccountId) -> Result<RemoteRevocation, LifecycleError> {
         self.attempts.cancel(AttemptTarget::Existing(id));
         let credentials = {
             let _commit = self.commit.lock().await;
+            let record = self.acknowledged_account(id).await?;
+            // Stop delivery before inspecting authoritative storage: a worker must not
+            // create an uncertain send between this check and deleting the account.
+            self.engine.stop_sync(id).await;
+            let deliveries = self.engine.outgoing(id).await;
+            let failure = match deliveries {
+                Ok(entries)
+                    if entries.iter().any(|entry| {
+                        matches!(
+                            entry.state,
+                            OutgoingState::Sending | OutgoingState::Uncertain
+                        )
+                    }) =>
+                {
+                    Some(LifecycleError::UncertainMessages)
+                }
+                Ok(_) => None,
+                Err(_) => Some(LifecycleError::StorageUnavailable),
+            };
+            if let Some(failure) = failure {
+                if self.config.start_workers
+                    && record.authentication == StoredAuthentication::Authenticated
+                {
+                    self.start_mail_sync(id).await;
+                }
+                return Err(failure);
+            }
             let (credentials, _) = self.disconnect_local(id).await?;
             self.persistence.delete_account(id).await?;
             self.status.hide(id);
@@ -521,6 +554,39 @@ impl AccountLifecycle {
             .set_authentication(id, StoredAuthentication::ReconnectRequired)
             .await?;
         self.show_stored(id).await?;
+        Ok(())
+    }
+
+    /// Replaces an account's name, color and icon.
+    ///
+    /// # Errors
+    /// Returns `UnknownAccount`, `NameTaken` when another account has the name, or
+    /// `StorageUnavailable`.
+    pub async fn set_appearance(
+        &self,
+        id: AccountId,
+        appearance: &AccountAppearance,
+    ) -> Result<(), LifecycleError> {
+        let _commit = self.commit.lock().await;
+        self.acknowledged_account(id).await?;
+        self.persistence.update_appearance(id, appearance).await?;
+        self.status.refresh(&self.acknowledged_account(id).await?);
+        Ok(())
+    }
+
+    /// Stores the person's order of accounts. `order` lists every connected account
+    /// exactly once, first account first.
+    ///
+    /// # Errors
+    /// Returns `OrderInvalid` when `order` omits, repeats or invents an account.
+    pub async fn reorder(&self, order: &[AccountId]) -> Result<(), LifecycleError> {
+        let _commit = self.commit.lock().await;
+        self.persistence.reorder_accounts(order).await?;
+        for record in self.persistence.accounts().await? {
+            if record.authentication != StoredAuthentication::Pending {
+                self.status.refresh(&record);
+            }
+        }
         Ok(())
     }
 

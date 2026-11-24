@@ -27,6 +27,10 @@ pub enum StorageError {
     DuplicateIdentity,
     /// The account no longer exists.
     NotFound,
+    /// Another account already has this name.
+    NameTaken,
+    /// A requested order did not list every account exactly once.
+    InvalidOrder,
 }
 
 impl fmt::Display for StorageError {
@@ -36,6 +40,8 @@ impl fmt::Display for StorageError {
             Self::Corrupt => "local storage holds an unrecognized value",
             Self::DuplicateIdentity => "an account with this identity already exists",
             Self::NotFound => "account not found",
+            Self::NameTaken => "another account already has this name",
+            Self::InvalidOrder => "the account order does not list every account once",
         })
     }
 }
@@ -44,7 +50,11 @@ impl Error for StorageError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::Unavailable(source) => Some(source.as_ref()),
-            Self::Corrupt | Self::DuplicateIdentity | Self::NotFound => None,
+            Self::Corrupt
+            | Self::DuplicateIdentity
+            | Self::NotFound
+            | Self::NameTaken
+            | Self::InvalidOrder => None,
         }
     }
 }

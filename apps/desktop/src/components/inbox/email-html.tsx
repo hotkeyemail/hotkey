@@ -164,7 +164,8 @@ export function EmailHtml({
 <style>${FRAME_BASE_STYLE}</style>
 </head><body>${html}<script>${FRAME_SCRIPT}</script></body></html>`;
   const frame = useRef<HTMLIFrameElement>(null);
-  const [height, setHeight] = useState(240);
+  // A placeholder height until the frame reports its real one.
+  const [height, setHeight] = useState<number | null>(null);
   const openLink = useRef(onOpenLink);
   openLink.current = onOpenLink;
   useEffect(() => {
@@ -192,7 +193,7 @@ export function EmailHtml({
   return (
     <iframe
       ref={frame}
-      style={{ height }}
+      style={{ height: height ?? 240 }}
       key={`${remoteImages}:${remoteStyles}`}
       title="Email content"
       sandbox="allow-scripts"

@@ -1,14 +1,21 @@
-import { Button } from "@hotkey/ui";
+import { Button, Input } from "@hotkey/ui";
 import {
   InboxIcon,
   SearchIcon as Search,
   StarIcon as Star,
   CloseIcon as X,
 } from "@hotkey/ui/icons";
+import type { AccountScope } from "../../lib/account-scope";
 import type { ListEntry, Listing } from "../../lib/conversations";
 import { describeSearchCoverage, MAX_SEARCH_TEXT_LENGTH, useSearchDraft } from "../../lib/search";
-import type { MailboxStarColor } from "../../lib/tauri/generated/bindings";
+import type {
+  Account,
+  AccountAppearance,
+  MailboxStarColor,
+} from "../../lib/tauri/generated/bindings";
+import { AccountDot } from "../account-mark";
 import { useShortcuts } from "../shortcuts/provider";
+import { MailboxHeading } from "./heading";
 import { messageTime, senderName } from "./presentation";
 import { useLoadOlderNearEnd } from "./use-load-older-near-end";
 
@@ -19,12 +26,16 @@ type MailboxProps = {
   page: Listing;
   /** The mailbox's name: "Inbox", "Starred", a label's own name. */
   title: string;
+  accounts: Account[];
+  scope: AccountScope;
   account: { label: string } | undefined;
   /** One row per conversation. */
   entries: ListEntry[];
   selected: ListEntry | undefined;
   /** Names the account of a row. Given only where rows of several accounts are mixed. */
   accountLabelFor?: (accountId: number) => string | undefined;
+  /** The color and icon of a row's account, drawn as a dot beside its name. */
+  accountAppearanceFor?: (accountId: number) => AccountAppearance | undefined;
   /** The color of a row's star, when the message carries a colored star. */
   starColorFor?: (entry: ListEntry) => MailboxStarColor | undefined;
   /** Why search is unavailable in this view, if it is. */
@@ -42,7 +53,6 @@ type MailboxProps = {
   retry: () => void;
   /** Rust lists and counts only unread messages. */
   unreadOnly: boolean;
-  setUnreadOnly: (value: boolean) => void;
   /**
    * Loads the next older conversations. Absent while there are none, or a load is running or
    * failed.
@@ -52,14 +62,19 @@ type MailboxProps = {
   showMoreResults: () => void;
   setSelectedKey: (key: string) => void;
   searchRef: React.RefObject<HTMLInputElement | null>;
+  /** The drag edge that resizes the list. */
+  resizeHandle: React.ReactNode;
 };
 export function Mailbox({
   page,
   title,
+  accounts,
+  scope,
   account,
   entries,
   selected,
   accountLabelFor,
+  accountAppearanceFor,
   starColorFor,
   searchUnavailable,
   searchText,
@@ -69,11 +84,11 @@ export function Mailbox({
   loadError,
   retry,
   unreadOnly,
-  setUnreadOnly,
   loadOlder,
   showMoreResults,
   setSelectedKey,
   searchRef,
+  resizeHandle,
 }: MailboxProps) {
   const shortcuts = useShortcuts();
   const older = useLoadOlderNearEnd(loadOlder, entries.length);
@@ -90,39 +105,22 @@ export function Mailbox({
   });
   return (
     <section className="mailbox" aria-label={title}>
+      {resizeHandle}
       <header className="mailbox-heading" data-tauri-drag-region="deep">
-        <div>
-          <h1>{title}</h1>
-          <span className="mailbox-count">{countLabel}</span>
-        </div>
+        <MailboxHeading title={title} count={countLabel} accounts={accounts} scope={scope} />
         <p className="sr-only">{account?.label ?? "Your workspace"}</p>
       </header>
-      <div className="mailbox-controls">
-        <div role="toolbar" className="filter-tabs" aria-label="Message filters">
-          <button
-            type="button"
-            aria-pressed={!unreadOnly}
-            className={!unreadOnly ? "active" : ""}
-            onClick={() => setUnreadOnly(false)}
-          >
-            All mail
-          </button>
-          <button
-            type="button"
-            aria-pressed={unreadOnly}
-            className={unreadOnly ? "active" : ""}
-            onClick={() => setUnreadOnly(true)}
-          >
-            Unread
-          </button>
-        </div>
-      </div>
       <search className="page-filter">
         <Search size={14} />
-        <input
+        <Input
           ref={searchRef}
           type="search"
+          className="h-12 border-0 bg-transparent pr-14 pl-12 text-xs shadow-none focus-visible:ring-1 focus-visible:ring-inset md:text-xs dark:bg-transparent [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden"
           aria-label="Search mail"
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="off"
+          spellCheck={false}
           placeholder="Search mail…"
           maxLength={MAX_SEARCH_TEXT_LENGTH}
           disabled={searchUnavailable !== undefined}
@@ -212,6 +210,7 @@ export function Mailbox({
               key={entry.key}
               entry={entry}
               accountLabel={accountLabelFor?.(entry.accountId)}
+              accountAppearance={accountAppearanceFor?.(entry.accountId)}
               starColor={starColorFor?.(entry)}
               selected={entry.key === selected?.key}
               select={setSelectedKey}
@@ -219,13 +218,6 @@ export function Mailbox({
           ))}
         </div>
       )}
-      <footer className="list-status">
-        <span>
-          {searchActive
-            ? `${page.entries.length} found in downloaded mail`
-            : `${page.entries.length.toLocaleString()} of ${page.total.toLocaleString()} conversations in local ${title}${unreadOnly ? " · unread" : ""}`}
-        </span>
-      </footer>
     </section>
   );
 }
@@ -234,6 +226,7 @@ type MessageRowProps = {
   entry: ListEntry;
   /** The account's name, when rows of several accounts share the list. */
   accountLabel: string | undefined;
+  accountAppearance: AccountAppearance | undefined;
   /** The color of the message's star; a plain star when absent. */
   starColor: MailboxStarColor | undefined;
   selected: boolean;
@@ -245,7 +238,14 @@ type MessageRowProps = {
  * so the unread, starred and message-count states are spoken as words rather than shown only
  * as a dot, an icon and a number. The row shows the conversation's newest message.
  */
-function MessageRow({ entry, accountLabel, starColor, selected, select }: MessageRowProps) {
+function MessageRow({
+  entry,
+  accountLabel,
+  accountAppearance,
+  starColor,
+  selected,
+  select,
+}: MessageRowProps) {
   const item = entry.message;
   const unread = entry.unreadCount > 0;
   function selectFromKeyboard(event: React.KeyboardEvent<HTMLDivElement>) {
@@ -276,7 +276,8 @@ function MessageRow({ entry, accountLabel, starColor, selected, select }: Messag
           </span>
         )}
         {accountLabel && (
-          <span className="row-account">
+          <span className="row-account" title={accountLabel}>
+            {accountAppearance && <AccountDot appearance={accountAppearance} />}
             <span className="sr-only">Account </span>
             {accountLabel}
           </span>

@@ -8,9 +8,6 @@
     font-size: 10px;
     line-height: 1.7;
   }
-  .shortcut-editor select {
-    max-width: 190px;
-  }
   .shortcut-editor-toolbar {
     display: flex;
     align-items: flex-end;
@@ -24,14 +21,6 @@
     flex: 1;
     max-width: 340px;
     color: var(--muted-text);
-  }
-  .shortcut-search input {
-    width: 100%;
-    background: var(--bg);
-    border: 1px solid var(--line);
-    padding: 8px;
-    color: var(--text);
-    font: inherit;
   }
   .shortcut-command {
     padding: 14px 0;
@@ -87,7 +76,7 @@
     background: var(--hover);
   }
   .shortcut-recorder {
-    border: 1px solid var(--text);
+    border: 1px solid var(--ring);
     background: var(--panel);
     padding: 16px;
     margin-bottom: 18px;
@@ -127,11 +116,6 @@
   }
   .shortcut-editor button:disabled {
     opacity: 0.4;
-  }
-  .shortcut-editor button:focus-visible,
-  .shortcut-editor input:focus-visible {
-    outline: 2px solid var(--ring);
-    outline-offset: 2px;
   }
   @media (max-width: 1000px) {
     .shortcut-editor-toolbar,

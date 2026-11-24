@@ -1233,6 +1233,15 @@ async fn changing_one_account_leaves_other_accounts_untouched() -> TestResult {
     Ok(())
 }
 
+fn sample_appearance() -> crate::AccountAppearance {
+    crate::AccountAppearance::new(
+        "Sample",
+        crate::AccountColor::Red,
+        crate::AccountIcon::Provider,
+    )
+    .expect("valid appearance")
+}
+
 #[test]
 fn unchanged_status_does_not_publish_a_new_revision() -> TestResult {
     let hub = StatusHub::default();
@@ -1242,6 +1251,9 @@ fn unchanged_status_does_not_publish_a_new_revision() -> TestResult {
         email: "one@example.invalid".into(),
         authentication: StoredAuthentication::Authenticated,
         remote_revocation_pending: false,
+        appearance: sample_appearance(),
+        position: 1,
+        connected_at: None,
     };
 
     hub.show(&record, false);
@@ -1262,6 +1274,9 @@ fn pending_setup_is_never_shown() -> TestResult {
         email: "one@example.invalid".into(),
         authentication: StoredAuthentication::Pending,
         remote_revocation_pending: false,
+        appearance: sample_appearance(),
+        position: 1,
+        connected_at: None,
     };
 
     hub.show(&record, false);
@@ -1281,6 +1296,9 @@ fn connection_state_changes_are_published_per_account() -> TestResult {
             email: format!("{subject}@example.invalid"),
             authentication: StoredAuthentication::Authenticated,
             remote_revocation_pending: false,
+            appearance: sample_appearance(),
+            position: id,
+            connected_at: None,
         })
     };
     hub.show(&record(1, "one")?, false);
@@ -1424,5 +1442,329 @@ async fn a_permanent_sync_failure_is_reported_without_rejecting_the_credentials(
         }),
     )
     .await??;
+    Ok(())
+}
+
+fn presentation_of(
+    harness: &Harness,
+    id: AccountId,
+) -> Result<super::AccountPresentation, Box<dyn Error>> {
+    harness
+        .lifecycle
+        .status()
+        .snapshot()
+        .presentations
+        .into_iter()
+        .find(|presentation| presentation.id == id)
+        .ok_or_else(|| "account is not shown".into())
+}
+
+#[tokio::test]
+async fn a_connected_account_starts_with_default_appearance_in_connection_order() -> TestResult {
+    let harness = Harness::new("default-appearance").await?;
+
+    let first = harness
+        .connect_new("subject-1", "one@example.invalid")
+        .await?;
+    let second = harness
+        .connect_new("subject-2", "two@example.invalid")
+        .await?;
+    let third = harness
+        .connect_new("subject-3", "three@example.invalid")
+        .await?;
+
+    let names: Vec<_> = [first, second, third]
+        .into_iter()
+        .map(|id| presentation_of(&harness, id).map(|item| item.appearance.name().to_owned()))
+        .collect::<Result<_, _>>()?;
+    assert_eq!(names, ["Personal", "Work", "Account 3"]);
+    let presentations = harness.lifecycle.status().snapshot().presentations;
+    assert_eq!(
+        presentations.iter().map(|item| item.id).collect::<Vec<_>>(),
+        [first, second, third]
+    );
+    // The test issuer is not a known provider, so it counts as IMAP (green), and the
+    // following accounts take the next free swatches.
+    assert_eq!(
+        presentations[0].appearance.color(),
+        crate::AccountColor::Green
+    );
+    assert_ne!(
+        presentations[1].appearance.color(),
+        presentations[0].appearance.color()
+    );
+    assert!(presentations.iter().all(|item| item.connected_at.is_some()));
+    Ok(())
+}
+
+#[tokio::test]
+async fn reconnecting_keeps_the_original_connection_time_and_appearance() -> TestResult {
+    let harness = Harness::new("reconnect-keeps-profile").await?;
+    let id = harness
+        .connect_new("subject-1", "one@example.invalid")
+        .await?;
+    let before = presentation_of(&harness, id)?;
+    harness.lifecycle.credentials_rejected(id).await?;
+    harness
+        .provider
+        .succeed_with("subject-1", "one@example.invalid")?;
+
+    harness.lifecycle.connect(Some(id)).await?;
+
+    assert_eq!(presentation_of(&harness, id)?, before);
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_account_can_be_renamed_but_not_to_a_name_another_account_has() -> TestResult {
+    let harness = Harness::new("rename").await?;
+    let first = harness
+        .connect_new("subject-1", "one@example.invalid")
+        .await?;
+    let second = harness
+        .connect_new("subject-2", "two@example.invalid")
+        .await?;
+    let appearance = |name: &str| {
+        crate::AccountAppearance::new(
+            name,
+            crate::AccountColor::Purple,
+            crate::AccountIcon::Rocket,
+        )
+    };
+
+    harness
+        .lifecycle
+        .set_appearance(first, &appearance("Side project")?)
+        .await?;
+    let taken = harness
+        .lifecycle
+        .set_appearance(second, &appearance("side PROJECT")?)
+        .await;
+
+    assert_eq!(taken, Err(LifecycleError::NameTaken));
+    let stored = presentation_of(&harness, first)?;
+    assert_eq!(stored.appearance.name(), "Side project");
+    assert_eq!(stored.appearance.color(), crate::AccountColor::Purple);
+    assert_eq!(presentation_of(&harness, second)?.appearance.name(), "Work");
+    assert_eq!(
+        harness
+            .lifecycle
+            .set_appearance(AccountId(99), &appearance("Ghost")?)
+            .await,
+        Err(LifecycleError::UnknownAccount)
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn reordering_changes_the_order_observers_see_and_survives_restart() -> TestResult {
+    let harness = Harness::new("reorder").await?;
+    let first = harness
+        .connect_new("subject-1", "one@example.invalid")
+        .await?;
+    let second = harness
+        .connect_new("subject-2", "two@example.invalid")
+        .await?;
+    let third = harness
+        .connect_new("subject-3", "three@example.invalid")
+        .await?;
+
+    harness.lifecycle.reorder(&[third, first, second]).await?;
+
+    let order = |harness: &Harness| -> Vec<AccountId> {
+        harness
+            .lifecycle
+            .status()
+            .snapshot()
+            .accounts
+            .iter()
+            .map(|status| status.id)
+            .collect()
+    };
+    assert_eq!(order(&harness), [third, first, second]);
+    let (_, _, lifecycle) =
+        Harness::start(&harness.directory, &harness.credentials, &harness.provider).await?;
+    let restarted: Vec<_> = lifecycle
+        .status()
+        .snapshot()
+        .accounts
+        .iter()
+        .map(|status| status.id)
+        .collect();
+    assert_eq!(restarted, [third, first, second]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_order_that_misses_repeats_or_invents_an_account_changes_nothing() -> TestResult {
+    let harness = Harness::new("bad-reorder").await?;
+    let first = harness
+        .connect_new("subject-1", "one@example.invalid")
+        .await?;
+    let second = harness
+        .connect_new("subject-2", "two@example.invalid")
+        .await?;
+
+    for bad in [
+        vec![first],
+        vec![first, first],
+        vec![first, second, AccountId(99)],
+        vec![],
+    ] {
+        assert_eq!(
+            harness.lifecycle.reorder(&bad).await,
+            Err(LifecycleError::OrderInvalid)
+        );
+    }
+
+    let order: Vec<_> = harness.statuses().iter().map(|status| status.id).collect();
+    assert_eq!(order, [first, second]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn migration_gives_existing_accounts_default_profiles() -> TestResult {
+    // The migration SQL run over a table as it was before the profile columns.
+    let options = sqlx::sqlite::SqliteConnectOptions::new().in_memory(true);
+    let pool = sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(options)
+        .await?;
+    sqlx::raw_sql(include_str!("../../migrations/0001_accounts.sql"))
+        .execute(&pool)
+        .await?;
+    for (issuer, subject) in [
+        ("https://accounts.google.com", "a"),
+        ("https://login.microsoftonline.com", "b"),
+        ("imap.example.invalid", "c"),
+    ] {
+        sqlx::query(
+            "INSERT INTO accounts(identity_issuer, identity_subject, email, state)
+             VALUES (?, ?, 'x@example.invalid', 'authenticated')",
+        )
+        .bind(issuer)
+        .bind(subject)
+        .execute(&pool)
+        .await?;
+    }
+
+    sqlx::raw_sql(include_str!("../../migrations/0002_account_profile.sql"))
+        .execute(&pool)
+        .await?;
+
+    let rows: Vec<(String, String, String, i64, Option<i64>)> = sqlx::query_as(
+        "SELECT name, color, icon, position, connected_at FROM accounts ORDER BY position",
+    )
+    .fetch_all(&pool)
+    .await?;
+    assert_eq!(
+        rows,
+        [
+            ("Personal".into(), "red".into(), "provider".into(), 1, None),
+            ("Work".into(), "blue".into(), "provider".into(), 2, None),
+            (
+                "Account 3".into(),
+                "green".into(),
+                "provider".into(),
+                3,
+                None
+            ),
+        ]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn removal_keeps_credentials_and_mail_while_delivery_is_unresolved() -> TestResult {
+    let harness = Harness::new("remove-uncertain").await?;
+    let id = harness
+        .connect_new("subject-uncertain", "fixture@example.invalid")
+        .await?;
+    let path = harness.mail_directory(id).join("mail.sqlite");
+    let mut connection = SqliteConnection::connect(&format!("sqlite:{}", path.display())).await?;
+    sqlx::query(
+        "INSERT INTO outgoing_messages
+         (rfc_message_id, raw, to_text, cc_text, bcc_text, subject, body, send_after, created_at, status)
+         VALUES ('fixture@example.invalid', X'00', '', '', '', 'Fixture', '', 0, 0, 'uncertain')",
+    ).execute(&mut connection).await?;
+    connection.close().await?;
+
+    for state in ["uncertain", "sending"] {
+        let mut connection =
+            SqliteConnection::connect(&format!("sqlite:{}", path.display())).await?;
+        sqlx::query("UPDATE outgoing_messages SET status = ?")
+            .bind(state)
+            .execute(&mut connection)
+            .await?;
+        connection.close().await?;
+        assert_eq!(
+            harness.lifecycle.remove(id).await,
+            Err(LifecycleError::UncertainMessages)
+        );
+        assert_eq!(
+            harness.engine.outgoing(id).await?[0].state,
+            if state == "sending" {
+                hotkey_engine::OutgoingState::Sending
+            } else {
+                hotkey_engine::OutgoingState::Uncertain
+            }
+        );
+    }
+    assert!(harness.credentials.contains(id));
+    assert!(harness.mail_directory(id).exists());
+    assert_eq!(
+        harness.status_of(id)?.authentication,
+        Authentication::Authenticated
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn presentation_edits_preserve_current_credential_availability() -> TestResult {
+    let mut harness = Harness::new("presentation-credentials").await?;
+    let id = harness
+        .connect_new("subject-presentation", "fixture@example.invalid")
+        .await?;
+    harness.credentials.fail(|faults| faults.reads = true);
+    harness.restart().await?;
+    assert_eq!(
+        harness.status_of(id)?.authentication,
+        Authentication::CredentialsUnavailable
+    );
+
+    harness
+        .lifecycle
+        .set_appearance(id, &sample_appearance())
+        .await?;
+    harness.lifecycle.reorder(&[id]).await?;
+    assert_eq!(
+        harness.status_of(id)?.authentication,
+        Authentication::CredentialsUnavailable
+    );
+
+    harness.lifecycle.status().record_sync_success(id, 123);
+    harness.lifecycle.reorder(&[id]).await?;
+    assert_eq!(
+        harness.status_of(id)?.authentication,
+        Authentication::Authenticated
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn reconnecting_an_account_with_unknown_connection_time_keeps_it_unknown() -> TestResult {
+    let harness = Harness::new("reconnect-migrated-time").await?;
+    let id = harness
+        .connect_new("subject-migrated", "fixture@example.invalid")
+        .await?;
+    harness
+        .execute("UPDATE accounts SET connected_at = NULL")
+        .await?;
+    harness.lifecycle.credentials_rejected(id).await?;
+    harness
+        .provider
+        .succeed_with("subject-migrated", "fixture@example.invalid")?;
+    harness.lifecycle.connect(Some(id)).await?;
+    assert_eq!(presentation_of(&harness, id)?.connected_at, None);
     Ok(())
 }

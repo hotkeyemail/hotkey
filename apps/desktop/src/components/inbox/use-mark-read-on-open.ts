@@ -15,7 +15,7 @@ const OPEN_DELAY_MS = 1000;
  * again by hand sticks. The change goes through the ordinary organizing path (recorded
  * locally, synced later) but shows no undo notice: reading is not an action the person
  * took. A failure is ignored, because the conversation simply stays unread and the change
- * appears under Mail changes if it was recorded and then rejected.
+ * is reported by the attention indicator if it was recorded and then rejected.
  */
 export function useMarkReadOnOpen(entry: ListEntry | undefined, canOrganize: boolean): void {
   const { mutate: organize } = useOrganizeThread();

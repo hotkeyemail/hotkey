@@ -42,7 +42,13 @@ import { type FolderEntry, folderEntries, searchBy } from "../../lib/folders";
 import { useAccounts } from "../../lib/mail";
 import { mailboxesQuery } from "../../lib/mailboxes";
 import { useDebugBuild } from "../../lib/preferences";
-import { type ActionId, paletteActions } from "../../lib/shortcuts/core";
+import {
+  type ActionId,
+  accountCommandIds,
+  accountNumberOf,
+  type CommandId,
+  paletteActions,
+} from "../../lib/shortcuts/core";
 import { useShortcuts } from "../shortcuts/provider";
 import { folderLook, iconStyle } from "../sidebar/folder-icons";
 import { useUiPreferences } from "../ui-preferences";
@@ -64,7 +70,17 @@ const actionIcons: Record<ActionId, ComponentType<IconProps>> = {
   goTrash: TrashIcon,
   goSpam: SpamIcon,
   switchAccount: UserRoundIcon,
-  openLabels: FolderIcon,
+  moveToFolder: FolderIcon,
+  showAllAccounts: UserRoundIcon,
+  showAccount1: UserRoundIcon,
+  showAccount2: UserRoundIcon,
+  showAccount3: UserRoundIcon,
+  showAccount4: UserRoundIcon,
+  showAccount5: UserRoundIcon,
+  showAccount6: UserRoundIcon,
+  showAccount7: UserRoundIcon,
+  showAccount8: UserRoundIcon,
+  showAccount9: UserRoundIcon,
   search: SearchIcon,
   next: ChevronDownIcon,
   previous: ChevronUpIcon,
@@ -114,7 +130,7 @@ function useFolderResults(query: string): (FolderEntry & { accountLabel: string 
   const entries = accounts.flatMap((account, index) =>
     folderEntries(account.id, lists[index]?.data ?? []).map((entry) => ({
       ...entry,
-      accountLabel: accounts.length > 1 ? account.label : undefined,
+      accountLabel: accounts.length > 1 ? account.appearance.name : undefined,
     })),
   );
   return searchBy(entries, query, (entry) => entry.title).slice(0, MAX_FOLDER_RESULTS);
@@ -128,15 +144,28 @@ export function CommandMenu() {
   const { setOverlay } = useUiPreferences();
   const debugBuild = useDebugBuild();
   // Developer tools exist only in debug builds, so release builds do not offer them.
-  const actions = paletteActions(shortcuts.context, query).filter(
-    (action) => debugBuild || action.id !== "openDeveloperTools",
+  const { accounts } = useAccounts();
+  const accountTitles = Object.fromEntries(
+    accountCommandIds.flatMap((id, index) => {
+      const account = accounts[index];
+      return account ? [[id, `Show ${account.appearance.name}`]] : [];
+    }),
   );
+  const actions = paletteActions(shortcuts.context, query, accountTitles)
+    .filter((action) => debugBuild || action.id !== "openDeveloperTools")
+    // An account command is offered only for an account that exists, which is exactly when it
+    // has a title.
+    .filter(
+      (action) =>
+        accountNumberOf(action.id as CommandId) === undefined || action.id in accountTitles,
+    );
   return (
     <Command label="Find a command" loop shouldFilter={false}>
       <div className="palette-search">
-        <SearchIcon />
+        <SearchIcon size={20} className="size-5" />
         <CommandInput
           autoFocus
+          className="h-16 text-base"
           aria-label="Find a command"
           placeholder="What would you like to do?"
           value={query}

@@ -13,9 +13,9 @@ pub mod conflict;
 mod conversations;
 mod drafts;
 mod file_store;
+mod folders;
 mod html;
 mod incoming_alerts;
-mod labels;
 mod mailbox;
 pub mod mime;
 pub mod notification;
@@ -58,7 +58,9 @@ pub use search::{
 };
 pub use storage_events::{StorageEvent, StorageProblem};
 pub use store::database;
-pub use sync::{SyncActivity, SyncCoverage, SyncEvent, SyncFailure, SyncObserver, SyncSettings};
+pub use sync::{
+    AccountStats, SyncActivity, SyncCoverage, SyncEvent, SyncFailure, SyncObserver, SyncSettings,
+};
 pub use threads::{RecordedChange, ThreadOutcome};
 
 use std::collections::BTreeMap;
@@ -232,7 +234,7 @@ pub enum Error {
     ProviderUnavailable,
     /// The label name is empty, too long, already used, or refused by the provider,
     /// or the label is not one the person can change.
-    LabelRejected,
+    FolderRejected,
     /// The message has no complete raw copy stored (or it is damaged).
     RawCopyUnavailable,
     /// The attachment is not one of the message's.
@@ -263,7 +265,7 @@ impl fmt::Display for Error {
             Self::SendUnavailable => "sending is unavailable for this account",
             Self::MessageTooLarge => "the message is too large to send",
             Self::ProviderUnavailable => "the provider could not be reached",
-            Self::LabelRejected => "that label name or label cannot be used",
+            Self::FolderRejected => "that label name or label cannot be used",
             Self::RawCopyUnavailable => "the message has no complete raw copy stored",
             Self::AttachmentNotFound => "attachment not found",
             Self::AttachmentTooLarge => "the attachment is too large",

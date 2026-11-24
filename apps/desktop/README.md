@@ -8,7 +8,7 @@ Connect a Gmail account from the onboarding account step (needs a Google OAuth
 client; see `docs/development.md`). Each account's mail is synchronized into a local
 engine store, searched locally and shown as plain text; no email HTML or external
 resources are loaded. Send queues a message in the engine behind an undo window;
-stars, labels, search and mailbox navigation are engine-backed. The composer
+stars, folders, search and mailbox navigation are engine-backed. The composer
 autosaves into the engine's durable drafts; its text is an unacknowledged buffer
 held in React until Rust confirms a save, and it is flushed when the window closes
 or the app quits.
@@ -78,7 +78,7 @@ in THIRD_PARTY.md; the application license is still undecided.
 ## UI preview workflows
 
 The shell includes local mail search, an unread filter, engine-backed stars and
-labels, a Cmd+K command menu, keyboard help and a composer with durable drafts.
+folders, a Cmd+K command menu, keyboard help and a composer with durable drafts.
 C opens compose, slash focuses search, Cmd+, opens settings, and G then I
 returns to the inbox outside editing fields. Reply, reply all and forward never
 overwrite a message being written.
@@ -108,7 +108,7 @@ results are snapshots of Rust state. React owns theme/density/motion, dialogs,
 focus, the search box draft and unsaved editing buffers; it is not an authoritative
 mail store. Composer text is an unacknowledged React buffer until Rust confirms a
 save; the composer says "Saved on this device" only after `save_draft` succeeds and
-keeps the text visible when saving or sending fails. Drafts, stars, labels and
+keeps the text visible when saving or sending fails. Drafts, stars, folders and
 delivery state are Rust's.
 
 Run `bun run test:frontend` for deterministic error, routing/IPC and keyboard tests.

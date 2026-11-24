@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO accounts(identity_issuer, identity_subject, email, state,\n                                    name, color, icon, position)\n               VALUES (?, ?, ?, 'pending', ?, ?, ?,\n                       (SELECT COALESCE(MAX(position), 0) + 1 FROM accounts))\n               RETURNING id AS \"id!\", position AS \"position!\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "position!",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "position"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "21030ac1fc32bf80732d5f50f1229a3bd0a1b788d5fe8b2fc158ba50d8c70441"
+}
