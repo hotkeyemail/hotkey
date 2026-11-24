@@ -36,6 +36,7 @@
     "allow-reset-config-file",
     "allow-set-folder-expanded",
     "allow-search-mail",
+    "allow-search-all-mail",
     "allow-rebuild-search-index",
     "allow-inbox",
     "allow-conversation-page",

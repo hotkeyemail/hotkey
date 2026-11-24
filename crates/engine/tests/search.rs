@@ -460,6 +460,72 @@ async fn unified_search_pages_equal_timestamps_across_accounts() -> TestResult {
 }
 
 #[tokio::test]
+async fn unified_search_reads_filter_words_and_groups_conversations() -> TestResult {
+    use hotkey_engine::SearchFilters;
+    let test = searchable().await?;
+    let other = AccountId(2);
+    test.engine
+        .open_account(other, profile("Other", common::FULL_ACCESS))
+        .await?;
+    test.engine
+        .add_mailboxes(other, &common::label_mailboxes())
+        .await?;
+    let mut first = message(1, "Ana Silva · ana@example.test", "Quarterly plan", "Draft");
+    first.provider_thread = Some("plan-thread".into());
+    let mut reply = first.clone();
+    reply.received_at += 1;
+    test.engine
+        .add_messages(
+            other,
+            &[
+                first,
+                reply,
+                message(3, "Ben · ben@example.test", "Quarterly budget", "Draft"),
+            ],
+        )
+        .await?;
+    let unified = |text: &'static str| {
+        let engine = &test.engine;
+        async move {
+            let filters = SearchFilters {
+                conversations: true,
+                ..Default::default()
+            };
+            let found = engine
+                .search_unified(text, &filters, 20, false, None)
+                .await?;
+            Ok::<_, hotkey_engine::Error>(found)
+        }
+    };
+
+    let from_ana = unified("quarterly from:ANA@example.test").await?;
+    let accounts: Vec<AccountId> = from_ana.hits.iter().map(|hit| hit.account_id).collect();
+    assert_eq!(accounts, [other, ACCOUNT]);
+
+    let everything = unified("quarterly").await?;
+    let in_other = everything
+        .hits
+        .iter()
+        .filter(|hit| hit.account_id == other)
+        .count();
+    assert_eq!(in_other, 2);
+
+    let ungrouped = test
+        .engine
+        .search_unified("plan", &SearchFilters::default(), 20, false, None)
+        .await?;
+    assert_eq!(ungrouped.hits.len(), 2);
+    assert_eq!(unified("plan").await?.hits.len(), 1);
+
+    let in_inbox = unified("quarterly in:inbox").await?;
+    assert_eq!(in_inbox.hits.len(), everything.hits.len());
+    let in_missing = unified("quarterly in:Missing").await?;
+    assert!(in_missing.hits.is_empty());
+    assert_eq!(in_missing.coverage.len(), 2);
+    Ok(())
+}
+
+#[tokio::test]
 async fn attachment_and_mailbox_filters_use_stored_metadata() -> TestResult {
     let test = TestEngine::new();
     let provider = Arc::new(FakeProvider::new(Shape::Labels));

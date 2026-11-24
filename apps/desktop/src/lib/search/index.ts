@@ -2,13 +2,7 @@ import { queryOptions } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { describeCommandError } from "../error";
 import { mailKeys, pageCachePolicy } from "../mail";
-import {
-  commands,
-  type MailCoverage,
-  type Message,
-  type Page,
-  type SearchResponse,
-} from "../tauri/generated/bindings";
+import { commands, type MailCoverage, type Message, type Page } from "../tauri/generated/bindings";
 import { readCommand } from "../tauri/result";
 
 /**
@@ -26,6 +20,8 @@ export const MAX_SEARCH_TEXT_LENGTH = 256;
 /** How long typing must pause before the search runs. */
 export const SEARCH_DEBOUNCE_MS = 250;
 
+export type AccountSearchCoverage = { accountId: number; coverage: MailCoverage };
+
 /** What a search found beyond the messages themselves. */
 export type SearchSummary = {
   coverage: MailCoverage;
@@ -33,7 +29,53 @@ export type SearchSummary = {
   complete: boolean;
   /** More messages match than are shown. */
   moreAvailable: boolean;
+  accounts?: AccountSearchCoverage[];
 };
+
+export type SearchHit = { accountId: number; message: Message };
+
+export type UnifiedSearchResults = {
+  hits: SearchHit[];
+  coverage: MailCoverage;
+  search: SearchSummary;
+};
+
+const COVERAGE_ORDER: readonly MailCoverage[] = [
+  "notStarted",
+  "recentHeaders",
+  "history",
+  "complete",
+];
+
+function leastDownloaded(accounts: readonly AccountSearchCoverage[]): MailCoverage {
+  let least: MailCoverage = "complete";
+  for (const { coverage } of accounts) {
+    if (COVERAGE_ORDER.indexOf(coverage) < COVERAGE_ORDER.indexOf(least)) {
+      least = coverage;
+    }
+  }
+  return least;
+}
+
+async function readSearchPages<Response extends { next?: string | null }>(
+  pages: number,
+  read: (after: string | null) => Promise<Response>,
+): Promise<Response[]> {
+  const responses: Response[] = [];
+  let after: string | null = null;
+  for (let page = 0; page < pages; page += 1) {
+    const response = await read(after);
+    responses.push(response);
+    after = response.next ?? null;
+    if (after === null) {
+      break;
+    }
+  }
+  if (responses.length === 0) {
+    throw new Error("A search reads at least one page.");
+  }
+  return responses;
+}
 
 /**
  * What the message list shows: a page of a mailbox, or search results. Results have
@@ -67,11 +109,8 @@ export function searchQuery(accountId: number, text: string, unreadOnly: boolean
   return queryOptions({
     queryKey: [...mailKeys.account(accountId), "search", { text, unreadOnly, pages }],
     queryFn: async (): Promise<MailListing> => {
-      const messages: Message[] = [];
-      let after: string | null = null;
-      let response: SearchResponse | undefined;
-      for (let page = 0; page < pages; page += 1) {
-        response = await readCommand(
+      const responses = await readSearchPages(pages, (after) =>
+        readCommand(
           commands.searchMail({
             accountId,
             query: text,
@@ -80,26 +119,20 @@ export function searchQuery(accountId: number, text: string, unreadOnly: boolean
             after,
           }),
           describeCommandError,
-        );
-        messages.push(...response.messages);
-        after = response.next ?? null;
-        if (after === null) {
-          break;
-        }
-      }
-      if (response === undefined) {
-        throw new Error("A search reads at least one page.");
-      }
+        ),
+      );
+      const last = responses[responses.length - 1];
+      const messages: Message[] = responses.flatMap((response) => response.messages);
       return {
         messages,
         total: messages.length,
-        coverage: response.coverage,
+        coverage: last.coverage,
         older: null,
         newer: null,
         search: {
-          coverage: response.coverage,
-          complete: response.complete,
-          moreAvailable: response.moreAvailable,
+          coverage: last.coverage,
+          complete: last.complete,
+          moreAvailable: last.moreAvailable,
         },
       };
     },
@@ -107,13 +140,67 @@ export function searchQuery(accountId: number, text: string, unreadOnly: boolean
   });
 }
 
+export function unifiedSearchQuery(text: string, unreadOnly: boolean, pages = 1) {
+  return queryOptions({
+    queryKey: [...mailKeys.unified, "search", { text, unreadOnly, pages }],
+    queryFn: async (): Promise<UnifiedSearchResults> => {
+      const responses = await readSearchPages(pages, (after) =>
+        readCommand(
+          commands.searchAllMail({
+            query: text,
+            limit: SEARCH_RESULT_LIMIT,
+            unreadOnly,
+            after,
+          }),
+          describeCommandError,
+        ),
+      );
+      const last = responses[responses.length - 1];
+      const coverage = leastDownloaded(last.coverage);
+      return {
+        hits: responses.flatMap((response) => response.hits),
+        coverage,
+        search: {
+          coverage,
+          complete: last.complete,
+          moreAvailable: last.moreAvailable,
+          accounts: last.coverage,
+        },
+      };
+    },
+    ...pageCachePolicy,
+  });
+}
+
+const ACCOUNT_COVERAGE_REASONS: Record<MailCoverage, string> = {
+  notStarted: "no mail has been downloaded yet",
+  recentHeaders:
+    "only recent senders and subjects are downloaded, and message text can't be searched yet",
+  history: "older mail is still downloading",
+  complete: "",
+};
+
+/**
+ */
 /**
  * The warning shown above search results, or `null` when the account's mail is
  * fully downloaded and nothing the text matches can be missing.
  */
-export function describeSearchCoverage(summary: SearchSummary): string | null {
+export function describeSearchCoverage(
+  summary: SearchSummary,
+  nameOf: (accountId: number) => string | undefined = () => undefined,
+): string | null {
   if (summary.complete) {
     return null;
+  }
+  if (summary.accounts !== undefined) {
+    const missing = summary.accounts
+      .filter((account) => account.coverage !== "complete")
+      .map(
+        (account) =>
+          `${nameOf(account.accountId) ?? "an account"} (${ACCOUNT_COVERAGE_REASONS[account.coverage]})`,
+      );
+    return missing.length === 0 ? null : `Results may be missing from ${missing.join("; ")}.`;
   }
   switch (summary.coverage) {
     case "notStarted":
