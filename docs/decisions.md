@@ -2664,3 +2664,17 @@ IDs and preserve Archive for messages moving into the deleted folder.
 The user requested stopping the review loop after the current findings are handled
 to concentrate on quick UI changes. Do not request another review round as part of
 this follow-up; keep the PR draft and hand it back after verification and push.
+
+## Reader builds nearby conversations ahead — 2026-11-24
+
+The user wants conversations near the selection to open already rendered, not only
+ones already visited, because the mail is read from the local database and a half-second
+build-up on first view is noticeable. This resolves the open product question in the
+[reader render note](reader-render-smoothness-research.md): the reader builds the two
+conversations on each side of the selection out of sight, through the same frames and
+the same remote-content settings as an opened message. With remote images or styles on,
+that can fire tracking requests for mail the person has not opened. Only the nearest
+neighbours are built, after the selection has rested, and the set is bounded; mail
+passed over quickly is not built. Scripting stays disabled and the frame sandbox and
+policies are unchanged. A privacy setting for building ahead remains open if this proves
+unwelcome.
