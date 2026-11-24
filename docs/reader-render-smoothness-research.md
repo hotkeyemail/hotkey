@@ -1,6 +1,7 @@
 # Reader render smoothness: switching between messages
 
-Research date: 2026-11-24. Recommendation only; no code, dependency or design change.
+Research date: 2026-11-24. The sections below are the research as written. What shipped
+differs in places, and the [outcome](#outcome) records where and why.
 Branch context: `fix/reader-scrollbar-gutter` already has `scrollbar-gutter: stable`
 (`style.css:707-713`), row prefetch (`use-prefetch-visible-threads.ts`) and a frame that is
 `visibility:hidden` until its first height report (`email-html.tsx:194-198`).
@@ -299,3 +300,30 @@ distributions, as `project-spec.md:91` requires. No measurement has been done fo
    after step 1, and that a pre-existing neighbour prefetch does not request it at all.
 6. **Checks.** `bun run verify` and `bun run test`; Rust untouched. Add native checks for
    keyboard focus and VoiceOver on the swapped layers.
+
+## Outcome
+
+Built in `lib/reader-swap` and `components/inbox/reader*.tsx`: the selection settles (120 ms),
+the next conversation is built behind the one on screen and replaces it when its frames have
+loaded and been sized and its attachments are known (cap 800 ms), and the two conversations
+either side of the selection are built ahead. The height cache (option 1) was not built.
+
+Differences from the plan above, each from measurement or use:
+
+- **Neighbours are built ahead, which this note advised against.** The user decided to accept
+  the remote-content exposure; see the 2026-11-24 entry in [decisions](decisions.md). They follow
+  the selection once it has rested 110 ms, so a held key builds nothing.
+- **The cap is 800 ms, not 250 ms.** A swap before a remote image arrives lets the image push
+  the page down (+200 px in the WebKit check below).
+- **Readiness waits for the frame's `load` event, not its first height report,** and for the
+  attachment list. Both used to arrive after the swap.
+- **Layers are held in an order that depends only on the conversation.** Ordering them by role
+  made React move iframes on every selection, and a moved iframe reloads. A browser run showed
+  18 frames added and removed over 6 steps where about 6 were needed.
+
+Measured in a native WKWebView on the maintainer's Mac (synthetic 40-section mail, a remote
+image delayed 300 ms, medians of 4 runs): a cold frame reports its first height in about
+20 ms; the late image finishes loading at about 340 ms and grows the page; a frame that is
+`visibility:hidden`, `opacity:0` or off-screen reports the same heights at the same times as a
+visible one. In the engine, `sanitize` takes 1 to 8 ms for 5 to 200 KB in a release build (3 to
+65 ms in a debug build). The remaining unverified items in the risks section stand.

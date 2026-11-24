@@ -2673,9 +2673,9 @@ build-up on first view is noticeable. This resolves the open product question in
 [reader render note](reader-render-smoothness-research.md): the reader builds the two
 conversations on each side of the selection out of sight, through the same frames and
 the same remote-content settings as an opened message. With remote images or styles on,
-that can fire tracking requests for mail the person has not opened. Only the nearest
-neighbours are built, following the selection at once so a steady pace stays ahead of
-it, and the set is bounded; mail passed over at key-repeat speed can still be built
-briefly before it leaves the window. Scripting stays disabled and the frame sandbox and
-policies are unchanged. A privacy setting for building ahead remains open if this proves
+that can fire tracking requests for mail the person has not opened, and a neighbour whose
+body has not downloaded has it requested. Only the nearest neighbours are built, once the
+selection has rested 110 ms, so a steady pace stays ahead of it and a held key, which repeats
+faster, builds nothing; the set is bounded. Scripting stays disabled and the frame sandbox
+and policies are unchanged. A privacy setting for building ahead remains open if this proves
 unwelcome.
