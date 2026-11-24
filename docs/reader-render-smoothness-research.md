@@ -310,18 +310,19 @@ distributions, as `project-spec.md:91` requires. No measurement has been done fo
 
 ## Outcome
 
-Built in `lib/reader-swap` and `components/inbox/reader*.tsx`: the selection settles (120 ms),
-the next conversation is built behind the one on screen and replaces it when its frames have
-loaded and been sized and its attachments are known (cap 800 ms), and the two conversations
-either side of the selection are built ahead. The height cache (option 1) was not built.
+Built in `lib/reader-swap` and `components/inbox/reader*.tsx`: a selection reached by stepping
+through the list settles (120 ms) and a chosen one does not, the next conversation is built
+behind the one on screen and replaces it when its frames have loaded and been sized and its
+attachments are known (cap 300 ms, see the [later decision](decisions.md)), and the two
+conversations either side of the selection are built ahead once nothing else is being built. The height cache (option 1) was not built.
 
 Differences from the plan above, each from measurement or use:
 
 - **Neighbours are built ahead, which this note advised against.** The user decided to accept
   the remote-content exposure; see the 2026-11-24 entry in [decisions](decisions.md). They follow
   the selection once it has rested 110 ms, so a held key builds nothing.
-- **The cap is 800 ms, not 250 ms.** A swap before a remote image arrives lets the image push
-  the page down (+200 px in the WebKit check below).
+- **The cap was 800 ms, not 250 ms, at first.** A swap before a remote image arrives lets the
+  image push the page down (+200 px in the WebKit check below). It is now 300 ms.
 - **Readiness waits for the frame's `load` event, not its first height report,** and for the
   attachment list. Both used to arrive after the swap.
 - **Layers are held in an order that depends only on the conversation.** Ordering them by role
