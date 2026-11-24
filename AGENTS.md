@@ -21,10 +21,17 @@
 - Keep generated Specta IPC in `lib/tauri/` and update the exporter, drift checker and consumers together when moving it. Regenerate contracts from their owners. Use exhaustive generated failures in `lib/error` plus a safe fallback for unknown transport failures. Keep raw diagnostics out of the UI.
 - `packages/ui` owns reusable primitives and theme styles. Keep the Tauri → Vite → Tailwind lifecycle in one pipeline.
 
+## Implementation discipline
+
+- Keep code self-explanatory through names, types, structure and tests. Do not add comments to code; put durable rationale in the appropriate design documentation instead.
+- Keep React declarative. Do not introduce `useEffect` in new code. Prefer event handlers, derived state, TanStack Query, and explicit state transitions; if an integration genuinely cannot use those seams, surface the design tradeoff before adding an effect.
+- Avoid timing-based UI fixes and imperative timers such as `setTimeout`, `setInterval`, and `requestAnimationFrame`. Resolve ordering with state transitions, lifecycle-owned asynchronous work, query invalidation, CSS transitions, or platform APIs.
+- Document only durable design concepts and real architectural foundations. Do not add routine implementation narration or documentation that duplicates readable code. When documentation is warranted, keep it concise enough for a human to understand in five minutes and update the authoritative document rather than creating a parallel explanation.
+
 ## Safety and dependencies
 
 - Persist drafts and queued changes before acknowledging success. Surface recovery states and reconcile uncertain sends before retrying. Keep expensive work off the UI thread, bound queues and concurrency, and give workers cancellation and shutdown paths. Release locks before awaiting.
-- Use typed Rust errors for recoverable failures. Reserve `expect` for documented programming invariants and `unwrap` for tests. Forbid unsafe code in core crates. Isolate required FFI behind safe interfaces, document each safety invariant and verify it with Miri where supported or platform integration checks.
+- Use typed Rust errors for recoverable failures. Reserve `expect` for documented programming invariants and `unwrap` for tests. Forbid unsafe code in core crates. Isolate required FFI behind safe interfaces, document each safety invariant in the API or design documentation, and verify it with Miri where supported or platform integration checks.
 - Use the OS credential store in production and synthetic fixtures in ordinary tests. Keep secrets and personal mail out of commits and message content, addresses and tokens out of diagnostics. Disable email scripting, block remote images by default and isolate email rendering from app commands.
 - Get explicit approval before adding, upgrading, replacing or installing external dependencies, tools, services or vendored code. Propose the need, exact version/source/scope, license, maintenance and security, setup and runtime costs, transitive risks, alternatives and verification. Keep required infrastructure open source and locally runnable, with the accepted OS and email-provider exceptions. See [approved scopes](docs/dependency-approvals.md).
 
