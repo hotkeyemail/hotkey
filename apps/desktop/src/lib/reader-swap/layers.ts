@@ -107,18 +107,17 @@ export function around<T>(items: readonly T[], index: number, radius: number): T
 }
 
 /**
- * The neighbours to hold. While a conversation is being built for the screen, the ones already
- * held stay and no new one starts, so the conversation the person asked for does not compete
- * with the ones built ahead for the network and the main thread.
+ * The neighbours to hold. While a conversation is being built for the screen, the ones held
+ * until now stay, whether or not they are still near the selection, and no new one starts, so
+ * the conversation the person asked for does not compete with the ones built ahead for the
+ * network and the main thread.
  */
 export function neighboursToHold(
   neighbours: readonly ReaderTarget[],
   layers: ReaderLayers,
-  heldKeys: ReadonlySet<string>,
+  held: readonly ReaderTarget[],
 ): readonly ReaderTarget[] {
-  return layers.incoming === null
-    ? neighbours
-    : neighbours.filter((neighbour) => heldKeys.has(neighbour.key));
+  return layers.incoming === null ? neighbours : held;
 }
 
 /**

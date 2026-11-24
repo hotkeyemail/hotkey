@@ -27,9 +27,15 @@ export function useReaderLayers(
   const settledSelection = useSettled(selected, SETTLE_MS);
   const settledNeighbours = useSettled(neighbours, NEIGHBOUR_SETTLE_MS);
   const [layers, setLayers] = useState(noLayers);
-  const heldKeys = useRef<ReadonlySet<string>>(new Set());
+  const heldNow = useRef<readonly ReaderTarget[]>([]);
 
-  const wanted = selectionToShow(selected, settledSelection, layers, heldKeys.current, stepping);
+  const wanted = selectionToShow(
+    selected,
+    settledSelection,
+    layers,
+    new Set(heldNow.current.map((conversation) => conversation.key)),
+    stepping,
+  );
   const current = layersFor(layers, wanted);
   if (current !== layers) {
     // Adjusted while rendering, so the first conversation never shows an empty frame.
@@ -37,10 +43,10 @@ export function useReaderLayers(
   }
   const held = heldConversations(
     current,
-    neighboursToHold(settledNeighbours, current, heldKeys.current),
+    neighboursToHold(settledNeighbours, current, heldNow.current),
   );
   useEffect(() => {
-    heldKeys.current = new Set(held.map((conversation) => conversation.key));
+    heldNow.current = held;
   });
 
   const incomingKey = current.incoming?.key;

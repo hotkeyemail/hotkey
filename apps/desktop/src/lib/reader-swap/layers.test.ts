@@ -122,8 +122,8 @@ test("neighbours are built once nothing is being built for the screen", () => {
   expect(neighboursToHold(neighbours, shown, new Set())).toEqual(neighbours);
 });
 
-test("a conversation being built for the screen holds back new neighbours, not held ones", () => {
+test("a conversation being built for the screen keeps the neighbours held until now", () => {
   const building = layersFor(layersFor(noLayers, target(1)), target(5));
-  const neighbours = [target(4), target(6)];
-  expect(neighboursToHold(neighbours, building, new Set(["1:4"]))).toEqual([target(4)]);
+  const held = [target(2), target(3)];
+  expect(neighboursToHold([target(4), target(6)], building, held)).toEqual(held);
 });
