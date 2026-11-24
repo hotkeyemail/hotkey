@@ -12,9 +12,7 @@ import {
   hasBracketSegment,
   isFolderExpanded,
   isUserFolder,
-  matchScore,
   pickerFolders,
-  searchBy,
   starColorOf,
   starColors,
   systemFolderTitle,
@@ -134,20 +132,6 @@ test("the picker lists the person's folders by full path", () => {
   expect(pickerFolders([nested, hidden, category])).toEqual([nested]);
 });
 
-test("a query finds paths by contiguous text or by scattered letters, best first", () => {
-  const paths = ["Clients/Acme/Invoices", "Banking/Invoices", "Receipts", "Inventory"];
-
-  expect(searchBy(paths, "inv", (path) => path)).toEqual([
-    "Inventory",
-    "Banking/Invoices",
-    "Clients/Acme/Invoices",
-  ]);
-  expect(searchBy(paths, "cai", (path) => path)).toEqual(["Clients/Acme/Invoices"]);
-  expect(searchBy(paths, "zzz", (path) => path)).toEqual([]);
-  expect(searchBy(paths, "  ", (path) => path)).toEqual(paths);
-  expect(matchScore("Rec", "receipts")).toBeGreaterThan(matchScore("rpt", "receipts"));
-});
-
 test("open folders are remembered per account ignoring case", () => {
   const open = withFolderExpanded([], 1, "Clients", true);
   expect(isFolderExpanded(open, 1, "clients")).toBe(true);
@@ -200,11 +184,4 @@ test("a folder path and a category from the URL are read strictly", () => {
   for (const invalid of ["personal", "SOCIAL", "", 3, undefined]) {
     expect(categoryFromParam(invalid)).toBeUndefined();
   }
-});
-
-test("search keeps contiguous matches near the end of a long folder path", () => {
-  const path = `${"x".repeat(1001)}z`;
-  expect(matchScore("z", path)).toBe(0);
-  expect(searchBy([path], "z", (item) => item)).toEqual([path]);
-  expect(matchScore("missing", path)).toBe(-1);
 });

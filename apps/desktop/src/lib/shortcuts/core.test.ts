@@ -1,8 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
   accountNumberOf,
-  actionCatalog,
-  applicable,
   bindingProblem,
   catalog,
   configurationIssues,
@@ -11,12 +9,12 @@ import {
   effectiveBindings,
   eventStroke,
   formatBinding,
-  paletteActions,
   presets,
   Resolver,
   type ResolveState,
   validateBindings,
 } from "./core";
+import { eligibleActions, rankActions } from "./palette";
 
 const config = () => structuredClone(defaults);
 const list: ResolveState = { context: "list", editing: false, repeat: false, singleKeys: true };
@@ -310,69 +308,6 @@ test("sidebar toggle works in all presets while preserving editing and modal sho
   }
 });
 
-describe("command palette context and discovery", () => {
-  test("settings exit is visible only in settings", () => {
-    for (const context of ["inbox", "list", "reader", "compose", "modal"] as const) {
-      expect(paletteActions(context, "").some((action) => action.id === "exitSettings")).toBe(
-        false,
-      );
-    }
-    expect(paletteActions("settings", "").some((action) => action.id === "exitSettings")).toBe(
-      true,
-    );
-    expect(paletteActions("settings", "").some((action) => action.id === "reply")).toBe(false);
-  });
-  test("global desktop actions are available on inbox and settings screens without bindings", () => {
-    for (const context of ["inbox", "list", "reader", "settings"] as const) {
-      const actions = paletteActions(context, "");
-      expect(actions.some((action) => action.id === "openDeveloperTools")).toBe(true);
-      expect(actions.some((action) => action.id === "checkForUpdates")).toBe(true);
-      expect(actions.some((action) => action.id === "commands")).toBe(false);
-    }
-    expect(paletteActions("inbox", "devtools")[0]?.shortcut).toBeUndefined();
-  });
-  test("search matches aliases and multiple words regardless of case", () => {
-    expect(paletteActions("settings", "  DEVTOOLS ").map((action) => action.id)).toEqual([
-      "openDeveloperTools",
-    ]);
-    expect(paletteActions("inbox", "tools developer").map((action) => action.id)).toEqual([
-      "openDeveloperTools",
-    ]);
-    expect(paletteActions("inbox", "not-a-command")).toEqual([]);
-    expect(paletteActions("settings", "reply")).toEqual([]);
-  });
-  test("message navigation is discoverable wherever the inbox workspace is focused", () => {
-    for (const context of ["inbox", "list", "reader"] as const) {
-      expect(paletteActions(context, "next message").map((action) => action.id)).toEqual(["next"]);
-    }
-    expect(paletteActions("settings", "next message")).toEqual([]);
-  });
-  test("context actions precede global actions with stable ordering", () => {
-    expect(paletteActions("settings", "")[0]?.id).toBe("exitSettings");
-    const actions = paletteActions("reader", "");
-    const firstGlobal = actions.findIndex((action) => action.contexts.includes("global"));
-    expect(actions.slice(firstGlobal).every((action) => action.contexts.includes("global"))).toBe(
-      true,
-    );
-  });
-  test("palette and keyboard share eligibility and isolate composer/modal contexts", () => {
-    for (const context of ["inbox", "list", "reader", "settings", "compose", "modal"] as const) {
-      const expected = actionCatalog
-        .filter(
-          (action) =>
-            action.id !== "commands" && !action.hideFromPalette && applicable(action, context),
-        )
-        .map((action) => action.id)
-        .sort();
-      expect(
-        paletteActions(context, "")
-          .map((action) => action.id)
-          .sort(),
-      ).toEqual(expected);
-    }
-  });
-});
-
 describe("composer formatting commands", () => {
   const composing: ResolveState = {
     context: "compose",
@@ -449,12 +384,14 @@ describe("composer formatting commands", () => {
 
   test("formatting commands never appear in the command palette", () => {
     for (const context of ["inbox", "list", "reader", "settings", "compose", "modal"] as const) {
-      const ids = paletteActions(context, "").map((action) => action.id);
+      const ids = eligibleActions(context).map((action) => action.id);
       for (const id of formattingIds) {
         expect(ids).not.toContain(id);
       }
     }
-    expect(paletteActions("compose", "bold")).toEqual([]);
+    expect(
+      rankActions({ context: "compose", query: "bold", unavailable: () => undefined }),
+    ).toEqual([]);
   });
 
   test("they are catalog entries, so help and the shortcut editor list them", () => {
@@ -481,23 +418,4 @@ test("account shortcuts work with single-key shortcuts disabled but stay out of 
       false,
     );
   }
-});
-
-test("palette filtering and ranking use the displayed account name without losing aliases", () => {
-  const titles = { showAccount2: "Show Personal-Zebra-482" };
-  expect(paletteActions("inbox", "personal-zebra-482", titles).map((action) => action.id)).toEqual([
-    "showAccount2",
-  ]);
-  expect(
-    paletteActions("inbox", "account 2", titles).find((action) => action.id === "showAccount2")
-      ?.title,
-  ).toBe("Show Personal-Zebra-482");
-});
-
-test("a numbered account command stays findable by its number under a name without digits", () => {
-  const titles = { showAccount2: "Show Work" };
-  const found = paletteActions("inbox", "account 2", titles).find(
-    (action) => action.id === "showAccount2",
-  );
-  expect(found?.title).toBe("Show Work");
 });
