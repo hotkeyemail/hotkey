@@ -1,0 +1,132 @@
+use super::{MAX_SIGNALS, MAX_TEXT_BYTES, SignalKind, extract};
+
+fn codes(subject: &str, body: &str) -> Vec<(String, u8)> {
+    extract(subject, body)
+        .into_iter()
+        .map(|signal| (signal.value, signal.confidence))
+        .collect()
+}
+
+#[test]
+fn a_code_named_right_before_the_digits_is_the_most_confident() {
+    assert_eq!(
+        codes(
+            "Sign in",
+            "Your verification code is 482913. It expires in 10 minutes."
+        ),
+        [("482913".to_owned(), 90)]
+    );
+    assert_eq!(codes("", "Your PIN: 4829"), [("4829".to_owned(), 90)]);
+    assert_eq!(codes("", "OTP 77123456"), [("77123456".to_owned(), 90)]);
+}
+
+#[test]
+fn a_code_named_right_after_the_digits_is_confident() {
+    assert_eq!(
+        codes("", "482913 is your verification code"),
+        [("482913".to_owned(), 85)]
+    );
+    assert_eq!(codes("", "4829 was your PIN"), [("4829".to_owned(), 85)]);
+}
+
+#[test]
+fn a_code_named_further_away_needs_six_digits() {
+    assert_eq!(
+        codes("", "Use this code to verify your login: 482913"),
+        [("482913".to_owned(), 65)]
+    );
+    assert!(codes("", "Use this code to verify your login: 4829").is_empty());
+}
+
+#[test]
+fn numbers_without_a_code_word_are_not_codes() {
+    assert!(codes("Order 482913 shipped", "Invoice 20241122 is due").is_empty());
+    assert!(codes("Code of conduct 2024 update", "").is_empty());
+}
+
+#[test]
+fn numbers_that_are_part_of_something_else_are_skipped() {
+    for text in [
+        "code is 3.141592",
+        "code is 1,234,567",
+        "code is A482913",
+        "code is 482913B",
+        "code is $482913",
+        "code is 482913%",
+        "code is 12-345-6789",
+        "code is 123456789",
+        "code is 123",
+    ] {
+        assert!(codes("", text).is_empty(), "{}", text.len());
+    }
+}
+
+#[test]
+fn a_sentence_ending_after_the_digits_still_counts() {
+    assert_eq!(
+        codes("", "Your code is 482913, valid today. Or 482913."),
+        [("482913".to_owned(), 90)]
+    );
+}
+
+#[test]
+fn the_same_code_in_subject_and_body_is_one_signal_with_the_best_confidence() {
+    let signals = extract("482913 is your code", "Your code is 482913.");
+    assert_eq!(signals.len(), 1);
+    assert_eq!(signals[0].confidence, 90);
+    assert_eq!(signals[0].kind, SignalKind::VerificationCode);
+}
+
+#[test]
+fn evidence_is_a_short_collapsed_excerpt_around_the_digits() {
+    let body = format!(
+        "{}\nYour code is   482913\n\nthanks {}",
+        "x ".repeat(100),
+        "y ".repeat(100)
+    );
+    let signals = extract("", &body);
+    assert_eq!(signals.len(), 1);
+    assert!(signals[0].evidence.contains("Your code is 482913 thanks"));
+    assert!(signals[0].evidence.chars().count() <= 90);
+}
+
+#[test]
+fn most_confident_signals_come_first_and_the_list_is_bounded() {
+    let mut body = String::new();
+    for index in 0..20 {
+        body.push_str(&format!("Your code is {} ", 100_000 + index));
+    }
+    assert_eq!(extract("", &body).len(), MAX_SIGNALS);
+    let mixed = codes("", "Use this code to log in: 111111. Your code is 222222.");
+    assert_eq!(mixed[0], ("222222".to_owned(), 90));
+}
+
+#[test]
+fn only_the_first_part_of_a_huge_text_is_read_and_multibyte_text_never_panics() {
+    let padding = "é".repeat(MAX_TEXT_BYTES);
+    assert!(codes("", &format!("{padding} your code is 482913")).is_empty());
+    assert_eq!(
+        codes("", &format!("日本語 your code is 482913 {padding}")),
+        [("482913".to_owned(), 90)]
+    );
+    assert!(codes(&padding, &padding).is_empty());
+}
+
+#[test]
+fn debug_output_never_shows_message_text() {
+    let signals = extract("", "Your code is 482913.");
+    let shown = format!("{signals:?}");
+    assert!(!shown.contains("482913"));
+}
+
+#[test]
+fn a_digit_run_cut_by_the_size_limit_is_never_a_code() {
+    let in_body = format!("{}Your code is 48291357", " ".repeat(MAX_TEXT_BYTES - 19));
+    assert!(codes("", &in_body).is_empty());
+    let in_subject = format!("{}482913.", " ".repeat(MAX_TEXT_BYTES - 6));
+    assert!(codes(&in_subject, "").is_empty());
+    let ends_at_the_limit = format!("{}Your code is 482913 ", " ".repeat(MAX_TEXT_BYTES - 19));
+    assert_eq!(codes("", &ends_at_the_limit), [("482913".to_owned(), 90)]);
+    let whole = format!("{}Your code is 482913", " ".repeat(MAX_TEXT_BYTES - 40));
+    assert_eq!(codes("", &whole), [("482913".to_owned(), 90)]);
+}
