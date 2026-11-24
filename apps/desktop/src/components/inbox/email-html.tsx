@@ -193,7 +193,8 @@ export function EmailHtml({
   return (
     <iframe
       ref={frame}
-      style={{ height: height ?? 240 }}
+      // Hidden until the frame reports its height, so the message never shows at a guessed size.
+      style={{ height: height ?? 240, visibility: height === null ? "hidden" : undefined }}
       key={`${remoteImages}:${remoteStyles}`}
       title="Email content"
       sandbox="allow-scripts"
