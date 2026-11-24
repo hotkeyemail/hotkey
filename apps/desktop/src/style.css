@@ -706,6 +706,7 @@
   }
   .reader-body {
     position: relative;
+    isolation: isolate;
     flex: 1;
     min-height: 0;
     display: flex;
@@ -718,7 +719,10 @@
     inset: 0;
     overflow: hidden;
     scrollbar-gutter: stable;
-    visibility: hidden;
+    /* Painted but transparent and behind the conversation on screen, not visibility:hidden,
+       so its frames keep rendering and images are decoded before it is shown. */
+    opacity: 0;
+    z-index: -1;
     pointer-events: none;
   }
   .reader-scroll {

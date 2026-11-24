@@ -25,7 +25,7 @@ type ThreadViewProps = {
   threadId: number;
   /** The newest message's subject, shown at once while the thread loads. */
   subject: string;
-  /** Called once the conversation is loaded and its open messages have their final height. */
+  /** Called once the conversation is loaded and its open messages have loaded and are sized. */
   onReady?: () => void;
 };
 
@@ -114,7 +114,7 @@ type ThreadMessageProps = {
   message: MessageDetail;
   expanded: boolean;
   toggle: () => void;
-  /** The message's HTML frame has its height. */
+  /** The message's HTML frame has loaded and has its height. */
   onSized: () => void;
 };
 
@@ -212,7 +212,7 @@ function MessageBody({
           remoteImages={stored.values.remoteImages}
           remoteStyles={stored.values.remoteStyles}
           onOpenLink={followLink}
-          onFirstHeight={onSized}
+          onLoaded={onSized}
         />
       )}
       {linkProblem && <p role="alert">{linkProblem}</p>}

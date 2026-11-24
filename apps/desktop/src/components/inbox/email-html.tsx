@@ -151,12 +151,12 @@ export function EmailHtml({
   remoteImages,
   remoteStyles,
   onOpenLink,
-  onFirstHeight,
+  onLoaded,
 }: {
   html: string;
   onOpenLink: (href: string) => void;
-  /** Called once the frame has reported the height its content needs. */
-  onFirstHeight?: () => void;
+  /** Called once the frame has loaded, images and fonts included, and reported its height. */
+  onLoaded?: () => void;
 } & EmailResourcePolicy) {
   // Images embedded in the message arrive as data: URLs and are never remote requests.
   const images = remoteImages ? "data: https:" : "data:";
@@ -174,8 +174,16 @@ export function EmailHtml({
   const [height, setHeight] = useState<number | null>(null);
   const openLink = useRef(onOpenLink);
   openLink.current = onOpenLink;
-  const firstHeight = useRef(onFirstHeight);
-  firstHeight.current = onFirstHeight;
+  const loadedCallback = useRef(onLoaded);
+  loadedCallback.current = onLoaded;
+  // A frame is ready only when both have happened, in either order.
+  const progress = useRef({ loaded: false, sized: false });
+  const advance = (step: "loaded" | "sized") => {
+    progress.current[step] = true;
+    if (progress.current.loaded && progress.current.sized) {
+      loadedCallback.current?.();
+    }
+  };
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       if (event.source !== frame.current?.contentWindow) {
@@ -184,7 +192,7 @@ export function EmailHtml({
       const reported: unknown = event.data?.hotkeyEmailHeight;
       if (typeof reported === "number" && Number.isFinite(reported) && reported >= 0) {
         setHeight(Math.min(Math.ceil(reported), MAX_FRAME_HEIGHT));
-        firstHeight.current?.();
+        advance("sized");
       }
       const link: unknown = event.data?.hotkeyOpenLink;
       if (typeof link === "string" && link.length <= MAX_LINK_LENGTH) {
@@ -208,6 +216,7 @@ export function EmailHtml({
       title="Email content"
       sandbox="allow-scripts"
       referrerPolicy="no-referrer"
+      onLoad={() => advance("loaded")}
       srcDoc={document}
       className="email-frame"
     />
