@@ -301,13 +301,33 @@ aliases and contexts there; implement desktop execution and dynamic availability
 `components/shortcuts/provider.tsx`. Mail behavior remains Rust-owned. Palette-only
 actions do not enter the persisted Rust shortcut schema automatically.
 
+`lib/shortcuts/palette` ranks the actions that the shared `applicable` policy offers
+(the [2026-11-24 decision](decisions.md#context-aware-palette-reminders-and-on-device-suggestions--2026-11-24)).
+Every action has a weight in `weights.ts`; the record is exhaustive, so a new action must
+choose one. With an empty query the palette lists the six heaviest actions that can run
+now. Actions that cannot run and weight-0 actions, such as moving between messages, are
+left out. A typed query matches the title, the account name and aliases by fuzzy match on
+every word. An action's score is its match score, plus a bonus for an exact title, plus its
+weight, so a heavier action can outrank a slightly closer match; an alias match scores a
+little less than a title match. Actions that cannot run still appear when typed, below the
+ones that can, with their reason, and are skipped by selection. The row limit applies only
+to the empty query. Ranking never records usage.
+
+A screen that registers an action may also register its title for the current state, as the
+inbox does for "Mark as read" or "Mark as unread", "Star" or "Unstar" and "Report spam" or
+"Not spam"; the palette shows that title while the catalog title stays searchable. An open
+palette refreshes when a registered title or fallback key changes, and ignores a registration
+that only replaces its callback. A row whose
+own command has no binding in the preset borrows the key of its fallback command. Undo is
+offered only while a change can be undone, and then leads. "Mark as read" and "Mark as unread"
+are left out of the palette because the one read row covers both. Archive is titled "Mark
+done"; when an alias is what matched, it shows beside the title.
+
 The palette uses the underlying route and last focused list/reader, not its modal
 keyboard context. Keyboard interception still isolates dialogs and composer input.
 Both discovery and execution check the shared `applicable` policy. Settings-only
-commands disappear outside Settings. Unavailable matching commands remain visible
-with an explanation and are skipped by selection. Search uses case-insensitive
-words across titles/aliases, ranking exact titles, prefixes and substrings before
-alias matches; empty results show an explicit message. Opening starts a fresh query.
+commands disappear outside Settings. Empty results show an explicit message. Opening
+starts a fresh query.
 
 ## Composer formatting commands
 

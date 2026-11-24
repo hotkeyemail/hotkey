@@ -18,7 +18,7 @@ export type Command = {
   repeat: boolean;
   allowInInput?: boolean;
   unavailable?: string;
-  /** Editor-local commands are discoverable in help and settings, never in the command palette. */
+  /** Commands the palette leaves out: editor-local ones, and ones another palette row covers. */
   hideFromPalette?: boolean;
 };
 
@@ -139,7 +139,7 @@ export const catalog: Command[] = [
   { id: "replyAll", title: "Reply all", contexts: ["reader"], repeat: false },
   { id: "forward", title: "Forward", contexts: ["inbox"], repeat: false },
   { id: "star", title: "Toggle star", contexts: ["inbox"], repeat: false },
-  { id: "archive", title: "Archive", aliases: ["done"], contexts: ["inbox"], repeat: false },
+  { id: "archive", title: "Mark done", aliases: ["Archive"], contexts: ["inbox"], repeat: false },
   { id: "trash", title: "Move to trash", aliases: ["delete"], contexts: ["inbox"], repeat: false },
   {
     id: "spam",
@@ -155,8 +155,20 @@ export const catalog: Command[] = [
     contexts: ["inbox"],
     repeat: false,
   },
-  { id: "markRead", title: "Mark as read", contexts: ["inbox"], repeat: false },
-  { id: "markUnread", title: "Mark as unread", contexts: ["inbox"], repeat: false },
+  {
+    id: "markRead",
+    title: "Mark as read",
+    contexts: ["inbox"],
+    repeat: false,
+    hideFromPalette: true,
+  },
+  {
+    id: "markUnread",
+    title: "Mark as unread",
+    contexts: ["inbox"],
+    repeat: false,
+    hideFromPalette: true,
+  },
   { id: "undo", title: "Undo last change", contexts: ["inbox"], repeat: false },
   {
     id: "syncNow",
@@ -206,48 +218,6 @@ export const actionCatalog: PaletteAction[] = [
     repeat: false,
   },
 ];
-
-/** Shared context eligibility; search ranking is stable and never records usage. */
-export function paletteActions(
-  context: Context,
-  query: string,
-  titles: Partial<Record<ActionId, string>> = {},
-): PaletteAction[] {
-  const search = query.trim().toLowerCase();
-  const words = search.split(/\s+/);
-  function rank(action: PaletteAction): number {
-    const title = action.title.toLowerCase();
-    if (title === search) {
-      return 0;
-    }
-    if (title.startsWith(search)) {
-      return 1;
-    }
-    if (title.includes(search)) {
-      return 2;
-    }
-    return 3;
-  }
-  return actionCatalog
-    .filter((action) => {
-      if (action.id === "commands" || action.hideFromPalette || !applicable(action, context)) {
-        return false;
-      }
-      // The catalog title stays searchable under a custom one: "account 2" still finds a
-      // numbered account command the person named "Work".
-      const text = [titles[action.id] ?? "", action.title, ...(action.aliases ?? [])]
-        .join(" ")
-        .toLowerCase();
-      return words.every((word) => text.includes(word));
-    })
-    .map((action) => ({ ...action, title: titles[action.id] ?? action.title }))
-    .sort((left, right) => {
-      if (search) {
-        return rank(left) - rank(right);
-      }
-      return Number(left.contexts.includes("global")) - Number(right.contexts.includes("global"));
-    });
-}
 
 export const presets: Preset[] = ["superhuman", "gmail", "outlook"];
 const common: Partial<Record<CommandId, string[]>> = {

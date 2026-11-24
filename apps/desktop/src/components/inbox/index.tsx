@@ -482,11 +482,14 @@ function Inbox({
     }
     return markUnread();
   };
+  const messageStarred = Boolean(
+    message && (message.starred || (selected && starColorFor(selected) !== undefined)),
+  );
   const toggleStar = () => {
     if (!message) {
       return;
     }
-    const starred = !(message.starred || (selected && starColorFor(selected) !== undefined));
+    const starred = !messageStarred;
     return organizeSelected(
       { kind: "setStarred", starred },
       starred ? "Starred" : "Removed the star",
@@ -578,6 +581,12 @@ function Inbox({
       ["markRead", () => void markRead()],
       ["markUnread", () => void markUnread()],
     ];
+    const unreadSelected = (selected?.unreadCount ?? 0) > 0;
+    const stateTitles: Partial<Record<CommandId, string>> = {
+      toggleRead: unreadSelected ? "Mark as read" : "Mark as unread",
+      star: messageStarred ? "Unstar" : "Star",
+      spam: messageInSpam ? "Not spam" : "Report spam",
+    };
     const spamEntries: [CommandId, () => void][] = [["spam", () => void reportSpam()]];
     const starEntries: [CommandId, () => void][] = [["star", () => void toggleStar()]];
     const cleanups = [
@@ -588,13 +597,19 @@ function Inbox({
         }),
       ),
       ...organizeEntries.map(([id, run]) =>
-        shortcuts.register(id, { run, unavailable: organizeUnavailable }),
+        shortcuts.register(id, {
+          run,
+          unavailable: organizeUnavailable,
+          title: stateTitles[id],
+          fallbackShortcut:
+            id === "toggleRead" ? (unreadSelected ? "markRead" : "markUnread") : undefined,
+        }),
       ),
       ...spamEntries.map(([id, run]) =>
-        shortcuts.register(id, { run, unavailable: spamUnavailable }),
+        shortcuts.register(id, { run, unavailable: spamUnavailable, title: stateTitles[id] }),
       ),
       ...starEntries.map(([id, run]) =>
-        shortcuts.register(id, { run, unavailable: starUnavailable }),
+        shortcuts.register(id, { run, unavailable: starUnavailable, title: stateTitles[id] }),
       ),
       shortcuts.register("undo", {
         run: () => void undoLastChange(),
