@@ -2715,9 +2715,13 @@ and are not claimed to match Superhuman.
   unread, and clears the reminder. A reminder ends without firing when the conversation is
   archived, trashed or marked done anywhere.
 - Reminders fire while the app runs. Reminders missed while it was closed appear at launch,
-  ordered by their original due time, with one summary alert. Alerts follow the existing
-  rules: opt-in `mailNotifications`, generic text with no sender or subject, coalesced, and
-  claimed durably before delivery.
+  ordered by their original due time, with one summary alert. Reminder alerts share the
+  opt-in `mailNotifications` setting and its durable claim before delivery, and are
+  coalesced. Their content is a reminder-specific rule, separate from the mail alerts
+  of the [2026-11-22 decision](#notification-content-clicks-and-permission--2026-11-22),
+  which show the sender and subject of a single new message: a reminder alert is generic
+  ("N reminders are due") and shows no sender or subject. Whether a single due reminder
+  should show its subject instead is open.
 - Setting one is a second palette step with presets (later today, tomorrow, this weekend,
   next week, in a month) and a live parse of what is typed. Date-only input means 9:00.
   Setting a reminder is undoable, and a reminder can be changed or removed.
