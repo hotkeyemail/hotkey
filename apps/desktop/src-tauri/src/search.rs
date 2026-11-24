@@ -185,7 +185,10 @@ async fn run_unified_search(
     let results = engine
         .search_unified(
             &request.query,
-            &SearchFilters::default(),
+            &SearchFilters {
+                conversations: true,
+                ..SearchFilters::default()
+            },
             request.limit,
             request.unread_only,
             after,
@@ -520,6 +523,35 @@ mod tests {
 
         let accounts: Vec<u32> = found.hits.iter().map(|hit| hit.account_id).collect();
         assert_eq!(accounts, [2, 1]);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_unified_search_reads_the_same_filter_words_as_one_account()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mail = engine_with_mail(&[(1, 2), (2, 2)]).await?;
+
+        let found = run_unified_search(
+            &mail.engine,
+            unified_request("subject from:sender2@example.test", 10),
+        )
+        .await
+        .map_err(|_| "the unified search")?;
+        let missing_mailbox = run_unified_search(
+            &mail.engine,
+            unified_request("subject in:NoSuchMailbox", 10),
+        )
+        .await
+        .map_err(|_| "the unified search")?;
+
+        let order: Vec<(u32, u32)> = found
+            .hits
+            .iter()
+            .map(|hit| (hit.account_id, hit.message.id))
+            .collect();
+        assert_eq!(order, [(2, 2), (1, 2)]);
+        assert!(missing_mailbox.hits.is_empty());
+        assert_eq!(missing_mailbox.coverage.len(), 2);
         Ok(())
     }
 
