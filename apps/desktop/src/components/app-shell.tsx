@@ -6,9 +6,9 @@ import {
   SidebarHeader,
   TooltipProvider,
 } from "@hotkey/ui";
-import { PencilIcon as Pencil, SettingsIcon as Settings } from "@hotkey/ui/icons";
+import { PencilIcon as Pencil } from "@hotkey/ui/icons";
 import { useQuery } from "@tanstack/react-query";
-import { getRouteApi, Link, Outlet, useLocation } from "@tanstack/react-router";
+import { getRouteApi, Outlet, useLocation } from "@tanstack/react-router";
 import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { resolveScope, showsMergedInbox } from "../lib/account-scope";
 import { useAccountStatus, useAccounts } from "../lib/mail";
@@ -29,6 +29,7 @@ import {
   DEFAULT_SIDEBAR_WIDTH,
   MAX_SIDEBAR_WIDTH,
   MIN_SIDEBAR_WIDTH,
+  SidebarSettingsLink,
   SidebarToggle,
 } from "./sidebar-controls";
 import { useUiPreferences } from "./ui-preferences";
@@ -165,15 +166,7 @@ export function AppShell() {
               <div className="build-label">
                 <span>{appInfo.data ? `${appInfo.data.version} Preview` : null}</span>
                 <UpdateIndicator />
-                <Link
-                  to="/settings"
-                  search={{ account: accountId ?? undefined, mailbox: search.mailbox }}
-                  className="settings-link"
-                  aria-label="Settings"
-                  title={`Settings · ${shortcuts.label("settings")}`}
-                >
-                  <Settings size={14} />
-                </Link>
+                <SidebarSettingsLink accountId={accountId} mailbox={search.mailbox} />
               </div>
             </SidebarFooter>
           </Sidebar>
