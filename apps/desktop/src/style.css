@@ -236,6 +236,53 @@
   .folder-collapse[data-open="true"] > .folder-children {
     animation: expand-in 160ms cubic-bezier(0.22, 1, 0.36, 1);
   }
+  .status-line {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 22px;
+    padding: 0 9px;
+    font-size: 10px;
+    color: var(--muted-text);
+  }
+  .status-line[data-tone="attention"] {
+    color: var(--destructive);
+  }
+  .status-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .status-dot {
+    flex: none;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: color-mix(in oklch, var(--muted-text) 55%, transparent);
+  }
+  .status-line[data-tone="attention"] .status-dot {
+    background: currentColor;
+  }
+  .status-dot[data-active="true"],
+  .status-text[data-active="true"] {
+    animation: status-pulse 1.6s ease-in-out infinite;
+  }
+  @keyframes status-pulse {
+    50% {
+      opacity: 0.45;
+    }
+  }
+  :root[data-motion="off"] .status-text,
+  :root[data-motion="off"] .status-dot {
+    animation: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .status-dot[data-active="true"],
+    .status-text[data-active="true"] {
+      animation: none;
+    }
+  }
   .sidebar-bottom {
     margin-top: auto;
     padding-top: 20px;

@@ -23,7 +23,7 @@ import { Dialogs } from "./dialogs";
 import { PerformanceMetrics } from "./performance-metrics";
 import { ResizeHandle } from "./resize-handle";
 import { useShortcuts } from "./shortcuts/provider";
-import { AccountSelector, SidebarNavigation, type SidebarView } from "./sidebar";
+import { AccountSelector, SidebarNavigation, SidebarStatusLine, type SidebarView } from "./sidebar";
 import {
   clampSidebarWidth,
   DEFAULT_SIDEBAR_WIDTH,
@@ -163,6 +163,7 @@ export function AppShell() {
             </SidebarContent>
             <SidebarFooter className="sidebar-bottom">
               <AttentionIndicator />
+              <SidebarStatusLine accounts={accounts} />
               <div className="build-label">
                 <span>{appInfo.data ? `${appInfo.data.version} Preview` : null}</span>
                 <UpdateIndicator />

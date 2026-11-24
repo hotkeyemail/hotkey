@@ -2561,12 +2561,12 @@ and the Labels page. Implemented in one pull request, in small commits.
   others opens the ones above it once; after that they open and close only by hand. The list
   scrolls on its own and fades into the status line. The Commands button is gone from the
   sidebar: the palette is opened with its shortcut.
-- **Status line.** One gray line, most urgent first: "N need attention" (red text), "N syncing"
-  (pulses), "N offline", "N connected". A disconnected account never warns. Hover or focus
-  swaps it for a transparent list of tall, well-spaced rows: each account's icon, its name and
-  under it a few words on how it is doing, led by the shadcn.io `Status` dot; an account with
-  stuck work links to Settings → Mail changes. One shared vocabulary (`lib/account-standing`)
-  serves the footer and Settings.
+- **Status line.** One gray line above the build label, shown for one account too, with a
+  quiet dot. A single account reads in its own words ("Up to date", "Syncing"); several are
+  counted, most urgent first: "N need attention" (red text), "N syncing" (pulses), "N offline",
+  "N connected". A disconnected account never warns. Each account's own state is in Settings →
+  Accounts; `lib/account-standing` supplies the same words to both. The hover list of accounts
+  was removed.
 - **List heading.** The mailbox icon slides in on hover; with the sidebar closed it stays, and
   under one of several accounts the heading reads `(account) Personal / (icon) Inbox` with the
   account opening the same selector.
