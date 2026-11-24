@@ -68,6 +68,26 @@ migrations (`crates/mail/migrations`), the per-account mail migrations
 migration change. Never point `DATABASE_URL` at user mail. The CLI's own SQLite is
 unrelated to the application's linked engine.
 
+## Local IMAP/SMTP test server
+
+IMAP adapter integration tests run against [Stalwart](https://stalw.art) v1.2.0, an AGPL-3.0
+server used only as a separate test process (see [dependency approvals](dependency-approvals.md#imapsmtp-adapter--2026-11-24)).
+It is opt-in and is not part of `bun run verify` or `bun run test`. It needs `openssl`
+and ports 8080, 1143, 1465, 1587 and 1993 free on `127.0.0.1`.
+
+```sh
+bun run stalwart:start   # downloads the pinned build into target/stalwart, verifies its SHA-256, provisions a test account
+bun run stalwart:stop
+bun run test:stalwart    # checks of the pinned release metadata
+```
+
+`start` prints, and writes to `target/stalwart/endpoint.json`, the synthetic account, its random
+password, the test certificate to trust and the capabilities the server advertises after login.
+Every start discards earlier server data and generates a new certificate and passwords. The
+server listens for implicit TLS on 1993 and `STARTTLS` on 1143 for IMAP, and on 1465 and 1587
+for SMTP submission, all bound to `127.0.0.1`. The harness removes the server's other default
+listeners and offers no plaintext mail protocol; the management API stays on `127.0.0.1:8080`.
+
 Direct frontend checks use the installed tools:
 
 ```sh
