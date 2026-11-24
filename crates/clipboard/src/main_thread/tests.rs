@@ -252,7 +252,7 @@ fn a_clear_that_timed_out_never_runs_when_the_main_thread_resumes() {
 #[test]
 fn a_task_already_running_at_the_timeout_is_waited_for_so_its_result_is_not_lost() {
     let recording = RecordingPasteboard::default();
-    recording.writes_take(Duration::from_millis(200));
+    recording.writes_take(Duration::from_millis(300));
     let loop_thread = LoopThread::start();
     let wrapped = MainThreadPasteboard::with_timeout(
         recording.clone(),
@@ -260,7 +260,7 @@ fn a_task_already_running_at_the_timeout_is_waited_for_so_its_result_is_not_lost
             main: Main(Arc::clone(&loop_thread)),
             recording: recording.clone(),
         },
-        Duration::from_millis(50),
+        Duration::ZERO,
     );
 
     assert_eq!(wrapped.write_text("482913"), Ok(7));
