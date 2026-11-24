@@ -46,8 +46,8 @@ and speed targets separate from this completion.
   with Gmail. Not yet exercised against a live Gmail account.
 - **Reading and queries:** attachments, structured search filters, conversation
   search, derived sanitized HTML and header-based threading are implemented.
-  Unified roles/search are engine APIs; the grouped sidebar layout lists the merged
-  roles, and unified search is not exposed to the desktop. Native HTML isolation, configurable remote loading, live recovery and
+  Unified roles/search are engine APIs, and the desktop searches every account from its
+  merged views. Native HTML isolation, configurable remote loading, live recovery and
   daily-use acceptance remain open.
 - **Later:** permanent delete, the relay (`apps/relay` has in-memory routing only)
   and IMAP/SMTP.
@@ -242,7 +242,8 @@ for automated tests. Follows build steps 1–5 of the
   (2026-11-20). **Replaced 2026-11-23** by an account selector (All Accounts or one
   account) and named, colored, ordered accounts; see
   [the decision](decisions.md#account-identity-and-the-account-scoped-sidebar--2026-11-23).
-  Unified search is still not exposed.
+  Unified search is exposed to the desktop from 2026-11-24 (see
+  [the decision](decisions.md#search-across-accounts--2026-11-24)).
 - [x] Delete a label locally when it is deleted in another client.
 - [x] Labels as folders, accepted and implemented 2026-11-20 (see
   [decisions](decisions.md#labels-as-folders-and-gmail-system-labels--2026-11-20)):
