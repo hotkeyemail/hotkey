@@ -50,12 +50,12 @@ test("an uncertain login change re-reads the OS so the UI does not lie", async (
   expect(client.getQueryData(desktopSettingsQuery.queryKey)?.launchAtLogin).toBe("enabled");
 });
 
-test("a clicked alert selects its conversation and replaces stale filters", async () => {
+test("a clicked alert opens the narrowest view its mail allows and replaces stale filters", async () => {
   const { notificationSearch } = await import("./index");
   expect(notificationSearch({ kind: "conversation", accountId: 2, threadId: 9 })).toEqual({
-    unified: "inbox",
     account: 2,
     thread: 9,
   });
+  expect(notificationSearch({ kind: "accountInbox", accountId: 2 })).toEqual({ account: 2 });
   expect(notificationSearch({ kind: "inbox" })).toEqual({ unified: "inbox" });
 });
