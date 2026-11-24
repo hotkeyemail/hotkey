@@ -2,38 +2,18 @@ import { expect, test } from "bun:test";
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { bumpVersion } from "./bump";
 import { checkVersions } from "./check";
-import { allocate, eligible, parseVersion, promote } from "./policy";
+import { eligible, nextVersion, parseVersion, promote } from "./policy";
 
 const sourceCommit = "a".repeat(40);
-const first = allocate({ reservations: [], sourceCommit, buildId: "one", breaking: false });
-test("baseline, patch, declared breaking and failed reservations consume numbers", () => {
-  expect(first.version).toBe("0.1.0");
-  const second = allocate({ reservations: [first], sourceCommit, buildId: "two", breaking: false });
-  expect(second.version).toBe("0.1.1");
-  expect(
-    allocate({ reservations: [first, second], sourceCommit, buildId: "three", breaking: true })
-      .version,
-  ).toBe("0.2.0");
-  expect(() =>
-    allocate({ reservations: [first], sourceCommit, buildId: "one", breaking: false }),
-  ).toThrow();
-  expect(() =>
-    allocate({ reservations: [second, first], sourceCommit, buildId: "three", breaking: false }),
-  ).toThrow();
-});
-test("reject suffixes, unsafe values and unauthorized major", () => {
+test("patch for ordinary changes, minor for declared breaking, no suffixes or major", () => {
+  expect(nextVersion("0.1.0", false)).toBe("0.1.1");
+  expect(nextVersion("0.1.9", true)).toBe("0.2.0");
   for (const version of ["01.1.0", "0.1.0-nightly.1", "0.1.0+build", "0.1.9007199254740992"]) {
     expect(() => parseVersion(version)).toThrow();
   }
-  expect(() =>
-    allocate({
-      reservations: [{ ...first, version: "1.0.0" }],
-      sourceCommit,
-      buildId: "two",
-      breaking: false,
-    }),
-  ).toThrow();
+  expect(() => nextVersion("1.0.0", false)).toThrow("M3 policy change");
 });
 test("72 hours since success, failure retries, manual and docs-only", () => {
   const input = {
@@ -52,23 +32,28 @@ test("72 hours since success, failure retries, manual and docs-only", () => {
   expect(eligible(input)).toBe(true); // Failed attempts never replace last success.
   expect(() => eligible({ ...input, now: "invalid" })).toThrow();
 });
+function copyWorkspace(): string {
+  const root = mkdtempSync(join(tmpdir(), "hotkey-version-"));
+  cpSync(join(import.meta.dir, "../../Cargo.lock"), join(root, "Cargo.lock"));
+  for (const path of ["crates", "apps", "packages"]) {
+    cpSync(join(import.meta.dir, "../..", path), join(root, path), {
+      recursive: true,
+      filter: (source) =>
+        !source.includes("node_modules") &&
+        !source.includes("/target") &&
+        !source.includes("/dist"),
+    });
+  }
+  for (const path of ["package.json", "bun.lock", "Cargo.toml"]) {
+    cpSync(join(import.meta.dir, "../..", path), join(root, path));
+  }
+  return root;
+}
+
 test("workspace check detects real manifest drift", () => {
   checkVersions(join(import.meta.dir, "../.."));
-  const root = mkdtempSync(join(tmpdir(), "hotkey-version-"));
+  const root = copyWorkspace();
   try {
-    cpSync(join(import.meta.dir, "../../Cargo.lock"), join(root, "Cargo.lock"));
-    for (const path of ["crates", "apps", "packages"]) {
-      cpSync(join(import.meta.dir, "../..", path), join(root, path), {
-        recursive: true,
-        filter: (source) =>
-          !source.includes("node_modules") &&
-          !source.includes("/target") &&
-          !source.includes("/dist"),
-      });
-    }
-    for (const path of ["package.json", "bun.lock", "Cargo.toml"]) {
-      cpSync(join(import.meta.dir, "../..", path), join(root, path));
-    }
     const manifest = join(root, "packages/ui/package.json");
     const original = readFileSync(manifest, "utf8");
     const version = JSON.parse(original).version as string;
@@ -99,9 +84,48 @@ test("workspace check detects real manifest drift", () => {
   }
 });
 
+test("bump moves every version location together and stays consistent", () => {
+  const root = copyWorkspace();
+  try {
+    const current = Bun.TOML.parse(readFileSync(join(root, "Cargo.toml"), "utf8")) as {
+      workspace: { package: { version: string } };
+    };
+    const [major, minor, patch] = parseVersion(current.workspace.package.version);
+    expect(bumpVersion(root, false)).toBe(`${major}.${minor}.${patch + 1}`);
+    checkVersions(root);
+    expect(bumpVersion(root, true)).toBe(`${major}.${minor + 1}.0`);
+    checkVersions(root);
+    const tauri = join(root, "apps/desktop/src-tauri/tauri.conf.json");
+    writeFileSync(
+      tauri,
+      readFileSync(tauri, "utf8").replace(
+        /^\{/,
+        `{\n  "injected": { "nested": { "version": "${major}.${minor + 1}.0" } },\n  "version": "${major}.${minor + 1}.0",`,
+      ),
+    );
+    expect(bumpVersion(root, false)).toBe(`${major}.${minor + 1}.1`);
+    const bumped = JSON.parse(readFileSync(tauri, "utf8"));
+    expect(bumped.version).toBe(`${major}.${minor + 1}.1`);
+    expect(bumped.injected.nested.version).toBe(`${major}.${minor + 1}.0`);
+
+    const cargoToml = readFileSync(join(root, "Cargo.toml"), "utf8");
+    const manifest = join(root, "packages/ui/package.json");
+    writeFileSync(
+      manifest,
+      readFileSync(manifest, "utf8").replace('"private": true', '"private": false'),
+    );
+    expect(() => bumpVersion(root, false)).toThrow("version drift");
+    expect(readFileSync(join(root, "Cargo.toml"), "utf8")).toBe(cargoToml);
+  } finally {
+    rmSync(root, { recursive: true });
+  }
+});
+
 test("stable promotion preserves exact receipt and rejects reuse or missing artifact", () => {
   const build = {
-    ...first,
+    version: "0.1.0",
+    sourceCommit,
+    buildId: "one",
     schemaVersion: 1 as const,
     buildChannel: "nightly" as const,
     target: "darwin" as const,
@@ -119,12 +143,12 @@ test("stable promotion preserves exact receipt and rejects reuse or missing arti
   for (const version of ["1.0.0", "1.2.3", "0.0.9"]) {
     expect(() => promote({ ...build, version }, null)).toThrow("M3 policy change");
   }
-  for (const field of ["sourceCommit", "buildId", "breaking"] as const) {
+  for (const field of ["sourceCommit", "buildId"] as const) {
     const invalid = JSON.parse(JSON.stringify(build));
     delete invalid[field];
     expect(() => promote(invalid, null)).toThrow("receipt");
   }
-  for (const fields of [{ sourceCommit: "short" }, { buildId: "" }, { breaking: "false" }]) {
+  for (const fields of [{ sourceCommit: "short" }, { buildId: "" }]) {
     const invalid = JSON.parse(JSON.stringify({ ...build, ...fields }));
     expect(() => promote(invalid, null)).toThrow("receipt");
   }

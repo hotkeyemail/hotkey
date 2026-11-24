@@ -744,6 +744,13 @@ terminal) and then Windows:
   Also note whether dismissing alerts lowers the count, which the cap cannot see.
 - Check that a subject containing `<b>x</b>` and `&` shows as literal text on Linux.
 - Confirm alerts stop when the preference is off and when Hotkey quits.
+- On an installed macOS build, confirm `Hotkey.app/Contents/Resources/new-mail.caf`
+  exists, hear it with a single, a counted and a test alert, and confirm it is silent when
+  the system mutes sounds for Hotkey. A development build is attributed to the terminal
+  and may not find the bundled sound. The system resolves the sound through the bundle
+  identifier, so remove other builds with `dev.hotkey.desktop` (such as an old
+  `/Applications/Hotkey.app`) first, or it plays the default tone. A banner does not show
+  while Hotkey is the front app, so switch to another app right after sending the test.
 
 ## Official desktop updater — 2026-11-22
 
@@ -800,10 +807,11 @@ installation-owned channel, superseding the initial compile-time-channel scope.
 
 `bun run release:check` verifies Cargo inheritance/lock versions, private JS package
 versions/Bun workspace lock entries and Tauri version inheritance against canonical
-Cargo workspace.package.version. `bun run test:release` exercises allocation,
-breaking bumps, invalid/reused history, schedule eligibility, manifest/lock drift
-and immutable stable promotion. Both run in root `bun run verify`. See
-[release procedure](releasing.md) for planner JSON interfaces and publication gates.
+Cargo workspace.package.version. `bun run release:bump [-- --breaking]` raises that
+version everywhere once a PR is approved. `bun run test:release` exercises the bump,
+schedule eligibility, manifest/lock drift and immutable stable promotion. Both checks
+run in root `bun run verify`. See [release procedure](releasing.md) for the bump steps,
+JSON interfaces and publication gates.
 
 ## Sender logos in the desktop app — 2026-11-21
 

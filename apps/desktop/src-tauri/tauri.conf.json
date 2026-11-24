@@ -37,7 +37,12 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["app"]
+    "targets": ["app"],
+    "macOS": {
+      "files": {
+        "Resources/new-mail.caf": "sounds/new-mail.caf"
+      }
+    }
   },
   "plugins": {
     "updater": {
