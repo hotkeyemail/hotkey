@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 export type EmailResourcePolicy = { remoteImages: boolean; remoteStyles: boolean };
 
@@ -178,12 +178,12 @@ export function EmailHtml({
   loadedCallback.current = onLoaded;
   // A frame is ready only when both have happened, in either order.
   const progress = useRef({ loaded: false, sized: false });
-  const advance = (step: "loaded" | "sized") => {
+  const advance = useCallback((step: "loaded" | "sized") => {
     progress.current[step] = true;
     if (progress.current.loaded && progress.current.sized) {
       loadedCallback.current?.();
     }
-  };
+  }, []);
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       if (event.source !== frame.current?.contentWindow) {
@@ -206,7 +206,7 @@ export function EmailHtml({
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, []);
+  }, [advance]);
   return (
     <iframe
       ref={frame}
