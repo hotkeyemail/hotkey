@@ -12,6 +12,7 @@ export const EMPTY_QUERY_ROWS = 6;
 const EXACT_TITLE_BONUS = 500;
 const ALIAS_PENALTY = 50;
 const UNAVAILABLE_PENALTY = 10_000;
+const SUGGESTION_BASE_WEIGHT = 60;
 
 export type RankedAction = PaletteAction & { matchedAlias?: string };
 
@@ -68,7 +69,9 @@ function typedMatch(
   };
 }
 
-export function rankActions(input: RankInput): RankedAction[] {
+type ScoredAction = { action: RankedAction; score: number };
+
+function scoreActions(input: RankInput): ScoredAction[] {
   const { context, query, unavailable, titles = {}, offered = () => true } = input;
   const search = query.trim().toLowerCase();
   const candidates = eligibleActions(context).filter(offered);
@@ -80,20 +83,81 @@ export function rankActions(input: RankInput): RankedAction[] {
   if (search === "") {
     return candidates
       .filter((action) => actionWeights[action.id] > 0 && !unavailable(action.id))
-      .sort((left, right) => actionWeights[right.id] - actionWeights[left.id])
-      .slice(0, EMPTY_QUERY_ROWS)
-      .map((action) => named(action));
+      .map((action) => ({ action: named(action), score: actionWeights[action.id] }));
   }
   const words = search.split(/\s+/);
-  return candidates
-    .flatMap((action) => {
-      const match = typedMatch(action, words, search, titles[action.id]);
-      if (match === null) {
-        return [];
-      }
-      const score = unavailable(action.id) ? match.score - UNAVAILABLE_PENALTY : match.score;
-      return [{ action, score, matchedAlias: match.matchedAlias }];
-    })
-    .sort((left, right) => right.score - left.score)
-    .map((entry) => named(entry.action, entry.matchedAlias));
+  return candidates.flatMap((action) => {
+    const match = typedMatch(action, words, search, titles[action.id]);
+    if (match === null) {
+      return [];
+    }
+    const score = unavailable(action.id) ? match.score - UNAVAILABLE_PENALTY : match.score;
+    return [{ action: named(action, match.matchedAlias), score }];
+  });
+}
+
+function byScore<Entry extends { score: number }>(left: Entry, right: Entry): number {
+  return right.score - left.score;
+}
+
+export function rankActions(input: RankInput): RankedAction[] {
+  const ranked = scoreActions(input).sort(byScore);
+  const shown = input.query.trim() === "" ? ranked.slice(0, EMPTY_QUERY_ROWS) : ranked;
+  return shown.map((entry) => entry.action);
+}
+
+export type PaletteSuggestion = {
+  id: string;
+  title: string;
+  evidence: string;
+  confidence: number;
+  keywords: readonly string[];
+};
+
+export type PaletteItem =
+  | { kind: "action"; action: RankedAction }
+  | { kind: "suggestion"; suggestion: PaletteSuggestion };
+
+function suggestionScore(
+  suggestion: PaletteSuggestion,
+  words: string[],
+  search: string,
+): number | null {
+  const scores = words.map((word) =>
+    Math.max(
+      matchScore(word, suggestion.title),
+      ...suggestion.keywords.map((keyword) => matchScore(word, keyword) - ALIAS_PENALTY),
+    ),
+  );
+  if (scores.some((score) => score < 0)) {
+    return null;
+  }
+  const total = scores.reduce((sum, score) => sum + score, 0) / scores.length;
+  const exact = suggestion.title.toLowerCase() === search ? EXACT_TITLE_BONUS : 0;
+  return total + exact + suggestion.confidence;
+}
+
+export function rankItems(
+  input: RankInput & { suggestions: readonly PaletteSuggestion[] },
+): PaletteItem[] {
+  const search = input.query.trim().toLowerCase();
+  const words = search.split(/\s+/);
+  const suggested = input.suggestions.flatMap((suggestion) => {
+    const score =
+      search === ""
+        ? SUGGESTION_BASE_WEIGHT + suggestion.confidence
+        : suggestionScore(suggestion, words, search);
+    return score === null
+      ? []
+      : [{ item: { kind: "suggestion", suggestion } satisfies PaletteItem, score }];
+  });
+  const ranked = [
+    ...scoreActions(input).map((entry) => ({
+      item: { kind: "action", action: entry.action } satisfies PaletteItem,
+      score: entry.score,
+    })),
+    ...suggested,
+  ].sort(byScore);
+  const shown = search === "" ? ranked.slice(0, EMPTY_QUERY_ROWS) : ranked;
+  return shown.map((entry) => entry.item);
 }

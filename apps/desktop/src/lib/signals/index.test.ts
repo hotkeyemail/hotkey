@@ -14,7 +14,9 @@ mock.module("@tauri-apps/api/core", () => ({
 }));
 const { createQueryClient } = await import("../query");
 const { mailKeys } = await import("../mail");
-const { signalsOfCategory, threadSignalsQuery } = await import("./index");
+const { codeSuggestions, copyCode, signalsOfCategory, threadSignalsQuery } = await import(
+  "./index"
+);
 
 beforeEach(() => {
   requests = [];
@@ -63,4 +65,36 @@ test("a failed read throws and caches nothing", async () => {
 test("signals are picked out by category, and missing data has none", () => {
   expect(signalsOfCategory([code], "verificationCode")).toEqual([code]);
   expect(signalsOfCategory(undefined, "verificationCode")).toEqual([]);
+});
+
+test("verification codes become copy suggestions, most confident first and at most two", () => {
+  const weaker = { ...code, value: "111111", confidence: 65 };
+  const third = { ...code, value: "222222", confidence: 60 };
+  const suggestions = codeSuggestions([code, weaker, third]);
+
+  expect(suggestions.map((suggestion) => suggestion.title)).toEqual([
+    "Copy code 482913",
+    "Copy code 111111",
+  ]);
+  expect(suggestions[0]).toMatchObject({
+    id: "verification-code:482913",
+    evidence: code.evidence,
+    confidence: 90,
+    value: "482913",
+  });
+  expect(codeSuggestions(undefined)).toEqual([]);
+  expect(codeSuggestions([])).toEqual([]);
+});
+
+test("copying a code writes only the code to the clipboard", async () => {
+  const written: string[] = [];
+  Object.defineProperty(globalThis, "navigator", {
+    configurable: true,
+    value: { clipboard: { writeText: async (text: string) => void written.push(text) } },
+  });
+
+  const notice = await copyCode("482913");
+
+  expect(written).toEqual(["482913"]);
+  expect(notice).toBe("Copied the code");
 });

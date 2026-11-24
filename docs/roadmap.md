@@ -153,6 +153,9 @@ sets the rules; this is the delivery order. Each step leaves the app working.
   are reviewed once they have run on real mail, to make them stronger and more reliable.
 - [ ] Open: palette usage ranking, an OS-scheduled alert for reminders while the app is
   closed.
+- [ ] Copy code clears the clipboard after a short time, as the decision requires. The
+  webview clipboard API writes the code; clearing it later needs an approved clipboard
+  capability or a design without a UI timer, so it is open.
 
 ## M0 — Production interface acceptance
 

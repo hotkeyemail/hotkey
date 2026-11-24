@@ -15,6 +15,7 @@ import {
   ChevronUpIcon,
   CircleIcon,
   CloudOffIcon,
+  CodeIcon,
   DraftIcon,
   FolderIcon,
   ForwardIcon,
@@ -50,7 +51,7 @@ import {
   actionCatalog,
   type CommandId,
 } from "../../lib/shortcuts/core";
-import { rankActions } from "../../lib/shortcuts/palette";
+import { rankItems } from "../../lib/shortcuts/palette";
 import { useShortcuts } from "../shortcuts/provider";
 import { folderLook, iconStyle } from "../sidebar/folder-icons";
 import { useUiPreferences } from "../ui-preferences";
@@ -159,7 +160,8 @@ export function CommandMenu() {
       return title ? [[action.id, title]] : [];
     }),
   );
-  const actions = rankActions({
+  const items = rankItems({
+    suggestions: shortcuts.suggestions,
     context: shortcuts.context,
     query,
     titles: { ...registeredTitles, ...accountTitles },
@@ -190,7 +192,23 @@ export function CommandMenu() {
       <CommandList>
         <CommandEmpty>No matching commands.</CommandEmpty>
         <CommandGroup>
-          {actions.map((action) => {
+          {items.map((item) => {
+            if (item.kind === "suggestion") {
+              return (
+                <CommandItem
+                  key={item.suggestion.id}
+                  value={`suggestion:${item.suggestion.id}`}
+                  onSelect={() => shortcuts.runSuggestion(item.suggestion.id)}
+                >
+                  <CodeIcon />
+                  <span className="command-description">
+                    {item.suggestion.title}
+                    <small className="command-reason">{item.suggestion.evidence}</small>
+                  </span>
+                </CommandItem>
+              );
+            }
+            const { action } = item;
             const reason = shortcuts.unavailable(action.id);
             const Icon = actionIcons[action.id];
             return (
