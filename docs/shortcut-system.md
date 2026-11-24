@@ -315,7 +315,9 @@ to the empty query. Ranking never records usage.
 
 A screen that registers an action may also register its title for the current state, as the
 inbox does for "Mark as read" or "Mark as unread", "Star" or "Unstar" and "Report spam" or
-"Not spam"; the palette shows that title while the catalog title stays searchable. A row whose
+"Not spam"; the palette shows that title while the catalog title stays searchable. An open
+palette refreshes when a registered title or fallback key changes, and ignores a registration
+that only replaces its callback. A row whose
 own command has no binding in the preset borrows the key of its fallback command. Undo is
 offered only while a change can be undone, and then leads. "Mark as read" and "Mark as unread"
 are left out of the palette because the one read row covers both. Archive is titled "Mark

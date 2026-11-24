@@ -2,7 +2,15 @@ import { Button } from "@hotkey/ui";
 import { CloseIcon } from "@hotkey/ui/icons";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, useLocation, useNavigate } from "@tanstack/react-router";
-import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useReducer,
+  useRef,
+  useState,
+} from "react";
 import { resolveScope } from "../../lib/account-scope";
 import { useDeveloperToolsUnavailableReason } from "../../lib/developer-tools";
 import {
@@ -26,6 +34,7 @@ import {
   formatBinding,
   Resolver,
 } from "../../lib/shortcuts/core";
+import { metadataChanged, type RegisteredMetadata } from "../../lib/shortcuts/registration";
 import {
   type ShortcutOverrideRemoval,
   shortcutConfigQuery,
@@ -96,6 +105,8 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
   const [pending, setPending] = useState<string[]>([]);
   const [notice, setNotice] = useState("");
   const actions = useRef(new Map<CommandId, Action>());
+  const registeredMetadata = useRef(new Map<CommandId, RegisteredMetadata>());
+  const [, refreshRegistered] = useReducer((count: number) => count + 1, 0);
   const resolver = useRef(new Resolver());
   const saving = useRef(false);
   const saveShortcuts = useSaveShortcuts();
@@ -390,6 +401,11 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
         unavailable,
         register: (id, action) => {
           actions.current.set(id, action);
+          const metadata = { title: action.title, fallbackShortcut: action.fallbackShortcut };
+          if (metadataChanged(registeredMetadata.current.get(id), metadata)) {
+            registeredMetadata.current.set(id, metadata);
+            refreshRegistered();
+          }
           return () => {
             if (actions.current.get(id) === action) {
               actions.current.delete(id);
