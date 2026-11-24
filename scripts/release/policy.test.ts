@@ -95,14 +95,22 @@ test("bump moves every version location together and stays consistent", () => {
     checkVersions(root);
     expect(bumpVersion(root, true)).toBe(`${major}.${minor + 1}.0`);
     checkVersions(root);
+    const tauri = join(root, "apps/desktop/src-tauri/tauri.conf.json");
     writeFileSync(
-      join(root, "packages/ui/package.json"),
-      readFileSync(join(root, "packages/ui/package.json"), "utf8").replace(
-        `"version": "${major}.${minor + 1}.0"`,
-        `"version": "9.9.9"`,
-      ),
+      tauri,
+      readFileSync(tauri, "utf8").replace(/^\{/, `{\n  "version": "${major}.${minor + 1}.0",`),
     );
-    expect(() => bumpVersion(root, false)).toThrow("does not carry version");
+    expect(bumpVersion(root, false)).toBe(`${major}.${minor + 1}.1`);
+    expect(JSON.parse(readFileSync(tauri, "utf8")).version).toBe(`${major}.${minor + 1}.1`);
+
+    const cargoToml = readFileSync(join(root, "Cargo.toml"), "utf8");
+    const manifest = join(root, "packages/ui/package.json");
+    writeFileSync(
+      manifest,
+      readFileSync(manifest, "utf8").replace('"private": true', '"private": false'),
+    );
+    expect(() => bumpVersion(root, false)).toThrow("version drift");
+    expect(readFileSync(join(root, "Cargo.toml"), "utf8")).toBe(cargoToml);
   } finally {
     rmSync(root, { recursive: true });
   }

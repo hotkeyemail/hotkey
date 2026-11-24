@@ -25,6 +25,7 @@ export function bumpVersion(root: string, breaking: boolean): string {
   const cargo = Bun.TOML.parse(read("Cargo.toml")) as {
     workspace: { package: { version: string }; members: string[] };
   };
+  checkVersions(root);
   const current = cargo.workspace.package.version;
   const next = nextVersion(current, breaking);
 
@@ -59,6 +60,15 @@ export function bumpVersion(root: string, breaking: boolean): string {
     replacements.push({
       path: "Cargo.lock",
       pattern: new RegExp(`(name = "${manifest.package.name}"\\nversion = ")${current}(")`),
+      replacement: `$1${next}$2`,
+    });
+  }
+
+  const tauriPath = "apps/desktop/src-tauri/tauri.conf.json";
+  if (JSON.parse(read(tauriPath)).version !== undefined) {
+    replacements.push({
+      path: tauriPath,
+      pattern: new RegExp(`("version": ")${current}(")`),
       replacement: `$1${next}$2`,
     });
   }
