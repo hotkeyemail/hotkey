@@ -16,6 +16,12 @@ reverted; the real change matches them.
 - `ClipboardGuard` takes a `Pasteboard` trait so the ordinary suite uses a fake one with paused
   time. The desktop registers one guard, exposes `copy_sensitive_text`, and releases it on
   `RunEvent::Exit`, which covers every way the app quits.
+- Copies are strictly ordered: the guard holds its lock across the write and the registration,
+  so overlapping copies cannot register in the opposite order and cancel the clear of the code
+  that is actually on the clipboard.
+- **Known limit:** AppKit has no atomic compare-and-clear, so a copy made by another app in
+  the instant between the change-counter check and the clear is cleared too. The window is two
+  calls apart, and the cost is one lost copy.
 - **Not built:** the concealed-item marker. Declaring a second pasteboard type needs the unsafe
   `declareTypes:owner:`, which is a separate decision. Until then clipboard managers may record
   the code.

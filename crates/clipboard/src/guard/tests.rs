@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -14,7 +15,13 @@ struct State {
 }
 
 #[derive(Default, Clone)]
-struct FakePasteboard(Arc<Mutex<State>>);
+struct FakePasteboard(Arc<Mutex<State>>, Arc<Hold>);
+
+#[derive(Default)]
+struct Hold {
+    first_write: AtomicBool,
+    released: AtomicBool,
+}
 
 impl FakePasteboard {
     fn text(&self) -> String {
@@ -25,6 +32,14 @@ impl FakePasteboard {
         let mut state = self.0.lock().expect("fake state");
         state.text = text.to_owned();
         state.count += 1;
+    }
+
+    fn hold_first_write(&self) {
+        self.1.first_write.store(true, Ordering::SeqCst);
+    }
+
+    fn release_held_write(&self) {
+        self.1.released.store(true, Ordering::SeqCst);
     }
 
     fn fail_writes(&self) {
@@ -40,7 +55,14 @@ impl Pasteboard for FakePasteboard {
         }
         state.text = text.to_owned();
         state.count += 1;
-        Ok(state.count)
+        let count = state.count;
+        drop(state);
+        if self.1.first_write.swap(false, Ordering::SeqCst) {
+            while !self.1.released.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+        Ok(count)
     }
 
     fn change_count(&self) -> u64 {
@@ -158,4 +180,40 @@ async fn a_failed_write_reports_it_and_waits_for_nothing() {
     guard.release();
     pass(DELAY * 2).await;
     assert_eq!(pasteboard.text(), "kept");
+}
+
+async fn until(condition: impl Fn() -> bool) {
+    for _ in 0..200 {
+        if condition() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_copy_that_finishes_late_cannot_cancel_the_clear_of_a_newer_one() {
+    let pasteboard = FakePasteboard::default();
+    pasteboard.hold_first_write();
+    let guard = Arc::new(ClipboardGuard::new(
+        pasteboard.clone(),
+        Duration::from_millis(60),
+    ));
+    let first = {
+        let guard = Arc::clone(&guard);
+        tokio::spawn(async move { guard.copy("first").await.expect("copy") })
+    };
+    until(|| pasteboard.change_count() == 1).await;
+    let second = {
+        let guard = Arc::clone(&guard);
+        tokio::spawn(async move { guard.copy("second").await.expect("copy") })
+    };
+    until(|| pasteboard.change_count() == 2).await;
+    pasteboard.release_held_write();
+    first.await.expect("task");
+    second.await.expect("task");
+
+    tokio::time::sleep(Duration::from_millis(400)).await;
+
+    assert_eq!(pasteboard.text(), "");
 }

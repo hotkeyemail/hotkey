@@ -26,6 +26,7 @@ impl<P: Pasteboard> ClipboardGuard<P> {
     }
 
     pub async fn copy(&self, text: &str) -> Result<(), ClipboardError> {
+        let mut pending = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
         let count = self.pasteboard.write_text(text)?;
         let pasteboard = Arc::clone(&self.pasteboard);
         let delay = self.delay;
@@ -35,12 +36,7 @@ impl<P: Pasteboard> ClipboardGuard<P> {
                 pasteboard.clear();
             }
         });
-        let replaced = self
-            .pending
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .replace(Pending { count, task });
-        if let Some(previous) = replaced {
+        if let Some(previous) = pending.replace(Pending { count, task }) {
             previous.task.abort();
         }
         Ok(())
