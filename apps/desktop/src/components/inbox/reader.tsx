@@ -13,7 +13,13 @@ import {
 } from "@hotkey/ui/icons";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FolderChoice, FolderCreation } from "../../lib/folder-actions";
-import { builtConversations, type ReaderTarget, useReaderLayers } from "../../lib/reader-swap";
+import {
+  builtConversations,
+  type ReaderTarget,
+  useReaderLayers,
+  useSettled,
+  WARM_SETTLE_MS,
+} from "../../lib/reader-swap";
 import type { CommandId } from "../../lib/shortcuts/core";
 import type {
   Mailbox_Serialize,
@@ -23,7 +29,7 @@ import type {
 } from "../../lib/tauri/generated/bindings";
 import { useShortcuts } from "../shortcuts/provider";
 import { FolderPicker } from "./folder-picker";
-import { ThreadView } from "./thread";
+import { ReaderLayer } from "./reader-layer";
 
 /** Describes the disabled actions in text, so the reason is not only a tooltip. */
 const ACTION_NOTE_ID = "reader-action-note";
@@ -113,7 +119,9 @@ export function MessageReader({
   // The conversations built on the last render, so moving onto one of them need not wait.
   const built = useRef<ReadonlySet<string>>(new Set());
   const { layers, ready } = useReaderLayers(target, built.current);
-  const shown = builtConversations(layers, warm);
+  // A held key moves the selection faster than neighbours are worth building.
+  const settledWarm = useSettled(warm, WARM_SETTLE_MS);
+  const shown = builtConversations(layers, settledWarm);
   useEffect(() => {
     built.current = new Set(shown.map((layer) => layer.key));
   });
@@ -212,25 +220,18 @@ export function MessageReader({
               each opens at its top, and so the incoming one is kept, not rebuilt, when it
               replaces the other. */}
           <div className="reader-body">
-            {shown.map((layer) => {
-              const showing = layer.key === layers.committed?.key;
-              return (
-                <div
-                  key={layer.key}
-                  ref={showing ? scrollRef : undefined}
-                  className={showing ? "reader-scroll" : "reader-incoming"}
-                  inert={!showing}
-                  aria-hidden={!showing}
-                >
-                  <ThreadView
-                    accountId={layer.accountId}
-                    threadId={layer.threadId}
-                    subject={layer.subject}
-                    onReady={showing ? undefined : () => ready(layer.key)}
-                  />
-                </div>
-              );
-            })}
+            {shown.map((layer) => (
+              <ReaderLayer
+                key={layer.key}
+                conversationKey={layer.key}
+                accountId={layer.accountId}
+                threadId={layer.threadId}
+                subject={layer.subject}
+                showing={layer.key === layers.committed?.key}
+                scrollRef={scrollRef}
+                ready={ready}
+              />
+            ))}
           </div>
           <footer className="reader-footer">
             <Button

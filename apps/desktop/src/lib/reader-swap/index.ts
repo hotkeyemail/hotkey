@@ -13,6 +13,12 @@ export const SETTLE_MS = 120;
  */
 export const SWAP_CAP_MS = 800;
 
+/**
+ * How long the selection must rest before neighbours are built. A held key repeats every 30 to
+ * 90 ms, so it never gets here and builds nothing; a person stepping through the list does.
+ */
+export const WARM_SETTLE_MS = 110;
+
 /** How many conversations either side of the selection are built ahead. */
 export const WARM_RADIUS = 2;
 
