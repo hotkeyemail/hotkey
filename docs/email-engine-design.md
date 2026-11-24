@@ -478,8 +478,14 @@ offer as actions. They are derived data in the account database.
   text names its purpose near the value. The list per message is bounded.
 - Signals are message content: no `Debug` output of values, never logged.
 
-The extractors and their fixtures are synthetic. Backfilling mail stored before the
-extractor existed and the desktop read are separate steps.
+Mail stored before an extractor existed, or analyzed by an older version, is analyzed by
+the last step of the history lane: once history has nothing left to download, steps of 32
+messages run newest first. A step reads a batch, extracts outside the writer lock and
+commits the batch in one transaction, so cancelling a step for more urgent work loses
+nothing. The cursor lives in the worker, so a restart rescans once. Pausing downloads
+pauses it too. New mail needs no backfill because its signals commit with its body.
+
+The extractors and their fixtures are synthetic. The desktop read is a separate step.
 
 ## Content safety
 
