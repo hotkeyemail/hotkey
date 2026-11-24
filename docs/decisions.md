@@ -2679,3 +2679,12 @@ selection has rested 110 ms, so a steady pace stays ahead of it and a held key, 
 faster, builds nothing; the set is bounded. Scripting stays disabled and the frame sandbox
 and policies are unchanged. A privacy setting for building ahead remains open if this proves
 unwelcome.
+
+## Alert clicks open the narrowest view — 2026-11-24
+
+The user found that clicking an alert always landed on All Inboxes. This supersedes the
+**Clicks** rule in [notification content, clicks and permission](#notification-content-clicks-and-permission--2026-11-22).
+A click opens the narrowest view its mail allows: one message selects its conversation in
+its account's Inbox, a burst from one account opens that account's Inbox, and mail from
+several accounts opens the merged Inbox. The stored account scope is not changed by a click.
+The test alert and an unreadable target still open the merged Inbox.

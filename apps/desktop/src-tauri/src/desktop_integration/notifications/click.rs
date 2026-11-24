@@ -18,8 +18,8 @@ impl Event for NotificationOpened {
 /// The key the target travels under, in the alert's own payload.
 pub(super) const TARGET_KEY: &str = "target";
 
-/// Reads the target back from what the OS reported. Anything unreadable opens the Inbox,
-/// which is always a safe place to land.
+/// Reads the target back from what the OS reported. Anything unreadable opens the Inbox of
+/// every account, which is always a safe place to land.
 pub(super) fn target_of(
     extra: &std::collections::HashMap<String, serde_json::Value>,
 ) -> OpenTarget {
@@ -55,6 +55,12 @@ mod tests {
             serde_json::to_value(conversation).expect("serializes"),
         )]);
         assert_eq!(target_of(&stored), conversation);
+        let account_inbox = OpenTarget::AccountInbox { account_id: 3 };
+        let stored_account = HashMap::from([(
+            TARGET_KEY.to_owned(),
+            serde_json::to_value(account_inbox).expect("serializes"),
+        )]);
+        assert_eq!(target_of(&stored_account), account_inbox);
         assert_eq!(target_of(&HashMap::new()), OpenTarget::Inbox);
         let garbled = HashMap::from([(TARGET_KEY.to_owned(), serde_json::json!({"kind": 7}))]);
         assert_eq!(target_of(&garbled), OpenTarget::Inbox);

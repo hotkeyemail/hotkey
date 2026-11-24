@@ -966,10 +966,11 @@ export type NotificationProblem = "queueUnavailable" | "preparationFailed" |
 "limitReached";
 
 /**
- *  Where clicking an alert takes the person. It rides in the alert itself and is read
- *  back leniently on click, so a malformed payload can only fall back to the Inbox.
+ *  Where clicking an alert takes the person, as narrow as the alert's mail allows. It rides
+ *  in the alert itself and is read back leniently on click, so a malformed payload can only
+ *  fall back to the Inbox of every account.
  */
-export type OpenTarget = { kind: "conversation"; accountId: number; threadId: number } | { kind: "inbox" };
+export type OpenTarget = { kind: "conversation"; accountId: number; threadId: number } | { kind: "accountInbox"; accountId: number } | { kind: "inbox" };
 
 export type OrganizeOutcome = 
 /**  The message was already in the requested state. */
