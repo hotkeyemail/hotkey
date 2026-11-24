@@ -1,0 +1,79 @@
+# Clipboard guard for copied codes: dependency proposal
+
+Status: **proposed, awaiting explicit approval**. Nothing has been added or installed.
+Registry metadata and lockfile deltas below were measured on 2026-11-24 in a throwaway
+change that was reverted.
+
+## Need
+
+The [2026-11-24 decision](decisions.md#context-aware-palette-reminders-and-on-device-suggestions--2026-11-24)
+says a copied verification code is cleared from the clipboard after a short time. The webview
+clipboard API can write but cannot clear later, and the repository rules forbid a UI timer. The
+clear has to be Rust-owned, lifecycle-bound work that clears only while the clipboard still
+holds the code, so a later copy by the person is never erased. Rust has no clipboard access
+today.
+
+## Recommendation: AppKit pasteboard through the approved `objc2-app-kit`
+
+No new crate. Enable the `NSPasteboard` feature on the existing exact dependency and use it
+from a new macOS-only workspace crate with unsafe code forbidden.
+
+| Dependency | Exact version | Change | License |
+| --- | --- | --- | --- |
+| objc2-app-kit | =0.3.2 | add feature `NSPasteboard` | Zlib OR Apache-2.0 OR MIT |
+| objc2 | =0.6.5 | none | MIT |
+| objc2-foundation | 0.3.2 (locked, transitive) | the features `NSPasteboard` implies: NSArray, NSData, NSDictionary, NSError, NSFileWrapper, NSSet, NSString, NSURL | MIT |
+
+- Both crates are already pinned and approved for [window chrome](dependency-approvals.md#macos-window-chrome-objc2--objc2-app-kit),
+  maintained at <https://github.com/madsmtm/objc2> (objc2 0.6.5 released 2026-10-05).
+  Registry metadata is maintenance evidence, not a security audit.
+- **Lockfile delta: none.** `cargo metadata` resolves with the feature enabled and no package
+  added, removed or upgraded.
+- The calls needed (`generalPasteboard`, `changeCount`, `clearContents`, `setString:forType:`)
+  are safe functions in these bindings, so the new crate can `forbid(unsafe_code)` and needs no
+  SAFETY argument or Miri run. The compiler confirms this once it exists.
+
+## Behavior
+
+- A `copy_sensitive_text` command writes the text as plain text and records the pasteboard's
+  integer `changeCount` after the write. It never reads the clipboard's contents, so a person's
+  other clipboard data is not read.
+- One guard task per app: it waits the clear delay, then clears only if `changeCount` is still
+  the recorded value. A newer guarded copy replaces and cancels the previous task. Quitting
+  clears at once if the count is unchanged, through the existing quit flush. Waiting is
+  lifecycle-owned async work in Rust with cancellation and shutdown, not a UI timer.
+- The default delay is proposed at 60 seconds, a product choice for you to confirm.
+- The item is also marked with the community "concealed" pasteboard type so clipboard
+  managers that honor it skip the code. This is best effort: which apps honor it is unverified,
+  and the type may need the unsafe `declareTypes:owner:` call, which would make that part a
+  separate, audited decision.
+- A crash or force quit leaves the code on the clipboard until something replaces it.
+- The webview's `navigator.clipboard` write in `copyCode` is replaced by this command.
+
+## Costs and limits
+
+- macOS only, matching the current bundle target. Windows or Linux would need a separate
+  implementation and a new proposal (`arboard` is the likely candidate).
+- Adds the pasteboard bindings and the Foundation features above to compile time. No runtime
+  service, account, permission prompt or setup step.
+- Tests use a fake pasteboard behind a small trait, with paused Tokio time, and run in the
+  ordinary suite without touching the real clipboard.
+
+## Alternatives measured
+
+| Option | Version | Lockfile delta | Why not |
+| --- | --- | --- | --- |
+| `arboard`, default features off | 3.7.0, MIT OR Apache-2.0, released 2026-10-15 | +6 packages (arboard, clipboard-win, error-code, gethostname, x11rb, x11rb-protocol); only arboard compiles on macOS | Cross-platform, but no change counter, so clearing "only if unchanged" means reading the clipboard text and comparing, and the same text copied again would be cleared. No macOS concealed marker (history exclusion exists on Windows only) |
+| `tauri-plugin-clipboard-manager` | 2.5.0 stable (3.0.0-alpha.3 exists), Apache-2.0 OR MIT, released 2026-10-14 | +30 packages (image, TIFF, Wayland and graph crates through arboard) | Largest delta, and it adds a webview-callable clipboard surface to an email client |
+| `clipboard-rs` | 0.3.5, MIT | not measured | No change counter found; smaller adoption than the others |
+| Keep the webview API | none | none | Cannot clear later without a UI timer |
+| Shell out to `pbcopy` | none | none | Spawns a process with the code in its input; not acceptable |
+
+## Verification after approval
+
+- Locked fmt, Clippy, tests and the bindings check; a lockfile diff that shows no package change.
+- A native run on an installed `.app`: the copy lands, a later copy by the person is not
+  cleared, quitting clears, and the concealed marker is or is not honored by the clipboard
+  managers installed on the test machine. Record which.
+- Confirm the pasteboard calls are safe from the thread that runs the guard, or run them on the
+  main thread.
