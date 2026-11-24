@@ -2888,5 +2888,6 @@ still follows. The plan is in [the IMAP/SMTP adapter plan](imap-adapter-plan.md)
 - **Tests.** An opt-in local Stalwart server, which is AGPL-3.0 and run as a separate
   test process only, plus transcripts for what it cannot cover. Ordinary tests stay on
   fake providers.
-- **Open.** Whether `CONDSTORE` and flag rescans suffice or `QRESYNC` is required; the
-  [proposals](imap-dependencies.md) show that the leading client does not support it.
+- **Client.** `async-imap` with `CONDSTORE` and flag rescans is enough for the first
+  release, so `QRESYNC` and `NOTIFY` wait. The dependencies were approved the same day, see
+  [the approvals](dependency-approvals.md#imapsmtp-adapter--2026-11-24).
