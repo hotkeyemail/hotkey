@@ -678,5 +678,6 @@ vendored as `apps/desktop/src-tauri/sounds/new-mail.caf` (1.1 s, 193 KB, SHA-256
 afconvert -f caff -d LEI16 freesoundeffects-notification-291236.mp3 new-mail.caf
 ```
 
-No dependency or tool was added. The licence terms of the source file have not been
-recorded; they must be confirmed before a release ships it.
+No dependency or tool was added. The user states the file is licensed under the Pixabay
+Content License (free commercial use, no attribution, no resale of the sound on its own).
+The source page was not recorded; keep its URL with the release notes.
