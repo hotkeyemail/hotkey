@@ -25,6 +25,8 @@ type ThreadViewProps = {
   threadId: number;
   /** The newest message's subject, shown at once while the thread loads. */
   subject: string;
+  /** Called once the conversation is loaded and its open messages have their final height. */
+  onReady?: () => void;
 };
 
 const noMessages: MessageDetail[] = [];
@@ -33,7 +35,7 @@ const noMessages: MessageDetail[] = [];
  * An open conversation: every message of the thread, oldest first. The newest and the unread
  * messages start open and the others collapse to one line; any message can be opened or closed.
  */
-export function ThreadView({ accountId, threadId, subject }: ThreadViewProps) {
+export function ThreadView({ accountId, threadId, subject, onReady }: ThreadViewProps) {
   const thread = useQuery(threadQuery(accountId, threadId));
   const messages = thread.data ?? noMessages;
   const [choices, setChoices] = useState<ReadonlyMap<number, boolean>>(new Map());
@@ -45,6 +47,22 @@ export function ThreadView({ accountId, threadId, subject }: ThreadViewProps) {
       setChoices(expansion);
     }
   }, [expansion, choices]);
+
+  const [sized, setSized] = useState<ReadonlySet<number>>(new Set());
+  const ready =
+    !thread.isPending &&
+    messages.every(
+      (message) =>
+        !expansion.get(message.id) ||
+        !message.bodyComplete ||
+        !message.html ||
+        sized.has(message.id),
+    );
+  useEffect(() => {
+    if (ready) {
+      onReady?.();
+    }
+  }, [ready, onReady]);
 
   function toggle(messageId: number) {
     setChoices((previous) => {
@@ -83,6 +101,7 @@ export function ThreadView({ accountId, threadId, subject }: ThreadViewProps) {
             message={message}
             expanded={expansion.get(message.id) ?? false}
             toggle={() => toggle(message.id)}
+            onSized={() => setSized((previous) => new Set(previous).add(message.id))}
           />
         ))}
       </ol>
@@ -95,10 +114,12 @@ type ThreadMessageProps = {
   message: MessageDetail;
   expanded: boolean;
   toggle: () => void;
+  /** The message's HTML frame has its height. */
+  onSized: () => void;
 };
 
 /** One message of the thread: a header that opens and closes it, and its text when open. */
-function ThreadMessage({ accountId, message, expanded, toggle }: ThreadMessageProps) {
+function ThreadMessage({ accountId, message, expanded, toggle, onSized }: ThreadMessageProps) {
   const received = messageTime(message.receivedAt, "full");
   const address = senderAddress(message.sender);
   const preview = bodyPreview(message.body);
@@ -129,7 +150,7 @@ function ThreadMessage({ accountId, message, expanded, toggle }: ThreadMessagePr
       {expanded && (
         <div className="thread-message-body" data-fade={!openFromStart.current}>
           <Recipients to={message.to} cc={message.cc} />
-          <MessageBody accountId={accountId} message={message} />
+          <MessageBody accountId={accountId} message={message} onSized={onSized} />
           <MessageAttachments
             accountId={accountId}
             messageId={message.id}
@@ -145,7 +166,15 @@ function ThreadMessage({ accountId, message, expanded, toggle }: ThreadMessagePr
  * The text of an open message. A body that has not downloaded is requested once when the
  * message opens, and can be requested again.
  */
-function MessageBody({ accountId, message }: { accountId: number; message: MessageDetail }) {
+function MessageBody({
+  accountId,
+  message,
+  onSized,
+}: {
+  accountId: number;
+  message: MessageDetail;
+  onSized: () => void;
+}) {
   const { stored } = useUiPreferences();
   const requestBody = useRequestMessageBody();
   const requestedBody = useRef(false);
@@ -183,6 +212,7 @@ function MessageBody({ accountId, message }: { accountId: number; message: Messa
           remoteImages={stored.values.remoteImages}
           remoteStyles={stored.values.remoteStyles}
           onOpenLink={followLink}
+          onFirstHeight={onSized}
         />
       )}
       {linkProblem && <p role="alert">{linkProblem}</p>}

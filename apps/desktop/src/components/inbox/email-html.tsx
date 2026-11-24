@@ -151,7 +151,13 @@ export function EmailHtml({
   remoteImages,
   remoteStyles,
   onOpenLink,
-}: { html: string; onOpenLink: (href: string) => void } & EmailResourcePolicy) {
+  onFirstHeight,
+}: {
+  html: string;
+  onOpenLink: (href: string) => void;
+  /** Called once the frame has reported the height its content needs. */
+  onFirstHeight?: () => void;
+} & EmailResourcePolicy) {
   // Images embedded in the message arrive as data: URLs and are never remote requests.
   const images = remoteImages ? "data: https:" : "data:";
   const styles = remoteStyles ? "'unsafe-inline' https:" : "'unsafe-inline'";
@@ -168,6 +174,8 @@ export function EmailHtml({
   const [height, setHeight] = useState<number | null>(null);
   const openLink = useRef(onOpenLink);
   openLink.current = onOpenLink;
+  const firstHeight = useRef(onFirstHeight);
+  firstHeight.current = onFirstHeight;
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       if (event.source !== frame.current?.contentWindow) {
@@ -176,6 +184,7 @@ export function EmailHtml({
       const reported: unknown = event.data?.hotkeyEmailHeight;
       if (typeof reported === "number" && Number.isFinite(reported) && reported >= 0) {
         setHeight(Math.min(Math.ceil(reported), MAX_FRAME_HEIGHT));
+        firstHeight.current?.();
       }
       const link: unknown = event.data?.hotkeyOpenLink;
       if (typeof link === "string" && link.length <= MAX_LINK_LENGTH) {

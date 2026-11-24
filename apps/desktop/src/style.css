@@ -704,9 +704,27 @@
     width: 16px;
     height: 16px;
   }
+  .reader-body {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  /* The next conversation is built here, out of sight and at the same width as the one on
+     screen, so its frames measure what they will show. */
+  .reader-incoming {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    scrollbar-gutter: stable;
+    visibility: hidden;
+    pointer-events: none;
+  }
   .reader-scroll {
     overflow: auto;
     flex: 1;
+    min-height: 0;
     scrollbar-gutter: stable;
     scrollbar-width: thin;
     scrollbar-color: var(--line) transparent;

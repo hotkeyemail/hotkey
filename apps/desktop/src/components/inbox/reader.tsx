@@ -11,8 +11,9 @@ import {
   StarIcon as Star,
   TrashIcon as Trash2,
 } from "@hotkey/ui/icons";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { FolderChoice, FolderCreation } from "../../lib/folder-actions";
+import { type ReaderTarget, useReaderLayers } from "../../lib/reader-swap";
 import type { CommandId } from "../../lib/shortcuts/core";
 import type {
   Mailbox_Serialize,
@@ -93,8 +94,17 @@ export function MessageReader({
     ? describeUnavailableActions(organizeUnavailable, spamUnavailable, starUnavailable)
     : "";
   const describedBy = (reason: string | undefined) => (reason ? ACTION_NOTE_ID : undefined);
-  const threadKey = message ? `${accountId}:${message.threadId}` : null;
-  const [scrollRef, subjectHidden] = useSubjectScrolledAway(threadKey);
+  const threadId = message?.threadId;
+  const subject = message?.subject;
+  const target = useMemo<ReaderTarget | null>(
+    () =>
+      threadId === undefined || subject === undefined
+        ? null
+        : { key: `${accountId}:${threadId}`, accountId, threadId, subject },
+    [accountId, threadId, subject],
+  );
+  const { layers, ready } = useReaderLayers(target);
+  const [scrollRef, subjectHidden] = useSubjectScrolledAway(layers.committed?.key ?? null);
   useEffect(() =>
     shortcuts.register("moveToFolder", {
       run: () => setFoldersOpen(true),
@@ -183,15 +193,34 @@ export function MessageReader({
           {actionNote}
         </p>
       )}
-      {message ? (
+      {layers.committed ? (
         <>
-          {/* Keyed so each conversation opens at its top, with its subject in view. */}
-          <div key={threadKey} ref={scrollRef} className="reader-scroll">
-            <ThreadView
-              accountId={accountId}
-              threadId={message.threadId}
-              subject={message.subject}
-            />
+          {/* The conversation on screen stays until the next one is built behind it. Keyed so
+              each opens at its top, and so the incoming one is kept, not rebuilt, when it
+              replaces the other. */}
+          <div className="reader-body">
+            {[layers.committed, layers.incoming].map((layer) => {
+              if (layer === null) {
+                return null;
+              }
+              const showing = layer === layers.committed;
+              return (
+                <div
+                  key={layer.key}
+                  ref={showing ? scrollRef : undefined}
+                  className={showing ? "reader-scroll" : "reader-incoming"}
+                  inert={!showing}
+                  aria-hidden={!showing}
+                >
+                  <ThreadView
+                    accountId={layer.accountId}
+                    threadId={layer.threadId}
+                    subject={layer.subject}
+                    onReady={showing ? undefined : () => ready(layer.key)}
+                  />
+                </div>
+              );
+            })}
           </div>
           <footer className="reader-footer">
             <Button
