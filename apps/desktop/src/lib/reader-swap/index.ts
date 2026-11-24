@@ -4,6 +4,7 @@
  * replaces that one when it is ready. Conversations around the selection are built ahead.
  */
 export {
+  ahead,
   around,
   commitIncoming,
   heldConversations,
@@ -13,9 +14,16 @@ export {
   type ReaderLayers,
   type ReaderTarget,
   readerTarget,
+  type StepDirection,
   selectionToShow,
 } from "./layers";
 export { isThreadReady, type MessageReadiness } from "./readiness";
-export { NEIGHBOUR_RADIUS, NEIGHBOUR_SETTLE_MS, SETTLE_MS, SWAP_CAP_MS } from "./timing";
+export {
+  NEIGHBOUR_AHEAD,
+  NEIGHBOUR_RADIUS,
+  NEIGHBOUR_SETTLE_MS,
+  SETTLE_MS,
+  SWAP_CAP_MS,
+} from "./timing";
 export { useReaderLayers } from "./use-reader-layers";
 export { useSettled } from "./use-settled";

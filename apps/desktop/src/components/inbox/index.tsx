@@ -29,7 +29,14 @@ import { useAccounts, useOrganizeMessage } from "../../lib/mail";
 import { mailboxesQuery, unifiedTitle, viewTitle } from "../../lib/mailboxes";
 import { motionAllowed } from "../../lib/motion";
 import { useLastChange } from "../../lib/organize-undo";
-import { around, NEIGHBOUR_RADIUS, readerTarget } from "../../lib/reader-swap";
+import {
+  ahead,
+  around,
+  NEIGHBOUR_AHEAD,
+  NEIGHBOUR_RADIUS,
+  readerTarget,
+  type StepDirection,
+} from "../../lib/reader-swap";
 import { searchQuery, unifiedSearchQuery } from "../../lib/search";
 import type { CommandId } from "../../lib/shortcuts/core";
 import type {
@@ -245,13 +252,14 @@ function Inbox({
   const loadError = inbox.isError && !loadedListing ? describeError(inbox.error) : "";
   // Conversations are selected by thread and account, which stay the same while a newer
   // message moves a conversation's row.
-  const [selection, setSelection] = useState<{ key: string | null; stepping: boolean }>({
-    key: null,
-    stepping: false,
-  });
+  const [selection, setSelection] = useState<{
+    key: string | null;
+    stepping: boolean;
+    direction: StepDirection | null;
+  }>({ key: null, stepping: false, direction: null });
   const selectedKey = selection.key;
   const setSelectedKey = useCallback(
-    (key: string | null) => setSelection({ key, stepping: false }),
+    (key: string | null) => setSelection({ key, stepping: false, direction: null }),
     [],
   );
   // A clicked alert names the conversation to show. Once the list has loaded it is selected, or
@@ -313,12 +321,16 @@ function Inbox({
     [canLoadOlder, fetchNextPage],
   );
   const selectedIndex = entries.findIndex((entry) => entry.key === selected?.key);
+  const stepDirection = selection.direction;
   const neighbours = useMemo(
     () =>
-      around(entries, selectedIndex, NEIGHBOUR_RADIUS).map((entry) =>
+      (stepDirection === null
+        ? around(entries, selectedIndex, NEIGHBOUR_RADIUS)
+        : ahead(entries, selectedIndex, stepDirection, NEIGHBOUR_AHEAD)
+      ).map((entry) =>
         readerTarget(entry.accountId, entry.message.threadId, entry.message.subject),
       ),
-    [entries, selectedIndex],
+    [entries, selectedIndex, stepDirection],
   );
   useEffect(() => {
     if (loadOlder && selectedIndex >= 0 && selectedIndex >= entries.length - LOAD_AHEAD_ROWS) {
@@ -537,7 +549,11 @@ function Inbox({
       if (target === undefined) {
         return;
       }
-      setSelection({ key: target, stepping: id === "next" || id === "previous" });
+      setSelection({
+        key: target,
+        stepping: id === "next" || id === "previous",
+        direction: id === "next" || id === "first" ? "forward" : "backward",
+      });
       revealMessageRow(target);
     };
     // Moving through the list needs rows, not a selection; replying needs a message.

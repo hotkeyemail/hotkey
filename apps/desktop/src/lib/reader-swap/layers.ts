@@ -106,6 +106,31 @@ export function around<T>(items: readonly T[], index: number, radius: number): T
   return found;
 }
 
+/** Which way the selection last moved through the list. */
+export type StepDirection = "forward" | "backward";
+
+/** The next `count` items from `index` in `direction`, nearest first, without the one at `index`. */
+export function ahead<T>(
+  items: readonly T[],
+  index: number,
+  direction: StepDirection,
+  count: number,
+): T[] {
+  if (index < 0) {
+    return [];
+  }
+  const step = direction === "forward" ? 1 : -1;
+  const found: T[] = [];
+  for (let distance = 1; distance <= count; distance++) {
+    const item = items[index + step * distance];
+    if (item === undefined) {
+      break;
+    }
+    found.push(item);
+  }
+  return found;
+}
+
 /**
  * The neighbours to hold. While a conversation is being built for the screen, the ones held
  * until now stay, whether or not they are still near the selection, and no new one starts, so

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import {
+  ahead,
   around,
   commitIncoming,
   heldConversations,
@@ -126,4 +127,18 @@ test("a conversation being built for the screen keeps the neighbours held until 
   const building = layersFor(layersFor(noLayers, target(1)), target(5));
   const held = [target(2), target(3)];
   expect(neighboursToHold([target(4), target(6)], building, held)).toEqual(held);
+});
+
+test("a forward step builds the next items below the selection and none above", () => {
+  expect(ahead([0, 1, 2, 3, 4, 5, 6], 1, "forward", 4)).toEqual([2, 3, 4, 5]);
+});
+
+test("a backward step builds the items above the selection, nearest first", () => {
+  expect(ahead([0, 1, 2, 3, 4, 5, 6], 5, "backward", 4)).toEqual([4, 3, 2, 1]);
+});
+
+test("building ahead stops at the end of the list and with nothing selected", () => {
+  expect(ahead([0, 1, 2], 1, "forward", 4)).toEqual([2]);
+  expect(ahead([0, 1, 2], 1, "backward", 4)).toEqual([0]);
+  expect(ahead([0, 1, 2], -1, "forward", 4)).toEqual([]);
 });
