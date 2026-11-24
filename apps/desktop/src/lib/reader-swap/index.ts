@@ -9,6 +9,31 @@ export const SETTLE_MS = 120;
 /** The longest the reader keeps the previous conversation while the next one gets ready. */
 export const SWAP_CAP_MS = 250;
 
+/**
+ * How long the selection must rest before its neighbours are built ahead. This is longer than
+ * [`SETTLE_MS`], so the conversation being opened is built first.
+ */
+export const WARM_SETTLE_MS = 300;
+
+/** How many conversations either side of the selection are built ahead. */
+export const WARM_RADIUS = 2;
+
+/** The items within `radius` places of `index`, nearest first, without the one at `index`. */
+export function neighbours<T>(items: readonly T[], index: number, radius: number): T[] {
+  if (index < 0) {
+    return [];
+  }
+  const found: T[] = [];
+  for (let distance = 1; distance <= radius; distance++) {
+    for (const item of [items[index + distance], items[index - distance]]) {
+      if (item !== undefined) {
+        found.push(item);
+      }
+    }
+  }
+  return found;
+}
+
 /** The conversation a reader layer shows. */
 export type ReaderTarget = {
   /** Identifies the conversation, see `threadKey`. */

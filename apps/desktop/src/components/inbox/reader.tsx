@@ -13,7 +13,12 @@ import {
 } from "@hotkey/ui/icons";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FolderChoice, FolderCreation } from "../../lib/folder-actions";
-import { type ReaderTarget, useReaderLayers } from "../../lib/reader-swap";
+import {
+  type ReaderTarget,
+  useReaderLayers,
+  useSettled,
+  WARM_SETTLE_MS,
+} from "../../lib/reader-swap";
 import type { CommandId } from "../../lib/shortcuts/core";
 import type {
   Mailbox_Serialize,
@@ -59,6 +64,8 @@ type ReaderProps = {
   moveToFolder: (folder: FolderChoice) => Promise<boolean>;
   reply: (mode: ReplyMode) => void;
   openCommands: () => void;
+  /** Conversations near the selected one, built out of sight so they open already rendered. */
+  warm: ReaderTarget[];
 };
 export function MessageReader({
   message,
@@ -79,9 +86,14 @@ export function MessageReader({
   moveToFolder,
   reply,
   openCommands,
+  warm,
 }: ReaderProps) {
   const shortcuts = useShortcuts();
-  const [foldersOpen, setFoldersOpen] = useState(false);
+  // The picker belongs to the conversation it was opened on, and closes when another is selected.
+  const selectionKey = message ? `${accountId}:${message.threadId}` : null;
+  const [pickerFor, setPickerFor] = useState<string | null>(null);
+  const foldersOpen = pickerFor !== null && pickerFor === selectionKey;
+  const setFoldersOpen = (open: boolean) => setPickerFor(open ? selectionKey : null);
   const starred = (message?.starred ?? false) || starColor !== undefined;
   // Names the action with the first of its commands that has a key bound.
   function titleWithShortcut(action: string, ...commandIds: CommandId[]): string {
@@ -104,6 +116,7 @@ export function MessageReader({
     [accountId, threadId, subject],
   );
   const { layers, ready } = useReaderLayers(target);
+  const settledWarm = useSettled(warm, WARM_SETTLE_MS);
   const [scrollRef, subjectHidden] = useSubjectScrolledAway(layers.committed?.key ?? null);
   useEffect(() =>
     shortcuts.register("moveToFolder", {
@@ -199,11 +212,15 @@ export function MessageReader({
               each opens at its top, and so the incoming one is kept, not rebuilt, when it
               replaces the other. */}
           <div className="reader-body">
-            {[layers.committed, layers.incoming].map((layer) => {
-              if (layer === null) {
+            {[layers.committed, layers.incoming, ...settledWarm].map((layer, position, all) => {
+              // The same conversation can be committed, incoming and a neighbour; it is built once.
+              if (
+                layer === null ||
+                all.findIndex((other) => other?.key === layer.key) !== position
+              ) {
                 return null;
               }
-              const showing = layer === layers.committed;
+              const showing = layer.key === layers.committed?.key;
               return (
                 <div
                   key={layer.key}

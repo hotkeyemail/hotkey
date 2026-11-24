@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { commitIncoming, layersFor, noLayers, type ReaderTarget } from "./index";
+import { commitIncoming, layersFor, neighbours, noLayers, type ReaderTarget } from "./index";
 
 function target(threadId: number, subject = `Thread ${threadId}`): ReaderTarget {
   return { key: `1:${threadId}`, accountId: 1, threadId, subject };
@@ -47,4 +47,17 @@ test("a changed subject refreshes the conversation on screen", () => {
 test("nothing selected clears both layers", () => {
   const building = layersFor(layersFor(noLayers, target(1)), target(2));
   expect(layersFor(building, null)).toBe(noLayers);
+});
+
+test("neighbours are the nearest items either side, without the selected one", () => {
+  expect(neighbours([0, 1, 2, 3, 4, 5], 2, 2)).toEqual([3, 1, 4, 0]);
+});
+
+test("neighbours stop at the ends of the list", () => {
+  expect(neighbours([0, 1, 2], 0, 2)).toEqual([1, 2]);
+  expect(neighbours([0, 1, 2], 2, 2)).toEqual([1, 0]);
+});
+
+test("nothing selected has no neighbours", () => {
+  expect(neighbours([0, 1, 2], -1, 2)).toEqual([]);
 });
