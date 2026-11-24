@@ -28,7 +28,8 @@ export function PrivacySettings() {
           Message content
         </h3>
         <p className="group-description">
-          Remote content can reveal your IP address and when you read mail. Scripts are disabled.
+          Remote content can reveal your IP address, show when you read mail, and make tracking
+          requests. Scripts are disabled.
         </p>
         <div className="setting-row">
           <div>
@@ -87,7 +88,7 @@ export function PrivacySettings() {
         </h3>
         <p className="group-description">
           {debugBuild
-            ? "Debug build: credentials are stored unencrypted on this device. Use development accounts only."
+            ? "Debug build: credentials are stored unencrypted by default on this device. Use development accounts only."
             : "Sign-in credentials are kept in your system's credential store, not in Hotkey's own files."}
         </p>
         {debugBuild && (

@@ -20,7 +20,11 @@ export function AboutSettings() {
         Connect directly to Gmail and keep your mail, search and drafts available offline. No Hotkey
         account required.
       </p>
-      <p className="fine-print">Early alpha. Some features are still in development.</p>
+      <p className="fine-print">
+        Early alpha. Multiple accounts, conversations, attachments and HTML reading are available.
+        Undo send cannot recall delivered mail; accessibility, native message isolation and
+        performance acceptance checks remain open.
+      </p>
       <Button variant="outline" onClick={() => app.setOverlay("shortcuts")}>
         Explore keyboard shortcuts
         <ArrowUpRight />

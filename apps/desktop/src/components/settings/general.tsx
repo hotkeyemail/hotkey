@@ -39,7 +39,7 @@ export function GeneralSettings() {
         <div className="setting-row">
           <div>
             <strong>Viewed account</strong>
-            <p>Choose the account shown when Hotkey opens.</p>
+            <p>Choose the account shown in this settings view.</p>
           </div>
           <Select
             items={accounts.map((account) => ({
