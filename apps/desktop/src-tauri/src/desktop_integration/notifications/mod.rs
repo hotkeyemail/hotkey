@@ -50,7 +50,7 @@ trait NotificationSink {
 }
 
 #[cfg(target_os = "macos")]
-const ALERT_SOUND: &str = "new-mail";
+const ALERT_SOUND: &str = "new-mail.caf";
 #[cfg(windows)]
 const ALERT_SOUND: &str = "Default";
 #[cfg(all(unix, not(target_os = "macos")))]
