@@ -59,27 +59,32 @@ test("nothing selected clears both layers", () => {
 });
 
 test("with nothing on screen the selection is followed at once", () => {
-  expect(selectionToShow(target(2), target(1), noLayers, new Set())).toEqual(target(2));
+  expect(selectionToShow(target(2), target(1), noLayers, new Set(), true)).toEqual(target(2));
 });
 
 test("a held conversation is followed at once, any other once it has rested", () => {
   const shown = layersFor(noLayers, target(1));
   const held = new Set(["1:2"]);
-  expect(selectionToShow(target(2), target(1), shown, held)).toEqual(target(2));
-  expect(selectionToShow(target(3), target(1), shown, held)).toEqual(target(1));
-  expect(selectionToShow(target(3), target(3), shown, held)).toEqual(target(3));
-  expect(selectionToShow(null, target(1), shown, held)).toBeNull();
+  expect(selectionToShow(target(2), target(1), shown, held, true)).toEqual(target(2));
+  expect(selectionToShow(target(3), target(1), shown, held, true)).toEqual(target(1));
+  expect(selectionToShow(target(3), target(3), shown, held, true)).toEqual(target(3));
+  expect(selectionToShow(null, target(1), shown, held, true)).toBeNull();
+});
+
+test("a conversation that was chosen is followed at once, without resting", () => {
+  const shown = layersFor(noLayers, target(1));
+  expect(selectionToShow(target(5), target(1), shown, new Set(), false)).toEqual(target(5));
 });
 
 test("a selection that moves past the incoming conversation drops it", () => {
   const building = layersFor(layersFor(noLayers, target(1)), target(2));
-  const wanted = selectionToShow(target(3), target(2), building, new Set());
+  const wanted = selectionToShow(target(3), target(2), building, new Set(), true);
   expect(layersFor(building, wanted)).toEqual({ committed: target(1), incoming: null });
 });
 
 test("the first conversation stays shown while the settled selection is still empty", () => {
   const shown = layersFor(noLayers, target(1));
-  const wanted = selectionToShow(target(1), null, shown, new Set());
+  const wanted = selectionToShow(target(1), null, shown, new Set(), true);
   expect(wanted).toEqual(target(1));
   expect(layersFor(shown, wanted)).toBe(shown);
 });

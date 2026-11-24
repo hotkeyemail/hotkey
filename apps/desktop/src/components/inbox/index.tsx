@@ -236,7 +236,15 @@ function Inbox({
   const loadError = inbox.isError && !loadedListing ? describeError(inbox.error) : "";
   // Conversations are selected by thread and account, which stay the same while a newer
   // message moves a conversation's row.
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [selection, setSelection] = useState<{ key: string | null; stepping: boolean }>({
+    key: null,
+    stepping: false,
+  });
+  const selectedKey = selection.key;
+  const setSelectedKey = useCallback(
+    (key: string | null) => setSelection({ key, stepping: false }),
+    [],
+  );
   // A clicked alert names the conversation to show. Once the list has loaded it is selected, or
   // the person is told it is no longer listed rather than shown an unrelated conversation. The
   // request is then removed from the address, so a later alert for the same conversation is a
@@ -258,7 +266,7 @@ function Inbox({
       setActionError("That conversation is no longer in the Inbox list.");
     }
     void navigate({ search: (previous) => ({ ...previous, thread: undefined }), replace: true });
-  }, [requestedAccount, requestedThread, loadedListing, navigate]);
+  }, [requestedAccount, requestedThread, loadedListing, navigate, setSelectedKey]);
   const searchRef = useRef<HTMLInputElement>(null);
   // Typing in the search box updates the address, so the view survives
   // a reload and back/forward. Typing replaces the entry instead of adding one per pause.
@@ -520,7 +528,7 @@ function Inbox({
       if (target === undefined) {
         return;
       }
-      setSelectedKey(target);
+      setSelection({ key: target, stepping: id === "next" || id === "previous" });
       revealMessageRow(target);
     };
     // Moving through the list needs rows, not a selection; replying needs a message.
@@ -662,6 +670,7 @@ function Inbox({
       <MessageReader
         message={message}
         neighbours={neighbours}
+        stepping={selection.stepping}
         accountId={selectedAccountId}
         emptyMessage={readerEmptyMessage}
         organizeUnavailable={organizeUnavailable}

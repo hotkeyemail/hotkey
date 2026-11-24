@@ -61,6 +61,8 @@ type ReaderProps = {
   openCommands: () => void;
   /** Conversations near the selected one, built out of sight so they open already rendered. */
   neighbours: readonly ReaderTarget[];
+  /** The selection was reached by stepping through the list, so it may be one of a run. */
+  stepping: boolean;
 };
 export function MessageReader({
   message,
@@ -82,6 +84,7 @@ export function MessageReader({
   reply,
   openCommands,
   neighbours,
+  stepping,
 }: ReaderProps) {
   const shortcuts = useShortcuts();
   const threadId = message?.threadId;
@@ -93,7 +96,7 @@ export function MessageReader({
         : readerTarget(accountId, threadId, subject),
     [accountId, threadId, subject],
   );
-  const { layers, held, ready } = useReaderLayers(selected, neighbours);
+  const { layers, held, ready } = useReaderLayers(selected, neighbours, stepping);
   const [scrollRef, subjectHidden] = useSubjectScrolledAway(layers.committed?.key ?? null);
   // The buttons act on the selection, so they wait until the conversation they act on is the one
   // on screen.
