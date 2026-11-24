@@ -130,6 +130,30 @@ New dependencies or services for any item still require the repository's explici
 dependency approval process. Native notification, startup, HTML isolation and
 performance evidence must accompany their respective acceptance claims.
 
+## Context-aware palette, reminders and suggestions — decided 2026-11-24
+
+The full [decision](decisions.md#context-aware-palette-reminders-and-on-device-suggestions--2026-11-24)
+sets the rules; this is the delivery order. Each step leaves the app working.
+
+- [ ] **A. Palette ranking:** gate, weight, state and match score; the item union for
+  providers; state-aware titles; "Mark done"; six-row empty state. Shortcut docs updated.
+- [ ] **B. Message signals:** engine extractor run when a body completes, versioned and
+  recomputed lazily, bounded backfill, one IPC read per conversation.
+- [ ] **C. Reminders:** engine command with undo, durable local store, the Remind Me
+  entry, the Reminded section, the palette picker with typed parsing, launch catch-up and
+  generic alerts. Supersedes the snoozing deferral.
+- [ ] **D. Detected dates and quick wins:** plain-code date detection first, then the
+  on-device model; attachments, search from sender and Join meeting.
+- [ ] **E. Unsubscribe, Add to calendar and Copy code.**
+- [ ] **F. RSVP** (sends mail; after Add to calendar).
+- [ ] **On-device model bridge:** dependency proposal and approval first; Swift package,
+  safe wrapper, stub build and platform checks.
+- [ ] **Review later:** the integrations that read message content or contact senders
+  (meeting-host allowlist, unsubscribe, calendar parsing, code detection, date detection)
+  are reviewed once they have run on real mail, to make them stronger and more reliable.
+- [ ] Open: palette usage ranking, an OS-scheduled alert for reminders while the app is
+  closed.
+
 ## M0 — Production interface acceptance
 
 Tauri is selected for production under the approved
@@ -531,8 +555,8 @@ Exit: optional capabilities do not compromise core responsiveness, privacy or re
 ## Deferred
 
 - Provider-side search for history not yet downloaded.
-- Calendars, shared inboxes, snoozing, send-later, public extensions and a plugin
-  marketplace (per the specification).
+- Calendars, shared inboxes, send-later, public extensions and a plugin
+  marketplace (per the specification). Reminders are no longer deferred; see above.
 - Next desktop platform: chosen from contributor and user demand. A shared Rust
   engine does not by itself prove portable HTML rendering, credential storage,
   accessibility or packaging.
