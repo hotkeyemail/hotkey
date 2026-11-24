@@ -596,7 +596,7 @@ function Inbox({
     const spamEntries: [CommandId, () => void][] = [["spam", () => void reportSpam()]];
     const starEntries: [CommandId, () => void][] = [["star", () => void toggleStar()]];
     const cleanups = [
-      shortcuts.registerSuggestions(
+      shortcuts.suggestionStore.register(
         codes.map((code) => ({ ...code, run: () => copyCode(code.value) })),
       ),
       ...listEntries.map(([id, run]) =>

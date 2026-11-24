@@ -34,13 +34,13 @@ import {
   formatBinding,
   Resolver,
 } from "../../lib/shortcuts/core";
-import type { PaletteSuggestion } from "../../lib/shortcuts/palette";
 import { metadataChanged, type RegisteredMetadata } from "../../lib/shortcuts/registration";
 import {
   type ShortcutOverrideRemoval,
   shortcutConfigQuery,
   useSaveShortcuts,
 } from "../../lib/shortcuts/storage";
+import { createSuggestionStore, type SuggestionStore } from "../../lib/shortcuts/suggestions";
 import { commands } from "../../lib/tauri/generated/bindings";
 import { resolveAccountId, useViewedAccount } from "../../lib/viewed-account";
 import { useComposerControls } from "../composer/provider";
@@ -49,7 +49,6 @@ import { isNavigationCommand, useMailNavigation } from "./navigation";
 
 const appRoute = getRouteApi("/_app");
 
-export type RegisteredSuggestion = PaletteSuggestion & { run: () => Promise<string> };
 type Action = {
   run: () => void;
   unavailable?: string;
@@ -73,8 +72,7 @@ type Shortcuts = {
   notice: string;
   unavailable: (id: ActionId) => string | undefined;
   register: (id: CommandId, action: Action) => () => void;
-  suggestions: readonly PaletteSuggestion[];
-  registerSuggestions: (suggestions: RegisteredSuggestion[]) => () => void;
+  suggestionStore: SuggestionStore;
   runSuggestion: (id: string) => void;
 };
 const ShortcutContext = createContext<Shortcuts | null>(null);
@@ -111,8 +109,7 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
   const [notice, setNotice] = useState("");
   const actions = useRef(new Map<CommandId, Action>());
   const registeredMetadata = useRef(new Map<CommandId, RegisteredMetadata>());
-  const suggestionList = useRef<RegisteredSuggestion[]>([]);
-  const suggestionSignature = useRef("");
+  const [suggestionStore] = useState(createSuggestionStore);
   const [, refreshRegistered] = useReducer((count: number) => count + 1, 0);
   const resolver = useRef(new Resolver());
   const saving = useRef(false);
@@ -183,15 +180,12 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
     return own || (fallback ? labelOf(fallback) : "");
   };
   const runSuggestion = (id: string) => {
-    const suggestion = suggestionList.current.find((candidate) => candidate.id === id);
-    if (!suggestion) {
+    const result = suggestionStore.run(id);
+    if (!result) {
       return;
     }
     ui.setOverlay(null);
-    void suggestion
-      .run()
-      .then(setNotice)
-      .catch(() => setNotice("That could not be completed."));
+    void result.then(setNotice).catch(() => setNotice("That could not be completed."));
   };
   const execute = (id: ActionId) => {
     const reason = unavailable(id);
@@ -430,22 +424,7 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
             }
           };
         },
-        suggestions: suggestionList.current,
-        registerSuggestions: (suggestions) => {
-          suggestionList.current = suggestions;
-          const signature = suggestions
-            .map((suggestion) => `${suggestion.id}\u0000${suggestion.title}`)
-            .join("\u0001");
-          if (signature !== suggestionSignature.current) {
-            suggestionSignature.current = signature;
-            refreshRegistered();
-          }
-          return () => {
-            if (suggestionList.current === suggestions) {
-              suggestionList.current = [];
-            }
-          };
-        },
+        suggestionStore,
         runSuggestion,
         label: labelOf,
         title: (id) => registeredAction(id)?.title,

@@ -38,7 +38,7 @@ import {
 } from "@hotkey/ui/icons";
 import { useQueries } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { type ComponentType, useState } from "react";
+import { type ComponentType, useState, useSyncExternalStore } from "react";
 import { type FolderEntry, folderEntries } from "../../lib/folders";
 import { searchBy } from "../../lib/fuzzy";
 import { useAccounts } from "../../lib/mail";
@@ -160,8 +160,12 @@ export function CommandMenu() {
       return title ? [[action.id, title]] : [];
     }),
   );
+  const suggestions = useSyncExternalStore(
+    shortcuts.suggestionStore.subscribe,
+    shortcuts.suggestionStore.snapshot,
+  );
   const items = rankItems({
-    suggestions: shortcuts.suggestions,
+    suggestions,
     context: shortcuts.context,
     query,
     titles: { ...registeredTitles, ...accountTitles },
