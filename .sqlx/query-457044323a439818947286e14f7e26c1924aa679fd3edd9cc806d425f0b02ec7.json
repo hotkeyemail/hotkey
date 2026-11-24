@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO message_signal_runs (message_id, extractor_version) VALUES (?, ?)\n         ON CONFLICT (message_id) DO UPDATE SET extractor_version = excluded.extractor_version",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "457044323a439818947286e14f7e26c1924aa679fd3edd9cc806d425f0b02ec7"
+}

@@ -29,6 +29,7 @@ mod raw_mime;
 mod registry;
 mod reply;
 mod search;
+mod signals;
 mod storage_events;
 mod store;
 mod sync;
@@ -56,6 +57,7 @@ pub use reply::ReplyMode;
 pub use search::{
     MAX_SEARCH_RESULTS, SearchCursor, SearchFilters, SearchHit, SearchResults, UnifiedSearchResults,
 };
+pub use signals::{Signal, SignalKind};
 pub use storage_events::{StorageEvent, StorageProblem};
 pub use store::database;
 pub use sync::{

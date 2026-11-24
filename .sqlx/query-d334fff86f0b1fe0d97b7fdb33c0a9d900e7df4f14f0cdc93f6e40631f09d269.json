@@ -1,0 +1,62 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT kind, value, evidence, confidence FROM message_signals\n             WHERE message_id = (SELECT message_id FROM messages WHERE thread_id = ?\n                                 ORDER BY received_at DESC, message_id DESC LIMIT 1)\n               AND EXISTS (SELECT 1 FROM message_signal_runs\n                           WHERE message_signal_runs.message_id = message_signals.message_id\n                             AND extractor_version = ?)\n             ORDER BY confidence DESC, ordinal",
+  "describe": {
+    "columns": [
+      {
+        "name": "kind",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "message_signals",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "value",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "message_signals",
+            "name": "value"
+          }
+        }
+      },
+      {
+        "name": "evidence",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "message_signals",
+            "name": "evidence"
+          }
+        }
+      },
+      {
+        "name": "confidence",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "message_signals",
+            "name": "confidence"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "d334fff86f0b1fe0d97b7fdb33c0a9d900e7df4f14f0cdc93f6e40631f09d269"
+}
