@@ -13,6 +13,8 @@ const EXACT_TITLE_BONUS = 500;
 const ALIAS_PENALTY = 50;
 const UNAVAILABLE_PENALTY = 10_000;
 
+export type RankedAction = PaletteAction & { matchedAlias?: string };
+
 export type RankInput = {
   context: Context;
   query: string;
@@ -27,52 +29,71 @@ export function eligibleActions(context: Context): PaletteAction[] {
   );
 }
 
-function textScore(word: string, action: PaletteAction, customTitle: string | undefined): number {
+type WordMatch = { score: number; alias?: string };
+
+function wordMatch(
+  word: string,
+  action: PaletteAction,
+  customTitle: string | undefined,
+): WordMatch {
   const titles = [customTitle, action.title].filter((title) => title !== undefined);
-  const best = (texts: string[], penalty: number) =>
-    texts.reduce((top, text) => Math.max(top, matchScore(word, text) - penalty), -1);
-  return Math.max(best(titles, 0), best(action.aliases ?? [], ALIAS_PENALTY));
+  const titleScore = titles.reduce((top, text) => Math.max(top, matchScore(word, text)), -1);
+  let best: WordMatch = { score: titleScore };
+  for (const alias of action.aliases ?? []) {
+    const score = matchScore(word, alias) - ALIAS_PENALTY;
+    if (score > best.score) {
+      best = { score, alias };
+    }
+  }
+  return best;
 }
 
-function typedScore(
+type TypedMatch = { score: number; matchedAlias?: string };
+
+function typedMatch(
   action: PaletteAction,
   words: string[],
   search: string,
   customTitle: string | undefined,
-): number | null {
-  const scores = words.map((word) => textScore(word, action, customTitle));
-  if (scores.some((score) => score < 0)) {
+): TypedMatch | null {
+  const matches = words.map((word) => wordMatch(word, action, customTitle));
+  if (matches.some((match) => match.score < 0)) {
     return null;
   }
-  const match = scores.reduce((sum, score) => sum + score, 0) / scores.length;
+  const total = matches.reduce((sum, match) => sum + match.score, 0) / matches.length;
   const exact = (customTitle ?? action.title).toLowerCase() === search ? EXACT_TITLE_BONUS : 0;
-  return match + exact + actionWeights[action.id];
+  return {
+    score: total + exact + actionWeights[action.id],
+    matchedAlias: matches.find((match) => match.alias !== undefined)?.alias,
+  };
 }
 
-export function rankActions(input: RankInput): PaletteAction[] {
+export function rankActions(input: RankInput): RankedAction[] {
   const { context, query, unavailable, titles = {}, offered = () => true } = input;
   const search = query.trim().toLowerCase();
   const candidates = eligibleActions(context).filter(offered);
-  const named = (action: PaletteAction) => ({
+  const named = (action: PaletteAction, matchedAlias?: string): RankedAction => ({
     ...action,
     title: titles[action.id] ?? action.title,
+    matchedAlias,
   });
   if (search === "") {
     return candidates
       .filter((action) => actionWeights[action.id] > 0 && !unavailable(action.id))
       .sort((left, right) => actionWeights[right.id] - actionWeights[left.id])
       .slice(0, EMPTY_QUERY_ROWS)
-      .map(named);
+      .map((action) => named(action));
   }
   const words = search.split(/\s+/);
   return candidates
     .flatMap((action) => {
-      const score = typedScore(action, words, search, titles[action.id]);
-      if (score === null) {
+      const match = typedMatch(action, words, search, titles[action.id]);
+      if (match === null) {
         return [];
       }
-      return [{ action, score: unavailable(action.id) ? score - UNAVAILABLE_PENALTY : score }];
+      const score = unavailable(action.id) ? match.score - UNAVAILABLE_PENALTY : match.score;
+      return [{ action, score, matchedAlias: match.matchedAlias }];
     })
     .sort((left, right) => right.score - left.score)
-    .map((entry) => named(entry.action));
+    .map((entry) => named(entry.action, entry.matchedAlias));
 }

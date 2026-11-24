@@ -47,6 +47,7 @@ import {
   type ActionId,
   accountCommandIds,
   accountNumberOf,
+  actionCatalog,
   type CommandId,
 } from "../../lib/shortcuts/core";
 import { rankActions } from "../../lib/shortcuts/palette";
@@ -152,10 +153,16 @@ export function CommandMenu() {
       return account ? [[id, `Show ${account.appearance.name}`]] : [];
     }),
   );
+  const registeredTitles = Object.fromEntries(
+    actionCatalog.flatMap((action) => {
+      const title = shortcuts.title(action.id);
+      return title ? [[action.id, title]] : [];
+    }),
+  );
   const actions = rankActions({
     context: shortcuts.context,
     query,
-    titles: accountTitles,
+    titles: { ...registeredTitles, ...accountTitles },
     unavailable: shortcuts.unavailable,
     offered: (action) =>
       (debugBuild || action.id !== "openDeveloperTools") &&
@@ -197,10 +204,13 @@ export function CommandMenu() {
                 <Icon />
                 <span className="command-description">
                   {action.title}
+                  {action.matchedAlias && (
+                    <small className="command-alias">({action.matchedAlias})</small>
+                  )}
                   {reason && <small className="command-reason">{reason}</small>}
                 </span>
-                {action.shortcut && (
-                  <CommandShortcut>{shortcuts.label(action.shortcut)}</CommandShortcut>
+                {shortcuts.hint(action.id) && (
+                  <CommandShortcut>{shortcuts.hint(action.id)}</CommandShortcut>
                 )}
               </CommandItem>
             );

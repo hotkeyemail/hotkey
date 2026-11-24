@@ -39,7 +39,12 @@ import { isNavigationCommand, useMailNavigation } from "./navigation";
 
 const appRoute = getRouteApi("/_app");
 
-type Action = { run: () => void; unavailable?: string };
+type Action = {
+  run: () => void;
+  unavailable?: string;
+  title?: string;
+  fallbackShortcut?: CommandId;
+};
 type Shortcuts = {
   config: Config;
   issues: string[];
@@ -50,6 +55,8 @@ type Shortcuts = {
     removals?: ShortcutOverrideRemoval[],
   ) => Promise<Config | null>;
   label: (id: CommandId) => string;
+  title: (id: ActionId) => string | undefined;
+  hint: (id: ActionId) => string;
   execute: (id: ActionId) => void;
   context: Context;
   notice: string;
@@ -142,6 +149,20 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
         ? undefined
         : "Open an inbox with a message to use this command.")
     );
+  };
+  const registeredAction = (id: ActionId) => {
+    const shortcut = actionCatalog.find((command) => command.id === id)?.shortcut;
+    return shortcut ? actions.current.get(shortcut) : undefined;
+  };
+  const labelOf = (id: CommandId) =>
+    effectiveBindings(config, id)
+      .map((binding) => formatBinding(binding, isMac()))
+      .join(" / ");
+  const hint = (id: ActionId) => {
+    const shortcut = actionCatalog.find((command) => command.id === id)?.shortcut;
+    const own = shortcut ? labelOf(shortcut) : "";
+    const fallback = registeredAction(id)?.fallbackShortcut;
+    return own || (fallback ? labelOf(fallback) : "");
   };
   const execute = (id: ActionId) => {
     const reason = unavailable(id);
@@ -375,10 +396,9 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
             }
           };
         },
-        label: (id) =>
-          effectiveBindings(config, id)
-            .map((binding) => formatBinding(binding, isMac()))
-            .join(" / "),
+        label: labelOf,
+        title: (id) => registeredAction(id)?.title,
+        hint,
       }}
     >
       {children}

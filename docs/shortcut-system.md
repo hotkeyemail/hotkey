@@ -313,6 +313,14 @@ little less than a title match. Actions that cannot run still appear when typed,
 ones that can, with their reason, and are skipped by selection. The row limit applies only
 to the empty query. Ranking never records usage.
 
+A screen that registers an action may also register its title for the current state, as the
+inbox does for "Mark as read" or "Mark as unread", "Star" or "Unstar" and "Report spam" or
+"Not spam"; the palette shows that title while the catalog title stays searchable. A row whose
+own command has no binding in the preset borrows the key of its fallback command. Undo is
+offered only while a change can be undone, and then leads. "Mark as read" and "Mark as unread"
+are left out of the palette because the one read row covers both. Archive is titled "Mark
+done"; when an alias is what matched, it shows beside the title.
+
 The palette uses the underlying route and last focused list/reader, not its modal
 keyboard context. Keyboard interception still isolates dialogs and composer input.
 Both discovery and execution check the shared `applicable` policy. Settings-only
