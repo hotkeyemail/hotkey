@@ -18,7 +18,7 @@ export function ReaderPreview({ accountId, message }: ReaderPreviewProps) {
         <ol className="thread-messages">
           <li className="thread-message">
             <div className="sender-details thread-message-header">
-              <SenderAvatar accountId={accountId} message={message} />
+              <SenderAvatar accountId={accountId} message={message} cachedOnly />
               <span className="sender-identity">
                 <strong>{senderName(message.sender)}</strong>
                 {address && <span className="sender-address">{address}</span>}

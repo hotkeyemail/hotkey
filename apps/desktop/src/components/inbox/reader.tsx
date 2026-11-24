@@ -221,6 +221,7 @@ export function MessageReader({
                 threadId={layer.threadId}
                 subject={layer.subject}
                 showing={layer.key === layers.committed?.key}
+                covered={previewing}
                 incoming={layer.key === layers.incoming?.key}
                 scrollRef={scrollRef}
                 ready={ready}
