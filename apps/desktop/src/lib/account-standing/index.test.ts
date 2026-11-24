@@ -40,7 +40,11 @@ describe("standingOf", () => {
   });
 });
 
-const standing = (accountId: number, kind: AccountStanding["standing"], summary = kind) => ({
+const standing = (
+  accountId: number,
+  kind: AccountStanding["standing"],
+  summary: string = kind,
+) => ({
   accountId,
   standing: kind,
   phrase: summary,
