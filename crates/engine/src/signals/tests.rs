@@ -125,6 +125,8 @@ fn a_digit_run_cut_by_the_size_limit_is_never_a_code() {
     assert!(codes("", &in_body).is_empty());
     let in_subject = format!("{}482913.", " ".repeat(MAX_TEXT_BYTES - 6));
     assert!(codes(&in_subject, "").is_empty());
+    let ends_at_the_limit = format!("{}Your code is 482913 ", " ".repeat(MAX_TEXT_BYTES - 19));
+    assert_eq!(codes("", &ends_at_the_limit), [("482913".to_owned(), 90)]);
     let whole = format!("{}Your code is 482913", " ".repeat(MAX_TEXT_BYTES - 40));
     assert_eq!(codes("", &whole), [("482913".to_owned(), 90)]);
 }

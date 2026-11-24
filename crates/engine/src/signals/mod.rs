@@ -71,7 +71,11 @@ fn whole_tokens(part: &str) -> &str {
     if part.len() <= MAX_TEXT_BYTES {
         return part;
     }
-    let cut = &part[..part.floor_char_boundary(MAX_TEXT_BYTES)];
+    let boundary = part.floor_char_boundary(MAX_TEXT_BYTES);
+    let cut = &part[..boundary];
+    if part[boundary..].starts_with(char::is_whitespace) {
+        return cut;
+    }
     cut.rfind(char::is_whitespace).map_or("", |end| &cut[..end])
 }
 
