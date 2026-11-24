@@ -18,6 +18,7 @@ import { useShortcuts } from "../shortcuts/provider";
 import { MailboxHeading } from "./heading";
 import { messageTime, senderName } from "./presentation";
 import { useLoadOlderNearEnd } from "./use-load-older-near-end";
+import { usePrefetchVisibleThreads } from "./use-prefetch-visible-threads";
 
 const SEARCH_NOTE_ID = "search-unavailable-note";
 
@@ -92,6 +93,7 @@ export function Mailbox({
 }: MailboxProps) {
   const shortcuts = useShortcuts();
   const older = useLoadOlderNearEnd(loadOlder, entries.length);
+  usePrefetchVisibleThreads(older.listRef, entries);
 
   const [draft, setDraft, searchNow] = useSearchDraft(searchText ?? "", searchFor);
   const searchNotice = page.search ? describeSearchCoverage(page.search) : null;

@@ -1,0 +1,20 @@
+/**
+ * How the reader moves between conversations without showing one being built: the selection
+ * settles, the next conversation is built out of sight behind the one on screen, and it
+ * replaces that one when it is ready. Conversations around the selection are built ahead.
+ */
+export {
+  around,
+  commitIncoming,
+  heldConversations,
+  layersFor,
+  noLayers,
+  type ReaderLayers,
+  type ReaderTarget,
+  readerTarget,
+  selectionToShow,
+} from "./layers";
+export { isThreadReady, type MessageReadiness } from "./readiness";
+export { NEIGHBOUR_RADIUS, NEIGHBOUR_SETTLE_MS, SETTLE_MS, SWAP_CAP_MS } from "./timing";
+export { useReaderLayers } from "./use-reader-layers";
+export { useSettled } from "./use-settled";

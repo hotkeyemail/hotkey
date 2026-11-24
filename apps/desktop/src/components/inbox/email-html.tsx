@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 export type EmailResourcePolicy = { remoteImages: boolean; remoteStyles: boolean };
 
@@ -143,6 +143,37 @@ function reportedKeyDown(value: unknown): KeyboardEvent | null {
 }
 
 /**
+ * Reports through `onReadyChange` whether the frame's current document has loaded and reported
+ * its height, in either order. A replacement document starts again, and the frame stops being
+ * ready when it is replaced or unmounted. Returns what to call as each step happens.
+ */
+function useFrameReady(
+  onReadyChange: ((ready: boolean) => void) | undefined,
+  document: string,
+): (step: "loaded" | "sized") => void {
+  const callback = useRef(onReadyChange);
+  callback.current = onReadyChange;
+  const progress = useRef({ loaded: false, sized: false, ready: false });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new document is a new frame to wait for.
+  useEffect(() => {
+    progress.current = { loaded: false, sized: false, ready: false };
+    return () => {
+      if (progress.current.ready) {
+        callback.current?.(false);
+      }
+    };
+  }, [document]);
+  return useCallback((step) => {
+    progress.current[step] = true;
+    const { loaded, sized, ready } = progress.current;
+    if (loaded && sized && !ready) {
+      progress.current.ready = true;
+      callback.current?.(true);
+    }
+  }, []);
+}
+
+/**
  * Sanitizer output stays in an opaque-origin frame, never in the application DOM. A link
  * the person clicks there reaches `onOpenLink` as its address; the frame never navigates.
  */
@@ -151,23 +182,35 @@ export function EmailHtml({
   remoteImages,
   remoteStyles,
   onOpenLink,
-}: { html: string; onOpenLink: (href: string) => void } & EmailResourcePolicy) {
-  // Images embedded in the message arrive as data: URLs and are never remote requests.
-  const images = remoteImages ? "data: https:" : "data:";
-  const styles = remoteStyles ? "'unsafe-inline' https:" : "'unsafe-inline'";
-  // Remote fonts come with remote styles; fonts embedded in the message are always allowed.
-  const fonts = remoteStyles ? "data: https:" : "data:";
-  const document = `<!doctype html><html><head><meta charset="utf-8">
+  onReadyChange,
+}: {
+  html: string;
+  onOpenLink: (href: string) => void;
+  /**
+   * Called with true once the frame has loaded, images and fonts included, and reported its
+   * height, and with false when that document is replaced or the frame goes away.
+   */
+  onReadyChange?: (ready: boolean) => void;
+} & EmailResourcePolicy) {
+  const document = useMemo(() => {
+    // Images embedded in the message arrive as data: URLs and are never remote requests.
+    const images = remoteImages ? "data: https:" : "data:";
+    const styles = remoteStyles ? "'unsafe-inline' https:" : "'unsafe-inline'";
+    // Remote fonts come with remote styles; fonts embedded in the message are always allowed.
+    const fonts = remoteStyles ? "data: https:" : "data:";
+    return `<!doctype html><html><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src '${FRAME_SCRIPT_HASH}'; connect-src 'none'; img-src ${images}; media-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; font-src ${fonts}; style-src ${styles}">
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="x-dns-prefetch-control" content="off">
 <style>${FRAME_BASE_STYLE}</style>
 </head><body>${html}<script>${FRAME_SCRIPT}</script></body></html>`;
+  }, [html, remoteImages, remoteStyles]);
   const frame = useRef<HTMLIFrameElement>(null);
   // A placeholder height until the frame reports its real one.
   const [height, setHeight] = useState<number | null>(null);
   const openLink = useRef(onOpenLink);
   openLink.current = onOpenLink;
+  const markFrame = useFrameReady(onReadyChange, document);
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       if (event.source !== frame.current?.contentWindow) {
@@ -176,6 +219,7 @@ export function EmailHtml({
       const reported: unknown = event.data?.hotkeyEmailHeight;
       if (typeof reported === "number" && Number.isFinite(reported) && reported >= 0) {
         setHeight(Math.min(Math.ceil(reported), MAX_FRAME_HEIGHT));
+        markFrame("sized");
       }
       const link: unknown = event.data?.hotkeyOpenLink;
       if (typeof link === "string" && link.length <= MAX_LINK_LENGTH) {
@@ -189,15 +233,17 @@ export function EmailHtml({
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, []);
+  }, [markFrame]);
   return (
     <iframe
       ref={frame}
-      style={{ height: height ?? 240 }}
+      // Hidden until the frame reports its height, so the message never shows at a guessed size.
+      style={{ height: height ?? 240, visibility: height === null ? "hidden" : undefined }}
       key={`${remoteImages}:${remoteStyles}`}
       title="Email content"
       sandbox="allow-scripts"
       referrerPolicy="no-referrer"
+      onLoad={() => markFrame("loaded")}
       srcDoc={document}
       className="email-frame"
     />

@@ -1,0 +1,119 @@
+import { threadKey } from "../conversations";
+
+/** The conversation a reader layer shows. */
+export type ReaderTarget = {
+  /** Identifies the conversation, see `threadKey`. */
+  key: string;
+  accountId: number;
+  threadId: number;
+  subject: string;
+};
+
+export function readerTarget(accountId: number, threadId: number, subject: string): ReaderTarget {
+  return { key: threadKey(accountId, threadId), accountId, threadId, subject };
+}
+
+/**
+ * The conversation on screen, and the one being built out of sight behind it until it is
+ * ready to replace it.
+ */
+export type ReaderLayers = {
+  committed: ReaderTarget | null;
+  incoming: ReaderTarget | null;
+};
+
+export const noLayers: ReaderLayers = { committed: null, incoming: null };
+
+function sameTarget(a: ReaderTarget | null, b: ReaderTarget | null): boolean {
+  if (a === null || b === null) {
+    return a === b;
+  }
+  return (
+    a.key === b.key &&
+    a.accountId === b.accountId &&
+    a.threadId === b.threadId &&
+    a.subject === b.subject
+  );
+}
+
+/**
+ * The conversation the reader should work towards. The selection is followed at once when
+ * nothing is on screen, when it is the conversation on screen, or when it is already held.
+ * Otherwise it is followed only once it has rested (`settled` is the same conversation), and
+ * until then the conversation on screen is kept, so a key held down builds nothing on the way
+ * and a conversation passed over is dropped.
+ */
+export function selectionToShow(
+  selected: ReaderTarget | null,
+  settled: ReaderTarget | null,
+  layers: ReaderLayers,
+  heldKeys: ReadonlySet<string>,
+): ReaderTarget | null {
+  if (selected === null) {
+    return null;
+  }
+  const { committed } = layers;
+  if (committed === null || committed.key === selected.key || heldKeys.has(selected.key)) {
+    return selected;
+  }
+  return settled?.key === selected.key ? selected : committed;
+}
+
+/**
+ * The layers once `wanted` is the conversation to show. A conversation on screen is kept until
+ * the new one is committed. Returns `previous` itself when nothing changes, so a caller can
+ * compare by identity.
+ */
+export function layersFor(previous: ReaderLayers, wanted: ReaderTarget | null): ReaderLayers {
+  let next: ReaderLayers;
+  if (wanted === null) {
+    next = noLayers;
+  } else if (previous.committed === null || previous.committed.key === wanted.key) {
+    next = { committed: wanted, incoming: null };
+  } else {
+    next = { committed: previous.committed, incoming: wanted };
+  }
+  const unchanged =
+    sameTarget(next.committed, previous.committed) && sameTarget(next.incoming, previous.incoming);
+  return unchanged ? previous : next;
+}
+
+/** The incoming conversation replaces the one on screen. A superseded `key` changes nothing. */
+export function commitIncoming(layers: ReaderLayers, key: string): ReaderLayers {
+  return layers.incoming?.key === key ? { committed: layers.incoming, incoming: null } : layers;
+}
+
+/** The items within `radius` places of `index`, nearest first, without the one at `index`. */
+export function around<T>(items: readonly T[], index: number, radius: number): T[] {
+  if (index < 0) {
+    return [];
+  }
+  const found: T[] = [];
+  for (let distance = 1; distance <= radius; distance++) {
+    for (const item of [items[index + distance], items[index - distance]]) {
+      if (item !== undefined) {
+        found.push(item);
+      }
+    }
+  }
+  return found;
+}
+
+/**
+ * Every conversation the reader holds, once each, in an order that depends only on the
+ * conversations. React moves a node whose place among its siblings changes, and moving an
+ * iframe reloads it, so an order that followed each conversation's role would reload frames
+ * with every selection.
+ */
+export function heldConversations(
+  layers: ReaderLayers,
+  neighbours: readonly ReaderTarget[],
+): ReaderTarget[] {
+  const byKey = new Map<string, ReaderTarget>();
+  for (const target of [layers.committed, layers.incoming, ...neighbours]) {
+    if (target !== null && !byKey.has(target.key)) {
+      byKey.set(target.key, target);
+    }
+  }
+  return [...byKey.values()].sort((a, b) => a.key.localeCompare(b.key));
+}

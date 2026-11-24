@@ -28,6 +28,7 @@ import { useAccounts, useOrganizeMessage } from "../../lib/mail";
 import { mailboxesQuery, unifiedTitle, viewTitle } from "../../lib/mailboxes";
 import { motionAllowed } from "../../lib/motion";
 import { useLastChange } from "../../lib/organize-undo";
+import { around, NEIGHBOUR_RADIUS, readerTarget } from "../../lib/reader-swap";
 import { searchQuery } from "../../lib/search";
 import type { CommandId } from "../../lib/shortcuts/core";
 import type {
@@ -295,6 +296,13 @@ function Inbox({
     [canLoadOlder, fetchNextPage],
   );
   const selectedIndex = entries.findIndex((entry) => entry.key === selected?.key);
+  const neighbours = useMemo(
+    () =>
+      around(entries, selectedIndex, NEIGHBOUR_RADIUS).map((entry) =>
+        readerTarget(entry.accountId, entry.message.threadId, entry.message.subject),
+      ),
+    [entries, selectedIndex],
+  );
   useEffect(() => {
     if (loadOlder && selectedIndex >= 0 && selectedIndex >= entries.length - LOAD_AHEAD_ROWS) {
       loadOlder();
@@ -652,9 +660,8 @@ function Inbox({
         searchRef={searchRef}
       />
       <MessageReader
-        // A new selection starts a fresh reader, so an open folder picker never acts on it.
-        key={selected?.key ?? NO_CONVERSATION}
         message={message}
+        neighbours={neighbours}
         accountId={selectedAccountId}
         emptyMessage={readerEmptyMessage}
         organizeUnavailable={organizeUnavailable}

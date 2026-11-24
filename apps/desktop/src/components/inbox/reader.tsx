@@ -11,8 +11,9 @@ import {
   StarIcon as Star,
   TrashIcon as Trash2,
 } from "@hotkey/ui/icons";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { FolderChoice, FolderCreation } from "../../lib/folder-actions";
+import { type ReaderTarget, readerTarget, useReaderLayers } from "../../lib/reader-swap";
 import type { CommandId } from "../../lib/shortcuts/core";
 import type {
   Mailbox_Serialize,
@@ -22,7 +23,7 @@ import type {
 } from "../../lib/tauri/generated/bindings";
 import { useShortcuts } from "../shortcuts/provider";
 import { FolderPicker } from "./folder-picker";
-import { ThreadView } from "./thread";
+import { ReaderLayer } from "./reader-layer";
 
 /** Describes the disabled actions in text, so the reason is not only a tooltip. */
 const ACTION_NOTE_ID = "reader-action-note";
@@ -58,6 +59,8 @@ type ReaderProps = {
   moveToFolder: (folder: FolderChoice) => Promise<boolean>;
   reply: (mode: ReplyMode) => void;
   openCommands: () => void;
+  /** Conversations near the selected one, built out of sight so they open already rendered. */
+  neighbours: readonly ReaderTarget[];
 };
 export function MessageReader({
   message,
@@ -78,9 +81,28 @@ export function MessageReader({
   moveToFolder,
   reply,
   openCommands,
+  neighbours,
 }: ReaderProps) {
   const shortcuts = useShortcuts();
-  const [foldersOpen, setFoldersOpen] = useState(false);
+  const threadId = message?.threadId;
+  const subject = message?.subject;
+  const selected = useMemo(
+    () =>
+      threadId === undefined || subject === undefined
+        ? null
+        : readerTarget(accountId, threadId, subject),
+    [accountId, threadId, subject],
+  );
+  const { layers, held, ready } = useReaderLayers(selected, neighbours);
+  const [scrollRef, subjectHidden] = useSubjectScrolledAway(layers.committed?.key ?? null);
+  // The buttons act on the selection, so they wait until the conversation they act on is the one
+  // on screen.
+  const swapping = (layers.committed?.key ?? null) !== (selected?.key ?? null);
+  // The picker belongs to the conversation it was opened on, and closes when another is selected.
+  const selectionKey = selected?.key ?? null;
+  const [pickerFor, setPickerFor] = useState<string | null>(null);
+  const foldersOpen = pickerFor !== null && pickerFor === selectionKey;
+  const setFoldersOpen = (open: boolean) => setPickerFor(open ? selectionKey : null);
   const starred = (message?.starred ?? false) || starColor !== undefined;
   // Names the action with the first of its commands that has a key bound.
   function titleWithShortcut(action: string, ...commandIds: CommandId[]): string {
@@ -93,8 +115,6 @@ export function MessageReader({
     ? describeUnavailableActions(organizeUnavailable, spamUnavailable, starUnavailable)
     : "";
   const describedBy = (reason: string | undefined) => (reason ? ACTION_NOTE_ID : undefined);
-  const threadKey = message ? `${accountId}:${message.threadId}` : null;
-  const [scrollRef, subjectHidden] = useSubjectScrolledAway(threadKey);
   useEffect(() =>
     shortcuts.register("moveToFolder", {
       run: () => setFoldersOpen(true),
@@ -110,7 +130,7 @@ export function MessageReader({
           <Button
             variant="ghost"
             size="icon-sm"
-            disabled={organizeUnavailable !== undefined}
+            disabled={swapping || organizeUnavailable !== undefined}
             title={organizeUnavailable ?? titleWithShortcut("Archive", "archive")}
             aria-label="Archive"
             aria-describedby={describedBy(organizeUnavailable)}
@@ -121,7 +141,7 @@ export function MessageReader({
           <Button
             variant="ghost"
             size="icon-sm"
-            disabled={organizeUnavailable !== undefined}
+            disabled={swapping || organizeUnavailable !== undefined}
             title={organizeUnavailable ?? titleWithShortcut("Move to trash", "trash")}
             aria-label="Move to trash"
             aria-describedby={describedBy(organizeUnavailable)}
@@ -132,7 +152,7 @@ export function MessageReader({
           <Button
             variant="ghost"
             size="icon-sm"
-            disabled={spamUnavailable !== undefined}
+            disabled={swapping || spamUnavailable !== undefined}
             title={spamUnavailable ?? titleWithShortcut(spamActionName, "spam")}
             aria-label={spamActionName}
             aria-describedby={describedBy(spamUnavailable)}
@@ -144,7 +164,7 @@ export function MessageReader({
           <Button
             variant="ghost"
             size="icon-sm"
-            disabled={!message || starUnavailable !== undefined}
+            disabled={swapping || !message || starUnavailable !== undefined}
             title={starUnavailable ?? titleWithShortcut(starred ? "Remove star" : "Star", "star")}
             aria-label={starred ? "Remove star" : "Star"}
             aria-pressed={starred}
@@ -156,7 +176,7 @@ export function MessageReader({
           <Button
             variant="ghost"
             size="icon-sm"
-            disabled={!message || organizeUnavailable !== undefined}
+            disabled={swapping || !message || organizeUnavailable !== undefined}
             title={organizeUnavailable ?? titleWithShortcut("Move to folder", "moveToFolder")}
             aria-label="Move to folder"
             aria-describedby={describedBy(organizeUnavailable)}
@@ -183,19 +203,30 @@ export function MessageReader({
           {actionNote}
         </p>
       )}
-      {message ? (
+      {layers.committed ? (
         <>
-          {/* Keyed so each conversation opens at its top, with its subject in view. */}
-          <div key={threadKey} ref={scrollRef} className="reader-scroll">
-            <ThreadView
-              accountId={accountId}
-              threadId={message.threadId}
-              subject={message.subject}
-            />
+          {/* The conversation on screen stays until the next one is built behind it. Keyed so
+              each opens at its top, and so the incoming one is kept, not rebuilt, when it
+              replaces the other. */}
+          <div className="reader-body">
+            {held.map((layer) => (
+              <ReaderLayer
+                key={layer.key}
+                conversationKey={layer.key}
+                accountId={layer.accountId}
+                threadId={layer.threadId}
+                subject={layer.subject}
+                showing={layer.key === layers.committed?.key}
+                incoming={layer.key === layers.incoming?.key}
+                scrollRef={scrollRef}
+                ready={ready}
+              />
+            ))}
           </div>
           <footer className="reader-footer">
             <Button
               variant="outline"
+              disabled={swapping}
               title={shortcuts.label("reply")}
               onClick={() => reply("reply")}
             >
@@ -204,6 +235,7 @@ export function MessageReader({
             </Button>
             <Button
               variant="ghost"
+              disabled={swapping}
               title={shortcuts.label("replyAll")}
               onClick={() => reply("all")}
             >
@@ -212,6 +244,7 @@ export function MessageReader({
             </Button>
             <Button
               variant="ghost"
+              disabled={swapping}
               title={shortcuts.label("forward")}
               onClick={() => reply("forward")}
             >
