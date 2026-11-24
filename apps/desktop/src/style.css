@@ -707,6 +707,7 @@
   .reader-scroll {
     overflow: auto;
     flex: 1;
+    scrollbar-gutter: stable;
     scrollbar-width: thin;
     scrollbar-color: var(--line) transparent;
   }
