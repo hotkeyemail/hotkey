@@ -8,7 +8,7 @@ pub use hotkey_dotfiles::preferences::PreferencesStore;
 use hotkey_dotfiles::preferences::{PreferenceLimits, Preferences, PreferencesError as StoreError};
 use hotkey_engine::{AccountId, Engine, SyncSettings};
 use hotkey_mail::MailRuntime;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use specta::Type;
 
 use crate::config_files::ConfigFileStatus;
@@ -113,8 +113,8 @@ pub async fn apply_sync_settings(store: &PreferencesStore, engine: &Engine) {
         .await;
 }
 
-/// Records the account the person is viewing, so the next launch starts there. An
-/// account the engine does not know is refused.
+/// Records which account the sidebar is filtered to (`None` is All Accounts), so the next
+/// launch starts there. An account the engine does not know is refused.
 #[tauri::command]
 #[specta::specta]
 pub async fn set_last_viewed_account(
@@ -133,65 +133,6 @@ pub async fn set_last_viewed_account(
     }
     blocking(store.inner(), move |store| {
         store.remember_account(account_id)
-    })
-    .await
-}
-
-/// Remembers whether an account's sidebar section is folded. An account the engine does
-/// not know is refused, except to unfold it, so a removed account's entry can be cleared.
-#[tauri::command]
-#[specta::specta]
-pub async fn set_account_collapsed(
-    account_id: u32,
-    collapsed: bool,
-    store: tauri::State<'_, Arc<PreferencesStore>>,
-    mail: tauri::State<'_, Arc<MailRuntime>>,
-) -> Result<(), PreferencesError> {
-    let known = mail
-        .engine()
-        .accounts()
-        .iter()
-        .any(|account| account.id == AccountId(account_id));
-    if collapsed && !known {
-        return Err(PreferencesError::AccountUnavailable);
-    }
-    blocking(store.inner(), move |store| {
-        store.set_account_collapsed(account_id, collapsed)
-    })
-    .await
-}
-
-/// One label's show or hide choice. `None` returns it to the default rule.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Type)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct LabelVisibilityChange {
-    pub mailbox_id: u32,
-    pub shown: Option<bool>,
-}
-
-/// Remembers which of an account's labels the person shows or hides.
-#[tauri::command]
-#[specta::specta]
-pub async fn set_label_visibility(
-    account_id: u32,
-    changes: Vec<LabelVisibilityChange>,
-    store: tauri::State<'_, Arc<PreferencesStore>>,
-    mail: tauri::State<'_, Arc<MailRuntime>>,
-) -> Result<(), PreferencesError> {
-    let known = mail
-        .engine()
-        .accounts()
-        .iter()
-        .any(|account| account.id == AccountId(account_id));
-    if !known && changes.iter().any(|change| change.shown.is_some()) {
-        return Err(PreferencesError::AccountUnavailable);
-    }
-    let changes: Vec<(u32, Option<bool>)> = changes
-        .into_iter()
-        .map(|change| (change.mailbox_id, change.shown))
-        .collect();
-    blocking(store.inner(), move |store| {
-        store.set_label_visibility(account_id, &changes)
     })
     .await
 }

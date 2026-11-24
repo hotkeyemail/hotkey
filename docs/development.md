@@ -216,6 +216,9 @@ credentials or personal mailbox content.
 
 ## Sidebar action order and command launcher
 
+> The Commands button described here was removed on 2026-11-23; the command palette opens
+> with its shortcut (and from the reader's menu). The account selector now sits under Compose.
+
 Compose now comes before the command palette launcher. The launcher reads
 “Commands”, displays its configured shortcut, and uses a locally drawn terminal
 prompt icon (no external source/dependency added). Its accessible name is
@@ -325,10 +328,9 @@ message has its own write transaction. The inbox refreshes from typed account
 notifications and shows when local coverage is incomplete. Full-text search is
 tracked separately from this coverage signal.
 
-The sidebar spins each account’s sync icon while it works and shows a cloud-off
-icon when disconnected or waiting to retry, or an error icon when action is
-needed. The icon stays still between checks. Hover over an account to read its
-current sync activity, including checks for
+The sidebar's status line at the bottom says how many accounts are syncing, offline,
+connected or in need of attention, and pulses while mail syncs. Hover or focus it to
+read each account's state from its badge, including checks for
 new changes, initial Inbox download, recent headers, full message bodies, older
 mail, and the wait between polls. The worker publishes these phases before doing
 the work. Updates contain phase names without message data.
@@ -413,9 +415,9 @@ to it first.
 
 Send queues a message in the engine behind a 10 second undo window; the undo notice
 and Settings → Accounts → Mail changes show queued, sending, sent, failed and
-uncertain messages from Rust's outgoing queue. Stars and labels are engine changes
-with undo receipts. The sidebar lists the account's mailboxes by role and its labels,
-and every mailbox pages like the Inbox. See the
+uncertain messages from Rust's outgoing queue. Stars and folder moves are engine changes
+with undo receipts. The sidebar lists the basic folders every provider has and the folders
+the person made, and every mailbox pages like the Inbox. See the
 [decision record](decisions.md#sending-real-stars-and-mailbox-navigation-in-the-desktop--2026-11-19)
 for what moved and what is deferred. Ordinary tests use fake engines only. Sending to
 a real Gmail account, native keyboard, VoiceOver and IME checks were not performed.
@@ -437,7 +439,7 @@ IME checks were not performed.
 
 ## Preferences and debug-only surfaces — 2026-11-19
 
-Preferences (theme, density, animations, sidebar layout, developer toggles, undo window,
+Preferences (theme, density, animations, developer toggles, undo window,
 poll interval, uncertain re-check and draft upload delay) are stored by Rust in
 `config.toml`, a file you can edit and keep in a dotfiles repository (see
 [User-editable config files](#user-editable-config-files--2026-11-20)). Saving a sync
@@ -459,14 +461,16 @@ reasoning; this is how to use them.
 
 | File | Holds | Default file |
 | --- | --- | --- |
-| `config.toml` | Theme, density, animations, sidebar layout, remote content, notifications, developer toggles, undo window and sync intervals | `crates/dotfiles/templates/config.toml` |
+| `config.toml` | Theme, density, animations, remote content, notifications, developer toggles, undo window and sync intervals | `crates/dotfiles/templates/config.toml` |
 | `shortcuts.toml` | The shortcut preset, single-key shortcuts and per-preset overrides | `crates/dotfiles/templates/shortcuts.toml` |
 
 The default files show every setting with its default and accepted range, and Hotkey
 writes each one on first launch when it is missing. A key you leave out keeps its default,
-so a file with a single line works. Machine-local state (the account last viewed and the
-folded sidebar sections, which hold local account ids) is in `state.json` in the app's own
-config directory and is not part of the dotfiles.
+so a file with a single line works. Machine-local state (the account the sidebar lists,
+`null` for All Accounts, and the open folders, which hold local account ids) is in
+`state.json` in the app's own config directory and is not part of the dotfiles. A
+`sidebarLayout` key left in `config.toml` from an earlier version is ignored and listed in the
+quiet note about unknown keys.
 
 **Where the files are.** `HOTKEY_CONFIG_DIR` (an absolute path) names the directory
 outright. Otherwise it is `$XDG_CONFIG_HOME/hotkey` when that is absolute, else
@@ -814,3 +818,32 @@ network:
 cargo test -p hotkey-desktop
 bun run --cwd apps/desktop test:frontend
 ```
+
+## Account interface follow-up — 2026-11-23
+
+The Mail changes settings section and its entry points have been removed at the
+user's request, superseding the UI locations described above. The engine retains
+its durable queues; an uncertain send is never retried automatically. Parent
+folder rows toggle their children. The account settings rows have no expandable
+statistics, and the color picker overlays the chosen icon.
+
+### Account interface review follow-through
+
+Presentation-only updates preserve credential availability atomically in the
+Rust status hub. Account appearance snapshots change after acknowledgment; a
+refused save leaves the stored appearance available for retry. Scope selections
+reconcile their cache after successful as well as failed writes. The composer and
+mailbox breadcrumb validate their account context.
+
+Folder deletion retries treat an acknowledged missing child as complete. Folder
+creation waits for the conversation move, keeps the created folder ID available
+when that move fails, and disables competing choices while a request runs. Fake
+folder providers enumerate custom scopes and report Archive arrivals to saved
+cursors. Regression checks cover these recovery paths, variable-height sorting,
+account palette names, and Alt+digit bindings with single-key shortcuts disabled.
+
+The latest visual changes center colors over their selected icon, outline the
+editable name, separate account identity from status/actions, sequence footer
+fades and align the collapsed-sidebar breadcrumb. The native automation surface
+could not attach to the running development executable, so native placement,
+motion and layout verification remain outstanding.

@@ -1,21 +1,44 @@
 import { Button, Dialog } from "@hotkey/ui";
+import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
+import { useState } from "react";
+import { setAccountScope } from "../../lib/account-scope";
 import { describeError } from "../../lib/error";
-import { cancelConnectAccount, useConnectAccount } from "../../lib/mail";
+import {
+  accountsQuery,
+  cancelConnectAccount,
+  useAccounts,
+  useConnectAccount,
+} from "../../lib/mail";
+import { AccountIdentityDialog } from "../accounts/identity-dialog";
 import { useUiPreferences } from "../ui-preferences";
 
 export function ConnectAccount() {
   const { setOverlay } = useUiPreferences();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const connect = useConnectAccount();
+  const { accounts } = useAccounts();
+  // The account just connected, until the person has chosen how it looks.
+  const [naming, setNaming] = useState<number | null>(null);
 
   function signIn() {
+    const known = new Set(queryClient.getQueryData(accountsQuery.queryKey)?.map((a) => a.id));
     connect.mutate(null, {
-      onSuccess: (account) => {
-        setOverlay(null);
-        void navigate({ to: "/", search: { account } });
+      onSuccess: (accountId) => {
+        if (known.has(accountId)) {
+          // Signing in again as an account that was already connected only refreshes it.
+          finish(accountId);
+          return;
+        }
+        setNaming(accountId);
       },
     });
+  }
+
+  function finish(accountId: number) {
+    setOverlay(null);
+    void navigate({ to: "/", search: { account: accountId } });
   }
 
   function close() {
@@ -23,6 +46,20 @@ export function ConnectAccount() {
       void cancelConnectAccount();
     }
     setOverlay(null);
+  }
+
+  const named = accounts.find((account) => account.id === naming);
+  if (naming !== null && named) {
+    return (
+      <AccountIdentityDialog
+        account={named}
+        onClose={() => {
+          // Showing the new account's mail is the natural next step; the scope follows.
+          setAccountScope(queryClient, named.id);
+          finish(named.id);
+        }}
+      />
+    );
   }
 
   return (

@@ -600,7 +600,7 @@ mod tests {
     }
 
     #[test]
-    fn labels_apply_and_remove_only_on_label_providers() -> Result<(), Error> {
+    fn labels_apply_and_remove_only_on_folder_providers() -> Result<(), Error> {
         let before = message_in(&[INBOX]);
         let (labelled, deltas) = plan(
             &Change::AddLabel(PROJECTS),

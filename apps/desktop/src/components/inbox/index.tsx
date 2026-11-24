@@ -1,7 +1,8 @@
 import { Button } from "@hotkey/ui";
 import { keepPreviousData, useQueries, useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { resolveScope } from "../../lib/account-scope";
 import {
   categoryScope,
   type ListEntry,
@@ -15,20 +16,18 @@ import {
   useOrganizeThread,
 } from "../../lib/conversations";
 import { describeError } from "../../lib/error";
+import { createAndMoveFolder, useCreateFolder } from "../../lib/folder-actions";
 import {
   categoryTitles,
   type FolderCategory,
-  noChoices,
-  pickerLabels,
+  pickerFolders,
   starColorOf,
   starColors,
-  visibilityChoices,
 } from "../../lib/folders";
-import { useCreateLabel } from "../../lib/labels";
 import { useAccounts, useOrganizeMessage } from "../../lib/mail";
 import { mailboxesQuery, unifiedTitle, viewTitle } from "../../lib/mailboxes";
+import { motionAllowed } from "../../lib/motion";
 import { useLastChange } from "../../lib/organize-undo";
-import { preferencesQuery } from "../../lib/preferences";
 import { searchQuery } from "../../lib/search";
 import type { CommandId } from "../../lib/shortcuts/core";
 import type {
@@ -39,8 +38,10 @@ import type {
   ReplyMode,
 } from "../../lib/tauri/generated/bindings";
 import { useComposerControls } from "../composer/provider";
+import { ResizeHandle } from "../resize-handle";
 import { useShortcuts } from "../shortcuts/provider";
 import { useUiPreferences } from "../ui-preferences";
+import { clampListWidth, DEFAULT_LIST_WIDTH, MAX_LIST_WIDTH, MIN_LIST_WIDTH } from "./list-width";
 import { Mailbox } from "./mailbox";
 import { type ListMove, rowAfterMove } from "./presentation";
 import { MessageReader } from "./reader";
@@ -177,6 +178,10 @@ function Inbox({
       folder !== undefined && mailboxId === undefined ? folder : viewTitle(mailboxes, mailboxId);
   }
   const searching = searchText !== undefined;
+  const accountScope = resolveScope(
+    accounts.map((item) => item.id),
+    ui.stored.values.lastViewedAccountId,
+  );
   let scope: ListScope = { kind: "mailbox", accountId, mailboxId };
   if (unified !== undefined) {
     scope = unifiedScope(unified);
@@ -206,6 +211,22 @@ function Inbox({
   const page = loadedListing ?? emptyListing;
   usePrefetchSenderLogos(page.entries);
   const [actionError, setActionError] = useState("");
+  const [listWidth, setListWidth] = useState(DEFAULT_LIST_WIDTH);
+  // A state ref, so the observer attaches whenever the workspace mounts.
+  const [workspace, setWorkspace] = useState<HTMLElement | null>(null);
+  // The workspace is what the sidebar leaves, so the list is clamped against it, not the window.
+  const clampToWorkspace = useCallback(
+    (width: number) => clampListWidth(width, workspace?.clientWidth ?? window.innerWidth),
+    [workspace],
+  );
+  useEffect(() => {
+    if (!workspace) {
+      return;
+    }
+    const observer = new ResizeObserver(() => setListWidth(clampToWorkspace));
+    observer.observe(workspace);
+    return () => observer.disconnect();
+  }, [workspace, clampToWorkspace]);
   const shortcuts = useShortcuts();
   const navigate = Route.useNavigate();
   // A failed refresh keeps the last page visible and explains why it is not newer.
@@ -238,7 +259,7 @@ function Inbox({
     void navigate({ search: (previous) => ({ ...previous, thread: undefined }), replace: true });
   }, [requestedAccount, requestedThread, loadedListing, navigate]);
   const searchRef = useRef<HTMLInputElement>(null);
-  // Typing in the search box and the Unread tab change the address, so the view survives
+  // Typing in the search box updates the address, so the view survives
   // a reload and back/forward. Typing replaces the entry instead of adding one per pause.
   const searchFor = useCallback(
     (text: string) => {
@@ -249,11 +270,6 @@ function Inbox({
     },
     [navigate],
   );
-  const showUnreadOnly = (unread: boolean) => {
-    void navigate({
-      search: (previous) => ({ ...previous, unread: unread ? true : undefined }),
-    });
-  };
   const entries = page.entries;
   // While an alert's request is waiting for the effect above, derive its outcome here, so the
   // render before the effect never shows the first row in place of the requested conversation.
@@ -294,15 +310,15 @@ function Inbox({
   // the name would only repeat what the sidebar says.
   const accountLabelFor =
     merged && accounts.length > 1
-      ? (id: number) => accounts.find((item) => item.id === id)?.label
+      ? (id: number) => accounts.find((item) => item.id === id)?.appearance.name
+      : undefined;
+  const accountAppearanceFor =
+    merged && accounts.length > 1
+      ? (id: number) => accounts.find((item) => item.id === id)?.appearance
       : undefined;
   const account = accounts.find((item) => item.id === selectedAccountId);
   const selectedMailboxes = useQuery(mailboxesQuery(selectedAccountId)).data ?? noMailboxes;
-  const labelChoices = useQuery(preferencesQuery).data?.values.labelVisibility;
-  const labels = pickerLabels(
-    selectedMailboxes,
-    labelChoices ? visibilityChoices(labelChoices, selectedAccountId) : noChoices,
-  );
+  const folders = pickerFolders(selectedMailboxes);
   // The color of each row's star comes from the colored-star labels of the row's own account.
   const rowAccounts = [...new Set(entries.map((entry) => entry.accountId))];
   const accountMailboxes = useQueries({
@@ -317,7 +333,7 @@ function Inbox({
   };
   const organizeMutation = useOrganizeMessage();
   const organizeThread = useOrganizeThread();
-  const createLabel = useCreateLabel();
+  const createFolder = useCreateFolder();
   // Not while only unread mail is listed: a conversation that left the list when it was read
   // would hand the selection to the next one, which would be read and vanish in turn.
   useMarkReadOnOpen(selected, Boolean(account?.canOrganize) && !unreadOnly);
@@ -338,10 +354,10 @@ function Inbox({
   } else if (!account?.canOrganize) {
     organizeUnavailable = "This account does not support organizing messages.";
   }
-  // Stars and labels are memberships of labelled mailboxes; folder accounts have no such thing yet.
-  let labelsUnavailable = organizeUnavailable;
-  if (labelsUnavailable === undefined && !account?.supportsLabels) {
-    labelsUnavailable = "Stars and labels are not available for this account yet.";
+  // Stars are memberships of labelled mailboxes; folder accounts have no such thing yet.
+  let starUnavailable = organizeUnavailable;
+  if (starUnavailable === undefined && !account?.supportsStars) {
+    starUnavailable = "Stars are not available for this account yet.";
   }
 
   // Spam is a mailbox the provider lists; without one a message cannot be reported.
@@ -366,9 +382,9 @@ function Inbox({
 
   // Changes apply to the whole conversation. Rust records one operation per message it
   // touches, and the single Undo below sends all of their undos.
-  async function organizeSelected(change: Change, summary: string) {
+  async function organizeSelected(change: Change, summary: string): Promise<boolean> {
     if (!selected) {
-      return;
+      return false;
     }
     // A conversation that leaves the inbox hands the selection to its neighbor
     // instead of letting it jump back to the top of the list.
@@ -380,7 +396,7 @@ function Inbox({
       change,
     });
     if (outcome?.kind !== "recorded") {
-      return;
+      return outcome?.kind === "unchanged";
     }
     setLastChange({ summary, undo: outcome.undo, threadKey: selected.key });
     const viewedFolder = viewedMoveFolder(
@@ -399,6 +415,7 @@ function Inbox({
     if (leftView && neighbor) {
       setSelectedKey(neighbor.key);
     }
+    return true;
   }
 
   async function undoLastChange() {
@@ -449,27 +466,21 @@ function Inbox({
       starred ? "Starred" : "Removed the star",
     );
   };
-  // Creates a label for the open message's account and puts it on that message, so the
-  // person's intent ("a new label for this one") takes one step. Resolves to an error
-  // message, or null on success.
-  const createLabelFor = async (name: string): Promise<string | null> => {
-    try {
-      const mailboxId = await createLabel.mutateAsync({ accountId: selectedAccountId, name });
-      toggleLabel({ id: mailboxId, name: name.trim() }, true);
-      return null;
-    } catch (error) {
-      return describeError(error);
-    }
-  };
-  const moveToLabel = (label: Pick<Mailbox_Serialize, "id" | "name">) =>
-    void organizeSelected({ kind: "moveToMailbox", mailboxId: label.id }, `Moved to ${label.name}`);
-  const toggleLabel = (label: Pick<Mailbox_Serialize, "id" | "name">, apply: boolean) =>
-    void organizeSelected(
-      apply
-        ? { kind: "addLabel", mailboxId: label.id }
-        : { kind: "removeLabel", mailboxId: label.id },
-      apply ? `Added the label ${label.name}` : `Removed the label ${label.name}`,
+  // Creates a folder in the open message's account and moves the message into it, so the
+  // person's intent ("a new folder for this one") takes one step. A refused move keeps
+  // the created folder available in the picker for another attempt.
+  const createFolderFor = (name: string) =>
+    createAndMoveFolder(
+      name,
+      (folderName) => createFolder.mutateAsync({ accountId: selectedAccountId, name: folderName }),
+      moveToFolder,
     );
+  function moveToFolder(folder: Pick<Mailbox_Serialize, "id" | "name">): Promise<boolean> {
+    return organizeSelected(
+      { kind: "moveToMailbox", mailboxId: folder.id },
+      `Moved to ${folder.name}`,
+    );
+  }
   const reply = async (mode: ReplyMode) => {
     if (!message) {
       return;
@@ -490,7 +501,7 @@ function Inbox({
         return;
       }
       row.focus({ preventScroll: true });
-      scrollRowIntoView(list, row, ui.motion);
+      scrollRowIntoView(list, row, motionAllowed());
     };
     const move = (id: ListMove) => {
       const target = rowAfterMove(
@@ -557,7 +568,7 @@ function Inbox({
         shortcuts.register(id, { run, unavailable: spamUnavailable }),
       ),
       ...starEntries.map(([id, run]) =>
-        shortcuts.register(id, { run, unavailable: labelsUnavailable }),
+        shortcuts.register(id, { run, unavailable: starUnavailable }),
       ),
       shortcuts.register("undo", {
         run: () => void undoLastChange(),
@@ -570,7 +581,11 @@ function Inbox({
       });
   });
   return (
-    <main className="workspace">
+    <main
+      ref={setWorkspace}
+      className="workspace"
+      style={{ "--list-width": `${listWidth}px` } as CSSProperties}
+    >
       {actionError && <p role="alert">{actionError}</p>}
       {refreshError && (
         <p role="alert">
@@ -601,12 +616,27 @@ function Inbox({
         </div>
       )}
       <Mailbox
+        resizeHandle={
+          <ResizeHandle
+            label="Resize message list"
+            width={listWidth}
+            min={MIN_LIST_WIDTH}
+            max={MAX_LIST_WIDTH}
+            defaultWidth={DEFAULT_LIST_WIDTH}
+            clamp={clampToWorkspace}
+            preview={(width) => workspace?.style.setProperty("--list-width", `${width}px`)}
+            onResize={setListWidth}
+          />
+        }
         page={page}
         title={title}
+        accounts={accounts}
+        scope={merged ? accountScope : { kind: "account", accountId }}
         account={merged ? { label: "All accounts" } : account}
         entries={entries}
         selected={selected}
         accountLabelFor={accountLabelFor}
+        accountAppearanceFor={accountAppearanceFor}
         searchUnavailable={merged ? UNIFIED_SEARCH_NOTE : undefined}
         starColorFor={starColorFor}
         searchText={searchText}
@@ -616,21 +646,20 @@ function Inbox({
         loadError={loadError}
         retry={() => void inbox.refetch()}
         unreadOnly={unreadOnly}
-        setUnreadOnly={showUnreadOnly}
         loadOlder={loadOlder}
         showMoreResults={() => setSearchPages({ key: searchKey, pages: shownSearchPages + 1 })}
         setSelectedKey={setSelectedKey}
         searchRef={searchRef}
       />
       <MessageReader
+        // A new selection starts a fresh reader, so an open folder picker never acts on it.
+        key={selected?.key ?? NO_CONVERSATION}
         message={message}
-        unread={(selected?.unreadCount ?? 0) > 0}
         accountId={selectedAccountId}
-        accountLabel={accountLabelFor?.(selectedAccountId)}
         emptyMessage={readerEmptyMessage}
         organizeUnavailable={organizeUnavailable}
-        labelsUnavailable={labelsUnavailable}
-        labels={labels}
+        starUnavailable={starUnavailable}
+        folders={folders}
         starColor={selected ? starColorFor(selected) : undefined}
         organizing={organizeThread.isPending || organizeMutation.isPending}
         archive={() => void archive()}
@@ -638,11 +667,9 @@ function Inbox({
         reportSpam={() => void reportSpam()}
         inSpam={Boolean(messageInSpam)}
         spamUnavailable={spamUnavailable}
-        createLabel={createLabelFor}
-        toggleRead={() => void toggleRead()}
+        createFolder={createFolderFor}
         toggleStar={() => void toggleStar()}
-        toggleLabel={toggleLabel}
-        moveToLabel={moveToLabel}
+        moveToFolder={moveToFolder}
         reply={(mode) => void reply(mode)}
         openCommands={() => ui.setOverlay("commands")}
       />

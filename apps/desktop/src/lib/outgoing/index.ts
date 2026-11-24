@@ -48,6 +48,7 @@ const outgoingMutationScope = { id: "outgoing-message" };
 async function reloadOutgoing(queryClient: QueryClient, accountId: number): Promise<void> {
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: outgoingKey(accountId) }),
+    queryClient.invalidateQueries({ queryKey: mailKeys.attention }),
     reloadDrafts(queryClient, accountId),
   ]);
 }
@@ -144,7 +145,7 @@ export function useSettle() {
  */
 export function describeOutgoingError(error: unknown): string {
   if (error instanceof DesktopTransportError) {
-    return "Hotkey could not confirm what happened to this message. Check Mail changes before trying again.";
+    return "Hotkey could not confirm what happened to this message. Check your Sent mailbox in your provider before trying again.";
   }
   return describeError(error);
 }

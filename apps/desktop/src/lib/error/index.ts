@@ -24,7 +24,8 @@ const commandMessages = {
   messageTooLarge: "This message is too large to send. Shorten it and try again.",
   providerUnreachable:
     "Gmail could not be reached, so nothing was changed. Check your connection and try again.",
-  labelRejected: "That label name cannot be used. It may be empty, too long, or already taken.",
+  folderRejected:
+    "That folder change was refused. Check its name, or whether its mail can be kept in Archive when deleting it.",
   sourceUnavailable: "The local mailbox is unavailable.",
   rawCopyUnavailable: "The original message is not stored on this device.",
   attachmentNotFound: "That attachment no longer exists.",
@@ -77,6 +78,10 @@ const accountMessages = {
   credentialStoreUnavailable:
     "The system credential store is unavailable. Your saved sign-in could not be read or changed.",
   storageUnavailable: "Local account storage is unavailable. Nothing was changed.",
+  nameInvalid: "Give the account a name of up to 40 characters, without line breaks.",
+  nameTaken: "Another account already has that name. Choose a different one.",
+  uncertainMessages: "This account cannot be removed while message delivery is uncertain.",
+  orderInvalid: "The accounts changed while you were reordering them. Try again.",
 } satisfies Record<AccountError["kind"], string>;
 
 const developerMessages = {

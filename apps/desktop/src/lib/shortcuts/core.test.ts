@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  accountNumberOf,
   actionCatalog,
   applicable,
   bindingProblem,
@@ -228,6 +229,23 @@ describe("layout-aware normalization", () => {
     expect(eventStroke(event("œ", { altKey: true }), true)).toBeNull();
     expect(eventStroke({ ...event("@"), getModifierState: () => true }, false)).toBeNull();
   });
+  test("Option or Alt with a digit resolves by the physical key, nothing else with Option does", () => {
+    const alt = (key: string, code: string, extra = {}) =>
+      eventStroke({ ...event(key, { altKey: true, ...extra }), code }, true);
+    expect(alt("¡", "Digit1")).toBe("Alt+1");
+    expect(alt("º", "Digit0")).toBe("Alt+0");
+    expect(alt("¡", "Digit1", { shiftKey: true })).toBeNull();
+    expect(alt("¡", "Digit1", { metaKey: true })).toBeNull();
+    expect(alt("å", "KeyA")).toBeNull();
+  });
+  test("account numbers bind to Alt and digits only for the account commands", () => {
+    const show = catalog.find((command) => command.id === "showAccount2");
+    const compose = catalog.find((command) => command.id === "compose");
+    expect(show && bindingProblem("Alt+2", show)).toBeNull();
+    expect(compose && bindingProblem("Alt+2", compose)).not.toBeNull();
+    expect(accountNumberOf("showAccount9")).toBe(9);
+    expect(accountNumberOf("compose")).toBeUndefined();
+  });
   test("labels distinguish combinations and sequences", () => {
     expect(formatBinding("g i")).toBe("G then I");
     expect(formatBinding("Mod+k", false)).toBe("Ctrl + K");
@@ -451,3 +469,35 @@ describe("composer formatting commands", () => {
 function missing(): never {
   throw new Error("Expected catalog command is missing.");
 }
+
+test("account shortcuts work with single-key shortcuts disabled but stay out of text fields", () => {
+  const resolver = new Resolver();
+  const value = config();
+  for (let digit = 0; digit <= 9; digit++) {
+    const state = { ...list, singleKeys: false };
+    const command = digit === 0 ? "showAllAccounts" : `showAccount${digit}`;
+    expect(resolver.handle(`Alt+${digit}`, state, value).command).toBe(command);
+    expect(resolver.handle(`Alt+${digit}`, { ...state, editing: true }, value).consumed).toBe(
+      false,
+    );
+  }
+});
+
+test("palette filtering and ranking use the displayed account name without losing aliases", () => {
+  const titles = { showAccount2: "Show Personal-Zebra-482" };
+  expect(paletteActions("inbox", "personal-zebra-482", titles).map((action) => action.id)).toEqual([
+    "showAccount2",
+  ]);
+  expect(
+    paletteActions("inbox", "account 2", titles).find((action) => action.id === "showAccount2")
+      ?.title,
+  ).toBe("Show Personal-Zebra-482");
+});
+
+test("a numbered account command stays findable by its number under a name without digits", () => {
+  const titles = { showAccount2: "Show Work" };
+  const found = paletteActions("inbox", "account 2", titles).find(
+    (action) => action.id === "showAccount2",
+  );
+  expect(found?.title).toBe("Show Work");
+});

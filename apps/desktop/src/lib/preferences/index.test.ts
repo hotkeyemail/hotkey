@@ -13,7 +13,6 @@ const storedValues = {
   senderLogos: true,
   mailNotifications: false,
   automaticUpdateDownloads: true,
-  sidebarLayout: "accounts",
   collapsedAccounts: [] as number[],
   undoWindowSeconds: 10,
   pollIntervalSeconds: 60,

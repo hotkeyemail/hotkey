@@ -1,14 +1,12 @@
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Toggle } from "@hotkey/ui";
+import { Toggle } from "@hotkey/ui";
 import {
   CheckIcon as Check,
   MonitorIcon as Monitor,
   MoonIcon as Moon,
   PaletteIcon as Palette,
   SettingsIcon as Settings,
-  SideBarIcon as SideBar,
   SunIcon as Sun,
 } from "@hotkey/ui/icons";
-import { sidebarLayoutOptions } from "../../lib/sidebar";
 import { useUiPreferences } from "../ui-preferences";
 
 export function AppearanceSettings() {
@@ -55,41 +53,6 @@ export function AppearanceSettings() {
               </span>
             </button>
           ))}
-        </div>
-      </div>
-      <div className="settings-group">
-        <h3>
-          <SideBar size={14} aria-hidden="true" />
-          Sidebar
-        </h3>
-        <div className="setting-row">
-          <div>
-            <strong>Sidebar layout</strong>
-            <p>
-              {sidebarLayoutOptions.find((option) => option.value === app.sidebarLayout)
-                ?.description ?? ""}
-            </p>
-          </div>
-          <Select
-            items={sidebarLayoutOptions}
-            value={app.sidebarLayout}
-            onValueChange={(sidebarLayout) => {
-              if (sidebarLayout !== null) {
-                app.setSidebarLayout(sidebarLayout);
-              }
-            }}
-          >
-            <SelectTrigger aria-label="Sidebar layout">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {sidebarLayoutOptions.map((option) => (
-                <SelectItem key={option.value} value={option.value}>
-                  {option.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
         </div>
       </div>
       <div className="settings-group">

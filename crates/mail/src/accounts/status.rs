@@ -21,21 +21,37 @@ use hotkey_engine::{
 use tokio::sync::watch;
 
 use super::attempts::AttemptTarget;
-use crate::persistence::AccountRecord;
+use crate::{appearance::AccountAppearance, persistence::AccountRecord};
+
+/// How the person sees one account, kept beside its status.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccountPresentation {
+    pub id: AccountId,
+    pub appearance: AccountAppearance,
+    /// Where the person put the account. Observers receive accounts already sorted.
+    pub position: u32,
+    /// Unix milliseconds of the first acknowledged connection, when known.
+    pub connected_at: Option<i64>,
+}
 
 /// Everything observers need, replaced as a whole on each change.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StatusSnapshot {
     /// Starts at 0 and increases with every visible change.
     pub revision: u64,
-    /// Acknowledged accounts in ID order.
+    /// Acknowledged accounts in the person's order.
     pub accounts: Vec<AccountStatus>,
+    /// Name, color, icon and order of each account in `accounts`, in the same order.
+    pub presentations: Vec<AccountPresentation>,
     /// A connection attempt for an account that has no record yet is in progress.
     pub new_account_attempt_active: bool,
 }
 
 struct Entry {
     email: String,
+    appearance: AccountAppearance,
+    position: u32,
+    connected_at: Option<i64>,
     stored: StoredAuthentication,
     credentials_unavailable: bool,
     remote_revocation_pending: bool,
@@ -73,11 +89,24 @@ struct State {
 }
 
 impl State {
-    fn visible_accounts(&self) -> Vec<AccountStatus> {
-        self.accounts
-            .iter()
-            .map(|(id, entry)| entry.status(*id))
-            .collect()
+    /// Statuses and presentations in the person's order, then by ID.
+    fn visible_accounts(&self) -> (Vec<AccountStatus>, Vec<AccountPresentation>) {
+        let mut ordered: Vec<_> = self.accounts.iter().collect();
+        ordered.sort_by_key(|(id, entry)| (entry.position, **id));
+        ordered
+            .into_iter()
+            .map(|(id, entry)| {
+                (
+                    entry.status(*id),
+                    AccountPresentation {
+                        id: *id,
+                        appearance: entry.appearance.clone(),
+                        position: entry.position,
+                        connected_at: entry.connected_at,
+                    },
+                )
+            })
+            .unzip()
     }
 }
 
@@ -91,6 +120,7 @@ impl Default for StatusHub {
         let (sender, _) = watch::channel(StatusSnapshot {
             revision: 0,
             accounts: Vec::new(),
+            presentations: Vec::new(),
             new_account_attempt_active: false,
         });
         Self {
@@ -113,6 +143,16 @@ impl StatusHub {
     /// Shows an acknowledged account, keeping its runtime-only connection and
     /// attempt state. Unacknowledged (`Pending`) setup is never shown.
     pub(crate) fn show(&self, record: &AccountRecord, credentials_unavailable: bool) {
+        self.show_record(record, Some(credentials_unavailable));
+    }
+
+    /// Refreshes persisted presentation without changing credential availability.
+    /// Read and publication share the status lock so a concurrent sync result wins.
+    pub(crate) fn refresh(&self, record: &AccountRecord) {
+        self.show_record(record, None);
+    }
+
+    fn show_record(&self, record: &AccountRecord, credentials_unavailable: Option<bool>) {
         self.change(|state| {
             if record.authentication == StoredAuthentication::Pending {
                 state.accounts.remove(&record.id);
@@ -125,8 +165,13 @@ impl StatusHub {
                 record.id,
                 Entry {
                     email: record.email.clone(),
+                    appearance: record.appearance.clone(),
+                    position: record.position,
+                    connected_at: record.connected_at,
                     stored: record.authentication,
-                    credentials_unavailable,
+                    credentials_unavailable: credentials_unavailable.unwrap_or_else(|| {
+                        previous.is_some_and(|entry| entry.credentials_unavailable)
+                    }),
                     remote_revocation_pending: record.remote_revocation_pending,
                     connection,
                     sync_failed: previous.is_some_and(|entry| entry.sync_failed),
@@ -213,10 +258,11 @@ impl StatusHub {
 
         apply(&mut state);
 
-        let accounts_after = state.visible_accounts();
+        let (accounts_after, presentations_after) = state.visible_accounts();
         {
             let previous = self.sender.borrow();
             if accounts_after == previous.accounts
+                && presentations_after == previous.presentations
                 && state.new_account_attempt_active == previous.new_account_attempt_active
             {
                 return;
@@ -226,6 +272,7 @@ impl StatusHub {
         self.sender.send_replace(StatusSnapshot {
             revision: state.revision,
             accounts: accounts_after,
+            presentations: presentations_after,
             new_account_attempt_active: state.new_account_attempt_active,
         });
     }

@@ -101,8 +101,6 @@ impl PreferencesStore {
     fn with_state(&self, settings: Preferences) -> Preferences {
         let state = self.state.current();
         Preferences {
-            collapsed_accounts: state.collapsed_accounts,
-            label_visibility: state.label_visibility,
             expanded_folders: state.expanded_folders,
             last_viewed_account_id: state.last_viewed_account_id,
             ..settings
@@ -185,11 +183,6 @@ impl PreferencesStore {
                 &baseline.mail_notifications,
             );
             apply(
-                &mut merged.sidebar_layout,
-                &preferences.sidebar_layout,
-                &baseline.sidebar_layout,
-            );
-            apply(
                 &mut merged.undo_window_seconds,
                 &preferences.undo_window_seconds,
                 &baseline.undo_window_seconds,
@@ -253,30 +246,6 @@ impl PreferencesStore {
         self.state.remember_account(account_id)
     }
 
-    /// Folds or unfolds an account's sidebar section. Nothing else changes.
-    ///
-    /// # Errors
-    ///
-    /// [`PreferencesError::Invalid`] when folding would pass the remembered limit, and
-    /// the failures of the file write.
-    pub fn set_account_collapsed(
-        &self,
-        account_id: u32,
-        collapsed: bool,
-    ) -> Result<(), PreferencesError> {
-        self.state.set_account_collapsed(account_id, collapsed)
-    }
-
-    /// Remembers label visibility choices for one account. `None` returns a label to
-    /// the default rule.
-    pub fn set_label_visibility(
-        &self,
-        account_id: u32,
-        changes: &[(u32, Option<bool>)],
-    ) -> Result<(), PreferencesError> {
-        self.state.set_label_visibility(account_id, changes)
-    }
-
     /// Remembers whether one folder of an account's label tree is open.
     pub fn set_folder_expanded(
         &self,
@@ -303,7 +272,7 @@ mod tests {
     use super::*;
     use crate::{
         config::{ConfigProblem, ConfigSchema},
-        preferences::{SidebarLayout, Theme},
+        preferences::Theme,
         test_support::TestDirectory,
     };
 
@@ -473,16 +442,15 @@ mod tests {
         let store = open(&dir);
         store.create_missing();
         store.remember_account(Some(7)).expect("remember");
-        store.set_account_collapsed(5, true).expect("fold 5");
-        store.set_account_collapsed(2, true).expect("fold 2");
+        store.set_folder_expanded(7, "Work", true).expect("open");
         let reopened = open(&dir).current();
         assert_eq!(reopened.last_viewed_account_id, Some(7));
-        assert_eq!(reopened.collapsed_accounts, vec![2, 5]);
+        assert_eq!(reopened.expanded_folders.len(), 1);
 
         // The settings screen sends what it loaded earlier, which may be stale.
         let changed = Preferences {
-            sidebar_layout: SidebarLayout::Grouped,
-            collapsed_accounts: Vec::new(),
+            compact: true,
+            expanded_folders: Vec::new(),
             last_viewed_account_id: None,
             ..Preferences::default()
         };
@@ -490,12 +458,12 @@ mod tests {
             .replace(changed, &Preferences::default())
             .expect("save preferences");
         let saved = store.current();
-        assert_eq!(saved.sidebar_layout, SidebarLayout::Grouped);
+        assert!(saved.compact);
         assert_eq!(saved.last_viewed_account_id, Some(7));
-        assert_eq!(saved.collapsed_accounts, vec![2, 5]);
+        assert_eq!(saved.expanded_folders.len(), 1);
 
         let text = config_text(&dir);
-        assert!(!text.contains("collapsedAccounts") && !text.contains("lastViewedAccountId"));
+        assert!(!text.contains("expandedFolders") && !text.contains("lastViewedAccountId"));
     }
 
     #[test]
@@ -540,17 +508,17 @@ mod tests {
         let dir = TestDirectory::new();
         fs::write(
             dir.path().join("config.toml"),
-            "theme = \"dark\"\ncollapsedAccounts = \"local\"\nlastViewedAccountId = { ignored = true }\n",
+            "theme = \"dark\"\nexpandedFolders = \"local\"\nlastViewedAccountId = { ignored = true }\n",
         )
         .expect("fixture");
         let store = open(&dir);
         assert_eq!(store.current().theme, Theme::Dark);
         assert_eq!(store.status().problem, None);
-        assert_eq!(store.current().collapsed_accounts, Vec::<u32>::new());
+        assert!(store.current().expanded_folders.is_empty());
         assert_eq!(store.current().last_viewed_account_id, None);
         assert_eq!(
             store.status().ignored_keys,
-            vec!["collapsedAccounts", "lastViewedAccountId"]
+            vec!["expandedFolders", "lastViewedAccountId"]
         );
     }
 

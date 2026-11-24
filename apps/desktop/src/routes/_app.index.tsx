@@ -1,6 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { InboxRoute } from "../components/inbox";
+import { readSelectedAccount, resolveScope, showsMergedInbox } from "../lib/account-scope";
 import {
   categoryScope,
   conversationListQuery,
@@ -67,9 +68,12 @@ export const Route = createFileRoute("/_app/")({
     const accounts = await queryClient.ensureQueryData(accountsQuery);
     // The remembered account comes from the stored preferences; without them the first one opens.
     await queryClient.ensureQueryData(preferencesQuery).catch(() => undefined);
+    const accountIds = accounts.map((account) => account.id);
+    const accountScope = resolveScope(accountIds, readSelectedAccount(queryClient));
+    // Without an account in the address, a single-account scope opens that account.
     const accountId = resolveAccountId(
-      accounts.map((account) => account.id),
-      deps.account,
+      accountIds,
+      deps.account ?? (accountScope.kind === "account" ? accountScope.accountId : undefined),
       readViewedAccount(queryClient),
     );
     if (accountId === undefined) {
@@ -79,7 +83,9 @@ export const Route = createFileRoute("/_app/")({
     // its own and does not change which account was viewed last. A mailbox or folder named
     // beside it wins.
     const named = deps.mailbox !== undefined || deps.folder !== undefined;
-    const unified = named ? undefined : deps.unified;
+    // Under All Accounts the Inbox itself is the merged one.
+    const mergedInbox = deps.q === undefined && !named && showsMergedInbox(accountScope, deps);
+    const unified = named ? undefined : (deps.unified ?? (mergedInbox ? "inbox" : undefined));
     const category = named || unified !== undefined ? undefined : deps.category;
     const folder = deps.mailbox === undefined ? deps.folder : undefined;
     if (unified === undefined && category === undefined) {

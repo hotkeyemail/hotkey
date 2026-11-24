@@ -31,7 +31,9 @@ singleKeys = true
 # Commands you can override, in every preset:
 #   Anywhere:
 #     exitSettings, listTop, toggleSidebar, commands, compose, settings, shortcuts,
-#     switchAccount, openLabels, search, syncNow, toggleDownloads, undo
+#     switchAccount, showAllAccounts, showAccount1, showAccount2, showAccount3,
+#     showAccount4, showAccount5, showAccount6, showAccount7, showAccount8, showAccount9,
+#     moveToFolder, search, syncNow, toggleDownloads, undo
 #   Go to:
 #     inbox, goStarred, goSent, goDrafts, goTrash, goSpam
 #   Lists and the reader:

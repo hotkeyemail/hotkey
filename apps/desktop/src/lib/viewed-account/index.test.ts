@@ -33,7 +33,7 @@ test("an account that is no longer connected is not returned to", () => {
   expect(resolveAccountId([1, 3], undefined, 2)).toBe(1);
 });
 
-test("the account Rust remembered is used until this session views another", () => {
+test("the account Rust remembered is used until this session views another, without changing the scope", () => {
   const queryClient = createQueryClient();
   queryClient.setQueryData(preferencesQuery.queryKey, {
     values: { lastViewedAccountId: 4 },
@@ -44,5 +44,22 @@ test("the account Rust remembered is used until this session views another", () 
   rememberViewedAccount(queryClient, 2);
 
   expect(readViewedAccount(queryClient)).toBe(2);
-  expect(queryClient.getQueryData(preferencesQuery.queryKey)?.values.lastViewedAccountId).toBe(2);
+  // Viewing another account's folder is not choosing it in the sidebar.
+  expect(queryClient.getQueryData(preferencesQuery.queryKey)?.values.lastViewedAccountId).toBe(4);
+});
+
+test("an account read from the stored scope is kept after All Accounts clears the scope", () => {
+  const queryClient = createQueryClient();
+  queryClient.setQueryData(preferencesQuery.queryKey, {
+    values: { lastViewedAccountId: 2 },
+    limits: {},
+  } as never);
+  rememberViewedAccount(queryClient, 2);
+
+  queryClient.setQueryData(preferencesQuery.queryKey, {
+    values: { lastViewedAccountId: null },
+    limits: {},
+  } as never);
+
+  expect(readViewedAccount(queryClient)).toBe(2);
 });

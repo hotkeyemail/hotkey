@@ -10,9 +10,7 @@ import {
 
 /**
  * A persistent notice, in the shell so it shows on every screen, while organizing changes or
- * messages are stuck waiting for the person. It links to Settings → Accounts, which opens the
- * account's mail changes where Retry, Send again, Mark as sent and Discard live. It vanishes by
- * itself once Rust reports nothing stuck. Counts come from Rust and refresh with mail changes.
+ * outgoing messages need attention. It opens the first such account in Settings → Accounts.
  */
 export function AttentionIndicator() {
   const attention = useQuery(attentionQuery);
@@ -25,9 +23,9 @@ export function AttentionIndicator() {
       {accountId !== null && (
         <Link
           to="/settings"
-          search={{ section: "accounts", account: accountId }}
+          search={{ section: "accounts" }}
           className="attention-indicator"
-          aria-label={`${description}. Open mail changes.`}
+          aria-label={`${description}. Open account settings.`}
         >
           <ErrorMark size={14} />
           <span>{description}</span>

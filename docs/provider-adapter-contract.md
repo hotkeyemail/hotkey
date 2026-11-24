@@ -52,8 +52,30 @@ is rechecked, and is never automatically sent again.
 
 A failed draft save may have created a remote draft. The engine searches by Message-ID
 before creating another. Revisions protect acknowledged edits against stale uploads.
-Deleting a draft or label already gone is success. Removing a label does not delete
-its messages.
+Deleting a draft or folder already gone is success. Deleting a folder never deletes its
+messages: a label provider only takes the label off, and a provider where each message
+lives in one folder moves them to its Archive before it deletes the folder (the engine
+refuses when there is no Archive).
+
+## Folders
+
+To the interface a label and a folder are the same thing, a folder. An adapter that
+manages them implements `supports_folder_management`, `create_folder`, `rename_folder` and
+`delete_folder`, whatever the provider calls them. Deletion returns a `FolderDeletion`
+receipt: label providers return no relocations; folder providers report the old
+server location and every replacement location for each moved copy, one entry per copy.
+The engine commits that receipt as soon as the provider answers, then replaces the moved
+copies in the transaction that removes the local folder, so a retry after a failed local
+removal still applies the moves even though the provider then reports the folder already
+gone. A push answered after the deletion stores the replacement copies instead of the moved
+one. If committing the receipt itself fails, the moves are lost until the next sync.
+The engine's `Change::MoveToMailbox` moves a message into one with the provider's
+own meaning. A provider with one folder per
+message must resolve each fixed role in this order: the declared special-use flag (RFC 6154
+such as `\Archive`), then a well-known name, and otherwise create the mailbox the first
+time the role is needed, after a one-time confirmation per account that is remembered. If the
+server refuses, the action fails visibly and the account needs attention; it never fails
+silently. Fakes cover a folder provider with and without an Archive.
 
 ## Failure mapping and privacy
 

@@ -71,6 +71,18 @@ The first live OAuth milestone targets development/test accounts. Research publi
 distribution requirements before choosing the implementation; development success
 does not establish distribution readiness.
 
+## Name, color, icon and order
+
+Each account also stores how the person sees it: a name, a color, an icon, its place in
+their order and when it was first connected (`accounts.name`, `color`, `icon`, `position`,
+`connected_at`, migration `0002`). They belong to the account's lifetime and go with its row.
+Rust owns the closed sets of colors and icons and the defaults a new account starts with
+(Personal, Work, then Account N; the provider's color or the next free swatch; the provider's
+icon), and writes them when the account is created, so an account never exists without an
+identity. Names are unique ignoring ASCII case. Editing a name and reordering are
+all-or-nothing writes that publish a new status revision. See
+[the decision](decisions.md#account-identity-and-the-account-scoped-sidebar--2026-11-23).
+
 ## Responsive status
 
 Represent independent dimensions rather than one mutually exclusive status:

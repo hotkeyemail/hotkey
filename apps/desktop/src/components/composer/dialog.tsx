@@ -161,14 +161,17 @@ function Composer({ composer }: { composer: ComposerSnapshot }) {
             >
               {accounts.map((account) => (
                 <option key={account.id} value={account.id}>
-                  {account.label}
+                  {`${account.appearance.name} · ${account.label}`}
                 </option>
               ))}
             </select>
           </Label>
         ) : (
           <p className="compose-sender">
-            From <span className="compose-sender-name">{sender?.label ?? "this account"}</span>
+            From{" "}
+            <span className="compose-sender-name">
+              {sender ? `${sender.appearance.name} · ${sender.label}` : "this account"}
+            </span>
           </p>
         )}
         <Label>
