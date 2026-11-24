@@ -25,6 +25,7 @@ import {
   eventStroke,
   formatBinding,
   Resolver,
+  repeatDue,
 } from "../../lib/shortcuts/core";
 import {
   type ShortcutOverrideRemoval,
@@ -253,6 +254,7 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
       timer = undefined;
     };
     cancelSequence.current = reset;
+    let lastRunAt: number | null = null;
     const handler = (event: KeyboardEvent) => {
       if (
         event.defaultPrevented ||
@@ -306,7 +308,8 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
       if (result.consumed) {
         event.preventDefault();
       }
-      if (result.command) {
+      if (result.command && (!event.repeat || repeatDue(lastRunAt, event.timeStamp))) {
+        lastRunAt = event.timeStamp;
         current.current.execute(result.command);
       }
       if (result.pending?.length) {
