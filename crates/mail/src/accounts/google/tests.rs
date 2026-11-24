@@ -14,16 +14,18 @@ use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use hotkey_engine::{AccountId, account::Authentication};
 use serde_json::json;
 use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
+    io::AsyncWriteExt,
     net::{TcpListener, TcpStream},
 };
 use url::Url;
 
-use super::{GoogleProvider, OpenBrowser, pkce::challenge_for};
+use super::GoogleProvider;
+use crate::accounts::oauth::test_support::{read_form_request, visit};
 use crate::{
     accounts::{
         AccountLifecycle, CredentialStore, Credentials, LifecycleConfig, ProviderError,
         credentials::{CredentialStoreError, Secret},
+        oauth::{BrowserLaunchFailed, OpenBrowser, pkce::challenge_for},
         provider::{AuthorizationRequest, IdentityProvider},
     },
     persistence::Persistence,
@@ -202,47 +204,6 @@ fn id_token(claims: &serde_json::Value) -> String {
     )
 }
 
-/// Reads one HTTP request and returns its path and URL-encoded form body.
-async fn read_form_request(
-    stream: &mut TcpStream,
-) -> Result<(String, HashMap<String, String>), Box<dyn Error>> {
-    let mut received = Vec::new();
-    let mut chunk = [0_u8; 2048];
-    let (head_end, content_length) = loop {
-        let read = stream.read(&mut chunk).await?;
-        if read == 0 {
-            return Err("connection closed early".into());
-        }
-        received.extend_from_slice(&chunk[..read]);
-        if let Some(position) = received.windows(4).position(|window| window == b"\r\n\r\n") {
-            let head = String::from_utf8_lossy(&received[..position]).to_lowercase();
-            let length = head
-                .lines()
-                .find_map(|line| line.strip_prefix("content-length:"))
-                .and_then(|value| value.trim().parse::<usize>().ok())
-                .unwrap_or(0);
-            break (position + 4, length);
-        }
-    };
-    while received.len() < head_end + content_length {
-        let read = stream.read(&mut chunk).await?;
-        if read == 0 {
-            break;
-        }
-        received.extend_from_slice(&chunk[..read]);
-    }
-    let head = String::from_utf8_lossy(&received[..head_end]).into_owned();
-    let path = head
-        .split(' ')
-        .nth(1)
-        .ok_or("no request target")?
-        .to_owned();
-    let form = url::form_urlencoded::parse(&received[head_end..])
-        .into_owned()
-        .collect();
-    Ok((path, form))
-}
-
 // ------------------------------------------------------------ fake browser
 
 #[derive(Clone, Copy)]
@@ -270,9 +231,9 @@ impl FakeBrowser {
         let google_state = Arc::clone(&google.state);
         let open: OpenBrowser = Arc::new(move |url| {
             if matches!(behavior, Browser::CannotOpen) {
-                return Err(super::BrowserLaunchFailed);
+                return Err(BrowserLaunchFailed);
             }
-            let url = Url::parse(url).map_err(|_| super::BrowserLaunchFailed)?;
+            let url = Url::parse(url).map_err(|_| BrowserLaunchFailed)?;
             let query: HashMap<String, String> = url.query_pairs().into_owned().collect();
             if let Ok(mut state) = google_state.lock() {
                 state.nonce = query.get("nonce").cloned().unwrap_or_default();
@@ -312,20 +273,6 @@ impl FakeBrowser {
             .cloned()
             .ok_or_else(|| "no browser was opened".into())
     }
-}
-
-async fn visit(redirect_uri: &str, query: &str) -> Result<(), Box<dyn Error>> {
-    let redirect = Url::parse(redirect_uri)?;
-    let port = redirect.port().ok_or("redirect has no port")?;
-    let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await?;
-    let request = format!(
-        "GET {}?{query} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n",
-        redirect.path()
-    );
-    stream.write_all(request.as_bytes()).await?;
-    let mut ignored = String::new();
-    stream.read_to_string(&mut ignored).await?;
-    Ok(())
 }
 
 fn provider(google: &FakeGoogle, browser: &FakeBrowser) -> GoogleProvider {
@@ -636,13 +583,13 @@ async fn an_unreachable_provider_fails_revocation_instead_of_hanging() -> TestRe
     let google = FakeGoogle::start().await?;
     let browser = FakeBrowser::new(Browser::Approves, &google);
     let mut unreachable = provider(&google, &browser);
-    unreachable.http = super::token_client::TokenClient::new(
-        super::token_client::ClientCredentials {
+    unreachable.http = crate::accounts::oauth::token_client::TokenClient::new(
+        crate::accounts::oauth::token_client::ClientCredentials {
             id: CLIENT_ID.to_owned(),
-            secret: zeroize::Zeroizing::new("client-secret".to_owned()),
+            secret: Some(zeroize::Zeroizing::new("client-secret".to_owned())),
         },
         "http://127.0.0.1:1/token".to_owned(),
-        "http://127.0.0.1:1/revoke".to_owned(),
+        Some("http://127.0.0.1:1/revoke".to_owned()),
         false,
     );
 

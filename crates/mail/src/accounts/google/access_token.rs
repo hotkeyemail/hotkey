@@ -11,7 +11,7 @@ use hotkey_engine::{
 use hotkey_gmail::AccessToken;
 use zeroize::Zeroizing;
 
-use super::{super::credentials::Credentials, token_client::TokenClient};
+use super::super::{credentials::Credentials, oauth::token_client::TokenClient};
 
 struct CachedToken {
     value: Zeroizing<String>,

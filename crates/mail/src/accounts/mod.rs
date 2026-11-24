@@ -16,6 +16,8 @@ mod development_store;
 mod google;
 mod keychain;
 mod lifecycle;
+mod microsoft;
+mod oauth;
 mod provider;
 mod status;
 #[cfg(test)]
@@ -29,6 +31,7 @@ pub use development_store::DevelopmentCredentialStore;
 pub use google::GoogleProvider;
 pub use keychain::KeychainCredentialStore;
 pub use lifecycle::{AccountLifecycle, LifecycleConfig};
+pub use microsoft::MicrosoftProvider;
 pub use provider::{
     AuthorizationRequest, AuthorizedAccount, IdentityProvider, ProviderError, ProviderFuture,
     UnavailableProvider,

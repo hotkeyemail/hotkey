@@ -1,59 +1,18 @@
-//! Reads the account identity from the ID token returned by the token endpoint.
-//!
-//! The token arrives directly from Google's token endpoint over validated TLS, so
-//! OpenID Connect Core §3.1.3.7 allows checking its claims without verifying the
-//! JWT signature. Do not reuse [`verify_id_token`] for a token that came from
-//! anywhere else, such as a redirect or another process.
-use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+//! Reads the Google account identity from the ID token returned by the token endpoint.
+//! See [`Claims::decode`] for why its signature is not verified.
 use hotkey_engine::account::ExternalIdentity;
-use serde::Deserialize;
+
+use super::super::oauth::id_token::{Claims, IdTokenError};
 
 /// Google issues ID tokens with either spelling of its issuer. Both name the same
 /// issuer, so identities are always stored with the canonical one.
 const CANONICAL_ISSUER: &str = "https://accounts.google.com";
 const ACCEPTED_ISSUERS: [&str; 2] = [CANONICAL_ISSUER, "accounts.google.com"];
 
-/// Why a token was rejected. Never carries token contents.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum IdTokenError {
-    Malformed,
-    WrongIssuer,
-    WrongAudience,
-    Expired,
-    WrongNonce,
-    MissingClaim,
-}
-
 /// A verified account: who it is and the address to show for it.
 pub struct VerifiedAccount {
     pub identity: ExternalIdentity,
     pub email: String,
-}
-
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum Audience {
-    One(String),
-    Many(Vec<String>),
-}
-
-impl Audience {
-    fn contains(&self, client_id: &str) -> bool {
-        match self {
-            Self::One(audience) => audience == client_id,
-            Self::Many(audiences) => audiences.iter().any(|audience| audience == client_id),
-        }
-    }
-}
-
-#[derive(Deserialize)]
-struct Claims {
-    iss: String,
-    aud: Audience,
-    sub: String,
-    exp: u64,
-    nonce: Option<String>,
-    email: Option<String>,
 }
 
 /// Checks issuer, audience, expiry and nonce, then extracts the identity.
@@ -68,29 +27,11 @@ pub fn verify_id_token(
     expected_nonce: &str,
     now: u64,
 ) -> Result<VerifiedAccount, IdTokenError> {
-    let mut parts = id_token.split('.');
-    let (Some(_header), Some(payload), Some(_signature), None) =
-        (parts.next(), parts.next(), parts.next(), parts.next())
-    else {
-        return Err(IdTokenError::Malformed);
-    };
-    let payload = URL_SAFE_NO_PAD
-        .decode(payload)
-        .map_err(|_| IdTokenError::Malformed)?;
-    let claims: Claims = serde_json::from_slice(&payload).map_err(|_| IdTokenError::Malformed)?;
-
+    let claims = Claims::decode(id_token)?;
     if !ACCEPTED_ISSUERS.contains(&claims.iss.as_str()) {
         return Err(IdTokenError::WrongIssuer);
     }
-    if !claims.aud.contains(client_id) {
-        return Err(IdTokenError::WrongAudience);
-    }
-    if claims.exp <= now {
-        return Err(IdTokenError::Expired);
-    }
-    if claims.nonce.as_deref() != Some(expected_nonce) {
-        return Err(IdTokenError::WrongNonce);
-    }
+    claims.check_audience_expiry_and_nonce(client_id, expected_nonce, now)?;
     let email = claims.email.ok_or(IdTokenError::MissingClaim)?;
     let identity = ExternalIdentity::new(CANONICAL_ISSUER, claims.sub)
         .map_err(|_| IdTokenError::MissingClaim)?;
@@ -99,6 +40,7 @@ pub fn verify_id_token(
 
 #[cfg(test)]
 mod tests {
+    use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
     use serde_json::json;
 
     use super::*;

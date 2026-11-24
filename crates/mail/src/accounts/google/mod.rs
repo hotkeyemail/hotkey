@@ -10,13 +10,9 @@
 //! Google lets the user untick Gmail access; such a sign-in is declined and its
 //! token revoked rather than stored as a half-usable account.
 mod access_token;
-mod development_file;
 mod identity;
-mod loopback;
-mod pkce;
 #[cfg(test)]
 mod tests;
-mod token_client;
 
 use std::{
     sync::Arc,
@@ -26,14 +22,16 @@ use std::{
 use url::Url;
 use zeroize::Zeroizing;
 
-use self::{
-    identity::verify_id_token,
-    loopback::RedirectListener,
-    token_client::{ClientCredentials, TokenClient},
-};
+use self::identity::verify_id_token;
 use super::{
     ProviderError,
     credentials::Secret,
+    oauth::{
+        BrowserLaunchFailed, OpenBrowser,
+        loopback::{RedirectHost, RedirectListener},
+        pkce, setting,
+        token_client::{ClientCredentials, TokenClient},
+    },
     provider::{AuthorizationRequest, AuthorizedAccount, IdentityProvider, ProviderFuture},
 };
 
@@ -48,20 +46,6 @@ const SCOPES: &str = "openid email https://mail.google.com/";
 const CLIENT_ID_VARIABLE: &str = "HOTKEY_GOOGLE_CLIENT_ID";
 const CLIENT_SECRET_VARIABLE: &str = "HOTKEY_GOOGLE_CLIENT_SECRET";
 
-/// A non-empty process environment variable, else the same name in the development
-/// `.env` file. An empty variable counts as unset so it cannot mask the file.
-fn setting(name: &str) -> Option<String> {
-    let from_environment = std::env::var(name).ok().filter(|value| !value.is_empty());
-    let value = from_environment.or_else(|| development_file::lookup(name))?;
-    (!value.is_empty()).then_some(value)
-}
-
-/// Opens a URL in the user's browser. A seam because tests stand in for the browser.
-pub type OpenBrowser = Arc<dyn Fn(&str) -> Result<(), BrowserLaunchFailed> + Send + Sync>;
-
-#[derive(Debug)]
-pub struct BrowserLaunchFailed;
-
 pub struct GoogleProvider {
     http: TokenClient,
     authorization_endpoint: String,
@@ -74,13 +58,13 @@ impl GoogleProvider {
     pub fn new(client_id: String, client_secret: String) -> Self {
         let client = ClientCredentials {
             id: client_id,
-            secret: Zeroizing::new(client_secret),
+            secret: Some(Zeroizing::new(client_secret)),
         };
         Self {
             http: TokenClient::new(
                 client,
                 TOKEN_ENDPOINT.to_owned(),
-                REVOCATION_ENDPOINT.to_owned(),
+                Some(REVOCATION_ENDPOINT.to_owned()),
                 true,
             ),
             mail_enabled: true,
@@ -110,10 +94,10 @@ impl GoogleProvider {
     ) -> Self {
         let client = ClientCredentials {
             id: client_id.to_owned(),
-            secret: Zeroizing::new("client-secret".to_owned()),
+            secret: Some(Zeroizing::new("client-secret".to_owned())),
         };
         Self {
-            http: TokenClient::new(client, token_endpoint, revoke_endpoint, false),
+            http: TokenClient::new(client, token_endpoint, Some(revoke_endpoint), false),
             mail_enabled: false,
             authorization_endpoint,
             open_browser,
@@ -131,7 +115,7 @@ impl GoogleProvider {
 
         // Binding first means the redirect URI is known, and dropping this future
         // (cancel, timeout, disconnect) closes the port.
-        let listener = RedirectListener::bind()
+        let listener = RedirectListener::bind(RedirectHost::Loopback)
             .await
             .map_err(|_| ProviderError::Failed)?;
         let redirect_uri = listener.redirect_uri();
