@@ -1,10 +1,14 @@
 use std::sync::Arc;
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Duration;
 
 use crate::{ClipboardError, Pasteboard};
 
 const HOP_TIMEOUT: Duration = Duration::from_secs(2);
+const QUEUED: u8 = 0;
+const RUNNING: u8 = 1;
+const CANCELLED: u8 = 2;
 
 pub trait MainThread: Send + Sync + 'static {
     fn is_current(&self) -> bool;
@@ -24,13 +28,19 @@ pub fn on_main_thread() -> bool {
 pub struct MainThreadPasteboard<P: Pasteboard, M: MainThread> {
     inner: Arc<P>,
     main: M,
+    timeout: Duration,
 }
 
 impl<P: Pasteboard, M: MainThread> MainThreadPasteboard<P, M> {
     pub fn new(inner: P, main: M) -> Self {
+        Self::with_timeout(inner, main, HOP_TIMEOUT)
+    }
+
+    pub fn with_timeout(inner: P, main: M, timeout: Duration) -> Self {
         Self {
             inner: Arc::new(inner),
             main,
+            timeout,
         }
     }
 
@@ -38,12 +48,32 @@ impl<P: Pasteboard, M: MainThread> MainThreadPasteboard<P, M> {
         if self.main.is_current() {
             return Some(work(&self.inner));
         }
+        let state = Arc::new(AtomicU8::new(QUEUED));
         let (sender, receiver) = mpsc::channel();
         let inner = Arc::clone(&self.inner);
+        let task_state = Arc::clone(&state);
         self.main.run(Box::new(move || {
-            let _ = sender.send(work(&inner));
+            if task_state
+                .compare_exchange(QUEUED, RUNNING, Ordering::SeqCst, Ordering::SeqCst)
+                .is_ok()
+            {
+                let _ = sender.send(work(&inner));
+            }
         }));
-        receiver.recv_timeout(HOP_TIMEOUT).ok()
+        match receiver.recv_timeout(self.timeout) {
+            Ok(result) => Some(result),
+            Err(RecvTimeoutError::Timeout) => {
+                let cancelled = state
+                    .compare_exchange(QUEUED, CANCELLED, Ordering::SeqCst, Ordering::SeqCst)
+                    .is_ok();
+                if cancelled {
+                    None
+                } else {
+                    receiver.recv().ok()
+                }
+            }
+            Err(RecvTimeoutError::Disconnected) => None,
+        }
     }
 }
 
@@ -54,13 +84,9 @@ impl<P: Pasteboard, M: MainThread> Pasteboard for MainThreadPasteboard<P, M> {
             .unwrap_or(Err(ClipboardError::Unavailable))
     }
 
-    fn change_count(&self) -> u64 {
-        self.on_main(|inner| inner.change_count())
-            .unwrap_or(u64::MAX)
-    }
-
-    fn clear(&self) {
-        self.on_main(|inner| inner.clear());
+    fn clear_if_unchanged(&self, expected: u64) -> Option<bool> {
+        self.on_main(move |inner| inner.clear_if_unchanged(expected))
+            .flatten()
     }
 }
 

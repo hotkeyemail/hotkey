@@ -1,6 +1,7 @@
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, ThreadId};
+use std::time::Duration;
 
 use super::{MainThread, MainThreadPasteboard};
 use crate::{ClipboardError, Pasteboard};
@@ -47,9 +48,32 @@ impl MainThread for Main {
     }
 }
 
+#[derive(Default, Clone)]
+struct Stalled(Arc<Mutex<Vec<Task>>>);
+
+impl Stalled {
+    fn resume(&self) {
+        let tasks: Vec<Task> = self.0.lock().expect("tasks").drain(..).collect();
+        for task in tasks {
+            task();
+        }
+    }
+}
+
+impl MainThread for Stalled {
+    fn is_current(&self) -> bool {
+        false
+    }
+
+    fn run(&self, task: Task) {
+        self.0.lock().expect("tasks").push(task);
+    }
+}
+
 #[derive(Default)]
 struct Recording {
     threads: Mutex<Vec<ThreadId>>,
+    write_takes: Mutex<Duration>,
 }
 
 #[derive(Clone, Default)]
@@ -67,21 +91,22 @@ impl RecordingPasteboard {
             .expect("threads")
             .push(thread::current().id());
     }
+
+    fn writes_take(&self, time: Duration) {
+        *self.0.write_takes.lock().expect("takes") = time;
+    }
 }
 
 impl Pasteboard for RecordingPasteboard {
     fn write_text(&self, _text: &str) -> Result<u64, ClipboardError> {
         self.note();
+        thread::sleep(*self.0.write_takes.lock().expect("takes"));
         Ok(7)
     }
 
-    fn change_count(&self) -> u64 {
+    fn clear_if_unchanged(&self, expected: u64) -> Option<bool> {
         self.note();
-        7
-    }
-
-    fn clear(&self) {
-        self.note();
+        Some(expected == 7)
     }
 }
 
@@ -101,8 +126,8 @@ fn every_call_from_another_thread_runs_on_the_main_thread() {
     let (wrapped, recording, main) = pasteboard();
 
     assert_eq!(wrapped.write_text("482913"), Ok(7));
-    assert_eq!(wrapped.change_count(), 7);
-    wrapped.clear();
+    assert_eq!(wrapped.clear_if_unchanged(7), Some(true));
+    assert_eq!(wrapped.clear_if_unchanged(8), Some(false));
 
     assert_eq!(recording.threads(), vec![main.id; 3]);
 }
@@ -114,12 +139,12 @@ fn a_call_made_on_the_main_thread_runs_inline_without_waiting_for_itself() {
     let (done, finished) = channel();
     let from_main = Arc::clone(&wrapped);
     Main(Arc::clone(&main)).run(Box::new(move || {
-        from_main.clear();
+        let _ = from_main.clear_if_unchanged(7);
         done.send(()).expect("done");
     }));
 
     finished
-        .recv_timeout(std::time::Duration::from_secs(5))
+        .recv_timeout(Duration::from_secs(5))
         .expect("a call on the main thread must not deadlock");
 
     assert_eq!(recording.threads(), vec![main.id]);
@@ -135,7 +160,7 @@ fn calls_made_at_the_same_time_all_reach_the_main_thread() {
             let wrapped = Arc::clone(&wrapped);
             thread::spawn(move || {
                 for _ in 0..25 {
-                    let _ = wrapped.change_count();
+                    let _ = wrapped.clear_if_unchanged(7);
                 }
             })
         })
@@ -150,17 +175,67 @@ fn calls_made_at_the_same_time_all_reach_the_main_thread() {
 }
 
 #[test]
-fn without_a_main_thread_a_write_fails_and_nothing_is_cleared_by_mistake() {
+fn without_a_main_thread_a_write_fails_and_a_clear_reports_unavailable() {
     let (wrapped, recording, main) = pasteboard();
     main.stop();
-    thread::sleep(std::time::Duration::from_millis(50));
+    thread::sleep(Duration::from_millis(50));
 
     assert_eq!(
         wrapped.write_text("482913"),
         Err(ClipboardError::Unavailable)
     );
-    assert_eq!(wrapped.change_count(), u64::MAX);
-    wrapped.clear();
+    assert_eq!(wrapped.clear_if_unchanged(7), None);
 
     assert!(recording.threads().is_empty());
+}
+
+#[test]
+fn a_write_that_timed_out_never_runs_when_the_main_thread_resumes() {
+    let recording = RecordingPasteboard::default();
+    let stalled = Stalled::default();
+    let wrapped = MainThreadPasteboard::with_timeout(
+        recording.clone(),
+        stalled.clone(),
+        Duration::from_millis(50),
+    );
+
+    assert_eq!(
+        wrapped.write_text("482913"),
+        Err(ClipboardError::Unavailable)
+    );
+    stalled.resume();
+
+    assert!(recording.threads().is_empty());
+}
+
+#[test]
+fn a_clear_that_timed_out_never_runs_when_the_main_thread_resumes() {
+    let recording = RecordingPasteboard::default();
+    let stalled = Stalled::default();
+    let wrapped = MainThreadPasteboard::with_timeout(
+        recording.clone(),
+        stalled.clone(),
+        Duration::from_millis(50),
+    );
+
+    assert_eq!(wrapped.clear_if_unchanged(7), None);
+    stalled.resume();
+
+    assert!(recording.threads().is_empty());
+}
+
+#[test]
+fn a_task_already_running_at_the_timeout_is_waited_for_so_its_result_is_not_lost() {
+    let recording = RecordingPasteboard::default();
+    recording.writes_take(Duration::from_millis(200));
+    let loop_thread = LoopThread::start();
+    let wrapped = MainThreadPasteboard::with_timeout(
+        recording.clone(),
+        Main(Arc::clone(&loop_thread)),
+        Duration::from_millis(50),
+    );
+
+    assert_eq!(wrapped.write_text("482913"), Ok(7));
+
+    assert_eq!(recording.threads(), vec![loop_thread.id]);
 }

@@ -1,8 +1,8 @@
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use super::ClipboardGuard;
+use super::{CLEAR_ATTEMPTS, CLEAR_RETRY, ClipboardGuard};
 use crate::{ClipboardError, Pasteboard};
 
 const DELAY: Duration = Duration::from_secs(60);
@@ -24,6 +24,7 @@ struct Hold {
     next_count_read: AtomicBool,
     inside_count_read: AtomicBool,
     count_read_released: AtomicBool,
+    unavailable_clears: AtomicU32,
 }
 
 impl FakePasteboard {
@@ -57,6 +58,14 @@ impl FakePasteboard {
         self.1.count_read_released.store(true, Ordering::SeqCst);
     }
 
+    fn count(&self) -> u64 {
+        self.0.lock().expect("fake state").count
+    }
+
+    fn unavailable_for(&self, attempts: u32) {
+        self.1.unavailable_clears.store(attempts, Ordering::SeqCst);
+    }
+
     fn fail_writes(&self) {
         self.0.lock().expect("fake state").fail_writes = true;
     }
@@ -80,7 +89,17 @@ impl Pasteboard for FakePasteboard {
         Ok(count)
     }
 
-    fn change_count(&self) -> u64 {
+    fn clear_if_unchanged(&self, expected: u64) -> Option<bool> {
+        if self
+            .1
+            .unavailable_clears
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
+                left.checked_sub(1)
+            })
+            .is_ok()
+        {
+            return None;
+        }
         let count = self.0.lock().expect("fake state").count;
         if self.1.next_count_read.swap(false, Ordering::SeqCst) {
             self.1.inside_count_read.store(true, Ordering::SeqCst);
@@ -88,13 +107,14 @@ impl Pasteboard for FakePasteboard {
                 std::thread::sleep(Duration::from_millis(1));
             }
         }
-        count
-    }
-
-    fn clear(&self) {
-        let mut state = self.0.lock().expect("fake state");
-        state.text.clear();
-        state.count += 1;
+        if count == expected {
+            let mut state = self.0.lock().expect("fake state");
+            state.text.clear();
+            state.count += 1;
+            Some(true)
+        } else {
+            Some(false)
+        }
     }
 }
 
@@ -229,12 +249,12 @@ async fn a_copy_that_finishes_late_cannot_cancel_the_clear_of_a_newer_one() {
         let guard = Arc::clone(&guard);
         tokio::spawn(async move { guard.copy("first").await.expect("copy") })
     };
-    until(|| pasteboard.change_count() == 1);
+    until(|| pasteboard.count() == 1);
     let second = {
         let guard = Arc::clone(&guard);
         tokio::spawn(async move { guard.copy("second").await.expect("copy") })
     };
-    wait_up_to(100, || pasteboard.change_count() == 2);
+    wait_up_to(100, || pasteboard.count() == 2);
     pasteboard.release_held_write();
     first.await.expect("task");
     second.await.expect("task");
@@ -264,4 +284,34 @@ async fn a_copy_cannot_land_between_the_cleanup_check_and_its_clear() {
     std::thread::sleep(Duration::from_millis(60));
 
     assert_eq!(pasteboard.text(), "second");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_clipboard_that_is_briefly_unavailable_is_retried_until_the_code_is_cleared() {
+    let (guard, pasteboard) = guard();
+    pasteboard.unavailable_for(2);
+    guard.copy("482913").await.expect("copy");
+
+    pass(DELAY).await;
+    assert_eq!(pasteboard.text(), "482913");
+    pass(CLEAR_RETRY).await;
+    assert_eq!(pasteboard.text(), "482913");
+    pass(CLEAR_RETRY).await;
+
+    assert_eq!(pasteboard.text(), "");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_clipboard_that_stays_unavailable_is_given_up_on_after_the_attempts() {
+    let (guard, pasteboard) = guard();
+    pasteboard.unavailable_for(1000);
+    guard.copy("482913").await.expect("copy");
+
+    pass(DELAY).await;
+    for _ in 0..CLEAR_ATTEMPTS {
+        pass(CLEAR_RETRY).await;
+    }
+    pass(CLEAR_RETRY * 10).await;
+
+    assert_eq!(pasteboard.text(), "482913");
 }

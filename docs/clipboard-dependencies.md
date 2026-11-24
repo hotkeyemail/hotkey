@@ -35,7 +35,14 @@ reverted; the real change matches them.
   pasteboard and hops through an injected `MainThread`, which the desktop implements with Tauri's
   `run_on_main_thread`. A call already on the main thread runs inline, so the clear at quit
   cannot wait on itself, and every hop waits at most two seconds so a stuck event loop cannot
-  hold the guard's lock forever. Without a main thread a write fails and nothing is cleared.
+  hold the guard's lock forever. A hop that times out is cancelled before it runs, so a late
+  main thread never performs a write the guard already reported as failed; a hop that has already
+  started is waited for, so its result is not lost. Without a main thread a write fails and
+  nothing is cleared.
+- The check and the clear are one call, `clear_if_unchanged`, which reports "unavailable"
+  separately from "the clipboard changed". The delayed clear retries an unavailable clipboard
+  five times, two seconds apart, then gives up and leaves the code, since clearing blindly could
+  erase someone else's copy.
 - **Native evidence, on private pasteboards only** (never the real clipboard): the system
   pasteboard behind the full guard clears after the delay, leaves another app's later copy alone,
   clears at once on release, and survives 160 copies from 8 threads at once with no crash and

@@ -5,6 +5,9 @@ use tokio::task::JoinHandle;
 
 use crate::{ClipboardError, Pasteboard};
 
+const CLEAR_ATTEMPTS: u32 = 5;
+const CLEAR_RETRY: Duration = Duration::from_secs(2);
+
 struct Pending {
     count: u64,
     task: JoinHandle<()>,
@@ -33,14 +36,21 @@ impl<P: Pasteboard> ClipboardGuard<P> {
         let delay = self.delay;
         let task = tokio::spawn(async move {
             tokio::time::sleep(delay).await;
-            let mut pending = state.lock().unwrap_or_else(PoisonError::into_inner);
-            if pending
-                .as_ref()
-                .is_some_and(|current| current.count == count)
-                && pasteboard.change_count() == count
-            {
-                pasteboard.clear();
-                *pending = None;
+            for _ in 0..CLEAR_ATTEMPTS {
+                {
+                    let mut pending = state.lock().unwrap_or_else(PoisonError::into_inner);
+                    if !pending
+                        .as_ref()
+                        .is_some_and(|current| current.count == count)
+                    {
+                        return;
+                    }
+                    if pasteboard.clear_if_unchanged(count).is_some() {
+                        *pending = None;
+                        return;
+                    }
+                }
+                tokio::time::sleep(CLEAR_RETRY).await;
             }
         });
         if let Some(previous) = pending.replace(Pending { count, task }) {
@@ -53,9 +63,7 @@ impl<P: Pasteboard> ClipboardGuard<P> {
         let mut pending = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(current) = pending.take() {
             current.task.abort();
-            if self.pasteboard.change_count() == current.count {
-                self.pasteboard.clear();
-            }
+            let _ = self.pasteboard.clear_if_unchanged(current.count);
         }
     }
 }

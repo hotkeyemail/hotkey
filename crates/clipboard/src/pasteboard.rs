@@ -15,8 +15,7 @@ impl std::error::Error for ClipboardError {}
 
 pub trait Pasteboard: Send + Sync + 'static {
     fn write_text(&self, text: &str) -> Result<u64, ClipboardError>;
-    fn change_count(&self) -> u64;
-    fn clear(&self);
+    fn clear_if_unchanged(&self, expected: u64) -> Option<bool>;
 }
 
 #[derive(Debug, Default, Clone)]
@@ -76,12 +75,14 @@ mod macos {
             take_ownership(&self.pasteboard(), text)
         }
 
-        fn change_count(&self) -> u64 {
-            count(&self.pasteboard())
-        }
-
-        fn clear(&self) {
-            self.pasteboard().clearContents();
+        fn clear_if_unchanged(&self, expected: u64) -> Option<bool> {
+            let pasteboard = self.pasteboard();
+            if count(&pasteboard) == expected {
+                pasteboard.clearContents();
+                Some(true)
+            } else {
+                Some(false)
+            }
         }
     }
 }
@@ -95,11 +96,9 @@ mod unsupported {
             Err(ClipboardError::Unavailable)
         }
 
-        fn change_count(&self) -> u64 {
-            0
+        fn clear_if_unchanged(&self, _expected: u64) -> Option<bool> {
+            None
         }
-
-        fn clear(&self) {}
     }
 }
 
