@@ -715,4 +715,3 @@ already part of `async-imap`'s approved graph. `Cargo.lock` gained `async-imap 0
 `stop-token 0.7.0`, plus `async-compression 0.4.54`, `compression-codecs 0.4.49` and
 `compression-core 0.4.34`, which belong to the disabled `compress` feature. No existing version
 changed, and `async-std` is not in the crate's tree. `cargo tree` was run on Linux.
-
