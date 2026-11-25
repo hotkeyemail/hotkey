@@ -5,7 +5,7 @@ import {
   UserRoundIcon as UserRound,
 } from "@hotkey/ui/icons";
 import { useDebugBuild } from "../../lib/preferences";
-import { useUiPreferences } from "../ui-preferences";
+import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 
 export function PrivacySettings() {
   const debugBuild = useDebugBuild();

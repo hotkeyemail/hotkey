@@ -9,10 +9,11 @@ import { useAccounts } from "../../lib/mail";
 import { MarkdownPreview } from "../../lib/markdown-editor/preview";
 import { describeOutgoingError, useSendDraft } from "../../lib/outgoing";
 import { type CommandId, catalog } from "../../lib/shortcuts/core";
-import { useShortcuts } from "../shortcuts/provider";
-import { useUiPreferences } from "../ui-preferences";
+import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
+import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
 import { ComposerAttachments } from "./attachments";
-import { useComposerControls, useComposerState } from "./provider";
+import { useComposerControls } from "./hooks/use-composer-controls";
+import { useComposerState } from "./hooks/use-composer-state";
 
 // The editor library is only needed once someone composes, so it stays out of startup.
 const MarkdownEditor = lazy(async () => {

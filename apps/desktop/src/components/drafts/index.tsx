@@ -7,10 +7,10 @@ import { draftRecipients, draftsQuery, draftTitle, useDiscardDraft } from "../..
 import { describeError } from "../../lib/error";
 import { useAccounts } from "../../lib/mail";
 import type { DraftSummary } from "../../lib/tauri/generated/bindings";
-import { useComposerControls } from "../composer/provider";
+import { useComposerControls } from "../composer/hooks/use-composer-controls";
 import { messageTime } from "../inbox/presentation";
-import { useShortcuts } from "../shortcuts/provider";
-import { useUiPreferences } from "../ui-preferences";
+import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
+import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
 
 const Route = getRouteApi("/_app/drafts");
 

@@ -14,7 +14,7 @@ import type {
   MailboxStarColor,
 } from "../../lib/tauri/generated/bindings";
 import { AccountDot } from "../account-mark";
-import { useShortcuts } from "../shortcuts/provider";
+import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
 import { MailboxHeading } from "./heading";
 import { useLoadOlderNearEnd } from "./hooks/use-load-older-near-end";
 import { usePrefetchVisibleThreads } from "./hooks/use-prefetch-visible-threads";

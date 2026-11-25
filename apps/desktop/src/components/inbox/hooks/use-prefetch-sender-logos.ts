@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import type { ListEntry } from "../../../lib/conversations";
 import { senderLogoQuery } from "../../../lib/sender-logos";
-import { useUiPreferences } from "../../ui-preferences";
+import { useUiPreferences } from "../../preferences/hooks/use-ui-preferences";
 
 /**
  * Asks for the logo of every conversation in the list as soon as the list is shown, so the

@@ -13,7 +13,7 @@ import { type AccountScope, navigateAccountScope } from "../../lib/account-scope
 import { accountCommandIds } from "../../lib/shortcuts/core";
 import type { Account } from "../../lib/tauri/generated/bindings";
 import { AccountMark } from "../account-mark";
-import { useShortcuts } from "../shortcuts/provider";
+import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
 
 const ALL = "all";
 

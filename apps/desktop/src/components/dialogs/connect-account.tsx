@@ -11,7 +11,7 @@ import {
   useConnectAccount,
 } from "../../lib/mail";
 import { AccountIdentityDialog } from "../accounts/identity-dialog";
-import { useUiPreferences } from "../ui-preferences";
+import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 
 export function ConnectAccount() {
   const { setOverlay } = useUiPreferences();

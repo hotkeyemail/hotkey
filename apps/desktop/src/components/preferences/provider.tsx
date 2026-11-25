@@ -1,50 +1,16 @@
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import {
-  createContext,
-  type ReactNode,
-  useCallback,
-  useContext,
-  useLayoutEffect,
-  useState,
-} from "react";
-import { describeError } from "../lib/error";
+import { type ReactNode, useCallback, useLayoutEffect, useState } from "react";
+import { describeError } from "../../lib/error";
 import {
   appInfoQuery,
   applyPreferencesToDocument,
   type Preferences,
   preferencesQuery,
-  type Theme,
   updatePreferences,
   useSavePreferences,
-} from "../lib/preferences";
-import type { PreferencesState_Serialize as PreferencesState } from "../lib/tauri/generated/bindings";
-import { syncWindowTheme } from "../lib/window";
-
-type Overlay = "compose" | "commands" | "shortcuts" | "connect" | null;
-type UiPreferences = {
-  /** The preferences Rust has stored, and the limits it enforces on them. */
-  stored: PreferencesState;
-  saveError: string | null;
-  /** Saves a change; the interface shows it at once and Rust confirms or rolls it back. */
-  update: (change: Partial<Preferences>) => void;
-  theme: Theme;
-  setTheme: (theme: Theme) => void;
-  compact: boolean;
-  setCompact: (value: boolean) => void;
-  /** Whether the performance readout shows. Debug builds only. */
-  developerMetrics: boolean;
-  setDeveloperMetrics: (value: boolean) => void;
-  /** Whether the sync inspector shows. Debug builds only. */
-  syncInspector: boolean;
-  setSyncInspector: (value: boolean) => void;
-  motion: boolean;
-  setMotion: (value: boolean) => void;
-  overlay: Overlay;
-  accountIconTarget: number | null;
-  openAccountIconPicker: (target: number) => void;
-  setOverlay: (overlay: Overlay) => void;
-};
-const Context = createContext<UiPreferences | null>(null);
+} from "../../lib/preferences";
+import { syncWindowTheme } from "../../lib/window";
+import { Context, type Overlay } from "./context";
 
 /**
  * Preferences live in Rust. The root route loads them before this renders, so the
@@ -102,11 +68,4 @@ export function UiPreferencesProvider({ children }: { children: ReactNode }) {
       {children}
     </Context.Provider>
   );
-}
-export function useUiPreferences(): UiPreferences {
-  const preferences = useContext(Context);
-  if (!preferences) {
-    throw new Error("UI preferences context is missing");
-  }
-  return preferences;
 }

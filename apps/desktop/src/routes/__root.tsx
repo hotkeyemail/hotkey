@@ -1,6 +1,6 @@
 import { createRootRouteWithContext, Outlet } from "@tanstack/react-router";
 import { useEffect } from "react";
-import { UiPreferencesProvider } from "../components/ui-preferences";
+import { UiPreferencesProvider } from "../components/preferences/provider";
 import { appInfoQuery, preferencesQuery } from "../lib/preferences";
 import type { AppRouterContext } from "../lib/router";
 import { announceWindowReady } from "../lib/window";

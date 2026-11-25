@@ -14,7 +14,7 @@ import {
   secondsOptions,
   undoWindowPresets,
 } from "../../lib/preferences";
-import { useUiPreferences } from "../ui-preferences";
+import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 import { UpdateSettings } from "../updates";
 import { DesktopIntegrationSettings } from "./desktop-integration";
 import { SecondsSelect } from "./seconds-select";

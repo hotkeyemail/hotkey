@@ -8,7 +8,7 @@ import {
 } from "../../lib/attachments";
 import type { ComposerSnapshot } from "../../lib/composer";
 import { describeError } from "../../lib/error";
-import { useComposerControls } from "./provider";
+import { useComposerControls } from "./hooks/use-composer-controls";
 
 type ComposerAttachmentsProps = {
   composer: ComposerSnapshot;

@@ -9,13 +9,13 @@ import {
   type Config,
   configurationIssues,
   formatBinding,
+  isMac,
   type Preset,
   presetBindings,
   presets,
 } from "../../lib/shortcuts/core";
 import { shortcutConfigQuery, useSaveShortcuts } from "../../lib/shortcuts/storage";
 import { ConfigFileNotices } from "../config-files";
-import { isMac } from "../shortcuts/provider";
 import { handOffToApp } from "./handoff";
 import { StepFrame } from "./step-frame";
 

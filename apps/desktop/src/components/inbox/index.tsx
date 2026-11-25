@@ -57,10 +57,10 @@ import type {
   OrganizeThreadOutcome,
   ReplyMode,
 } from "../../lib/tauri/generated/bindings";
-import { useComposerControls } from "../composer/provider";
+import { useComposerControls } from "../composer/hooks/use-composer-controls";
+import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 import { ResizeHandle } from "../resize-handle";
-import { useShortcuts } from "../shortcuts/provider";
-import { useUiPreferences } from "../ui-preferences";
+import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
 import { useMarkReadOnOpen } from "./hooks/use-mark-read-on-open";
 import { usePrefetchSenderLogos } from "./hooks/use-prefetch-sender-logos";
 import { clampListWidth, DEFAULT_LIST_WIDTH, MAX_LIST_WIDTH, MIN_LIST_WIDTH } from "./list-width";

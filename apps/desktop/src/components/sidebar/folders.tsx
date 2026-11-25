@@ -31,7 +31,7 @@ import type {
   ExpandedFolder,
   MailboxUnreadCount,
 } from "../../lib/tauri/generated/bindings";
-import { useUiPreferences } from "../ui-preferences";
+import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 import { DeleteFolderDialog } from "./delete-folder";
 import { FolderNameDialog } from "./folder-name-dialog";
 import { UnreadCount } from "./unread-count";

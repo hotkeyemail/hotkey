@@ -2,7 +2,7 @@ import { Button } from "@hotkey/ui";
 import { ArchiveIcon, CheckIcon, CircleIcon, SpamIcon, TrashIcon } from "@hotkey/ui/icons";
 import type { CSSProperties } from "react";
 import type { CommandId } from "../../lib/shortcuts/core";
-import { useShortcuts } from "../shortcuts/provider";
+import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
 import { ShortcutKeys } from "../shortcuts/shortcut-keys";
 
 type SelectionSummaryProps = {

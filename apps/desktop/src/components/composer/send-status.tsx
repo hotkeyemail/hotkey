@@ -3,7 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { outgoingQuery, secondsUntilSend, sendNoticeMilliseconds } from "../../lib/outgoing";
 import type { OutgoingMessage } from "../../lib/tauri/generated/bindings";
-import { useComposerControls, useComposerState } from "./provider";
+import { useComposerControls } from "./hooks/use-composer-controls";
+import { useComposerState } from "./hooks/use-composer-state";
 
 /** How long "Message sent" stays before it goes away on its own. */
 const SENT_NOTICE_MILLISECONDS = 4000;

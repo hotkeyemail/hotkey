@@ -624,6 +624,8 @@ export function eventStroke(event: KeyEvent, mac: boolean): string | null {
   const stroke = parts.join("+");
   return validStroke(stroke) ? stroke : null;
 }
+export const isMac = () => /Mac|iPhone|iPad/.test(navigator.platform);
+
 export function formatBinding(binding: string, mac = true): string {
   const labels: Record<string, string> = {
     Mod: mac ? "⌘" : "Ctrl",

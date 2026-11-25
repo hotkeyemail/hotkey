@@ -7,7 +7,7 @@ import {
 } from "@hotkey/ui/icons";
 import { useNavigate } from "@tanstack/react-router";
 import { nextStep } from "../../lib/onboarding";
-import { useUiPreferences } from "../ui-preferences";
+import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 import { StepFrame } from "./step-frame";
 
 const appearanceNextStep = nextStep("appearance");

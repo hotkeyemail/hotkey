@@ -22,10 +22,11 @@ import {
   effectiveBindings,
   eventStroke,
   formatBinding,
+  isMac,
   validateBindings,
 } from "../../lib/shortcuts/core";
 import type { ShortcutOverrideRemoval } from "../../lib/shortcuts/storage";
-import { isMac, useShortcuts } from "./provider";
+import { useShortcuts } from "./hooks/use-shortcuts";
 import "./editor.css";
 
 const presets = [

@@ -1,14 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
-import {
-  createContext,
-  type ReactNode,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { resolveScope } from "../../lib/account-scope";
 import {
   COMPOSER_UNSAVED_MESSAGE,
@@ -25,79 +17,22 @@ import {
 } from "../../lib/drafts";
 import { describeError } from "../../lib/error";
 import { useAccounts } from "../../lib/mail";
-import {
-  describeOutgoingError,
-  draftReply,
-  type TakeBackAction,
-  useTakeBack,
-} from "../../lib/outgoing";
-import type {
-  Draft_Serialize,
-  OutgoingMessage,
-  ReplyMode,
-} from "../../lib/tauri/generated/bindings";
+import { describeOutgoingError, draftReply, useTakeBack } from "../../lib/outgoing";
+import type { Draft_Serialize } from "../../lib/tauri/generated/bindings";
 import { observeUpdateRestart } from "../../lib/updater";
 import { readViewedAccount, resolveAccountId } from "../../lib/viewed-account";
-import { useUiPreferences } from "../ui-preferences";
+import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
+import {
+  type ComposerControls,
+  type TrackedMessage,
+  ControlsContext,
+  StateContext,
+} from "./context";
 
 const appRoute = getRouteApi("/_app");
 
-/** A message just queued, followed by the send status until the person is done with it. */
-type TrackedMessage = { accountId: number; queued: OutgoingMessage };
-
-type ComposerState = {
-  /** The message being written, or `null` when the composer has nothing open. */
-  composer: ComposerSnapshot | null;
-  tracked: TrackedMessage | null;
-};
-
 /** A message the composer can open: a new one, a reply, or a stored draft. */
 type Start = { accountId: number; draftId: string | null; draft: Draft_Serialize };
-
-/**
- * Operations that start, change or finish a message. They are stable between renders so
- * the inbox and settings do not re-render on every keystroke in the composer.
- *
- * The starting operations resolve with a safe explanation when they could not start,
- * or `null` when the composer is now open.
- */
-type ComposerControls = {
-  /** Opens the composer on the message being written, or a blank one for the viewed account. */
-  startNewMessage: () => void;
-  /** Opens a new message from the viewed account with these fields filled in. */
-  startMessage: (fields: Partial<Draft_Serialize>) => Promise<string | null>;
-  startReply: (accountId: number, messageId: number, mode: ReplyMode) => Promise<string | null>;
-  /** Opens a stored draft in the composer. */
-  openDraft: (accountId: number, draftId: string) => Promise<string | null>;
-  /** Takes a message back from the outgoing queue and opens its restored draft. */
-  takeBack: (
-    accountId: number,
-    outgoingId: string,
-    action: TakeBackAction,
-  ) => Promise<string | null>;
-  edit: (changes: Partial<Draft_Serialize>) => void;
-  /**
-   * Chooses the account that sends the message, moving its stored draft there. Resolves
-   * with a safe explanation when it could not, `null` when the account was changed.
-   */
-  changeSender: (accountId: number) => Promise<string | null>;
-  /** Saves any pending edit now. Resolves `true` once nothing is left unsaved. */
-  saveNow: () => Promise<boolean>;
-  /** Stores the latest text and resolves with the draft to send, or `null` if it was not stored. */
-  prepareToSend: () => Promise<string | null>;
-  /** Saves, then closes the composer. It stays open, showing why, if the save failed. */
-  close: () => Promise<void>;
-  /** Closes the composer and forgets the text, which could not be saved. */
-  closeWithoutSaving: () => void;
-  /** Throws the message away, including its stored draft. Resolves with a failure explanation. */
-  discard: () => Promise<string | null>;
-  /** The message was queued: forget its text and follow its delivery. */
-  completeSend: (queued: OutgoingMessage) => void;
-  stopTracking: () => void;
-};
-
-const ControlsContext = createContext<ComposerControls | null>(null);
-const StateContext = createContext<ComposerState | null>(null);
 
 /**
  * Holds the composer's editing buffer for the mail shell and keeps it saved.
@@ -356,21 +291,4 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
       <StateContext.Provider value={state}>{children}</StateContext.Provider>
     </ControlsContext.Provider>
   );
-}
-
-export function useComposerControls(): ComposerControls {
-  const controls = useContext(ControlsContext);
-  if (!controls) {
-    throw new Error("Composer context is missing");
-  }
-  return controls;
-}
-
-/** The message being written and the one being followed. Re-renders on every edit; use sparingly. */
-export function useComposerState(): ComposerState {
-  const state = useContext(StateContext);
-  if (!state) {
-    throw new Error("Composer context is missing");
-  }
-  return state;
 }

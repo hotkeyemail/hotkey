@@ -52,9 +52,9 @@ import {
   type CommandId,
 } from "../../lib/shortcuts/core";
 import { rankItems } from "../../lib/shortcuts/palette";
-import { useShortcuts } from "../shortcuts/provider";
+import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
+import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
 import { folderLook, iconStyle } from "../sidebar/folder-icons";
-import { useUiPreferences } from "../ui-preferences";
 
 // Exhaustive so new actions must choose a recognizable icon instead of a fallback.
 const actionIcons: Record<ActionId, ComponentType<IconProps>> = {

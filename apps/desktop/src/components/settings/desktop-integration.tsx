@@ -9,7 +9,7 @@ import {
 } from "../../lib/desktop-integration";
 import { describeError } from "../../lib/error";
 import type { DesktopSettings_Serialize as DesktopSettings } from "../../lib/tauri/generated/bindings";
-import { useUiPreferences } from "../ui-preferences";
+import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 
 const notificationProblemText = {
   queueUnavailable: "New mail alerts could not read a local mailbox. Hotkey will check again.",

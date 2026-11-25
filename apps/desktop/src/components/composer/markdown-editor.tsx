@@ -7,7 +7,7 @@ import {
   formattingCommands,
   markdownEditorExtensions,
 } from "../../lib/markdown-editor";
-import { useShortcuts } from "../shortcuts/provider";
+import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
 
 type MarkdownEditorProps = {
   /** The text the editor starts with. Later changes to this prop are ignored. */

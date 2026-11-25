@@ -16,13 +16,14 @@ import { appInfoQuery } from "../lib/preferences";
 import { isFirstSync, syncSnapshotQuery, useSetDownloadsPaused, useSyncNow } from "../lib/sync";
 import { resolveAccountId, useViewedAccount } from "../lib/viewed-account";
 import { AttentionIndicator } from "./attention-indicator";
-import { useComposerControls } from "./composer/provider";
+import { useComposerControls } from "./composer/hooks/use-composer-controls";
 import { SendStatus } from "./composer/send-status";
 import { ConfigFileNotices } from "./config-files";
 import { Dialogs } from "./dialogs";
 import { PerformanceMetrics } from "./performance-metrics";
+import { useUiPreferences } from "./preferences/hooks/use-ui-preferences";
 import { ResizeHandle } from "./resize-handle";
-import { useShortcuts } from "./shortcuts/provider";
+import { useShortcuts } from "./shortcuts/hooks/use-shortcuts";
 import { AccountSelector, SidebarNavigation, SidebarStatusLine, type SidebarView } from "./sidebar";
 import {
   clampSidebarWidth,
@@ -32,7 +33,6 @@ import {
   SidebarSettingsLink,
   SidebarToggle,
 } from "./sidebar-controls";
-import { useUiPreferences } from "./ui-preferences";
 import { UpdateIndicator } from "./updates";
 
 const Route = getRouteApi("/_app");

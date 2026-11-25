@@ -21,7 +21,7 @@ import type {
   Message,
   ReplyMode,
 } from "../../lib/tauri/generated/bindings";
-import { useShortcuts } from "../shortcuts/provider";
+import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
 import { FolderPicker } from "./folder-picker";
 import { ReaderLayer } from "./reader-layer";
 import { ReaderPreview } from "./reader-preview";

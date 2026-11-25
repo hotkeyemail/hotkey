@@ -6,7 +6,7 @@ import { useAccounts } from "../../../lib/mail";
 import { mailboxesQuery } from "../../../lib/mailboxes";
 import { accountNumberOf, type CommandId } from "../../../lib/shortcuts/core";
 import type { MailboxRole } from "../../../lib/tauri/generated/bindings";
-import { useUiPreferences } from "../../ui-preferences";
+import { useUiPreferences } from "../../preferences/hooks/use-ui-preferences";
 
 /** The go-to commands that open a mailbox the provider lists, and the role each one means. */
 const mailboxRoleForCommand: Partial<

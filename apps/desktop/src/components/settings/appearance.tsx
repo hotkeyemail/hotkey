@@ -7,7 +7,7 @@ import {
   SettingsIcon as Settings,
   SunIcon as Sun,
 } from "@hotkey/ui/icons";
-import { useUiPreferences } from "../ui-preferences";
+import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 
 export function AppearanceSettings() {
   const app = useUiPreferences();

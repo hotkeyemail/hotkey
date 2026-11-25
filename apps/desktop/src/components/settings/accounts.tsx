@@ -25,8 +25,8 @@ import { type SortableHandleProps, useSortableList } from "../../lib/sortable";
 import type { Account, AccountStatus } from "../../lib/tauri/generated/bindings";
 import { AccountMark } from "../account-mark";
 import { AccountStatusText } from "../accounts/status-text";
+import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 import { useAccountStandings } from "../sidebar/hooks/use-standings";
-import { useUiPreferences } from "../ui-preferences";
 import { type AccountAction, AccountActionDialog } from "./remove-account";
 
 const Route = getRouteApi("/_app/settings");
