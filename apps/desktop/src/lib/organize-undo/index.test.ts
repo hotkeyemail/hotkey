@@ -2,7 +2,13 @@ import { expect, test } from "bun:test";
 import { QueryObserver } from "@tanstack/react-query";
 import { mailKeys } from "../mail";
 import { createQueryClient } from "../query";
-import { canUpdateLastChange, type LastChange, readLastChange, rememberLastChange } from "./index";
+import {
+  beginLastChangeUndo,
+  canUpdateLastChange,
+  type LastChange,
+  readLastChange,
+  rememberLastChange,
+} from "./index";
 
 const change: LastChange = {
   summary: "Archived",
@@ -112,6 +118,9 @@ test("an expired undo can offer a retry until a newer change supersedes it", () 
     throw new Error("Missing undo record");
   }
 
+  const finishUndo = beginLastChangeUndo(startedUndo);
+  expect(finishUndo).toBeDefined();
+  expect(beginLastChangeUndo(startedUndo)).toBeUndefined();
   callbacks[0]?.();
   expect(readLastChange(queryClient)).toBeNull();
   expect(canUpdateLastChange(queryClient, startedUndo)).toBe(true);
@@ -120,4 +129,20 @@ test("an expired undo can offer a retry until a newer change supersedes it", () 
   callbacks[1]?.();
   expect(readLastChange(queryClient)).toBeNull();
   expect(canUpdateLastChange(queryClient, startedUndo)).toBe(false);
+  finishUndo?.();
+});
+
+test("dismissing an active Undo retains its retry without retaining a visible notice", () => {
+  const queryClient = createQueryClient();
+  const dismiss = rememberLastChange(queryClient, change);
+  const startedUndo = readLastChange(queryClient);
+  if (!startedUndo) {
+    throw new Error("Missing undo record");
+  }
+  const finishUndo = beginLastChangeUndo(startedUndo);
+
+  expect(dismiss?.()).toBe(true);
+  expect(readLastChange(queryClient)).toBeNull();
+  expect(canUpdateLastChange(queryClient, startedUndo)).toBe(true);
+  finishUndo?.();
 });

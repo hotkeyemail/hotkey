@@ -28,7 +28,11 @@ import {
 import { useAccounts, useOrganizeMessage } from "../../lib/mail";
 import { mailboxesQuery, unifiedTitle, viewTitle } from "../../lib/mailboxes";
 import { motionAllowed } from "../../lib/motion";
-import { type OrganizeToastData, useLastChange } from "../../lib/organize-undo";
+import {
+  beginLastChangeUndo,
+  type OrganizeToastData,
+  useLastChange,
+} from "../../lib/organize-undo";
 import { type Arrival, chosen, neighbourhood, readerTarget } from "../../lib/reader-swap";
 import { searchQuery, unifiedSearchQuery } from "../../lib/search";
 import type { CommandId } from "../../lib/shortcuts/core";
@@ -448,6 +452,10 @@ function Inbox({
     if (!lastChange) {
       return;
     }
+    const finishUndo = beginLastChangeUndo(lastChange);
+    if (!finishUndo) {
+      return;
+    }
     setActionError("");
     const remaining = [...lastChange.undo];
     try {
@@ -460,6 +468,8 @@ function Inbox({
       // What was not undone can still be tried again.
       setLastChange({ ...lastChange, undo: remaining }, lastChange);
       return;
+    } finally {
+      finishUndo();
     }
     setLastChange(null, lastChange);
     setSelectedKey(lastChange.threadKey);

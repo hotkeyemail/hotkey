@@ -35,7 +35,8 @@ const lastChangeQuery = queryOptions<LastChange | null>({
 type ScheduleExpiry = (callback: () => void) => () => void;
 const cancellations = new WeakMap<QueryClient, () => void>();
 const generations = new WeakMap<QueryClient, object>();
-const expiredChanges = new WeakMap<QueryClient, LastChange>();
+const hiddenChanges = new WeakMap<QueryClient, LastChange>();
+const pendingUndos = new WeakSet<LastChange>();
 const scheduleExpiry: ScheduleExpiry = (callback) => {
   const timer = setTimeout(callback, 8000);
   return () => clearTimeout(timer);
@@ -50,7 +51,7 @@ export function rememberLastChange(
   cancellations.get(queryClient)?.();
   cancellations.delete(queryClient);
   generations.delete(queryClient);
-  expiredChanges.delete(queryClient);
+  hiddenChanges.delete(queryClient);
   queryClient.setQueryData(lastChangeQuery.queryKey, change);
   if (!change) {
     return undefined;
@@ -62,16 +63,18 @@ export function rememberLastChange(
     if (generations.get(queryClient) !== generation) {
       return false;
     }
+    const current = readLastChange(queryClient);
     rememberLastChange(queryClient, null);
+    if (current && pendingUndos.has(current)) {
+      hiddenChanges.set(queryClient, current);
+    }
     return true;
   }
 
   cancellations.set(
     queryClient,
     schedule(() => {
-      const expiring = readLastChange(queryClient);
-      if (expiring && clearIfCurrent()) {
-        expiredChanges.set(queryClient, expiring);
+      if (clearIfCurrent()) {
         onExpire?.();
       }
     }),
@@ -84,7 +87,17 @@ export function readLastChange(queryClient: QueryClient): LastChange | null {
 }
 
 export function canUpdateLastChange(queryClient: QueryClient, expected: LastChange): boolean {
-  return readLastChange(queryClient) === expected || expiredChanges.get(queryClient) === expected;
+  return readLastChange(queryClient) === expected || hiddenChanges.get(queryClient) === expected;
+}
+
+export function beginLastChangeUndo(change: LastChange): (() => void) | undefined {
+  if (pendingUndos.has(change)) {
+    return undefined;
+  }
+  pendingUndos.add(change);
+  return () => {
+    pendingUndos.delete(change);
+  };
 }
 
 export type OrganizeToastData = {
@@ -92,7 +105,8 @@ export type OrganizeToastData = {
 };
 
 export const organizeToasts = createToastManager<OrganizeToastData>();
-const organizeToastId = "organize-undo";
+const activeToastIds = new WeakMap<QueryClient, string>();
+let nextToastId = 0;
 
 export function useLastChange(): {
   lastChange: LastChange | null;
@@ -106,13 +120,20 @@ export function useLastChange(): {
       if (expected && !canUpdateLastChange(queryClient, expected)) {
         return;
       }
+      const previousToastId = activeToastIds.get(queryClient);
+      const toastId = `organize-undo-${++nextToastId}`;
       const clearIfCurrent = rememberLastChange(queryClient, change, scheduleExpiry, () =>
-        organizeToasts.close(organizeToastId),
+        organizeToasts.close(toastId),
       );
+      if (previousToastId) {
+        activeToastIds.delete(queryClient);
+        organizeToasts.close(previousToastId);
+      }
       if (change) {
         const recordedChange = readLastChange(queryClient);
+        activeToastIds.set(queryClient, toastId);
         organizeToasts.add({
-          id: organizeToastId,
+          id: toastId,
           title: change.summary,
           timeout: 0,
           actionProps: { children: "Undo" },
@@ -122,10 +143,13 @@ export function useLastChange(): {
               candidate === recordedChange &&
               readLastChange(queryClient) === candidate,
           },
-          onClose: clearIfCurrent,
+          onClose: () => {
+            if (activeToastIds.get(queryClient) === toastId) {
+              activeToastIds.delete(queryClient);
+            }
+            clearIfCurrent?.();
+          },
         });
-      } else {
-        organizeToasts.close(organizeToastId);
       }
     },
   };
