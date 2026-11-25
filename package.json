@@ -22,7 +22,8 @@
     "test:release": "bun test scripts/release",
     "stalwart:start": "bun scripts/stalwart/cli.ts start",
     "stalwart:stop": "bun scripts/stalwart/cli.ts stop",
-    "test:stalwart": "bun test scripts/stalwart"
+    "test:stalwart": "bun test scripts/stalwart",
+    "test:imap": "bun scripts/stalwart/cli.ts test-imap"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.8",
