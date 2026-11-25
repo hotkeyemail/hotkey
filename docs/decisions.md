@@ -2538,7 +2538,9 @@ and the Labels page. Implemented in one pull request, in small commits.
 - **The dialog is enforced** after a new connection (onboarding and Settings): prefilled, it
   can be accepted with Continue and cannot be dismissed otherwise. Reconnecting an account
   that exists does not show it. Settings reuses the editor, with Cancel. The icon is chosen in
-  a filterable grid; choosing an icon asks for its color, and choosing the color applies both.
+  a grid during connection setup. For existing accounts, the Settings icon tile
+  opens the command palette at icon selection for that account. The palette presents searchable
+  grids of icons and colors in sequence. Choosing the color applies both.
 - **Order** is the person's, stored as `position`, edited by drag and drop in Settings with a
   dependency-free sortable (grip handle, pointer drag, and Space, arrows, Space, Escape from
   the keyboard with announcements). It drives the selector, the status list and the account
@@ -2610,9 +2612,9 @@ and the Labels page. Implemented in one pull request, in small commits.
 **Settings → Accounts**
 
 - Add account (`user-add`); per row the grip, a small square with the icon in its color (a
-  button: it opens a popover of icons, choosing one opens a second popover of colors anchored to
-  the same square, and choosing a color applies both), the name (edited in place with the
-  shadcn.io `Editable`), the address, a short status line, Connect, Reconnect or Disconnect, a
+  button that opens the palette's icon step for that account, followed by its color step), the
+  name (edited in place with the shadcn.io `Editable`), the address, a short status line,
+  Connect, Reconnect or Disconnect, a
   danger-variant Remove (`user-unfollow`) and a chevron that points left and turns down when
   open. The chevron opens only the provider, first connection time and the counts of mail
   received, sent and caught as spam by the provider's filter, from the new local `account_stats`
@@ -2858,3 +2860,46 @@ when it began building a conversation only after the selection rests. This refin
   built instead of two either side, the same number as before. Stepping back builds the
   previous one afresh. With no direction known, as after a click, two either side are built.
 
+## Clipboard guard for copied codes — 2026-11-24
+
+The user approved the [clipboard proposal](clipboard-dependencies.md): AppKit's pasteboard
+through the already approved `objc2-app-kit`, no new third-party crate, and a 60-second
+delay. A copied verification code is written by Rust, which records the pasteboard's change
+counter and clears the clipboard after the delay only if the counter is unchanged, so a later
+copy is never erased and the person's clipboard is never read. Quitting clears it at once
+under the same condition. Cross-platform clipboard access, the concealed-item marker and the
+native verification stay open. This supersedes the interim webview clipboard write.
+
+
+## IMAP/SMTP ships in the first release — 2026-11-24
+
+The user decided the first release includes generic IMAP/SMTP beside Gmail. This supersedes
+the roadmap's M2/M3/M4 ordering and the spec's "follows the first Gmail milestone". Outlook
+still follows. The plan is in [the IMAP/SMTP adapter plan](imap-adapter-plan.md).
+
+- **Release scope.** The first release needs the adapter's slices 1 to 6: read-only sync,
+  organizing, SMTP sending, drafts and notifications. Cross-folder deduplication, the tuned
+  cost model and the contract revision stay in M4. The Gmail work in M2 and M3 is unchanged and
+  IMAP work stays additive, so it does not block it.
+- **Crates.** `hotkey-imap` and `hotkey-smtp`. The engine gains no IMAP identifiers.
+- **Transport and authentication.** TLS is required with validation on and no plaintext.
+  Passwords or app passwords first; OAuth waits for the Outlook decision.
+- **Sync.** One scope per folder with the location `(folder, UIDVALIDITY, UID)`.
+  A validity change re-imports the folder and matches by `Message-ID` and header
+  fingerprint. Three connections per account at most.
+- **Writes.** `MOVE`, or copy plus `UID EXPUNGE`, and unsupported without either. A bare
+  `EXPUNGE` is never used.
+- **Counts.** The engine computes counts from synced state, so every provider follows one
+  rule. This resolves the open IMAP question in the
+  [engine completion plan](engine-completion-plan.md).
+- **Folders only.** IMAP keywords are not shown as labels in the first release.
+- **Sending.** `APPEND` to Sent unless the server saves it, deduplicated by `Message-ID`,
+  with the existing uncertain-send recovery.
+- **Autoconfig.** Wanted early: a built-in table, the domain's own files, then `SRV`
+  records, with the Mozilla ISPDB only after consent.
+- **Tests.** An opt-in local Stalwart server, which is AGPL-3.0 and run as a separate
+  test process only, plus transcripts for what it cannot cover. Ordinary tests stay on
+  fake providers.
+- **Client.** `async-imap` with `CONDSTORE` and flag rescans is enough for the first
+  release, so `QRESYNC` and `NOTIFY` wait. The dependencies were approved the same day, see
+  [the approvals](dependency-approvals.md#imapsmtp-adapter--2026-11-24).

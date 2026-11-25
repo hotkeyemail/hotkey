@@ -319,9 +319,22 @@ inbox does for "Mark as read" or "Mark as unread", "Star" or "Unstar" and "Repor
 palette refreshes when a registered title or fallback key changes, and ignores a registration
 that only replaces its callback. A row whose
 own command has no binding in the preset borrows the key of its fallback command. Undo is
-offered only while a change can be undone, and then leads. "Mark as read" and "Mark as unread"
+offered only while a change can be undone, and then leads the actions. "Mark as read" and "Mark as unread"
 are left out of the palette because the one read row covers both. Archive is titled "Mark
 done"; when an alias is what matched, it shows beside the title.
+
+Suggestions are rows built from facts the engine found in the selected conversation (see
+[message signals](email-engine-design.md#message-signals)). A screen registers them like
+actions, and they rank with the actions: base weight 60 plus their confidence when the query
+is empty, fuzzy title and keyword match plus confidence when typed. A detected verification
+code therefore leads the empty palette as one line, a key icon and "Copy OTP code" with the digits, with the excerpt it
+came from in a hover tooltip. A code
+scores at least 125 and Undo 110, so with both present the code comes first and Undo is
+the first action after it. Choosing one closes the palette, runs it and shows its result as a
+notice. A suggestion never acts until chosen. The registered suggestions live in a small
+store that only the open palette subscribes to, so replacing them on every screen render
+changes nothing unless a title, excerpt, confidence or keyword changed, and a screen that
+unmounts empties the list.
 
 The palette uses the underlying route and last focused list/reader, not its modal
 keyboard context. Keyboard interception still isolates dialogs and composer input.

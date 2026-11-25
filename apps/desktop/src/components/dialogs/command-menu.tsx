@@ -21,6 +21,7 @@ import {
   type IconProps,
   InboxIcon,
   KeyboardIcon,
+  KeyIcon,
   PencilIcon,
   RefreshCwIcon,
   ReplyAllIcon,
@@ -37,7 +38,7 @@ import {
 } from "@hotkey/ui/icons";
 import { useQueries } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { type ComponentType, useState } from "react";
+import { type ComponentType, useState, useSyncExternalStore } from "react";
 import { type FolderEntry, folderEntries } from "../../lib/folders";
 import { searchBy } from "../../lib/fuzzy";
 import { useAccounts } from "../../lib/mail";
@@ -50,7 +51,7 @@ import {
   actionCatalog,
   type CommandId,
 } from "../../lib/shortcuts/core";
-import { rankActions } from "../../lib/shortcuts/palette";
+import { rankItems } from "../../lib/shortcuts/palette";
 import { useShortcuts } from "../shortcuts/provider";
 import { folderLook, iconStyle } from "../sidebar/folder-icons";
 import { useUiPreferences } from "../ui-preferences";
@@ -159,7 +160,12 @@ export function CommandMenu() {
       return title ? [[action.id, title]] : [];
     }),
   );
-  const actions = rankActions({
+  const suggestions = useSyncExternalStore(
+    shortcuts.suggestionStore.subscribe,
+    shortcuts.suggestionStore.snapshot,
+  );
+  const items = rankItems({
+    suggestions,
     context: shortcuts.context,
     query,
     titles: { ...registeredTitles, ...accountTitles },
@@ -190,7 +196,21 @@ export function CommandMenu() {
       <CommandList>
         <CommandEmpty>No matching commands.</CommandEmpty>
         <CommandGroup>
-          {actions.map((action) => {
+          {items.map((item) => {
+            if (item.kind === "suggestion") {
+              return (
+                <CommandItem
+                  key={item.suggestion.id}
+                  title={item.suggestion.evidence}
+                  value={`suggestion:${item.suggestion.id}`}
+                  onSelect={() => shortcuts.runSuggestion(item.suggestion.id)}
+                >
+                  <KeyIcon />
+                  <span className="command-description">{item.suggestion.title}</span>
+                </CommandItem>
+              );
+            }
+            const { action } = item;
             const reason = shortcuts.unavailable(action.id);
             const Icon = actionIcons[action.id];
             return (

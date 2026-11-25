@@ -19,7 +19,10 @@
     "test:frontend": "bun run --cwd apps/desktop test:frontend",
     "release:check": "bun scripts/release/check.ts",
     "release:bump": "bun scripts/release/bump.ts",
-    "test:release": "bun test scripts/release"
+    "test:release": "bun test scripts/release",
+    "stalwart:start": "bun scripts/stalwart/cli.ts start",
+    "stalwart:stop": "bun scripts/stalwart/cli.ts stop",
+    "test:stalwart": "bun test scripts/stalwart"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.8",
@@ -29,5 +32,5 @@
     "apps/*",
     "packages/*"
   ],
-  "version": "0.1.5"
+  "version": "0.1.12"
 }

@@ -50,8 +50,8 @@ export const commands = {
 	disconnectAccount: (accountId: number, options?: InvokeOptions) => typedError<RemoteRevocation, AccountError>(__TAURI_INVOKE("disconnect_account", { accountId }, options)),
 	/**  Permanently removes the account. Destructive: the UI must confirm first. */
 	removeAccount: (accountId: number, options?: InvokeOptions) => typedError<RemoteRevocation, AccountError>(__TAURI_INVOKE("remove_account", { accountId }, options)),
-	/**  Replaces an account's name, color and icon. */
-	setAccountAppearance: (accountId: number, appearance: AccountAppearanceRequest, options?: InvokeOptions) => typedError<null, AccountError>(__TAURI_INVOKE("set_account_appearance", { accountId, appearance }, options)),
+	/**  Updates the supplied parts of an account's appearance. */
+	setAccountAppearance: (accountId: number, appearance: AccountAppearanceRequest_Deserialize, options?: InvokeOptions) => typedError<null, AccountError>(__TAURI_INVOKE("set_account_appearance", { accountId, appearance }, options)),
 	/**  Stores the person's order of accounts: every connected account once, first first. */
 	reorderAccounts: (order: number[], options?: InvokeOptions) => typedError<null, AccountError>(__TAURI_INVOKE("reorder_accounts", { order }, options)),
 	/**  Empty round trip: measures transport overhead without accessing mail. */
@@ -84,6 +84,8 @@ export const commands = {
 	conversationPage: (request: ConversationPageRequest_Deserialize, options?: InvokeOptions) => typedError<ConversationPage_Serialize, CommandError>(__TAURI_INVOKE("conversation_page", { request }, options)),
 	/**  Every message of a thread with its text, oldest first. */
 	threadMessages: (request: ThreadRequest, options?: InvokeOptions) => typedError<MessageDetail_Serialize[], CommandError>(__TAURI_INVOKE("thread_messages", { request }, options)),
+	threadSignals: (request: ThreadSignalsRequest, options?: InvokeOptions) => typedError<SignalSummary[], CommandError>(__TAURI_INVOKE("thread_signals", { request }, options)),
+	copySensitiveText: (text: string, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("copy_sensitive_text", { text }, options)),
 	/**  Applies a change to a whole thread. Each message gets its own recorded operation. */
 	organizeThread: (request: OrganizeThreadRequest, options?: InvokeOptions) => typedError<OrganizeThreadOutcome, CommandError>(__TAURI_INVOKE("organize_thread", { request }, options)),
 	/**  For each mailbox of an account with unread mail, the conversations that have some. */
@@ -241,10 +243,20 @@ export type AccountAppearance = {
 };
 
 /**  The person's edit of an account's appearance. The name is their own text: no `Debug`. */
-export type AccountAppearanceRequest = {
-	name: string,
-	color: AccountColor,
-	icon: AccountIcon,
+export type AccountAppearanceRequest = AccountAppearanceRequest_Serialize | AccountAppearanceRequest_Deserialize;
+
+/**  The person's edit of an account's appearance. The name is their own text: no `Debug`. */
+export type AccountAppearanceRequest_Deserialize = {
+	name?: string | null,
+	color?: AccountColor | null,
+	icon?: AccountIcon | null,
+};
+
+/**  The person's edit of an account's appearance. The name is their own text: no `Debug`. */
+export type AccountAppearanceRequest_Serialize = {
+	name: string | null,
+	color: AccountColor | null,
+	icon: AccountIcon | null,
 };
 
 /**  Work of one account that is stuck until the person decides. */
@@ -1479,6 +1491,15 @@ export type ShortcutsState_Serialize = {
 	file: ConfigFileStatus_Serialize,
 };
 
+export type SignalCategory = "verificationCode";
+
+export type SignalSummary = {
+	kind: SignalCategory,
+	value: string,
+	evidence: string,
+	confidence: number,
+};
+
 export type StatusSnapshot = StatusSnapshot_Serialize | StatusSnapshot_Deserialize;
 
 export type StatusSnapshot_Deserialize = {
@@ -1538,6 +1559,11 @@ export type SyncSnapshot = {
 export type Theme = "system" | "light" | "dark";
 
 export type ThreadRequest = {
+	accountId: number,
+	threadId: number,
+};
+
+export type ThreadSignalsRequest = {
 	accountId: number,
 	threadId: number,
 };

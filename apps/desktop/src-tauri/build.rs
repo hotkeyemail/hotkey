@@ -49,6 +49,8 @@ fn main() {
             "inbox",
             "conversation_page",
             "thread_messages",
+            "thread_signals",
+            "copy_sensitive_text",
             "organize_thread",
             "unread_counts",
             "message",

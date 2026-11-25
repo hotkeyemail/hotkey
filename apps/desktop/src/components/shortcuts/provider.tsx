@@ -40,6 +40,7 @@ import {
   shortcutConfigQuery,
   useSaveShortcuts,
 } from "../../lib/shortcuts/storage";
+import { createSuggestionStore, type SuggestionStore } from "../../lib/shortcuts/suggestions";
 import { commands } from "../../lib/tauri/generated/bindings";
 import { resolveAccountId, useViewedAccount } from "../../lib/viewed-account";
 import { useComposerControls } from "../composer/provider";
@@ -71,6 +72,8 @@ type Shortcuts = {
   notice: string;
   unavailable: (id: ActionId) => string | undefined;
   register: (id: CommandId, action: Action) => () => void;
+  suggestionStore: SuggestionStore;
+  runSuggestion: (id: string) => void;
 };
 const ShortcutContext = createContext<Shortcuts | null>(null);
 export const isMac = () => /Mac|iPhone|iPad/.test(navigator.platform);
@@ -106,6 +109,7 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
   const [notice, setNotice] = useState("");
   const actions = useRef(new Map<CommandId, Action>());
   const registeredMetadata = useRef(new Map<CommandId, RegisteredMetadata>());
+  const [suggestionStore] = useState(createSuggestionStore);
   const [, refreshRegistered] = useReducer((count: number) => count + 1, 0);
   const resolver = useRef(new Resolver());
   const saving = useRef(false);
@@ -174,6 +178,14 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
     const own = shortcut ? labelOf(shortcut) : "";
     const fallback = registeredAction(id)?.fallbackShortcut;
     return own || (fallback ? labelOf(fallback) : "");
+  };
+  const runSuggestion = (id: string) => {
+    const result = suggestionStore.run(id);
+    if (!result) {
+      return;
+    }
+    ui.setOverlay(null);
+    void result.then(setNotice).catch(() => setNotice("That could not be completed."));
   };
   const execute = (id: ActionId) => {
     const reason = unavailable(id);
@@ -412,6 +424,8 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
             }
           };
         },
+        suggestionStore,
+        runSuggestion,
         label: labelOf,
         title: (id) => registeredAction(id)?.title,
         hint,

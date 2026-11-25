@@ -39,6 +39,7 @@ export * from "./heart";
 export * from "./home";
 export * from "./inbox";
 export * from "./info";
+export * from "./key";
 export * from "./keyboard";
 export * from "./leaf";
 export * from "./lock";

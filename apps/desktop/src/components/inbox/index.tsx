@@ -36,6 +36,7 @@ import {
 import { type Arrival, chosen, neighbourhood, readerTarget } from "../../lib/reader-swap";
 import { searchQuery, unifiedSearchQuery } from "../../lib/search";
 import type { CommandId } from "../../lib/shortcuts/core";
+import { codeSuggestions, copyCode, threadSignalsQuery } from "../../lib/signals";
 import type {
   Change,
   Folder,
@@ -333,6 +334,11 @@ function Inbox({
   // The newest message of the selected conversation, which replies answer and the reader's
   // header describes.
   const message = selected?.message;
+  const selectedSignals = useQuery({
+    ...threadSignalsQuery(selected?.accountId ?? 0, selected?.message.threadId ?? 0),
+    enabled: selected !== undefined,
+  });
+  const codes = codeSuggestions(selectedSignals.data);
   // Each conversation acts on its own account, which differs from the view's in the unified
   // Inbox.
   const selectedAccountId = selected?.accountId ?? accountId;
@@ -600,6 +606,9 @@ function Inbox({
     const spamEntries: [CommandId, () => void][] = [["spam", () => void reportSpam()]];
     const starEntries: [CommandId, () => void][] = [["star", () => void toggleStar()]];
     const cleanups = [
+      shortcuts.suggestionStore.register(
+        codes.map((code) => ({ ...code, run: () => copyCode(code.value) })),
+      ),
       ...listEntries.map(([id, run]) =>
         shortcuts.register(id, {
           run,

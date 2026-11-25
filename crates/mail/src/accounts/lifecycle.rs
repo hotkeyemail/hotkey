@@ -37,7 +37,7 @@ use super::{
     status::StatusHub,
 };
 use crate::{
-    appearance::AccountAppearance,
+    appearance::{AccountAppearance, AccountColor, AccountIcon},
     persistence::{AccountRecord, Persistence},
 };
 
@@ -557,19 +557,27 @@ impl AccountLifecycle {
         Ok(())
     }
 
-    /// Replaces an account's name, color and icon.
+    /// Updates the supplied parts of an account's appearance.
     ///
     /// # Errors
-    /// Returns `UnknownAccount`, `NameTaken` when another account has the name, or
-    /// `StorageUnavailable`.
+    /// Returns `UnknownAccount`, `NameInvalid`, `NameTaken` when another account has
+    /// the name, or `StorageUnavailable`.
     pub async fn set_appearance(
         &self,
         id: AccountId,
-        appearance: &AccountAppearance,
+        name: Option<&str>,
+        color: Option<AccountColor>,
+        icon: Option<AccountIcon>,
     ) -> Result<(), LifecycleError> {
         let _commit = self.commit.lock().await;
-        self.acknowledged_account(id).await?;
-        self.persistence.update_appearance(id, appearance).await?;
+        let current = self.acknowledged_account(id).await?.appearance;
+        let appearance = AccountAppearance::new(
+            name.unwrap_or_else(|| current.name()),
+            color.unwrap_or_else(|| current.color()),
+            icon.unwrap_or_else(|| current.icon()),
+        )
+        .map_err(|_| LifecycleError::NameInvalid)?;
+        self.persistence.update_appearance(id, &appearance).await?;
         self.status.refresh(&self.acknowledged_account(id).await?);
         Ok(())
     }

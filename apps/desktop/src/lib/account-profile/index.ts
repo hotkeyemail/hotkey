@@ -7,7 +7,7 @@ import {
 import { describeAccountError } from "../error";
 import { mailKeys } from "../mail";
 import {
-  type AccountAppearance,
+  type AccountAppearanceRequest_Deserialize,
   type AccountColor,
   type AccountIcon,
   type AccountStatus,
@@ -107,20 +107,32 @@ export function isValidAccountName(name: string): boolean {
 }
 
 /** Changes the account's appearance; cached snapshots change only after Rust acknowledges it. */
-export type AccountAppearanceSave = { accountId: number; appearance: AccountAppearance };
+export type AccountAppearanceSave = {
+  accountId: number;
+  appearance: AccountAppearanceRequest_Deserialize;
+};
 
 export function setAccountAppearanceMutation(
   queryClient: QueryClient,
 ): MutationOptions<null, Error, AccountAppearanceSave> {
   return {
-    mutationFn: ({ accountId, appearance }: { accountId: number; appearance: AccountAppearance }) =>
+    mutationFn: ({ accountId, appearance }) =>
       readCommand(commands.setAccountAppearance(accountId, appearance), describeAccountError),
     onSettled: () => queryClient.invalidateQueries({ queryKey: mailKeys.accountStatus }),
   };
 }
 
+export const accountIconSaveKey = ["accountIconSave"] as const;
+
 export function useSetAccountAppearance() {
   return useMutation(setAccountAppearanceMutation(useQueryClient()));
+}
+
+export function useSaveAccountIcon() {
+  return useMutation({
+    ...setAccountAppearanceMutation(useQueryClient()),
+    mutationKey: accountIconSaveKey,
+  });
 }
 
 /** The accounts arranged by `order`; any not named in it keep their place at the end. */

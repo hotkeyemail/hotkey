@@ -50,7 +50,7 @@ and speed targets separate from this completion.
   merged views. Native HTML isolation, configurable remote loading, live recovery and
   daily-use acceptance remain open.
 - **Later:** permanent delete, the relay (`apps/relay` has in-memory routing only)
-  and IMAP/SMTP.
+  and Outlook. IMAP/SMTP is planned for the first release.
 
 ## Next desktop work — requested 2026-11-19
 
@@ -153,6 +153,12 @@ sets the rules; this is the delivery order. Each step leaves the app working.
   are reviewed once they have run on real mail, to make them stronger and more reliable.
 - [ ] Open: palette usage ranking, an OS-scheduled alert for reminders while the app is
   closed.
+- [ ] Copy code clears the clipboard after 60 seconds if nothing else was copied, and when the
+  app quits ([approved](clipboard-dependencies.md)). Built, with every pasteboard call on the
+  main thread, and tested with a fake pasteboard and on private system pasteboards. Checked in
+  the running debug app on the real clipboard (copy, clear after 60 seconds, a later copy kept,
+  clear at quit); the same run on an installed release `.app`, and the concealed-item marker
+  (needs an unsafe call and its own decision), remain open.
 
 ## M0 — Production interface acceptance
 
@@ -517,13 +523,16 @@ Design: [glyphs-design.md](glyphs-design.md). Dependencies are proposed in
 - [ ] Determine minimum macOS version, supported hardware, packaging, signing,
   update and rollback approach before public binary distribution.
 
-Exit: first Gmail-focused release with documented recovery behavior and measured
-performance. Gate public distribution on the provider authentication requirements
+Exit: first release with documented recovery behavior and measured performance. It
+includes generic IMAP/SMTP (slices 1 to 6 of the [IMAP/SMTP plan](imap-adapter-plan.md));
+Outlook follows. See the [decision](decisions.md#imapsmtp-ships-in-the-first-release--2026-11-24). Gate public distribution on the provider authentication requirements
 found in M2.
 
 ## M4 — Prove provider independence
 
-Build step 9 of the engine design.
+Build step 9 of the engine design. The IMAP/SMTP adapter moved into the first release;
+see the [plan](imap-adapter-plan.md). Deduplication, the tuned cost model and the contract
+revision remain here.
 
 - [ ] IMAP/SMTP adapter: authentication, per-folder sync scopes, `UIDVALIDITY`
   handling, CONDSTORE/QRESYNC when available and flag rescans otherwise.

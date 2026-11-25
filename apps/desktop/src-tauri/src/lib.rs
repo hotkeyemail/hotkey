@@ -4,6 +4,7 @@ mod account_management;
 mod app_info;
 mod attachments;
 mod attention;
+mod clipboard;
 mod commands;
 mod config_files;
 mod conversations;
@@ -22,6 +23,7 @@ mod reply;
 mod search;
 mod sender_logos;
 mod shortcuts;
+mod signals;
 mod storage_events;
 mod sync_control;
 #[cfg(test)]
@@ -71,6 +73,8 @@ pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             commands::request_mail_sync,
             conversations::conversation_page,
             conversations::thread_messages,
+            signals::thread_signals,
+            clipboard::copy_sensitive_text,
             conversations::organize_thread,
             conversations::unread_counts,
             message::message,
@@ -312,6 +316,7 @@ pub fn run() -> Result<(), &'static str> {
             ));
             shortcuts.create_missing();
             app.manage(shortcuts);
+            app.manage(clipboard::guard(app.handle().clone()));
             attachments::remove_opened_copies(&app.path().app_cache_dir()?);
             let credentials = credential_store(&data_directory, &app.config().identifier);
             // Startup is the one place that waits for storage: the window needs the
@@ -399,7 +404,12 @@ fn handle_run_event(app: &tauri::AppHandle, event: tauri::RunEvent) {
                 api.prevent_exit();
             }
         }
-        tauri::RunEvent::Exit => shut_down_mail(app),
+        tauri::RunEvent::Exit => {
+            if let Some(guard) = app.try_state::<clipboard::Guard>() {
+                guard.release();
+            }
+            shut_down_mail(app);
+        }
         _ => {}
     }
 }

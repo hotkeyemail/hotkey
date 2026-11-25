@@ -41,6 +41,8 @@
     "allow-inbox",
     "allow-conversation-page",
     "allow-thread-messages",
+    "allow-thread-signals",
+    "allow-copy-sensitive-text",
     "allow-organize-thread",
     "allow-unread-counts",
     "allow-message",

@@ -130,3 +130,129 @@ fn a_digit_run_cut_by_the_size_limit_is_never_a_code() {
     let whole = format!("{}Your code is 482913", " ".repeat(MAX_TEXT_BYTES - 40));
     assert_eq!(codes("", &whole), [("482913".to_owned(), 90)]);
 }
+
+#[test]
+fn codes_are_found_in_spanish_catalan_italian_french_and_german() {
+    assert_eq!(
+        codes("", "Tu código de acceso es: 184977 Caduca en 5 minutos."),
+        [("184977".to_owned(), 65)]
+    );
+    assert_eq!(codes("", "CÓDIGO: 482913"), [("482913".to_owned(), 90)]);
+    assert_eq!(
+        codes("", "El teu codi és 482913"),
+        [("482913".to_owned(), 90)]
+    );
+    assert_eq!(
+        codes("", "Il tuo codice è 482913"),
+        [("482913".to_owned(), 90)]
+    );
+    assert_eq!(
+        codes("", "Votre code de vérification est 482913"),
+        [("482913".to_owned(), 65)]
+    );
+    assert_eq!(
+        codes("", "Ihr Code lautet 482913"),
+        [("482913".to_owned(), 90)]
+    );
+}
+
+#[test]
+fn a_code_named_after_the_digits_works_with_a_linking_verb_in_other_languages() {
+    assert_eq!(
+        codes("", "482913 es tu código de verificación"),
+        [("482913".to_owned(), 85)]
+    );
+    assert_eq!(
+        codes("", "482913 est votre code de vérification"),
+        [("482913".to_owned(), 85)]
+    );
+}
+
+#[test]
+fn postal_zip_promo_and_similar_codes_are_not_verification_codes() {
+    for text in [
+        "Código postal 28001",
+        "Postal code: 28001",
+        "ZIP code 90210",
+        "Your promo code is 12345678",
+        "Código promocional 20251124",
+        "Tracking code 1234567890",
+        "Código de descuento 12345",
+    ] {
+        assert!(codes("", text).is_empty(), "{}", text.len());
+    }
+}
+
+#[test]
+fn evidence_starts_and_ends_on_whole_words() {
+    let before = "palabra ".repeat(12);
+    let after = " siguiente".repeat(12);
+    let text = format!("{before}Tu código de acceso es: 482913 Caduca en 5 minutos.{after}");
+    let signals = extract("", &text);
+    assert_eq!(signals.len(), 1);
+    let evidence = &signals[0].evidence;
+    assert!(evidence.contains("482913"));
+    for word in evidence.split(' ') {
+        assert!(
+            [
+                "palabra",
+                "siguiente",
+                "Tu",
+                "código",
+                "de",
+                "acceso",
+                "es:",
+                "482913",
+                "Caduca",
+                "en",
+                "5",
+                "minutos."
+            ]
+            .contains(&word),
+            "{}",
+            word.len()
+        );
+    }
+}
+
+#[test]
+fn a_qualifier_separated_from_the_word_by_connecting_words_still_rules_the_number_out() {
+    assert!(codes("", "Código de descuento 123456").is_empty());
+    assert!(codes("", "Código de pedido 12345678").is_empty());
+    assert!(codes("", "Discount code for your order 12345678").is_empty());
+}
+
+#[test]
+fn a_disqualified_keyword_does_not_hide_other_evidence() {
+    assert_eq!(
+        codes(
+            "",
+            "Your postal code is 28001. 482913 is your verification code."
+        ),
+        [("482913".to_owned(), 85)]
+    );
+}
+
+#[test]
+fn a_qualifier_on_the_word_after_the_digits_rules_the_number_out() {
+    assert!(codes("", "28001 es tu código postal").is_empty());
+    assert!(codes("", "28001 is your postal code").is_empty());
+    assert_eq!(
+        codes("", "482913 es tu código de verificación"),
+        [("482913".to_owned(), 85)]
+    );
+}
+
+#[test]
+fn a_qualifier_in_a_separate_clause_does_not_rule_out_an_explicit_otp() {
+    assert_eq!(
+        codes("", "Your OTP to confirm your order is 482913"),
+        [("482913".to_owned(), 65)]
+    );
+    assert_eq!(
+        codes("", "Tu código para confirmar el pedido es 482913"),
+        [("482913".to_owned(), 65)]
+    );
+    assert!(codes("", "Código de descuento 123456").is_empty());
+    assert!(codes("", "Discount code for your order 12345678").is_empty());
+}
