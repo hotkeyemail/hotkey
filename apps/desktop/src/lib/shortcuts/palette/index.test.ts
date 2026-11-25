@@ -223,7 +223,7 @@ describe("undo", () => {
 describe("suggestions", () => {
   const code: PaletteSuggestion = {
     id: "verification-code:482913",
-    title: "Copy code 482913",
+    title: "Copy OTP code 482913",
     evidence: "Your code is 482913",
     confidence: 90,
     keywords: ["code", "verification", "otp", "copy"],
@@ -263,7 +263,7 @@ describe("suggestions", () => {
     const weaker = {
       ...code,
       id: "verification-code:111111",
-      title: "Copy code 111111",
+      title: "Copy OTP code 111111",
       confidence: 65,
     };
     expect(labels("", [weaker, code]).slice(0, 2)).toEqual([code.id, weaker.id]);

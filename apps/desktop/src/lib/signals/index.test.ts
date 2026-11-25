@@ -73,8 +73,8 @@ test("verification codes become copy suggestions, most confident first and at mo
   const suggestions = codeSuggestions([code, weaker, third]);
 
   expect(suggestions.map((suggestion) => suggestion.title)).toEqual([
-    "Copy code 482913",
-    "Copy code 111111",
+    "Copy OTP code 482913",
+    "Copy OTP code 111111",
   ]);
   expect(suggestions[0]).toMatchObject({
     id: "verification-code:482913",
@@ -93,7 +93,7 @@ test("copying a code hands only the code to Rust, which clears it later", async 
 
   expect(requests[0]?.command).toBe("copy_sensitive_text");
   expect(requests[0]?.args).toEqual({ text: "482913" });
-  expect(notice).toBe("Copied the code");
+  expect(notice).toBe("Copied the OTP code");
 });
 
 test("a copy Rust could not make fails instead of reporting success", async () => {

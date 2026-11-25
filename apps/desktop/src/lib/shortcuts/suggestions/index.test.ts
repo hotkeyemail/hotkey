@@ -4,11 +4,11 @@ import { createSuggestionStore, type RegisteredSuggestion } from "./index";
 function suggestion(overrides: Partial<RegisteredSuggestion> = {}): RegisteredSuggestion {
   return {
     id: "verification-code:482913",
-    title: "Copy code 482913",
+    title: "Copy OTP code 482913",
     evidence: "Your code is 482913",
     confidence: 90,
     keywords: ["code"],
-    run: async () => "Copied the code",
+    run: async () => "Copied the OTP code",
     ...overrides,
   };
 }
@@ -37,7 +37,7 @@ test("a changed excerpt, confidence, title or keyword is published", () => {
   for (const change of [
     { evidence: "Another excerpt" },
     { confidence: 65 },
-    { title: "Copy code 111111" },
+    { title: "Copy OTP code 111111" },
     { keywords: ["otp"] },
   ]) {
     const store = createSuggestionStore();
@@ -73,7 +73,7 @@ test("cleaning up empties the list and tells the palette", () => {
 test("a cleanup from an older registration leaves the newer one alone", () => {
   const store = createSuggestionStore();
   const olderCleanup = store.register([suggestion()]);
-  store.register([suggestion({ id: "verification-code:111111", title: "Copy code 111111" })]);
+  store.register([suggestion({ id: "verification-code:111111", title: "Copy OTP code 111111" })]);
 
   olderCleanup();
 

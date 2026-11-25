@@ -32,7 +32,7 @@ export function codeSuggestions(signals: readonly SignalSummary[] | undefined): 
     .slice(0, MAX_CODE_SUGGESTIONS)
     .map((signal) => ({
       id: `verification-code:${signal.value}`,
-      title: `Copy code ${signal.value}`,
+      title: `Copy OTP code ${signal.value}`,
       evidence: signal.evidence,
       confidence: signal.confidence,
       keywords: ["code", "verification", "otp", "copy"],
@@ -42,5 +42,5 @@ export function codeSuggestions(signals: readonly SignalSummary[] | undefined): 
 
 export async function copyCode(value: string): Promise<string> {
   await readCommand(commands.copySensitiveText(value), describeCommandError);
-  return "Copied the code";
+  return "Copied the OTP code";
 }

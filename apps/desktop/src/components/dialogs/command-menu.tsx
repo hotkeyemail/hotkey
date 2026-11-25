@@ -15,13 +15,13 @@ import {
   ChevronUpIcon,
   CircleIcon,
   CloudOffIcon,
-  CodeIcon,
   DraftIcon,
   FolderIcon,
   ForwardIcon,
   type IconProps,
   InboxIcon,
   KeyboardIcon,
+  KeyIcon,
   PencilIcon,
   RefreshCwIcon,
   ReplyAllIcon,
@@ -205,7 +205,7 @@ export function CommandMenu() {
                   value={`suggestion:${item.suggestion.id}`}
                   onSelect={() => shortcuts.runSuggestion(item.suggestion.id)}
                 >
-                  <CodeIcon />
+                  <KeyIcon />
                   <span className="command-description">{item.suggestion.title}</span>
                 </CommandItem>
               );
