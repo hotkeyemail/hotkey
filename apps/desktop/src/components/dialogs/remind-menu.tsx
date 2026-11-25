@@ -40,11 +40,6 @@ export function RemindMenu({ onRemind, onClear, onClose }: RemindMenuProps) {
     return at > new Date() ? onRemind(at) : Promise.resolve(false);
   }
 
-  function remindTyped(): Promise<boolean> {
-    const at = parseReminderText(text, new Date());
-    return at ? onRemind(at) : Promise.resolve(false);
-  }
-
   async function remind(change: () => Promise<boolean>) {
     if (reminding) {
       return;
@@ -88,7 +83,7 @@ export function RemindMenu({ onRemind, onClear, onClose }: RemindMenuProps) {
               key="typed"
               value="typed"
               disabled={reminding}
-              onSelect={() => void remind(() => remindTyped())}
+              onSelect={() => void remind(() => remindAt(typed))}
             >
               <span className="command-description">{describeReminderTime(typed, now)}</span>
               <CommandShortcut>{formatReminderTime(typed, now)}</CommandShortcut>

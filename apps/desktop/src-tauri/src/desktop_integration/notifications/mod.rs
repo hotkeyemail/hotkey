@@ -539,6 +539,54 @@ mod tests {
         assert_eq!(sink.calls.get(), 1);
         assert!(last_alert.is_some());
     }
+    struct CapturingSink {
+        shown: std::cell::RefCell<Vec<Alert>>,
+    }
+    impl NotificationSink for CapturingSink {
+        fn reserve(&self) -> bool {
+            true
+        }
+        fn release(&self) {}
+        fn show(&self, alert: &Alert) -> Result<(), NotificationProblem> {
+            self.shown.borrow_mut().push(alert.clone());
+            Ok(())
+        }
+    }
+    struct MailAndReminders;
+    impl CycleSource for MailAndReminders {
+        fn enabled(&self) -> bool {
+            true
+        }
+        async fn claim(&self, _: i64) -> Claim {
+            Claim {
+                reminders: vec![(hotkey_engine::AccountId(1), 1)],
+                ..one_arrival()
+            }
+        }
+    }
+    #[test]
+    fn a_due_reminder_is_delivered_in_every_cycle_that_also_brings_mail() {
+        let sink = CapturingSink {
+            shown: std::cell::RefCell::new(Vec::new()),
+        };
+        let integration = DesktopIntegration::new();
+        for _ in 0..3 {
+            tauri::async_runtime::block_on(run_cycle(
+                &MailAndReminders,
+                &sink,
+                &integration,
+                &mut None,
+                0,
+            ));
+        }
+        let shown = sink.shown.borrow();
+        assert_eq!(shown.len(), 3);
+        assert!(
+            shown
+                .iter()
+                .all(|alert| alert.body == "1 new message · 1 reminder due")
+        );
+    }
     /// Alerts are off when a cycle begins and on again by the time its claim returns.
     struct SwitchedOnDuringClaim {
         reads: Cell<u32>,
