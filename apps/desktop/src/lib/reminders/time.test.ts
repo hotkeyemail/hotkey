@@ -132,3 +132,9 @@ describe("reminder urgency", () => {
     expect(reminderUrgency(at(2026, 11, 26, 9), now)).toBe("later");
   });
 });
+
+describe("a clock time that has passed today", () => {
+  it("moves to tomorrow and keeps its minutes", () => {
+    expect(parseReminderText("3:30pm", at(2026, 11, 25, 16))).toEqual(at(2026, 11, 26, 15, 30));
+  });
+});

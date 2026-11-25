@@ -15,7 +15,8 @@ const titles = {
   shortcuts: "Keyboard shortcuts",
 };
 export function Dialogs() {
-  const { overlay, accountIconTarget, palettePage, setOverlay } = useUiPreferences();
+  const { overlay, accountIconTarget, palettePage, closePalettePage, setOverlay } =
+    useUiPreferences();
   const queryClient = useQueryClient();
   const { accounts } = useAccounts();
   if (overlay === "compose") {
@@ -53,7 +54,7 @@ export function Dialogs() {
           <RemindMenu
             onRemind={palettePage.onRemind}
             onClear={palettePage.onClear}
-            onClose={() => setOverlay(null)}
+            onClose={() => closePalettePage(palettePage)}
           />
         ) : (
           <CommandMenu />

@@ -48,6 +48,7 @@ type UiPreferences = {
   accountIconTarget: number | null;
   palettePage: PalettePage | null;
   openPalettePage: (page: PalettePage) => void;
+  closePalettePage: (page: PalettePage) => void;
   openAccountIconPicker: (target: number) => void;
   setOverlay: (overlay: Overlay) => void;
 };
@@ -69,6 +70,13 @@ export function UiPreferencesProvider({ children }: { children: ReactNode }) {
   }>({ overlay: null, accountIconTarget: null, palettePage: null });
   const setOverlay = useCallback((overlay: Overlay) => {
     setDialog({ overlay, accountIconTarget: null, palettePage: null });
+  }, []);
+  const closePalettePage = useCallback((page: PalettePage) => {
+    setDialog((current) =>
+      current.palettePage === page
+        ? { overlay: null, accountIconTarget: null, palettePage: null }
+        : current,
+    );
   }, []);
   const openPalettePage = useCallback((palettePage: PalettePage) => {
     setDialog({ overlay: "commands", accountIconTarget: null, palettePage });
@@ -107,6 +115,7 @@ export function UiPreferencesProvider({ children }: { children: ReactNode }) {
         accountIconTarget,
         palettePage,
         openPalettePage,
+        closePalettePage,
         setOverlay,
         openAccountIconPicker: (accountIconTarget) =>
           setDialog({ overlay: "commands", accountIconTarget, palettePage: null }),

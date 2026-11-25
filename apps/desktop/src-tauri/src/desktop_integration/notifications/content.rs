@@ -66,6 +66,33 @@ impl Alert {
         }
     }
 
+    pub fn for_claim(arrivals: &[Arrivals], reminders: &[(AccountId, u32)]) -> Option<Self> {
+        let mail = Self::for_arrivals(arrivals);
+        let due = Self::for_reminders(reminders);
+        if mail.is_none() || due.is_none() {
+            return mail.or(due);
+        }
+        let messages = arrivals
+            .iter()
+            .fold(0_u32, |sum, found| sum.saturating_add(found.alerts.count));
+        let reminders = reminders
+            .iter()
+            .fold(0_u32, |sum, (_, count)| sum.saturating_add(*count));
+        Some(Self {
+            title: "Hotkey".to_owned(),
+            body: format!(
+                "{messages} new {} · {reminders} {} due",
+                if messages == 1 { "message" } else { "messages" },
+                if reminders == 1 {
+                    "reminder"
+                } else {
+                    "reminders"
+                },
+            ),
+            target: OpenTarget::Inbox,
+        })
+    }
+
     pub fn for_reminders(due: &[(AccountId, u32)]) -> Option<Self> {
         let due: Vec<&(AccountId, u32)> = due.iter().filter(|(_, count)| *count > 0).collect();
         let total = due
@@ -156,6 +183,21 @@ mod tests {
         assert_eq!(several.body, "3 reminders are due");
         assert_eq!(several.title, "Hotkey");
         assert_eq!(several.target, OpenTarget::Inbox);
+    }
+
+    #[test]
+    fn mail_and_due_reminders_share_one_alert_so_neither_starves_the_other() {
+        let alert =
+            Alert::for_claim(&[arrivals(1, 3, "Ada", "One")], &[(AccountId(1), 2)]).expect("alert");
+        assert_eq!(alert.body, "3 new messages · 2 reminders due");
+        assert_eq!(alert.target, OpenTarget::Inbox);
+        let single = Alert::for_claim(&[arrivals(1, 1, "Ada", "One")], &[(AccountId(1), 1)])
+            .expect("an alert");
+        assert_eq!(single.body, "1 new message · 1 reminder due");
+        assert_eq!(
+            Alert::for_claim(&[arrivals(1, 1, "Ada", "One")], &[]).map(|alert| alert.title),
+            Some("Ada".to_owned())
+        );
     }
 
     #[test]

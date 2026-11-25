@@ -58,7 +58,13 @@ function atHour(date: Date, hour: number, minute = 0): Date {
 }
 
 function addDays(date: Date, days: number): Date {
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days, date.getHours());
+  return new Date(
+    date.getFullYear(),
+    date.getMonth(),
+    date.getDate() + days,
+    date.getHours(),
+    date.getMinutes(),
+  );
 }
 
 function nextWeekday(from: Date, weekday: number, strictlyAfter: boolean): Date {

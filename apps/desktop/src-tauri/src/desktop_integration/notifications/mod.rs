@@ -120,13 +120,11 @@ impl CycleSource for EngineSource {
                 Err(_) => claim.failed = true,
             }
         }
-        if claim.arrivals.iter().all(|found| found.alerts.count == 0) {
-            let now = now_milliseconds();
-            for account in engine.accounts() {
-                match engine.claim_due_reminder_alerts(account.id, now).await {
-                    Ok(count) => claim.reminders.push((account.id, count)),
-                    Err(_) => claim.failed = true,
-                }
+        let now = now_milliseconds();
+        for account in engine.accounts() {
+            match engine.claim_due_reminder_alerts(account.id, now).await {
+                Ok(count) => claim.reminders.push((account.id, count)),
+                Err(_) => claim.failed = true,
             }
         }
         claim
@@ -166,7 +164,7 @@ async fn run_cycle(
     // The claim is already consumed, so mail that would break the interval is dropped like
     // any other consumed hint.
     let alert = within_interval(
-        Alert::for_arrivals(&claim.arrivals).or_else(|| Alert::for_reminders(&claim.reminders)),
+        Alert::for_claim(&claim.arrivals, &claim.reminders),
         *last_alert,
         Instant::now(),
     );
