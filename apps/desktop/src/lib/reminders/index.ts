@@ -9,6 +9,7 @@ import {
 } from "../tauri/generated/bindings";
 import { readCommand } from "../tauri/result";
 
+export { inboxRows } from "./rows";
 export {
   describeReminderTime,
   formatReminderTime,

@@ -31,7 +31,13 @@ import { mailboxesQuery, unifiedTitle, viewTitle } from "../../lib/mailboxes";
 import { motionAllowed } from "../../lib/motion";
 import { useLastChange } from "../../lib/organize-undo";
 import { type Arrival, chosen, neighbourhood, readerTarget } from "../../lib/reader-swap";
-import { clearReminder, remindersQuery, restoreReminder, setReminder } from "../../lib/reminders";
+import {
+  clearReminder,
+  inboxRows,
+  remindersQuery,
+  restoreReminder,
+  setReminder,
+} from "../../lib/reminders";
 import { searchQuery, unifiedSearchQuery } from "../../lib/search";
 import type { CommandId } from "../../lib/shortcuts/core";
 import { codeSuggestions, copyCode, threadSignalsQuery } from "../../lib/signals";
@@ -339,16 +345,9 @@ function Inbox({
             : undefined
       : undefined;
   const [openedEntry, setOpenedEntry] = useState<ListEntry | null>(null);
-  const retainedEntry =
-    openedEntry !== null &&
-    openedEntry.key === selectedKey &&
-    !remindedKeys.has(openedEntry.key) &&
-    !page.entries.some((entry) => entry.key === openedEntry.key)
-      ? openedEntry
-      : null;
   const entries = useMemo(
-    () => [...remindedEntries, ...(retainedEntry ? [retainedEntry] : []), ...page.entries],
-    [remindedEntries, retainedEntry, page.entries],
+    () => inboxRows(remindedEntries, openedEntry, selectedKey, page.entries),
+    [remindedEntries, openedEntry, selectedKey, page.entries],
   );
   // While an alert's request is waiting for the effect above, derive its outcome here, so the
   // render before the effect never shows the first row in place of the requested conversation.
