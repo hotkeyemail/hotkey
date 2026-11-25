@@ -19,27 +19,32 @@ export function Toaster<Data extends object>({ getActionProps }: ToasterProps<Da
     <ToastPrimitive.Portal>
       <ToastPrimitive.Viewport
         data-slot="toast-viewport"
-        className="fixed right-4 bottom-4 z-60 flex w-max max-w-[calc(100vw-2rem)] flex-col-reverse gap-2 outline-none focus-visible:ring-1 focus-visible:ring-ring"
+        className="fixed right-6 bottom-6 z-60 flex w-96 max-w-[calc(100vw-3rem)] flex-col-reverse gap-2 outline-none focus-visible:ring-1 focus-visible:ring-ring"
       >
         {toasts.map((toast) => (
           <ToastPrimitive.Root
             key={toast.id}
             toast={toast}
             data-slot="toast"
-            className="ui-popup-fade max-w-96 touch-none rounded-none border border-border bg-popover text-xs text-popover-foreground shadow-md outline-none focus-visible:ring-1 focus-visible:ring-ring data-limited:hidden data-swiping:translate-x-(--toast-swipe-movement-x) data-swiping:translate-y-(--toast-swipe-movement-y)"
+            className="ui-popup-fade touch-none rounded-none border border-background/20 bg-foreground text-sm text-background shadow-xl outline-none focus-visible:ring-1 focus-visible:ring-ring data-limited:hidden data-swiping:translate-x-(--toast-swipe-movement-x) data-swiping:translate-y-(--toast-swipe-movement-y)"
           >
-            <ToastPrimitive.Content className="flex items-center gap-2 p-2.5">
-              <div className="min-w-0 flex-1 wrap-break-word">
-                <ToastPrimitive.Title className="font-medium" />
-                {toast.description && (
-                  <ToastPrimitive.Description className="text-muted-foreground" />
-                )}
+            <ToastPrimitive.Content className="flex flex-wrap items-center gap-3 p-4">
+              <div className="min-w-0 flex-1 basis-32 wrap-break-word">
+                <ToastPrimitive.Title className="font-semibold" />
+                {toast.description && <ToastPrimitive.Description className="text-background/75" />}
               </div>
               <ToastPrimitive.Action
                 {...getActionProps?.(toast)}
-                render={<Button variant="outline" size="xs" />}
+                render={<Button variant="secondary" />}
               />
-              <ToastPrimitive.Close render={<Button variant="ghost" size="xs" />}>
+              <ToastPrimitive.Close
+                render={
+                  <Button
+                    variant="ghost"
+                    className="text-background hover:bg-background/15 hover:text-background dark:hover:bg-background/15"
+                  />
+                }
+              >
                 Dismiss
               </ToastPrimitive.Close>
             </ToastPrimitive.Content>
