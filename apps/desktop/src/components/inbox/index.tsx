@@ -516,27 +516,36 @@ function Inbox({
       setActionError(describeError(error));
       return false;
     }
+    const uncertain = outcome.interrupted?.uncertain ?? [];
     const unsent = outcome.interrupted?.unsent ?? [];
     const [firstFailure] = outcome.failed;
+    const problems: string[] = [];
     if (outcome.interrupted) {
-      setActionError(
-        `${unsent.length} of ${targets.length} conversations were not changed. ${describeError(outcome.interrupted.error)}`,
+      const unsentNote = unsent.length > 0 ? ` and ${unsent.length} were not sent` : "";
+      problems.push(
+        `${uncertain.length} conversations may not have changed because their request failed${unsentNote}. ${describeError(outcome.interrupted.error)}`,
       );
-    } else if (firstFailure) {
-      setActionError(
-        `${outcome.failed.length} of ${targets.length} conversations could not be changed. ${describeCommandError(firstFailure.error)}`,
+    }
+    if (firstFailure) {
+      problems.push(
+        `${outcome.failed.length} conversations could not be changed. ${describeCommandError(firstFailure.error)}`,
       );
+    }
+    if (problems.length > 0) {
+      setActionError(problems.join(" "));
     }
     const cursorKey = selected?.key ?? null;
     if (outcome.undo.length > 0) {
       setLastChange({
-        summary: `${summary} (${targets.length - outcome.failed.length - unsent.length} conversations)`,
+        summary: `${summary} (${targets.length - outcome.failed.length - uncertain.length - unsent.length} conversations)`,
         undo: outcome.undo,
         threadKey: cursorKey ?? targets[0].key,
       });
     }
     const failedKeys = new Set(
-      [...outcome.failed, ...unsent].map((thread) => threadKey(thread.accountId, thread.threadId)),
+      [...outcome.failed, ...uncertain, ...unsent].map((thread) =>
+        threadKey(thread.accountId, thread.threadId),
+      ),
     );
     const removed = leavesView(change) ? chosenKeys.filter((key) => !failedKeys.has(key)) : [];
     const landing =

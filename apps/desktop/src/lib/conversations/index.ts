@@ -347,7 +347,7 @@ export type OrganizeThreadsRequest = {
 };
 
 export type OrganizedThreads = OrganizeThreadsOutcome & {
-  interrupted: { error: unknown; unsent: ThreadRef[] } | null;
+  interrupted: { error: unknown; uncertain: ThreadRef[]; unsent: ThreadRef[] } | null;
 };
 
 export function inBatches<T>(items: readonly T[], size = MAX_BATCH_THREADS): T[][] {
@@ -372,7 +372,7 @@ export async function organizeInBatches(
       if (index === 0) {
         throw error;
       }
-      result.interrupted = { error, unsent: batches.slice(index).flat() };
+      result.interrupted = { error, uncertain: threads, unsent: batches.slice(index + 1).flat() };
       return result;
     }
     result.undo.push(...outcome.undo);

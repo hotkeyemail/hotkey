@@ -446,7 +446,7 @@ test("the outcomes of every request are joined into one", async () => {
   expect(outcome.interrupted).toBeNull();
 });
 
-test("a request that fails after others were recorded keeps their undo and names what was not sent", async () => {
+test("a request that fails after others were recorded keeps their undo and separates its unknown outcome from what was not sent", async () => {
   let calls = 0;
   const outcome = await organizeInBatches(
     async ({ threads }) => {
@@ -454,13 +454,20 @@ test("a request that fails after others were recorded keeps their undo and names
       if (calls === 2) {
         throw new Error("transport");
       }
-      return { undo: [undoFor(threads[0].threadId)], failed: [] };
+      return {
+        undo: [undoFor(threads[0].threadId)],
+        failed: [
+          { accountId: 1, threadId: threads[0].threadId, error: { kind: "messageNotFound" } },
+        ],
+      };
     },
     { threads: threadRefs(MAX_BATCH_THREADS * 2 + 5), change: archive },
   );
 
   expect(outcome.undo).toHaveLength(1);
-  expect(outcome.interrupted?.unsent).toHaveLength(MAX_BATCH_THREADS + 5);
+  expect(outcome.failed).toHaveLength(1);
+  expect(outcome.interrupted?.uncertain).toHaveLength(MAX_BATCH_THREADS);
+  expect(outcome.interrupted?.unsent).toHaveLength(5);
   expect(outcome.interrupted?.error).toBeInstanceOf(Error);
 });
 
