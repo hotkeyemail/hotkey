@@ -2,12 +2,25 @@ import { Toast as ToastPrimitive } from "@base-ui/react/toast";
 import type { ComponentProps, ComponentPropsWithoutRef, ReactElement, ReactNode } from "react";
 import { cn } from "../../lib";
 import { Button } from "../button";
+import { Kbd } from "../kbd";
 
 export const createToastManager = ToastPrimitive.createToastManager;
 
 export const ToastProvider = ToastPrimitive.Provider;
 
 export const ToastTitle = ToastPrimitive.Title;
+
+/** The key that does what the surrounding button does. Hidden from the button's name. */
+export function ToastKey({ children }: { children?: string }) {
+  if (!children) {
+    return null;
+  }
+  return (
+    <Kbd aria-hidden className="border-0 bg-current/15 text-current">
+      {children}
+    </Kbd>
+  );
+}
 
 const surface =
   "pointer-events-auto shrink-0 rounded-none border border-background/20 bg-foreground text-sm text-background shadow-xl";
@@ -67,6 +80,10 @@ type ToasterProps<Data extends object> = {
   renderIcon?: (toast: ToastObject<Data>) => ReactNode;
   /** Replaces the title, description and action of a toast that keeps itself up to date. */
   renderContent?: (toast: ToastObject<Data>) => ReactNode;
+  getActionKey?: (toast: ToastObject<Data>) => string | undefined;
+  /** The keyboard command that dismisses the newest toast, shown on that toast. */
+  dismissKey?: string;
+  canKeyDismiss?: (toast: ToastObject<Data>) => boolean;
   children?: ReactNode;
 };
 
@@ -75,10 +92,16 @@ export function Toaster<Data extends object>({
   isHidden,
   renderIcon,
   renderContent,
+  getActionKey,
+  dismissKey,
+  canKeyDismiss,
   children,
 }: ToasterProps<Data>): ReactElement {
   const { toasts } = ToastPrimitive.useToastManager<Data>();
   const shown = isHidden ? toasts.filter((toast) => !isHidden(toast)) : toasts;
+  const keyTarget = shown.find(
+    (toast) => toast.transitionStatus !== "ending" && (canKeyDismiss?.(toast) ?? true),
+  );
 
   return (
     <ToastPrimitive.Portal>
@@ -107,7 +130,12 @@ export function Toaster<Data extends object>({
                   </ToastBody>
                   <ToastPrimitive.Action
                     {...getActionProps?.(toast)}
-                    render={<Button variant="secondary" />}
+                    render={({ children: label, ...props }) => (
+                      <Button variant="secondary" {...props}>
+                        {label}
+                        <ToastKey>{getActionKey?.(toast)}</ToastKey>
+                      </Button>
+                    )}
                   />
                 </>
               )}
@@ -120,6 +148,7 @@ export function Toaster<Data extends object>({
                 }
               >
                 Dismiss
+                <ToastKey>{toast === keyTarget ? dismissKey : undefined}</ToastKey>
               </ToastPrimitive.Close>
             </ToastPrimitive.Content>
           </ToastPrimitive.Root>

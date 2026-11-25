@@ -41,6 +41,10 @@ Button, Input and Label were refreshed from these snapshots on 2026-11-23, repla
 adapted versions; Checkbox draws its check with the local `CheckIcon` instead of the registry's
 icon placeholder.
 
+Kbd was added on 2026-11-25 from kbd.json in the same registry style (SHA-256
+`c394295f403879183ddc8de5107756f04472c95033a49a059e96977f883c6879`), keeping `Kbd` only, with
+local imports. It adds no dependency.
+
 `components.json` configures the pinned shadcn 4.23.0 CLI for the base-lyra style, so further
 components arrive with `bunx --no-install shadcn add <name>` and are then adapted to the
 local folder layout and relative imports. `shadcn init` cannot detect a framework in this

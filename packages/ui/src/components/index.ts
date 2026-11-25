@@ -14,6 +14,7 @@ export { Dialog, type DialogProps } from "./dialog";
 export * from "./dropdown-menu";
 export * from "./editable";
 export { Input } from "./input";
+export { Kbd } from "./kbd";
 export { Label } from "./label";
 export { Notice } from "./notice";
 export * from "./popover";
@@ -26,6 +27,7 @@ export {
   ToastBody,
   ToastCard,
   Toaster,
+  ToastKey,
   ToastProvider,
   ToastTitle,
 } from "./toast";
