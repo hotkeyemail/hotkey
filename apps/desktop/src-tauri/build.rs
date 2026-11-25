@@ -52,6 +52,7 @@ fn main() {
             "thread_signals",
             "copy_sensitive_text",
             "organize_thread",
+            "organize_threads",
             "unread_counts",
             "message",
             "request_message_body",

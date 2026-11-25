@@ -366,3 +366,16 @@ The pure editing logic and its tests live in `src/lib/markdown-editor`.
 - The editor's own keymap binds only text-editing keys (arrows, Enter, Backspace,
   history, select all). It leaves Tab and `Mod+Enter` unbound so focus navigation and
   send keep working.
+
+## Selecting conversations
+
+`toggleSelect` (`x`) starts or ends select mode; `extendNext` and `extendPrevious`
+(`Shift+j`/`Shift+k`, `Shift+ArrowDown`/`Shift+ArrowUp`) enter it and extend the range in
+one step; `selectAll` (`Mod+a`) selects every loaded conversation. They are shared by every
+preset. All but `selectAll` apply in the list and the reader; `selectAll` applies only with focus
+in the list, so `Mod+a` still selects the text of an open email. Shifted letters follow the produced-character
+rule above, so the Shift bindings depend on the keyboard layout. `Mod+a` is an exception to
+the reserved native-editing keys, safe because inbox commands never resolve in editable
+fields. Escape leaves select mode through a handler on the list, not a command, because
+Escape stays reserved. The commands extend the schema without a version change. See the
+[decision](decisions.md#selecting-several-conversations--2026-11-25).

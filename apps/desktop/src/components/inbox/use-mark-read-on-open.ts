@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { type ListEntry, useOrganizeThread } from "../../lib/conversations";
 
 /**
@@ -17,13 +17,19 @@ const OPEN_DELAY_MS = 1000;
  * took. A failure is ignored, because the conversation simply stays unread and the change
  * is reported by the attention indicator if it was recorded and then rejected.
  */
-export function useMarkReadOnOpen(entry: ListEntry | undefined, canOrganize: boolean): void {
+export function useMarkReadOnOpen(
+  entry: ListEntry | undefined,
+  canOrganize: boolean,
+): { keepUnread: (key: string) => void } {
   const { mutate: organize } = useOrganizeThread();
   const alreadyMarked = useRef(new Set<string>());
   const key = entry?.key;
   const accountId = entry?.accountId;
   const threadId = entry?.message.threadId;
   const unread = (entry?.unreadCount ?? 0) > 0;
+  const keepUnread = useCallback((unreadKey: string) => {
+    alreadyMarked.current.add(unreadKey);
+  }, []);
 
   useEffect(() => {
     if (
@@ -39,9 +45,13 @@ export function useMarkReadOnOpen(entry: ListEntry | undefined, canOrganize: boo
       return;
     }
     const timer = setTimeout(() => {
+      if (alreadyMarked.current.has(key)) {
+        return;
+      }
       alreadyMarked.current.add(key);
       organize({ accountId, threadId, change: { kind: "setUnread", unread: false } });
     }, OPEN_DELAY_MS);
     return () => clearTimeout(timer);
   }, [accountId, canOrganize, key, organize, threadId, unread]);
+  return { keepUnread };
 }

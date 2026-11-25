@@ -13,13 +13,17 @@ mock.module("@tauri-apps/api/core", () => ({
   },
 }));
 const { createQueryClient } = await import("../query");
+const { DesktopRequestError, DesktopTransportError } = await import("../error");
 const { mailKeys } = await import("../mail");
 const {
   conversationListQuery,
   conversationPageQuery,
   expansionFor,
+  inBatches,
   listingFromPages,
   listingFromSearch,
+  MAX_BATCH_THREADS,
+  organizeInBatches,
   organizeThreadMutation,
   threadKey,
   threadQuery,
@@ -401,4 +405,111 @@ test("a list is cached under its account or the unified key, so change events re
   expect(queryClient.getQueryState(unified.queryKey)?.isInvalidated).toBe(false);
   await queryClient.invalidateQueries({ queryKey: mailKeys.unified, refetchType: "none" });
   expect(queryClient.getQueryState(unified.queryKey)?.isInvalidated).toBe(true);
+});
+
+const threadRefs = (count: number) =>
+  Array.from({ length: count }, (_, index) => ({ accountId: 1, threadId: index + 1 }));
+const archive = { kind: "move", folder: "archive" } as const;
+const undoFor = (threadId: number) =>
+  ({
+    accountId: 1,
+    messageId: threadId,
+    change: { kind: "undo", operationId: `op-${threadId}` },
+  }) as never;
+
+test("a selection beyond the command limit is split into requests of at most the limit", () => {
+  const batches = inBatches(threadRefs(MAX_BATCH_THREADS * 2 + 1));
+
+  expect(batches.map((batch) => batch.length)).toEqual([MAX_BATCH_THREADS, MAX_BATCH_THREADS, 1]);
+  expect(inBatches([])).toEqual([]);
+});
+
+test("the outcomes of every request are joined into one", async () => {
+  const sent: number[] = [];
+  const outcome = await organizeInBatches(
+    async ({ threads }) => {
+      sent.push(threads.length);
+      const first = threads[0].threadId;
+      return {
+        undo: [undoFor(first)],
+        failed:
+          first === 1
+            ? [{ accountId: 1, threadId: first, error: { kind: "messageNotFound" } }]
+            : [],
+      };
+    },
+    { threads: threadRefs(MAX_BATCH_THREADS + 3), change: archive },
+  );
+
+  expect(sent).toEqual([MAX_BATCH_THREADS, 3]);
+  expect(outcome.undo).toHaveLength(2);
+  expect(outcome.failed).toHaveLength(1);
+  expect(outcome.interrupted).toBeNull();
+});
+
+test("a request that fails after others were recorded keeps their undo and separates its unknown outcome from what was not sent", async () => {
+  let calls = 0;
+  const outcome = await organizeInBatches(
+    async ({ threads }) => {
+      calls += 1;
+      if (calls === 2) {
+        throw new DesktopTransportError("transport");
+      }
+      return {
+        undo: [undoFor(threads[0].threadId)],
+        failed: [
+          { accountId: 1, threadId: threads[0].threadId, error: { kind: "messageNotFound" } },
+        ],
+      };
+    },
+    { threads: threadRefs(MAX_BATCH_THREADS * 2 + 5), change: archive },
+  );
+
+  expect(outcome.undo).toHaveLength(1);
+  expect(outcome.failed).toHaveLength(1);
+  expect(outcome.interrupted?.uncertain).toHaveLength(MAX_BATCH_THREADS);
+  expect(outcome.interrupted?.unsent).toHaveLength(5);
+  expect(outcome.interrupted?.error).toBeInstanceOf(DesktopTransportError);
+});
+
+test("a first request rejected with a typed failure changed nothing and fails as usual", async () => {
+  await expect(
+    organizeInBatches(
+      async () => {
+        throw new DesktopRequestError("refused", "invalidBatch");
+      },
+      { threads: threadRefs(3), change: archive },
+    ),
+  ).rejects.toThrow("refused");
+});
+
+test("a first request lost in transport has an unknown outcome and the later ones were not sent", async () => {
+  const outcome = await organizeInBatches(
+    async () => {
+      throw new DesktopTransportError("transport");
+    },
+    { threads: threadRefs(MAX_BATCH_THREADS + 4), change: archive },
+  );
+
+  expect(outcome.undo).toEqual([]);
+  expect(outcome.interrupted?.uncertain).toHaveLength(MAX_BATCH_THREADS);
+  expect(outcome.interrupted?.unsent).toHaveLength(4);
+});
+
+test("a later request rejected with a typed failure was not applied, nor were the ones after it", async () => {
+  let calls = 0;
+  const outcome = await organizeInBatches(
+    async ({ threads }) => {
+      calls += 1;
+      if (calls === 2) {
+        throw new DesktopRequestError("refused", "organizeUnavailable");
+      }
+      return { undo: [undoFor(threads[0].threadId)], failed: [] };
+    },
+    { threads: threadRefs(MAX_BATCH_THREADS * 2 + 5), change: archive },
+  );
+
+  expect(outcome.undo).toHaveLength(1);
+  expect(outcome.interrupted?.uncertain).toEqual([]);
+  expect(outcome.interrupted?.unsent).toHaveLength(MAX_BATCH_THREADS + 5);
 });

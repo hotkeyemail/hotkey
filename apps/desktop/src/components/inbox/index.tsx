@@ -10,13 +10,15 @@ import {
   type ListScope,
   listingFromSearch,
   listingFromUnifiedSearch,
+  type OrganizedThreads,
   threadKey,
   type UnifiedRole,
   unifiedScope,
   useConversationList,
   useOrganizeThread,
+  useOrganizeThreads,
 } from "../../lib/conversations";
-import { describeError } from "../../lib/error";
+import { describeCommandError, describeError } from "../../lib/error";
 import { createAndMoveFolder, useCreateFolder } from "../../lib/folder-actions";
 import {
   categoryTitles,
@@ -25,10 +27,25 @@ import {
   starColorOf,
   starColors,
 } from "../../lib/folders";
+import {
+  afterFocus,
+  allHave,
+  collapsed,
+  extendTo,
+  isSelecting,
+  keysKeptUnread,
+  type ListSelection,
+  landingAfterRemoval,
+  selectAll,
+  selectedKeys as selectedKeysOf,
+  toggleKey,
+  toggleMode,
+  unselected,
+} from "../../lib/list-selection";
 import { useAccounts, useOrganizeMessage } from "../../lib/mail";
 import { mailboxesQuery, unifiedTitle, viewTitle } from "../../lib/mailboxes";
 import { motionAllowed } from "../../lib/motion";
-import { useLastChange } from "../../lib/organize-undo";
+import { settleUndo, useLastChange } from "../../lib/organize-undo";
 import { type Arrival, chosen, neighbourhood, readerTarget } from "../../lib/reader-swap";
 import { searchQuery, unifiedSearchQuery } from "../../lib/search";
 import type { CommandId } from "../../lib/shortcuts/core";
@@ -45,10 +62,11 @@ import { ResizeHandle } from "../resize-handle";
 import { useShortcuts } from "../shortcuts/provider";
 import { useUiPreferences } from "../ui-preferences";
 import { clampListWidth, DEFAULT_LIST_WIDTH, MAX_LIST_WIDTH, MIN_LIST_WIDTH } from "./list-width";
-import { Mailbox } from "./mailbox";
+import { Mailbox, type RowModifiers } from "./mailbox";
 import { arrivalAfter, type ListMove, rowAfterMove } from "./presentation";
 import { MessageReader } from "./reader";
 import { scrollRowIntoView } from "./scroll";
+import { SelectionSummary } from "./selection-summary";
 import { MailboxUnavailable } from "./unavailable";
 import { useMarkReadOnOpen } from "./use-mark-read-on-open";
 import { usePrefetchSenderLogos } from "./use-prefetch-sender-logos";
@@ -146,7 +164,17 @@ function viewedMoveFolder(
   return mailboxId === undefined ? "inbox" : mailboxId === spamMailboxId && "spam";
 }
 
-const listMoves: ReadonlySet<CommandId> = new Set(["listTop", "next", "previous", "first", "last"]);
+const listMoves: ReadonlySet<CommandId> = new Set([
+  "listTop",
+  "next",
+  "previous",
+  "first",
+  "last",
+  "toggleSelect",
+  "extendNext",
+  "extendPrevious",
+  "selectAll",
+]);
 
 /** A selection that matches no row, for when a requested conversation is not listed. */
 const NO_CONVERSATION = "none";
@@ -246,14 +274,22 @@ function Inbox({
   const loadError = inbox.isError && !loadedListing ? describeError(inbox.error) : "";
   // Conversations are selected by thread and account, which stay the same while a newer
   // message moves a conversation's row.
-  const [selection, setSelection] = useState<{ key: string | null; arrival: Arrival }>({
-    key: null,
-    arrival: chosen,
-  });
+  const viewKey = `${searchText ?? ""}/${unreadOnly}`;
+  const [selection, setSelection] = useState<{
+    key: string | null;
+    arrival: Arrival;
+    list: ListSelection;
+    view: string;
+  }>({ key: null, arrival: chosen, list: unselected, view: viewKey });
   const selectedKey = selection.key;
+  if (selection.view !== viewKey) {
+    setSelection({ ...selection, list: unselected, view: viewKey });
+  }
+  const listSelection = selection.view === viewKey ? selection.list : unselected;
   const setSelectedKey = useCallback(
-    (key: string | null) => setSelection({ key, arrival: chosen }),
-    [],
+    (key: string | null) =>
+      setSelection({ key, arrival: chosen, list: collapsed(key), view: viewKey }),
+    [viewKey],
   );
   // A clicked alert names the conversation to show. Once the list has loaded it is selected, or
   // the person is told it is no longer listed rather than shown an unrelated conversation. The
@@ -300,10 +336,18 @@ function Inbox({
   if (requestedKey !== undefined) {
     shownKey = entries.some((entry) => entry.key === requestedKey) ? requestedKey : NO_CONVERSATION;
   }
-  const selected =
+  const cursorEntry =
     shownKey === NO_CONVERSATION
       ? undefined
       : (entries.find((entry) => entry.key === shownKey) ?? entries[0]);
+  const entryKeys = useMemo(() => entries.map((entry) => entry.key), [entries]);
+  const selecting = isSelecting(listSelection);
+  const chosenKeys = selectedKeysOf(listSelection, entryKeys, cursorEntry?.key);
+  const chosenKeySet = new Set(chosenKeys);
+  const targets = entries.filter((entry) => chosenKeySet.has(entry.key));
+  const multiple = targets.length > 1;
+  const surviving = selecting && targets.length === 1 ? targets[0] : undefined;
+  const selected = surviving ?? cursorEntry;
   // Older conversations load as the list is read toward its end, by the selection (keys move
   // faster than scrolling) and by the scroll position inside the list. A failed load waits
   // for a retry instead of repeating.
@@ -363,12 +407,30 @@ function Inbox({
       ? starColorOf(entry.message.mailboxIds, starColors(mailboxesOfRow))
       : undefined;
   };
+  const subject = selecting ? targets[0] : selected;
+  const accountOf = (id: number) => accounts.find((item) => item.id === id);
+  const isStarred = (entry: ListEntry) =>
+    entry.message.starred || starColorFor(entry) !== undefined;
+  const isInSpam = (entry: ListEntry) => {
+    const spamId = accountMailboxes[rowAccounts.indexOf(entry.accountId)]?.data?.find(
+      (item) => item.role === "spam",
+    )?.id;
+    return spamId !== undefined && entry.message.mailboxIds.includes(spamId);
+  };
+  const hasSpamMailbox = (entry: ListEntry) =>
+    accountMailboxes[rowAccounts.indexOf(entry.accountId)]?.data?.some(
+      (item) => item.role === "spam",
+    ) === true;
   const organizeMutation = useOrganizeMessage();
   const organizeThread = useOrganizeThread();
+  const organizeThreads = useOrganizeThreads();
   const createFolder = useCreateFolder();
   // Not while only unread mail is listed: a conversation that left the list when it was read
   // would hand the selection to the next one, which would be read and vanish in turn.
-  useMarkReadOnOpen(selected, Boolean(account?.canOrganize) && !unreadOnly);
+  const { keepUnread } = useMarkReadOnOpen(
+    selected,
+    Boolean(account?.canOrganize) && !unreadOnly && !selecting,
+  );
   // Only the latest recorded change can be undone, and undoing it is not itself undoable.
   // Held in the query cache, not here, so it survives switching mailbox or account.
   const { lastChange, setLastChange } = useLastChange();
@@ -381,14 +443,25 @@ function Inbox({
         : `There are no messages to read in ${title}.`;
   }
   let organizeUnavailable: string | undefined;
-  if (!message) {
+  if (multiple) {
+    if (targets.some((entry) => !accountOf(entry.accountId)?.canOrganize)) {
+      organizeUnavailable = "An account of the selected conversations cannot be organized.";
+    }
+  } else if (selecting && targets.length === 0) {
+    organizeUnavailable = "None of the selected conversations is listed any more.";
+  } else if (!subject) {
     organizeUnavailable = "No conversation is selected.";
-  } else if (!account?.canOrganize) {
+  } else if (!accountOf(subject.accountId)?.canOrganize) {
     organizeUnavailable = "This account does not support organizing messages.";
   }
   // Stars are memberships of labelled mailboxes; folder accounts have no such thing yet.
   let starUnavailable = organizeUnavailable;
-  if (starUnavailable === undefined && !account?.supportsStars) {
+  if (
+    starUnavailable === undefined &&
+    !(multiple ? targets : [subject]).every(
+      (entry) => accountOf(entry?.accountId ?? -1)?.supportsStars,
+    )
+  ) {
     starUnavailable = "Stars are not available for this account yet.";
   }
 
@@ -396,8 +469,14 @@ function Inbox({
   const spamMailboxId = selectedMailboxes.find((mailbox) => mailbox.role === "spam")?.id;
   const messageInSpam = spamMailboxId !== undefined && message?.mailboxIds.includes(spamMailboxId);
   let spamUnavailable = organizeUnavailable;
-  if (spamUnavailable === undefined && spamMailboxId === undefined) {
-    spamUnavailable = "This account has no Spam mailbox.";
+  if (spamUnavailable === undefined) {
+    if (multiple) {
+      if (!targets.every(hasSpamMailbox)) {
+        spamUnavailable = "An account of the selected conversations has no Spam mailbox.";
+      }
+    } else if (spamMailboxId === undefined) {
+      spamUnavailable = "This account has no Spam mailbox.";
+    }
   }
 
   async function sendThreadChange(
@@ -414,23 +493,7 @@ function Inbox({
 
   // Changes apply to the whole conversation. Rust records one operation per message it
   // touches, and the single Undo below sends all of their undos.
-  async function organizeSelected(change: Change, summary: string): Promise<boolean> {
-    if (!selected) {
-      return false;
-    }
-    // A conversation that leaves the inbox hands the selection to its neighbor
-    // instead of letting it jump back to the top of the list.
-    const index = entries.findIndex((entry) => entry.key === selected.key);
-    const neighbor = entries[index + 1] ?? entries[index - 1];
-    const outcome = await sendThreadChange({
-      accountId: selected.accountId,
-      threadId: selected.message.threadId,
-      change,
-    });
-    if (outcome?.kind !== "recorded") {
-      return outcome?.kind === "unchanged";
-    }
-    setLastChange({ summary, undo: outcome.undo, threadKey: selected.key });
+  function leavesView(change: Change): boolean {
     const viewedFolder = viewedMoveFolder(
       unified,
       mailboxId,
@@ -439,14 +502,122 @@ function Inbox({
         mailboxes.find((item) => item.id === mailboxId)?.kind.kind === "category",
       folder !== undefined && mailboxId === undefined,
     );
-    // Moving to a label leaves the Inbox, Spam and Trash, whichever of them is on screen.
-    const leftView =
+    if (unreadOnly && change.kind === "setUnread" && !change.unread) {
+      return true;
+    }
+    return (
       viewedFolder !== false &&
       ((change.kind === "move" && change.folder !== viewedFolder) ||
-        change.kind === "moveToMailbox");
-    if (leftView && neighbor) {
-      setSelectedKey(neighbor.key);
+        change.kind === "moveToMailbox")
+    );
+  }
+
+  async function organizeSelection(change: Change, summary: string): Promise<boolean> {
+    const snapshot = selection;
+    setActionError("");
+    let outcome: OrganizedThreads;
+    try {
+      outcome = await organizeThreads.mutateAsync({
+        threads: targets.map((entry) => ({
+          accountId: entry.accountId,
+          threadId: entry.message.threadId,
+        })),
+        change,
+      });
+    } catch (error) {
+      setActionError(describeError(error));
+      return false;
     }
+    const uncertain = outcome.interrupted?.uncertain ?? [];
+    const unsent = outcome.interrupted?.unsent ?? [];
+    const [firstFailure] = outcome.failed;
+    const problems: string[] = [];
+    if (outcome.interrupted) {
+      const clauses = [];
+      if (uncertain.length > 0) {
+        clauses.push(`${uncertain.length} may not have changed because their request failed`);
+      }
+      if (unsent.length > 0) {
+        clauses.push(`${unsent.length} were not changed`);
+      }
+      problems.push(
+        `Of ${targets.length} conversations, ${clauses.join(" and ")}. ${describeError(outcome.interrupted.error)}`,
+      );
+    }
+    if (firstFailure) {
+      problems.push(
+        `${outcome.failed.length} conversations could not be changed. ${describeCommandError(firstFailure.error)}`,
+      );
+    }
+    if (problems.length > 0) {
+      setActionError(problems.join(" "));
+    }
+    const cursorKey = selected?.key ?? null;
+    if (outcome.undo.length > 0) {
+      setLastChange({
+        summary: `${summary} (${targets.length - outcome.failed.length - uncertain.length - unsent.length} conversations)`,
+        undo: outcome.undo,
+        threadKey: cursorKey ?? targets[0].key,
+      });
+    }
+    const failedKeys = new Set(
+      [...outcome.failed, ...uncertain, ...unsent].map((thread) =>
+        threadKey(thread.accountId, thread.threadId),
+      ),
+    );
+    const applied = chosenKeys.filter((key) => !failedKeys.has(key));
+    for (const key of keysKeptUnread(change, applied)) {
+      keepUnread(key);
+    }
+    const removed = leavesView(change) ? applied : [];
+    const landing =
+      removed.length > 0 ? (landingAfterRemoval(entryKeys, removed) ?? null) : cursorKey;
+    setSelection((previous) =>
+      previous === snapshot
+        ? { key: landing, arrival: chosen, list: collapsed(landing), view: viewKey }
+        : previous,
+    );
+    return true;
+  }
+
+  async function organizeSelected(change: Change, summary: string): Promise<boolean> {
+    if (multiple) {
+      return organizeSelection(change, summary);
+    }
+    if (!subject) {
+      return false;
+    }
+    // A conversation that leaves the inbox hands the selection to its neighbor
+    // instead of letting it jump back to the top of the list.
+    const index = entries.findIndex((entry) => entry.key === subject.key);
+    const neighbor = entries[index + 1] ?? entries[index - 1];
+    const snapshot = selection;
+    const outcome = await sendThreadChange({
+      accountId: subject.accountId,
+      threadId: subject.message.threadId,
+      change,
+    });
+    if (outcome === null) {
+      return false;
+    }
+    for (const key of keysKeptUnread(change, [subject.key])) {
+      keepUnread(key);
+    }
+    if (outcome.kind === "recorded") {
+      setLastChange({ summary, undo: outcome.undo, threadKey: subject.key });
+    }
+    const landing = outcome.kind === "recorded" && leavesView(change) ? neighbor?.key : undefined;
+    setSelection((previous) => {
+      if (previous !== snapshot) {
+        return previous;
+      }
+      if (landing !== undefined) {
+        return { key: landing, arrival: chosen, list: collapsed(landing), view: viewKey };
+      }
+      return isSelecting(previous.list)
+        ? { ...previous, key: subject.key, list: collapsed(subject.key) }
+        : previous;
+    });
     return true;
   }
 
@@ -455,14 +626,26 @@ function Inbox({
       return;
     }
     setActionError("");
-    const remaining = [...lastChange.undo];
-    try {
-      for (const request of lastChange.undo) {
+    const remaining: typeof lastChange.undo = [];
+    let firstError: unknown;
+    for (const request of lastChange.undo) {
+      try {
         await organizeMutation.mutateAsync(request);
-        remaining.shift();
+      } catch (error) {
+        firstError ??= error;
+        remaining.push(request);
       }
-    } catch (error) {
-      setActionError(describeError(error));
+    }
+    if (remaining.length > 0) {
+      setActionError(
+        `${remaining.length} of ${lastChange.undo.length} changes could not be undone. ${describeError(firstError)}`,
+      );
+    }
+    const settlement = settleUndo(lastChange, remaining.length);
+    if (settlement === "superseded") {
+      return;
+    }
+    if (settlement === "retry") {
       // What was not undone can still be tried again.
       setLastChange({ ...lastChange, undo: remaining });
       return;
@@ -471,8 +654,9 @@ function Inbox({
     setSelectedKey(lastChange.threadKey);
   }
 
+  const allInSpam = multiple && targets.every(isInSpam);
   const reportSpam = () => {
-    if (messageInSpam) {
+    if (multiple ? allInSpam : messageInSpam) {
       return organizeSelected({ kind: "move", folder: "inbox" }, "Marked as not spam");
     }
     return organizeSelected({ kind: "move", folder: "spam" }, "Reported as spam");
@@ -482,20 +666,21 @@ function Inbox({
   const markRead = () => organizeSelected({ kind: "setUnread", unread: false }, "Marked as read");
   const markUnread = () =>
     organizeSelected({ kind: "setUnread", unread: true }, "Marked as unread");
+  const allRead = allHave(targets.map((entry) => entry.unreadCount === 0));
   const toggleRead = () => {
-    if ((selected?.unreadCount ?? 0) > 0) {
+    if (multiple ? !allRead : (subject?.unreadCount ?? 0) > 0) {
       return markRead();
     }
     return markUnread();
   };
   const messageStarred = Boolean(
-    message && (message.starred || (selected && starColorFor(selected) !== undefined)),
+    subject && (subject.message.starred || starColorFor(subject) !== undefined),
   );
   const toggleStar = () => {
-    if (!message) {
+    if (!subject) {
       return;
     }
-    const starred = !messageStarred;
+    const starred = multiple ? !allHave(targets.map(isStarred)) : !messageStarred;
     return organizeSelected(
       { kind: "setStarred", starred },
       starred ? "Starred" : "Removed the star",
@@ -526,6 +711,37 @@ function Inbox({
       setActionError(failure);
     }
   };
+  const focusRow = (key: string) => {
+    setSelection((previous) => {
+      const list = afterFocus(previous.list, key);
+      if (list === previous.list) {
+        return previous.key === key ? previous : { ...previous, key };
+      }
+      return { key, arrival: chosen, list, view: viewKey };
+    });
+  };
+  const chooseRow = (key: string, modifiers: RowModifiers) => {
+    if (modifiers.extend) {
+      setSelection({
+        key,
+        arrival: chosen,
+        list: extendTo(listSelection, entryKeys, selected?.key, key),
+        view: viewKey,
+      });
+    } else if (modifiers.toggle) {
+      const list = toggleKey(listSelection, entryKeys, selected?.key, key);
+      const remaining = selectedKeysOf(list, entryKeys, key);
+      const cursor = remaining.includes(key) ? key : (remaining[0] ?? key);
+      setSelection({
+        key: cursor,
+        arrival: chosen,
+        list: isSelecting(list) ? list : collapsed(cursor),
+        view: viewKey,
+      });
+    } else {
+      setSelectedKey(key);
+    }
+  };
   useEffect(() => {
     // Focusing a row would scroll it into view with an instant jump, so focus without scrolling
     // and animate the scroll ourselves.
@@ -538,18 +754,23 @@ function Inbox({
       row.focus({ preventScroll: true });
       scrollRowIntoView(list, row, motionAllowed());
     };
-    const move = (id: ListMove) => {
-      const target = rowAfterMove(
-        entries.map((entry) => entry.key),
-        selected?.key,
-        id,
-      );
+    const move = (id: ListMove, extend = selecting) => {
+      const target = rowAfterMove(entryKeys, selected?.key, id);
       if (target === undefined) {
         return;
       }
-      setSelection({ key: target, arrival: arrivalAfter(id) });
+      setSelection({
+        key: target,
+        arrival: arrivalAfter(id),
+        list: extend
+          ? extendTo(listSelection, entryKeys, selected?.key, target)
+          : collapsed(target),
+        view: viewKey,
+      });
       revealMessageRow(target);
     };
+    const changeSelection = (list: ListSelection) =>
+      setSelection({ ...selection, key: selected?.key ?? selection.key, list, view: viewKey });
     // Moving through the list needs rows, not a selection; replying needs a message.
     const listUnavailable = (id: CommandId): string | undefined => {
       if (id === "search") {
@@ -557,6 +778,9 @@ function Inbox({
       }
       if (listMoves.has(id)) {
         return entries.length === 0 ? "There are no conversations." : undefined;
+      }
+      if (multiple && (id === "reply" || id === "replyAll" || id === "forward")) {
+        return "Several conversations are selected.";
       }
       return message ? undefined : "No message is selected.";
     };
@@ -576,6 +800,10 @@ function Inbox({
       ["previous", () => move("previous")],
       ["first", () => move("first")],
       ["last", () => move("last")],
+      ["toggleSelect", () => changeSelection(toggleMode(listSelection, selected?.key))],
+      ["extendNext", () => move("next", true)],
+      ["extendPrevious", () => move("previous", true)],
+      ["selectAll", () => changeSelection(selectAll(listSelection, entryKeys, selected?.key))],
       ["reply", () => reply("reply")],
       ["replyAll", () => reply("all")],
       ["forward", () => reply("forward")],
@@ -587,11 +815,13 @@ function Inbox({
       ["markRead", () => void markRead()],
       ["markUnread", () => void markUnread()],
     ];
-    const unreadSelected = (selected?.unreadCount ?? 0) > 0;
+    const unreadSelected = multiple ? !allRead : (subject?.unreadCount ?? 0) > 0;
+    const starredSelected = multiple ? allHave(targets.map(isStarred)) : messageStarred;
+    const inSpamSelected = multiple ? allInSpam : messageInSpam;
     const stateTitles: Partial<Record<CommandId, string>> = {
       toggleRead: unreadSelected ? "Mark as read" : "Mark as unread",
-      star: messageStarred ? "Unstar" : "Star",
-      spam: messageInSpam ? "Not spam" : "Report spam",
+      star: starredSelected ? "Unstar" : "Star",
+      spam: inSpamSelected ? "Not spam" : "Report spam",
     };
     const spamEntries: [CommandId, () => void][] = [["spam", () => void reportSpam()]];
     const starEntries: [CommandId, () => void][] = [["star", () => void toggleStar()]];
@@ -635,6 +865,14 @@ function Inbox({
       ref={setWorkspace}
       className="workspace"
       style={{ "--list-width": `${listWidth}px` } as CSSProperties}
+      onKeyDown={(event) => {
+        const editing =
+          event.target instanceof HTMLElement && event.target.closest("input,textarea,select");
+        if (event.key === "Escape" && selecting && !event.defaultPrevented && !editing) {
+          event.preventDefault();
+          setSelectedKey(selected?.key ?? null);
+        }
+      }}
     >
       {actionError && <p role="alert">{actionError}</p>}
       {refreshError && (
@@ -685,6 +923,8 @@ function Inbox({
         account={merged ? { label: "All accounts" } : account}
         entries={entries}
         selected={selected}
+        selectedKeys={chosenKeySet}
+        selecting={selecting}
         accountLabelFor={accountLabelFor}
         accountAppearanceFor={accountAppearanceFor}
         starColorFor={starColorFor}
@@ -697,31 +937,48 @@ function Inbox({
         unreadOnly={unreadOnly}
         loadOlder={loadOlder}
         showMoreResults={() => setSearchPages({ key: searchKey, pages: shownSearchPages + 1 })}
-        setSelectedKey={setSelectedKey}
+        focusRow={focusRow}
+        chooseRow={chooseRow}
         searchRef={searchRef}
       />
-      <MessageReader
-        message={message}
-        neighbours={neighbours}
-        stepping={arrival.kind === "stepped"}
-        accountId={selectedAccountId}
-        emptyMessage={readerEmptyMessage}
-        organizeUnavailable={organizeUnavailable}
-        starUnavailable={starUnavailable}
-        folders={folders}
-        starColor={selected ? starColorFor(selected) : undefined}
-        organizing={organizeThread.isPending || organizeMutation.isPending}
-        archive={() => void archive()}
-        trash={() => void trash()}
-        reportSpam={() => void reportSpam()}
-        inSpam={Boolean(messageInSpam)}
-        spamUnavailable={spamUnavailable}
-        createFolder={createFolderFor}
-        toggleStar={() => void toggleStar()}
-        moveToFolder={moveToFolder}
-        reply={(mode) => void reply(mode)}
-        openCommands={() => ui.setOverlay("commands")}
-      />
+      {multiple ? (
+        <SelectionSummary
+          count={targets.length}
+          organizeUnavailable={organizeUnavailable}
+          spamUnavailable={spamUnavailable}
+          organizing={organizeThreads.isPending}
+          allRead={allRead}
+          allInSpam={allInSpam}
+          archive={() => void archive()}
+          trash={() => void trash()}
+          reportSpam={() => void reportSpam()}
+          toggleRead={() => void toggleRead()}
+          clear={() => setSelectedKey(selected?.key ?? null)}
+        />
+      ) : (
+        <MessageReader
+          message={message}
+          neighbours={neighbours}
+          stepping={arrival.kind === "stepped"}
+          accountId={selectedAccountId}
+          emptyMessage={readerEmptyMessage}
+          organizeUnavailable={organizeUnavailable}
+          starUnavailable={starUnavailable}
+          folders={folders}
+          starColor={selected ? starColorFor(selected) : undefined}
+          organizing={organizeThread.isPending || organizeMutation.isPending}
+          archive={() => void archive()}
+          trash={() => void trash()}
+          reportSpam={() => void reportSpam()}
+          inSpam={Boolean(messageInSpam)}
+          spamUnavailable={spamUnavailable}
+          createFolder={createFolderFor}
+          toggleStar={() => void toggleStar()}
+          moveToFolder={moveToFolder}
+          reply={(mode) => void reply(mode)}
+          openCommands={() => ui.setOverlay("commands")}
+        />
+      )}
     </main>
   );
 }

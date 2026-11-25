@@ -8,7 +8,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useMemo } from "react";
-import { describeCommandError } from "../error";
+import { DesktopTransportError, describeCommandError } from "../error";
 import type { FolderCategory } from "../folders";
 import {
   INBOX_PAGE_SIZE,
@@ -26,6 +26,7 @@ import {
   type MailCoverage,
   type Message,
   type OrganizeThreadOutcome,
+  type OrganizeThreadsOutcome,
   type PagePosition,
 } from "../tauri/generated/bindings";
 import { readCommand } from "../tauri/result";
@@ -334,6 +335,80 @@ export function organizeThreadMutation(
         queryClient.invalidateQueries({ queryKey: mailKeys.unified }),
       ]),
   };
+}
+
+export const MAX_BATCH_THREADS = 500;
+
+export type ThreadRef = { accountId: number; threadId: number };
+
+export type OrganizeThreadsRequest = {
+  threads: ThreadRef[];
+  change: Change;
+};
+
+export type OrganizedThreads = OrganizeThreadsOutcome & {
+  interrupted: { error: unknown; uncertain: ThreadRef[]; unsent: ThreadRef[] } | null;
+};
+
+export function inBatches<T>(items: readonly T[], size = MAX_BATCH_THREADS): T[][] {
+  const batches: T[][] = [];
+  for (let start = 0; start < items.length; start += size) {
+    batches.push(items.slice(start, start + size));
+  }
+  return batches;
+}
+
+export async function organizeInBatches(
+  send: (request: OrganizeThreadsRequest) => Promise<OrganizeThreadsOutcome>,
+  request: OrganizeThreadsRequest,
+): Promise<OrganizedThreads> {
+  const result: OrganizedThreads = { undo: [], failed: [], interrupted: null };
+  const batches = inBatches(request.threads);
+  for (const [index, threads] of batches.entries()) {
+    let outcome: OrganizeThreadsOutcome;
+    try {
+      outcome = await send({ threads, change: request.change });
+    } catch (error) {
+      const lost = error instanceof DesktopTransportError;
+      if (!lost && index === 0) {
+        throw error;
+      }
+      result.interrupted = {
+        error,
+        uncertain: lost ? threads : [],
+        unsent: [...(lost ? [] : threads), ...batches.slice(index + 1).flat()],
+      };
+      return result;
+    }
+    result.undo.push(...outcome.undo);
+    result.failed.push(...outcome.failed);
+  }
+  return result;
+}
+
+export function organizeThreadsMutation(
+  queryClient: QueryClient,
+): MutationOptions<OrganizedThreads, Error, OrganizeThreadsRequest> {
+  return {
+    mutationFn: (request) =>
+      organizeInBatches(
+        (batch) => readCommand(commands.organizeThreads(batch), describeCommandError),
+        request,
+      ),
+    scope: organizeMutationScope,
+    onSettled: (_outcome, _error, request) =>
+      Promise.all([
+        ...[...new Set(request.threads.map((thread) => thread.accountId))].map((accountId) =>
+          queryClient.invalidateQueries({ queryKey: mailKeys.account(accountId) }),
+        ),
+        queryClient.invalidateQueries({ queryKey: mailKeys.unified }),
+      ]),
+  };
+}
+
+export function useOrganizeThreads() {
+  const queryClient = useQueryClient();
+  return useMutation(organizeThreadsMutation(queryClient));
 }
 
 /** Archive, trash, read, star and label changes applied to a whole conversation. */

@@ -135,6 +135,34 @@ export const catalog: Command[] = [
   { id: "previous", title: "Previous message", contexts: ["inbox"], repeat: true },
   { id: "first", title: "First message", contexts: ["list"], repeat: true },
   { id: "last", title: "Last message", contexts: ["list"], repeat: true },
+  {
+    id: "toggleSelect",
+    title: "Select several conversations",
+    aliases: ["select", "multiple", "bulk"],
+    contexts: ["inbox"],
+    repeat: false,
+  },
+  {
+    id: "extendNext",
+    title: "Extend selection to next",
+    contexts: ["inbox"],
+    repeat: true,
+    hideFromPalette: true,
+  },
+  {
+    id: "extendPrevious",
+    title: "Extend selection to previous",
+    contexts: ["inbox"],
+    repeat: true,
+    hideFromPalette: true,
+  },
+  {
+    id: "selectAll",
+    title: "Select all conversations",
+    aliases: ["select every"],
+    contexts: ["list"],
+    repeat: false,
+  },
   { id: "reply", title: "Reply", contexts: ["inbox"], repeat: false },
   { id: "replyAll", title: "Reply all", contexts: ["reader"], repeat: false },
   { id: "forward", title: "Forward", contexts: ["inbox"], repeat: false },
@@ -228,6 +256,10 @@ const common: Partial<Record<CommandId, string[]>> = {
   shortcuts: ["?"],
   first: ["Home"],
   last: ["End"],
+  toggleSelect: ["x"],
+  extendNext: ["Shift+j", "Shift+ArrowDown"],
+  extendPrevious: ["Shift+k", "Shift+ArrowUp"],
+  selectAll: ["Mod+a"],
   send: ["Mod+Enter"],
   syncNow: ["Mod+Shift+s"],
   switchAccount: ["Mod+Shift+o"],
@@ -363,8 +395,20 @@ const listNavigationKeys = new Set([
   "PageDown",
   "PageUp",
 ]);
+function isSelectionExtension(command: Command, stroke: string): boolean {
+  return (
+    (command.id === "extendNext" || command.id === "extendPrevious") &&
+    stroke.startsWith("Shift+") &&
+    stroke.split("+").length === 2
+  );
+}
 function isMessageNavigation(command: Command): boolean {
-  return command.id === "next" || command.id === "previous";
+  return (
+    command.id === "next" ||
+    command.id === "previous" ||
+    command.id === "extendNext" ||
+    command.id === "extendPrevious"
+  );
 }
 const modifiers = ["Mod", "Ctrl", "Alt", "Shift"];
 export function validStroke(stroke: string): boolean {
@@ -454,6 +498,9 @@ export function bindingProblem(binding: string, command: Command): string | null
   if (binding === "Mod+z" && command.id === "undo") {
     return null;
   }
+  if (binding === "Mod+a" && command.id === "selectAll") {
+    return null;
+  }
   // The composer is a CodeMirror editor with no native rich-text formatting, and the
   // resolver prevents the default action, so the WebKit bold/italic shortcuts cannot fire.
   if (binding === "Mod+b" && command.id === "toggleBold") {
@@ -474,7 +521,7 @@ export function bindingProblem(binding: string, command: Command): string | null
     }
     if (
       listNavigationKeys.has(key) &&
-      (stroke.includes("+") ||
+      ((stroke.includes("+") && !isSelectionExtension(command, stroke)) ||
         (!isMessageNavigation(command) &&
           (command.contexts.length !== 1 || command.contexts[0] !== "list")))
     ) {

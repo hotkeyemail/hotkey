@@ -169,6 +169,7 @@ pub enum CommandError {
     InvalidPage,
     /// A search request outside the accepted limits.
     InvalidSearch,
+    InvalidBatch,
     UnknownAccount,
     ReadUnavailable,
     MessageNotFound,
