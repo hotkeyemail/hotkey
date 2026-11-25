@@ -2926,3 +2926,6 @@ them. This extends the single-conversation undo of
   selection. Move and label need a picker and wait for the command palette to serve as one.
   Read and star flip when every selected thread already has the state and otherwise set it.
 - **No confirmation.** Bulk archive and trash do not ask, matching the single-row actions.
+- **Key caps.** At the user's request the summary pane shows each action's key with the
+  shadcn Base Lyra `Kbd` component, added to `packages/ui` from the pinned registry snapshot
+  (hash in `packages/ui/THIRD_PARTY.md`). It has no dependency beyond the existing `cn`.

@@ -123,13 +123,13 @@ export function Mailbox({
     <section className="mailbox" aria-label={title}>
       {resizeHandle}
       <header className="mailbox-heading" data-tauri-drag-region="deep">
-        <MailboxHeading title={title} count={countLabel} accounts={accounts} scope={scope} />
-        {selecting && (
-          <p className="selection-chip" role="status">
-            Selecting · {selectedKeys.size}
-            <span className="sr-only"> selected</span>
-          </p>
-        )}
+        <MailboxHeading
+          title={title}
+          count={countLabel}
+          accounts={accounts}
+          scope={scope}
+          selecting={selecting ? selectedKeys.size : undefined}
+        />
         <p className="sr-only">{account?.label ?? "Your workspace"}</p>
       </header>
       <search className="page-filter">

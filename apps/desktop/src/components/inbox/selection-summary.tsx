@@ -1,6 +1,7 @@
 import { Button } from "@hotkey/ui";
 import type { CommandId } from "../../lib/shortcuts/core";
 import { useShortcuts } from "../shortcuts/provider";
+import { ShortcutKeys } from "../shortcuts/shortcut-keys";
 
 type SelectionSummaryProps = {
   count: number;
@@ -31,55 +32,64 @@ export function SelectionSummary({
 }: SelectionSummaryProps) {
   const shortcuts = useShortcuts();
   const disabled = organizing || organizeUnavailable !== undefined;
-  const titled = (action: string, id: CommandId) => {
-    const keys = shortcuts.label(id);
-    return keys ? `${action} · ${keys}` : action;
-  };
+  const readFallback: CommandId = allRead ? "markUnread" : "markRead";
+  const actions = [
+    { name: "Archive", keys: shortcuts.label("archive"), run: archive },
+    { name: "Move to trash", keys: shortcuts.label("trash"), run: trash },
+    {
+      name: allInSpam ? "Not spam" : "Report spam",
+      keys: shortcuts.label("spam"),
+      run: reportSpam,
+    },
+    {
+      name: allRead ? "Mark as unread" : "Mark as read",
+      keys: shortcuts.label("toggleRead") || shortcuts.label(readFallback),
+      run: toggleRead,
+    },
+  ];
   return (
     <section className="reader selection-summary" aria-label="Selected conversations">
-      <h2>{count} selected</h2>
-      <p>{organizeUnavailable ?? "Choose an action for all of them."}</p>
-      <div className="selection-actions">
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={disabled}
-          title={titled("Archive", "archive")}
-          onClick={archive}
-        >
-          Archive
-        </Button>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={disabled}
-          title={titled("Move to trash", "trash")}
-          onClick={trash}
-        >
-          Trash
-        </Button>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={disabled}
-          title={titled("Report spam", "spam")}
-          onClick={reportSpam}
-        >
-          {allInSpam ? "Not spam" : "Report spam"}
-        </Button>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={disabled}
-          title={titled("Mark read or unread", "toggleRead")}
-          onClick={toggleRead}
-        >
-          {allRead ? "Mark as unread" : "Mark as read"}
-        </Button>
-        <Button variant="ghost" size="sm" onClick={clear}>
-          Clear selection
-        </Button>
-      </div>
+      <h2 className="selection-title">{count} selected</h2>
+      <p className="selection-note">{organizeUnavailable ?? "Choose an action for all of them."}</p>
+      <ul className="selection-actions">
+        {actions.map((action) => (
+          <li key={action.name}>
+            <Button
+              className="selection-action"
+              variant="outline"
+              disabled={disabled}
+              onClick={action.run}
+            >
+              {action.name}
+              <ShortcutKeys label={action.keys} />
+            </Button>
+          </li>
+        ))}
+      </ul>
+      <dl className="selection-keys">
+        <div className="selection-key-row">
+          <dt className="selection-key-name">Extend the selection</dt>
+          <dd className="selection-key-caps">
+            <ShortcutKeys label={shortcuts.label("extendNext")} />
+            <ShortcutKeys label={shortcuts.label("extendPrevious")} />
+          </dd>
+        </div>
+        <div className="selection-key-row">
+          <dt className="selection-key-name">Select all</dt>
+          <dd className="selection-key-caps">
+            <ShortcutKeys label={shortcuts.label("selectAll")} />
+          </dd>
+        </div>
+        <div className="selection-key-row">
+          <dt className="selection-key-name">Stop selecting</dt>
+          <dd className="selection-key-caps">
+            <ShortcutKeys label="Esc" />
+          </dd>
+        </div>
+      </dl>
+      <Button variant="ghost" size="sm" onClick={clear}>
+        Clear selection
+      </Button>
     </section>
   );
 }
