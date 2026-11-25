@@ -99,6 +99,20 @@ impl Engine {
         Ok(reminders)
     }
 
+    /// Marks every reminder of `account` that is due at `now` and was not yet announced, and
+    /// returns how many it marked. A reminder is announced once, whether or not an alert is
+    /// shown for it; setting a new time makes it announceable again.
+    ///
+    /// # Errors
+    /// Returns `UnknownAccount`, `ReadUnavailable` or `SourceUnavailable`.
+    pub async fn claim_due_reminder_alerts(
+        &self,
+        account: AccountId,
+        now: i64,
+    ) -> Result<u32, Error> {
+        Ok(self.readable(account)?.claim_due_reminders(now).await?)
+    }
+
     /// How many reminders exist, and how many of them are due at `now`, across
     /// every readable account.
     ///

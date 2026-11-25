@@ -263,3 +263,20 @@ async fn archiving_one_inbox_message_keeps_the_reminder_while_another_remains() 
     assert!(engine.reminders(None).await?.is_empty());
     Ok(())
 }
+
+#[tokio::test]
+async fn a_due_reminder_is_claimed_once_until_its_time_is_set_again() -> TestResult {
+    let Fixture { test, threads, .. } = fixture().await?;
+    let engine = &test.engine;
+    engine.set_reminder(ACCOUNT, threads[0], 2_000, NOW).await?;
+    engine.set_reminder(ACCOUNT, threads[1], 9_000, NOW).await?;
+
+    assert_eq!(engine.claim_due_reminder_alerts(ACCOUNT, 1_500).await?, 0);
+    assert_eq!(engine.claim_due_reminder_alerts(ACCOUNT, 3_000).await?, 1);
+    assert_eq!(engine.claim_due_reminder_alerts(ACCOUNT, 3_000).await?, 0);
+    assert_eq!(engine.claim_due_reminder_alerts(ACCOUNT, 10_000).await?, 1);
+
+    engine.set_reminder(ACCOUNT, threads[0], 4_000, NOW).await?;
+    assert_eq!(engine.claim_due_reminder_alerts(ACCOUNT, 10_000).await?, 1);
+    Ok(())
+}

@@ -44,9 +44,30 @@ impl AccountStore {
         )
         .execute(&mut *transaction)
         .await?;
+        sqlx::query("UPDATE reminders SET alerted_at = NULL WHERE thread_id = ?")
+            .bind(thread_id)
+            .execute(&mut *transaction)
+            .await?;
         transaction.commit().await?;
         self.notify_change();
         Ok(previous)
+    }
+
+    pub(crate) async fn claim_due_reminders(&self, now: i64) -> Result<u32, StoreError> {
+        let mut guard = self.writer.lock().await;
+        let claimed: Vec<i64> = sqlx::query_scalar(
+            "UPDATE reminders SET alerted_at = ?1
+             WHERE due_at <= ?1 AND alerted_at IS NULL
+               AND EXISTS (SELECT 1 FROM messages WHERE messages.thread_id = reminders.thread_id)
+             RETURNING thread_id",
+        )
+        .bind(now)
+        .fetch_all(open_writer(&mut guard)?)
+        .await?;
+        if !claimed.is_empty() {
+            self.notify_change();
+        }
+        Ok(u32::try_from(claimed.len()).unwrap_or(u32::MAX))
     }
 
     pub(crate) async fn clear_reminder(&self, thread: ThreadId) -> Result<Option<i64>, StoreError> {
