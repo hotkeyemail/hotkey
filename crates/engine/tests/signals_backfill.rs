@@ -4,11 +4,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use common::fake_provider::{FakeProvider, Shape};
-use common::{TestEngine, TestResult, synthetic_message};
+use common::{TestEngine, TestResult, profile, synthetic_message};
 use hotkey_engine::provider::MailProvider;
-use hotkey_engine::{
-    AccountId, Engine, MailboxId, MessageId, NewMessage, SyncEvent, SyncSettings, ThreadId,
-};
+use hotkey_engine::{AccountId, Engine, MailboxId, MessageId, NewMessage, ThreadId};
 use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
 
 const ACCOUNT: AccountId = AccountId(1);
@@ -47,17 +45,15 @@ async fn coded_count(engine: &Engine, threads: &[ThreadId]) -> Result<usize, hot
     Ok(count)
 }
 
-async fn run_worker(test: &TestEngine, provider: &Arc<FakeProvider>) -> TestResult {
-    let observer = Arc::new(|_: AccountId, _: SyncEvent| {});
-    test.engine
-        .start_sync(
-            ACCOUNT,
-            Arc::clone(provider) as Arc<dyn MailProvider>,
-            SyncSettings::default(),
-            observer,
-        )
+async fn reopen(
+    test: &TestEngine,
+    provider: &Arc<FakeProvider>,
+) -> Result<Engine, Box<dyn std::error::Error>> {
+    let reopened = Engine::new(test.accounts_directory.clone());
+    reopened
+        .open_account(ACCOUNT, profile("Backfill", provider.capabilities()))
         .await?;
-    Ok(())
+    Ok(reopened)
 }
 
 async fn analyzed_within(
@@ -95,10 +91,9 @@ async fn mail_stored_before_signals_existed_is_analyzed_in_bounded_steps() -> Te
         .await?;
     assert_eq!(coded_count(&test.engine, &threads).await?, 0);
 
-    run_worker(&test, &provider).await?;
+    let reopened = reopen(&test, &provider).await?;
 
-    assert!(analyzed_within(&test.engine, &threads, threads.len()).await?);
-    test.engine.stop_sync(ACCOUNT).await;
+    assert!(analyzed_within(&reopened, &threads, threads.len()).await?);
     let remaining: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM messages WHERE body_complete = 1 AND message_id NOT IN
          (SELECT message_id FROM message_signal_runs)",
@@ -118,10 +113,9 @@ async fn signals_from_an_older_extractor_are_recomputed() -> TestResult {
         .await?;
     assert_eq!(coded_count(&test.engine, &threads).await?, 0);
 
-    run_worker(&test, &provider).await?;
+    let reopened = reopen(&test, &provider).await?;
 
-    assert!(analyzed_within(&test.engine, &threads, threads.len()).await?);
-    test.engine.stop_sync(ACCOUNT).await;
+    assert!(analyzed_within(&reopened, &threads, threads.len()).await?);
     Ok(())
 }
 
@@ -136,10 +130,9 @@ async fn a_message_without_a_body_is_left_alone_until_its_body_arrives() -> Test
         .execute(&mut connection)
         .await?;
 
-    run_worker(&test, &provider).await?;
+    let reopened = reopen(&test, &provider).await?;
 
-    assert!(analyzed_within(&test.engine, &threads, threads.len() - 1).await?);
-    test.engine.stop_sync(ACCOUNT).await;
+    assert!(analyzed_within(&reopened, &threads, threads.len() - 1).await?);
     let analyzed: i64 =
         sqlx::query_scalar("SELECT COUNT(*) FROM message_signal_runs WHERE message_id = 1")
             .fetch_one(&mut connection)
@@ -160,10 +153,9 @@ async fn a_mailbox_larger_than_one_window_is_analyzed_across_windows() -> TestRe
         .execute(&mut connection)
         .await?;
 
-    run_worker(&test, &provider).await?;
+    let reopened = reopen(&test, &provider).await?;
 
-    assert!(analyzed_within(&test.engine, &threads, threads.len()).await?);
-    test.engine.stop_sync(ACCOUNT).await;
+    assert!(analyzed_within(&reopened, &threads, threads.len()).await?);
     Ok(())
 }
 
@@ -183,9 +175,54 @@ async fn an_empty_newest_window_advances_to_older_mail_instead_of_ending() -> Te
         threads.len() - 76
     );
 
-    run_worker(&test, &provider).await?;
+    let reopened = reopen(&test, &provider).await?;
 
-    assert!(analyzed_within(&test.engine, &threads, threads.len()).await?);
-    test.engine.stop_sync(ACCOUNT).await;
+    assert!(analyzed_within(&reopened, &threads, threads.len()).await?);
+    Ok(())
+}
+
+#[tokio::test]
+async fn finishing_the_analysis_tells_listeners_once_so_open_conversations_refetch() -> TestResult {
+    let (test, provider, threads) = setup().await?;
+    let mut connection = database(&test).await?;
+    sqlx::query("DELETE FROM message_signal_runs")
+        .execute(&mut connection)
+        .await?;
+    let reopened = Engine::new(test.accounts_directory.clone());
+    let changes = reopened.subscribe_mail_changes();
+    reopened
+        .open_account(ACCOUNT, profile("Backfill", provider.capabilities()))
+        .await?;
+
+    assert!(analyzed_within(&reopened, &threads, threads.len()).await?);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+
+    let revision = changes.borrow().get(&ACCOUNT).copied().unwrap_or(0);
+    assert_eq!(revision, 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn removing_an_account_or_shutting_down_stops_the_analysis_promptly() -> TestResult {
+    let (test, provider, _threads) = setup().await?;
+    let mut connection = database(&test).await?;
+    sqlx::query("DELETE FROM message_signal_runs")
+        .execute(&mut connection)
+        .await?;
+
+    let removed = reopen(&test, &provider).await?;
+    tokio::time::timeout(Duration::from_secs(5), removed.remove_account(ACCOUNT)).await??;
+
+    let (test, provider, _threads) = setup().await?;
+    let mut connection = database(&test).await?;
+    sqlx::query("DELETE FROM message_signal_runs")
+        .execute(&mut connection)
+        .await?;
+    let closing = reopen(&test, &provider).await?;
+    tokio::time::timeout(
+        Duration::from_secs(5),
+        closing.shutdown(Duration::from_secs(2)),
+    )
+    .await?;
     Ok(())
 }

@@ -108,6 +108,12 @@ impl Engine {
                 .evict_to_budget(self.attachment_cache_limit.load(Ordering::Relaxed), None)
                 .await;
         }
+        if let (Some(store), true) = (&store, first_open) {
+            self.signal_tasks
+                .lock()
+                .await
+                .insert(id, crate::signals::BackfillTask::spawn(Arc::clone(store)));
+        }
         if let Some(store) = &store {
             store.set_sender(profile.address.clone());
             let revisions = self.mail_revisions.clone();
@@ -167,6 +173,10 @@ impl Engine {
         let _membership = self.membership.lock().await;
         // Serialize worker startup with removal and stop before closing the store.
         self.stop_worker(id).await;
+        let signal_task = self.signal_tasks.lock().await.remove(&id);
+        if let Some(task) = signal_task {
+            task.stop().await;
+        }
         let removed = self.accounts_mut()?.remove(&id);
         if let Some(store) = removed.and_then(|open| open.store.clone()) {
             let _synchronization = store.synchronization.lock().await;
@@ -191,6 +201,13 @@ impl Engine {
         }
         for worker in workers.into_values() {
             worker.stop_by(deadline).await;
+        }
+        let signal_tasks = std::mem::take(&mut *self.signal_tasks.lock().await);
+        for task in signal_tasks.values() {
+            task.request_stop();
+        }
+        for task in signal_tasks.into_values() {
+            task.stop_by(deadline).await;
         }
         let accounts = match self.accounts_mut() {
             Ok(mut open) => std::mem::take(&mut *open),

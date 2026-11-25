@@ -1,9 +1,12 @@
+mod backfill;
 mod code;
 #[cfg(test)]
 mod tests;
 
 use std::cmp::Reverse;
 use std::fmt;
+
+pub(crate) use backfill::BackfillTask;
 
 use crate::{AccountId, Engine, Error, ThreadId};
 
