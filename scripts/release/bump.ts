@@ -1,5 +1,6 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { addChangelogVersion, validateNote } from "./changelog";
 import { checkVersions } from "./check";
 import { nextVersion } from "./policy";
 
@@ -81,10 +82,19 @@ export function bumpVersion(root: string, breaking: boolean): string {
     }
     contents.set(path, text.replace(pattern, replacement));
   }
+  const notePaths = [...new Bun.Glob(".changes/*.md").scanSync({ cwd: root, dot: true })].sort();
+  if (notePaths.length > 0) {
+    const notes = notePaths.map((path) => validateNote(path, read(path)));
+    contents.set("CHANGELOG.md", addChangelogVersion(read("CHANGELOG.md"), next, notes));
+  }
+
   for (const [path, text] of contents) {
     writeFileSync(resolve(root, path), text);
   }
   checkVersions(root);
+  for (const path of notePaths) {
+    unlinkSync(resolve(root, path));
+  }
   return next;
 }
 

@@ -1,5 +1,13 @@
 import { expect, test } from "bun:test";
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bumpVersion } from "./bump";
@@ -44,7 +52,7 @@ function copyWorkspace(): string {
         !source.includes("/dist"),
     });
   }
-  for (const path of ["package.json", "bun.lock", "Cargo.toml"]) {
+  for (const path of ["package.json", "bun.lock", "Cargo.toml", "CHANGELOG.md"]) {
     cpSync(join(import.meta.dir, "../..", path), join(root, path));
   }
   return root;
@@ -116,6 +124,31 @@ test("bump moves every version location together and stays consistent", () => {
     );
     expect(() => bumpVersion(root, false)).toThrow("version drift");
     expect(readFileSync(join(root, "Cargo.toml"), "utf8")).toBe(cargoToml);
+  } finally {
+    rmSync(root, { recursive: true });
+  }
+});
+
+test("bump validates pending notes before changing versions and consumes valid notes", () => {
+  const root = copyWorkspace();
+  try {
+    const notes = join(root, ".changes");
+    mkdirSync(notes);
+    const note = join(notes, "selection.md");
+    const changelog = join(root, "CHANGELOG.md");
+    const original = readFileSync(changelog, "utf8");
+    const cargo = readFileSync(join(root, "Cargo.toml"), "utf8");
+    writeFileSync(note, "\n");
+    expect(() => bumpVersion(root, false)).toThrow("one nonempty line");
+    expect(readFileSync(join(root, "Cargo.toml"), "utf8")).toBe(cargo);
+    expect(readFileSync(changelog, "utf8")).toBe(original);
+    writeFileSync(note, "Select multiple conversations.\n");
+    const version = bumpVersion(root, false);
+    checkVersions(root);
+    expect(readFileSync(changelog, "utf8")).toContain(
+      `## ${version}\n\n- Select multiple conversations.`,
+    );
+    expect(existsSync(note)).toBe(false);
   } finally {
     rmSync(root, { recursive: true });
   }
