@@ -7,7 +7,7 @@ import {
   CommandList,
   CommandShortcut,
 } from "@hotkey/ui";
-import { ClockIcon } from "@hotkey/ui/icons";
+import { ClockIcon, TrashIcon } from "@hotkey/ui/icons";
 import { useState } from "react";
 import { searchBy } from "../../lib/fuzzy";
 import {
@@ -102,6 +102,7 @@ export function RemindMenu({ onRemind, onClear, onClose }: RemindMenuProps) {
               disabled={reminding}
               onSelect={() => void remind(onClear)}
             >
+              <TrashIcon className="remind-remove-icon" />
               <span className="command-description">{clearLabel}</span>
             </CommandItem>
           )}
