@@ -56,14 +56,20 @@ test("a notice expires, while an older timer cannot clear its replacement", () =
     callbacks.push(callback);
     return () => {};
   };
-  rememberLastChange(queryClient, change, schedule);
+  let expiredNotices = 0;
+  const closeNotice = () => {
+    expiredNotices += 1;
+  };
+  rememberLastChange(queryClient, change, schedule, closeNotice);
   const replacement = { ...change, summary: "Moved" };
-  rememberLastChange(queryClient, replacement, schedule);
+  rememberLastChange(queryClient, replacement, schedule, closeNotice);
   expect(callbacks).toHaveLength(2);
   callbacks[0]?.();
   expect(readLastChange(queryClient)).toEqual(replacement);
+  expect(expiredNotices).toBe(0);
   callbacks[1]?.();
   expect(readLastChange(queryClient)).toBeNull();
+  expect(expiredNotices).toBe(1);
 });
 
 test("repeating an identical change restarts the notice lifetime", () => {

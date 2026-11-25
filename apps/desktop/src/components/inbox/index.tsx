@@ -365,7 +365,11 @@ function Inbox({
   useMarkReadOnOpen(selected, Boolean(account?.canOrganize) && !unreadOnly);
   // Only the latest recorded change can be undone, and undoing it is not itself undoable.
   // Held in the query cache, not here, so it survives switching mailbox or account.
-  const { lastChange, setLastChange } = useLastChange();
+  const { lastChange, setLastChange } = useLastChange({
+    children: "Undo",
+    title: shortcuts.label("undo"),
+    onClick: () => shortcuts.execute("undo"),
+  });
   // What the reader says when nothing is open, from the state of the list and the sync.
   let readerEmptyMessage = "Choose a conversation from the list to read it.";
   if (entries.length === 0) {
@@ -638,23 +642,6 @@ function Inbox({
             </Button>
           )}
         </p>
-      )}
-      {lastChange && (
-        // Fixed to the bottom of the window, so it never shifts the mailbox grid.
-        <div role="status" className="shortcut-status">
-          {lastChange.summary} locally.
-          <Button
-            variant="ghost"
-            size="sm"
-            title={shortcuts.label("undo")}
-            onClick={() => void undoLastChange()}
-          >
-            Undo
-          </Button>
-          <Button variant="ghost" size="sm" onClick={() => setLastChange(null)}>
-            Dismiss
-          </Button>
-        </div>
       )}
       <Mailbox
         resizeHandle={

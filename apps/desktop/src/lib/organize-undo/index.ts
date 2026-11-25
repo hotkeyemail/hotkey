@@ -1,4 +1,6 @@
+import { createToastManager } from "@hotkey/ui";
 import { type QueryClient, queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { ComponentPropsWithoutRef } from "react";
 import type { OrganizeRequest } from "../tauri/generated/bindings";
 
 /**
@@ -11,7 +13,6 @@ import type { OrganizeRequest } from "../tauri/generated/bindings";
  * person switches mailbox or account, and is not tied to an account's mail snapshots.
  */
 export type LastChange = {
-  /** Past-tense description, shown as "<summary> locally." */
   summary: string;
   /**
    * One request for each message operation the change recorded. A change to a conversation
@@ -44,6 +45,7 @@ export function rememberLastChange(
   queryClient: QueryClient,
   change: LastChange | null,
   schedule: ScheduleExpiry = scheduleExpiry,
+  onExpire?: () => void,
 ): void {
   cancellations.get(queryClient)?.();
   cancellations.delete(queryClient);
@@ -57,6 +59,7 @@ export function rememberLastChange(
       schedule(() => {
         if (generations.get(queryClient) === generation) {
           rememberLastChange(queryClient, null);
+          onExpire?.();
         }
       }),
     );
@@ -67,7 +70,10 @@ export function readLastChange(queryClient: QueryClient): LastChange | null {
   return queryClient.getQueryData(lastChangeQuery.queryKey) ?? null;
 }
 
-export function useLastChange(): {
+export const organizeToasts = createToastManager();
+const organizeToastId = "organize-undo";
+
+export function useLastChange(actionProps: ComponentPropsWithoutRef<"button">): {
   lastChange: LastChange | null;
   setLastChange: (change: LastChange | null) => void;
 } {
@@ -75,6 +81,21 @@ export function useLastChange(): {
   const { data } = useQuery(lastChangeQuery);
   return {
     lastChange: data ?? null,
-    setLastChange: (change) => rememberLastChange(queryClient, change),
+    setLastChange: (change) => {
+      rememberLastChange(queryClient, change, scheduleExpiry, () =>
+        organizeToasts.close(organizeToastId),
+      );
+      if (change) {
+        organizeToasts.add({
+          id: organizeToastId,
+          title: change.summary,
+          timeout: 0,
+          actionProps,
+          onClose: () => rememberLastChange(queryClient, null),
+        });
+      } else {
+        organizeToasts.close(organizeToastId);
+      }
+    },
   };
 }
