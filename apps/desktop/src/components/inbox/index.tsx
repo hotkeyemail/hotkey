@@ -28,7 +28,7 @@ import {
 import { useAccounts, useOrganizeMessage } from "../../lib/mail";
 import { mailboxesQuery, unifiedTitle, viewTitle } from "../../lib/mailboxes";
 import { motionAllowed } from "../../lib/motion";
-import { useLastChange } from "../../lib/organize-undo";
+import { type OrganizeToastData, useLastChange } from "../../lib/organize-undo";
 import { type Arrival, chosen, neighbourhood, readerTarget } from "../../lib/reader-swap";
 import { searchQuery, unifiedSearchQuery } from "../../lib/search";
 import type { CommandId } from "../../lib/shortcuts/core";
@@ -639,8 +639,16 @@ function Inbox({
           )}
         </p>
       )}
-      <Toaster
-        actionProps={{ title: shortcuts.label("undo"), onClick: () => void undoLastChange() }}
+      <Toaster<OrganizeToastData>
+        getActionProps={({ data }) => ({
+          title: shortcuts.label("undo"),
+          disabled: !data?.canUndo(lastChange),
+          onClick: () => {
+            if (data?.canUndo(lastChange)) {
+              void undoLastChange();
+            }
+          },
+        })}
       />
       <Mailbox
         resizeHandle={

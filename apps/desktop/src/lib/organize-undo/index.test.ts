@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { QueryObserver } from "@tanstack/react-query";
 import { mailKeys } from "../mail";
 import { createQueryClient } from "../query";
-import { type LastChange, readLastChange, rememberLastChange } from "./index";
+import { canUpdateLastChange, type LastChange, readLastChange, rememberLastChange } from "./index";
 
 const change: LastChange = {
   summary: "Archived",
@@ -97,4 +97,27 @@ test("a delayed dismissal cannot clear a replacement undo record", () => {
   expect(readLastChange(queryClient)).toEqual(replacement);
   expect(dismissCurrentToast?.()).toBe(true);
   expect(readLastChange(queryClient)).toBeNull();
+});
+
+test("an expired undo can offer a retry until a newer change supersedes it", () => {
+  const queryClient = createQueryClient();
+  const callbacks: (() => void)[] = [];
+  const schedule = (callback: () => void) => {
+    callbacks.push(callback);
+    return () => {};
+  };
+  rememberLastChange(queryClient, change, schedule);
+  const startedUndo = readLastChange(queryClient);
+  if (!startedUndo) {
+    throw new Error("Missing undo record");
+  }
+
+  callbacks[0]?.();
+  expect(readLastChange(queryClient)).toBeNull();
+  expect(canUpdateLastChange(queryClient, startedUndo)).toBe(true);
+
+  rememberLastChange(queryClient, { ...change, summary: "Moved" }, schedule);
+  callbacks[1]?.();
+  expect(readLastChange(queryClient)).toBeNull();
+  expect(canUpdateLastChange(queryClient, startedUndo)).toBe(false);
 });

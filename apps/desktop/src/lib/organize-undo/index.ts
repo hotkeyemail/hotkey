@@ -35,6 +35,7 @@ const lastChangeQuery = queryOptions<LastChange | null>({
 type ScheduleExpiry = (callback: () => void) => () => void;
 const cancellations = new WeakMap<QueryClient, () => void>();
 const generations = new WeakMap<QueryClient, object>();
+const expiredChanges = new WeakMap<QueryClient, LastChange>();
 const scheduleExpiry: ScheduleExpiry = (callback) => {
   const timer = setTimeout(callback, 8000);
   return () => clearTimeout(timer);
@@ -49,6 +50,7 @@ export function rememberLastChange(
   cancellations.get(queryClient)?.();
   cancellations.delete(queryClient);
   generations.delete(queryClient);
+  expiredChanges.delete(queryClient);
   queryClient.setQueryData(lastChangeQuery.queryKey, change);
   if (!change) {
     return undefined;
@@ -67,7 +69,9 @@ export function rememberLastChange(
   cancellations.set(
     queryClient,
     schedule(() => {
-      if (clearIfCurrent()) {
+      const expiring = readLastChange(queryClient);
+      if (expiring && clearIfCurrent()) {
+        expiredChanges.set(queryClient, expiring);
         onExpire?.();
       }
     }),
@@ -79,7 +83,15 @@ export function readLastChange(queryClient: QueryClient): LastChange | null {
   return queryClient.getQueryData(lastChangeQuery.queryKey) ?? null;
 }
 
-export const organizeToasts = createToastManager();
+export function canUpdateLastChange(queryClient: QueryClient, expected: LastChange): boolean {
+  return readLastChange(queryClient) === expected || expiredChanges.get(queryClient) === expected;
+}
+
+export type OrganizeToastData = {
+  canUndo: (change: LastChange | null) => boolean;
+};
+
+export const organizeToasts = createToastManager<OrganizeToastData>();
 const organizeToastId = "organize-undo";
 
 export function useLastChange(): {
@@ -91,18 +103,25 @@ export function useLastChange(): {
   return {
     lastChange: data ?? null,
     setLastChange: (change, expected) => {
-      if (expected && readLastChange(queryClient) !== expected) {
+      if (expected && !canUpdateLastChange(queryClient, expected)) {
         return;
       }
       const clearIfCurrent = rememberLastChange(queryClient, change, scheduleExpiry, () =>
         organizeToasts.close(organizeToastId),
       );
       if (change) {
+        const recordedChange = readLastChange(queryClient);
         organizeToasts.add({
           id: organizeToastId,
           title: change.summary,
           timeout: 0,
           actionProps: { children: "Undo" },
+          data: {
+            canUndo: (candidate) =>
+              candidate !== null &&
+              candidate === recordedChange &&
+              readLastChange(queryClient) === candidate,
+          },
           onClose: clearIfCurrent,
         });
       } else {

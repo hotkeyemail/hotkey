@@ -6,12 +6,14 @@ export const createToastManager = ToastPrimitive.createToastManager;
 
 export const ToastProvider = ToastPrimitive.Provider;
 
-type ToasterProps = {
-  actionProps?: ComponentPropsWithoutRef<"button">;
+type ToasterProps<Data extends object> = {
+  getActionProps?: (
+    toast: ToastPrimitive.Root.ToastObject<Data>,
+  ) => ComponentPropsWithoutRef<"button">;
 };
 
-export function Toaster({ actionProps }: ToasterProps): ReactElement {
-  const { toasts } = ToastPrimitive.useToastManager();
+export function Toaster<Data extends object>({ getActionProps }: ToasterProps<Data>): ReactElement {
+  const { toasts } = ToastPrimitive.useToastManager<Data>();
 
   return (
     <ToastPrimitive.Portal>
@@ -34,7 +36,7 @@ export function Toaster({ actionProps }: ToasterProps): ReactElement {
                 )}
               </div>
               <ToastPrimitive.Action
-                {...actionProps}
+                {...getActionProps?.(toast)}
                 render={<Button variant="outline" size="xs" />}
               />
               <ToastPrimitive.Close render={<Button variant="ghost" size="xs" />}>
