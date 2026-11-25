@@ -13,7 +13,6 @@ import { getRouteApi, Outlet, useLocation } from "@tanstack/react-router";
 import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { resolveScope, showsMergedInbox } from "../lib/account-scope";
 import { useAccountStatus, useAccounts } from "../lib/mail";
-import { organizeToasts } from "../lib/organize-undo";
 import { appInfoQuery } from "../lib/preferences";
 import { isFirstSync, syncSnapshotQuery, useSetDownloadsPaused, useSyncNow } from "../lib/sync";
 import { resolveAccountId, useViewedAccount } from "../lib/viewed-account";
@@ -178,7 +177,11 @@ export function AppShell() {
       <Outlet />
       <Dialogs />
       <SendStatus />
-      <Toaster toastManager={organizeToasts} limit={1} visible={pathname === "/"} />
+      {pathname === "/" && (
+        <Toaster
+          actionProps={{ title: shortcuts.label("undo"), onClick: () => shortcuts.execute("undo") }}
+        />
+      )}
       <ConfigFileNotices />
       {developerMetrics && <PerformanceMetrics />}
     </div>

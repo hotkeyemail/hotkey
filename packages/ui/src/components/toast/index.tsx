@@ -1,16 +1,16 @@
 import { Toast as ToastPrimitive } from "@base-ui/react/toast";
-import type { ReactElement } from "react";
+import type { ComponentPropsWithoutRef, ReactElement } from "react";
 import { Button } from "../button";
 
 export const createToastManager = ToastPrimitive.createToastManager;
 
-type ToasterProps = ToastPrimitive.Provider.Props & { visible?: boolean };
+export const ToastProvider = ToastPrimitive.Provider;
 
-export function Toaster({ visible = true, ...props }: ToasterProps): ReactElement {
-  return <ToastPrimitive.Provider {...props}>{visible && <ToastList />}</ToastPrimitive.Provider>;
-}
+type ToasterProps = {
+  actionProps?: ComponentPropsWithoutRef<"button">;
+};
 
-function ToastList(): ReactElement {
+export function Toaster({ actionProps }: ToasterProps): ReactElement {
   const { toasts } = ToastPrimitive.useToastManager();
 
   return (
@@ -33,7 +33,10 @@ function ToastList(): ReactElement {
                   <ToastPrimitive.Description className="text-muted-foreground" />
                 )}
               </div>
-              <ToastPrimitive.Action render={<Button variant="outline" size="xs" />} />
+              <ToastPrimitive.Action
+                {...actionProps}
+                render={<Button variant="outline" size="xs" />}
+              />
               <ToastPrimitive.Close render={<Button variant="ghost" size="xs" />}>
                 Dismiss
               </ToastPrimitive.Close>

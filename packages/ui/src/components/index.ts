@@ -21,6 +21,6 @@ export * from "./select";
 export * from "./sidebar";
 export { Spinner } from "./spinner";
 export * from "./status";
-export { createToastManager, Toaster } from "./toast";
+export { createToastManager, Toaster, ToastProvider } from "./toast";
 export { Toggle, type ToggleProps } from "./toggle";
 export * from "./tooltip";

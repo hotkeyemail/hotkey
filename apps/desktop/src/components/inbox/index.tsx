@@ -365,11 +365,7 @@ function Inbox({
   useMarkReadOnOpen(selected, Boolean(account?.canOrganize) && !unreadOnly);
   // Only the latest recorded change can be undone, and undoing it is not itself undoable.
   // Held in the query cache, not here, so it survives switching mailbox or account.
-  const { lastChange, setLastChange } = useLastChange({
-    children: "Undo",
-    title: shortcuts.label("undo"),
-    onClick: () => shortcuts.execute("undo"),
-  });
+  const { lastChange, setLastChange } = useLastChange();
   // What the reader says when nothing is open, from the state of the list and the sync.
   let readerEmptyMessage = "Choose a conversation from the list to read it.";
   if (entries.length === 0) {

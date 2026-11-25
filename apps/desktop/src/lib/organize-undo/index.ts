@@ -1,6 +1,5 @@
 import { createToastManager } from "@hotkey/ui";
 import { type QueryClient, queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { ComponentPropsWithoutRef } from "react";
 import type { OrganizeRequest } from "../tauri/generated/bindings";
 
 /**
@@ -73,7 +72,7 @@ export function readLastChange(queryClient: QueryClient): LastChange | null {
 export const organizeToasts = createToastManager();
 const organizeToastId = "organize-undo";
 
-export function useLastChange(actionProps: ComponentPropsWithoutRef<"button">): {
+export function useLastChange(): {
   lastChange: LastChange | null;
   setLastChange: (change: LastChange | null) => void;
 } {
@@ -90,7 +89,7 @@ export function useLastChange(actionProps: ComponentPropsWithoutRef<"button">): 
           id: organizeToastId,
           title: change.summary,
           timeout: 0,
-          actionProps,
+          actionProps: { children: "Undo" },
           onClose: () => rememberLastChange(queryClient, null),
         });
       } else {
