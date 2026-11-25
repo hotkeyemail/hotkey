@@ -3,11 +3,13 @@ import {
   advance,
   commitReady,
   heldConversations,
+  NEIGHBOUR_SETTLE_MS,
   noReader,
   previewing,
   type ReaderTarget,
-} from "./layers";
-import { NEIGHBOUR_SETTLE_MS, SETTLE_MS, SWAP_CAP_MS } from "./timing";
+  SETTLE_MS,
+  SWAP_CAP_MS,
+} from "../../../lib/reader-swap";
 import { useSettled } from "./use-settled";
 
 /**

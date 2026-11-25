@@ -13,7 +13,7 @@ import {
 } from "@hotkey/ui/icons";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FolderChoice, FolderCreation } from "../../lib/folder-actions";
-import { type ReaderTarget, readerTarget, useReaderLayers } from "../../lib/reader-swap";
+import { type ReaderTarget, readerTarget } from "../../lib/reader-swap";
 import type { CommandId } from "../../lib/shortcuts/core";
 import type {
   Mailbox_Serialize,
@@ -23,6 +23,7 @@ import type {
 } from "../../lib/tauri/generated/bindings";
 import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
 import { FolderPicker } from "./folder-picker";
+import { useReaderLayers } from "./hooks/use-reader-layers";
 import { ReaderLayer } from "./reader-layer";
 import { ReaderPreview } from "./reader-preview";
 
