@@ -226,3 +226,29 @@ async fn removing_an_account_or_shutting_down_stops_the_analysis_promptly() -> T
     .await?;
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_tiny_analysis_that_finishes_at_once_still_announces_itself() -> TestResult {
+    for _ in 0..8 {
+        let provider = Arc::new(FakeProvider::new(Shape::Labels));
+        let test = TestEngine::new().with_account(1, "Backfill", 0).await?;
+        let messages: Vec<NewMessage> = (1..=3).map(coded).collect();
+        let ids = test.engine.add_messages(ACCOUNT, &messages).await?;
+        let threads = threads_of(&test.engine, &ids).await?;
+        let mut connection = database(&test).await?;
+        sqlx::query("DELETE FROM message_signal_runs")
+            .execute(&mut connection)
+            .await?;
+        let reopened = Engine::new(test.accounts_directory.clone());
+        let changes = reopened.subscribe_mail_changes();
+        reopened
+            .open_account(ACCOUNT, profile("Backfill", provider.capabilities()))
+            .await?;
+
+        assert!(analyzed_within(&reopened, &threads, threads.len()).await?);
+        tokio::time::sleep(Duration::from_millis(150)).await;
+
+        assert_eq!(changes.borrow().get(&ACCOUNT).copied().unwrap_or(0), 1);
+    }
+    Ok(())
+}

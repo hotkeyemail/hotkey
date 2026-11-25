@@ -118,31 +118,32 @@ fn is_qualifier(word: &str) -> bool {
     QUALIFIERS.contains(&word)
 }
 
+fn is_qualified(closer: &[String], farther: Option<&String>) -> bool {
+    closer.iter().any(|word| is_qualifier(word)) || farther.is_some_and(|word| is_qualifier(word))
+}
+
 fn confidence_of(text: &str, start: usize, end: usize, digits: usize) -> Option<u8> {
     let window_start = text[..start].floor_char_boundary(start.saturating_sub(120));
     let before: Vec<String> = words(&text[window_start..start])
         .rev()
         .take(NEAR_TOKENS)
         .collect();
-    let keyword_at = before.iter().position(|word| is_keyword(word));
-    if let Some(position) = keyword_at {
-        let between = position.checked_sub(1).and_then(|index| before.get(index));
-        let preceding = before.get(position + 1);
-        if between.is_some_and(|word| is_qualifier(word))
-            || preceding.is_some_and(|word| is_qualifier(word))
-        {
-            return None;
-        }
-    }
+    let keyword_at = before.iter().enumerate().find_map(|(position, word)| {
+        (is_keyword(word) && !is_qualified(&before[..position], before.get(position + 1)))
+            .then_some(position)
+    });
     if keyword_at.is_some_and(|position| position < 2) {
         return Some(IMMEDIATE_CONFIDENCE);
     }
     let window_end = end + text[end..].floor_char_boundary(120.min(text.len() - end));
-    let mut after = words(&text[end..window_end]);
-    if after
-        .next()
-        .is_some_and(|word| LINKING_VERBS.contains(&word.as_str()))
-        && after.take(AFTER_TOKENS).any(|word| is_keyword(&word))
+    let after: Vec<String> = words(&text[end..window_end])
+        .take(AFTER_TOKENS + 1)
+        .collect();
+    if let Some((verb, named)) = after.split_first()
+        && LINKING_VERBS.contains(&verb.as_str())
+        && named.iter().enumerate().any(|(position, word)| {
+            is_keyword(word) && !is_qualified(&named[..position], named.get(position + 1))
+        })
     {
         return Some(TRAILING_CONFIDENCE);
     }

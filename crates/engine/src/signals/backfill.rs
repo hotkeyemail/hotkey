@@ -51,7 +51,7 @@ async fn run(store: Arc<AccountStore>, mut stopped: watch::Receiver<bool>) {
             step = store.backfill_signals(cursor, BACKFILL_BATCH) => step,
         };
         let Ok(progress) = step else {
-            return;
+            break;
         };
         analyzed += progress.analyzed;
         let Some(next) = progress.next else {

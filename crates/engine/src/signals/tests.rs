@@ -214,3 +214,31 @@ fn evidence_starts_and_ends_on_whole_words() {
         );
     }
 }
+
+#[test]
+fn a_qualifier_separated_from_the_word_by_connecting_words_still_rules_the_number_out() {
+    assert!(codes("", "Código de descuento 123456").is_empty());
+    assert!(codes("", "Código de pedido 12345678").is_empty());
+    assert!(codes("", "Discount code for your order 12345678").is_empty());
+}
+
+#[test]
+fn a_disqualified_keyword_does_not_hide_other_evidence() {
+    assert_eq!(
+        codes(
+            "",
+            "Your postal code is 28001. 482913 is your verification code."
+        ),
+        [("482913".to_owned(), 85)]
+    );
+}
+
+#[test]
+fn a_qualifier_on_the_word_after_the_digits_rules_the_number_out() {
+    assert!(codes("", "28001 es tu código postal").is_empty());
+    assert!(codes("", "28001 is your postal code").is_empty());
+    assert_eq!(
+        codes("", "482913 es tu código de verificación"),
+        [("482913".to_owned(), 85)]
+    );
+}

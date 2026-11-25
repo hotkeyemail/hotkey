@@ -108,12 +108,6 @@ impl Engine {
                 .evict_to_budget(self.attachment_cache_limit.load(Ordering::Relaxed), None)
                 .await;
         }
-        if let (Some(store), true) = (&store, first_open) {
-            self.signal_tasks
-                .lock()
-                .await
-                .insert(id, crate::signals::BackfillTask::spawn(Arc::clone(store)));
-        }
         if let Some(store) = &store {
             store.set_sender(profile.address.clone());
             let revisions = self.mail_revisions.clone();
@@ -125,6 +119,7 @@ impl Engine {
             }));
         }
 
+        let analyzed_store = store.clone();
         let open = OpenAccount {
             account: Account {
                 id,
@@ -137,6 +132,12 @@ impl Engine {
             problem,
         };
         self.accounts_mut()?.insert(id, Arc::new(open));
+        if let (Some(store), true) = (analyzed_store, first_open) {
+            self.signal_tasks
+                .lock()
+                .await
+                .insert(id, crate::signals::BackfillTask::spawn(store));
+        }
         if let Some(problem) = problem {
             self.report_storage(StorageEvent::AccountUnavailable {
                 account: id,
