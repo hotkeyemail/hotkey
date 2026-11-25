@@ -10,6 +10,8 @@ pub enum ImapError {
     StartTlsUnavailable,
     LoginDisabled,
     AuthenticationRejected,
+    UidValidityChanged,
+    MessageMissing,
     Protocol,
 }
 
@@ -24,6 +26,8 @@ impl std::fmt::Display for ImapError {
             Self::StartTlsUnavailable => "the mail server did not start encryption",
             Self::LoginDisabled => "the mail server does not allow signing in",
             Self::AuthenticationRejected => "the mail server rejected the sign-in",
+            Self::UidValidityChanged => "the mail folder's message identifiers changed",
+            Self::MessageMissing => "the message no longer exists on the server",
             Self::Protocol => "the mail server sent an unexpected reply",
         })
     }

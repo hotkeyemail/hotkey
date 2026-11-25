@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::{num::NonZeroU32, time::Duration};
 
 use async_imap::{
     Client, Session,
@@ -8,7 +8,7 @@ use hotkey_engine::provider::RemoteMailbox;
 use tokio::{io::AsyncWriteExt, net::TcpStream, time::timeout};
 use tokio_native_tls::{TlsConnector, TlsStream, native_tls};
 
-use crate::{ImapError, MailboxSnapshot, folders, snapshot};
+use crate::{ImapError, MailboxSnapshot, MessageContent, fetch, folders, snapshot};
 
 const SETUP_TIMEOUT: Duration = Duration::from_secs(30);
 const PRE_LOGIN_TAG: &str = "hk1";
@@ -86,6 +86,16 @@ impl Connection {
 
     pub async fn mailbox_snapshot(&mut self, mailbox: &str) -> Result<MailboxSnapshot, ImapError> {
         snapshot::read(&mut self.session, mailbox).await
+    }
+
+    pub async fn fetch_message(
+        &mut self,
+        mailbox: &str,
+        uid_validity: NonZeroU32,
+        uid: NonZeroU32,
+        content: MessageContent,
+    ) -> Result<Vec<u8>, ImapError> {
+        fetch::read(&mut self.session, mailbox, uid_validity, uid, content).await
     }
 
     pub async fn close(mut self) -> Result<(), ImapError> {
