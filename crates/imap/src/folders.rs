@@ -1,6 +1,10 @@
 use std::{collections::HashSet, fmt::Debug};
 
-use async_imap::{Session, imap_proto::NameAttribute, types::Name};
+use async_imap::{
+    Session,
+    imap_proto::NameAttribute,
+    types::{Capabilities, Capability, Name},
+};
 use futures_util::TryStreamExt;
 use hotkey_engine::{MailboxKind, Role, provider::RemoteMailbox};
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -75,11 +79,12 @@ where
         .capabilities()
         .await
         .map_err(|error| ImapError::from_session(&error))?;
-    let pattern = if capabilities.has_str("SPECIAL-USE") && capabilities.has_str("LIST-EXTENDED") {
-        LIST_ALL_WITH_SPECIAL_USE
-    } else {
-        LIST_ALL
-    };
+    let pattern =
+        if advertises(&capabilities, "SPECIAL-USE") && advertises(&capabilities, "LIST-EXTENDED") {
+            LIST_ALL_WITH_SPECIAL_USE
+        } else {
+            LIST_ALL
+        };
     let listed: Vec<Name> = session
         .list(Some(""), Some(pattern))
         .await
@@ -99,6 +104,12 @@ where
         listed.iter().map(ListedFolder::read).collect(),
         &subscribed,
     ))
+}
+
+fn advertises(capabilities: &Capabilities, wanted: &str) -> bool {
+    capabilities.iter().any(|capability| {
+        matches!(capability, Capability::Atom(name) if name.eq_ignore_ascii_case(wanted))
+    })
 }
 
 fn select(mut listed: Vec<ListedFolder>, subscribed: &HashSet<String>) -> Vec<RemoteMailbox> {
@@ -147,7 +158,7 @@ mod tests {
         while stream.read_line(&mut line).await.unwrap() > 0 {
             let (tag, command) = line.trim_end().split_once(' ').unwrap();
             let untagged = match command.split(' ').next().unwrap() {
-                "CAPABILITY" => "* CAPABILITY IMAP4rev1 LIST-EXTENDED SPECIAL-USE\r\n",
+                "CAPABILITY" => "* CAPABILITY IMAP4rev1 List-Extended special-use\r\n",
                 "LIST" => concat!(
                     "* LIST () \"/\" INBOX\r\n",
                     "* LIST () \"/\" Work\r\n",
