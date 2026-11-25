@@ -1,9 +1,4 @@
-import {
-  type MutationOptions,
-  type QueryClient,
-  useMutation,
-  useQueryClient,
-} from "@tanstack/react-query";
+import type { MutationOptions, QueryClient } from "@tanstack/react-query";
 import { DesktopRequestError, describeCommandError, describeError } from "../error";
 import { type FolderNode, folderAndDescendants, hasBracketSegment } from "../folders";
 import { mailKeys } from "../mail";
@@ -30,7 +25,7 @@ export function folderNameProblem(name: string): string | undefined {
     : undefined;
 }
 
-function refreshAccount(queryClient: QueryClient, accountId: number) {
+export function refreshAccount(queryClient: QueryClient, accountId: number) {
   // After a failure too: the transport may have failed after Rust finished.
   return queryClient.invalidateQueries({ queryKey: mailKeys.account(accountId) });
 }
@@ -67,11 +62,6 @@ export function deleteFolderMutation(
       readCommand(commands.deleteFolder(accountId, mailboxId), describeCommandError),
     onSettled: (_result, _error, { accountId }) => refreshAccount(queryClient, accountId),
   };
-}
-
-export function useCreateFolder() {
-  const queryClient = useQueryClient();
-  return useMutation(createFolderMutation(queryClient));
 }
 
 /** What a rename or delete changes: a folder of the tree and every folder below it. */
@@ -126,25 +116,6 @@ export function folderManagementUnavailable(
   return undefined;
 }
 
-/**
- * Renames a folder and the folders below it, one after another and parents first. If the
- * provider refuses one, the rest are not tried, and the list is read again to show what changed.
- */
-export function useRenameFolderTree() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ accountId, changes }: { accountId: number; changes: FolderChange[] }) => {
-      for (const change of changes) {
-        await readCommand(
-          commands.renameFolder({ accountId, mailboxId: change.mailboxId, name: change.name }),
-          describeCommandError,
-        );
-      }
-    },
-    onSettled: (_result, _error, { accountId }) => refreshAccount(queryClient, accountId),
-  });
-}
-
 export type DeleteFolderTreeRequest = { accountId: number; mailboxIds: number[] };
 
 /** Deletes deepest first. A mailbox already deleted by an earlier attempt is complete. */
@@ -165,10 +136,6 @@ export function deleteFolderTreeMutation(
     },
     onSettled: (_result, _error, { accountId }) => refreshAccount(queryClient, accountId),
   };
-}
-
-export function useDeleteFolderTree() {
-  return useMutation(deleteFolderTreeMutation(useQueryClient()));
 }
 
 export type FolderChoice = { id: number; name: string };

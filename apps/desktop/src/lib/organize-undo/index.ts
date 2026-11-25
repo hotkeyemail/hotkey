@@ -1,4 +1,4 @@
-import { type QueryClient, queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import type { OrganizeRequest } from "../tauri/generated/bindings";
 
 /**
@@ -27,7 +27,7 @@ export type RecordedChange = Omit<LastChange, "id">;
 
 let lastChangeId = 0;
 
-const lastChangeQuery = queryOptions<LastChange | null>({
+export const lastChangeQuery = queryOptions<LastChange | null>({
   queryKey: ["organize-undo"],
   // Never fetched: it only holds what a recorded change left behind.
   queryFn: () => null,
@@ -79,16 +79,4 @@ export function settleUndo(attempted: LastChange, remaining: number): UndoSettle
 
 export function readLastChange(queryClient: QueryClient): LastChange | null {
   return queryClient.getQueryData(lastChangeQuery.queryKey) ?? null;
-}
-
-export function useLastChange(): {
-  lastChange: LastChange | null;
-  setLastChange: (change: RecordedChange | null) => void;
-} {
-  const queryClient = useQueryClient();
-  const { data } = useQuery(lastChangeQuery);
-  return {
-    lastChange: data ?? null,
-    setLastChange: (change) => rememberLastChange(queryClient, change),
-  };
 }

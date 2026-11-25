@@ -14,12 +14,9 @@ import {
   threadKey,
   type UnifiedRole,
   unifiedScope,
-  useConversationList,
-  useOrganizeThread,
-  useOrganizeThreads,
 } from "../../lib/conversations";
 import { describeCommandError, describeError } from "../../lib/error";
-import { createAndMoveFolder, useCreateFolder } from "../../lib/folder-actions";
+import { createAndMoveFolder } from "../../lib/folder-actions";
 import {
   categoryTitles,
   type FolderCategory,
@@ -44,7 +41,7 @@ import {
 } from "../../lib/list-selection";
 import { mailboxesQuery, unifiedTitle, viewTitle } from "../../lib/mailboxes";
 import { motionAllowed } from "../../lib/motion";
-import { settleUndo, useLastChange } from "../../lib/organize-undo";
+import { settleUndo } from "../../lib/organize-undo";
 import { type Arrival, chosen, neighbourhood, readerTarget } from "../../lib/reader-swap";
 import { searchQuery, unifiedSearchQuery } from "../../lib/search";
 import type { CommandId } from "../../lib/shortcuts/core";
@@ -61,8 +58,13 @@ import { useComposerControls } from "../composer/hooks/use-composer-controls";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 import { ResizeHandle } from "../shell/resize-handle";
 import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
+import { useCreateFolder } from "../sidebar/hooks/use-create-folder";
+import { useConversationList } from "./hooks/use-conversation-list";
+import { useLastChange } from "./hooks/use-last-change";
 import { useMarkReadOnOpen } from "./hooks/use-mark-read-on-open";
 import { useOrganizeMessage } from "./hooks/use-organize-message";
+import { useOrganizeThread } from "./hooks/use-organize-thread";
+import { useOrganizeThreads } from "./hooks/use-organize-threads";
 import { usePrefetchSenderLogos } from "./hooks/use-prefetch-sender-logos";
 import { clampListWidth, DEFAULT_LIST_WIDTH, MAX_LIST_WIDTH, MIN_LIST_WIDTH } from "./list-width";
 import { Mailbox, type RowModifiers } from "./mailbox";

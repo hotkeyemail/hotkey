@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef } from "react";
-import { type ListEntry, useOrganizeThread } from "../../../lib/conversations";
+import type { ListEntry } from "../../../lib/conversations";
+import { useOrganizeThread } from "./use-organize-thread";
 
 /**
  * How long a conversation stays selected before it counts as opened. Moving through the

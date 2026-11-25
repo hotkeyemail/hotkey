@@ -3,13 +3,13 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { draftFromMailto } from "../../lib/composer";
 import { expansionFor, threadQuery } from "../../lib/conversations";
-import { useOpenLink } from "../../lib/desktop-integration";
 import { describeError } from "../../lib/error";
 import type { EmailAddress, MessageDetail } from "../../lib/tauri/generated/bindings";
 import { useComposerControls } from "../composer/hooks/use-composer-controls";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 import { MessageAttachments } from "./attachments";
 import { EmailHtml } from "./email-html";
+import { useOpenLink } from "./hooks/use-open-link";
 import { useRequestMessageBody } from "./hooks/use-request-message-body";
 import { useThreadReady } from "./hooks/use-thread-ready";
 import {
