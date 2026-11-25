@@ -20,6 +20,7 @@ import {
 import type { MailListing, SearchSummary, UnifiedSearchResults } from "../search";
 import {
   type Change,
+  type Conversation_Serialize,
   type ConversationScope,
   commands,
   type MailboxUnreadCount,
@@ -150,6 +151,16 @@ function conversationScopeRequest(scope: ListScope): ConversationScope {
   }
 }
 
+export function listEntryOf(conversation: Conversation_Serialize): ListEntry {
+  return {
+    key: threadKey(conversation.accountId, conversation.latest.threadId),
+    accountId: conversation.accountId,
+    message: conversation.latest,
+    messageCount: conversation.messageCount,
+    unreadCount: conversation.unreadCount,
+  };
+}
+
 async function readListing(
   scope: ListScope,
   position: PagePosition,
@@ -166,13 +177,7 @@ async function readListing(
     describeCommandError,
   );
   return {
-    entries: page.conversations.map((conversation) => ({
-      key: threadKey(conversation.accountId, conversation.latest.threadId),
-      accountId: conversation.accountId,
-      message: conversation.latest,
-      messageCount: conversation.messageCount,
-      unreadCount: conversation.unreadCount,
-    })),
+    entries: page.conversations.map(listEntryOf),
     total: page.total,
     coverage: page.coverage,
     older: page.older,

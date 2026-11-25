@@ -425,6 +425,14 @@
     scrollbar-width: thin;
     scrollbar-color: var(--line) transparent;
   }
+  .list-section {
+    padding: 10px 16px 4px;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--muted-text);
+  }
   .message-row {
     width: 100%;
     display: block;

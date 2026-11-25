@@ -8,6 +8,7 @@ import {
   type ListEntry,
   type Listing,
   type ListScope,
+  listEntryOf,
   listingFromSearch,
   listingFromUnifiedSearch,
   threadKey,
@@ -299,7 +300,48 @@ function Inbox({
     },
     [navigate],
   );
-  const entries = page.entries;
+  const showsReminded =
+    !searching &&
+    !unreadOnly &&
+    category === undefined &&
+    folder === undefined &&
+    mailboxId === undefined &&
+    (unified === undefined || unified === "inbox");
+  const reminders = useQuery({
+    ...remindersQuery,
+    enabled: unified === "reminders" || showsReminded,
+  });
+  const remindedEntries = useMemo(() => {
+    if (!showsReminded) {
+      return [];
+    }
+    const now = Date.now();
+    return (reminders.data?.reminders ?? [])
+      .filter(
+        (reminder) =>
+          Number(reminder.dueAt) <= now &&
+          (unified === "inbox" || reminder.conversation.accountId === accountId),
+      )
+      .map((reminder) => listEntryOf(reminder.conversation));
+  }, [showsReminded, reminders.data, unified, accountId]);
+  const remindedKeys = new Set(remindedEntries.map((entry) => entry.key));
+  const dueByKey = new Map(
+    (reminders.data?.reminders ?? []).map((reminder) => [
+      threadKey(reminder.conversation.accountId, reminder.conversation.latest.threadId),
+      new Date(Number(reminder.dueAt)),
+    ]),
+  );
+  const dueFor =
+    unified === "reminders" || remindedKeys.size > 0
+      ? (entry: ListEntry) =>
+          unified === "reminders" || remindedKeys.has(entry.key)
+            ? dueByKey.get(entry.key)
+            : undefined
+      : undefined;
+  const entries = useMemo(
+    () => [...remindedEntries, ...page.entries],
+    [remindedEntries, page.entries],
+  );
   // While an alert's request is waiting for the effect above, derive its outcome here, so the
   // render before the effect never shows the first row in place of the requested conversation.
   const requestedKey =
@@ -466,16 +508,6 @@ function Inbox({
     return true;
   }
 
-  const reminders = useQuery({ ...remindersQuery, enabled: unified === "reminders" });
-  const dueByKey = new Map(
-    (reminders.data?.reminders ?? []).map((reminder) => [
-      threadKey(reminder.conversation.accountId, reminder.conversation.latest.threadId),
-      new Date(Number(reminder.dueAt)),
-    ]),
-  );
-  const dueFor =
-    unified === "reminders" ? (entry: ListEntry) => dueByKey.get(entry.key) : undefined;
-
   function leaveReminders() {
     void navigate({ to: "/", search: {}, replace: true });
   }
@@ -503,12 +535,24 @@ function Inbox({
       setActionError(describeError(error));
       return false;
     }
-    if (neighbor) {
-      setSelectedKey(neighbor.key);
-    } else {
-      leaveReminders();
+    if (unified === "reminders") {
+      if (neighbor) {
+        setSelectedKey(neighbor.key);
+      } else {
+        leaveReminders();
+      }
     }
     return true;
+  }
+
+  function openEntry(key: string) {
+    const entry = remindedEntries.find((candidate) => candidate.key === key);
+    if (!entry) {
+      return;
+    }
+    clearReminder(queryClient, entry.accountId, entry.message.threadId).catch((error: unknown) =>
+      setActionError(describeError(error)),
+    );
   }
 
   async function remindSelected(at: Date): Promise<boolean> {
@@ -817,6 +861,8 @@ function Inbox({
         accountAppearanceFor={accountAppearanceFor}
         starColorFor={starColorFor}
         dueFor={dueFor}
+        remindedCount={remindedEntries.length}
+        openEntry={openEntry}
         searchText={searchText}
         searchFor={searchFor}
         searching={searching && inbox.isFetching}

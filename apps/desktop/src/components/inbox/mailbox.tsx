@@ -5,6 +5,7 @@ import {
   StarIcon as Star,
   CloseIcon as X,
 } from "@hotkey/ui/icons";
+import { Fragment } from "react";
 import type { AccountScope } from "../../lib/account-scope";
 import type { ListEntry, Listing } from "../../lib/conversations";
 import { formatReminderTime, reminderUrgency } from "../../lib/reminders";
@@ -39,6 +40,8 @@ type MailboxProps = {
   /** The color of a row's star, when the message carries a colored star. */
   starColorFor?: (entry: ListEntry) => MailboxStarColor | undefined;
   dueFor?: (entry: ListEntry) => Date | undefined;
+  remindedCount: number;
+  openEntry: (key: string) => void;
   /** What the list is searching for, or `undefined` while it shows the mailbox. */
   searchText: string | undefined;
   /** Searches for the text; empty text ends the search. */
@@ -76,6 +79,8 @@ export function Mailbox({
   accountAppearanceFor,
   starColorFor,
   dueFor,
+  remindedCount,
+  openEntry,
   searchText,
   searchFor,
   searching,
@@ -200,17 +205,24 @@ export function Mailbox({
           ref={older.listRef}
           onScroll={older.onScroll}
         >
-          {entries.map((entry) => (
-            <MessageRow
-              key={entry.key}
-              entry={entry}
-              accountLabel={accountLabelFor?.(entry.accountId)}
-              accountAppearance={accountAppearanceFor?.(entry.accountId)}
-              starColor={starColorFor?.(entry)}
-              due={dueFor?.(entry)}
-              selected={entry.key === selected?.key}
-              select={setSelectedKey}
-            />
+          {entries.map((entry, index) => (
+            <Fragment key={entry.key}>
+              {remindedCount > 0 && (index === 0 || index === remindedCount) && (
+                <div role="presentation" className="list-section">
+                  {index === 0 ? "Reminded" : title}
+                </div>
+              )}
+              <MessageRow
+                entry={entry}
+                accountLabel={accountLabelFor?.(entry.accountId)}
+                accountAppearance={accountAppearanceFor?.(entry.accountId)}
+                starColor={starColorFor?.(entry)}
+                due={dueFor?.(entry)}
+                selected={entry.key === selected?.key}
+                select={setSelectedKey}
+                open={openEntry}
+              />
+            </Fragment>
           ))}
         </div>
       )}
@@ -228,6 +240,7 @@ type MessageRowProps = {
   due: Date | undefined;
   selected: boolean;
   select: (key: string) => void;
+  open: (key: string) => void;
 };
 
 /**
@@ -243,6 +256,7 @@ function MessageRow({
   due,
   selected,
   select,
+  open,
 }: MessageRowProps) {
   const item = entry.message;
   const unread = entry.unreadCount > 0;
@@ -250,6 +264,7 @@ function MessageRow({
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
       select(entry.key);
+      open(entry.key);
     }
   }
   return (
@@ -260,7 +275,10 @@ function MessageRow({
       className={`message-row ${unread ? "unread" : ""}`}
       data-message={entry.key}
       onFocus={() => select(entry.key)}
-      onClick={() => select(entry.key)}
+      onClick={() => {
+        select(entry.key);
+        open(entry.key);
+      }}
       onKeyDown={selectFromKeyboard}
     >
       <div className="row-sender">

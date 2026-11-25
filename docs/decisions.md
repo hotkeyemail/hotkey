@@ -2720,7 +2720,8 @@ and are not claimed to match Superhuman.
   exists, across accounts like "All inboxes". Its badge counts reminders due now.
 - A due conversation appears in a pinned "Reminded" section at the top of the Inbox, not
   by re-sorting the list, so keyset pagination is unchanged. It leaves the section when
-  opened, marked done or when its reminder is removed. A new reply returns it at once,
+  opened (a click or Enter, not moving through the list), marked done or when its reminder
+  is removed. A new reply returns it at once,
   unread, and clears the reminder. A reminder ends without firing when the conversation is
   archived, trashed or marked done anywhere.
 - Reminders fire while the app runs. Reminders missed while it was closed appear at launch,

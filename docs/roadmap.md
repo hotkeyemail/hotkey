@@ -147,7 +147,9 @@ sets the rules; this is the delivery order. Each step leaves the app working.
   - [x] IPC and the Remind me picker (presets and typed times), with undo.
   - [x] Remind Me view (merged across accounts, soonest first), its sidebar entry with the
     due count, and `G H`.
-  - [ ] Reminded section, then catch-up and alerts.
+  - [x] Reminded section: due conversations pinned above the Inbox list, leaving it when
+    clicked or opened with Enter, archived or removed.
+  - [ ] Catch-up and alerts, with the Rust scheduler that refreshes reminders as they come due.
 - [ ] **D. Detected dates and quick wins:** plain-code date detection first, then the
   on-device model; attachments, search from sender and Join meeting.
 - [ ] **E. Unsubscribe, Add to calendar and Copy code.**
