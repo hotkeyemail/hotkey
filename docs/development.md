@@ -142,8 +142,9 @@ logic in `lib/`; see the
   and density context live in `components/preferences/`.
 - `lib/<module>/` holds React-free logic shared by two or more features, one
   folder per module with an `index.ts` entry and colocated tests, imported by
-  folder. Biome forbids `react` and `@tanstack/react-query` imports under
-  `src/lib/**`, so query hooks live in the feature that calls them.
+  folder. Biome forbids `react` imports and TanStack Query hook imports under
+  `src/lib/**` (`queryOptions` and the client types stay allowed), so query
+  hooks live in the feature that calls them.
 
 ## Dependencies and attribution
 
