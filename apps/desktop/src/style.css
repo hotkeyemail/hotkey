@@ -498,20 +498,19 @@
     font-weight: 600;
   }
   .reminders-row {
-    display: grid;
-    grid-template-rows: 0fr;
+    max-height: 0;
+    margin-top: -3px;
+    overflow: hidden;
     opacity: 0;
     transition:
-      grid-template-rows 200ms ease,
+      max-height 200ms ease,
+      margin-top 200ms ease,
       opacity 200ms ease;
   }
   .reminders-row[data-shown="true"] {
-    grid-template-rows: 1fr;
+    max-height: 48px;
+    margin-top: 0;
     opacity: 1;
-  }
-  .reminders-row > * {
-    min-height: 0;
-    overflow: hidden;
   }
   :root[data-motion="off"] .reminders-row {
     transition: none;
