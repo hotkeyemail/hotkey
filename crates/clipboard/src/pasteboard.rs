@@ -20,6 +20,10 @@ pub trait Pasteboard: Send + Sync + 'static {
 
 #[derive(Debug, Default, Clone)]
 pub struct SystemPasteboard {
+    #[cfg_attr(
+        not(target_os = "macos"),
+        expect(dead_code, reason = "only the macOS pasteboard backend uses the name")
+    )]
     name: Option<String>,
 }
 
