@@ -50,8 +50,8 @@ export const commands = {
 	disconnectAccount: (accountId: number, options?: InvokeOptions) => typedError<RemoteRevocation, AccountError>(__TAURI_INVOKE("disconnect_account", { accountId }, options)),
 	/**  Permanently removes the account. Destructive: the UI must confirm first. */
 	removeAccount: (accountId: number, options?: InvokeOptions) => typedError<RemoteRevocation, AccountError>(__TAURI_INVOKE("remove_account", { accountId }, options)),
-	/**  Replaces an account's name, color and icon. */
-	setAccountAppearance: (accountId: number, appearance: AccountAppearanceRequest, options?: InvokeOptions) => typedError<null, AccountError>(__TAURI_INVOKE("set_account_appearance", { accountId, appearance }, options)),
+	/**  Updates the supplied parts of an account's appearance. */
+	setAccountAppearance: (accountId: number, appearance: AccountAppearanceRequest_Deserialize, options?: InvokeOptions) => typedError<null, AccountError>(__TAURI_INVOKE("set_account_appearance", { accountId, appearance }, options)),
 	/**  Stores the person's order of accounts: every connected account once, first first. */
 	reorderAccounts: (order: number[], options?: InvokeOptions) => typedError<null, AccountError>(__TAURI_INVOKE("reorder_accounts", { order }, options)),
 	/**  Empty round trip: measures transport overhead without accessing mail. */
@@ -243,10 +243,20 @@ export type AccountAppearance = {
 };
 
 /**  The person's edit of an account's appearance. The name is their own text: no `Debug`. */
-export type AccountAppearanceRequest = {
-	name: string,
-	color: AccountColor,
-	icon: AccountIcon,
+export type AccountAppearanceRequest = AccountAppearanceRequest_Serialize | AccountAppearanceRequest_Deserialize;
+
+/**  The person's edit of an account's appearance. The name is their own text: no `Debug`. */
+export type AccountAppearanceRequest_Deserialize = {
+	name?: string | null,
+	color?: AccountColor | null,
+	icon?: AccountIcon | null,
+};
+
+/**  The person's edit of an account's appearance. The name is their own text: no `Debug`. */
+export type AccountAppearanceRequest_Serialize = {
+	name: string | null,
+	color: AccountColor | null,
+	icon: AccountIcon | null,
 };
 
 /**  Work of one account that is stuck until the person decides. */

@@ -116,6 +116,12 @@ describe("empty query", () => {
 });
 
 describe("typed query", () => {
+  test("account appearance is edited from Settings instead of command search", () => {
+    for (const context of ["inbox", "list", "reader", "settings"] as const) {
+      expect(rank(context, "change account icon")).toEqual([]);
+    }
+  });
+
   test("movement between messages is found by typing", () => {
     for (const context of ["inbox", "list", "reader"] as const) {
       expect(rank(context, "next message")).toEqual(["next"]);
