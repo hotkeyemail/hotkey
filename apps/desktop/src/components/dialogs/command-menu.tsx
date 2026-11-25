@@ -201,14 +201,12 @@ export function CommandMenu() {
               return (
                 <CommandItem
                   key={item.suggestion.id}
+                  title={item.suggestion.evidence}
                   value={`suggestion:${item.suggestion.id}`}
                   onSelect={() => shortcuts.runSuggestion(item.suggestion.id)}
                 >
                   <CodeIcon />
-                  <span className="command-description">
-                    {item.suggestion.title}
-                    <small className="command-reason">{item.suggestion.evidence}</small>
-                  </span>
+                  <span className="command-description">{item.suggestion.title}</span>
                 </CommandItem>
               );
             }
