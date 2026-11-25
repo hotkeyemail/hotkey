@@ -171,6 +171,13 @@ export const catalog: Command[] = [
   },
   { id: "undo", title: "Undo last change", contexts: ["inbox"], repeat: false },
   {
+    id: "dismissToast",
+    title: "Dismiss notification",
+    contexts: ["global"],
+    repeat: false,
+    hideFromPalette: true,
+  },
+  {
     id: "syncNow",
     title: "Check for new mail",
     aliases: ["sync", "refresh", "fetch"],
@@ -277,6 +284,7 @@ export const presetBindings: Record<Preset, Partial<Record<CommandId, string[]>>
     spam: ["!"],
     toggleRead: ["u"],
     undo: ["z"],
+    dismissToast: ["d"],
   },
   gmail: {
     ...common,
@@ -301,6 +309,7 @@ export const presetBindings: Record<Preset, Partial<Record<CommandId, string[]>>
     markRead: ["Shift+i"],
     markUnread: ["Shift+u"],
     undo: ["z"],
+    dismissToast: ["d"],
   },
   outlook: {
     ...common,
@@ -324,6 +333,7 @@ export const presetBindings: Record<Preset, Partial<Record<CommandId, string[]>>
     markRead: ["Mod+t"],
     markUnread: ["Mod+Shift+t"],
     undo: ["Mod+z"],
+    dismissToast: ["Mod+d"],
   },
 };
 export const defaults: ShortcutConfig = {

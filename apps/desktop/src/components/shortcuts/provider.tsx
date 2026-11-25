@@ -201,6 +201,13 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
     void result.then(setNotice).catch(() => setNotice("That could not be completed."));
   };
   const execute = (id: ActionId) => {
+    if (id === "dismissToast") {
+      const target = appToasts.keyTarget(location.pathname === "/");
+      if (target !== undefined) {
+        appToasts.close(target);
+      }
+      return;
+    }
     const reason = unavailable(id);
     if (reason) {
       setNotice(reason);
@@ -469,7 +476,7 @@ function showPendingSequence(pending: string[]): void {
     title: `Continue: ${pending.map((binding) => formatBinding(binding, isMac())).join(" · ")}`,
     description: "Esc cancels",
     timeout: 0,
-    data: { icon: "keyboard" },
+    data: { icon: "keyboard", keyHint: true },
   });
 }
 

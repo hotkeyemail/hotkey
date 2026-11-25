@@ -44,6 +44,7 @@ export const actionWeights: Record<ActionId, number> = {
   markRead: 0,
   markUnread: 0,
   undo: 110,
+  dismissToast: 0,
   syncNow: 45,
   toggleDownloads: 15,
   send: 100,

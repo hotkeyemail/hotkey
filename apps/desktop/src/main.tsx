@@ -4,7 +4,7 @@ import { createHashHistory, RouterProvider } from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
 import { createQueryClient } from "./lib/query";
 import { createAppRouter } from "./lib/router";
-import { appToasts } from "./lib/toasts";
+import { toastManager } from "./lib/toasts";
 import "@hotkey/ui/fonts.css";
 import "./style.css";
 
@@ -21,7 +21,7 @@ if (!root) {
 }
 createRoot(root).render(
   <QueryClientProvider client={queryClient}>
-    <ToastProvider toastManager={appToasts} limit={5}>
+    <ToastProvider toastManager={toastManager} limit={5}>
       <RouterProvider router={router} />
     </ToastProvider>
   </QueryClientProvider>,

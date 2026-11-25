@@ -96,6 +96,8 @@ shortcut_commands! {
     MarkRead = "markRead",
     MarkUnread = "markUnread",
     Undo = "undo",
+    /// Closes the newest notification.
+    DismissToast = "dismissToast",
     SyncNow = "syncNow",
     /// Pauses background downloading, or resumes it.
     ToggleDownloads = "toggleDownloads",

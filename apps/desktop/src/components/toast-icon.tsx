@@ -8,6 +8,7 @@ import {
   KeyboardIcon,
   MailIcon,
   RefreshCwIcon,
+  ReplyIcon,
   SpamIcon,
   StarIcon,
   TrashIcon,
@@ -27,6 +28,7 @@ const icons: Record<ToastIconName, ComponentType<IconProps>> = {
   info: InfoIcon,
   keyboard: KeyboardIcon,
   reload: RefreshCwIcon,
+  undo: ReplyIcon,
 };
 
 export function toastIcon(name: ToastIconName | undefined): ReactNode {

@@ -706,3 +706,9 @@ The user approved the four proposals in [imap-dependencies.md](imap-dependencies
 Stalwart runs as a separate process, is never linked, vendored or distributed, and is not part
 of `bun run verify` or `bun run test`. Upgrades, other features and other crates need separate
 approval. Transitive sets are confirmed with `cargo tree` when each crate is first added.
+
+## Lyra Kbd component — 2026-11-25
+
+The maintainer asked for toasts to show their keys with the `kbd` component. The shadcn
+`base-lyra` registry source (MIT, already approved) was vendored without new packages. Its
+hash and adaptation are recorded in [UI attribution](../packages/ui/THIRD_PARTY.md).
