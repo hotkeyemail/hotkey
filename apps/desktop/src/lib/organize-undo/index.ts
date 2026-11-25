@@ -115,7 +115,20 @@ export function organizeIcon(change: Change): ToastIconName {
 }
 
 const activeToastIds = new WeakMap<QueryClient, string>();
+const UNDONE_TOAST_ID = "organize-undone";
+const relocatingIcons: ReadonlySet<ToastIconName> = new Set(["archive", "trash", "spam", "folder"]);
 let nextToastId = 0;
+
+/** Confirms a completed undo, which otherwise only takes the reminder away. */
+export function announceUndone({ icon, summary }: LastChange): void {
+  appToasts.add({
+    id: UNDONE_TOAST_ID,
+    title: relocatingIcons.has(icon) ? "Conversation restored" : "Change undone",
+    description: `Undone: ${summary}`,
+    timeout: 5000,
+    data: { icon: "undo" },
+  });
+}
 
 export function useLastChange(): {
   lastChange: LastChange | null;
@@ -139,6 +152,7 @@ export function useLastChange(): {
         appToasts.close(previousToastId);
       }
       if (change) {
+        appToasts.close(UNDONE_TOAST_ID);
         const recordedChange = readLastChange(queryClient);
         activeToastIds.set(queryClient, toastId);
         appToasts.add({

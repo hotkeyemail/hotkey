@@ -28,7 +28,12 @@ import {
 import { useAccounts, useOrganizeMessage } from "../../lib/mail";
 import { mailboxesQuery, unifiedTitle, viewTitle } from "../../lib/mailboxes";
 import { motionAllowed } from "../../lib/motion";
-import { beginLastChangeUndo, organizeIcon, useLastChange } from "../../lib/organize-undo";
+import {
+  announceUndone,
+  beginLastChangeUndo,
+  organizeIcon,
+  useLastChange,
+} from "../../lib/organize-undo";
 import { type Arrival, chosen, neighbourhood, readerTarget } from "../../lib/reader-swap";
 import { searchQuery, unifiedSearchQuery } from "../../lib/search";
 import type { CommandId } from "../../lib/shortcuts/core";
@@ -479,6 +484,7 @@ function Inbox({
       finishUndo();
     }
     setLastChange(null, lastChange);
+    announceUndone(lastChange);
     setSelectedKey(lastChange.threadKey);
   }
 

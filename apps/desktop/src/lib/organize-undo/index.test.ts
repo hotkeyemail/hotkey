@@ -2,7 +2,9 @@ import { expect, test } from "bun:test";
 import { QueryObserver } from "@tanstack/react-query";
 import { mailKeys } from "../mail";
 import { createQueryClient } from "../query";
+import { appToasts } from "../toasts";
 import {
+  announceUndone,
   beginLastChangeUndo,
   canUpdateLastChange,
   type LastChange,
@@ -158,4 +160,12 @@ test("each organizing action gets the icon that matches it", () => {
   expect(organizeIcon({ kind: "setUnread", unread: true })).toBe("unread");
   expect(organizeIcon({ kind: "setStarred", starred: true })).toBe("star");
   expect(organizeIcon({ kind: "moveToMailbox", mailboxId: 3 })).toBe("folder");
+});
+
+test("a completed undo is confirmed, and the dismiss command can close it", () => {
+  announceUndone(change);
+
+  expect(appToasts.keyTarget(false)).toBe("organize-undone");
+
+  appToasts.close("organize-undone");
 });
