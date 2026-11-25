@@ -110,3 +110,31 @@ async fn distinguishes_stale_or_missing_uids_from_failed_fetches() {
         );
     }
 }
+
+#[tokio::test]
+async fn tracks_expunge_sequence_shifts_during_fetch() {
+    let validity = 42.try_into().unwrap();
+    for (replies, error) in [
+        (
+            "* 2 FETCH (UID 9 FLAGS (\\Seen))\r\n* 2 EXPUNGE\r\n",
+            ImapError::MessageMissing,
+        ),
+        (
+            "* 2 FETCH (UID 9 FLAGS (\\Seen))\r\n* 1 EXPUNGE\r\n* 1 EXPUNGE\r\n",
+            ImapError::MessageMissing,
+        ),
+        (
+            "* 2 FETCH (UID 9 BODY[] {3}\r\nraw)\r\n* 2 EXPUNGE\r\n",
+            ImapError::MessageMissing,
+        ),
+        (
+            "* 2 FETCH (UID 9 FLAGS (\\Seen))\r\n* 3 EXPUNGE\r\n",
+            ImapError::Protocol,
+        ),
+    ] {
+        assert_eq!(
+            fetch_scripted(MessageContent::Raw, validity, replies, Some("OK")).await,
+            Err(error)
+        );
+    }
+}

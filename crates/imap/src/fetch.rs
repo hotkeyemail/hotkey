@@ -1,4 +1,4 @@
-use std::{fmt::Debug, num::NonZeroU32};
+use std::{cmp::Ordering, fmt::Debug, num::NonZeroU32};
 
 use async_imap::{
     Session,
@@ -48,7 +48,7 @@ where
         .await
         .map_err(|error| ImapError::from_session(&error))?;
     let section = content.section();
-    let mut matching_message = false;
+    let mut matching_sequence = None;
     let mut bytes = None;
     loop {
         let response = session
@@ -57,10 +57,10 @@ where
             .map_err(|_| ImapError::ConnectionLost)?
             .ok_or(ImapError::ConnectionLost)?;
         match response.parsed() {
-            Response::Fetch(_, attributes)
+            Response::Fetch(sequence, attributes)
                 if attributes.contains(&AttributeValue::Uid(uid.get())) =>
             {
-                matching_message = true;
+                matching_sequence = Some(*sequence);
                 for attribute in attributes {
                     if let AttributeValue::BodySection {
                         section: returned,
@@ -76,8 +76,20 @@ where
                     }
                 }
             }
+            Response::Expunge(expunged) => {
+                if let Some(sequence) = matching_sequence {
+                    match sequence.cmp(expunged) {
+                        Ordering::Equal => {
+                            matching_sequence = None;
+                            bytes = None;
+                        }
+                        Ordering::Greater => matching_sequence = Some(sequence - 1),
+                        Ordering::Less => {}
+                    }
+                }
+            }
             Response::Done { tag, status, .. } if *tag == request && *status == Status::Ok => {
-                return bytes.ok_or(if matching_message {
+                return bytes.ok_or(if matching_sequence.is_some() {
                     ImapError::Protocol
                 } else {
                     ImapError::MessageMissing
