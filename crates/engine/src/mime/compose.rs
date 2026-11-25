@@ -1238,9 +1238,17 @@ mod tests {
 
             for attachments in [&files[..0], &files[..]] {
                 let raw = compose_with_attachments(&message, attachments);
-                let parsed = mail_parser::MessageParser::default().parse(&raw).unwrap();
-                assert_eq!(parsed.body_text(0).unwrap().trim_end(), message.text);
-                assert_eq!(parsed.body_html(0).unwrap().trim_end(), html);
+                let parsed = mail_parser::MessageParser::default()
+                    .parse(&raw)
+                    .expect("composed MIME parses");
+                assert_eq!(
+                    parsed.body_text(0).as_deref().map(str::trim_end),
+                    Some(message.text)
+                );
+                assert_eq!(
+                    parsed.body_html(0).as_deref().map(str::trim_end),
+                    Some(html)
+                );
                 let parsed = parse(&raw);
                 assert_eq!(parsed.attachments.len(), attachments.len());
                 if let Some(file) = parsed.attachments.first() {
