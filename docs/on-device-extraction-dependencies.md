@@ -17,14 +17,15 @@ need language support the app cannot hand-write.
 **1. `NSDataDetector` (Foundation).** Finds dates, links, phone numbers and addresses in text
 for the user's locales. No model, no download, no setting, available on every supported macOS.
 It adds no crate beyond `objc2-foundation`, already approved for the
-[clipboard guard](clipboard-dependencies.md), with further feature flags
-(`NSDataDetector`, `NSTextCheckingResult`, `NSRegularExpression`, `NSDate`, `NSTimeZone`,
-`NSLocale`, `NSCalendar` to be confirmed with `cargo tree`). Calls are safe in `objc2`, so the
+[clipboard guard](clipboard-dependencies.md), with further feature flags. Their exact names are
+not yet known: `objc2-foundation` 0.3.2 has no `NSDataDetector` feature, so they are read from
+the crate's manifest when the dependency is proposed for approval. Calls are safe in `objc2`, so the
 crate keeps `forbid(unsafe_code)`. It gives dates: it does not give meaning, so "Remind me" is
 offered for a found date and nothing more.
 
 **2. Apple's on-device model (Foundation Models).** Reads a message and names an intent and a
-phrase (invitation, deadline, receipt) in any language. Its API is Swift-only, so it needs a
+phrase (invitation, deadline, receipt) in the languages the model supports. Apple documents an
+unsupported-language error, so a message in another language gets no suggestion. Its API is Swift-only, so it needs a
 small Swift package behind a C interface, built by `build.rs` only when the SDK has the
 framework and replaced by a stub otherwise. Unsafe code stays in that one crate with each
 invariant documented and checked by a platform test. It needs macOS 26 or later and Apple
