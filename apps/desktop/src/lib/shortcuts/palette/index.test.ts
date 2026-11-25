@@ -1,6 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { type ActionId, actionCatalog, applicable, type Context } from "../core";
-import { EMPTY_QUERY_ROWS, eligibleActions, type RankInput, rankActions } from "./index";
+import {
+  EMPTY_QUERY_ROWS,
+  eligibleActions,
+  type PaletteSuggestion,
+  type RankInput,
+  rankActions,
+  rankItems,
+} from "./index";
 import { actionWeights } from "./weights";
 
 const available = () => undefined;
@@ -210,5 +217,55 @@ describe("undo", () => {
 
   test("it is absent from the empty palette when there is nothing to undo", () => {
     expect(rank("reader", "")).not.toContain("undo");
+  });
+});
+
+describe("suggestions", () => {
+  const code: PaletteSuggestion = {
+    id: "verification-code:482913",
+    title: "Copy OTP code 482913",
+    evidence: "Your code is 482913",
+    confidence: 90,
+    keywords: ["code", "verification", "otp", "copy"],
+  };
+  const items = (query: string, suggestions: PaletteSuggestion[], extra: Partial<RankInput> = {}) =>
+    rankItems({ context: "reader", query, unavailable: noChange, suggestions, ...extra });
+  const labels = (query: string, suggestions: PaletteSuggestion[]) =>
+    items(query, suggestions).map((item) =>
+      item.kind === "suggestion" ? item.suggestion.id : item.action.id,
+    );
+
+  test("a detected code leads the empty palette and the limit still applies", () => {
+    const shown = labels("", [code]);
+    expect(shown[0]).toBe(code.id);
+    expect(shown).toHaveLength(EMPTY_QUERY_ROWS);
+    expect(shown.slice(1, 3)).toEqual(["archive", "reply"]);
+  });
+
+  test("without suggestions the rows are the actions alone", () => {
+    expect(labels("", [])).toEqual(rank("reader", ""));
+  });
+
+  test("typing finds a suggestion by its title or its keywords", () => {
+    for (const query of ["copy code", "otp", "verification", "482913", "cpy"]) {
+      expect(labels(query, [code])).toContain(code.id);
+    }
+    expect(labels("archive", [code])).not.toContain(code.id);
+    expect(labels("archive", [code])[0]).toBe("archive");
+  });
+
+  test("a suggestion keeps its evidence for the row", () => {
+    const found = items("code", [code]).find((item) => item.kind === "suggestion");
+    expect(found?.kind === "suggestion" && found.suggestion.evidence).toBe(code.evidence);
+  });
+
+  test("a more confident suggestion ranks first", () => {
+    const weaker = {
+      ...code,
+      id: "verification-code:111111",
+      title: "Copy OTP code 111111",
+      confidence: 65,
+    };
+    expect(labels("", [weaker, code]).slice(0, 2)).toEqual([code.id, weaker.id]);
   });
 });

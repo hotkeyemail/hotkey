@@ -14,7 +14,9 @@ mock.module("@tauri-apps/api/core", () => ({
 }));
 const { createQueryClient } = await import("../query");
 const { mailKeys } = await import("../mail");
-const { signalsOfCategory, threadSignalsQuery } = await import("./index");
+const { codeSuggestions, copyCode, signalsOfCategory, threadSignalsQuery } = await import(
+  "./index"
+);
 
 beforeEach(() => {
   requests = [];
@@ -63,4 +65,41 @@ test("a failed read throws and caches nothing", async () => {
 test("signals are picked out by category, and missing data has none", () => {
   expect(signalsOfCategory([code], "verificationCode")).toEqual([code]);
   expect(signalsOfCategory(undefined, "verificationCode")).toEqual([]);
+});
+
+test("verification codes become copy suggestions, most confident first and at most two", () => {
+  const weaker = { ...code, value: "111111", confidence: 65 };
+  const third = { ...code, value: "222222", confidence: 60 };
+  const suggestions = codeSuggestions([code, weaker, third]);
+
+  expect(suggestions.map((suggestion) => suggestion.title)).toEqual([
+    "Copy OTP code 482913",
+    "Copy OTP code 111111",
+  ]);
+  expect(suggestions[0]).toMatchObject({
+    id: "verification-code:482913",
+    evidence: code.evidence,
+    confidence: 90,
+    value: "482913",
+  });
+  expect(codeSuggestions(undefined)).toEqual([]);
+  expect(codeSuggestions([])).toEqual([]);
+});
+
+test("copying a code hands only the code to Rust, which clears it later", async () => {
+  handle = async () => null;
+
+  const notice = await copyCode("482913");
+
+  expect(requests[0]?.command).toBe("copy_sensitive_text");
+  expect(requests[0]?.args).toEqual({ text: "482913" });
+  expect(notice).toBe("Copied the OTP code");
+});
+
+test("a copy Rust could not make fails instead of reporting success", async () => {
+  handle = async () => {
+    throw new Error("clipboard path");
+  };
+
+  await expect(copyCode("482913")).rejects.toThrow();
 });

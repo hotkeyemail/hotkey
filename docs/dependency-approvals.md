@@ -472,6 +472,14 @@ Rust. No dependencies have been installed for these features. Scope, sources,
 licenses, maintenance, costs, risks, alternatives and verification are in the
 [proposal](desktop-integration-dependencies.md).
 
+## Clipboard guard for copied codes
+
+Status: **approved by the user and implemented 2026-11-24**. The `NSPasteboard` feature on
+the already approved `objc2-app-kit =0.3.2`, in a new macOS-only crate with unsafe code
+forbidden, plus a direct edge to the locked `objc2-foundation =0.3.2`. No new third-party
+crate; the lockfile gained only the workspace member. Alternatives, measured deltas, behavior
+and verification are in the [proposal](clipboard-dependencies.md).
+
 ## Notification click handling — 2026-11-22
 
 Status: **approved by the user on 2026-11-22 and adopted.** No new crate. Desktop Rust

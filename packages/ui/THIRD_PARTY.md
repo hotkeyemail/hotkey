@@ -114,6 +114,7 @@ Source paths are relative to the Remix Icon v4.6.0 repository's `icons/` directo
 | graduation.tsx | Others/graduation-cap-fill.svg | `f79647f55885649d83fbe2339e44521043eac31898cec560d4b1174b60c636d8` |
 | shopping.tsx | Finance/shopping-bag-fill.svg | `e64b10ad2bacaca9a8d546bc50201d52941c21251823551b2b30cb928bde9c97` |
 | code.tsx | Development/code-s-slash-fill.svg | `daa927c289019fa5352855afc6c963d485158471ef390a5c390ebfacbbddf8bf` |
+| key.tsx | Others/key-fill.svg | `b3cfe06ff52e7ea215d3c51e83c7b8ab5d70e8029d77fe0f26138a33c026b933` |
 | game.tsx | Device/gamepad-fill.svg | `6a69ac90c2d8964c01e453e9cdf8e4ef8d5a22c348cda17bf48be8d24fc80ff6` |
 | music.tsx | Media/music-fill.svg | `95fad4b6b631c6dd5cb50c72d07992dbd130f2445c22740ba4a1f67b34bef4fa` |
 | camera.tsx | Media/camera-fill.svg | `593b17c98911479cbcd43b50885ad8ae6e6209946ed37723c906c7a71b5d592d` |
