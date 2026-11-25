@@ -52,7 +52,6 @@ import {
   type CommandId,
 } from "../../lib/shortcuts/core";
 import { rankItems } from "../../lib/shortcuts/palette";
-import { AccountIconMenu } from "../accounts/icon-menu";
 import { useShortcuts } from "../shortcuts/provider";
 import { folderLook, iconStyle } from "../sidebar/folder-icons";
 import { useUiPreferences } from "../ui-preferences";
