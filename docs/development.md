@@ -79,6 +79,7 @@ and ports 8080, 1143, 1465, 1587 and 1993 free on `127.0.0.1`.
 bun run stalwart:start   # downloads the pinned build into target/stalwart, verifies its SHA-256, provisions a test account
 bun run stalwart:stop
 bun run test:stalwart    # checks of the pinned release metadata
+bun run test:imap        # starts the server, runs the ignored hotkey-imap tests against it, stops it
 ```
 
 `start` prints, and writes to `target/stalwart/endpoint.json`, the synthetic account, its random

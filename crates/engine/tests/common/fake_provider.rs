@@ -49,6 +49,7 @@ struct State {
     /// Cursors older than this report `CursorExpired`.
     oldest_valid_cursor: u64,
     fail_next: Option<ProviderError>,
+    fail_next_folder_creation: Option<ProviderError>,
     requests: u32,
     priority_threads: Option<Vec<Vec<String>>>,
     history_page_size: Option<usize>,
@@ -413,6 +414,10 @@ impl FakeProvider {
         self.with_state(|state| state.fail_next = Some(error));
     }
 
+    pub fn fail_next_folder_creation(&self, error: ProviderError) {
+        self.with_state(|state| state.fail_next_folder_creation = Some(error));
+    }
+
     pub fn expire_next_recent_page(&self) {
         self.with_state(|state| state.expire_recent_page = true);
     }
@@ -517,6 +522,9 @@ impl MailProvider for FakeProvider {
         Box::pin(async move {
             self.begin_request()?;
             self.with_state(|state| {
+                if let Some(error) = state.fail_next_folder_creation.take() {
+                    return Err(error);
+                }
                 let taken = name.eq_ignore_ascii_case("Projects")
                     || state
                         .custom_labels

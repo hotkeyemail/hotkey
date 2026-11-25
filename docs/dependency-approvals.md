@@ -706,3 +706,12 @@ The user approved the four proposals in [imap-dependencies.md](imap-dependencies
 Stalwart runs as a separate process, is never linked, vendored or distributed, and is not part
 of `bun run verify` or `bun run test`. Upgrades, other features and other crates need separate
 approval. Transitive sets are confirmed with `cargo tree` when each crate is first added.
+
+When `crates/imap` was added the user also approved `futures-util =0.3.34` with default
+features off, as a direct dependency used only to read `async-imap`'s result streams. It was
+already part of `async-imap`'s approved graph. `Cargo.lock` gained `async-imap 0.12.0`,
+`imap-proto 0.17.0`, `nom 8.0.0`, `async-channel 1.9.0`, `event-listener 2.5.3`,
+`pin-project 1.2.0`, `pin-project-internal 1.2.0`, `pin-utils 0.1.1`, `self_cell 1.3.0` and
+`stop-token 0.7.0`, plus `async-compression 0.4.54`, `compression-codecs 0.4.49` and
+`compression-core 0.4.34`, which belong to the disabled `compress` feature. No existing version
+changed, and `async-std` is not in the crate's tree. `cargo tree` was run on Linux.
