@@ -1,5 +1,10 @@
 import { describe, expect, it } from "bun:test";
-import { formatReminderTime, parseReminderText, reminderPresets } from "./time";
+import {
+  describeReminderTime,
+  formatReminderTime,
+  parseReminderText,
+  reminderPresets,
+} from "./time";
 
 const now = new Date(2026, 10, 25, 10, 30);
 
@@ -105,5 +110,16 @@ describe("shorthand", () => {
 
   it.each(["mo 9a", "9", "mon 25", "mon 9x"])("still refuses %s", (text) => {
     expect(parseReminderText(text, now)).toBeNull();
+  });
+});
+
+describe("reminder time description", () => {
+  it("writes the day out in full", () => {
+    expect(describeReminderTime(at(2026, 11, 30), now, "en-US")).toBe("On Monday at 9 AM");
+    expect(describeReminderTime(at(2026, 11, 26, 15, 30), now, "en-US")).toBe(
+      "Tomorrow at 3:30 PM",
+    );
+    expect(describeReminderTime(at(2026, 11, 25, 17), now, "en-US")).toBe("Today at 5 PM");
+    expect(describeReminderTime(at(2026, 12, 2), now, "en-US")).toBe("On December 2 at 9 AM");
   });
 });

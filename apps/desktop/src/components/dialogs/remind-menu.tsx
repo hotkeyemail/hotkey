@@ -10,7 +10,12 @@ import {
 import { ClockIcon } from "@hotkey/ui/icons";
 import { useState } from "react";
 import { searchBy } from "../../lib/fuzzy";
-import { formatReminderTime, parseReminderText, reminderPresets } from "../../lib/reminders";
+import {
+  describeReminderTime,
+  formatReminderTime,
+  parseReminderText,
+  reminderPresets,
+} from "../../lib/reminders";
 
 type RemindMenuProps = {
   onRemind: (at: Date) => Promise<boolean>;
@@ -71,7 +76,7 @@ export function RemindMenu({ onRemind, onClose }: RemindMenuProps) {
               disabled={reminding}
               onSelect={() => void remind(typed)}
             >
-              <span className="command-description">{text.trim()}</span>
+              <span className="command-description">{describeReminderTime(typed, opened)}</span>
               <CommandShortcut>{formatReminderTime(typed, opened)}</CommandShortcut>
             </CommandItem>
           )}

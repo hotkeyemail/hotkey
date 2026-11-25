@@ -231,14 +231,37 @@ export function parseReminderText(input: string, now: Date): Date | null {
 
 const MS_PER_DAY = 86_400_000;
 
-export function formatReminderTime(at: Date, now: Date, locale?: string): string {
+function daysBetween(from: Date, to: Date): number {
   const startOfDay = (date: Date) =>
     new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
-  const days = Math.round((startOfDay(at) - startOfDay(now)) / MS_PER_DAY);
+  return Math.round((startOfDay(to) - startOfDay(from)) / MS_PER_DAY);
+}
+
+export function formatReminderTime(at: Date, now: Date, locale?: string): string {
+  const days = daysBetween(now, at);
   const day = new Intl.DateTimeFormat(
     locale,
     days >= 0 && days < 7 ? { weekday: "short" } : { month: "short", day: "numeric" },
   ).format(at);
   const time = new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" }).format(at);
   return `${day}, ${time}`;
+}
+
+export function describeReminderTime(at: Date, now: Date, locale?: string): string {
+  const days = daysBetween(now, at);
+  const time = new Intl.DateTimeFormat(locale, {
+    hour: "numeric",
+    ...(at.getMinutes() === 0 ? {} : { minute: "2-digit" }),
+  }).format(at);
+  if (days === 0) {
+    return `Today at ${time}`;
+  }
+  if (days === 1) {
+    return `Tomorrow at ${time}`;
+  }
+  const day = new Intl.DateTimeFormat(
+    locale,
+    days > 1 && days < 7 ? { weekday: "long" } : { month: "long", day: "numeric" },
+  ).format(at);
+  return `On ${day} at ${time}`;
 }

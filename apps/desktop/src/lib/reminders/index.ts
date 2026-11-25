@@ -10,6 +10,7 @@ import {
 import { readCommand } from "../tauri/result";
 
 export {
+  describeReminderTime,
   formatReminderTime,
   parseReminderText,
   type ReminderPreset,
