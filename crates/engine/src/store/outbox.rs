@@ -8,7 +8,7 @@ use super::{
 use crate::{
     Change, Error, MailboxId, MessageId, OperationId, OperationKind, OperationState, OutboxEntry,
     OutboxPage, RecordedChange, RemoteLocation, ThreadId, conflict,
-    organize::{Delta, MembershipModel, Organizable, RoleMailboxes, plan},
+    organize::{Delta, Folder, MembershipModel, Organizable, RoleMailboxes, plan},
     provider::{ApplyResult, RemoteDelta, RemoteOperation},
 };
 use sqlx::Connection;
@@ -780,5 +780,16 @@ async fn record_change(
     save_initial_base(tx, message_id, &before).await?;
     let id = record_deltas(tx, message_id, &deltas, true).await?;
     write_projection_from(tx, message_id, &before, &after).await?;
+    if roles.folder_of(&before.membership) == Folder::Inbox
+        && roles.folder_of(&after.membership) != Folder::Inbox
+    {
+        sqlx::query!(
+            "DELETE FROM reminders
+             WHERE thread_id = (SELECT thread_id FROM messages WHERE message_id = ?)",
+            message_id
+        )
+        .execute(&mut **tx)
+        .await?;
+    }
     Ok(Some(id))
 }

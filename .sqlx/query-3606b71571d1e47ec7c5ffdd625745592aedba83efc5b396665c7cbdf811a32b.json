@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT due_at FROM reminders WHERE thread_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "due_at",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "reminders",
+            "name": "due_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "3606b71571d1e47ec7c5ffdd625745592aedba83efc5b396665c7cbdf811a32b"
+}

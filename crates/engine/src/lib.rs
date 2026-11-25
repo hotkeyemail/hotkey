@@ -27,6 +27,7 @@ pub mod provider;
 mod raw_message;
 mod raw_mime;
 mod registry;
+mod reminders;
 mod reply;
 mod search;
 mod signals;
@@ -53,6 +54,7 @@ pub use outgoing::{
 };
 pub use page::{Page, PageCursor, PagePosition, PageRequest};
 pub use registry::{AccountProfile, NeedsAttention, UnsentWork};
+pub use reminders::{Reminder, ReminderChange, ReminderCounts};
 pub use reply::ReplyMode;
 pub use search::{
     MAX_SEARCH_RESULTS, SearchCursor, SearchFilters, SearchHit, SearchResults, UnifiedSearchResults,
@@ -467,6 +469,17 @@ impl Engine {
     fn find_account(&self, id: AccountId) -> Result<Arc<OpenAccount>, Error> {
         let accounts = self.accounts.read().map_err(|_| Error::SourceUnavailable)?;
         accounts.get(&id).cloned().ok_or(Error::UnknownAccount)
+    }
+
+    fn readable_stores(&self) -> Vec<(AccountId, Arc<AccountStore>)> {
+        let Ok(accounts) = self.accounts.read() else {
+            return Vec::new();
+        };
+        accounts
+            .values()
+            .filter(|open| open.account.capabilities.read_inbox)
+            .filter_map(|open| Some((open.account.id, open.store.clone()?)))
+            .collect()
     }
 
     fn readable(&self, id: AccountId) -> Result<Arc<AccountStore>, Error> {

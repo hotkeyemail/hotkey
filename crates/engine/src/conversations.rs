@@ -332,7 +332,7 @@ async fn gather(
     Ok(candidates)
 }
 
-fn conversation_of(account: AccountId, record: ConversationRecord) -> Conversation {
+pub(crate) fn conversation_of(account: AccountId, record: ConversationRecord) -> Conversation {
     Conversation {
         account_id: account,
         thread_id: record.latest.thread_id,

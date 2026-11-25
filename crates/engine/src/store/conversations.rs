@@ -39,6 +39,8 @@ struct Selection {
     members: Vec<i64>,
     /// And, when set, also in this mailbox (the Inbox, for a category).
     within: Option<i64>,
+    /// Leave out conversations with a reminder: the Inbox shows them elsewhere.
+    hide_reminded: bool,
 }
 
 impl Selection {
@@ -46,6 +48,7 @@ impl Selection {
         Self {
             members: Vec::new(),
             within: None,
+            hide_reminded: false,
         }
     }
 
@@ -71,6 +74,7 @@ fn starred_selection(starred: MailboxId, roles: &RoleMailboxes) -> Selection {
             .map(|mailbox| i64::from(mailbox.0))
             .collect(),
         within: None,
+        hide_reminded: false,
     }
 }
 
@@ -114,6 +118,7 @@ async fn resolve_selection(
             Some(inbox) => Selection {
                 members: vec![i64::from(inbox.0)],
                 within: None,
+                hide_reminded: true,
             },
             None => Selection::empty(),
         },
@@ -127,6 +132,7 @@ async fn resolve_selection(
                     Some(inbox) => Selection {
                         members: vec![id],
                         within: Some(i64::from(inbox.0)),
+                        hide_reminded: true,
                     },
                     None => Selection::empty(),
                 },
@@ -138,10 +144,12 @@ async fn resolve_selection(
                         .map(|other| other.mailbox_id)
                         .collect(),
                     within: None,
+                    hide_reminded: false,
                 },
                 _ => Selection {
                     members: vec![id],
                     within: None,
+                    hide_reminded: false,
                 },
             }
         }
@@ -157,6 +165,7 @@ async fn resolve_selection(
             Selection {
                 members,
                 within: None,
+                hide_reminded: false,
             }
         }
     };
@@ -329,6 +338,7 @@ async fn conversation_total(
     let members = selection.members_json();
     let within = selection.within.unwrap_or(0);
     let unread_only = i64::from(unread_only);
+    let hide_reminded = i64::from(selection.hide_reminded);
     let total = sqlx::query_scalar!(
         r#"SELECT COUNT(DISTINCT messages.thread_id) AS "total!: i64"
            FROM message_mailboxes AS member
@@ -337,10 +347,13 @@ async fn conversation_total(
              AND (?3 = 0 OR EXISTS (SELECT 1 FROM message_mailboxes AS within
                                     WHERE within.message_id = member.message_id
                                       AND within.mailbox_id = ?3))
-             AND (?2 = 0 OR messages.unread)"#,
+             AND (?2 = 0 OR messages.unread)
+             AND (?4 = 0 OR NOT EXISTS (SELECT 1 FROM reminders
+                                        WHERE reminders.thread_id = messages.thread_id))"#,
         members,
         unread_only,
-        within
+        within,
+        hide_reminded
     )
     .fetch_one(reader)
     .await?;
@@ -363,6 +376,7 @@ async fn conversation_rows(
     let members = selection.members_json();
     let within = selection.within.unwrap_or(0);
     let unread_only = i64::from(unread_only);
+    let hide_reminded = i64::from(selection.hide_reminded);
     let rows = match walk {
         ConversationWalk::OlderThan {
             received_at,
@@ -409,6 +423,8 @@ async fn conversation_rows(
                                    AND (?6 = 0 OR EXISTS (SELECT 1 FROM message_mailboxes AS sibling_member_within
                                         WHERE sibling_member_within.message_id = sibling_member.message_id
                                           AND sibling_member_within.mailbox_id = ?6)))))
+                     AND (?7 = 0 OR NOT EXISTS (SELECT 1 FROM reminders
+                                                WHERE reminders.thread_id = messages.thread_id))
                    ORDER BY messages.received_at DESC, messages.message_id DESC
                    LIMIT ?5"#,
                 members,
@@ -416,7 +432,8 @@ async fn conversation_rows(
                 message_id,
                 unread_only,
                 limit,
-                within
+                within,
+                hide_reminded
             )
             .fetch_all(reader)
             .await?
@@ -466,6 +483,8 @@ async fn conversation_rows(
                                    AND (?6 = 0 OR EXISTS (SELECT 1 FROM message_mailboxes AS sibling_member_within
                                         WHERE sibling_member_within.message_id = sibling_member.message_id
                                           AND sibling_member_within.mailbox_id = ?6)))))
+                     AND (?7 = 0 OR NOT EXISTS (SELECT 1 FROM reminders
+                                                WHERE reminders.thread_id = messages.thread_id))
                    ORDER BY messages.received_at ASC, messages.message_id ASC
                    LIMIT ?5"#,
                 members,
@@ -473,11 +492,41 @@ async fn conversation_rows(
                 message_id,
                 unread_only,
                 limit,
-                within
+                within,
+                hide_reminded
             )
             .fetch_all(reader)
             .await?
         }
     };
     Ok(rows)
+}
+
+pub(super) async fn conversation_record_of_thread(
+    reader: &mut SqliteConnection,
+    thread: i64,
+    roles: &RoleMailboxes,
+) -> Result<Option<ConversationRecord>, StoreError> {
+    let row = sqlx::query_as!(
+        ConversationRow,
+        r#"SELECT messages.message_id AS "message_id!", messages.thread_id, received_at,
+                  sender_name, sender_address, subject, snippet, body_complete, unread,
+                  (SELECT group_concat(mailbox_id) FROM message_mailboxes AS membership
+                   WHERE membership.message_id = messages.message_id)
+                      AS "mailbox_ids?: String",
+                  (SELECT COUNT(*) FROM messages AS sibling
+                   WHERE sibling.thread_id = messages.thread_id)
+                      AS "message_count!: i64",
+                  (SELECT COUNT(*) FROM messages AS sibling
+                   WHERE sibling.thread_id = messages.thread_id AND sibling.unread)
+                      AS "unread_count!: i64"
+           FROM messages
+           WHERE messages.thread_id = ?
+           ORDER BY messages.received_at DESC, messages.message_id DESC
+           LIMIT 1"#,
+        thread
+    )
+    .fetch_optional(reader)
+    .await?;
+    row.map(|row| record_from_row(row, roles)).transpose()
 }

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM reminders\n             WHERE thread_id = (SELECT thread_id FROM messages WHERE message_id = ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "e39a71c8da34775d2ad2cf8d29b7487a89c17085643f65d545a8e0953a2b6a6a"
+}

@@ -21,6 +21,7 @@ mod outgoing;
 mod paging;
 mod provider_counts;
 mod raw;
+mod reminders;
 mod search;
 mod signals;
 mod snippet;

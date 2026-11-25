@@ -1,0 +1,143 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT messages.message_id AS \"message_id!\", messages.thread_id, received_at,\n                          sender_name, sender_address, subject, snippet, body_complete, unread,\n                          (SELECT group_concat(mailbox_id) FROM message_mailboxes AS membership\n                           WHERE membership.message_id = messages.message_id)\n                              AS \"mailbox_ids?: String\",\n                          (SELECT COUNT(*) FROM messages AS sibling\n                           WHERE sibling.thread_id = messages.thread_id)\n                              AS \"message_count!: i64\",\n                          (SELECT COUNT(*) FROM messages AS sibling\n                           WHERE sibling.thread_id = messages.thread_id AND sibling.unread)\n                              AS \"unread_count!: i64\"\n                   FROM messages\n                   WHERE EXISTS (SELECT 1 FROM message_mailboxes AS member\n                                 WHERE member.message_id = messages.message_id\n                                   AND member.mailbox_id IN (SELECT value FROM json_each(?1))\n                                   AND (?6 = 0 OR EXISTS (SELECT 1 FROM message_mailboxes AS member_within\n                                        WHERE member_within.message_id = member.message_id\n                                          AND member_within.mailbox_id = ?6)))\n                     AND NOT EXISTS (\n                         SELECT 1 FROM messages AS newer\n                         WHERE newer.thread_id = messages.thread_id\n                           AND EXISTS (SELECT 1 FROM message_mailboxes AS newer_member\n                                       WHERE newer_member.message_id = newer.message_id\n                                         AND newer_member.mailbox_id IN (SELECT value FROM json_each(?1))\n                                   AND (?6 = 0 OR EXISTS (SELECT 1 FROM message_mailboxes AS newer_member_within\n                                        WHERE newer_member_within.message_id = newer_member.message_id\n                                          AND newer_member_within.mailbox_id = ?6)))\n                           AND (newer.received_at, newer.message_id)\n                               > (messages.received_at, messages.message_id))\n                     AND (messages.received_at, messages.message_id) < (?2, ?3)\n                     AND (?4 = 0 OR EXISTS (\n                         SELECT 1 FROM messages AS sibling\n                         WHERE sibling.thread_id = messages.thread_id AND sibling.unread\n                           AND EXISTS (SELECT 1 FROM message_mailboxes AS sibling_member\n                                       WHERE sibling_member.message_id = sibling.message_id\n                                         AND sibling_member.mailbox_id IN (SELECT value FROM json_each(?1))\n                                   AND (?6 = 0 OR EXISTS (SELECT 1 FROM message_mailboxes AS sibling_member_within\n                                        WHERE sibling_member_within.message_id = sibling_member.message_id\n                                          AND sibling_member_within.mailbox_id = ?6)))))\n                     AND (?7 = 0 OR NOT EXISTS (SELECT 1 FROM reminders\n                                                WHERE reminders.thread_id = messages.thread_id))\n                   ORDER BY messages.received_at DESC, messages.message_id DESC\n                   LIMIT ?5",
+  "describe": {
+    "columns": [
+      {
+        "name": "message_id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "message_id"
+          }
+        }
+      },
+      {
+        "name": "thread_id",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "thread_id"
+          }
+        }
+      },
+      {
+        "name": "received_at",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "received_at"
+          }
+        }
+      },
+      {
+        "name": "sender_name",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "sender_name"
+          }
+        }
+      },
+      {
+        "name": "sender_address",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "sender_address"
+          }
+        }
+      },
+      {
+        "name": "subject",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "subject"
+          }
+        }
+      },
+      {
+        "name": "snippet",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "snippet"
+          }
+        }
+      },
+      {
+        "name": "body_complete",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "body_complete"
+          }
+        }
+      },
+      {
+        "name": "unread",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "unread"
+          }
+        }
+      },
+      {
+        "name": "mailbox_ids?: String",
+        "ordinal": 9,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "message_count!: i64",
+        "ordinal": 10,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "unread_count!: i64",
+        "ordinal": 11,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "98ef302032fdd67dc8cd46820676eba4f6f1ab52a9e3698dc0a6f364148db35c"
+}
