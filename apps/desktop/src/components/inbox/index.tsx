@@ -1,6 +1,6 @@
 import { Button } from "@hotkey/ui";
 import { keepPreviousData, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { getRouteApi, Navigate } from "@tanstack/react-router";
+import { getRouteApi } from "@tanstack/react-router";
 import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { resolveScope } from "../../lib/account-scope";
 import {
@@ -457,6 +457,8 @@ function Inbox({
         change.kind === "moveToMailbox");
     if (leftView && neighbor) {
       setSelectedKey(neighbor.key);
+    } else if (leftView && unified === "reminders") {
+      leaveReminders();
     }
     return true;
   }
@@ -470,6 +472,10 @@ function Inbox({
   );
   const dueFor =
     unified === "reminders" ? (entry: ListEntry) => dueByKey.get(entry.key) : undefined;
+
+  function leaveReminders() {
+    void navigate({ to: "/", search: {}, replace: true });
+  }
 
   async function clearSelectedReminder(): Promise<boolean> {
     if (!selected) {
@@ -496,6 +502,8 @@ function Inbox({
     }
     if (neighbor) {
       setSelectedKey(neighbor.key);
+    } else {
+      leaveReminders();
     }
     return true;
   }
@@ -743,16 +751,6 @@ function Inbox({
         cleanup();
       });
   });
-  if (
-    unified === "reminders" &&
-    !searching &&
-    !unreadOnly &&
-    !inbox.isPending &&
-    !inbox.isFetching &&
-    entries.length === 0
-  ) {
-    return <Navigate to="/" search={{}} replace />;
-  }
   return (
     <main
       ref={setWorkspace}
