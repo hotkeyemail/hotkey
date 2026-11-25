@@ -77,11 +77,14 @@ with `cargo tree -e features` after the change.
 - **Why not `rustls`:** it is not in the lockfile, so it would add a TLS stack and a
   second trust-store path (`rustls-platform-verifier` or `webpki-roots`) for no gain on
   macOS. Revisit if Linux or Windows builds need it.
-- **Trade-off:** `native-tls` exposes less detail about the failure than `rustls`. If
-  the typed causes (expired, wrong host, untrusted root) cannot be distinguished,
-  switch to `rustls`.
-- **Verification.** Tests against Stalwart with an expired certificate, a wrong host
-  name and a private root, plus the `STARTTLS`-stripping downgrade test.
+- **Trade-off, decided 2026-11-25:** `native-tls` gives no typed certificate cause, so
+  expired, wrong-host and untrusted-root failures share one untrusted-connection error.
+  All of them still refuse the connection. The maintainer chose to keep `native-tls` for
+  now instead of switching to `rustls`; revisit when the account-setup error messages are
+  designed. This replaces the typed-cause requirement in **Need**.
+- **Verification.** Tests against Stalwart with a wrong host name and an untrusted private
+  root, plus the `STARTTLS`-stripping downgrade test. An expired certificate is not tested
+  yet.
 
 ## Proposal 4: Stalwart as a local test server (tool, not a dependency)
 
