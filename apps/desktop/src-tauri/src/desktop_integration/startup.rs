@@ -9,6 +9,10 @@ use tauri_plugin_autostart::ManagerExt;
 pub enum LoginState {
     Disabled,
     Enabled,
+    #[cfg_attr(
+        not(any(target_os = "macos", test)),
+        expect(dead_code, reason = "shared IPC state for stale macOS registrations")
+    )]
     NeedsRepair,
 }
 
@@ -107,15 +111,13 @@ impl LoginItem for NativeLogin {
         };
         // The plugin writes XML without escaping its path. Do not acknowledge a
         // broken plist, or register a transient target/debug development binary.
-        if path.to_string_lossy().contains(['&', '<', '>']) {
-            return false;
-        }
         #[cfg(target_os = "macos")]
-        return path
+        let is_installed = path
             .ancestors()
             .any(|path| path.extension().is_some_and(|extension| extension == "app"));
         #[cfg(not(target_os = "macos"))]
-        true
+        let is_installed = true;
+        is_installed && !path.to_string_lossy().contains(['&', '<', '>'])
     }
 
     fn set_enabled(&self, enabled: bool) -> Result<(), IntegrationError> {
