@@ -102,7 +102,7 @@
                 "patterns": [
                   {
                     "group": ["@tanstack/react-query"],
-                    "importNamePattern": "use[A-Z][A-Za-z]*",
+                    "importNamePattern": "use[A-Z][A-Za-z]*|\\*",
                     "message": "React Query hooks belong in a feature hooks folder, not in lib/"
                   },
                   {
