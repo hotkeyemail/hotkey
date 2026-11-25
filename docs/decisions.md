@@ -2731,7 +2731,11 @@ and are not claimed to match Superhuman.
   ("N reminders are due") and shows no sender or subject. Whether a single due reminder
   should show its subject instead is open.
 - Setting one is a second palette step with presets (later today, tomorrow, this weekend,
-  next week, in a month) and a live parse of what is typed. Date-only input means 9:00.
+  next week, in a month) and a live parse of what is typed. Date-only input means 9:00; a
+  time alone means its next occurrence. Weekdays, months and relative words may be
+  shortened to three letters, "a" and "p" stand for am and pm, and durations read as "2h"
+  or "in 3 days". Numeric day/month forms such as "12/3" are refused because they are
+  ambiguous.
   Setting a reminder is undoable, and a reminder can be changed or removed.
 - Superhuman-preset keys: `h` for Remind me and `g h` for Remind Me; the Gmail and Outlook
   presets ship them unbound. The Superhuman keys were checked against its Mac keyboard

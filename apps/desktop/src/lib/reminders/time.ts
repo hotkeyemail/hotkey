@@ -190,12 +190,6 @@ function calendarDate(words: string[], now: Date): { date: Date; rest: string[] 
   return null;
 }
 
-/**
- * Reads a typed reminder time: "in 2 hours", "2h", "tomorrow 3pm", "tmrw 9a", "mon 9a", "next
- * friday", "next week", "3pm", "15:30", "2026-12-03 8:00" or "dec 3". Weekday, month and day
- * words may be shortened to three letters, and "a" or "p" stand for am and pm. A date without a time means 9:00; a time alone means
- * its next occurrence. Numeric day/month forms are not read, so no input is ambiguous.
- */
 export function parseReminderText(input: string, now: Date): Date | null {
   const text = input.trim().toLowerCase().replace(/\s+/g, " ");
   if (text === "") {

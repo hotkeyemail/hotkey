@@ -38,7 +38,6 @@ type MailboxProps = {
   accountAppearanceFor?: (accountId: number) => AccountAppearance | undefined;
   /** The color of a row's star, when the message carries a colored star. */
   starColorFor?: (entry: ListEntry) => MailboxStarColor | undefined;
-  /** When a row's reminder is due, in the Remind Me list. */
   dueFor?: (entry: ListEntry) => Date | undefined;
   /** What the list is searching for, or `undefined` while it shows the mailbox. */
   searchText: string | undefined;
