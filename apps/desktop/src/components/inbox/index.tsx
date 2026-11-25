@@ -405,6 +405,7 @@ function Inbox({
   const chosenKeySet = new Set(chosenKeys);
   const targets = entries.filter((entry) => chosenKeySet.has(entry.key));
   const multiple = targets.length > 1;
+  const subject = selecting ? targets[0] : selected;
   const accountOf = (id: number) => accounts.find((item) => item.id === id);
   const isStarred = (entry: ListEntry) =>
     entry.message.starred || starColorFor(entry) !== undefined;
@@ -446,16 +447,16 @@ function Inbox({
     }
   } else if (selecting && targets.length === 0) {
     organizeUnavailable = "None of the selected conversations is listed any more.";
-  } else if (!message) {
+  } else if (!subject) {
     organizeUnavailable = "No conversation is selected.";
-  } else if (!account?.canOrganize) {
+  } else if (!accountOf(subject.accountId)?.canOrganize) {
     organizeUnavailable = "This account does not support organizing messages.";
   }
   // Stars are memberships of labelled mailboxes; folder accounts have no such thing yet.
   let starUnavailable = organizeUnavailable;
   if (
     starUnavailable === undefined &&
-    !(multiple ? targets : [selected]).every(
+    !(multiple ? targets : [subject]).every(
       (entry) => accountOf(entry?.accountId ?? -1)?.supportsStars,
     )
   ) {
@@ -578,27 +579,27 @@ function Inbox({
     if (multiple) {
       return organizeSelection(change, summary);
     }
-    if (!selected || (selecting && targets.length === 0)) {
+    if (!subject) {
       return false;
     }
     // A conversation that leaves the inbox hands the selection to its neighbor
     // instead of letting it jump back to the top of the list.
-    const index = entries.findIndex((entry) => entry.key === selected.key);
+    const index = entries.findIndex((entry) => entry.key === subject.key);
     const neighbor = entries[index + 1] ?? entries[index - 1];
     const snapshot = selection;
     const outcome = await sendThreadChange({
-      accountId: selected.accountId,
-      threadId: selected.message.threadId,
+      accountId: subject.accountId,
+      threadId: subject.message.threadId,
       change,
     });
     if (outcome === null) {
       return false;
     }
-    for (const key of keysKeptUnread(change, [selected.key])) {
+    for (const key of keysKeptUnread(change, [subject.key])) {
       keepUnread(key);
     }
     if (outcome.kind === "recorded") {
-      setLastChange({ summary, undo: outcome.undo, threadKey: selected.key });
+      setLastChange({ summary, undo: outcome.undo, threadKey: subject.key });
     }
     const landing = outcome.kind === "recorded" && leavesView(change) ? neighbor?.key : undefined;
     setSelection((previous) => {
@@ -660,16 +661,16 @@ function Inbox({
     organizeSelected({ kind: "setUnread", unread: true }, "Marked as unread");
   const allRead = allHave(targets.map((entry) => entry.unreadCount === 0));
   const toggleRead = () => {
-    if (multiple ? !allRead : (selected?.unreadCount ?? 0) > 0) {
+    if (multiple ? !allRead : (subject?.unreadCount ?? 0) > 0) {
       return markRead();
     }
     return markUnread();
   };
   const messageStarred = Boolean(
-    message && (message.starred || (selected && starColorFor(selected) !== undefined)),
+    subject && (subject.message.starred || starColorFor(subject) !== undefined),
   );
   const toggleStar = () => {
-    if (!message) {
+    if (!subject) {
       return;
     }
     const starred = multiple ? !allHave(targets.map(isStarred)) : !messageStarred;
@@ -807,7 +808,7 @@ function Inbox({
       ["markRead", () => void markRead()],
       ["markUnread", () => void markUnread()],
     ];
-    const unreadSelected = multiple ? !allRead : (selected?.unreadCount ?? 0) > 0;
+    const unreadSelected = multiple ? !allRead : (subject?.unreadCount ?? 0) > 0;
     const starredSelected = multiple ? allHave(targets.map(isStarred)) : messageStarred;
     const inSpamSelected = multiple ? allInSpam : messageInSpam;
     const stateTitles: Partial<Record<CommandId, string>> = {
