@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { dragLayout, dropOrder, moveItem, shiftOf, targetIndex } from "./index";
+import { dragLayout, dropOrder, moveItem, shiftOf, targetIndex } from "./sortable";
 
 const boxes = [0, 1, 2, 3].map((index) => ({ top: index * 50, height: 40 }));
 

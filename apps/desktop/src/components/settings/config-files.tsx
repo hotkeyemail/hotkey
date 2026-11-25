@@ -1,13 +1,10 @@
 import { Button, Notice } from "@hotkey/ui";
 import { useQuery } from "@tanstack/react-query";
-import {
-  type ConfigFileReport,
-  describeConfigFile,
-  useReloadConfigOnFocus,
-  useResetConfigFile,
-} from "../../lib/config-files";
+import { type ConfigFileReport, describeConfigFile } from "../../lib/config-files";
 import { preferencesQuery } from "../../lib/preferences";
 import { shortcutConfigQuery } from "../../lib/shortcuts/storage";
+import { useReloadConfigOnFocus } from "./hooks/use-reload-config-on-focus";
+import { useResetConfigFile } from "./hooks/use-reset-config-file";
 
 /**
  * Messages about the files a person edits by hand, in the shell so they show on every

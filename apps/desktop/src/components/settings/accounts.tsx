@@ -15,20 +15,21 @@ import {
   accountNameProblem,
   isValidAccountName,
   MAX_ACCOUNT_NAME_CHARS,
-  useReorderAccounts,
-  useSetAccountAppearance,
 } from "../../lib/account-profile";
 import type { AccountStanding } from "../../lib/account-standing";
 import { describeError } from "../../lib/error";
-import { type SortableHandleProps, useSortableList } from "../../lib/sortable";
 import type { Account, AccountStatus } from "../../lib/tauri/generated/bindings";
 import { useAccountStatus } from "../accounts/hooks/use-account-status";
 import { useAccounts } from "../accounts/hooks/use-accounts";
 import { useConnectAccount } from "../accounts/hooks/use-connect-account";
+import { useSetAccountAppearance } from "../accounts/hooks/use-set-account-appearance";
 import { AccountStatusText } from "../accounts/status-text";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 import { AccountMark } from "../shell/account-mark";
 import { useAccountStandings } from "../sidebar/hooks/use-standings";
+import type { SortableHandleProps } from "./helpers/sortable";
+import { useReorderAccounts } from "./hooks/use-reorder-accounts";
+import { useSortableList } from "./hooks/use-sortable-list";
 import { type AccountAction, AccountActionDialog } from "./remove-account";
 
 const Route = getRouteApi("/_app/settings");

@@ -1,5 +1,4 @@
-import { type QueryClient, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import type { QueryClient } from "@tanstack/react-query";
 import { describeConfigFileError } from "../error";
 import { preferencesQuery } from "../preferences";
 import { shortcutConfigQuery } from "../shortcuts/storage";
@@ -160,63 +159,4 @@ export async function reloadConfig(queryClient: QueryClient): Promise<string | n
 }
 
 /** How long the "reloaded" message stays before it goes away on its own. */
-const RELOADED_NOTICE_MILLISECONDS = 5000;
-
-/**
- * Takes in an edit made to either file while the window was in the background, when it
- * regains focus. Rust compares bounded file contents as well as metadata and only parses
- * what changed. Returns the message to announce, which clears itself.
- */
-export function useReloadConfigOnFocus(): string | null {
-  const queryClient = useQueryClient();
-  const [notice, setNotice] = useState<string | null>(null);
-  useEffect(() => {
-    let running = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const reload = async () => {
-      if (running || document.visibilityState === "hidden") {
-        return;
-      }
-      running = true;
-      try {
-        const message = await reloadConfig(queryClient);
-        if (message !== null) {
-          setNotice(message);
-          clearTimeout(timer);
-          timer = setTimeout(() => setNotice(null), RELOADED_NOTICE_MILLISECONDS);
-        }
-      } catch {
-        // Nothing was taken in; the next time the window gains focus tries again.
-      } finally {
-        running = false;
-      }
-    };
-    window.addEventListener("focus", reload);
-    document.addEventListener("visibilitychange", reload);
-    return () => {
-      window.removeEventListener("focus", reload);
-      document.removeEventListener("visibilitychange", reload);
-      clearTimeout(timer);
-    };
-  }, [queryClient]);
-  return notice;
-}
-
-/** Replaces a file Hotkey cannot use with the default one, keeping a `.bak` copy. */
-export function useResetConfigFile() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (kind: ConfigFileKind) => {
-      await readCommand(commands.resetConfigFile(kind), describeConfigFileError);
-    },
-    // Re-read even with no component watching, so the cache returns to what Rust holds.
-    onSettled: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: preferencesQuery.queryKey, refetchType: "all" }),
-        queryClient.invalidateQueries({
-          queryKey: shortcutConfigQuery.queryKey,
-          refetchType: "all",
-        }),
-      ]),
-  });
-}
+export const RELOADED_NOTICE_MILLISECONDS = 5000;

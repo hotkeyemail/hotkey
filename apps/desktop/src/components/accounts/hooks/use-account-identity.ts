@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { accountNameProblem, useSetAccountAppearance } from "../../../lib/account-profile";
+import { accountNameProblem } from "../../../lib/account-profile";
 import type { Account, AccountAppearance } from "../../../lib/tauri/generated/bindings";
+import { useSetAccountAppearance } from "./use-set-account-appearance";
 
 /**
  * The state of naming a new account and picking its icon and color, starting from the defaults it
