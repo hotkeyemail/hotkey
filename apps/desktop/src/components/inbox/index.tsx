@@ -823,6 +823,9 @@ function Inbox({
         return;
       }
       finishUndo();
+      if (settleUndo(lastChange, 0) === "superseded") {
+        return;
+      }
       setLastChange(null);
       setSelectedKey(lastChange.threadKey);
       return;
