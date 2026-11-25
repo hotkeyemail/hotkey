@@ -372,7 +372,8 @@ The pure editing logic and its tests live in `src/lib/markdown-editor`.
 `toggleSelect` (`x`) starts or ends select mode; `extendNext` and `extendPrevious`
 (`Shift+j`/`Shift+k`, `Shift+ArrowDown`/`Shift+ArrowUp`) enter it and extend the range in
 one step; `selectAll` (`Mod+a`) selects every loaded conversation. They are shared by every
-preset and apply in the list and the reader. Shifted letters follow the produced-character
+preset. All but `selectAll` apply in the list and the reader; `selectAll` applies only with focus
+in the list, so `Mod+a` still selects the text of an open email. Shifted letters follow the produced-character
 rule above, so the Shift bindings depend on the keyboard layout. `Mod+a` is an exception to
 the reserved native-editing keys, safe because inbox commands never resolve in editable
 fields. Escape leaves select mode through a handler on the list, not a command, because

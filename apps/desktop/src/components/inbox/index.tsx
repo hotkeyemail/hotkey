@@ -525,7 +525,7 @@ function Inbox({
     const cursorKey = selected?.key ?? null;
     if (outcome.undo.length > 0) {
       setLastChange({
-        summary: `${summary} (${targets.length} conversations)`,
+        summary: `${summary} (${targets.length - outcome.failed.length} conversations)`,
         undo: outcome.undo,
         threadKey: cursorKey ?? targets[0].key,
       });

@@ -160,7 +160,7 @@ export const catalog: Command[] = [
     id: "selectAll",
     title: "Select all conversations",
     aliases: ["select every"],
-    contexts: ["inbox"],
+    contexts: ["list"],
     repeat: false,
   },
   { id: "reply", title: "Reply", contexts: ["inbox"], repeat: false },
