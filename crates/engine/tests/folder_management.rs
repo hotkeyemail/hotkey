@@ -108,7 +108,8 @@ async fn unusable_and_taken_names_are_rejected_without_changing_anything() -> Te
     assert_eq!(engine.mailboxes(ACCOUNT).await?, before);
 
     // The provider has the last word on names it dislikes.
-    provider.fail_next_request(ProviderError::Failed);
+    provider.fail_next_folder_creation(ProviderError::Failed);
+    assert!(provider.mailboxes().await.is_ok());
     assert_eq!(
         engine.create_folder(ACCOUNT, "Refused").await,
         Err(Error::FolderRejected)
@@ -296,7 +297,7 @@ async fn a_failing_provider_changes_nothing_and_can_be_retried() -> TestResult {
     let engine = &test.engine;
     let before = engine.mailboxes(ACCOUNT).await?;
 
-    provider.fail_next_request(ProviderError::Temporary);
+    provider.fail_next_folder_creation(ProviderError::Temporary);
     assert_eq!(
         engine.create_folder(ACCOUNT, "Retry").await,
         Err(Error::ProviderUnavailable)

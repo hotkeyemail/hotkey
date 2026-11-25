@@ -27,6 +27,27 @@ const event = (key: string, extra = {}) => ({
   isComposing: false,
   ...extra,
 });
+describe("selecting conversations", () => {
+  const reader: ResolveState = { ...list, context: "reader" };
+  const editingList: ResolveState = { ...list, editing: true };
+  test("extend and toggle commands resolve in the list and the reader", () => {
+    for (const state of [list, reader]) {
+      expect(new Resolver().handle("Shift+j", state, config()).command).toBe("extendNext");
+      expect(new Resolver().handle("Shift+k", state, config()).command).toBe("extendPrevious");
+      expect(new Resolver().handle("x", state, config()).command).toBe("toggleSelect");
+    }
+    expect(new Resolver().handle("Shift+ArrowDown", list, config()).command).toBe("extendNext");
+  });
+  test("select all leaves Mod+a to the text of an open email", () => {
+    expect(new Resolver().handle("Mod+a", list, config()).command).toBe("selectAll");
+    expect(new Resolver().handle("Mod+a", reader, config()).consumed).toBe(false);
+  });
+  test("none of them resolve while typing", () => {
+    for (const stroke of ["Shift+j", "x", "Mod+a"]) {
+      expect(new Resolver().handle(stroke, editingList, config()).consumed).toBe(false);
+    }
+  });
+});
 describe("preset configuration", () => {
   test("every shipped preset is unambiguous and passes policy", () => {
     for (const preset of presets) {

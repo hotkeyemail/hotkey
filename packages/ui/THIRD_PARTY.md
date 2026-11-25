@@ -36,14 +36,11 @@ command registry snapshots from `https://ui.shadcn.com/r/styles/base-lyra/`:
 - input.json: `23d2a71863af80e17277cdf25f9ebc172e6e286d536a7abd4f01302a13e57cab`
 - label.json: `b59fd09e97cb48eb8af617b358e178f645d31dcec668eaebe326a194e326e8f6`
 - checkbox.json: `f02307dc40b572715b4214b23c8374d514c1a9cd11df121f60609484f0181bec`
+- kbd.json: `c394295f403879183ddc8de5107756f04472c95033a49a059e96977f883c6879` (downloaded 2026-11-25; only the `cn` import path and trailing commas differ)
 
 Button, Input and Label were refreshed from these snapshots on 2026-11-23, replacing the older
 adapted versions; Checkbox draws its check with the local `CheckIcon` instead of the registry's
 icon placeholder.
-
-Kbd was added on 2026-11-25 from kbd.json in the same registry style (SHA-256
-`c394295f403879183ddc8de5107756f04472c95033a49a059e96977f883c6879`), keeping `Kbd` only, with
-local imports. It adds no dependency.
 
 `components.json` configures the pinned shadcn 4.23.0 CLI for the base-lyra style, so further
 components arrive with `bunx --no-install shadcn add <name>` and are then adapted to the

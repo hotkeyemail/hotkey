@@ -1,7 +1,7 @@
-import type { ComponentProps, ReactElement } from "react";
+// Adapted from shadcn Base Lyra Kbd; provenance in THIRD_PARTY.md.
 import { cn } from "../../lib";
 
-function Kbd({ className, ...props }: ComponentProps<"kbd">): ReactElement {
+function Kbd({ className, ...props }: React.ComponentProps<"kbd">) {
   return (
     <kbd
       data-slot="kbd"
@@ -14,4 +14,14 @@ function Kbd({ className, ...props }: ComponentProps<"kbd">): ReactElement {
   );
 }
 
-export { Kbd };
+function KbdGroup({ className, ...props }: React.ComponentProps<"div">) {
+  return (
+    <kbd
+      data-slot="kbd-group"
+      className={cn("inline-flex items-center gap-1", className)}
+      {...props}
+    />
+  );
+}
+
+export { Kbd, KbdGroup };

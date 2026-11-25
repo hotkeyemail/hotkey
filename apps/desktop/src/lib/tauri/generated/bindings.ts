@@ -88,6 +88,7 @@ export const commands = {
 	copySensitiveText: (text: string, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("copy_sensitive_text", { text }, options)),
 	/**  Applies a change to a whole thread. Each message gets its own recorded operation. */
 	organizeThread: (request: OrganizeThreadRequest, options?: InvokeOptions) => typedError<OrganizeThreadOutcome, CommandError>(__TAURI_INVOKE("organize_thread", { request }, options)),
+	organizeThreads: (request: OrganizeThreadsRequest, options?: InvokeOptions) => typedError<OrganizeThreadsOutcome, CommandError>(__TAURI_INVOKE("organize_threads", { request }, options)),
 	/**  For each mailbox of an account with unread mail, the conversations that have some. */
 	unreadCounts: (accountId: number, options?: InvokeOptions) => typedError<MailboxUnreadCount[], CommandError>(__TAURI_INVOKE("unread_counts", { accountId }, options)),
 	/**  Reads one message from the account's local database. Never touches the network. */
@@ -439,7 +440,7 @@ export type Change = { kind: "move"; folder: Folder } | { kind: "setUnread"; unr
 
 export type CommandError = { kind: "invalidPage" } | 
 /**  A search request outside the accepted limits. */
-{ kind: "invalidSearch" } | { kind: "unknownAccount" } | { kind: "readUnavailable" } | { kind: "messageNotFound" } | { kind: "mailboxNotFound" } | { kind: "sourceUnavailable" } | { kind: "organizeUnavailable" } | { kind: "operationUnavailable" } | { kind: "operationInProgress" } | { kind: "invalidRecipients" } | { kind: "sendUnavailable" } | { kind: "messageTooLarge" } | 
+{ kind: "invalidSearch" } | { kind: "invalidBatch" } | { kind: "unknownAccount" } | { kind: "readUnavailable" } | { kind: "messageNotFound" } | { kind: "mailboxNotFound" } | { kind: "sourceUnavailable" } | { kind: "organizeUnavailable" } | { kind: "operationUnavailable" } | { kind: "operationInProgress" } | { kind: "invalidRecipients" } | { kind: "sendUnavailable" } | { kind: "messageTooLarge" } | 
 /**  The provider could not be reached for a change that cannot wait in the queue. */
 { kind: "providerUnreachable" } | 
 /**  A label name or label the provider or the engine will not accept. */
@@ -1014,6 +1015,16 @@ export type OrganizeThreadRequest = {
 	change: Change,
 };
 
+export type OrganizeThreadsOutcome = {
+	undo: OrganizeRequest[],
+	failed: ThreadFailure[],
+};
+
+export type OrganizeThreadsRequest = {
+	threads: ThreadRequest[],
+	change: Change,
+};
+
 export type OutboxKind = "mailboxChange" | "markRead" | "markUnread";
 
 export type OutboxOperation = {
@@ -1408,7 +1419,7 @@ export type ShortcutCommandId = "exitSettings" | "listTop" | "toggleSidebar" | "
 /**  Opens the folder picker for the open message. */
 "moveToFolder" | 
 /**  Focuses the search box. */
-"search" | "next" | "previous" | "first" | "last" | "reply" | "replyAll" | "forward" | "star" | "archive" | "trash" | 
+"search" | "next" | "previous" | "first" | "last" | "toggleSelect" | "extendNext" | "extendPrevious" | "selectAll" | "reply" | "replyAll" | "forward" | "star" | "archive" | "trash" | 
 /**  Reports the selected message as spam, or, in Spam, marks it as not spam. */
 "spam" | "toggleRead" | "markRead" | "markUnread" | "undo" | 
 /**  Closes the newest notification. */
@@ -1559,6 +1570,12 @@ export type SyncSnapshot = {
 };
 
 export type Theme = "system" | "light" | "dark";
+
+export type ThreadFailure = {
+	accountId: number,
+	threadId: number,
+	error: CommandError,
+};
 
 export type ThreadRequest = {
 	accountId: number,

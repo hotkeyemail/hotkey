@@ -1,0 +1,19 @@
+[package]
+name = "hotkey-imap"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+hotkey-engine = { path = "../engine" }
+async-imap = { version = "=0.12.0", default-features = false, features = ["runtime-tokio"] }
+futures-util = { version = "=0.3.34", default-features = false }
+tokio = { version = "=1.54.1", default-features = false, features = ["net", "time", "io-util"] }
+tokio-native-tls = "=0.3.1"
+
+[dev-dependencies]
+tokio = { version = "=1.54.1", default-features = false, features = ["macros", "rt-multi-thread"] }

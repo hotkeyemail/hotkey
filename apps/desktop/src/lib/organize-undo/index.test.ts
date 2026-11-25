@@ -6,14 +6,15 @@ import { appToasts } from "../toasts";
 import {
   announceUndone,
   beginLastChangeUndo,
-  canUpdateLastChange,
   type LastChange,
   organizeIcon,
+  type RecordedChange,
   readLastChange,
   rememberLastChange,
+  settleUndo,
 } from "./index";
 
-const change: LastChange = {
+const change: RecordedChange = {
   summary: "Archived",
   icon: "archive",
   undo: [
@@ -29,7 +30,7 @@ test("a remembered change is available to a new reader, as after the inbox remou
 
   rememberLastChange(queryClient, change);
 
-  expect(readLastChange(queryClient)).toEqual(change);
+  expect(readLastChange(queryClient)).toMatchObject(change);
 });
 
 test("mail snapshot invalidations and removals do not erase the pending undo", async () => {
@@ -39,7 +40,7 @@ test("mail snapshot invalidations and removals do not erase the pending undo", a
   await queryClient.invalidateQueries({ queryKey: ["mail"] });
   queryClient.removeQueries({ queryKey: mailKeys.account(1) });
 
-  expect(readLastChange(queryClient)).toEqual(change);
+  expect(readLastChange(queryClient)).toMatchObject(change);
 });
 
 test("undoing clears it for every observer", () => {
@@ -66,20 +67,14 @@ test("a notice expires, while an older timer cannot clear its replacement", () =
     callbacks.push(callback);
     return () => {};
   };
-  let expiredNotices = 0;
-  const closeNotice = () => {
-    expiredNotices += 1;
-  };
-  rememberLastChange(queryClient, change, schedule, closeNotice);
+  rememberLastChange(queryClient, change, schedule);
   const replacement = { ...change, summary: "Moved" };
-  rememberLastChange(queryClient, replacement, schedule, closeNotice);
+  rememberLastChange(queryClient, replacement, schedule);
   expect(callbacks).toHaveLength(2);
   callbacks[0]?.();
-  expect(readLastChange(queryClient)).toEqual(replacement);
-  expect(expiredNotices).toBe(0);
+  expect(readLastChange(queryClient)).toMatchObject(replacement);
   callbacks[1]?.();
   expect(readLastChange(queryClient)).toBeNull();
-  expect(expiredNotices).toBe(1);
 });
 
 test("repeating an identical change restarts the notice lifetime", () => {
@@ -92,63 +87,82 @@ test("repeating an identical change restarts the notice lifetime", () => {
   rememberLastChange(queryClient, change, schedule);
   rememberLastChange(queryClient, change, schedule);
   callbacks[0]?.();
-  expect(readLastChange(queryClient)).toEqual(change);
+  expect(readLastChange(queryClient)).toMatchObject(change);
   callbacks[1]?.();
   expect(readLastChange(queryClient)).toBeNull();
 });
 
-test("a delayed dismissal cannot clear a replacement undo record", () => {
+test("an undo that ends after a newer change was recorded leaves that record alone", () => {
   const queryClient = createQueryClient();
-  const dismissOlderToast = rememberLastChange(queryClient, change);
-  const replacement = { ...change, summary: "Moved" };
-  const dismissCurrentToast = rememberLastChange(queryClient, replacement);
+  rememberLastChange(queryClient, change);
+  const attempted = readLastChange(queryClient) as LastChange;
+  expect(settleUndo(attempted, 2)).toBe("retry");
+  expect(settleUndo(attempted, 0)).toBe("done");
 
-  expect(dismissOlderToast?.()).toBe(false);
-  expect(readLastChange(queryClient)).toEqual(replacement);
-  expect(dismissCurrentToast?.()).toBe(true);
-  expect(readLastChange(queryClient)).toBeNull();
+  rememberLastChange(queryClient, change);
+
+  expect(settleUndo(attempted, 0)).toBe("superseded");
+  expect(settleUndo(attempted, 2)).toBe("superseded");
 });
 
-test("an expired undo can offer a retry until a newer change supersedes it", () => {
+test("a newer change stays newer after its notice is dismissed", () => {
+  const queryClient = createQueryClient();
+  rememberLastChange(queryClient, change);
+  const attempted = readLastChange(queryClient) as LastChange;
+  rememberLastChange(queryClient, { ...change, summary: "Moved to trash" });
+
+  rememberLastChange(queryClient, null);
+
+  expect(readLastChange(queryClient)).toBeNull();
+  expect(settleUndo(attempted, 2)).toBe("superseded");
+});
+
+test("an undo is still retried when only its own notice expired", () => {
+  const queryClient = createQueryClient();
+  rememberLastChange(queryClient, change);
+  const attempted = readLastChange(queryClient) as LastChange;
+
+  rememberLastChange(queryClient, null);
+
+  expect(settleUndo(attempted, 2)).toBe("retry");
+});
+
+test("dismissing a stale notice leaves the replacement record in place", () => {
+  const queryClient = createQueryClient();
+  const dismissFirst = rememberLastChange(queryClient, change, () => () => {});
+  rememberLastChange(queryClient, { ...change, summary: "Moved" }, () => () => {});
+
+  expect(dismissFirst?.()).toBe(false);
+  expect(readLastChange(queryClient)?.summary).toBe("Moved");
+});
+
+test("only the current notice reports its expiry", () => {
   const queryClient = createQueryClient();
   const callbacks: (() => void)[] = [];
+  const expired: string[] = [];
   const schedule = (callback: () => void) => {
     callbacks.push(callback);
     return () => {};
   };
-  rememberLastChange(queryClient, change, schedule);
-  const startedUndo = readLastChange(queryClient);
-  if (!startedUndo) {
-    throw new Error("Missing undo record");
-  }
+  rememberLastChange(queryClient, change, schedule, () => expired.push("first"));
+  rememberLastChange(queryClient, change, schedule, () => expired.push("second"));
 
-  const finishUndo = beginLastChangeUndo(startedUndo);
-  expect(finishUndo).toBeDefined();
-  expect(beginLastChangeUndo(startedUndo)).toBeUndefined();
   callbacks[0]?.();
-  expect(readLastChange(queryClient)).toBeNull();
-  expect(canUpdateLastChange(queryClient, startedUndo)).toBe(true);
-
-  rememberLastChange(queryClient, { ...change, summary: "Moved" }, schedule);
   callbacks[1]?.();
-  expect(readLastChange(queryClient)).toBeNull();
-  expect(canUpdateLastChange(queryClient, startedUndo)).toBe(false);
-  finishUndo?.();
+
+  expect(expired).toEqual(["second"]);
 });
 
-test("dismissing an active Undo retains its retry without retaining a visible notice", () => {
+test("one record is reversed by one undo at a time", () => {
   const queryClient = createQueryClient();
-  const dismiss = rememberLastChange(queryClient, change);
-  const startedUndo = readLastChange(queryClient);
-  if (!startedUndo) {
-    throw new Error("Missing undo record");
-  }
-  const finishUndo = beginLastChangeUndo(startedUndo);
+  rememberLastChange(queryClient, change, () => () => {});
+  const attempted = readLastChange(queryClient) as LastChange;
 
-  expect(dismiss?.()).toBe(true);
-  expect(readLastChange(queryClient)).toBeNull();
-  expect(canUpdateLastChange(queryClient, startedUndo)).toBe(true);
-  finishUndo?.();
+  const finish = beginLastChangeUndo(attempted);
+  expect(beginLastChangeUndo(attempted)).toBeUndefined();
+  finish?.();
+
+  expect(beginLastChangeUndo(attempted)).toBeDefined();
 });
 
 test("each organizing action gets the icon that matches it", () => {
