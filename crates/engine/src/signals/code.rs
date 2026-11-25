@@ -150,10 +150,28 @@ fn confidence_of(text: &str, start: usize, end: usize, digits: usize) -> Option<
 }
 
 fn evidence_around(text: &str, start: usize, end: usize) -> String {
-    let from = text[..start].floor_char_boundary(start.saturating_sub(EVIDENCE_RADIUS));
-    let to = end + text[end..].floor_char_boundary(EVIDENCE_RADIUS.min(text.len() - end));
+    let mut from = text[..start].floor_char_boundary(start.saturating_sub(EVIDENCE_RADIUS));
+    let mut to = end + text[end..].floor_char_boundary(EVIDENCE_RADIUS.min(text.len() - end));
+    if cuts_a_word(text, from)
+        && let Some(gap) = text[from..start].find(char::is_whitespace)
+    {
+        from += gap;
+    }
+    if cuts_a_word(text, to)
+        && let Some(gap) = text[end..to].rfind(char::is_whitespace)
+    {
+        to = end + gap;
+    }
     text[from..to]
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+fn cuts_a_word(text: &str, at: usize) -> bool {
+    text[..at]
+        .chars()
+        .next_back()
+        .is_some_and(char::is_alphanumeric)
+        && text[at..].chars().next().is_some_and(char::is_alphanumeric)
 }

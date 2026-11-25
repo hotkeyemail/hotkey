@@ -182,3 +182,35 @@ fn postal_zip_promo_and_similar_codes_are_not_verification_codes() {
         assert!(codes("", text).is_empty(), "{}", text.len());
     }
 }
+
+#[test]
+fn evidence_starts_and_ends_on_whole_words() {
+    let before = "palabra ".repeat(12);
+    let after = " siguiente".repeat(12);
+    let text = format!("{before}Tu código de acceso es: 482913 Caduca en 5 minutos.{after}");
+    let signals = extract("", &text);
+    assert_eq!(signals.len(), 1);
+    let evidence = &signals[0].evidence;
+    assert!(evidence.contains("482913"));
+    for word in evidence.split(' ') {
+        assert!(
+            [
+                "palabra",
+                "siguiente",
+                "Tu",
+                "código",
+                "de",
+                "acceso",
+                "es:",
+                "482913",
+                "Caduca",
+                "en",
+                "5",
+                "minutos."
+            ]
+            .contains(&word),
+            "{}",
+            word.len()
+        );
+    }
+}
