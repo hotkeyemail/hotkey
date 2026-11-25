@@ -50,7 +50,7 @@ and speed targets separate from this completion.
   merged views. Native HTML isolation, configurable remote loading, live recovery and
   daily-use acceptance remain open.
 - **Later:** permanent delete, the relay (`apps/relay` has in-memory routing only)
-  and IMAP/SMTP.
+  and Outlook. IMAP/SMTP is planned for the first release.
 
 ## Next desktop work — requested 2026-11-19
 
@@ -523,13 +523,16 @@ Design: [glyphs-design.md](glyphs-design.md). Dependencies are proposed in
 - [ ] Determine minimum macOS version, supported hardware, packaging, signing,
   update and rollback approach before public binary distribution.
 
-Exit: first Gmail-focused release with documented recovery behavior and measured
-performance. Gate public distribution on the provider authentication requirements
+Exit: first release with documented recovery behavior and measured performance. It
+includes generic IMAP/SMTP (slices 1 to 6 of the [IMAP/SMTP plan](imap-adapter-plan.md));
+Outlook follows. See the [decision](decisions.md#imapsmtp-ships-in-the-first-release--2026-11-24). Gate public distribution on the provider authentication requirements
 found in M2.
 
 ## M4 — Prove provider independence
 
-Build step 9 of the engine design.
+Build step 9 of the engine design. The IMAP/SMTP adapter moved into the first release;
+see the [plan](imap-adapter-plan.md). Deduplication, the tuned cost model and the contract
+revision remain here.
 
 - [ ] IMAP/SMTP adapter: authentication, per-folder sync scopes, `UIDVALIDITY`
   handling, CONDSTORE/QRESYNC when available and flag rescans otherwise.

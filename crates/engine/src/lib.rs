@@ -305,6 +305,8 @@ pub struct Engine {
     membership: tokio::sync::Mutex<()>,
     /// Running synchronization workers, at most one per account.
     workers: tokio::sync::Mutex<BTreeMap<AccountId, sync::Worker>>,
+    /// Each open account's stored-mail analysis, which needs no provider.
+    signal_tasks: tokio::sync::Mutex<BTreeMap<AccountId, signals::BackfillTask>>,
     /// The settings last given to [`Engine::update_sync_settings`]; workers started
     /// afterwards use them instead of the ones their caller read at launch.
     updated_sync_settings: std::sync::Mutex<Option<SyncSettings>>,
@@ -324,6 +326,7 @@ impl Engine {
             accounts: RwLock::default(),
             membership: tokio::sync::Mutex::default(),
             workers: tokio::sync::Mutex::default(),
+            signal_tasks: tokio::sync::Mutex::default(),
             updated_sync_settings: std::sync::Mutex::default(),
             mail_revisions,
             attachment_cache_limit: std::sync::atomic::AtomicU64::new(

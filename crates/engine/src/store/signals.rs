@@ -3,6 +3,11 @@ use crate::ThreadId;
 use crate::signals::{BACKFILL_WINDOW, EXTRACTOR_VERSION, Signal, SignalKind, extract};
 use sqlx::Connection;
 
+pub(crate) struct BackfillProgress {
+    pub(crate) next: Option<i64>,
+    pub(crate) analyzed: usize,
+}
+
 pub(super) async fn record(
     transaction: &mut WriteTransaction<'_>,
     message: i64,
@@ -70,11 +75,15 @@ impl AccountStore {
             .collect())
     }
 
+    pub(crate) fn announce_signals(&self) {
+        self.notify_change();
+    }
+
     pub(crate) async fn backfill_signals(
         &self,
         before: Option<i64>,
         limit: u32,
-    ) -> Result<Option<i64>, StoreError> {
+    ) -> Result<BackfillProgress, StoreError> {
         let upper = match before {
             Some(upper) => upper,
             None => {
@@ -86,7 +95,10 @@ impl AccountStore {
             }
         };
         if upper <= 1 {
-            return Ok(None);
+            return Ok(BackfillProgress {
+                next: None,
+                analyzed: 0,
+            });
         }
         let floor = upper.saturating_sub(BACKFILL_WINDOW).max(0);
         let version = i64::from(EXTRACTOR_VERSION);
@@ -131,6 +143,9 @@ impl AccountStore {
             Some(oldest) if full => oldest.message_id,
             _ => floor,
         };
-        Ok((next > 0).then_some(next))
+        Ok(BackfillProgress {
+            next: (next > 0).then_some(next),
+            analyzed: analyzed.len(),
+        })
     }
 }
