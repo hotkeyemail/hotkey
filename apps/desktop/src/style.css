@@ -497,6 +497,30 @@
   .row-sender time.row-due {
     font-weight: 600;
   }
+  .reminders-row {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transition:
+      grid-template-rows 200ms ease,
+      opacity 200ms ease;
+  }
+  .reminders-row[data-shown="true"] {
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+  .reminders-row > * {
+    min-height: 0;
+    overflow: hidden;
+  }
+  :root[data-motion="off"] .reminders-row {
+    transition: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .reminders-row {
+      transition: none;
+    }
+  }
   .row-due[data-urgency="overdue"] {
     color: var(--destructive);
   }

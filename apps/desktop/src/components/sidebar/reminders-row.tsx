@@ -6,12 +6,15 @@ import { remindersQuery } from "../../lib/reminders";
 import type { SidebarView } from "./view-state";
 
 export function SidebarRemindersRow({ view }: { view: SidebarView }) {
-  const due = useQuery(remindersQuery).data?.due ?? 0;
+  const list = useQuery(remindersQuery).data;
+  const due = list?.due ?? 0;
+  const viewing = view.inInbox && view.unified === "reminders";
+  const shown = viewing || (list?.total ?? 0) > 0;
   return (
-    <SidebarMenuItem>
+    <SidebarMenuItem className="reminders-row" data-shown={shown} inert={!shown}>
       <SidebarMenuButton
         render={<Link to="/" search={{ unified: "reminders" }} />}
-        isActive={view.inInbox && view.unified === "reminders"}
+        isActive={viewing}
       >
         <ClockIcon />
         <span>Remind Me</span>
