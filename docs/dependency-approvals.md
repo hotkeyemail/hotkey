@@ -682,3 +682,19 @@ No dependency or tool was added. The user states the file is licensed under the 
 Content License: free commercial use and no attribution, but the sound may not be sold or
 distributed on its own, free or paid, so it ships only inside the app bundle.
 The source page was not recorded; keep its URL with the release notes.
+
+## IMAP/SMTP adapter — 2026-11-24
+
+The user approved the four proposals in [imap-dependencies.md](imap-dependencies.md), with
+`CONDSTORE` plus flag rescans accepted for the first release.
+
+| Item | Pin | Scope | License |
+| --- | --- | --- | --- |
+| async-imap | 0.12.0, `runtime-tokio`, no default features | `crates/imap` | MIT OR Apache-2.0 |
+| lettre | 0.11.24, `smtp-transport`, `tokio1`, `tokio1-native-tls`, no default features | `crates/smtp` | MIT |
+| tokio-native-tls | 0.3.1, no optional features | `crates/imap`, `crates/smtp` | MIT |
+| Stalwart | v1.2.0, a test tool only | opt-in local test server | AGPL-3.0 |
+
+Stalwart runs as a separate process, is never linked, vendored or distributed, and is not part
+of `bun run verify` or `bun run test`. Upgrades, other features and other crates need separate
+approval. Transitive sets are confirmed with `cargo tree` when each crate is first added.
