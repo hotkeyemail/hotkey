@@ -1,9 +1,9 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { createRouter, type RouterHistory } from "@tanstack/react-router";
-import { ErrorBoundary } from "../../components/error";
-import { LoadingBoundary } from "../../components/loading";
-import { NotFoundBoundary } from "../../components/not-found";
-import { routeTree } from "../../routeTree.gen";
+import { ErrorBoundary } from "../components/error";
+import { LoadingBoundary } from "../components/loading";
+import { NotFoundBoundary } from "../components/not-found";
+import { routeTree } from "../routeTree.gen";
 
 /** Loaders preload Rust snapshots into the same cache components subscribe to. */
 export type AppRouterContext = { queryClient: QueryClient };

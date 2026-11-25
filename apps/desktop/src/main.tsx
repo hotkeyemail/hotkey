@@ -2,7 +2,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { createHashHistory, RouterProvider } from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
 import { createQueryClient } from "./lib/query";
-import { createAppRouter } from "./lib/router";
+import { createAppRouter } from "./routes/router";
 import "@hotkey/ui/fonts.css";
 import "./style.css";
 

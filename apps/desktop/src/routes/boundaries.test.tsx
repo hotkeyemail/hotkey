@@ -2,10 +2,10 @@ import { expect, test } from "bun:test";
 import { createMemoryHistory, RouterContextProvider } from "@tanstack/react-router";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createQueryClient } from "../lib/query";
-import { createAppRouter } from "../lib/router";
-import { ErrorBoundary } from "./error";
-import { LoadingBoundary } from "./loading";
-import { NotFoundBoundary } from "./not-found";
+import { createAppRouter } from "./router";
+import { ErrorBoundary } from "../components/error";
+import { LoadingBoundary } from "../components/loading";
+import { NotFoundBoundary } from "../components/not-found";
 
 function renderBoundary(content: React.ReactNode): string {
   const router = createAppRouter(

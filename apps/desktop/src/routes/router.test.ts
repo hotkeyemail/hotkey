@@ -137,9 +137,9 @@ mock.module("@tauri-apps/api/core", () => ({
     throw new Error("Unexpected fixture command");
   },
 }));
-const { createAppRouter } = await import("./index");
-const { createQueryClient } = await import("../query");
-const { completeOnboarding, resetOnboarding } = await import("../onboarding");
+const { createAppRouter } = await import("./router");
+const { createQueryClient } = await import("../lib/query");
+const { completeOnboarding, resetOnboarding } = await import("../lib/onboarding");
 
 beforeEach(() => {
   // Existing route tests exercise the mail shell, which is reachable after setup.
@@ -505,7 +505,7 @@ test("a search that names an account searches only that account", async () => {
 });
 
 test("choosing All Accounts reloads an already unnamed Inbox", async () => {
-  const { navigateAccountScope } = await import("../account-scope");
+  const { navigateAccountScope } = await import("../lib/account-scope");
   selectedAccount = 2;
   const router = routerAt("/");
   await router.load();
