@@ -45,24 +45,34 @@ export function rememberLastChange(
   change: LastChange | null,
   schedule: ScheduleExpiry = scheduleExpiry,
   onExpire?: () => void,
-): void {
+): (() => boolean) | undefined {
   cancellations.get(queryClient)?.();
   cancellations.delete(queryClient);
   generations.delete(queryClient);
   queryClient.setQueryData(lastChangeQuery.queryKey, change);
-  if (change) {
-    const generation = {};
-    generations.set(queryClient, generation);
-    cancellations.set(
-      queryClient,
-      schedule(() => {
-        if (generations.get(queryClient) === generation) {
-          rememberLastChange(queryClient, null);
-          onExpire?.();
-        }
-      }),
-    );
+  if (!change) {
+    return undefined;
   }
+
+  const generation = {};
+  generations.set(queryClient, generation);
+  function clearIfCurrent(): boolean {
+    if (generations.get(queryClient) !== generation) {
+      return false;
+    }
+    rememberLastChange(queryClient, null);
+    return true;
+  }
+
+  cancellations.set(
+    queryClient,
+    schedule(() => {
+      if (clearIfCurrent()) {
+        onExpire?.();
+      }
+    }),
+  );
+  return clearIfCurrent;
 }
 
 export function readLastChange(queryClient: QueryClient): LastChange | null {
@@ -81,7 +91,7 @@ export function useLastChange(): {
   return {
     lastChange: data ?? null,
     setLastChange: (change) => {
-      rememberLastChange(queryClient, change, scheduleExpiry, () =>
+      const clearIfCurrent = rememberLastChange(queryClient, change, scheduleExpiry, () =>
         organizeToasts.close(organizeToastId),
       );
       if (change) {
@@ -90,7 +100,7 @@ export function useLastChange(): {
           title: change.summary,
           timeout: 0,
           actionProps: { children: "Undo" },
-          onClose: () => rememberLastChange(queryClient, null),
+          onClose: clearIfCurrent,
         });
       } else {
         organizeToasts.close(organizeToastId);

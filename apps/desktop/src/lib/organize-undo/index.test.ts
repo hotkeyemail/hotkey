@@ -86,3 +86,15 @@ test("repeating an identical change restarts the notice lifetime", () => {
   callbacks[1]?.();
   expect(readLastChange(queryClient)).toBeNull();
 });
+
+test("a delayed dismissal cannot clear a replacement undo record", () => {
+  const queryClient = createQueryClient();
+  const dismissOlderToast = rememberLastChange(queryClient, change);
+  const replacement = { ...change, summary: "Moved" };
+  const dismissCurrentToast = rememberLastChange(queryClient, replacement);
+
+  expect(dismissOlderToast?.()).toBe(false);
+  expect(readLastChange(queryClient)).toEqual(replacement);
+  expect(dismissCurrentToast?.()).toBe(true);
+  expect(readLastChange(queryClient)).toBeNull();
+});
