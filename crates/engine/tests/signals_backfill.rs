@@ -26,6 +26,22 @@ async fn database(test: &TestEngine) -> Result<SqliteConnection, Box<dyn std::er
     Ok(SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(path)).await?)
 }
 
+async fn stop_original(test: &TestEngine) {
+    test.engine.shutdown(Duration::from_secs(2)).await;
+}
+
+async fn all_runs(connection: &mut SqliteConnection) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar("SELECT COUNT(*) FROM message_signal_runs")
+        .fetch_one(connection)
+        .await
+}
+
+async fn versioned_runs(connection: &mut SqliteConnection) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar("SELECT COUNT(*) FROM message_signal_runs WHERE extractor_version > 0")
+        .fetch_one(connection)
+        .await
+}
+
 async fn threads_of(
     engine: &Engine,
     ids: &[MessageId],
@@ -85,11 +101,12 @@ async fn setup()
 async fn mail_stored_before_signals_existed_is_analyzed_in_bounded_steps() -> TestResult {
     let (test, provider, threads) = setup().await?;
     assert_eq!(coded_count(&test.engine, &threads).await?, threads.len());
+    stop_original(&test).await;
     let mut connection = database(&test).await?;
     sqlx::query("DELETE FROM message_signal_runs")
         .execute(&mut connection)
         .await?;
-    assert_eq!(coded_count(&test.engine, &threads).await?, 0);
+    assert_eq!(versioned_runs(&mut connection).await?, 0);
 
     let reopened = reopen(&test, &provider).await?;
 
@@ -107,11 +124,12 @@ async fn mail_stored_before_signals_existed_is_analyzed_in_bounded_steps() -> Te
 #[tokio::test]
 async fn signals_from_an_older_extractor_are_recomputed() -> TestResult {
     let (test, provider, threads) = setup().await?;
+    stop_original(&test).await;
     let mut connection = database(&test).await?;
     sqlx::query("UPDATE message_signal_runs SET extractor_version = 0")
         .execute(&mut connection)
         .await?;
-    assert_eq!(coded_count(&test.engine, &threads).await?, 0);
+    assert_eq!(versioned_runs(&mut connection).await?, 0);
 
     let reopened = reopen(&test, &provider).await?;
 
@@ -122,6 +140,7 @@ async fn signals_from_an_older_extractor_are_recomputed() -> TestResult {
 #[tokio::test]
 async fn a_message_without_a_body_is_left_alone_until_its_body_arrives() -> TestResult {
     let (test, provider, threads) = setup().await?;
+    stop_original(&test).await;
     let mut connection = database(&test).await?;
     sqlx::query("DELETE FROM message_signal_runs")
         .execute(&mut connection)
@@ -148,6 +167,7 @@ async fn a_mailbox_larger_than_one_window_is_analyzed_across_windows() -> TestRe
     let messages: Vec<NewMessage> = (1..=1_100).map(coded).collect();
     let ids = test.engine.add_messages(ACCOUNT, &messages).await?;
     let threads = threads_of(&test.engine, &ids).await?;
+    stop_original(&test).await;
     let mut connection = database(&test).await?;
     sqlx::query("DELETE FROM message_signal_runs")
         .execute(&mut connection)
@@ -166,13 +186,14 @@ async fn an_empty_newest_window_advances_to_older_mail_instead_of_ending() -> Te
     let messages: Vec<NewMessage> = (1..=1_100).map(coded).collect();
     let ids = test.engine.add_messages(ACCOUNT, &messages).await?;
     let threads = threads_of(&test.engine, &ids).await?;
+    stop_original(&test).await;
     let mut connection = database(&test).await?;
     sqlx::query("DELETE FROM message_signal_runs WHERE message_id <= 76")
         .execute(&mut connection)
         .await?;
     assert_eq!(
-        coded_count(&test.engine, &threads).await?,
-        threads.len() - 76
+        all_runs(&mut connection).await?,
+        i64::try_from(threads.len() - 76)?
     );
 
     let reopened = reopen(&test, &provider).await?;
@@ -184,6 +205,7 @@ async fn an_empty_newest_window_advances_to_older_mail_instead_of_ending() -> Te
 #[tokio::test]
 async fn finishing_the_analysis_tells_listeners_once_so_open_conversations_refetch() -> TestResult {
     let (test, provider, threads) = setup().await?;
+    stop_original(&test).await;
     let mut connection = database(&test).await?;
     sqlx::query("DELETE FROM message_signal_runs")
         .execute(&mut connection)
@@ -205,6 +227,7 @@ async fn finishing_the_analysis_tells_listeners_once_so_open_conversations_refet
 #[tokio::test]
 async fn removing_an_account_or_shutting_down_stops_the_analysis_promptly() -> TestResult {
     let (test, provider, _threads) = setup().await?;
+    stop_original(&test).await;
     let mut connection = database(&test).await?;
     sqlx::query("DELETE FROM message_signal_runs")
         .execute(&mut connection)
@@ -214,6 +237,7 @@ async fn removing_an_account_or_shutting_down_stops_the_analysis_promptly() -> T
     tokio::time::timeout(Duration::from_secs(5), removed.remove_account(ACCOUNT)).await??;
 
     let (test, provider, _threads) = setup().await?;
+    stop_original(&test).await;
     let mut connection = database(&test).await?;
     sqlx::query("DELETE FROM message_signal_runs")
         .execute(&mut connection)
@@ -235,6 +259,7 @@ async fn a_tiny_analysis_that_finishes_at_once_still_announces_itself() -> TestR
         let messages: Vec<NewMessage> = (1..=3).map(coded).collect();
         let ids = test.engine.add_messages(ACCOUNT, &messages).await?;
         let threads = threads_of(&test.engine, &ids).await?;
+        stop_original(&test).await;
         let mut connection = database(&test).await?;
         sqlx::query("DELETE FROM message_signal_runs")
             .execute(&mut connection)

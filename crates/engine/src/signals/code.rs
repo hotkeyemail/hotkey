@@ -37,6 +37,9 @@ const QUALIFIERS: [&str; 23] = [
     "seguimiento",
     "país",
 ];
+const CONNECTORS: [&str; 15] = [
+    "de", "del", "of", "for", "para", "the", "a", "an", "la", "el", "your", "tu", "su", "our", "my",
+];
 const LINKING_VERBS: [&str; 10] = [
     "is", "was", "es", "fue", "és", "è", "est", "ist", "era", "sera",
 ];
@@ -119,7 +122,19 @@ fn is_qualifier(word: &str) -> bool {
 }
 
 fn is_qualified(closer: &[String], farther: Option<&String>) -> bool {
-    closer.iter().any(|word| is_qualifier(word)) || farther.is_some_and(|word| is_qualifier(word))
+    farther.is_some_and(|word| is_qualifier(word)) || phrase_continues_to_qualifier(closer)
+}
+
+fn phrase_continues_to_qualifier(closer: &[String]) -> bool {
+    for word in closer.iter().rev() {
+        if is_qualifier(word) {
+            return true;
+        }
+        if !CONNECTORS.contains(&word.as_str()) {
+            return false;
+        }
+    }
+    false
 }
 
 fn confidence_of(text: &str, start: usize, end: usize, digits: usize) -> Option<u8> {

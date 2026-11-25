@@ -242,3 +242,17 @@ fn a_qualifier_on_the_word_after_the_digits_rules_the_number_out() {
         [("482913".to_owned(), 85)]
     );
 }
+
+#[test]
+fn a_qualifier_in_a_separate_clause_does_not_rule_out_an_explicit_otp() {
+    assert_eq!(
+        codes("", "Your OTP to confirm your order is 482913"),
+        [("482913".to_owned(), 65)]
+    );
+    assert_eq!(
+        codes("", "Tu código para confirmar el pedido es 482913"),
+        [("482913".to_owned(), 65)]
+    );
+    assert!(codes("", "Código de descuento 123456").is_empty());
+    assert!(codes("", "Discount code for your order 12345678").is_empty());
+}
