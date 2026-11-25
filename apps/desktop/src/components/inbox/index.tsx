@@ -1,4 +1,4 @@
-import { Button } from "@hotkey/ui";
+import { Button, Toaster } from "@hotkey/ui";
 import { keepPreviousData, useQueries, useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -458,10 +458,10 @@ function Inbox({
     } catch (error) {
       setActionError(describeError(error));
       // What was not undone can still be tried again.
-      setLastChange({ ...lastChange, undo: remaining });
+      setLastChange({ ...lastChange, undo: remaining }, lastChange);
       return;
     }
-    setLastChange(null);
+    setLastChange(null, lastChange);
     setSelectedKey(lastChange.threadKey);
   }
 
@@ -639,6 +639,9 @@ function Inbox({
           )}
         </p>
       )}
+      <Toaster
+        actionProps={{ title: shortcuts.label("undo"), onClick: () => void undoLastChange() }}
+      />
       <Mailbox
         resizeHandle={
           <ResizeHandle

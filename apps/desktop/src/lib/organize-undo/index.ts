@@ -84,13 +84,16 @@ const organizeToastId = "organize-undo";
 
 export function useLastChange(): {
   lastChange: LastChange | null;
-  setLastChange: (change: LastChange | null) => void;
+  setLastChange: (change: LastChange | null, expected?: LastChange) => void;
 } {
   const queryClient = useQueryClient();
   const { data } = useQuery(lastChangeQuery);
   return {
     lastChange: data ?? null,
-    setLastChange: (change) => {
+    setLastChange: (change, expected) => {
+      if (expected && readLastChange(queryClient) !== expected) {
+        return;
+      }
       const clearIfCurrent = rememberLastChange(queryClient, change, scheduleExpiry, () =>
         organizeToasts.close(organizeToastId),
       );

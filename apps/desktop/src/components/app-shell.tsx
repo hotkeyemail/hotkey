@@ -4,7 +4,6 @@ import {
   SidebarContent,
   SidebarFooter,
   SidebarHeader,
-  Toaster,
   TooltipProvider,
 } from "@hotkey/ui";
 import { PencilIcon as Pencil } from "@hotkey/ui/icons";
@@ -177,11 +176,6 @@ export function AppShell() {
       <Outlet />
       <Dialogs />
       <SendStatus />
-      {pathname === "/" && (
-        <Toaster
-          actionProps={{ title: shortcuts.label("undo"), onClick: () => shortcuts.execute("undo") }}
-        />
-      )}
       <ConfigFileNotices />
       {developerMetrics && <PerformanceMetrics />}
     </div>
