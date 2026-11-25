@@ -2947,3 +2947,33 @@ them. This extends the single-conversation undo of
   the list reports; so can a smaller batch once 50 newer operations of that account have
   synced. The retention rule predates batches. Retaining receipts for the whole undo window is
   future work with the batch receipt above.
+
+## Strict frontend folder structure — 2026-11-25
+
+The user replaced the earlier rule that put all reusable logic in named `lib/`
+folders. An audit found React hooks loose in component folders, exported from
+provider files, and inside twenty `lib/` module indexes, so hooks lived in four
+different kinds of places. The agreed rules, written into
+[development](development.md#frontend-folder-structure--2026-11-25) and
+AGENTS.md:
+
+- `routes/` owns navigation, loaders, screen composition and the shared router
+  configuration in `routes/router.ts`, which moved out of `lib/router` so `lib`
+  imports no React components.
+- Every feature folder holds its components, a `hooks/` folder with one React
+  hook per `use-<name>.ts` file, `helpers/` with pure single-feature logic, and
+  colocated tests. No hook is exported from a provider or component file.
+- `lib/` holds only React-free logic shared by two or more features, imported
+  by folder through an `index.ts` entry. Biome forbids `react` and
+  `@tanstack/react-query` under `src/lib/**`, which enforces the boundary
+  instead of leaving it to review.
+- The twelve loose files at the `components/` root moved: app-level pieces into
+  `shell/`, theme and density context into `preferences/`, and settings-only
+  files into `settings/`.
+
+The migration moved the nine loose hook files, extracted the five provider
+hooks, moved roughly forty query hooks out of the twenty `lib/` indexes into
+the features that call them, moved the router configuration and test into
+`routes/`, and added `index.ts` entries to `lib/shortcuts` and the
+`markdown-editor` preview export. Every step is a file move plus import
+updates; no behavior changed.
