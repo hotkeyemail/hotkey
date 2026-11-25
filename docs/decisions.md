@@ -2935,3 +2935,8 @@ them. This extends the single-conversation undo of
   recorded, the list has no grouped undo for them. Each stays an individual outbox operation
   that can be resolved there. A batch receipt persisted as threads commit is future work; the
   single-thread command has the same dependency on its response.
+- **Known gap: receipt retention.** The outbox keeps the newest finished receipts of an
+  account only up to a fixed count. A batch that records more operations than that, all synced
+  before the undo runs, can lose the oldest reversals, which the engine then refuses and the
+  list reports. The retention rule predates batches. Retaining receipts for the whole undo
+  window is future work with the batch receipt above.
