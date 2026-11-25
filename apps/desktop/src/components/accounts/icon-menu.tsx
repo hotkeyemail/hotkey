@@ -29,6 +29,12 @@ const arrowOffsets: Record<string, number | undefined> = {
   ArrowUp: -gridColumns,
   ArrowDown: gridColumns,
 };
+const vimOffsets: Record<string, number | undefined> = {
+  h: -1,
+  j: gridColumns,
+  k: -gridColumns,
+  l: 1,
+};
 
 type AccountIconMenuProps = {
   account: Account | undefined;
@@ -76,13 +82,12 @@ export function AccountIconMenu({ account, onClose }: AccountIconMenuProps) {
       back();
       return;
     }
-    const offset = arrowOffsets[event.key];
+    const offset = event.ctrlKey ? vimOffsets[event.key] : arrowOffsets[event.key];
     if (
       offset === undefined ||
       query !== "" ||
       !(event.target instanceof HTMLInputElement) ||
       event.altKey ||
-      event.ctrlKey ||
       event.metaKey ||
       event.shiftKey
     ) {
@@ -186,7 +191,7 @@ export function AccountIconMenu({ account, onClose }: AccountIconMenuProps) {
                 <AccountMark
                   appearance={appearance}
                   providerLabel={account.providerLabel}
-                  size={22}
+                  size={16}
                 />
                 <span>{name}</span>
                 {current && <CheckIcon className="account-picker-current" aria-hidden="true" />}
@@ -196,7 +201,7 @@ export function AccountIconMenu({ account, onClose }: AccountIconMenuProps) {
         )}
       </CommandList>
       <footer className="dialog-foot">
-        {query === "" ? "↑ ↓ ← →" : "↑ ↓"} to navigate
+        {query === "" ? "Arrows or Ctrl+H/J/K/L" : "↑ ↓"} to navigate
         <span>
           ↵ to {icon === null ? "select" : "save"} · Esc to {icon === null ? "close" : "go back"}
         </span>
