@@ -27,6 +27,7 @@ import {
   starColors,
 } from "../../lib/folders";
 import {
+  afterFocus,
   allHave,
   collapsed,
   extendTo,
@@ -644,11 +645,13 @@ function Inbox({
     }
   };
   const focusRow = (key: string) => {
-    if (!selecting) {
-      setSelectedKey(key);
-      return;
-    }
-    setSelection((previous) => (previous.key === key ? previous : { ...previous, key }));
+    setSelection((previous) => {
+      const list = afterFocus(previous.list, key);
+      if (list === previous.list) {
+        return previous.key === key ? previous : { ...previous, key };
+      }
+      return { key, arrival: chosen, list, view: viewKey };
+    });
   };
   const chooseRow = (key: string, modifiers: RowModifiers) => {
     if (modifiers.extend) {

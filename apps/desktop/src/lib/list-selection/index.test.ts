@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  afterFocus,
   allHave,
   collapsed,
   extendTo,
@@ -78,6 +79,17 @@ describe("list selection", () => {
   test("rows that left the list are no longer selected", () => {
     const selection = extendTo(toggleMode(unselected, "a"), order, "a", "c");
     expect(selectedKeys(selection, ["a", "c", "d"], "c")).toEqual(["a", "c"]);
+  });
+
+  test("focusing the row of a range just started keeps the range", () => {
+    const started = extendTo(collapsed("b"), order, "b", "c");
+    expect(afterFocus(started, "c")).toBe(started);
+  });
+
+  test("focusing a row outside select mode makes it the only selected row", () => {
+    const focused = afterFocus(collapsed("a"), "d");
+    expect(isSelecting(focused)).toBe(false);
+    expect(focused.anchor).toBe("d");
   });
 
   test("the cursor lands below the removed rows, else above", () => {

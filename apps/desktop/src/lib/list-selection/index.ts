@@ -49,6 +49,14 @@ export function toggleMode(selection: ListSelection, cursor: string | undefined)
   return { anchor: cursor, picked: new Set([cursor]) };
 }
 
+/**
+ * What a row taking focus does to the selection. Moving the cursor focuses its row in the same
+ * key press that extended a range, so focus keeps a range and only a plain focus collapses.
+ */
+export function afterFocus(selection: ListSelection, key: string): ListSelection {
+  return isSelecting(selection) ? selection : collapsed(key);
+}
+
 /** Selects the range from the anchor to `target`, replacing the rest of the selection. */
 export function extendTo(
   selection: ListSelection,
