@@ -64,12 +64,24 @@ fn is_unselectable(attribute: &NameAttribute<'_>) -> bool {
     }
 }
 
+const LIST_ALL: &str = "\"*\"";
+const LIST_ALL_WITH_SPECIAL_USE: &str = "\"*\" RETURN (SPECIAL-USE)";
+
 pub(crate) async fn discover<T>(session: &mut Session<T>) -> Result<Vec<RemoteMailbox>, ImapError>
 where
     T: AsyncRead + AsyncWrite + Unpin + Debug + Send,
 {
+    let capabilities = session
+        .capabilities()
+        .await
+        .map_err(|error| ImapError::from_session(&error))?;
+    let pattern = if capabilities.has_str("SPECIAL-USE") && capabilities.has_str("LIST-EXTENDED") {
+        LIST_ALL_WITH_SPECIAL_USE
+    } else {
+        LIST_ALL
+    };
     let listed: Vec<Name> = session
-        .list(Some(""), Some("*"))
+        .list(Some(""), Some(pattern))
         .await
         .map_err(|error| ImapError::from_session(&error))?
         .try_collect()
@@ -79,9 +91,7 @@ where
         .lsub(Some(""), Some("*"))
         .await
         .map_err(|error| ImapError::from_session(&error))?
-        .map_ok(|name| ListedFolder::read(&name))
-        .try_filter(|folder| std::future::ready(folder.selectable))
-        .map_ok(|folder| folder.wire_name)
+        .map_ok(|name| name.name().to_owned())
         .try_collect()
         .await
         .map_err(|error| ImapError::from_session(&error))?;
@@ -96,10 +106,10 @@ fn select(mut listed: Vec<ListedFolder>, subscribed: &HashSet<String>) -> Vec<Re
     let mut claimed = Vec::new();
     let mut selected: Vec<(usize, RemoteMailbox)> = Vec::new();
     for folder in listed.into_iter().filter(|folder| folder.selectable) {
-        let role = folder.role().filter(|role| !claimed.contains(role));
-        if role.is_none() && !subscribed.contains(&folder.wire_name) {
+        if folder.role().is_none() && !subscribed.contains(&folder.wire_name) {
             continue;
         }
+        let role = folder.role().filter(|role| !claimed.contains(role));
         claimed.extend(role);
         let priority = role
             .and_then(|role| ROLE_PRIORITY.iter().position(|&ranked| ranked == role))
@@ -173,13 +183,13 @@ mod tests {
     }
 
     #[test]
-    fn gives_a_role_to_only_one_folder() {
+    fn keeps_every_special_use_folder_but_gives_a_role_to_only_one() {
         let listed = vec![
             folder("Sent B", Some(Role::Sent)),
             folder("Sent A", Some(Role::Sent)),
         ];
         assert_eq!(
-            summary(listed, &["Sent B"]),
+            summary(listed, &[]),
             [
                 ("Sent A".to_owned(), Some(Role::Sent)),
                 ("Sent B".to_owned(), None),
