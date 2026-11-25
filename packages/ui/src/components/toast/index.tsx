@@ -120,7 +120,7 @@ export function Toaster<Data extends object>({
     <ToastPrimitive.Portal>
       <ToastPrimitive.Viewport
         data-slot="toast-viewport"
-        className="pointer-events-none fixed right-6 bottom-6 z-60 flex max-h-[calc(100vh-3rem)] w-96 max-w-[calc(100vw-3rem)] flex-col-reverse gap-2 outline-none focus-visible:ring-1 focus-visible:ring-ring"
+        className="pointer-events-none fixed right-0 bottom-0 z-60 flex max-h-screen w-108 max-w-screen flex-col-reverse gap-2 overflow-x-hidden overflow-y-auto p-6 outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset"
       >
         {shown.map((toast) => (
           <ToastPrimitive.Root
