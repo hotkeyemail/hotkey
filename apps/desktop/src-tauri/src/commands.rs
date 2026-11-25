@@ -171,6 +171,7 @@ pub enum CommandError {
     InvalidSearch,
     /// A reminder time that is not a number of milliseconds.
     InvalidReminder,
+    InvalidBatch,
     UnknownAccount,
     ReadUnavailable,
     MessageNotFound,

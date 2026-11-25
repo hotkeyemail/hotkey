@@ -27,6 +27,27 @@ const event = (key: string, extra = {}) => ({
   isComposing: false,
   ...extra,
 });
+describe("selecting conversations", () => {
+  const reader: ResolveState = { ...list, context: "reader" };
+  const editingList: ResolveState = { ...list, editing: true };
+  test("extend and toggle commands resolve in the list and the reader", () => {
+    for (const state of [list, reader]) {
+      expect(new Resolver().handle("Shift+j", state, config()).command).toBe("extendNext");
+      expect(new Resolver().handle("Shift+k", state, config()).command).toBe("extendPrevious");
+      expect(new Resolver().handle("x", state, config()).command).toBe("toggleSelect");
+    }
+    expect(new Resolver().handle("Shift+ArrowDown", list, config()).command).toBe("extendNext");
+  });
+  test("select all leaves Mod+a to the text of an open email", () => {
+    expect(new Resolver().handle("Mod+a", list, config()).command).toBe("selectAll");
+    expect(new Resolver().handle("Mod+a", reader, config()).consumed).toBe(false);
+  });
+  test("none of them resolve while typing", () => {
+    for (const stroke of ["Shift+j", "x", "Mod+a"]) {
+      expect(new Resolver().handle(stroke, editingList, config()).consumed).toBe(false);
+    }
+  });
+});
 describe("preset configuration", () => {
   test("every shipped preset is unambiguous and passes policy", () => {
     for (const preset of presets) {
@@ -419,4 +440,39 @@ test("account shortcuts work with single-key shortcuts disabled but stay out of 
       false,
     );
   }
+});
+
+describe("the dismiss default", () => {
+  test.each([
+    ["superhuman", "d"],
+    ["gmail", "d"],
+    ["outlook", "Mod+d"],
+  ] as const)("yields to a saved %s binding on the same key", (preset, key) => {
+    const saved = config();
+    saved.preset = preset;
+    expect(effectiveBindings(saved, "dismissToast")).toEqual([key]);
+
+    saved.overrides[preset].archive = [key];
+
+    expect(effectiveBindings(saved, "dismissToast")).toEqual([]);
+    expect(effectiveBindings(saved, "archive")).toEqual([key]);
+    expect(configurationIssues(saved)).toEqual([]);
+    expect(new Resolver().handle(key, list, saved).command).toBe("archive");
+  });
+
+  test("yields to a saved sequence that starts with its key", () => {
+    const saved = config();
+    saved.overrides.superhuman.archive = ["d d"];
+
+    expect(effectiveBindings(saved, "dismissToast")).toEqual([]);
+    expect(configurationIssues(saved)).toEqual([]);
+  });
+
+  test("keeps a key saved for it, so a real conflict is still reported", () => {
+    const saved = config();
+    saved.overrides.superhuman.dismissToast = ["d"];
+    saved.overrides.superhuman.archive = ["d"];
+
+    expect(configurationIssues(saved)).not.toEqual([]);
+  });
 });

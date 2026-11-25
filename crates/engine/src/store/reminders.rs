@@ -110,23 +110,24 @@ impl AccountStore {
         limit: i64,
     ) -> Result<Vec<ReminderRecord>, StoreError> {
         let mut reader = self.readers.begin().await?;
-        let rows = sqlx::query!(
-            r#"SELECT thread_id, due_at FROM reminders
-               WHERE ?1 IS NULL OR due_at <= ?1
-               ORDER BY due_at, thread_id LIMIT ?2"#,
-            due_by,
-            limit
+        let rows: Vec<(i64, i64)> = sqlx::query_as(
+            "SELECT thread_id, due_at FROM reminders
+             WHERE (?1 IS NULL OR due_at <= ?1)
+               AND EXISTS (SELECT 1 FROM messages WHERE messages.thread_id = reminders.thread_id)
+             ORDER BY due_at, thread_id LIMIT ?2",
         )
+        .bind(due_by)
+        .bind(limit)
         .fetch_all(&mut *reader)
         .await?;
         let roles = super::mailboxes::role_mailboxes(&mut reader).await?;
         let mut records = Vec::with_capacity(rows.len());
-        for row in rows {
+        for (thread_id, due_at) in rows {
             if let Some(conversation) =
-                conversation_record_of_thread(&mut reader, row.thread_id, &roles).await?
+                conversation_record_of_thread(&mut reader, thread_id, &roles).await?
             {
                 records.push(ReminderRecord {
-                    due_at: row.due_at,
+                    due_at,
                     conversation,
                 });
             }

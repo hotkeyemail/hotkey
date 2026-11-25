@@ -33,6 +33,8 @@ type MailboxProps = {
   /** One row per conversation. */
   entries: ListEntry[];
   selected: ListEntry | undefined;
+  selectedKeys: ReadonlySet<string>;
+  selecting: boolean;
   /** Names the account of a row. Given only where rows of several accounts are mixed. */
   accountLabelFor?: (accountId: number) => string | undefined;
   /** The color and icon of a row's account, drawn as a dot beside its name. */
@@ -41,7 +43,6 @@ type MailboxProps = {
   starColorFor?: (entry: ListEntry) => MailboxStarColor | undefined;
   dueFor?: (entry: ListEntry) => Date | undefined;
   remindedCount: number;
-  openEntry: (key: string) => void;
   /** What the list is searching for, or `undefined` while it shows the mailbox. */
   searchText: string | undefined;
   /** Searches for the text; empty text ends the search. */
@@ -62,11 +63,15 @@ type MailboxProps = {
   loadOlder: (() => void) | undefined;
   /** Adds the next page of older search results to the list. */
   showMoreResults: () => void;
-  setSelectedKey: (key: string) => void;
+  focusRow: (key: string) => void;
+  chooseRow: (key: string, modifiers: RowModifiers) => void;
   searchRef: React.RefObject<HTMLInputElement | null>;
   /** The drag edge that resizes the list. */
   resizeHandle: React.ReactNode;
 };
+export type RowModifiers = { extend: boolean; toggle: boolean };
+const plainChoice: RowModifiers = { extend: false, toggle: false };
+
 export function Mailbox({
   page,
   title,
@@ -75,12 +80,13 @@ export function Mailbox({
   account,
   entries,
   selected,
+  selectedKeys,
+  selecting,
   accountLabelFor,
   accountAppearanceFor,
   starColorFor,
   dueFor,
   remindedCount,
-  openEntry,
   searchText,
   searchFor,
   searching,
@@ -90,7 +96,8 @@ export function Mailbox({
   unreadOnly,
   loadOlder,
   showMoreResults,
-  setSelectedKey,
+  focusRow,
+  chooseRow,
   searchRef,
   resizeHandle,
 }: MailboxProps) {
@@ -202,6 +209,7 @@ export function Mailbox({
           className="inbox-list"
           role="listbox"
           aria-label="Conversations"
+          aria-multiselectable={selecting}
           ref={older.listRef}
           onScroll={older.onScroll}
         >
@@ -221,10 +229,11 @@ export function Mailbox({
                 accountAppearance={accountAppearanceFor?.(entry.accountId)}
                 starColor={starColorFor?.(entry)}
                 due={dueFor?.(entry)}
-                selected={entry.key === selected?.key}
-                select={setSelectedKey}
-                open={openEntry}
                 reminded={index < remindedCount}
+                selected={selectedKeys.has(entry.key)}
+                cursor={entry.key === selected?.key}
+                focusRow={focusRow}
+                chooseRow={chooseRow}
               />
             </Fragment>
           ))}
@@ -243,9 +252,10 @@ type MessageRowProps = {
   starColor: MailboxStarColor | undefined;
   due: Date | undefined;
   selected: boolean;
-  select: (key: string) => void;
-  open: (key: string) => void;
   reminded: boolean;
+  cursor: boolean;
+  focusRow: (key: string) => void;
+  chooseRow: (key: string, modifiers: RowModifiers) => void;
 };
 
 /**
@@ -260,31 +270,37 @@ function MessageRow({
   starColor,
   due,
   selected,
-  select,
-  open,
   reminded,
+  cursor,
+  focusRow,
+  chooseRow,
 }: MessageRowProps) {
   const item = entry.message;
   const unread = entry.unreadCount > 0;
   function selectFromKeyboard(event: React.KeyboardEvent<HTMLDivElement>) {
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
-      select(entry.key);
-      open(entry.key);
+      chooseRow(entry.key, plainChoice);
     }
+  }
+  function modifiersOf(event: React.MouseEvent): RowModifiers {
+    return { extend: event.shiftKey, toggle: event.metaKey || event.ctrlKey };
   }
   return (
     <div
       role="option"
       aria-selected={selected}
-      tabIndex={selected ? 0 : -1}
+      tabIndex={cursor ? 0 : -1}
       className={`message-row ${unread ? "unread" : ""} ${reminded ? "reminded-in" : ""}`}
       data-message={entry.key}
-      onFocus={() => select(entry.key)}
-      onClick={() => {
-        select(entry.key);
-        open(entry.key);
+      data-cursor={cursor}
+      onMouseDown={(event) => {
+        if (event.shiftKey || event.metaKey || event.ctrlKey) {
+          event.preventDefault();
+        }
       }}
+      onFocus={() => focusRow(entry.key)}
+      onClick={(event) => chooseRow(entry.key, modifiersOf(event))}
       onKeyDown={selectFromKeyboard}
     >
       <div className="row-sender">

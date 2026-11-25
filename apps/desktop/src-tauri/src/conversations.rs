@@ -4,6 +4,7 @@
 //! Message content crosses here only in the shapes the list and the reader already
 //! use. The thread changes are the engine's ordinary per-message operations; the
 //! outcome returns one undo request per recorded operation.
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use hotkey_engine::{
@@ -95,6 +96,30 @@ pub struct OrganizeThreadRequest {
     change: Change,
 }
 
+const MAX_BATCH_THREADS: usize = 500;
+
+#[derive(Deserialize, Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OrganizeThreadsRequest {
+    threads: Vec<ThreadRequest>,
+    change: Change,
+}
+
+#[derive(Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadFailure {
+    account_id: u32,
+    thread_id: u32,
+    error: CommandError,
+}
+
+#[derive(Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct OrganizeThreadsOutcome {
+    undo: Vec<OrganizeRequest>,
+    failed: Vec<ThreadFailure>,
+}
+
 #[derive(Serialize, Type)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum OrganizeThreadOutcome {
@@ -157,6 +182,16 @@ pub async fn organize_thread(
     organize_whole_thread(engine, request).await
 }
 
+#[tauri::command]
+#[specta::specta]
+pub async fn organize_threads(
+    request: OrganizeThreadsRequest,
+    mail: tauri::State<'_, Arc<MailRuntime>>,
+) -> Result<OrganizeThreadsOutcome, CommandError> {
+    let engine = mail.engine();
+    organize_many_threads(engine, request).await
+}
+
 /// For each mailbox of an account with unread mail, the conversations that have some.
 #[tauri::command]
 #[specta::specta]
@@ -201,6 +236,41 @@ async fn organize_whole_thread(
         })
         .collect();
     Ok(OrganizeThreadOutcome::Recorded { undo })
+}
+
+async fn organize_many_threads(
+    engine: &Engine,
+    request: OrganizeThreadsRequest,
+) -> Result<OrganizeThreadsOutcome, CommandError> {
+    if request.threads.is_empty()
+        || request.threads.len() > MAX_BATCH_THREADS
+        || matches!(request.change, Change::Undo { .. })
+    {
+        return Err(CommandError::InvalidBatch);
+    }
+    let mut seen = HashSet::with_capacity(request.threads.len());
+    let mut undo = Vec::new();
+    let mut failed = Vec::new();
+    for thread in request.threads {
+        if !seen.insert((thread.account_id, thread.thread_id)) {
+            continue;
+        }
+        let single = OrganizeThreadRequest {
+            account_id: thread.account_id,
+            thread_id: thread.thread_id,
+            change: request.change.clone(),
+        };
+        match organize_whole_thread(engine, single).await {
+            Ok(OrganizeThreadOutcome::Recorded { undo: recorded }) => undo.extend(recorded),
+            Ok(OrganizeThreadOutcome::Unchanged) => {}
+            Err(error) => failed.push(ThreadFailure {
+                account_id: thread.account_id,
+                thread_id: thread.thread_id,
+                error,
+            }),
+        }
+    }
+    Ok(OrganizeThreadsOutcome { undo, failed })
 }
 
 async fn query_conversation_page(
@@ -770,6 +840,110 @@ mod tests {
             )
             .await,
             Err(CommandError::MessageNotFound)
+        ));
+        Ok(())
+    }
+
+    async fn inbox_thread_ids(
+        engine: &Engine,
+        account_id: u32,
+    ) -> Result<Vec<u32>, Box<dyn std::error::Error>> {
+        let page = query_conversation_page(engine, inbox_request(account_id, 10))
+            .await
+            .map_err(|_| "the inbox list")?;
+        Ok(page
+            .conversations
+            .iter()
+            .map(|conversation| conversation.latest.thread_id)
+            .collect())
+    }
+
+    fn archive_threads(account_id: u32, thread_ids: &[u32]) -> OrganizeThreadsRequest {
+        OrganizeThreadsRequest {
+            threads: thread_ids
+                .iter()
+                .map(|&thread_id| ThreadRequest {
+                    account_id,
+                    thread_id,
+                })
+                .collect(),
+            change: Change::Move {
+                folder: crate::organize::Folder::Archive,
+            },
+        }
+    }
+
+    #[tokio::test]
+    async fn organizing_many_threads_records_each_and_returns_every_undo()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mail = engine_with_mail(&[(1, 3)]).await?;
+        let engine = &mail.engine;
+        let threads = inbox_thread_ids(engine, 1).await?;
+
+        let outcome = organize_many_threads(engine, archive_threads(1, &threads[..2]))
+            .await
+            .map_err(|_| "archiving the batch")?;
+
+        assert_eq!(outcome.undo.len(), 2);
+        assert!(outcome.failed.is_empty());
+        assert_eq!(inbox_thread_ids(engine, 1).await?.len(), 1);
+        for undo in outcome.undo {
+            let undone = engine
+                .execute(undo.try_into().map_err(|_| "parsing the undo")?)
+                .await?;
+            assert_eq!(undone, hotkey_engine::Outcome::Undone);
+        }
+        assert_eq!(inbox_thread_ids(engine, 1).await?.len(), 3);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_thread_that_fails_does_not_stop_the_rest_of_the_batch()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mail = engine_with_mail(&[(1, 2)]).await?;
+        let engine = &mail.engine;
+        let threads = inbox_thread_ids(engine, 1).await?;
+        let batch = archive_threads(1, &[999, threads[0], threads[0]]);
+
+        let outcome = organize_many_threads(engine, batch)
+            .await
+            .map_err(|_| "archiving the batch")?;
+
+        assert_eq!(outcome.undo.len(), 1);
+        assert_eq!(outcome.failed.len(), 1);
+        assert_eq!(outcome.failed[0].thread_id, 999);
+        assert!(matches!(
+            outcome.failed[0].error,
+            CommandError::MessageNotFound
+        ));
+        assert_eq!(inbox_thread_ids(engine, 1).await?.len(), 1);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_batch_outside_the_accepted_limits_is_refused()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mail = engine_with_mail(&[(1, 1)]).await?;
+        let engine = &mail.engine;
+        let oversized: Vec<u32> = (0..=MAX_BATCH_THREADS as u32).collect();
+
+        assert!(matches!(
+            organize_many_threads(engine, archive_threads(1, &[])).await,
+            Err(CommandError::InvalidBatch)
+        ));
+        assert!(matches!(
+            organize_many_threads(engine, archive_threads(1, &oversized)).await,
+            Err(CommandError::InvalidBatch)
+        ));
+        let undo = OrganizeThreadsRequest {
+            change: Change::Undo {
+                operation_id: String::new(),
+            },
+            ..archive_threads(1, &[1])
+        };
+        assert!(matches!(
+            organize_many_threads(engine, undo).await,
+            Err(CommandError::InvalidBatch)
         ));
         Ok(())
     }

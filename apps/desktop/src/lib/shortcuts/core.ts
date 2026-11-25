@@ -142,6 +142,34 @@ export const catalog: Command[] = [
   { id: "previous", title: "Previous message", contexts: ["inbox"], repeat: true },
   { id: "first", title: "First message", contexts: ["list"], repeat: true },
   { id: "last", title: "Last message", contexts: ["list"], repeat: true },
+  {
+    id: "toggleSelect",
+    title: "Select several conversations",
+    aliases: ["select", "multiple", "bulk"],
+    contexts: ["inbox"],
+    repeat: false,
+  },
+  {
+    id: "extendNext",
+    title: "Extend selection to next",
+    contexts: ["inbox"],
+    repeat: true,
+    hideFromPalette: true,
+  },
+  {
+    id: "extendPrevious",
+    title: "Extend selection to previous",
+    contexts: ["inbox"],
+    repeat: true,
+    hideFromPalette: true,
+  },
+  {
+    id: "selectAll",
+    title: "Select all conversations",
+    aliases: ["select every"],
+    contexts: ["list"],
+    repeat: false,
+  },
   { id: "reply", title: "Reply", contexts: ["inbox"], repeat: false },
   { id: "replyAll", title: "Reply all", contexts: ["reader"], repeat: false },
   { id: "forward", title: "Forward", contexts: ["inbox"], repeat: false },
@@ -184,6 +212,13 @@ export const catalog: Command[] = [
     hideFromPalette: true,
   },
   { id: "undo", title: "Undo last change", contexts: ["inbox"], repeat: false },
+  {
+    id: "dismissToast",
+    title: "Dismiss notification",
+    contexts: ["global"],
+    repeat: false,
+    hideFromPalette: true,
+  },
   {
     id: "syncNow",
     title: "Check for new mail",
@@ -242,6 +277,10 @@ const common: Partial<Record<CommandId, string[]>> = {
   shortcuts: ["?"],
   first: ["Home"],
   last: ["End"],
+  toggleSelect: ["x"],
+  extendNext: ["Shift+j", "Shift+ArrowDown"],
+  extendPrevious: ["Shift+k", "Shift+ArrowUp"],
+  selectAll: ["Mod+a"],
   send: ["Mod+Enter"],
   syncNow: ["Mod+Shift+s"],
   switchAccount: ["Mod+Shift+o"],
@@ -293,6 +332,7 @@ export const presetBindings: Record<Preset, Partial<Record<CommandId, string[]>>
     toggleRead: ["u"],
     remind: ["h"],
     undo: ["z"],
+    dismissToast: ["d"],
   },
   gmail: {
     ...common,
@@ -317,6 +357,7 @@ export const presetBindings: Record<Preset, Partial<Record<CommandId, string[]>>
     markRead: ["Shift+i"],
     markUnread: ["Shift+u"],
     undo: ["z"],
+    dismissToast: ["d"],
   },
   outlook: {
     ...common,
@@ -340,6 +381,7 @@ export const presetBindings: Record<Preset, Partial<Record<CommandId, string[]>>
     markRead: ["Mod+t"],
     markUnread: ["Mod+Shift+t"],
     undo: ["Mod+z"],
+    dismissToast: ["Mod+d"],
   },
 };
 export const defaults: ShortcutConfig = {
@@ -348,8 +390,25 @@ export const defaults: ShortcutConfig = {
   singleKeys: true,
   overrides: { superhuman: {}, gmail: {}, outlook: {} },
 };
+/** Defaults added after people could already have saved their key for another command. */
+const yieldingDefaults: ReadonlySet<CommandId> = new Set<CommandId>(["dismissToast"]);
+
+function sharesSequence(left: string, right: string): boolean {
+  return left === right || left.startsWith(`${right} `) || right.startsWith(`${left} `);
+}
+
 export function effectiveBindings(config: ShortcutConfig, id: CommandId): string[] {
-  return config.overrides[config.preset][id] ?? presetBindings[config.preset][id] ?? [];
+  const overrides = config.overrides[config.preset];
+  const saved = overrides[id];
+  if (saved) {
+    return saved;
+  }
+  const preset = presetBindings[config.preset][id] ?? [];
+  if (!yieldingDefaults.has(id)) {
+    return preset;
+  }
+  const claimed = Object.values(overrides).flatMap((bindings) => bindings ?? []);
+  return preset.filter((binding) => !claimed.some((other) => sharesSequence(binding, other)));
 }
 
 const namedKeys = new Set([
@@ -379,8 +438,20 @@ const listNavigationKeys = new Set([
   "PageDown",
   "PageUp",
 ]);
+function isSelectionExtension(command: Command, stroke: string): boolean {
+  return (
+    (command.id === "extendNext" || command.id === "extendPrevious") &&
+    stroke.startsWith("Shift+") &&
+    stroke.split("+").length === 2
+  );
+}
 function isMessageNavigation(command: Command): boolean {
-  return command.id === "next" || command.id === "previous";
+  return (
+    command.id === "next" ||
+    command.id === "previous" ||
+    command.id === "extendNext" ||
+    command.id === "extendPrevious"
+  );
 }
 const modifiers = ["Mod", "Ctrl", "Alt", "Shift"];
 export function validStroke(stroke: string): boolean {
@@ -433,12 +504,7 @@ export function conflictsFor(
       (other) =>
         other.id !== commandId &&
         contextsOverlap(command.contexts, other.contexts) &&
-        effectiveBindings(config, other.id).some(
-          (existing) =>
-            existing === binding ||
-            existing.startsWith(`${binding} `) ||
-            binding.startsWith(`${existing} `),
-        ),
+        effectiveBindings(config, other.id).some((existing) => sharesSequence(existing, binding)),
     )
     .map((other) => other.id);
 }
@@ -470,6 +536,9 @@ export function bindingProblem(binding: string, command: Command): string | null
   if (binding === "Mod+z" && command.id === "undo") {
     return null;
   }
+  if (binding === "Mod+a" && command.id === "selectAll") {
+    return null;
+  }
   // The composer is a CodeMirror editor with no native rich-text formatting, and the
   // resolver prevents the default action, so the WebKit bold/italic shortcuts cannot fire.
   if (binding === "Mod+b" && command.id === "toggleBold") {
@@ -490,7 +559,7 @@ export function bindingProblem(binding: string, command: Command): string | null
     }
     if (
       listNavigationKeys.has(key) &&
-      (stroke.includes("+") ||
+      ((stroke.includes("+") && !isSelectionExtension(command, stroke)) ||
         (!isMessageNavigation(command) &&
           (command.contexts.length !== 1 || command.contexts[0] !== "list")))
     ) {
@@ -530,11 +599,7 @@ export function validateBindings(config: ShortcutConfig): string[] {
       const first = bindings[firstIndex];
       const second = bindings[secondIndex];
       const shareContext = contextsOverlap(first.command.contexts, second.command.contexts);
-      const shareSequence =
-        first.binding === second.binding ||
-        first.binding.startsWith(`${second.binding} `) ||
-        second.binding.startsWith(`${first.binding} `);
-      if (shareContext && shareSequence) {
+      if (shareContext && sharesSequence(first.binding, second.binding)) {
         issues.push(
           `${first.command.title} conflicts with ${second.command.title}: ${first.binding} / ${second.binding}`,
         );

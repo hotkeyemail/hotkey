@@ -1,8 +1,10 @@
+import { ToastProvider } from "@hotkey/ui";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createHashHistory, RouterProvider } from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
 import { createQueryClient } from "./lib/query";
 import { createAppRouter } from "./lib/router";
+import { toastManager } from "./lib/toasts";
 import "@hotkey/ui/fonts.css";
 import "./style.css";
 
@@ -19,6 +21,8 @@ if (!root) {
 }
 createRoot(root).render(
   <QueryClientProvider client={queryClient}>
-    <RouterProvider router={router} />
+    <ToastProvider toastManager={toastManager} limit={6}>
+      <RouterProvider router={router} />
+    </ToastProvider>
   </QueryClientProvider>,
 );

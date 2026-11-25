@@ -86,6 +86,10 @@ shortcut_commands! {
     Previous = "previous",
     First = "first",
     Last = "last",
+    ToggleSelect = "toggleSelect",
+    ExtendNext = "extendNext",
+    ExtendPrevious = "extendPrevious",
+    SelectAll = "selectAll",
     Reply = "reply",
     ReplyAll = "replyAll",
     Forward = "forward",
@@ -100,6 +104,8 @@ shortcut_commands! {
     MarkRead = "markRead",
     MarkUnread = "markUnread",
     Undo = "undo",
+    /// Closes the newest notification.
+    DismissToast = "dismissToast",
     SyncNow = "syncNow",
     /// Pauses background downloading, or resumes it.
     ToggleDownloads = "toggleDownloads",

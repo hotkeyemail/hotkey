@@ -1,5 +1,3 @@
-import { Button } from "@hotkey/ui";
-import { CloseIcon } from "@hotkey/ui/icons";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, useLocation, useNavigate } from "@tanstack/react-router";
 import {
@@ -42,12 +40,15 @@ import {
 } from "../../lib/shortcuts/storage";
 import { createSuggestionStore, type SuggestionStore } from "../../lib/shortcuts/suggestions";
 import { commands } from "../../lib/tauri/generated/bindings";
+import { appToasts } from "../../lib/toasts";
 import { resolveAccountId, useViewedAccount } from "../../lib/viewed-account";
 import { useComposerControls } from "../composer/provider";
 import { useUiPreferences } from "../ui-preferences";
 import { isNavigationCommand, useMailNavigation } from "./navigation";
 
 const appRoute = getRouteApi("/_app");
+const NOTICE_TOAST_ID = "shortcut-notice";
+const PENDING_TOAST_ID = "shortcut-pending";
 
 type Action = {
   run: () => void;
@@ -58,7 +59,6 @@ type Action = {
 type Shortcuts = {
   config: Config;
   issues: string[];
-  pending: string[];
   save: (
     config: Config,
     baseline: Config,
@@ -105,8 +105,21 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
     }
     return configurationIssues(config);
   });
-  const [pending, setPending] = useState<string[]>([]);
-  const [notice, setNotice] = useState("");
+  const [notice, setNoticeState] = useState("");
+  const setNotice = (message: string) => {
+    setNoticeState(message);
+    if (message) {
+      appToasts.add({
+        id: NOTICE_TOAST_ID,
+        title: message,
+        timeout: 8000,
+        data: { icon: "info" },
+        onClose: () => setNoticeState(""),
+      });
+    } else {
+      appToasts.close(NOTICE_TOAST_ID);
+    }
+  };
   const actions = useRef(new Map<CommandId, Action>());
   const registeredMetadata = useRef(new Map<CommandId, RegisteredMetadata>());
   const [suggestionStore] = useState(createSuggestionStore);
@@ -188,6 +201,13 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
     void result.then(setNotice).catch(() => setNotice("That could not be completed."));
   };
   const execute = (id: ActionId) => {
+    if (id === "dismissToast") {
+      const target = appToasts.keyTarget(location.pathname === "/");
+      if (target !== undefined) {
+        appToasts.close(target);
+      }
+      return;
+    }
     const reason = unavailable(id);
     if (reason) {
       setNotice(reason);
@@ -293,7 +313,7 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const reset = () => {
       resolver.current.reset();
-      setPending((previous) => nextPending(previous, []));
+      showPendingSequence([]);
       clearTimeout(timer);
       timer = undefined;
     };
@@ -347,7 +367,7 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
       );
       clearTimeout(timer);
       timer = undefined;
-      setPending((previous) => nextPending(previous, result.pending ?? []));
+      showPendingSequence(result.pending ?? []);
       if (result.consumed) {
         event.preventDefault();
       }
@@ -408,7 +428,6 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
         context,
         notice,
         issues,
-        pending,
         save,
         execute,
         unavailable,
@@ -433,25 +452,6 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
       }}
     >
       {children}
-      {pending.length > 0 && (
-        <div className="shortcut-status" role="status">
-          Continue: {pending.map((binding) => formatBinding(binding, isMac())).join(" · ")}{" "}
-          <span>Esc cancels</span>
-        </div>
-      )}
-      {notice && (
-        <div className="shortcut-status" role="status">
-          {notice}
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            onClick={() => setNotice("")}
-            aria-label="Dismiss shortcut notice"
-          >
-            <CloseIcon />
-          </Button>
-        </div>
-      )}
     </ShortcutContext.Provider>
   );
 }
@@ -467,15 +467,18 @@ function missingValue(): never {
   throw new Error("Required value is missing; internal invariant violated.");
 }
 
-/**
- * Returns the previous array when the continuation list is unchanged. Ordinary
- * navigation keys leave no pending sequence, so keeping the same reference lets
- * React skip re-rendering the whole shortcut context on every keypress.
- */
-function nextPending(previous: string[], next: string[]): string[] {
-  const unchanged =
-    previous.length === next.length && previous.every((binding, index) => binding === next[index]);
-  return unchanged ? previous : next;
+function showPendingSequence(pending: string[]): void {
+  if (pending.length === 0) {
+    appToasts.close(PENDING_TOAST_ID);
+    return;
+  }
+  appToasts.add({
+    id: PENDING_TOAST_ID,
+    title: `Continue: ${pending.map((binding) => formatBinding(binding, isMac())).join(" · ")}`,
+    description: "Esc cancels",
+    timeout: 0,
+    data: { icon: "keyboard", keyHint: true },
+  });
 }
 
 function keyboardContext(

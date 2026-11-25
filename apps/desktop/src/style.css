@@ -249,6 +249,14 @@
   .status-line[data-tone="attention"] {
     color: var(--destructive);
   }
+  .status-line:hover,
+  .status-line:focus-visible {
+    text-decoration: underline;
+  }
+  .status-line:focus-visible {
+    outline: 1px solid var(--ring);
+    outline-offset: -1px;
+  }
   .status-text {
     overflow: hidden;
     text-overflow: ellipsis;
@@ -466,7 +474,9 @@
     color: var(--text);
   }
   .message-row {
-    transition: background-color 140ms ease;
+    transition:
+      background-color 160ms ease,
+      box-shadow 160ms ease;
   }
   .message-row:hover {
     background: color-mix(in oklch, var(--hover) 60%, transparent);
@@ -474,6 +484,124 @@
   /* The open conversation is a gentle tint and a soft full-height edge. */
   .message-row[aria-selected="true"] {
     background: color-mix(in oklch, var(--selected) 55%, transparent);
+  }
+  .message-row[data-cursor="true"]:not([aria-selected="true"]) {
+    box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--ring) 45%, transparent);
+  }
+  .inbox-list[aria-multiselectable="true"] .message-row[aria-selected="true"] {
+    background: transparent;
+    isolation: isolate;
+  }
+  .inbox-list[aria-multiselectable="true"] .message-row[aria-selected="true"]::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: color-mix(in oklch, var(--selected) 80%, transparent);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    :root:not([data-motion="off"])
+      .inbox-list[aria-multiselectable="true"]
+      .message-row[aria-selected="true"]::after {
+      animation: selection-grow 200ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+    }
+    :root:not([data-motion="off"])
+      .inbox-list[aria-multiselectable="true"]
+      .message-row[aria-selected="true"]:has(+ .message-row[aria-selected="true"])::after {
+      transform-origin: bottom;
+    }
+    :root:not([data-motion="off"])
+      .inbox-list[aria-multiselectable="true"]
+      .message-row[aria-selected="true"]
+      + .message-row[aria-selected="true"]::after {
+      transform-origin: top;
+    }
+  }
+  @keyframes selection-grow {
+    from {
+      transform: scaleY(0);
+    }
+  }
+  .inbox-list[aria-multiselectable="true"] .message-row[data-cursor="true"] {
+    box-shadow: inset 0 0 0 1px var(--ring);
+  }
+  .selection-summary {
+    color: var(--text);
+  }
+  .selection-title {
+    margin: 0;
+    font-size: 12px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+  .selection-clear {
+    margin-inline-start: auto;
+    gap: 8px;
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--muted-text);
+  }
+  .selection-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    display: grid;
+    place-items: center;
+    padding: 24px;
+  }
+  .selection-panel {
+    width: min(360px, 100%);
+    border: 1px solid var(--line);
+  }
+  .shortcut-keys {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .selection-action-name {
+    flex: 1;
+    text-align: left;
+  }
+  .selection-note {
+    margin: 0;
+    padding: 12px 20px;
+    border-bottom: 1px solid var(--line);
+    font-size: 12px;
+    color: var(--muted-text);
+  }
+  .selection-heading {
+    margin: 0;
+    padding: 14px 20px 10px;
+    border-bottom: 1px solid var(--line);
+    font-size: 10px;
+    font-weight: 500;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--subtle);
+  }
+  .selection-item + .selection-item {
+    border-top: 1px solid var(--line);
+  }
+  .selection-actions {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .selection-action {
+    font-size: 12px;
+    transition: background-color 140ms ease;
+  }
+  .selection-action:hover:not(:disabled) {
+    background: var(--hover);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    :root:not([data-motion="off"]) .selection-panel > * {
+      animation: expand-in 200ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+      animation-delay: calc(var(--step, 0) * 40ms);
+    }
+    :root:not([data-motion="off"]) .selection-title {
+      animation: expand-in 200ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+    }
   }
   .message-row::before {
     content: "";
@@ -484,10 +612,14 @@
     width: 2px;
     background: var(--ring);
     opacity: 0;
-    transition: opacity 140ms ease;
+    transform: scaleY(0.3);
+    transition:
+      opacity 160ms ease,
+      transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
   }
   .message-row[aria-selected="true"]::before {
     opacity: 0.8;
+    transform: scaleY(1);
   }
   .row-sender {
     display: flex;
@@ -1825,58 +1957,12 @@
   }
 }
 @layer components {
-  .shortcut-status {
-    position: fixed;
-    bottom: 20px;
-    left: 220px;
-    right: 20px;
-    z-index: 60;
-    display: flex;
-    gap: 14px;
-    align-items: center;
-    padding: 14px 18px;
-    background: var(--panel);
-    border: 1px solid var(--line);
-    color: var(--text);
-    font-size: 12px;
-    box-shadow: 0 4px 15px #0002;
-  }
-  .shortcut-status span {
-    margin-left: auto;
-    color: var(--muted-text);
-  }
-  .shortcut-status button {
-    margin-left: auto;
-  }
-  /* Sits above the organizing undo notice, which uses the same corner. */
-  .send-status {
-    bottom: 78px;
-  }
-  .send-status p {
-    margin: 0;
-  }
-  .send-status button + button {
-    margin-left: 0;
-  }
-  /* Messages about the config files stack above the send and organizing notices. */
   .config-notices {
-    position: fixed;
-    bottom: 136px;
-    left: 220px;
-    right: 20px;
-    z-index: 60;
     display: grid;
     gap: 8px;
-    pointer-events: none;
-  }
-  .config-notices-inline {
-    position: static;
     margin-bottom: 16px;
   }
-  .config-notices > * {
-    pointer-events: auto;
-  }
-  .config-notices-live:empty {
+  .config-notices:empty {
     display: none;
   }
   .command-alias {

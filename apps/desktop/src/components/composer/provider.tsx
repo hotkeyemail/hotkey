@@ -36,19 +36,16 @@ import type {
   OutgoingMessage,
   ReplyMode,
 } from "../../lib/tauri/generated/bindings";
+import { appToasts } from "../../lib/toasts";
 import { observeUpdateRestart } from "../../lib/updater";
 import { readViewedAccount, resolveAccountId } from "../../lib/viewed-account";
 import { useUiPreferences } from "../ui-preferences";
 
 const appRoute = getRouteApi("/_app");
 
-/** A message just queued, followed by the send status until the person is done with it. */
-type TrackedMessage = { accountId: number; queued: OutgoingMessage };
-
 type ComposerState = {
   /** The message being written, or `null` when the composer has nothing open. */
   composer: ComposerSnapshot | null;
-  tracked: TrackedMessage | null;
 };
 
 /** A message the composer can open: a new one, a reply, or a stored draft. */
@@ -93,7 +90,6 @@ type ComposerControls = {
   discard: () => Promise<string | null>;
   /** The message was queued: forget its text and follow its delivery. */
   completeSend: (queued: OutgoingMessage) => void;
-  stopTracking: () => void;
 };
 
 const ControlsContext = createContext<ComposerControls | null>(null);
@@ -131,7 +127,7 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
       readViewedAccount(queryClient),
     ) ?? null;
   const [composer, setComposer] = useState<ComposerSnapshot | null>(null);
-  const [tracked, setTracked] = useState<TrackedMessage | null>(null);
+  const sendToastRef = useRef<string | null>(null);
 
   // The saver is the buffer's owner; `composer` is what React renders of it.
   const saverRef = useRef<DraftSaver | null>(null);
@@ -162,6 +158,13 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
   const { mutateAsync: takeBack } = takeBackMessage;
   const { mutateAsync: discardDraftById } = discardStoredDraft;
   const controls = useMemo<ComposerControls>(() => {
+    function closeSendToast() {
+      if (sendToastRef.current !== null) {
+        appToasts.close(sendToastRef.current);
+        sendToastRef.current = null;
+      }
+    }
+
     /** Opens `start`, replacing the message on screen; the replaced saver stops saving. */
     function install(start: Start) {
       const saver = new DraftSaver({
@@ -278,7 +281,7 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
       takeBack(accountId, outgoingId, action) {
         return startFrom(async () => {
           const restored = await takeBack({ accountId, outgoingId, action });
-          setTracked(null);
+          closeSendToast();
           // Rust put the message back among the drafts; the composer reopens that draft.
           return { accountId, draftId: restored.id, draft: restored.draft };
         }, describeOutgoingError);
@@ -339,18 +342,19 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
         saverRef.current = null;
         setComposer(null);
         if (accountId !== undefined) {
-          setTracked({ accountId, queued });
+          closeSendToast();
+          sendToastRef.current = appToasts.add({
+            id: `send-${accountId}-${queued.id}`,
+            timeout: 0,
+            data: { send: { accountId, queued } },
+          });
         }
         setOverlay(null);
-      },
-
-      stopTracking() {
-        setTracked(null);
       },
     };
   }, [queryClient, setOverlay, takeBack, discardDraftById]);
 
-  const state = useMemo(() => ({ composer, tracked }), [composer, tracked]);
+  const state = useMemo(() => ({ composer }), [composer]);
   return (
     <ControlsContext.Provider value={controls}>
       <StateContext.Provider value={state}>{children}</StateContext.Provider>
@@ -366,7 +370,7 @@ export function useComposerControls(): ComposerControls {
   return controls;
 }
 
-/** The message being written and the one being followed. Re-renders on every edit; use sparingly. */
+/** The message being written. Re-renders on every edit; use sparingly. */
 export function useComposerState(): ComposerState {
   const state = useContext(StateContext);
   if (!state) {
