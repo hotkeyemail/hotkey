@@ -33,9 +33,10 @@ outside the adapter. Credentials stay with desktop Rust and the OS credential st
   and `NOTIFY` are not used in the first release because the approved client lacks them;
   they may be added later.
 - **Removals.** Neither path reports messages expunged elsewhere, so every rescan on
-  both paths compares the folder's complete server UID set (`UID SEARCH ALL`) with the
-  local UIDs of the same `UIDVALIDITY`. A local UID missing from the set loses that folder
-  location. A failed or partial listing removes nothing.
+  both paths first records the local UIDs of the folder's `UIDVALIDITY`, then lists the
+  complete server UID set (`UID SEARCH ALL`). Only a recorded UID missing from that set
+  loses the folder location, so a UID imported after the record is never removed by that
+  listing. A failed or partial listing removes nothing.
 - **`UIDVALIDITY` change.** The folder's cursor expires. It is re-imported and old
   messages are matched by `Message-ID` plus a header fingerprint. Local state and queued
   operations carry over only when the match is unambiguous. Otherwise the old downloaded
