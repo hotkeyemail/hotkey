@@ -502,6 +502,9 @@ function Inbox({
         mailboxes.find((item) => item.id === mailboxId)?.kind.kind === "category",
       folder !== undefined && mailboxId === undefined,
     );
+    if (unreadOnly && change.kind === "setUnread" && !change.unread) {
+      return true;
+    }
     return (
       viewedFolder !== false &&
       ((change.kind === "move" && change.folder !== viewedFolder) ||
