@@ -346,8 +346,14 @@ function Inbox({
       : undefined;
   const [openedEntry, setOpenedEntry] = useState<ListEntry | null>(null);
   const entries = useMemo(
-    () => inboxRows(remindedEntries, openedEntry, selectedKey, page.entries),
-    [remindedEntries, openedEntry, selectedKey, page.entries],
+    () =>
+      inboxRows(
+        remindedEntries,
+        searching || unreadOnly ? null : openedEntry,
+        selectedKey,
+        page.entries,
+      ),
+    [remindedEntries, openedEntry, selectedKey, page.entries, searching, unreadOnly],
   );
   // While an alert's request is waiting for the effect above, derive its outcome here, so the
   // render before the effect never shows the first row in place of the requested conversation.
@@ -507,6 +513,9 @@ function Inbox({
       viewedFolder !== false &&
       ((change.kind === "move" && change.folder !== viewedFolder) ||
         change.kind === "moveToMailbox");
+    if (leftView) {
+      setOpenedEntry(null);
+    }
     if (leftView && neighbor) {
       setSelectedKey(neighbor.key);
     } else if (leftView && unified === "reminders") {
@@ -600,6 +609,9 @@ function Inbox({
           mailboxes.find((item) => item.id === mailboxId)?.kind.kind === "category",
         folder !== undefined && mailboxId === undefined,
       ) === "inbox";
+    if (inInbox && unified !== "reminders") {
+      setOpenedEntry(null);
+    }
     if (neighbor && inInbox && unified !== "reminders") {
       setSelectedKey(neighbor.key);
     }
