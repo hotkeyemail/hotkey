@@ -2,8 +2,8 @@ mod common;
 
 use common::{FULL_ACCESS, TestEngine, TestResult, label_mailboxes, profile, synthetic_message};
 use hotkey_engine::{
-    AccountId, Change, ConversationScope, Engine, Error, Folder, MailboxId, NewMessage,
-    PageRequest, ReminderChange, ThreadId,
+    AccountId, Change, Command, ConversationScope, Engine, Error, Folder, MailboxId, MessageTarget,
+    NewMessage, PageRequest, ReminderChange, ThreadId,
 };
 
 const ACCOUNT: AccountId = AccountId(1);
@@ -205,5 +205,61 @@ async fn leaving_the_inbox_ends_the_reminder() -> TestResult {
         .execute_thread(ACCOUNT, threads[1], Change::SetUnread(false))
         .await?;
     assert_eq!(engine.reminders(None).await?.len(), 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn naming_the_inbox_by_its_mailbox_hides_reminded_conversations_too() -> TestResult {
+    let Fixture {
+        test,
+        threads,
+        inbox,
+    } = fixture().await?;
+    let engine = &test.engine;
+    engine.set_reminder(ACCOUNT, threads[1], 5_000, NOW).await?;
+
+    let page = engine
+        .conversation_page(
+            ConversationScope::Mailbox {
+                account: ACCOUNT,
+                mailbox: Some(inbox),
+            },
+            PageRequest::newest(10)?,
+        )
+        .await?;
+
+    assert_eq!(page.total, 2);
+    assert_eq!(page.conversations.len(), 2);
+    Ok(())
+}
+
+#[tokio::test]
+async fn archiving_one_inbox_message_keeps_the_reminder_while_another_remains() -> TestResult {
+    let Fixture {
+        test,
+        threads,
+        inbox,
+    } = fixture().await?;
+    let engine = &test.engine;
+    let ids = engine
+        .add_messages(ACCOUNT, &[message(40, "first", inbox)])
+        .await?;
+    engine.set_reminder(ACCOUNT, threads[0], 5_000, NOW).await?;
+
+    let _ = engine
+        .execute(Command {
+            target: MessageTarget {
+                account_id: ACCOUNT,
+                message_id: ids[0],
+            },
+            change: Change::Move(Folder::Archive),
+        })
+        .await?;
+    assert_eq!(engine.reminders(None).await?.len(), 1);
+
+    let _ = engine
+        .execute_thread(ACCOUNT, threads[0], Change::Move(Folder::Archive))
+        .await?;
+    assert!(engine.reminders(None).await?.is_empty());
     Ok(())
 }

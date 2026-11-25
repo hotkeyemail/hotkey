@@ -72,10 +72,12 @@ impl AccountStore {
     }
 
     pub(crate) async fn reminder_count(&self, due_by: Option<i64>) -> Result<u32, StoreError> {
-        let count = sqlx::query_scalar!(
-            r#"SELECT COUNT(*) AS "count!: i64" FROM reminders WHERE ?1 IS NULL OR due_at <= ?1"#,
-            due_by
+        let count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM reminders
+             WHERE (?1 IS NULL OR due_at <= ?1)
+               AND EXISTS (SELECT 1 FROM messages WHERE messages.thread_id = reminders.thread_id)",
         )
+        .bind(due_by)
         .fetch_one(&self.readers)
         .await?;
         u32::try_from(count).map_err(|_| StoreError::Corrupt)

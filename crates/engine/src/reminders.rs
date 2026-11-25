@@ -74,8 +74,10 @@ impl Engine {
     /// Reminders of every readable account, soonest first. With `due_by`, only those
     /// due at or before it.
     ///
+    /// An account whose storage did not open is left out, as in every unified list.
+    ///
     /// # Errors
-    /// Returns `SourceUnavailable` when a readable account cannot be read.
+    /// Returns `SourceUnavailable` when an open account's database cannot be read.
     pub async fn reminders(&self, due_by: Option<i64>) -> Result<Vec<Reminder>, Error> {
         let mut reminders = Vec::new();
         for (account, store) in self.readable_stores() {
@@ -100,8 +102,10 @@ impl Engine {
     /// How many reminders exist, and how many of them are due at `now`, across
     /// every readable account.
     ///
+    /// Accounts whose storage did not open are left out, as in every unified list.
+    ///
     /// # Errors
-    /// Returns `SourceUnavailable` when a readable account cannot be read.
+    /// Returns `SourceUnavailable` when an open account's database cannot be read.
     pub async fn reminder_counts(&self, now: i64) -> Result<ReminderCounts, Error> {
         let mut counts = ReminderCounts { total: 0, due: 0 };
         for (_, store) in self.readable_stores() {
