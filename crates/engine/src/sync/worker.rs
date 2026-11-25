@@ -471,7 +471,6 @@ fn spawn_worker(
         let lanes = Lanes::new(&provider);
         provider.set_request_budget(settings.budget_percent);
         let mut clocks = Clocks::new(Instant::now());
-        let mut signals_cursor: Option<i64> = None;
         // The monitor ends with the worker, however the worker ends.
         let _monitor = AbortOnDrop(tokio::spawn(monitor::run(
             move || {
@@ -606,7 +605,7 @@ fn spawn_worker(
                 !downloads_paused && !clocks.history_idle && clocks.history.is_due(now);
             if history_runs {
                 clocks.begin(Lane::Backfill, now, provider.as_ref());
-                let work = history_step(&store, &lanes, settings, &reporter, &mut signals_cursor);
+                let work = history_step(&store, &lanes, settings, &reporter);
                 match interruptible(
                     &mut stopped,
                     &mut suspension,
@@ -743,7 +742,6 @@ async fn history_step(
     lanes: &Lanes,
     settings: SyncSettings,
     reporter: &Reporter,
-    signals_cursor: &mut Option<i64>,
 ) -> Result<Step, SyncFailure> {
     let _synchronization = store.synchronization.lock().await;
     let report = |activity| reporter.activity(activity);
@@ -759,19 +757,7 @@ async fn history_step(
             return Ok(Step::Worked);
         }
     }
-    match store
-        .backfill_signals(*signals_cursor, crate::signals::BACKFILL_BATCH)
-        .await?
-    {
-        Some(next) => {
-            *signals_cursor = Some(next);
-            Ok(Step::Worked)
-        }
-        None => {
-            *signals_cursor = Some(0);
-            Ok(Step::Idle)
-        }
-    }
+    Ok(Step::Idle)
 }
 
 /// How long the foreground lane waits before it runs again: soon if more changes are
