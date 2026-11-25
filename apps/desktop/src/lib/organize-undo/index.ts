@@ -11,6 +11,7 @@ import type { OrganizeRequest } from "../tauri/generated/bindings";
  * person switches mailbox or account, and is not tied to an account's mail snapshots.
  */
 export type LastChange = {
+  id: number;
   /** Past-tense description, shown as "<summary> locally." */
   summary: string;
   /**
@@ -21,6 +22,10 @@ export type LastChange = {
   /** The conversation to select again once the change is undone. */
   threadKey: string;
 };
+
+export type RecordedChange = Omit<LastChange, "id">;
+
+let lastChangeId = 0;
 
 const lastChangeQuery = queryOptions<LastChange | null>({
   queryKey: ["organize-undo"],
@@ -42,13 +47,13 @@ const scheduleExpiry: ScheduleExpiry = (callback) => {
 
 export function rememberLastChange(
   queryClient: QueryClient,
-  change: LastChange | null,
+  change: RecordedChange | null,
   schedule: ScheduleExpiry = scheduleExpiry,
 ): void {
   cancellations.get(queryClient)?.();
   cancellations.delete(queryClient);
   generations.delete(queryClient);
-  queryClient.setQueryData(lastChangeQuery.queryKey, change);
+  queryClient.setQueryData(lastChangeQuery.queryKey, change && { ...change, id: ++lastChangeId });
   if (change) {
     const generation = {};
     generations.set(queryClient, generation);
@@ -70,7 +75,7 @@ export function settleUndo(
   current: LastChange | null,
   remaining: number,
 ): UndoSettlement {
-  if (current !== null && current !== attempted) {
+  if (current !== null && current.id !== attempted.id) {
     return "superseded";
   }
   return remaining > 0 ? "retry" : "done";
@@ -82,7 +87,7 @@ export function readLastChange(queryClient: QueryClient): LastChange | null {
 
 export function useLastChange(): {
   lastChange: LastChange | null;
-  setLastChange: (change: LastChange | null) => void;
+  setLastChange: (change: RecordedChange | null) => void;
 } {
   const queryClient = useQueryClient();
   const { data } = useQuery(lastChangeQuery);
