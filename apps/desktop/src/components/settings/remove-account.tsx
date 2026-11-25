@@ -10,9 +10,9 @@ import {
   useRemoveAccount,
 } from "../../lib/account-removal";
 import { describeError } from "../../lib/error";
-import { useDisconnectAccount } from "../../lib/mail";
 import { outgoingQuery, useSettle, useTakeBack } from "../../lib/outgoing";
 import type { AccountStatus } from "../../lib/tauri/generated/bindings";
+import { useDisconnectAccount } from "./hooks/use-disconnect-account";
 
 export type AccountAction = "disconnect" | "remove";
 

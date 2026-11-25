@@ -20,9 +20,11 @@ import {
 } from "../../lib/account-profile";
 import type { AccountStanding } from "../../lib/account-standing";
 import { describeError } from "../../lib/error";
-import { useAccountStatus, useAccounts, useConnectAccount } from "../../lib/mail";
 import { type SortableHandleProps, useSortableList } from "../../lib/sortable";
 import type { Account, AccountStatus } from "../../lib/tauri/generated/bindings";
+import { useAccountStatus } from "../accounts/hooks/use-account-status";
+import { useAccounts } from "../accounts/hooks/use-accounts";
+import { useConnectAccount } from "../accounts/hooks/use-connect-account";
 import { AccountStatusText } from "../accounts/status-text";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 import { AccountMark } from "../shell/account-mark";

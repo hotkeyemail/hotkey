@@ -6,9 +6,9 @@ import {
   standingSummary,
 } from "../../../lib/account-standing";
 import { attentionQuery } from "../../../lib/attention";
-import { useAccountStatus } from "../../../lib/mail";
 import { describeAccountSync, syncSnapshotQuery } from "../../../lib/sync";
 import type { Account } from "../../../lib/tauri/generated/bindings";
+import { useAccountStatus } from "../../accounts/hooks/use-account-status";
 import { useClock } from "./use-clock";
 
 /**

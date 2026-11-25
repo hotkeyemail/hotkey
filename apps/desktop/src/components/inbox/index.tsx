@@ -42,7 +42,6 @@ import {
   toggleMode,
   unselected,
 } from "../../lib/list-selection";
-import { useAccounts, useOrganizeMessage } from "../../lib/mail";
 import { mailboxesQuery, unifiedTitle, viewTitle } from "../../lib/mailboxes";
 import { motionAllowed } from "../../lib/motion";
 import { settleUndo, useLastChange } from "../../lib/organize-undo";
@@ -57,11 +56,13 @@ import type {
   OrganizeThreadOutcome,
   ReplyMode,
 } from "../../lib/tauri/generated/bindings";
+import { useAccounts } from "../accounts/hooks/use-accounts";
 import { useComposerControls } from "../composer/hooks/use-composer-controls";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 import { ResizeHandle } from "../shell/resize-handle";
 import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
 import { useMarkReadOnOpen } from "./hooks/use-mark-read-on-open";
+import { useOrganizeMessage } from "./hooks/use-organize-message";
 import { usePrefetchSenderLogos } from "./hooks/use-prefetch-sender-logos";
 import { clampListWidth, DEFAULT_LIST_WIDTH, MAX_LIST_WIDTH, MIN_LIST_WIDTH } from "./list-width";
 import { Mailbox, type RowModifiers } from "./mailbox";

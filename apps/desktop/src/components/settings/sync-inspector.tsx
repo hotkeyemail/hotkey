@@ -1,9 +1,10 @@
 import { Button } from "@hotkey/ui";
 import { useQuery } from "@tanstack/react-query";
 import { describeError } from "../../lib/error";
-import { useAccountStatus, useRequestMailSync } from "../../lib/mail";
 import { syncSnapshotQuery } from "../../lib/sync";
 import type { AccountStatus } from "../../lib/tauri/generated/bindings";
+import { useAccountStatus } from "../accounts/hooks/use-account-status";
+import { useRequestMailSync } from "./hooks/use-request-mail-sync";
 
 export function SyncInspector() {
   const status = useAccountStatus();

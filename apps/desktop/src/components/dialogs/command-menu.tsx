@@ -41,7 +41,6 @@ import { useNavigate } from "@tanstack/react-router";
 import { type ComponentType, useState, useSyncExternalStore } from "react";
 import { type FolderEntry, folderEntries } from "../../lib/folders";
 import { searchBy } from "../../lib/fuzzy";
-import { useAccounts } from "../../lib/mail";
 import { mailboxesQuery } from "../../lib/mailboxes";
 import { useDebugBuild } from "../../lib/preferences";
 import {
@@ -52,6 +51,7 @@ import {
   type CommandId,
 } from "../../lib/shortcuts/core";
 import { rankItems } from "../../lib/shortcuts/palette";
+import { useAccounts } from "../accounts/hooks/use-accounts";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
 import { folderLook, iconStyle } from "../sidebar/folder-icons";

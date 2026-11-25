@@ -10,11 +10,11 @@ import {
 } from "../../lib/composer";
 import { getDraft, observeQuitRequests, reloadDrafts, saveDraft } from "../../lib/drafts";
 import { describeError } from "../../lib/error";
-import { useAccounts } from "../../lib/mail";
 import { describeOutgoingError, draftReply, useTakeBack } from "../../lib/outgoing";
 import type { Draft_Serialize } from "../../lib/tauri/generated/bindings";
 import { observeUpdateRestart } from "../../lib/updater";
 import { readViewedAccount, resolveAccountId } from "../../lib/viewed-account";
+import { useAccounts } from "../accounts/hooks/use-accounts";
 import { useDiscardDraft } from "../drafts/hooks/use-discard-draft";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 import {

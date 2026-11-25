@@ -11,7 +11,6 @@ import {
   describeError,
   describeTransportError,
 } from "../../lib/error";
-import { useAccounts } from "../../lib/mail";
 import {
   type ActionId,
   actionCatalog,
@@ -36,6 +35,7 @@ import {
 import { createSuggestionStore } from "../../lib/shortcuts/suggestions";
 import { commands } from "../../lib/tauri/generated/bindings";
 import { resolveAccountId } from "../../lib/viewed-account";
+import { useAccounts } from "../accounts/hooks/use-accounts";
 import { useViewedAccount } from "../accounts/hooks/use-viewed-account";
 import { useComposerControls } from "../composer/hooks/use-composer-controls";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";

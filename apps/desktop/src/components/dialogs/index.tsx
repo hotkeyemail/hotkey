@@ -1,7 +1,7 @@
 import { Dialog } from "@hotkey/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { accountIconSaveKey } from "../../lib/account-profile";
-import { useAccounts } from "../../lib/mail";
+import { useAccounts } from "../accounts/hooks/use-accounts";
 import { AccountIconMenu } from "../accounts/icon-menu";
 import { ComposerDialog } from "../composer/dialog";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";

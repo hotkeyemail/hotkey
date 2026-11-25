@@ -4,12 +4,9 @@ import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { setAccountScope } from "../../lib/account-scope";
 import { describeError } from "../../lib/error";
-import {
-  accountsQuery,
-  cancelConnectAccount,
-  useAccounts,
-  useConnectAccount,
-} from "../../lib/mail";
+import { accountsQuery, cancelConnectAccount } from "../../lib/mail";
+import { useAccounts } from "../accounts/hooks/use-accounts";
+import { useConnectAccount } from "../accounts/hooks/use-connect-account";
 import { AccountIdentityDialog } from "../accounts/identity-dialog";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 

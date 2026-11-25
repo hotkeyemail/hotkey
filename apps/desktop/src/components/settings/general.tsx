@@ -6,7 +6,6 @@ import {
   SentIcon as Sent,
 } from "@hotkey/ui/icons";
 import { getRouteApi } from "@tanstack/react-router";
-import { useAccounts } from "../../lib/mail";
 import {
   draftDelayPresets,
   pollIntervalPresets,
@@ -14,6 +13,7 @@ import {
   secondsOptions,
   undoWindowPresets,
 } from "../../lib/preferences";
+import { useAccounts } from "../accounts/hooks/use-accounts";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 import { DesktopIntegrationSettings } from "./desktop-integration";
 import { SecondsSelect } from "./seconds-select";
