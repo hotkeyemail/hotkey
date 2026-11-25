@@ -89,6 +89,7 @@ impl NotificationSink for NativeSink {
 #[derive(Default)]
 struct Claim {
     arrivals: Vec<Arrivals>,
+    reminders: Vec<(hotkey_engine::AccountId, u32)>,
     /// A mailbox could not be read, so a later cycle must look again.
     failed: bool,
 }
@@ -117,6 +118,15 @@ impl CycleSource for EngineSource {
                 }),
                 Ok(None) => {}
                 Err(_) => claim.failed = true,
+            }
+        }
+        if claim.arrivals.iter().all(|found| found.alerts.count == 0) {
+            let now = now_milliseconds();
+            for account in engine.accounts() {
+                match engine.claim_due_reminder_alerts(account.id, now).await {
+                    Ok(count) => claim.reminders.push((account.id, count)),
+                    Err(_) => claim.failed = true,
+                }
             }
         }
         claim
@@ -156,7 +166,7 @@ async fn run_cycle(
     // The claim is already consumed, so mail that would break the interval is dropped like
     // any other consumed hint.
     let alert = within_interval(
-        Alert::for_arrivals(&claim.arrivals),
+        Alert::for_arrivals(&claim.arrivals).or_else(|| Alert::for_reminders(&claim.reminders)),
         *last_alert,
         Instant::now(),
     );
@@ -401,6 +411,7 @@ mod tests {
                     },
                 },
             }],
+            reminders: Vec::new(),
             failed: false,
         }
     }
@@ -499,6 +510,36 @@ mod tests {
             integration.problem(),
             Some(NotificationProblem::PreparationFailed)
         );
+    }
+    struct OnlyReminders;
+    impl CycleSource for OnlyReminders {
+        fn enabled(&self) -> bool {
+            true
+        }
+        async fn claim(&self, _: i64) -> Claim {
+            Claim {
+                reminders: vec![(hotkey_engine::AccountId(1), 2)],
+                ..Claim::default()
+            }
+        }
+    }
+    #[test]
+    fn due_reminders_alone_produce_one_counted_alert() {
+        let sink = FakeSink {
+            calls: Cell::new(0),
+            fail: false,
+        };
+        let integration = DesktopIntegration::new();
+        let mut last_alert = None;
+        tauri::async_runtime::block_on(run_cycle(
+            &OnlyReminders,
+            &sink,
+            &integration,
+            &mut last_alert,
+            0,
+        ));
+        assert_eq!(sink.calls.get(), 1);
+        assert!(last_alert.is_some());
     }
     /// Alerts are off when a cycle begins and on again by the time its claim returns.
     struct SwitchedOnDuringClaim {

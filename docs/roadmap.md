@@ -149,7 +149,10 @@ sets the rules; this is the delivery order. Each step leaves the app working.
     due count, and `G H`.
   - [x] Reminded section: due conversations pinned above the Inbox list, leaving it when
     clicked or opened with Enter, archived or removed.
-  - [ ] Catch-up and alerts, with the Rust scheduler that refreshes reminders as they come due.
+  - [x] Catch-up and alerts: the notification worker claims each due reminder once, refreshes
+    the window as it comes due, and shows one generic "N reminders are due" alert under the
+    existing notifications setting. Reminders missed while the app was closed are claimed at
+    launch. Native notification evidence is open.
 - [ ] **D. Detected dates and quick wins:** plain-code date detection first, then the
   on-device model; attachments, search from sender and Join meeting.
 - [ ] **E. Unsubscribe, Add to calendar and Copy code.**

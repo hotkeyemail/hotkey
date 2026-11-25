@@ -208,7 +208,10 @@ export function Mailbox({
           {entries.map((entry, index) => (
             <Fragment key={entry.key}>
               {remindedCount > 0 && (index === 0 || index === remindedCount) && (
-                <div role="presentation" className="list-section">
+                <div
+                  role="presentation"
+                  className={`list-section ${index === 0 ? "reminded-in" : ""}`}
+                >
                   {index === 0 ? "Reminded" : title}
                 </div>
               )}
@@ -221,6 +224,7 @@ export function Mailbox({
                 selected={entry.key === selected?.key}
                 select={setSelectedKey}
                 open={openEntry}
+                reminded={index < remindedCount}
               />
             </Fragment>
           ))}
@@ -241,6 +245,7 @@ type MessageRowProps = {
   selected: boolean;
   select: (key: string) => void;
   open: (key: string) => void;
+  reminded: boolean;
 };
 
 /**
@@ -257,6 +262,7 @@ function MessageRow({
   selected,
   select,
   open,
+  reminded,
 }: MessageRowProps) {
   const item = entry.message;
   const unread = entry.unreadCount > 0;
@@ -272,7 +278,7 @@ function MessageRow({
       role="option"
       aria-selected={selected}
       tabIndex={selected ? 0 : -1}
-      className={`message-row ${unread ? "unread" : ""}`}
+      className={`message-row ${unread ? "unread" : ""} ${reminded ? "reminded-in" : ""}`}
       data-message={entry.key}
       onFocus={() => select(entry.key)}
       onClick={() => {

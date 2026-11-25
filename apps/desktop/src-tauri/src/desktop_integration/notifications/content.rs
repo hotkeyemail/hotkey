@@ -66,6 +66,29 @@ impl Alert {
         }
     }
 
+    pub fn for_reminders(due: &[(AccountId, u32)]) -> Option<Self> {
+        let due: Vec<&(AccountId, u32)> = due.iter().filter(|(_, count)| *count > 0).collect();
+        let total = due
+            .iter()
+            .fold(0_u32, |sum, (_, count)| sum.saturating_add(*count));
+        let target = match due.as_slice() {
+            [] => return None,
+            [(account, _)] => OpenTarget::AccountInbox {
+                account_id: account.0,
+            },
+            _ => OpenTarget::Inbox,
+        };
+        Some(Self {
+            title: "Hotkey".to_owned(),
+            body: if total == 1 {
+                "1 reminder is due".to_owned()
+            } else {
+                format!("{total} reminders are due")
+            },
+            target,
+        })
+    }
+
     fn burst(total: u32, target: OpenTarget) -> Self {
         Self {
             title: "Hotkey".to_owned(),
@@ -120,6 +143,19 @@ mod tests {
                 },
             },
         }
+    }
+
+    #[test]
+    fn due_reminders_are_counted_without_naming_any_conversation() {
+        assert_eq!(Alert::for_reminders(&[]), None);
+        assert_eq!(Alert::for_reminders(&[(AccountId(1), 0)]), None);
+        let one = Alert::for_reminders(&[(AccountId(3), 1)]).expect("an alert");
+        assert_eq!(one.body, "1 reminder is due");
+        assert_eq!(one.target, OpenTarget::AccountInbox { account_id: 3 });
+        let several = Alert::for_reminders(&[(AccountId(1), 2), (AccountId(2), 1)]).expect("alert");
+        assert_eq!(several.body, "3 reminders are due");
+        assert_eq!(several.title, "Hotkey");
+        assert_eq!(several.target, OpenTarget::Inbox);
     }
 
     #[test]
