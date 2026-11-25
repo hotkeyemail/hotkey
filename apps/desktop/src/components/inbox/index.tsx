@@ -49,7 +49,6 @@ import { clampListWidth, DEFAULT_LIST_WIDTH, MAX_LIST_WIDTH, MIN_LIST_WIDTH } fr
 import { Mailbox } from "./mailbox";
 import { arrivalAfter, type ListMove, rowAfterMove } from "./presentation";
 import { MessageReader } from "./reader";
-import { RemindPicker } from "./remind-picker";
 import { scrollRowIntoView } from "./scroll";
 import { MailboxUnavailable } from "./unavailable";
 import { useMarkReadOnOpen } from "./use-mark-read-on-open";
@@ -381,7 +380,6 @@ function Inbox({
   // Held in the query cache, not here, so it survives switching mailbox or account.
   const { lastChange, setLastChange } = useLastChange();
   const queryClient = useQueryClient();
-  const [remindFor, setRemindFor] = useState<string | null>(null);
   // What the reader says when nothing is open, from the state of the list and the sync.
   let readerEmptyMessage = "Choose a conversation from the list to read it.";
   if (entries.length === 0) {
@@ -685,7 +683,7 @@ function Inbox({
         shortcuts.register(id, { run, unavailable: starUnavailable, title: stateTitles[id] }),
       ),
       shortcuts.register("remind", {
-        run: () => setRemindFor(selected?.key ?? null),
+        run: () => ui.openPalettePage({ kind: "remind", onRemind: remindSelected }),
         unavailable: selected ? undefined : "No conversation is selected.",
       }),
       shortcuts.register("undo", {
@@ -715,9 +713,6 @@ function Inbox({
             </Button>
           )}
         </p>
-      )}
-      {remindFor !== null && remindFor === selected?.key && (
-        <RemindPicker busy={false} onRemind={remindSelected} onClose={() => setRemindFor(null)} />
       )}
       {lastChange && (
         // Fixed to the bottom of the window, so it never shifts the mailbox grid.

@@ -21,6 +21,7 @@ import type { PreferencesState_Serialize as PreferencesState } from "../lib/taur
 import { syncWindowTheme } from "../lib/window";
 
 type Overlay = "compose" | "commands" | "shortcuts" | "connect" | null;
+export type PalettePage = { kind: "remind"; onRemind: (at: Date) => Promise<boolean> };
 type UiPreferences = {
   /** The preferences Rust has stored, and the limits it enforces on them. */
   stored: PreferencesState;
@@ -41,6 +42,8 @@ type UiPreferences = {
   setMotion: (value: boolean) => void;
   overlay: Overlay;
   accountIconTarget: number | null;
+  palettePage: PalettePage | null;
+  openPalettePage: (page: PalettePage) => void;
   openAccountIconPicker: (target: number) => void;
   setOverlay: (overlay: Overlay) => void;
 };
@@ -55,12 +58,16 @@ export function UiPreferencesProvider({ children }: { children: ReactNode }) {
   const { data: stored } = useSuspenseQuery(preferencesQuery);
   const { data: appInfo } = useSuspenseQuery(appInfoQuery);
   const savePreferences = useSavePreferences();
-  const [{ overlay, accountIconTarget }, setDialog] = useState<{
+  const [{ overlay, accountIconTarget, palettePage }, setDialog] = useState<{
     overlay: Overlay;
     accountIconTarget: number | null;
-  }>({ overlay: null, accountIconTarget: null });
+    palettePage: PalettePage | null;
+  }>({ overlay: null, accountIconTarget: null, palettePage: null });
   const setOverlay = useCallback((overlay: Overlay) => {
-    setDialog({ overlay, accountIconTarget: null });
+    setDialog({ overlay, accountIconTarget: null, palettePage: null });
+  }, []);
+  const openPalettePage = useCallback((palettePage: PalettePage) => {
+    setDialog({ overlay: "commands", accountIconTarget: null, palettePage });
   }, []);
   const preferences = stored.values;
 
@@ -94,9 +101,11 @@ export function UiPreferencesProvider({ children }: { children: ReactNode }) {
         setMotion: (animations) => update({ animations }),
         overlay,
         accountIconTarget,
+        palettePage,
+        openPalettePage,
         setOverlay,
         openAccountIconPicker: (accountIconTarget) =>
-          setDialog({ overlay: "commands", accountIconTarget }),
+          setDialog({ overlay: "commands", accountIconTarget, palettePage: null }),
       }}
     >
       {children}
