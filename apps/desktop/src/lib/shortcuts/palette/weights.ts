@@ -16,6 +16,7 @@ export const actionWeights: Record<ActionId, number> = {
   goDrafts: 30,
   goTrash: 25,
   goSpam: 20,
+  goReminders: 35,
   switchAccount: 35,
   showAllAccounts: 30,
   showAccount1: 20,

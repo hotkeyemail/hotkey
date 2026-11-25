@@ -62,6 +62,8 @@ shortcut_commands! {
     GoDrafts = "goDrafts",
     GoTrash = "goTrash",
     GoSpam = "goSpam",
+    /// Opens the Remind Me list of reminded conversations across accounts.
+    GoReminders = "goReminders",
     /// Moves to the next connected account, wrapping after the last.
     SwitchAccount = "switchAccount",
     /// Shows the mail of every account together.

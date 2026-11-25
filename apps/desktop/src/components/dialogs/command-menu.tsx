@@ -73,6 +73,7 @@ const actionIcons: Record<ActionId, ComponentType<IconProps>> = {
   goDrafts: DraftIcon,
   goTrash: TrashIcon,
   goSpam: SpamIcon,
+  goReminders: ClockIcon,
   switchAccount: UserRoundIcon,
   moveToFolder: FolderIcon,
   showAllAccounts: UserRoundIcon,

@@ -40,7 +40,15 @@ import { readCommand } from "../tauri/result";
  */
 
 /** The roles the grouped sidebar merges across accounts. Drafts stay per account. */
-export const unifiedRoles = ["inbox", "starred", "sent", "spam", "trash", "archive"] as const;
+export const unifiedRoles = [
+  "inbox",
+  "starred",
+  "sent",
+  "spam",
+  "trash",
+  "archive",
+  "reminders",
+] as const;
 export type UnifiedRole = (typeof unifiedRoles)[number];
 
 /**
@@ -51,7 +59,8 @@ export type ListScope =
   | { kind: "mailbox"; accountId: number; mailboxId: number | undefined }
   | { kind: "folder"; accountId: number; path: string }
   | { kind: "unifiedInbox" }
-  | { kind: "unifiedRole"; role: Exclude<UnifiedRole, "inbox"> }
+  | { kind: "unifiedRole"; role: Exclude<UnifiedRole, "inbox" | "reminders"> }
+  | { kind: "reminders" }
   | { kind: "unifiedCategory"; category: FolderCategory };
 
 /** One row of the message list, whether it came from a mailbox or from a search. */
@@ -101,7 +110,10 @@ export function categoryScope(category: FolderCategory): ListScope {
 
 /** The list scope that merges `role` across accounts. */
 export function unifiedScope(role: UnifiedRole): ListScope {
-  return role === "inbox" ? { kind: "unifiedInbox" } : { kind: "unifiedRole", role };
+  if (role === "inbox") {
+    return { kind: "unifiedInbox" };
+  }
+  return role === "reminders" ? { kind: "reminders" } : { kind: "unifiedRole", role };
 }
 
 function conversationPageKey(scope: ListScope, view: object): readonly unknown[] {
@@ -110,6 +122,8 @@ function conversationPageKey(scope: ListScope, view: object): readonly unknown[]
       return [...mailKeys.unified, "conversations", view];
     case "unifiedRole":
       return [...mailKeys.unified, "conversations", scope.role, view];
+    case "reminders":
+      return [...mailKeys.unified, "conversations", "reminders", view];
     case "unifiedCategory":
       return [...mailKeys.unified, "conversations", "category", scope.category, view];
     case "folder":
@@ -125,6 +139,8 @@ function conversationScopeRequest(scope: ListScope): ConversationScope {
       return { kind: "unifiedInbox" };
     case "unifiedRole":
       return { kind: "unifiedRole", role: scope.role };
+    case "reminders":
+      return { kind: "reminders" };
     case "unifiedCategory":
       return { kind: "unifiedCategory", category: scope.category };
     case "folder":

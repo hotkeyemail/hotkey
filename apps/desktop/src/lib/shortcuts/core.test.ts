@@ -93,7 +93,7 @@ describe("keyboard resolution", () => {
     const resolver = new Resolver();
     expect(resolver.handle("g", list, config())).toEqual({
       consumed: true,
-      pending: ["g g", "g i", "g s", "g t", "g d", "g #", "g !"],
+      pending: ["g g", "g i", "g s", "g t", "g d", "g #", "g !", "g h"],
     });
     expect(resolver.handle("i", list, config()).command).toBe("inbox");
     expect(resolver.handle("i", list, config()).consumed).toBe(false);
@@ -109,6 +109,7 @@ describe("keyboard resolution", () => {
     expect(goTo("d")).toBe("goDrafts");
     expect(goTo("#")).toBe("goTrash");
     expect(goTo("!")).toBe("goSpam");
+    expect(goTo("h")).toBe("goReminders");
   });
   test("the default presets have no binding problems or conflicts", () => {
     expect(configurationIssues(defaults)).toEqual([]);

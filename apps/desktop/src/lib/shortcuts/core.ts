@@ -103,6 +103,13 @@ export const catalog: Command[] = [
   { id: "goTrash", title: "Go to trash", contexts: ["global"], repeat: false },
   { id: "goSpam", title: "Go to spam", aliases: ["junk"], contexts: ["global"], repeat: false },
   {
+    id: "goReminders",
+    title: "Go to Remind Me",
+    aliases: ["reminders", "snoozed", "later"],
+    contexts: ["global"],
+    repeat: false,
+  },
+  {
     id: "switchAccount",
     title: "Switch account",
     aliases: ["next account"],
@@ -271,6 +278,7 @@ export const presetBindings: Record<Preset, Partial<Record<CommandId, string[]>>
     goDrafts: ["g d"],
     goTrash: ["g #"],
     goSpam: ["g !"],
+    goReminders: ["g h"],
     moveToFolder: ["v"],
     search: ["/"],
     next: ["j", "ArrowDown"],

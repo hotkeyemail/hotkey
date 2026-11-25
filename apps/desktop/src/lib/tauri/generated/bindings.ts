@@ -632,7 +632,9 @@ export type ConversationScope_Deserialize =
 /**  One inbox category of every account that has it, merged. */
 { kind: "unifiedCategory"; category: MailboxCategory } | 
 /**  One role of every account that has it, merged: the grouped sidebar's folders. */
-{ kind: "unifiedRole"; role: MailboxRole };
+{ kind: "unifiedRole"; role: MailboxRole } | 
+/**  Every reminded conversation of every account, soonest due first. */
+{ kind: "reminders" };
 
 /**  Which conversations a list shows. */
 export type ConversationScope_Serialize = 
@@ -648,7 +650,9 @@ export type ConversationScope_Serialize =
 /**  One inbox category of every account that has it, merged. */
 { kind: "unifiedCategory"; category: MailboxCategory } | 
 /**  One role of every account that has it, merged: the grouped sidebar's folders. */
-{ kind: "unifiedRole"; role: MailboxRole };
+{ kind: "unifiedRole"; role: MailboxRole } | 
+/**  Every reminded conversation of every account, soonest due first. */
+{ kind: "reminders" };
 
 /**
  *  A list row for a thread: its newest message in the listed mailbox and the thread's
@@ -1468,6 +1472,8 @@ export type SetReminderRequest = {
 };
 
 export type ShortcutCommandId = "exitSettings" | "listTop" | "toggleSidebar" | "commands" | "compose" | "settings" | "shortcuts" | "inbox" | "goStarred" | "goSent" | "goDrafts" | "goTrash" | "goSpam" | 
+/**  Opens the Remind Me list of reminded conversations across accounts. */
+"goReminders" | 
 /**  Moves to the next connected account, wrapping after the last. */
 "switchAccount" | 
 /**  Shows the mail of every account together. */

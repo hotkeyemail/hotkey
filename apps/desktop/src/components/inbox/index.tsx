@@ -135,6 +135,9 @@ function viewedMoveFolder(
   inFolder: boolean,
 ): Folder | false {
   if (unified !== undefined) {
+    if (unified === "reminders") {
+      return "inbox";
+    }
     return unified === "inbox" || unified === "spam" ? unified : false;
   }
   // An inbox category lists the Inbox mail that carries it, so leaving the Inbox leaves it.
@@ -495,7 +498,7 @@ function Inbox({
           mailboxes.find((item) => item.id === mailboxId)?.kind.kind === "category",
         folder !== undefined && mailboxId === undefined,
       ) === "inbox";
-    if (neighbor && inInbox) {
+    if (neighbor && inInbox && unified !== "reminders") {
       setSelectedKey(neighbor.key);
     }
     return true;

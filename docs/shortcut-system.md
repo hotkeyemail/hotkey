@@ -44,7 +44,7 @@ leaves them unbound like its other single-key navigation. `moveToFolder` (`V` in
 Superhuman and Gmail, context inbox; it replaced `openLabels`) opens the Move to folder
 picker for the open message. `remind` (`H` in Superhuman, from its keyboard reference v8; unbound
 in Gmail and Outlook, context inbox) opens the palette on its Remind me page (presets and typed times) for the selected conversation.
-Superhuman's `G` then `H` (Go to Reminders) arrives with the Remind Me view.
+`goReminders` (`G` then `H` in Superhuman, unbound elsewhere) opens the Remind Me list, which merges every account's reminders, soonest first.
 In the Drafts list the next/previous/first/last commands move focus between draft
 rows, and Enter opens the focused draft.
 

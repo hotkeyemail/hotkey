@@ -40,6 +40,8 @@ pub enum ConversationScope {
     /// One role of every account that has it, merged: the grouped sidebar's folders.
     #[serde(rename_all = "camelCase")]
     UnifiedRole { role: MailboxRole },
+    /// Every reminded conversation of every account, soonest due first.
+    Reminders,
 }
 
 #[derive(Deserialize, Type)]
@@ -236,6 +238,21 @@ async fn query_conversation_page(
             let scope = hotkey_engine::ConversationScope::UnifiedCategory((*category).into());
             engine.conversation_page(scope, page_request).await?
         }
+        ConversationScope::Reminders => {
+            let conversations: Vec<_> = engine
+                .reminders(None)
+                .await?
+                .into_iter()
+                .map(|reminder| reminder.conversation)
+                .filter(|conversation| !request.unread_only || conversation.unread_count > 0)
+                .collect();
+            hotkey_engine::ConversationPage {
+                total: u32::try_from(conversations.len()).unwrap_or(u32::MAX),
+                conversations,
+                older: None,
+                newer: None,
+            }
+        }
     };
     let coverage = scope_coverage(engine, &request.scope).await?;
     Ok(ConversationPage {
@@ -277,7 +294,7 @@ async fn scope_coverage(
     let accounts = match scope {
         ConversationScope::Mailbox { account_id, .. }
         | ConversationScope::Folder { account_id, .. } => vec![AccountId(*account_id)],
-        ConversationScope::UnifiedInbox => readable().collect(),
+        ConversationScope::UnifiedInbox | ConversationScope::Reminders => readable().collect(),
         ConversationScope::UnifiedRole { role } => {
             // The engine leaves out accounts without the role, so they do not hold the
             // list's coverage back either.
@@ -540,6 +557,55 @@ mod tests {
         assert_eq!(inbox.total, unified.total);
         assert_eq!(trash.total, 0);
         assert!(trash.conversations.is_empty());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn the_reminders_scope_lists_reminded_conversations_soonest_first()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mail = engine_with_mail(&[(1, 3), (2, 2)]).await?;
+        let engine = &mail.engine;
+        let reminders = |unread_only| ConversationPageRequest {
+            scope: ConversationScope::Reminders,
+            unread_only,
+            ..unified_request(10)
+        };
+        let listed = query_conversation_page(engine, unified_request(10))
+            .await
+            .map_err(|_| "the unified Inbox")?;
+        let later = &listed.conversations[0];
+        let sooner = &listed.conversations[1];
+        engine
+            .set_reminder(
+                AccountId(later.account_id),
+                hotkey_engine::ThreadId(later.latest.thread_id),
+                9_000,
+                0,
+            )
+            .await?;
+        engine
+            .set_reminder(
+                AccountId(sooner.account_id),
+                hotkey_engine::ThreadId(sooner.latest.thread_id),
+                2_000,
+                0,
+            )
+            .await?;
+
+        let page = query_conversation_page(engine, reminders(false))
+            .await
+            .map_err(|_| "the reminders")?;
+
+        assert_eq!(page.total, 2);
+        assert_eq!(
+            page.conversations[0].latest.thread_id,
+            sooner.latest.thread_id
+        );
+        assert_eq!(
+            page.conversations[1].latest.thread_id,
+            later.latest.thread_id
+        );
+        assert!(page.older.is_none());
         Ok(())
     }
 
