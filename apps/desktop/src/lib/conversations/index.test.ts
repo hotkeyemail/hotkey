@@ -13,6 +13,7 @@ mock.module("@tauri-apps/api/core", () => ({
   },
 }));
 const { createQueryClient } = await import("../query");
+const { DesktopRequestError, DesktopTransportError } = await import("../error");
 const { mailKeys } = await import("../mail");
 const {
   conversationListQuery,
@@ -452,7 +453,7 @@ test("a request that fails after others were recorded keeps their undo and separ
     async ({ threads }) => {
       calls += 1;
       if (calls === 2) {
-        throw new Error("transport");
+        throw new DesktopTransportError("transport");
       }
       return {
         undo: [undoFor(threads[0].threadId)],
@@ -468,16 +469,47 @@ test("a request that fails after others were recorded keeps their undo and separ
   expect(outcome.failed).toHaveLength(1);
   expect(outcome.interrupted?.uncertain).toHaveLength(MAX_BATCH_THREADS);
   expect(outcome.interrupted?.unsent).toHaveLength(5);
-  expect(outcome.interrupted?.error).toBeInstanceOf(Error);
+  expect(outcome.interrupted?.error).toBeInstanceOf(DesktopTransportError);
 });
 
-test("a first request that fails is an ordinary failure with nothing to keep", async () => {
+test("a first request rejected with a typed failure changed nothing and fails as usual", async () => {
   await expect(
     organizeInBatches(
       async () => {
-        throw new Error("transport");
+        throw new DesktopRequestError("refused", "invalidBatch");
       },
       { threads: threadRefs(3), change: archive },
     ),
-  ).rejects.toThrow("transport");
+  ).rejects.toThrow("refused");
+});
+
+test("a first request lost in transport has an unknown outcome and the later ones were not sent", async () => {
+  const outcome = await organizeInBatches(
+    async () => {
+      throw new DesktopTransportError("transport");
+    },
+    { threads: threadRefs(MAX_BATCH_THREADS + 4), change: archive },
+  );
+
+  expect(outcome.undo).toEqual([]);
+  expect(outcome.interrupted?.uncertain).toHaveLength(MAX_BATCH_THREADS);
+  expect(outcome.interrupted?.unsent).toHaveLength(4);
+});
+
+test("a later request rejected with a typed failure was not applied, nor were the ones after it", async () => {
+  let calls = 0;
+  const outcome = await organizeInBatches(
+    async ({ threads }) => {
+      calls += 1;
+      if (calls === 2) {
+        throw new DesktopRequestError("refused", "organizeUnavailable");
+      }
+      return { undo: [undoFor(threads[0].threadId)], failed: [] };
+    },
+    { threads: threadRefs(MAX_BATCH_THREADS * 2 + 5), change: archive },
+  );
+
+  expect(outcome.undo).toHaveLength(1);
+  expect(outcome.interrupted?.uncertain).toEqual([]);
+  expect(outcome.interrupted?.unsent).toHaveLength(MAX_BATCH_THREADS + 5);
 });

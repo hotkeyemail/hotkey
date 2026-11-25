@@ -8,7 +8,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useMemo } from "react";
-import { describeCommandError } from "../error";
+import { DesktopTransportError, describeCommandError } from "../error";
 import type { FolderCategory } from "../folders";
 import {
   INBOX_PAGE_SIZE,
@@ -369,10 +369,15 @@ export async function organizeInBatches(
     try {
       outcome = await send({ threads, change: request.change });
     } catch (error) {
-      if (index === 0) {
+      const lost = error instanceof DesktopTransportError;
+      if (!lost && index === 0) {
         throw error;
       }
-      result.interrupted = { error, uncertain: threads, unsent: batches.slice(index + 1).flat() };
+      result.interrupted = {
+        error,
+        uncertain: lost ? threads : [],
+        unsent: [...(lost ? [] : threads), ...batches.slice(index + 1).flat()],
+      };
       return result;
     }
     result.undo.push(...outcome.undo);

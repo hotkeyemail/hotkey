@@ -2915,8 +2915,10 @@ them. This extends the single-conversation undo of
   Threads run one after another, each recorded by the engine before the next starts. A thread
   that fails is reported in `failed` with its typed error and does not stop or revert the rest.
   The list splits a larger selection into requests of at most 500 and joins their outcomes; if a
-  later request fails, the earlier outcomes are kept, that request's own outcome is reported as
-  unknown because its response was lost, and the requests after it as not sent.
+  later request fails, the earlier outcomes are kept. A transport failure, of the first request too,
+  leaves that request's outcome unknown because its response was lost, and the requests after it
+  are reported as not changed. A typed rejection is known not to have applied: a first one fails
+  the action as usual, a later one reports its threads as not changed.
 - **One undo group.** The outcome returns every recorded undo request. The list keeps them as
   the latest change, so one undo reverses the whole batch. It stays single-level and open
   inbox only. No engine outbox group was needed: the engine already records one undoable

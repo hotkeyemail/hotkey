@@ -521,9 +521,15 @@ function Inbox({
     const [firstFailure] = outcome.failed;
     const problems: string[] = [];
     if (outcome.interrupted) {
-      const unsentNote = unsent.length > 0 ? ` and ${unsent.length} were not sent` : "";
+      const clauses = [];
+      if (uncertain.length > 0) {
+        clauses.push(`${uncertain.length} may not have changed because their request failed`);
+      }
+      if (unsent.length > 0) {
+        clauses.push(`${unsent.length} were not changed`);
+      }
       problems.push(
-        `${uncertain.length} conversations may not have changed because their request failed${unsentNote}. ${describeError(outcome.interrupted.error)}`,
+        `Of ${targets.length} conversations, ${clauses.join(" and ")}. ${describeError(outcome.interrupted.error)}`,
       );
     }
     if (firstFailure) {
