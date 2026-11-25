@@ -7,7 +7,7 @@ use std::fmt;
 
 use crate::{AccountId, Engine, Error, ThreadId};
 
-pub(crate) const EXTRACTOR_VERSION: u32 = 1;
+pub(crate) const EXTRACTOR_VERSION: u32 = 2;
 pub(crate) const BACKFILL_BATCH: u32 = 32;
 pub(crate) const BACKFILL_WINDOW: i64 = 1024;
 const MAX_TEXT_BYTES: usize = 64 * 1024;

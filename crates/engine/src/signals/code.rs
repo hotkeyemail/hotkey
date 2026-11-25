@@ -9,7 +9,37 @@ const IMMEDIATE_CONFIDENCE: u8 = 90;
 const TRAILING_CONFIDENCE: u8 = 85;
 const NEAR_CONFIDENCE: u8 = 65;
 const NEAR_MIN_DIGITS: usize = 6;
-const KEYWORDS: [&str; 4] = ["code", "otp", "passcode", "pin"];
+const KEYWORDS: [&str; 10] = [
+    "code", "otp", "passcode", "pin", "código", "codigo", "clave", "codi", "codice", "kode",
+];
+const QUALIFIERS: [&str; 23] = [
+    "postal",
+    "zip",
+    "area",
+    "country",
+    "promo",
+    "promotional",
+    "discount",
+    "coupon",
+    "voucher",
+    "tracking",
+    "order",
+    "color",
+    "colour",
+    "hex",
+    "source",
+    "error",
+    "descuento",
+    "promocional",
+    "cupón",
+    "cupon",
+    "pedido",
+    "seguimiento",
+    "país",
+];
+const LINKING_VERBS: [&str; 10] = [
+    "is", "was", "es", "fue", "és", "è", "est", "ist", "era", "sera",
+];
 
 pub(super) fn verification_codes(text: &str) -> Vec<Signal> {
     let mut found: Vec<Signal> = Vec::new();
@@ -84,26 +114,39 @@ fn is_keyword(word: &str) -> bool {
     KEYWORDS.contains(&word)
 }
 
+fn is_qualifier(word: &str) -> bool {
+    QUALIFIERS.contains(&word)
+}
+
 fn confidence_of(text: &str, start: usize, end: usize, digits: usize) -> Option<u8> {
     let window_start = text[..start].floor_char_boundary(start.saturating_sub(120));
     let before: Vec<String> = words(&text[window_start..start])
         .rev()
         .take(NEAR_TOKENS)
         .collect();
-    if before.iter().take(2).any(|word| is_keyword(word)) {
+    let keyword_at = before.iter().position(|word| is_keyword(word));
+    if let Some(position) = keyword_at {
+        let between = position.checked_sub(1).and_then(|index| before.get(index));
+        let preceding = before.get(position + 1);
+        if between.is_some_and(|word| is_qualifier(word))
+            || preceding.is_some_and(|word| is_qualifier(word))
+        {
+            return None;
+        }
+    }
+    if keyword_at.is_some_and(|position| position < 2) {
         return Some(IMMEDIATE_CONFIDENCE);
     }
     let window_end = end + text[end..].floor_char_boundary(120.min(text.len() - end));
     let mut after = words(&text[end..window_end]);
     if after
         .next()
-        .is_some_and(|word| word == "is" || word == "was")
+        .is_some_and(|word| LINKING_VERBS.contains(&word.as_str()))
         && after.take(AFTER_TOKENS).any(|word| is_keyword(&word))
     {
         return Some(TRAILING_CONFIDENCE);
     }
-    (digits >= NEAR_MIN_DIGITS && before.iter().any(|word| is_keyword(word)))
-        .then_some(NEAR_CONFIDENCE)
+    (digits >= NEAR_MIN_DIGITS && keyword_at.is_some()).then_some(NEAR_CONFIDENCE)
 }
 
 fn evidence_around(text: &str, start: usize, end: usize) -> String {
