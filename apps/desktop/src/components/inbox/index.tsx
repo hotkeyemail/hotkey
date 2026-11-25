@@ -336,10 +336,18 @@ function Inbox({
   if (requestedKey !== undefined) {
     shownKey = entries.some((entry) => entry.key === requestedKey) ? requestedKey : NO_CONVERSATION;
   }
-  const selected =
+  const cursorEntry =
     shownKey === NO_CONVERSATION
       ? undefined
       : (entries.find((entry) => entry.key === shownKey) ?? entries[0]);
+  const entryKeys = useMemo(() => entries.map((entry) => entry.key), [entries]);
+  const selecting = isSelecting(listSelection);
+  const chosenKeys = selectedKeysOf(listSelection, entryKeys, cursorEntry?.key);
+  const chosenKeySet = new Set(chosenKeys);
+  const targets = entries.filter((entry) => chosenKeySet.has(entry.key));
+  const multiple = targets.length > 1;
+  const surviving = selecting && targets.length === 1 ? targets[0] : undefined;
+  const selected = surviving ?? cursorEntry;
   // Older conversations load as the list is read toward its end, by the selection (keys move
   // faster than scrolling) and by the scroll position inside the list. A failed load waits
   // for a retry instead of repeating.
@@ -399,12 +407,6 @@ function Inbox({
       ? starColorOf(entry.message.mailboxIds, starColors(mailboxesOfRow))
       : undefined;
   };
-  const entryKeys = useMemo(() => entries.map((entry) => entry.key), [entries]);
-  const selecting = isSelecting(listSelection);
-  const chosenKeys = selectedKeysOf(listSelection, entryKeys, selected?.key);
-  const chosenKeySet = new Set(chosenKeys);
-  const targets = entries.filter((entry) => chosenKeySet.has(entry.key));
-  const multiple = targets.length > 1;
   const subject = selecting ? targets[0] : selected;
   const accountOf = (id: number) => accounts.find((item) => item.id === id);
   const isStarred = (entry: ListEntry) =>
