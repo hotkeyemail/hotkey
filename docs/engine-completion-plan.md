@@ -533,7 +533,7 @@ first three were drafted on 2026-11-19; the others wait until their phases are n
 | Content hash for the attachment store | W4 | `sha2 =0.11.1`, a scope change: [engine-storage-dependencies.md](engine-storage-dependencies.md#proposal-1-sha-256-for-the-attachment-store-sha2-scope-change) |
 | Raw MIME compression | W4 | `flate2 =1.1.11` with the pure-Rust backend, a scope change; `zstd` is the fallback: [engine-storage-dependencies.md](engine-storage-dependencies.md#proposal-2-raw-mime-compression-flate2-scope-change) |
 | HTML sanitizer | W5 | [html-sanitization-dependencies.md](html-sanitization-dependencies.md) |
-| IMAP client and SMTP client | W10 | Drafted when W10 is next. Evaluate maintained async crates against a protocol parser. |
+| IMAP client and SMTP client | W10 | [imap-dependencies.md](imap-dependencies.md) (proposed, awaiting approval). |
 | WebSocket server and Pub/Sub access | W9 | Drafted when W9 is next. REST over the existing HTTP client versus a gRPC client. |
 
 Deliberately avoided: no new crate for concurrency (`JoinSet` is in the approved
