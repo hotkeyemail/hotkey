@@ -119,7 +119,8 @@ Verified against official product documentation during implementation:
 
 Dismissing the newest notification is a Hotkey command with no upstream equivalent: D in the
 Superhuman and Gmail presets, Command+D in Outlook. It does not resolve in editable fields,
-dialogs or the composer, and a G then D sequence still goes to drafts.
+dialogs or the composer, and a G then D sequence still goes to drafts. A key saved for another
+command takes precedence: Dismiss then has no default key in that preset until one is assigned.
 
 These are familiarity presets for supported workflows, not exact emulations.
 Hotkey adds Command/Ctrl+K command menu, Command/Ctrl+comma settings, ? help,

@@ -374,8 +374,25 @@ export const defaults: ShortcutConfig = {
   singleKeys: true,
   overrides: { superhuman: {}, gmail: {}, outlook: {} },
 };
+/** Defaults added after people could already have saved their key for another command. */
+const yieldingDefaults: ReadonlySet<CommandId> = new Set<CommandId>(["dismissToast"]);
+
+function sharesSequence(left: string, right: string): boolean {
+  return left === right || left.startsWith(`${right} `) || right.startsWith(`${left} `);
+}
+
 export function effectiveBindings(config: ShortcutConfig, id: CommandId): string[] {
-  return config.overrides[config.preset][id] ?? presetBindings[config.preset][id] ?? [];
+  const overrides = config.overrides[config.preset];
+  const saved = overrides[id];
+  if (saved) {
+    return saved;
+  }
+  const preset = presetBindings[config.preset][id] ?? [];
+  if (!yieldingDefaults.has(id)) {
+    return preset;
+  }
+  const claimed = Object.values(overrides).flatMap((bindings) => bindings ?? []);
+  return preset.filter((binding) => !claimed.some((other) => sharesSequence(binding, other)));
 }
 
 const namedKeys = new Set([
@@ -471,12 +488,7 @@ export function conflictsFor(
       (other) =>
         other.id !== commandId &&
         contextsOverlap(command.contexts, other.contexts) &&
-        effectiveBindings(config, other.id).some(
-          (existing) =>
-            existing === binding ||
-            existing.startsWith(`${binding} `) ||
-            binding.startsWith(`${existing} `),
-        ),
+        effectiveBindings(config, other.id).some((existing) => sharesSequence(existing, binding)),
     )
     .map((other) => other.id);
 }
@@ -571,11 +583,7 @@ export function validateBindings(config: ShortcutConfig): string[] {
       const first = bindings[firstIndex];
       const second = bindings[secondIndex];
       const shareContext = contextsOverlap(first.command.contexts, second.command.contexts);
-      const shareSequence =
-        first.binding === second.binding ||
-        first.binding.startsWith(`${second.binding} `) ||
-        second.binding.startsWith(`${first.binding} `);
-      if (shareContext && shareSequence) {
+      if (shareContext && sharesSequence(first.binding, second.binding)) {
         issues.push(
           `${first.command.title} conflicts with ${second.command.title}: ${first.binding} / ${second.binding}`,
         );
