@@ -427,6 +427,8 @@ before dogfooding.
   concept yet, so none is shown.
 - [x] Opt-in live-provider tests separate from ordinary tests (written, not yet run
   against a live account).
+- [ ] Prototype and ship the [rich-text email composer](decisions.md#rich-text-email-composer--2026-11-25),
+  including native keyboard acceptance and Gmail draft round trips.
 - [ ] Dogfood the complete read, compose, send and organize workflow.
 
 Exit: the maintainer can use Gmail daily with the full agreed core scope, using
