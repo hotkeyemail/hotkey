@@ -2714,8 +2714,9 @@ and are not claimed to match Superhuman.
 - A reminder is local to Hotkey. The provider is untouched and the conversation is hidden
   from the local Inbox view. Losing local state returns the conversation to the Inbox, so
   a lost reminder fails safe. Gmail on the web keeps showing it.
-- A reminder belongs to a whole conversation and one account. It can be set from any
-  mailbox. The sidebar lists one "Remind Me" entry after Starred, only while a reminder
+- A reminder belongs to a whole conversation and one account. It can be set only on a
+  conversation that is in the Inbox (decided 2026-11-25), so a reminder never describes mail
+  that is already done. The sidebar lists one "Remind Me" entry after Starred, only while a reminder
   exists, across accounts like "All inboxes". Its badge counts reminders due now.
 - A due conversation appears in a pinned "Reminded" section at the top of the Inbox, not
   by re-sorting the list, so keyset pagination is unchanged. It leaves the section when

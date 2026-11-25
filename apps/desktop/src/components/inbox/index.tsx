@@ -405,6 +405,9 @@ function Inbox({
 
   // Spam is a mailbox the provider lists; without one a message cannot be reported.
   const spamMailboxId = selectedMailboxes.find((mailbox) => mailbox.role === "spam")?.id;
+  const inboxMailboxId = selectedMailboxes.find((mailbox) => mailbox.role === "inbox")?.id;
+  const messageInInbox =
+    inboxMailboxId !== undefined && message?.mailboxIds.includes(inboxMailboxId);
   const messageInSpam = spamMailboxId !== undefined && message?.mailboxIds.includes(spamMailboxId);
   let spamUnavailable = organizeUnavailable;
   if (spamUnavailable === undefined && spamMailboxId === undefined) {
@@ -739,7 +742,11 @@ function Inbox({
             onRemind: remindSelected,
             onClear: selected && dueFor?.(selected) ? clearSelectedReminder : undefined,
           }),
-        unavailable: selected ? undefined : "No conversation is selected.",
+        unavailable: !selected
+          ? "No conversation is selected."
+          : messageInInbox
+            ? undefined
+            : "Only Inbox conversations can be reminded.",
       }),
       shortcuts.register("undo", {
         run: () => void undoLastChange(),
