@@ -119,6 +119,7 @@ impl Engine {
             }));
         }
 
+        let analyzed_store = store.clone();
         let open = OpenAccount {
             account: Account {
                 id,
@@ -131,6 +132,12 @@ impl Engine {
             problem,
         };
         self.accounts_mut()?.insert(id, Arc::new(open));
+        if let (Some(store), true) = (analyzed_store, first_open) {
+            self.signal_tasks
+                .lock()
+                .await
+                .insert(id, crate::signals::BackfillTask::spawn(store));
+        }
         if let Some(problem) = problem {
             self.report_storage(StorageEvent::AccountUnavailable {
                 account: id,
@@ -167,6 +174,10 @@ impl Engine {
         let _membership = self.membership.lock().await;
         // Serialize worker startup with removal and stop before closing the store.
         self.stop_worker(id).await;
+        let signal_task = self.signal_tasks.lock().await.remove(&id);
+        if let Some(task) = signal_task {
+            task.stop().await;
+        }
         let removed = self.accounts_mut()?.remove(&id);
         if let Some(store) = removed.and_then(|open| open.store.clone()) {
             let _synchronization = store.synchronization.lock().await;
@@ -191,6 +202,13 @@ impl Engine {
         }
         for worker in workers.into_values() {
             worker.stop_by(deadline).await;
+        }
+        let signal_tasks = std::mem::take(&mut *self.signal_tasks.lock().await);
+        for task in signal_tasks.values() {
+            task.request_stop();
+        }
+        for task in signal_tasks.into_values() {
+            task.stop_by(deadline).await;
         }
         let accounts = match self.accounts_mut() {
             Ok(mut open) => std::mem::take(&mut *open),

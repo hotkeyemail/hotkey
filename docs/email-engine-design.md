@@ -481,14 +481,25 @@ offer as actions. They are derived data in the account database.
   text names its purpose near the value. The list per message is bounded.
 - Signals are message content: no `Debug` output of values, never logged.
 
-Mail stored before an extractor existed, or analyzed by an older version, is analyzed by
-the last step of the history lane: once history has nothing left to download, steps run
-newest first. A step inspects at most 1,024 message IDs and analyzes at most 32 of them,
-then advances past everything it inspected, so a mailbox that is already analyzed costs
-nothing more after one pass. It extracts outside the writer lock and commits the batch in
-one transaction, so cancelling a step for more urgent work loses nothing. The cursor
-lives in the worker, so a restart rescans once. Pausing downloads pauses it too. New mail
-needs no backfill because its signals commit with its body.
+Mail stored before an extractor existed, or analyzed by an older version, is analyzed by a
+small task that starts when the account opens and needs no provider, so an account whose sync
+is stopped, offline or signed out still gets its stored mail analyzed. It works newest first.
+A step inspects at most 1,024 message IDs and analyzes at most 32 of them, then advances past
+everything it inspected, so a mailbox that is already analyzed costs nothing more after one
+pass. It extracts outside the writer lock, commits the batch in one transaction and pauses
+briefly between steps, so cancelling it loses nothing and foreground writes are not starved.
+Removing the account or shutting down stops it. When it has analyzed anything it announces a
+change once, so a conversation already open refetches its signals. The cursor lives in the
+task, so a restart rescans once. New mail needs no backfill because its signals commit with
+its body.
+
+Verification codes are recognized by a word for "code" near the digits, in English, Spanish,
+Catalan, Italian, French and German, with a linking verb accepted after the digits in the same
+languages. A qualifier next to that word, such as postal, ZIP, promo, discount or tracking,
+means it is not a verification code. Adding a language means adding its words and a test.
+Bumping the extractor version recomputes older results. Recognizing meaning across languages
+without word lists is what the on-device model is for (see the
+[2026-11-24 decision](decisions.md#context-aware-palette-reminders-and-on-device-suggestions--2026-11-24)).
 
 The extractors and their fixtures are synthetic. The desktop read is a separate step.
 
