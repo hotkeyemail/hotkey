@@ -33,6 +33,7 @@ import {
   collapsed,
   extendTo,
   isSelecting,
+  keysKeptUnread,
   type ListSelection,
   landingAfterRemoval,
   selectAll,
@@ -423,7 +424,10 @@ function Inbox({
   const createFolder = useCreateFolder();
   // Not while only unread mail is listed: a conversation that left the list when it was read
   // would hand the selection to the next one, which would be read and vanish in turn.
-  useMarkReadOnOpen(selected, Boolean(account?.canOrganize) && !unreadOnly && !selecting);
+  const { keepUnread } = useMarkReadOnOpen(
+    selected,
+    Boolean(account?.canOrganize) && !unreadOnly && !selecting,
+  );
   // Only the latest recorded change can be undone, and undoing it is not itself undoable.
   // Held in the query cache, not here, so it survives switching mailbox or account.
   const { lastChange, setLastChange } = useLastChange();
@@ -440,6 +444,8 @@ function Inbox({
     if (targets.some((entry) => !accountOf(entry.accountId)?.canOrganize)) {
       organizeUnavailable = "An account of the selected conversations cannot be organized.";
     }
+  } else if (selecting && targets.length === 0) {
+    organizeUnavailable = "None of the selected conversations is listed any more.";
   } else if (!message) {
     organizeUnavailable = "No conversation is selected.";
   } else if (!account?.canOrganize) {
@@ -553,7 +559,11 @@ function Inbox({
         threadKey(thread.accountId, thread.threadId),
       ),
     );
-    const removed = leavesView(change) ? chosenKeys.filter((key) => !failedKeys.has(key)) : [];
+    const applied = chosenKeys.filter((key) => !failedKeys.has(key));
+    for (const key of keysKeptUnread(change, applied)) {
+      keepUnread(key);
+    }
+    const removed = leavesView(change) ? applied : [];
     const landing =
       removed.length > 0 ? (landingAfterRemoval(entryKeys, removed) ?? null) : cursorKey;
     setSelection((previous) =>
@@ -568,7 +578,7 @@ function Inbox({
     if (multiple) {
       return organizeSelection(change, summary);
     }
-    if (!selected) {
+    if (!selected || (selecting && targets.length === 0)) {
       return false;
     }
     // A conversation that leaves the inbox hands the selection to its neighbor
@@ -583,6 +593,9 @@ function Inbox({
     });
     if (outcome === null) {
       return false;
+    }
+    for (const key of keysKeptUnread(change, [selected.key])) {
+      keepUnread(key);
     }
     if (outcome.kind === "recorded") {
       setLastChange({ summary, undo: outcome.undo, threadKey: selected.key });

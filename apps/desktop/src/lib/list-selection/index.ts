@@ -3,6 +3,8 @@ export type ListSelection = {
   picked: ReadonlySet<string> | null;
 };
 
+import type { Change } from "../tauri/generated/bindings";
+
 export const unselected: ListSelection = { anchor: null, picked: null };
 
 export function collapsed(anchor: string | null): ListSelection {
@@ -96,4 +98,8 @@ export function landingAfterRemoval(
 
 export function allHave(states: readonly boolean[]): boolean {
   return states.length > 0 && states.every(Boolean);
+}
+
+export function keysKeptUnread(change: Change, keys: readonly string[]): readonly string[] {
+  return change.kind === "setUnread" && change.unread ? keys : [];
 }

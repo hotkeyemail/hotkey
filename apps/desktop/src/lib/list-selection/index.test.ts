@@ -5,6 +5,7 @@ import {
   collapsed,
   extendTo,
   isSelecting,
+  keysKeptUnread,
   landingAfterRemoval,
   selectAll,
   selectedKeys,
@@ -108,6 +109,12 @@ describe("list selection", () => {
     expect(landingAfterRemoval(order, ["a", "c", "e"])).toBe("b");
     expect(landingAfterRemoval(order, order)).toBeUndefined();
     expect(landingAfterRemoval(order, [])).toBeUndefined();
+  });
+
+  test("only an explicit mark-unread keeps conversations from being read again on open", () => {
+    expect(keysKeptUnread({ kind: "setUnread", unread: true }, ["a", "b"])).toEqual(["a", "b"]);
+    expect(keysKeptUnread({ kind: "setUnread", unread: false }, ["a"])).toEqual([]);
+    expect(keysKeptUnread({ kind: "move", folder: "archive" }, ["a"])).toEqual([]);
   });
 
   test("a toggle flips only when every selected thread has the state", () => {

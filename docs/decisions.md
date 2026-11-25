@@ -2920,7 +2920,7 @@ them. This extends the single-conversation undo of
   are reported as not changed. A typed rejection is known not to have applied: a first one fails
   the action as usual, a later one reports its threads as not changed.
 - **One undo group.** The outcome returns every recorded undo request. The list keeps them as
-  the latest change, so one undo reverses the whole batch. It stays single-level and open
+  the latest change, so one undo reverses the whole batch, within the receipt retention gap below. It stays single-level and open
   inbox only. No engine outbox group was needed: the engine already records one undoable
   operation per message, which is the grouping `organize_thread` returns.
 - **Selection model.** UI state in React: an anchor, a cursor and a set of conversation keys.
