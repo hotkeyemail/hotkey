@@ -721,3 +721,43 @@ changed, and `async-std` is not in the crate's tree. `cargo tree` was run on Lin
 The maintainer asked for toasts to show their keys with the `kbd` component. It is the same
 shadcn `base-lyra` source, recorded once in [UI attribution](../packages/ui/THIRD_PARTY.md),
 and adds no package.
+
+## Tiptap composer proposal
+
+2026-11-25. **Pending explicit approval.** For the desktop rich-text composer,
+propose the following exact pins from the public npm registry, all MIT and sourced
+from the [Tiptap v3.35.0 release](https://github.com/ueberdosis/tiptap/releases/tag/v3.35.0).
+Scope covers the native prototype and production adoption if the prototype meets
+the [composer decision](decisions.md#rich-text-email-composer--2026-11-25).
+
+| Desktop dependency | Pin | Purpose |
+| --- | --- | --- |
+| `@tiptap/core` | `3.35.0` | Editor API and extension commands |
+| `@tiptap/react` | `3.35.0` | Bind the editor to the React composer |
+| `@tiptap/pm` | `3.35.0` | Matching ProseMirror peer and editing primitives |
+| `@tiptap/starter-kit` | `3.35.0` | Configure the agreed blocks, marks, input rules and history |
+| `@tiptap/suggestion` | `3.35.0` | Slash trigger and active suggestion lifecycle |
+| `@tiptap/extension-bubble-menu` | `3.35.0` | Anchor selection formatting controls |
+
+Tiptap is maintained upstream and uses ProseMirror for editing. Lexical would
+also need Hotkey-owned menus and shortcut integration. Direct ProseMirror
+would give more control over defaults and require assembling more editor
+behavior. CodeMirror remains suitable for the existing Markdown source editor.
+See the [editor comparison](composer-editor-research.md).
+
+The packages run locally in the desktop webview through the existing Bun and
+Vite pipeline. The proposal covers open-source editor packages. Hosted services,
+paid extensions and the beta Markdown extension are outside this scope. Expect
+a larger editor dependency graph, conversion code for Hotkey's draft format and
+native regression checks when upgrading. Measure production chunk size and
+first-open, typing and paste latency against the existing editor.
+
+Registry metadata shows matching Tiptap peers, the ProseMirror module set, Floating
+UI for suggestions and menu positioning, and React helpers including
+`use-sync-external-store` and `fast-equals`. StarterKit pulls in some extensions
+even when disabled, so inspect the resolved lockfile and shipped bundle separately.
+Before adoption review the resolved licenses, advisories and lifecycle scripts,
+retain required upstream notices and verify clean setup. Allowlist the enabled
+document schema and URL schemes, and exercise pasted HTML and message excerpts
+with remote resources in synthetic native fixtures. Run workspace verification
+and the native keyboard, IME, clipboard and accessibility checks before shipping.
