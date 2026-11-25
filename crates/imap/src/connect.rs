@@ -8,7 +8,7 @@ use hotkey_engine::provider::RemoteMailbox;
 use tokio::{io::AsyncWriteExt, net::TcpStream, time::timeout};
 use tokio_native_tls::{TlsConnector, TlsStream, native_tls};
 
-use crate::{ImapError, folders};
+use crate::{ImapError, MailboxSnapshot, folders, snapshot};
 
 const SETUP_TIMEOUT: Duration = Duration::from_secs(30);
 const PRE_LOGIN_TAG: &str = "hk1";
@@ -82,6 +82,10 @@ impl Connection {
 
     pub async fn mailboxes(&mut self) -> Result<Vec<RemoteMailbox>, ImapError> {
         folders::discover(&mut self.session).await
+    }
+
+    pub async fn mailbox_snapshot(&mut self, mailbox: &str) -> Result<MailboxSnapshot, ImapError> {
+        snapshot::read(&mut self.session, mailbox).await
     }
 
     pub async fn close(mut self) -> Result<(), ImapError> {

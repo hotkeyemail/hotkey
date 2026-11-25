@@ -48,6 +48,10 @@ async fn signs_in_and_discovers_folders_over_both_tls_modes() {
                 "no folder has the {role:?} role"
             );
         }
+        connection
+            .mailbox_snapshot(&mailboxes[0].reference)
+            .await
+            .unwrap();
         connection.close().await.unwrap();
     }
 }
