@@ -6,7 +6,7 @@ import { draftAttachmentsQuery } from "../../lib/attachments";
 import { type ComposerSnapshot, saveStatusLabel } from "../../lib/composer";
 import { draftsQuery, isOnProvider } from "../../lib/drafts";
 import { describeOutgoingError } from "../../lib/outgoing";
-import { type CommandId, catalog } from "../../lib/shortcuts/core";
+import { type CommandId, catalog } from "../../lib/shortcuts";
 import { useAccounts } from "../accounts/hooks/use-accounts";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";

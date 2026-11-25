@@ -1,8 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { ShortcutsStep } from "../components/onboarding/shortcuts";
 import { describeError } from "../lib/error";
-import { defaults } from "../lib/shortcuts/core";
-import { shortcutConfigQuery } from "../lib/shortcuts/storage";
+import { defaults, shortcutConfigQuery } from "../lib/shortcuts";
 
 export const Route = createFileRoute("/onboarding/shortcuts")({
   loader: async ({ context: { queryClient } }) => {

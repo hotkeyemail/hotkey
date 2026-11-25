@@ -10,7 +10,7 @@ import { ChevronDownIcon, UsersIcon } from "@hotkey/ui/icons";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { type AccountScope, navigateAccountScope } from "../../lib/account-scope";
-import { accountCommandIds } from "../../lib/shortcuts/core";
+import { accountCommandIds } from "../../lib/shortcuts";
 import type { Account } from "../../lib/tauri/generated/bindings";
 import { AccountMark } from "../shell/account-mark";
 import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";

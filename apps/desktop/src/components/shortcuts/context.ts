@@ -1,7 +1,12 @@
 import { createContext } from "react";
-import type { ActionId, CommandId, Config, Context } from "../../lib/shortcuts/core";
-import type { ShortcutOverrideRemoval } from "../../lib/shortcuts/storage";
-import type { SuggestionStore } from "../../lib/shortcuts/suggestions";
+import type {
+  ActionId,
+  CommandId,
+  Config,
+  Context,
+  ShortcutOverrideRemoval,
+  SuggestionStore,
+} from "../../lib/shortcuts";
 
 export type Action = {
   run: () => void;

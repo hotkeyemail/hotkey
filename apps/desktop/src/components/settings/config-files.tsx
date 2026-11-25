@@ -2,7 +2,7 @@ import { Button, Notice } from "@hotkey/ui";
 import { useQuery } from "@tanstack/react-query";
 import { type ConfigFileReport, describeConfigFile } from "../../lib/config-files";
 import { preferencesQuery } from "../../lib/preferences";
-import { shortcutConfigQuery } from "../../lib/shortcuts/storage";
+import { shortcutConfigQuery } from "../../lib/shortcuts";
 import { useReloadConfigOnFocus } from "./hooks/use-reload-config-on-focus";
 import { useResetConfigFile } from "./hooks/use-reset-config-file";
 

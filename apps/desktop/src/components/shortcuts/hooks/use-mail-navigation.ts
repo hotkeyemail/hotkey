@@ -3,7 +3,7 @@ import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { navigateAccountScope, resolveScope, setAccountScope } from "../../../lib/account-scope";
 import { describeError } from "../../../lib/error";
 import { mailboxesQuery } from "../../../lib/mailboxes";
-import { accountNumberOf, type CommandId } from "../../../lib/shortcuts/core";
+import { accountNumberOf, type CommandId } from "../../../lib/shortcuts";
 import type { MailboxRole } from "../../../lib/tauri/generated/bindings";
 import { useAccounts } from "../../accounts/hooks/use-accounts";
 import { useUiPreferences } from "../../preferences/hooks/use-ui-preferences";

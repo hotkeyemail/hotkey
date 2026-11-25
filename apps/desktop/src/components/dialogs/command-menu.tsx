@@ -48,8 +48,8 @@ import {
   accountNumberOf,
   actionCatalog,
   type CommandId,
-} from "../../lib/shortcuts/core";
-import { rankItems } from "../../lib/shortcuts/palette";
+  rankItems,
+} from "../../lib/shortcuts";
 import { useAccounts } from "../accounts/hooks/use-accounts";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 import { useDebugBuild } from "../shell/hooks/use-debug-build";

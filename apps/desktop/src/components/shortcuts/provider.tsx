@@ -18,16 +18,18 @@ import {
   type Config,
   type Context,
   configurationIssues,
+  createSuggestionStore,
   defaults,
   effectiveBindings,
   eventStroke,
   formatBinding,
   isMac,
+  metadataChanged,
+  type RegisteredMetadata,
   Resolver,
-} from "../../lib/shortcuts/core";
-import { metadataChanged, type RegisteredMetadata } from "../../lib/shortcuts/registration";
-import { type ShortcutOverrideRemoval, shortcutConfigQuery } from "../../lib/shortcuts/storage";
-import { createSuggestionStore } from "../../lib/shortcuts/suggestions";
+  type ShortcutOverrideRemoval,
+  shortcutConfigQuery,
+} from "../../lib/shortcuts";
 import { commands } from "../../lib/tauri/generated/bindings";
 import { resolveAccountId } from "../../lib/viewed-account";
 import { useAccounts } from "../accounts/hooks/use-accounts";

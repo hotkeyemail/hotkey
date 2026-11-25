@@ -44,7 +44,7 @@ import { motionAllowed } from "../../lib/motion";
 import { settleUndo } from "../../lib/organize-undo";
 import { type Arrival, chosen, neighbourhood, readerTarget } from "../../lib/reader-swap";
 import { searchQuery, unifiedSearchQuery } from "../../lib/search";
-import type { CommandId } from "../../lib/shortcuts/core";
+import type { CommandId } from "../../lib/shortcuts";
 import { codeSuggestions, copyCode, threadSignalsQuery } from "../../lib/signals";
 import type {
   Change,

@@ -10,8 +10,7 @@ import {
 import { renderToStaticMarkup } from "react-dom/server";
 import { preferencesQuery } from "../../lib/preferences";
 import { createQueryClient } from "../../lib/query";
-import { defaults } from "../../lib/shortcuts/core";
-import { shortcutConfigQuery } from "../../lib/shortcuts/storage";
+import { defaults, shortcutConfigQuery } from "../../lib/shortcuts";
 import type {
   ConfigFileStatus_Serialize as ConfigFileStatus,
   PreferencesState_Serialize as PreferencesState,

@@ -9,7 +9,7 @@ import { categoryFromParam, type FolderCategory, folderPathFromParam } from "../
 import { accountsQuery, observeAccountStatus, observeMailSync } from "../lib/mail";
 import { mailboxIdFromSearch } from "../lib/mailboxes";
 import { isOnboardingComplete } from "../lib/onboarding";
-import { shortcutConfigQuery } from "../lib/shortcuts/storage";
+import { shortcutConfigQuery } from "../lib/shortcuts";
 import { invalidateSyncSnapshots } from "../lib/sync";
 import { enterAppWindow } from "../lib/window";
 

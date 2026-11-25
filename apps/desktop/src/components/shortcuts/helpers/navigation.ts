@@ -1,4 +1,4 @@
-import { type ActionId, accountCommandIds, type CommandId } from "../../../lib/shortcuts/core";
+import { type ActionId, accountCommandIds, type CommandId } from "../../../lib/shortcuts";
 
 /** The commands this module runs. Each one only changes what the window shows. */
 export const navigationCommands: CommandId[] = [

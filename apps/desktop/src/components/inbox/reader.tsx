@@ -14,7 +14,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FolderChoice, FolderCreation } from "../../lib/folder-actions";
 import { type ReaderTarget, readerTarget } from "../../lib/reader-swap";
-import type { CommandId } from "../../lib/shortcuts/core";
+import type { CommandId } from "../../lib/shortcuts";
 import type {
   Mailbox_Serialize,
   MailboxStarColor,

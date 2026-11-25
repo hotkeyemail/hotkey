@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { describeConfigFileError } from "../../../lib/error";
 import { preferencesQuery } from "../../../lib/preferences";
-import { shortcutConfigQuery } from "../../../lib/shortcuts/storage";
+import { shortcutConfigQuery } from "../../../lib/shortcuts";
 import { type ConfigFileKind, commands } from "../../../lib/tauri/generated/bindings";
 import { readCommand } from "../../../lib/tauri/result";
 

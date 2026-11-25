@@ -1,4 +1,4 @@
-import { catalog } from "../../lib/shortcuts/core";
+import { catalog } from "../../lib/shortcuts";
 import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
 
 export function ShortcutHelp() {
