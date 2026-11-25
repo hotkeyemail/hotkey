@@ -6,12 +6,14 @@ import {
   beginLastChangeUndo,
   canUpdateLastChange,
   type LastChange,
+  organizeIcon,
   readLastChange,
   rememberLastChange,
 } from "./index";
 
 const change: LastChange = {
   summary: "Archived",
+  icon: "archive",
   undo: [
     { accountId: 1, messageId: 6, change: { kind: "undo", operationId: "op-2" } },
     { accountId: 1, messageId: 7, change: { kind: "undo", operationId: "op-3" } },
@@ -145,4 +147,15 @@ test("dismissing an active Undo retains its retry without retaining a visible no
   expect(readLastChange(queryClient)).toBeNull();
   expect(canUpdateLastChange(queryClient, startedUndo)).toBe(true);
   finishUndo?.();
+});
+
+test("each organizing action gets the icon that matches it", () => {
+  expect(organizeIcon({ kind: "move", folder: "archive" })).toBe("archive");
+  expect(organizeIcon({ kind: "move", folder: "trash" })).toBe("trash");
+  expect(organizeIcon({ kind: "move", folder: "spam" })).toBe("spam");
+  expect(organizeIcon({ kind: "move", folder: "inbox" })).toBe("inbox");
+  expect(organizeIcon({ kind: "setUnread", unread: false })).toBe("read");
+  expect(organizeIcon({ kind: "setUnread", unread: true })).toBe("unread");
+  expect(organizeIcon({ kind: "setStarred", starred: true })).toBe("star");
+  expect(organizeIcon({ kind: "moveToMailbox", mailboxId: 3 })).toBe("folder");
 });

@@ -1758,58 +1758,12 @@
   }
 }
 @layer components {
-  .shortcut-status {
-    position: fixed;
-    bottom: 20px;
-    left: 220px;
-    right: 20px;
-    z-index: 60;
-    display: flex;
-    gap: 14px;
-    align-items: center;
-    padding: 14px 18px;
-    background: var(--panel);
-    border: 1px solid var(--line);
-    color: var(--text);
-    font-size: 12px;
-    box-shadow: 0 4px 15px #0002;
-  }
-  .shortcut-status span {
-    margin-left: auto;
-    color: var(--muted-text);
-  }
-  .shortcut-status button {
-    margin-left: auto;
-  }
-  /* Sits above the organizing undo notice, which uses the same corner. */
-  .send-status {
-    bottom: 78px;
-  }
-  .send-status p {
-    margin: 0;
-  }
-  .send-status button + button {
-    margin-left: 0;
-  }
-  /* Messages about the config files stack above the send and organizing notices. */
   .config-notices {
-    position: fixed;
-    bottom: 136px;
-    left: 220px;
-    right: 20px;
-    z-index: 60;
     display: grid;
     gap: 8px;
-    pointer-events: none;
-  }
-  .config-notices-inline {
-    position: static;
     margin-bottom: 16px;
   }
-  .config-notices > * {
-    pointer-events: auto;
-  }
-  .config-notices-live:empty {
+  .config-notices:empty {
     display: none;
   }
   .command-alias {

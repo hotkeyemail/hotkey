@@ -1,6 +1,6 @@
-import { createToastManager } from "@hotkey/ui";
 import { type QueryClient, queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { OrganizeRequest } from "../tauri/generated/bindings";
+import type { Change, OrganizeRequest } from "../tauri/generated/bindings";
+import { appToasts, type ToastIconName } from "../toasts";
 
 /**
  * The latest organizing change that can still be undone.
@@ -13,6 +13,7 @@ import type { OrganizeRequest } from "../tauri/generated/bindings";
  */
 export type LastChange = {
   summary: string;
+  icon: ToastIconName;
   /**
    * One request for each message operation the change recorded. A change to a conversation
    * records one per message; undoing it sends them all.
@@ -100,11 +101,19 @@ export function beginLastChangeUndo(change: LastChange): (() => void) | undefine
   };
 }
 
-export type OrganizeToastData = {
-  canUndo: (change: LastChange | null) => boolean;
-};
+export function organizeIcon(change: Change): ToastIconName {
+  switch (change.kind) {
+    case "move":
+      return change.folder;
+    case "setUnread":
+      return change.unread ? "unread" : "read";
+    case "setStarred":
+      return "star";
+    default:
+      return "folder";
+  }
+}
 
-export const organizeToasts = createToastManager<OrganizeToastData>();
 const activeToastIds = new WeakMap<QueryClient, string>();
 let nextToastId = 0;
 
@@ -123,21 +132,22 @@ export function useLastChange(): {
       const previousToastId = activeToastIds.get(queryClient);
       const toastId = `organize-undo-${++nextToastId}`;
       const clearIfCurrent = rememberLastChange(queryClient, change, scheduleExpiry, () =>
-        organizeToasts.close(toastId),
+        appToasts.close(toastId),
       );
       if (previousToastId) {
         activeToastIds.delete(queryClient);
-        organizeToasts.close(previousToastId);
+        appToasts.close(previousToastId);
       }
       if (change) {
         const recordedChange = readLastChange(queryClient);
         activeToastIds.set(queryClient, toastId);
-        organizeToasts.add({
+        appToasts.add({
           id: toastId,
           title: change.summary,
           timeout: 0,
           actionProps: { children: "Undo" },
           data: {
+            icon: change.icon,
             canUndo: (candidate) =>
               candidate !== null &&
               candidate === recordedChange &&

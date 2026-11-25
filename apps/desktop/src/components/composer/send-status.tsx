@@ -1,9 +1,11 @@
-import { Button } from "@hotkey/ui";
+import { Button, ToastBody, ToastTitle } from "@hotkey/ui";
+import { CheckIcon, ErrorIcon, SentIcon } from "@hotkey/ui/icons";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { outgoingQuery, secondsUntilSend, sendNoticeMilliseconds } from "../../lib/outgoing";
 import type { OutgoingMessage } from "../../lib/tauri/generated/bindings";
-import { useComposerControls, useComposerState } from "./provider";
+import { appToasts } from "../../lib/toasts";
+import { useComposerControls } from "./provider";
 
 /** How long "Message sent" stays before it goes away on its own. */
 const SENT_NOTICE_MILLISECONDS = 4000;
@@ -16,20 +18,20 @@ const COUNTDOWN_TICK_MILLISECONDS = 250;
  * it back, then what Rust reports about its delivery. The status comes from Rust's outgoing
  * queue; nothing here decides whether a message was delivered.
  */
-export function SendStatus() {
-  const { tracked } = useComposerState();
-  if (!tracked) {
-    return null;
-  }
-  // A new message restarts the countdown state instead of inheriting the old one.
-  return <FollowedMessage key={tracked.queued.id} {...tracked} />;
-}
-
-function FollowedMessage({ accountId, queued }: { accountId: number; queued: OutgoingMessage }) {
+export function SendToast({
+  toastId,
+  accountId,
+  queued,
+}: {
+  toastId: string;
+  accountId: number;
+  queued: OutgoingMessage;
+}) {
   const controls = useComposerControls();
   const queue = useQuery({ ...outgoingQuery(accountId), refetchInterval: 1000 });
   const [undoError, setUndoError] = useState("");
   const [undoing, setUndoing] = useState(false);
+  const close = useCallback(() => appToasts.close(toastId), [toastId]);
 
   // While the queue is being read, a cached list may predate this message, so the answer
   // Rust gave to the send is the best state until a fresh list says otherwise.
@@ -39,26 +41,25 @@ function FollowedMessage({ accountId, queued }: { accountId: number; queued: Out
   const countingDown = entry?.state === "scheduled";
   const now = useNow(countingDown);
 
-  // A message that left the queue was undone elsewhere or has aged out of the list.
-  const { stopTracking } = controls;
   // The notice is transient even if delivery waits offline. Rust's queue and the
   // shell's attention indicator retain failures after this reminder disappears.
   useEffect(() => {
-    const timer = setTimeout(stopTracking, sendNoticeMilliseconds(queued.sendAfter, Date.now()));
+    const timer = setTimeout(close, sendNoticeMilliseconds(queued.sendAfter, Date.now()));
     return () => clearTimeout(timer);
-  }, [queued.sendAfter, stopTracking]);
+  }, [queued.sendAfter, close]);
+  // A message that left the queue was undone elsewhere or has aged out of the list.
   const gone = entry === undefined;
   const sent = entry?.state === "sent";
   useEffect(() => {
     if (gone) {
-      stopTracking();
+      close();
       return;
     }
     if (sent) {
-      const timer = setTimeout(stopTracking, SENT_NOTICE_MILLISECONDS);
+      const timer = setTimeout(close, SENT_NOTICE_MILLISECONDS);
       return () => clearTimeout(timer);
     }
-  }, [gone, sent, stopTracking]);
+  }, [gone, sent, close]);
 
   if (!entry) {
     return null;
@@ -76,19 +77,30 @@ function FollowedMessage({ accountId, queued }: { accountId: number; queued: Out
 
   const seconds = secondsUntilSend(entry.sendAfter, now);
   return (
-    <div role="status" className="shortcut-status send-status">
-      <StatusText entry={entry} secondsLeft={seconds} />
-      {undoError && <span role="alert">{undoError}</span>}
+    <>
+      <ToastBody icon={<StateIcon state={entry.state} />}>
+        <ToastTitle className="font-semibold" render={<div />}>
+          <StatusText entry={entry} secondsLeft={seconds} />
+        </ToastTitle>
+        {undoError && <p role="alert">{undoError}</p>}
+      </ToastBody>
       {entry.canUndo && (
-        <Button variant="ghost" size="sm" disabled={undoing} onClick={() => void undo()}>
+        <Button variant="secondary" disabled={undoing} onClick={() => void undo()}>
           Undo
         </Button>
       )}
-      <Button variant="ghost" size="sm" onClick={controls.stopTracking}>
-        Dismiss
-      </Button>
-    </div>
+    </>
   );
+}
+
+function StateIcon({ state }: { state: OutgoingMessage["state"] }) {
+  if (state === "failed" || state === "uncertain") {
+    return <ErrorIcon />;
+  }
+  if (state === "sent") {
+    return <CheckIcon />;
+  }
+  return <SentIcon />;
 }
 
 function StatusText({ entry, secondsLeft }: { entry: OutgoingMessage; secondsLeft: number }) {

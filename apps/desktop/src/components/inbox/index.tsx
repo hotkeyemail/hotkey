@@ -1,4 +1,4 @@
-import { Button, Toaster } from "@hotkey/ui";
+import { Button } from "@hotkey/ui";
 import { keepPreviousData, useQueries, useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -28,11 +28,7 @@ import {
 import { useAccounts, useOrganizeMessage } from "../../lib/mail";
 import { mailboxesQuery, unifiedTitle, viewTitle } from "../../lib/mailboxes";
 import { motionAllowed } from "../../lib/motion";
-import {
-  beginLastChangeUndo,
-  type OrganizeToastData,
-  useLastChange,
-} from "../../lib/organize-undo";
+import { beginLastChangeUndo, organizeIcon, useLastChange } from "../../lib/organize-undo";
 import { type Arrival, chosen, neighbourhood, readerTarget } from "../../lib/reader-swap";
 import { searchQuery, unifiedSearchQuery } from "../../lib/search";
 import type { CommandId } from "../../lib/shortcuts/core";
@@ -434,7 +430,12 @@ function Inbox({
     if (outcome?.kind !== "recorded") {
       return outcome?.kind === "unchanged";
     }
-    setLastChange({ summary, undo: outcome.undo, threadKey: selected.key });
+    setLastChange({
+      summary,
+      icon: organizeIcon(change),
+      undo: outcome.undo,
+      threadKey: selected.key,
+    });
     const viewedFolder = viewedMoveFolder(
       unified,
       mailboxId,
@@ -658,17 +659,6 @@ function Inbox({
           )}
         </p>
       )}
-      <Toaster<OrganizeToastData>
-        getActionProps={({ data }) => ({
-          title: shortcuts.label("undo"),
-          disabled: !data?.canUndo(lastChange),
-          onClick: () => {
-            if (data?.canUndo(lastChange)) {
-              void undoLastChange();
-            }
-          },
-        })}
-      />
       <Mailbox
         resizeHandle={
           <ResizeHandle

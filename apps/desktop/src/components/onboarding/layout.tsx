@@ -1,5 +1,8 @@
+import { Toaster } from "@hotkey/ui";
 import { Outlet, useLocation } from "@tanstack/react-router";
 import { onboardingSteps, stepIndexAtPath } from "../../lib/onboarding";
+import type { AppToastData } from "../../lib/toasts";
+import { toastIcon } from "../toast-icon";
 import { AsciiBackground } from "./ascii-background";
 import "./onboarding.css";
 
@@ -17,6 +20,10 @@ export function OnboardingLayout() {
       <main className="onboarding-content">
         <Outlet />
       </main>
+      <Toaster<AppToastData>
+        isHidden={({ data }) => data?.canUndo !== undefined || data?.send !== undefined}
+        renderIcon={({ data }) => toastIcon(data?.icon)}
+      />
     </div>
   );
 }

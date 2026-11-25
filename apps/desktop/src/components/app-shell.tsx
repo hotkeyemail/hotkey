@@ -15,9 +15,9 @@ import { useAccountStatus, useAccounts } from "../lib/mail";
 import { appInfoQuery } from "../lib/preferences";
 import { isFirstSync, syncSnapshotQuery, useSetDownloadsPaused, useSyncNow } from "../lib/sync";
 import { resolveAccountId, useViewedAccount } from "../lib/viewed-account";
+import { AppToaster } from "./app-toaster";
 import { AttentionIndicator } from "./attention-indicator";
 import { useComposerControls } from "./composer/provider";
-import { SendStatus } from "./composer/send-status";
 import { ConfigFileNotices } from "./config-files";
 import { Dialogs } from "./dialogs";
 import { PerformanceMetrics } from "./performance-metrics";
@@ -175,8 +175,9 @@ export function AppShell() {
       </div>
       <Outlet />
       <Dialogs />
-      <SendStatus />
-      <ConfigFileNotices />
+      <AppToaster>
+        <ConfigFileNotices />
+      </AppToaster>
       {developerMetrics && <PerformanceMetrics />}
     </div>
   );
