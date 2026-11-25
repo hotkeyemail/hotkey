@@ -27,13 +27,14 @@ start so the shared design is not Gmail-shaped.
 12. [Scheduling, retries and failure states](#scheduling-retries-and-failure-states)
 13. [Interface integration](#interface-integration)
 14. [Message signals](#message-signals)
-15. [Content safety](#content-safety)
-16. [Runtime and lifecycle](#runtime-and-lifecycle)
-17. [Testing](#testing)
-18. [Build order](#build-order)
-19. [Accounts integration](#accounts-integration)
-20. [Dependency candidates](#dependency-candidates)
-21. [Relationship to existing code](#relationship-to-existing-code)
+15. [Reminders](#reminders)
+16. [Content safety](#content-safety)
+17. [Runtime and lifecycle](#runtime-and-lifecycle)
+18. [Testing](#testing)
+19. [Build order](#build-order)
+20. [Accounts integration](#accounts-integration)
+21. [Dependency candidates](#dependency-candidates)
+22. [Relationship to existing code](#relationship-to-existing-code)
 
 ## Responsibilities and boundaries
 
@@ -502,6 +503,27 @@ without word lists is what the on-device model is for (see the
 [2026-11-24 decision](decisions.md#context-aware-palette-reminders-and-on-device-suggestions--2026-11-24)).
 
 The extractors and their fixtures are synthetic. The desktop read is a separate step.
+
+## Reminders
+
+A reminder sets a conversation aside until a time. It is local: no provider operation, no
+outbox entry, no synchronization. It lives in the account database as one row per thread
+(`reminders`: thread, due time, creation time), so one thread has at most one reminder and
+setting another replaces it. Times are milliseconds since the Unix epoch, and the caller
+passes `now`, so the engine reads no clock.
+
+- **Hiding.** A conversation with a reminder is left out of the Inbox list and its count,
+  including an inbox category. Other mailboxes and search still show it. The Reminded and Remind
+  Me lists come from `reminders`, soonest first, capped at 200, across readable accounts.
+- **Ending.** A database trigger removes the reminder when a message arrives in its thread at or
+  after the time the reminder was set, so a reply returns the conversation to the Inbox
+  whichever path inserted it. Recording a change that takes a message out of the Inbox
+  (archive, trash, spam, a move into another mailbox) removes it in the same transaction, so a
+  reminder never outlives "done". Undoing that change does not bring it back.
+- **Undo.** `set_reminder` and `clear_reminder` return the earlier due time; `restore_reminder`
+  puts it back. The caller keeps that value as the undo.
+- **Known gaps.** The Inbox's unread badge and its provider-reported total still count
+  reminded conversations until the interface step reads them from this layer.
 
 ## Content safety
 
