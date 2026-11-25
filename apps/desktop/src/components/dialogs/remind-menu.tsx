@@ -19,25 +19,29 @@ import {
 
 type RemindMenuProps = {
   onRemind: (at: Date) => Promise<boolean>;
+  onClear: (() => Promise<boolean>) | undefined;
   onClose: () => void;
 };
 
-export function RemindMenu({ onRemind, onClose }: RemindMenuProps) {
+export function RemindMenu({ onRemind, onClear, onClose }: RemindMenuProps) {
   const [opened] = useState(() => new Date());
   const [text, setText] = useState("");
   const [reminding, setReminding] = useState(false);
   const [failed, setFailed] = useState(false);
   const typed = parseReminderText(text, opened);
   const presets = searchBy(reminderPresets(opened), text, (preset) => preset.label);
-  const misunderstood = text.trim() !== "" && typed === null && presets.length === 0;
+  const clearLabel = "Remove reminder & move to Inbox";
+  const clearShown =
+    onClear !== undefined && searchBy([clearLabel], text, (label) => label).length > 0;
+  const misunderstood = text.trim() !== "" && typed === null && presets.length === 0 && !clearShown;
 
-  async function remind(at: Date) {
+  async function remind(change: () => Promise<boolean>) {
     if (reminding) {
       return;
     }
     setReminding(true);
     setFailed(false);
-    const done = await onRemind(at);
+    const done = await change();
     setReminding(false);
     if (done) {
       onClose();
@@ -74,7 +78,7 @@ export function RemindMenu({ onRemind, onClose }: RemindMenuProps) {
               key="typed"
               value="typed"
               disabled={reminding}
-              onSelect={() => void remind(typed)}
+              onSelect={() => void remind(() => onRemind(typed))}
             >
               <span className="command-description">{describeReminderTime(typed, opened)}</span>
               <CommandShortcut>{formatReminderTime(typed, opened)}</CommandShortcut>
@@ -85,12 +89,22 @@ export function RemindMenu({ onRemind, onClose }: RemindMenuProps) {
               key={preset.id}
               value={preset.id}
               disabled={reminding}
-              onSelect={() => void remind(preset.at)}
+              onSelect={() => void remind(() => onRemind(preset.at))}
             >
               <span className="command-description">{preset.label}</span>
               <CommandShortcut>{formatReminderTime(preset.at, opened)}</CommandShortcut>
             </CommandItem>
           ))}
+          {clearShown && onClear && (
+            <CommandItem
+              key="clear"
+              value="clear"
+              disabled={reminding}
+              onSelect={() => void remind(onClear)}
+            >
+              <span className="command-description">{clearLabel}</span>
+            </CommandItem>
+          )}
         </CommandGroup>
       </CommandList>
       <footer className="dialog-foot">

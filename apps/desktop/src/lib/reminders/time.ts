@@ -265,3 +265,12 @@ export function describeReminderTime(at: Date, now: Date, locale?: string): stri
   ).format(at);
   return `On ${day} at ${time}`;
 }
+
+export type ReminderUrgency = "overdue" | "today" | "later";
+
+export function reminderUrgency(at: Date, now: Date): ReminderUrgency {
+  if (at <= now) {
+    return "overdue";
+  }
+  return daysBetween(now, at) === 0 ? "today" : "later";
+}

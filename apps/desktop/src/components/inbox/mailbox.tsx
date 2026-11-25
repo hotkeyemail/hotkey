@@ -7,6 +7,7 @@ import {
 } from "@hotkey/ui/icons";
 import type { AccountScope } from "../../lib/account-scope";
 import type { ListEntry, Listing } from "../../lib/conversations";
+import { formatReminderTime, reminderUrgency } from "../../lib/reminders";
 import { describeSearchCoverage, MAX_SEARCH_TEXT_LENGTH, useSearchDraft } from "../../lib/search";
 import type {
   Account,
@@ -37,6 +38,8 @@ type MailboxProps = {
   accountAppearanceFor?: (accountId: number) => AccountAppearance | undefined;
   /** The color of a row's star, when the message carries a colored star. */
   starColorFor?: (entry: ListEntry) => MailboxStarColor | undefined;
+  /** When a row's reminder is due, in the Remind Me list. */
+  dueFor?: (entry: ListEntry) => Date | undefined;
   /** What the list is searching for, or `undefined` while it shows the mailbox. */
   searchText: string | undefined;
   /** Searches for the text; empty text ends the search. */
@@ -73,6 +76,7 @@ export function Mailbox({
   accountLabelFor,
   accountAppearanceFor,
   starColorFor,
+  dueFor,
   searchText,
   searchFor,
   searching,
@@ -204,6 +208,7 @@ export function Mailbox({
               accountLabel={accountLabelFor?.(entry.accountId)}
               accountAppearance={accountAppearanceFor?.(entry.accountId)}
               starColor={starColorFor?.(entry)}
+              due={dueFor?.(entry)}
               selected={entry.key === selected?.key}
               select={setSelectedKey}
             />
@@ -221,6 +226,7 @@ type MessageRowProps = {
   accountAppearance: AccountAppearance | undefined;
   /** The color of the message's star; a plain star when absent. */
   starColor: MailboxStarColor | undefined;
+  due: Date | undefined;
   selected: boolean;
   select: (key: string) => void;
 };
@@ -235,6 +241,7 @@ function MessageRow({
   accountLabel,
   accountAppearance,
   starColor,
+  due,
   selected,
   select,
 }: MessageRowProps) {
@@ -274,7 +281,7 @@ function MessageRow({
             {accountLabel}
           </span>
         )}
-        <MessageListTime receivedAt={item.receivedAt} />
+        {due ? <ReminderDue due={due} /> : <MessageListTime receivedAt={item.receivedAt} />}
       </div>
       <div className="row-subject">
         {item.subject}
@@ -294,6 +301,15 @@ function MessageRow({
       </div>
       <p>{item.snippet}</p>
     </div>
+  );
+}
+
+function ReminderDue({ due }: { due: Date }) {
+  const now = new Date();
+  return (
+    <time className="row-due" dateTime={due.toISOString()} data-urgency={reminderUrgency(due, now)}>
+      {formatReminderTime(due, now)}
+    </time>
   );
 }
 

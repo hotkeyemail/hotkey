@@ -50,7 +50,11 @@ export function Dialogs() {
             onClose={() => setOverlay(null)}
           />
         ) : palettePage ? (
-          <RemindMenu onRemind={palettePage.onRemind} onClose={() => setOverlay(null)} />
+          <RemindMenu
+            onRemind={palettePage.onRemind}
+            onClear={palettePage.onClear}
+            onClose={() => setOverlay(null)}
+          />
         ) : (
           <CommandMenu />
         ))}

@@ -4,6 +4,7 @@ import {
   formatReminderTime,
   parseReminderText,
   reminderPresets,
+  reminderUrgency,
 } from "./time";
 
 const now = new Date(2026, 10, 25, 10, 30);
@@ -121,5 +122,13 @@ describe("reminder time description", () => {
     );
     expect(describeReminderTime(at(2026, 11, 25, 17), now, "en-US")).toBe("Today at 5 PM");
     expect(describeReminderTime(at(2026, 12, 2), now, "en-US")).toBe("On December 2 at 9 AM");
+  });
+});
+
+describe("reminder urgency", () => {
+  it("separates what is due, what is due today and what is later", () => {
+    expect(reminderUrgency(at(2026, 11, 25, 9), now)).toBe("overdue");
+    expect(reminderUrgency(at(2026, 11, 25, 17), now)).toBe("today");
+    expect(reminderUrgency(at(2026, 11, 26, 9), now)).toBe("later");
   });
 });

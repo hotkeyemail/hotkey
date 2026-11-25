@@ -14,7 +14,9 @@ export {
   formatReminderTime,
   parseReminderText,
   type ReminderPreset,
+  type ReminderUrgency,
   reminderPresets,
+  reminderUrgency,
 } from "./time";
 export type { ReminderList, ReminderUndo };
 
@@ -56,5 +58,17 @@ export async function restoreReminder(
     await readCommand(commands.restoreReminder(request), describeCommandError);
   } finally {
     await refreshMail(queryClient, request.accountId);
+  }
+}
+
+export async function clearReminder(
+  queryClient: QueryClient,
+  accountId: number,
+  threadId: number,
+): Promise<ReminderUndo> {
+  try {
+    return await readCommand(commands.clearReminder({ accountId, threadId }), describeCommandError);
+  } finally {
+    await refreshMail(queryClient, accountId);
   }
 }

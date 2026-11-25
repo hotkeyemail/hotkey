@@ -30,7 +30,7 @@ import { mailboxesQuery, unifiedTitle, viewTitle } from "../../lib/mailboxes";
 import { motionAllowed } from "../../lib/motion";
 import { useLastChange } from "../../lib/organize-undo";
 import { type Arrival, chosen, neighbourhood, readerTarget } from "../../lib/reader-swap";
-import { restoreReminder, setReminder } from "../../lib/reminders";
+import { clearReminder, remindersQuery, restoreReminder, setReminder } from "../../lib/reminders";
 import { searchQuery, unifiedSearchQuery } from "../../lib/search";
 import type { CommandId } from "../../lib/shortcuts/core";
 import { codeSuggestions, copyCode, threadSignalsQuery } from "../../lib/signals";
@@ -461,6 +461,45 @@ function Inbox({
     return true;
   }
 
+  const reminders = useQuery({ ...remindersQuery, enabled: unified === "reminders" });
+  const dueByKey = new Map(
+    (reminders.data?.reminders ?? []).map((reminder) => [
+      threadKey(reminder.conversation.accountId, reminder.conversation.latest.threadId),
+      new Date(Number(reminder.dueAt)),
+    ]),
+  );
+  const dueFor =
+    unified === "reminders" ? (entry: ListEntry) => dueByKey.get(entry.key) : undefined;
+
+  async function clearSelectedReminder(): Promise<boolean> {
+    if (!selected) {
+      return false;
+    }
+    setActionError("");
+    const index = entries.findIndex((entry) => entry.key === selected.key);
+    const neighbor = entries[index + 1] ?? entries[index - 1];
+    try {
+      const undo = await clearReminder(queryClient, selected.accountId, selected.message.threadId);
+      setLastChange({
+        summary: "Reminder removed and conversation moved to the Inbox",
+        undo: [],
+        reminder: {
+          accountId: selected.accountId,
+          threadId: selected.message.threadId,
+          previousDueAt: undo.previousDueAt ?? null,
+        },
+        threadKey: selected.key,
+      });
+    } catch (error) {
+      setActionError(describeError(error));
+      return false;
+    }
+    if (neighbor) {
+      setSelectedKey(neighbor.key);
+    }
+    return true;
+  }
+
   async function remindSelected(at: Date): Promise<boolean> {
     if (!selected) {
       return false;
@@ -686,7 +725,12 @@ function Inbox({
         shortcuts.register(id, { run, unavailable: starUnavailable, title: stateTitles[id] }),
       ),
       shortcuts.register("remind", {
-        run: () => ui.openPalettePage({ kind: "remind", onRemind: remindSelected }),
+        run: () =>
+          ui.openPalettePage({
+            kind: "remind",
+            onRemind: remindSelected,
+            onClear: selected && dueFor?.(selected) ? clearSelectedReminder : undefined,
+          }),
         unavailable: selected ? undefined : "No conversation is selected.",
       }),
       shortcuts.register("undo", {
@@ -757,6 +801,7 @@ function Inbox({
         accountLabelFor={accountLabelFor}
         accountAppearanceFor={accountAppearanceFor}
         starColorFor={starColorFor}
+        dueFor={dueFor}
         searchText={searchText}
         searchFor={searchFor}
         searching={searching && inbox.isFetching}

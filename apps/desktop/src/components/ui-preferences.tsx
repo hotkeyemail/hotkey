@@ -21,7 +21,11 @@ import type { PreferencesState_Serialize as PreferencesState } from "../lib/taur
 import { syncWindowTheme } from "../lib/window";
 
 type Overlay = "compose" | "commands" | "shortcuts" | "connect" | null;
-export type PalettePage = { kind: "remind"; onRemind: (at: Date) => Promise<boolean> };
+export type PalettePage = {
+  kind: "remind";
+  onRemind: (at: Date) => Promise<boolean>;
+  onClear: (() => Promise<boolean>) | undefined;
+};
 type UiPreferences = {
   /** The preferences Rust has stored, and the limits it enforces on them. */
   stored: PreferencesState;

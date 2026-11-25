@@ -494,6 +494,18 @@
     color: var(--muted-text);
     white-space: nowrap;
   }
+  .row-sender time.row-due {
+    font-weight: 600;
+  }
+  .row-due[data-urgency="overdue"] {
+    color: var(--destructive);
+  }
+  .row-due[data-urgency="today"] {
+    color: var(--warning-foreground);
+  }
+  .row-due[data-urgency="later"] {
+    color: var(--info-foreground);
+  }
   .thread-count,
   .row-account,
   .nav-count {
