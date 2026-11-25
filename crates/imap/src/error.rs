@@ -43,11 +43,18 @@ impl ImapError {
     pub(crate) fn from_login(error: &async_imap::error::Error) -> Self {
         use async_imap::error::Error;
         match error {
-            Error::No(reply) if reply.starts_with(UNAVAILABLE_REPLY) => Self::ServerUnavailable,
+            Error::No(reply) if says_unavailable(reply) => Self::ServerUnavailable,
             Error::No(_) => Self::AuthenticationRejected,
             other => Self::from_session(other),
         }
     }
+}
+
+fn says_unavailable(reply: &str) -> bool {
+    reply
+        .as_bytes()
+        .get(..UNAVAILABLE_REPLY.len())
+        .is_some_and(|start| start.eq_ignore_ascii_case(UNAVAILABLE_REPLY.as_bytes()))
 }
 
 #[cfg(test)]
@@ -69,10 +76,16 @@ mod tests {
 
     #[test]
     fn only_the_unavailable_response_code_makes_a_refused_login_temporary() {
-        assert_eq!(
-            ImapError::from_login(&refusal(b"a1 NO [UNAVAILABLE] try later\r\n")),
-            ImapError::ServerUnavailable
-        );
+        for line in [
+            b"a1 NO [UNAVAILABLE] try later\r\n".as_slice(),
+            b"a1 NO [unavailable] try later\r\n",
+            b"a1 NO [Unavailable] try later\r\n",
+        ] {
+            assert_eq!(
+                ImapError::from_login(&refusal(line)),
+                ImapError::ServerUnavailable
+            );
+        }
         for line in [
             b"a1 NO [AUTHENTICATIONFAILED] bad password\r\n".as_slice(),
             b"a1 NO Invalid credentials for unavailable@example.org\r\n",
