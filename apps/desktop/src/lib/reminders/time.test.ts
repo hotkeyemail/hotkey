@@ -83,3 +83,27 @@ describe("reminder time formatting", () => {
     expect(formatReminderTime(at(2026, 12, 25), now, "en-US")).toBe("Dec 25, 9:00 AM");
   });
 });
+
+describe("shorthand", () => {
+  it.each([
+    ["mon 9a", at(2026, 11, 30, 9)],
+    ["mon 9", at(2026, 11, 30, 9)],
+    ["thu 3:30p", at(2026, 11, 26, 15, 30)],
+    ["fri 1530", at(2026, 11, 27, 15, 30)],
+    ["tmrw 9a", at(2026, 11, 26, 9)],
+    ["tom 5p", at(2026, 11, 26, 17)],
+    ["next tue", at(2026, 12, 1, 9)],
+    ["2h", new Date(now.getTime() + 7_200_000)],
+    ["in 3d", at(2026, 11, 28, 10, 30)],
+    ["30 min", new Date(now.getTime() + 1_800_000)],
+    ["next wk", at(2026, 11, 30, 9)],
+    ["sept 3", at(2027, 9, 3, 9)],
+    ["5p", at(2026, 11, 25, 17)],
+  ])("reads %s", (text, expected) => {
+    expect(parseReminderText(text, now)).toEqual(expected);
+  });
+
+  it.each(["mo 9a", "9", "mon 25", "mon 9x"])("still refuses %s", (text) => {
+    expect(parseReminderText(text, now)).toBeNull();
+  });
+});

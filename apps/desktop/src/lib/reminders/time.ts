@@ -20,6 +20,32 @@ const UNIT_MILLISECONDS: Record<string, number> = {
   day: 86_400_000,
   week: 604_800_000,
 };
+const UNIT_NAMES: Record<string, string> = {
+  m: "minute",
+  min: "minute",
+  minute: "minute",
+  h: "hour",
+  hr: "hour",
+  hour: "hour",
+  d: "day",
+  day: "day",
+  w: "week",
+  wk: "week",
+  week: "week",
+};
+const MIN_ABBREVIATION_LENGTH = 3;
+
+function abbreviates(word: string | undefined, name: string): boolean {
+  return word !== undefined && word.length >= MIN_ABBREVIATION_LENGTH && name.startsWith(word);
+}
+
+function weekdayOf(word: string | undefined): number {
+  return WEEKDAYS.findIndex((name) => abbreviates(word, name));
+}
+
+function isTomorrow(word: string | undefined): boolean {
+  return word === "tmr" || word === "tmrw" || abbreviates(word, "tomorrow");
+}
 
 export type ReminderPreset = {
   id: "laterToday" | "tomorrow" | "weekend" | "nextWeek" | "nextMonth";
@@ -72,19 +98,19 @@ export function reminderPresets(now: Date): ReminderPreset[] {
 
 type Clock = { hour: number; minute: number };
 
-function parseClock(text: string): Clock | null {
-  const match = /^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/.exec(text);
+function parseClock(text: string, hourAlone: boolean): Clock | null {
+  const match = /^(\d{1,2})(?::?(\d{2}))?\s*(a|p|am|pm)?$/.exec(text);
   if (!match) {
     return null;
   }
   let hour = Number(match[1]);
   const minute = match[2] === undefined ? 0 : Number(match[2]);
-  const meridiem = match[3];
+  const meridiem = match[3]?.[0] === "a" ? "am" : match[3] === undefined ? undefined : "pm";
   if (minute > 59) {
     return null;
   }
   if (meridiem === undefined) {
-    if (match[2] === undefined || hour > 23) {
+    if ((match[2] === undefined && !hourAlone) || hour > 23) {
       return null;
     }
     return { hour, minute };
@@ -107,20 +133,20 @@ function withClock(date: Date, clock: Clock | null): Date {
 
 function relativeDate(words: string[], now: Date): { date: Date; rest: string[] } | null {
   const [first, second] = words;
-  if (first === "today") {
+  if (abbreviates(first, "today")) {
     return { date: now, rest: words.slice(1) };
   }
-  if (first === "tomorrow") {
+  if (isTomorrow(first)) {
     return { date: addDays(now, 1), rest: words.slice(1) };
   }
-  const weekday = WEEKDAYS.indexOf(first === "next" ? (second ?? "") : (first ?? ""));
+  const weekday = weekdayOf(first === "next" ? second : first);
   if (weekday >= 0) {
     return {
       date: nextWeekday(now, weekday, true),
       rest: words.slice(first === "next" ? 2 : 1),
     };
   }
-  if (first === "next" && second === "week") {
+  if (first === "next" && (second === "week" || second === "wk")) {
     return { date: nextWeekday(now, 1, true), rest: words.slice(2) };
   }
   if (first === "next" && second === "month") {
@@ -165,8 +191,9 @@ function calendarDate(words: string[], now: Date): { date: Date; rest: string[] 
 }
 
 /**
- * Reads a typed reminder time: "in 2 hours", "tomorrow 3pm", "friday", "next week", "3pm",
- * "15:30", "2026-12-03 8:00" or "dec 3". A date without a time means 9:00; a time alone means
+ * Reads a typed reminder time: "in 2 hours", "2h", "tomorrow 3pm", "tmrw 9a", "mon 9a", "next
+ * friday", "next week", "3pm", "15:30", "2026-12-03 8:00" or "dec 3". Weekday, month and day
+ * words may be shortened to three letters, and "a" or "p" stand for am and pm. A date without a time means 9:00; a time alone means
  * its next occurrence. Numeric day/month forms are not read, so no input is ambiguous.
  */
 export function parseReminderText(input: string, now: Date): Date | null {
@@ -174,10 +201,10 @@ export function parseReminderText(input: string, now: Date): Date | null {
   if (text === "") {
     return null;
   }
-  const relative = /^in (\d+) (minute|hour|day|week)s?$/.exec(text);
+  const relative = /^(?:in )?(\d+) ?(m|min|minute|h|hr|hour|d|day|w|wk|week)s?$/.exec(text);
   if (relative) {
     const amount = Number(relative[1]);
-    const unit = UNIT_MILLISECONDS[relative[2] ?? ""];
+    const unit = UNIT_MILLISECONDS[UNIT_NAMES[relative[2] ?? ""] ?? ""];
     if (unit === undefined || amount < 1 || amount > 1000) {
       return null;
     }
@@ -187,14 +214,14 @@ export function parseReminderText(input: string, now: Date): Date | null {
   const dated = relativeDate(words, now) ?? calendarDate(words, now);
   if (dated) {
     const clockText = dated.rest.join("").replace(/^at/, "");
-    const clock = clockText === "" ? null : parseClock(clockText);
+    const clock = clockText === "" ? null : parseClock(clockText, true);
     if (clockText !== "" && clock === null) {
       return null;
     }
     const result = withClock(dated.date, clock);
     return result > now ? result : null;
   }
-  const clock = parseClock(words.join(""));
+  const clock = parseClock(words.join(""), false);
   if (!clock) {
     return null;
   }
