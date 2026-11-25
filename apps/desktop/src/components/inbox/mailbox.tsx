@@ -7,7 +7,7 @@ import {
 } from "@hotkey/ui/icons";
 import type { AccountScope } from "../../lib/account-scope";
 import type { ListEntry, Listing } from "../../lib/conversations";
-import { describeSearchCoverage, MAX_SEARCH_TEXT_LENGTH, useSearchDraft } from "../../lib/search";
+import { describeSearchCoverage, MAX_SEARCH_TEXT_LENGTH } from "../../lib/search";
 import type {
   Account,
   AccountAppearance,
@@ -18,6 +18,7 @@ import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
 import { MailboxHeading } from "./heading";
 import { useLoadOlderNearEnd } from "./hooks/use-load-older-near-end";
 import { usePrefetchVisibleThreads } from "./hooks/use-prefetch-visible-threads";
+import { useSearchDraft } from "./hooks/use-search-draft";
 import { messageTime, senderName } from "./presentation";
 
 type MailboxProps = {

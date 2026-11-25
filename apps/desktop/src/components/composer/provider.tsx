@@ -10,7 +10,7 @@ import {
 } from "../../lib/composer";
 import { getDraft, observeQuitRequests, reloadDrafts, saveDraft } from "../../lib/drafts";
 import { describeError } from "../../lib/error";
-import { describeOutgoingError, draftReply, useTakeBack } from "../../lib/outgoing";
+import { describeOutgoingError, draftReply } from "../../lib/outgoing";
 import type { Draft_Serialize } from "../../lib/tauri/generated/bindings";
 import { observeUpdateRestart } from "../../lib/updater";
 import { readViewedAccount, resolveAccountId } from "../../lib/viewed-account";
@@ -23,6 +23,7 @@ import {
   StateContext,
   type TrackedMessage,
 } from "./context";
+import { useTakeBack } from "./hooks/use-take-back";
 
 const appRoute = getRouteApi("/_app");
 

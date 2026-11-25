@@ -5,8 +5,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { draftAttachmentsQuery } from "../../lib/attachments";
 import { type ComposerSnapshot, saveStatusLabel } from "../../lib/composer";
 import { draftsQuery, isOnProvider } from "../../lib/drafts";
-import { MarkdownPreview } from "../../lib/markdown-editor/preview";
-import { describeOutgoingError, useSendDraft } from "../../lib/outgoing";
+import { describeOutgoingError } from "../../lib/outgoing";
 import { type CommandId, catalog } from "../../lib/shortcuts/core";
 import { useAccounts } from "../accounts/hooks/use-accounts";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
@@ -14,6 +13,8 @@ import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
 import { ComposerAttachments } from "./attachments";
 import { useComposerControls } from "./hooks/use-composer-controls";
 import { useComposerState } from "./hooks/use-composer-state";
+import { useSendDraft } from "./hooks/use-send-draft";
+import { MarkdownPreview } from "./markdown-preview";
 
 // The editor library is only needed once someone composes, so it stays out of startup.
 const MarkdownEditor = lazy(async () => {
