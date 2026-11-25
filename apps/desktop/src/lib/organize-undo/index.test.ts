@@ -91,14 +91,33 @@ test("an undo that ends after a newer change was recorded leaves that record alo
   const queryClient = createQueryClient();
   rememberLastChange(queryClient, change);
   const attempted = readLastChange(queryClient) as LastChange;
-  expect(settleUndo(attempted, attempted, 2)).toBe("retry");
-  expect(settleUndo(attempted, attempted, 0)).toBe("done");
-  expect(settleUndo(attempted, null, 0)).toBe("done");
+  expect(settleUndo(attempted, 2)).toBe("retry");
+  expect(settleUndo(attempted, 0)).toBe("done");
 
   rememberLastChange(queryClient, change);
-  const newer = readLastChange(queryClient) as LastChange;
 
-  expect(newer.id).not.toBe(attempted.id);
-  expect(settleUndo(attempted, newer, 0)).toBe("superseded");
-  expect(settleUndo(attempted, newer, 2)).toBe("superseded");
+  expect(settleUndo(attempted, 0)).toBe("superseded");
+  expect(settleUndo(attempted, 2)).toBe("superseded");
+});
+
+test("a newer change stays newer after its notice is dismissed", () => {
+  const queryClient = createQueryClient();
+  rememberLastChange(queryClient, change);
+  const attempted = readLastChange(queryClient) as LastChange;
+  rememberLastChange(queryClient, { ...change, summary: "Moved to trash" });
+
+  rememberLastChange(queryClient, null);
+
+  expect(readLastChange(queryClient)).toBeNull();
+  expect(settleUndo(attempted, 2)).toBe("superseded");
+});
+
+test("an undo is still retried when only its own notice expired", () => {
+  const queryClient = createQueryClient();
+  rememberLastChange(queryClient, change);
+  const attempted = readLastChange(queryClient) as LastChange;
+
+  rememberLastChange(queryClient, null);
+
+  expect(settleUndo(attempted, 2)).toBe("retry");
 });

@@ -70,12 +70,8 @@ export function rememberLastChange(
 
 export type UndoSettlement = "superseded" | "retry" | "done";
 
-export function settleUndo(
-  attempted: LastChange,
-  current: LastChange | null,
-  remaining: number,
-): UndoSettlement {
-  if (current !== null && current.id !== attempted.id) {
+export function settleUndo(attempted: LastChange, remaining: number): UndoSettlement {
+  if (lastChangeId !== attempted.id) {
     return "superseded";
   }
   return remaining > 0 ? "retry" : "done";

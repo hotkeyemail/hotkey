@@ -1,5 +1,5 @@
 import { Button } from "@hotkey/ui";
-import { keepPreviousData, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQueries, useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { resolveScope } from "../../lib/account-scope";
@@ -43,7 +43,7 @@ import {
 import { useAccounts, useOrganizeMessage } from "../../lib/mail";
 import { mailboxesQuery, unifiedTitle, viewTitle } from "../../lib/mailboxes";
 import { motionAllowed } from "../../lib/motion";
-import { readLastChange, settleUndo, useLastChange } from "../../lib/organize-undo";
+import { settleUndo, useLastChange } from "../../lib/organize-undo";
 import { type Arrival, chosen, neighbourhood, readerTarget } from "../../lib/reader-swap";
 import { searchQuery, unifiedSearchQuery } from "../../lib/search";
 import type { CommandId } from "../../lib/shortcuts/core";
@@ -427,7 +427,6 @@ function Inbox({
   // Only the latest recorded change can be undone, and undoing it is not itself undoable.
   // Held in the query cache, not here, so it survives switching mailbox or account.
   const { lastChange, setLastChange } = useLastChange();
-  const queryClient = useQueryClient();
   // What the reader says when nothing is open, from the state of the list and the sync.
   let readerEmptyMessage = "Choose a conversation from the list to read it.";
   if (entries.length === 0) {
@@ -601,7 +600,7 @@ function Inbox({
         `${remaining.length} of ${lastChange.undo.length} changes could not be undone. ${describeError(firstError)}`,
       );
     }
-    const settlement = settleUndo(lastChange, readLastChange(queryClient), remaining.length);
+    const settlement = settleUndo(lastChange, remaining.length);
     if (settlement === "superseded") {
       return;
     }
