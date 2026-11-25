@@ -1,3 +1,5 @@
+const UNAVAILABLE_REPLY: &str = "code: None, info: Some(\"[UNAVAILABLE]";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ImapError {
     Unreachable,
@@ -41,9 +43,7 @@ impl ImapError {
     pub(crate) fn from_login(error: &async_imap::error::Error) -> Self {
         use async_imap::error::Error;
         match error {
-            Error::No(reply) if reply.to_ascii_uppercase().contains("UNAVAILABLE") => {
-                Self::ServerUnavailable
-            }
+            Error::No(reply) if reply.starts_with(UNAVAILABLE_REPLY) => Self::ServerUnavailable,
             Error::No(_) => Self::AuthenticationRejected,
             other => Self::from_session(other),
         }
@@ -52,22 +52,37 @@ impl ImapError {
 
 #[cfg(test)]
 mod tests {
-    use async_imap::error::Error;
+    use async_imap::{error::Error, imap_proto::Response};
 
     use super::ImapError;
 
+    fn refusal(line: &[u8]) -> Error {
+        let Ok((_, Response::Done { outcome, .. })) = Response::parse(line) else {
+            panic!("not a tagged reply");
+        };
+        Error::No(format!(
+            "code: {:?}, info: {:?}",
+            outcome.code,
+            outcome.information.as_deref()
+        ))
+    }
+
     #[test]
-    fn a_refused_login_is_a_rejection_unless_the_server_says_it_is_unavailable() {
+    fn only_the_unavailable_response_code_makes_a_refused_login_temporary() {
         assert_eq!(
-            ImapError::from_login(&Error::No(
-                "code: None, info: Some(\"bad password\")".into()
-            )),
-            ImapError::AuthenticationRejected
-        );
-        assert_eq!(
-            ImapError::from_login(&Error::No("[UNAVAILABLE] try later".into())),
+            ImapError::from_login(&refusal(b"a1 NO [UNAVAILABLE] try later\r\n")),
             ImapError::ServerUnavailable
         );
+        for line in [
+            b"a1 NO [AUTHENTICATIONFAILED] bad password\r\n".as_slice(),
+            b"a1 NO Invalid credentials for unavailable@example.org\r\n",
+            b"a1 NO account marked [UNAVAILABLE] by an administrator\r\n",
+        ] {
+            assert_eq!(
+                ImapError::from_login(&refusal(line)),
+                ImapError::AuthenticationRejected
+            );
+        }
     }
 
     #[test]
