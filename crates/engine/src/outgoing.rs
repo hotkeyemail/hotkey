@@ -299,6 +299,7 @@ impl Engine {
                 bcc: &recipients.bcc,
                 subject: &draft.subject,
                 text: &draft.body,
+                html: None,
                 message_id: &rfc_message_id,
                 in_reply_to: origin.threading.in_reply_to_id.as_deref(),
                 references: &references,

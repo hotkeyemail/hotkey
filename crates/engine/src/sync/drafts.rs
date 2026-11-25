@@ -395,6 +395,7 @@ fn compose_draft(
             bcc: &bcc,
             subject: &record.draft.subject,
             text: &record.draft.body,
+            html: None,
             message_id: &record.rfc_message_id,
             in_reply_to: record.threading.in_reply_to_id.as_deref(),
             references: &references,
