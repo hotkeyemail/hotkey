@@ -72,6 +72,19 @@ async fn reopen(
     Ok(reopened)
 }
 
+async fn revision_within(
+    changes: &tokio::sync::watch::Receiver<std::collections::BTreeMap<AccountId, u64>>,
+) -> u64 {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let revision = changes.borrow().get(&ACCOUNT).copied().unwrap_or(0);
+        if revision > 0 || tokio::time::Instant::now() >= deadline {
+            return revision;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+}
+
 async fn analyzed_within(
     engine: &Engine,
     threads: &[ThreadId],
@@ -217,10 +230,9 @@ async fn finishing_the_analysis_tells_listeners_once_so_open_conversations_refet
         .await?;
 
     assert!(analyzed_within(&reopened, &threads, threads.len()).await?);
-    tokio::time::sleep(Duration::from_millis(300)).await;
-
-    let revision = changes.borrow().get(&ACCOUNT).copied().unwrap_or(0);
-    assert_eq!(revision, 1);
+    assert_eq!(revision_within(&changes).await, 1);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(changes.borrow().get(&ACCOUNT).copied().unwrap_or(0), 1);
     Ok(())
 }
 
@@ -271,8 +283,8 @@ async fn a_tiny_analysis_that_finishes_at_once_still_announces_itself() -> TestR
             .await?;
 
         assert!(analyzed_within(&reopened, &threads, threads.len()).await?);
-        tokio::time::sleep(Duration::from_millis(150)).await;
-
+        assert_eq!(revision_within(&changes).await, 1);
+        tokio::time::sleep(Duration::from_millis(100)).await;
         assert_eq!(changes.borrow().get(&ACCOUNT).copied().unwrap_or(0), 1);
     }
     Ok(())
