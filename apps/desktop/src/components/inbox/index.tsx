@@ -41,7 +41,12 @@ import {
 } from "../../lib/list-selection";
 import { mailboxesQuery, unifiedTitle, viewTitle } from "../../lib/mailboxes";
 import { motionAllowed } from "../../lib/motion";
-import { settleUndo } from "../../lib/organize-undo";
+import {
+  announceUndone,
+  beginLastChangeUndo,
+  organizeIcon,
+  settleUndo,
+} from "../../lib/organize-undo";
 import { type Arrival, chosen, neighbourhood, readerTarget } from "../../lib/reader-swap";
 import { searchQuery, unifiedSearchQuery } from "../../lib/search";
 import type { CommandId } from "../../lib/shortcuts";
@@ -559,6 +564,7 @@ function Inbox({
     if (outcome.undo.length > 0) {
       setLastChange({
         summary: `${summary} (${targets.length - outcome.failed.length - uncertain.length - unsent.length} conversations)`,
+        icon: organizeIcon(change),
         undo: outcome.undo,
         threadKey: cursorKey ?? targets[0].key,
       });
@@ -607,7 +613,12 @@ function Inbox({
       keepUnread(key);
     }
     if (outcome.kind === "recorded") {
-      setLastChange({ summary, undo: outcome.undo, threadKey: subject.key });
+      setLastChange({
+        summary,
+        icon: organizeIcon(change),
+        undo: outcome.undo,
+        threadKey: subject.key,
+      });
     }
     const landing = outcome.kind === "recorded" && leavesView(change) ? neighbor?.key : undefined;
     setSelection((previous) => {
@@ -628,6 +639,10 @@ function Inbox({
     if (!lastChange) {
       return;
     }
+    const finishUndo = beginLastChangeUndo(lastChange);
+    if (!finishUndo) {
+      return;
+    }
     setActionError("");
     const remaining: typeof lastChange.undo = [];
     let firstError: unknown;
@@ -639,10 +654,13 @@ function Inbox({
         remaining.push(request);
       }
     }
+    finishUndo();
     if (remaining.length > 0) {
       setActionError(
         `${remaining.length} of ${lastChange.undo.length} changes could not be undone. ${describeError(firstError)}`,
       );
+    } else {
+      announceUndone(lastChange);
     }
     const settlement = settleUndo(lastChange, remaining.length);
     if (settlement === "superseded") {
@@ -888,23 +906,6 @@ function Inbox({
             </Button>
           )}
         </p>
-      )}
-      {lastChange && (
-        // Fixed to the bottom of the window, so it never shifts the mailbox grid.
-        <div role="status" className="shortcut-status">
-          {lastChange.summary} locally.
-          <Button
-            variant="ghost"
-            size="sm"
-            title={shortcuts.label("undo")}
-            onClick={() => void undoLastChange()}
-          >
-            Undo
-          </Button>
-          <Button variant="ghost" size="sm" onClick={() => setLastChange(null)}>
-            Dismiss
-          </Button>
-        </div>
       )}
       <Mailbox
         resizeHandle={

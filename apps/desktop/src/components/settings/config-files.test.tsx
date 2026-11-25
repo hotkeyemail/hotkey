@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { ToastProvider } from "@hotkey/ui";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -43,11 +44,8 @@ function render(settings: ConfigFileStatus, shortcuts: ConfigFileStatus): string
 const settingsPath = "/home/a/.config/hotkey/config.toml";
 const shortcutsPath = "/home/a/.config/hotkey/shortcuts.toml";
 
-test("healthy files show nothing but the live region that announces a reload", () => {
-  const html = render(healthy(settingsPath), healthy(shortcutsPath));
-  expect(html).toContain('role="status"');
-  expect(html).not.toContain('role="alert"');
-  expect(html).not.toContain("Reset to defaults");
+test("healthy files show nothing", () => {
+  expect(render(healthy(settingsPath), healthy(shortcutsPath))).toBe("");
 });
 
 test("an invalid file is announced with its path, its line and a reset that keeps a copy", () => {
@@ -110,7 +108,9 @@ test("shortcut onboarding shows an invalid-file notice and reset before layout s
   await router.load();
   const html = renderToStaticMarkup(
     <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
+      <ToastProvider>
+        <RouterProvider router={router} />
+      </ToastProvider>
     </QueryClientProvider>,
   );
   expect(html).toContain("shortcuts.toml has a syntax error");

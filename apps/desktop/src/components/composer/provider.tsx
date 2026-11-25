@@ -12,17 +12,13 @@ import { getDraft, observeQuitRequests, reloadDrafts, saveDraft } from "../../li
 import { describeError } from "../../lib/error";
 import { describeOutgoingError, draftReply } from "../../lib/outgoing";
 import type { Draft_Serialize } from "../../lib/tauri/generated/bindings";
+import { appToasts } from "../../lib/toasts";
 import { observeUpdateRestart } from "../../lib/updater";
 import { readViewedAccount, resolveAccountId } from "../../lib/viewed-account";
 import { useAccounts } from "../accounts/hooks/use-accounts";
 import { useDiscardDraft } from "../drafts/hooks/use-discard-draft";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
-import {
-  type ComposerControls,
-  ControlsContext,
-  StateContext,
-  type TrackedMessage,
-} from "./context";
+import { type ComposerControls, ControlsContext, StateContext } from "./context";
 import { useTakeBack } from "./hooks/use-take-back";
 
 const appRoute = getRouteApi("/_app");
@@ -62,7 +58,7 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
       readViewedAccount(queryClient),
     ) ?? null;
   const [composer, setComposer] = useState<ComposerSnapshot | null>(null);
-  const [tracked, setTracked] = useState<TrackedMessage | null>(null);
+  const sendToastRef = useRef<string | null>(null);
 
   // The saver is the buffer's owner; `composer` is what React renders of it.
   const saverRef = useRef<DraftSaver | null>(null);
@@ -93,6 +89,13 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
   const { mutateAsync: takeBack } = takeBackMessage;
   const { mutateAsync: discardDraftById } = discardStoredDraft;
   const controls = useMemo<ComposerControls>(() => {
+    function closeSendToast() {
+      if (sendToastRef.current !== null) {
+        appToasts.close(sendToastRef.current);
+        sendToastRef.current = null;
+      }
+    }
+
     /** Opens `start`, replacing the message on screen; the replaced saver stops saving. */
     function install(start: Start) {
       const saver = new DraftSaver({
@@ -209,7 +212,7 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
       takeBack(accountId, outgoingId, action) {
         return startFrom(async () => {
           const restored = await takeBack({ accountId, outgoingId, action });
-          setTracked(null);
+          closeSendToast();
           // Rust put the message back among the drafts; the composer reopens that draft.
           return { accountId, draftId: restored.id, draft: restored.draft };
         }, describeOutgoingError);
@@ -270,18 +273,19 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
         saverRef.current = null;
         setComposer(null);
         if (accountId !== undefined) {
-          setTracked({ accountId, queued });
+          closeSendToast();
+          sendToastRef.current = appToasts.add({
+            id: `send-${accountId}-${queued.id}`,
+            timeout: 0,
+            data: { send: { accountId, queued } },
+          });
         }
         setOverlay(null);
-      },
-
-      stopTracking() {
-        setTracked(null);
       },
     };
   }, [queryClient, setOverlay, takeBack, discardDraftById]);
 
-  const state = useMemo(() => ({ composer, tracked }), [composer, tracked]);
+  const state = useMemo(() => ({ composer }), [composer]);
   return (
     <ControlsContext.Provider value={controls}>
       <StateContext.Provider value={state}>{children}</StateContext.Provider>

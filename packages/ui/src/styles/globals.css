@@ -412,3 +412,55 @@
 .ui-popup-fade[data-ending-style] {
   opacity: 0;
 }
+
+.ui-toast {
+  transition:
+    opacity 200ms ease-out,
+    translate 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    scale 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.ui-toast[data-starting-style] {
+  opacity: 0;
+  translate: 0 100%;
+  scale: 0.95;
+}
+.ui-toast[data-ending-style] {
+  opacity: 0;
+  translate: 110% 0;
+}
+.ui-toast[data-swiping] {
+  transition: none;
+  translate: var(--toast-swipe-movement-x) var(--toast-swipe-movement-y);
+}
+.ui-toast[data-ending-style][data-swipe-direction="right"] {
+  translate: calc(var(--toast-swipe-movement-x) + 110%) var(--toast-swipe-movement-y);
+}
+.ui-toast[data-ending-style][data-swipe-direction="left"] {
+  translate: calc(var(--toast-swipe-movement-x) - 110%) var(--toast-swipe-movement-y);
+}
+.ui-toast[data-ending-style][data-swipe-direction="down"] {
+  translate: var(--toast-swipe-movement-x) calc(var(--toast-swipe-movement-y) + 110%);
+}
+.ui-toast[data-ending-style][data-swipe-direction="up"] {
+  translate: var(--toast-swipe-movement-x) calc(var(--toast-swipe-movement-y) - 110%);
+}
+.ui-toast-card {
+  animation: ui-toast-in 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.ui-toast-icon {
+  animation: ui-toast-icon-in 360ms cubic-bezier(0.34, 1.56, 0.64, 1) 80ms backwards;
+}
+@keyframes ui-toast-in {
+  from {
+    opacity: 0;
+    translate: 0 100%;
+    scale: 0.95;
+  }
+}
+@keyframes ui-toast-icon-in {
+  from {
+    opacity: 0;
+    scale: 0.4;
+    rotate: -20deg;
+  }
+}

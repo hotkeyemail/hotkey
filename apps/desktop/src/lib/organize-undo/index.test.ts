@@ -2,8 +2,12 @@ import { expect, test } from "bun:test";
 import { QueryObserver } from "@tanstack/react-query";
 import { mailKeys } from "../mail";
 import { createQueryClient } from "../query";
+import { appToasts } from "../toasts";
 import {
+  announceUndone,
+  beginLastChangeUndo,
   type LastChange,
+  organizeIcon,
   type RecordedChange,
   readLastChange,
   rememberLastChange,
@@ -12,6 +16,7 @@ import {
 
 const change: RecordedChange = {
   summary: "Archived",
+  icon: "archive",
   undo: [
     { accountId: 1, messageId: 6, change: { kind: "undo", operationId: "op-2" } },
     { accountId: 1, messageId: 7, change: { kind: "undo", operationId: "op-3" } },
@@ -120,4 +125,61 @@ test("an undo is still retried when only its own notice expired", () => {
   rememberLastChange(queryClient, null);
 
   expect(settleUndo(attempted, 2)).toBe("retry");
+});
+
+test("dismissing a stale notice leaves the replacement record in place", () => {
+  const queryClient = createQueryClient();
+  const dismissFirst = rememberLastChange(queryClient, change, () => () => {});
+  rememberLastChange(queryClient, { ...change, summary: "Moved" }, () => () => {});
+
+  expect(dismissFirst?.()).toBe(false);
+  expect(readLastChange(queryClient)?.summary).toBe("Moved");
+});
+
+test("only the current notice reports its expiry", () => {
+  const queryClient = createQueryClient();
+  const callbacks: (() => void)[] = [];
+  const expired: string[] = [];
+  const schedule = (callback: () => void) => {
+    callbacks.push(callback);
+    return () => {};
+  };
+  rememberLastChange(queryClient, change, schedule, () => expired.push("first"));
+  rememberLastChange(queryClient, change, schedule, () => expired.push("second"));
+
+  callbacks[0]?.();
+  callbacks[1]?.();
+
+  expect(expired).toEqual(["second"]);
+});
+
+test("one record is reversed by one undo at a time", () => {
+  const queryClient = createQueryClient();
+  rememberLastChange(queryClient, change, () => () => {});
+  const attempted = readLastChange(queryClient) as LastChange;
+
+  const finish = beginLastChangeUndo(attempted);
+  expect(beginLastChangeUndo(attempted)).toBeUndefined();
+  finish?.();
+
+  expect(beginLastChangeUndo(attempted)).toBeDefined();
+});
+
+test("each organizing action gets the icon that matches it", () => {
+  expect(organizeIcon({ kind: "move", folder: "archive" })).toBe("archive");
+  expect(organizeIcon({ kind: "move", folder: "trash" })).toBe("trash");
+  expect(organizeIcon({ kind: "move", folder: "spam" })).toBe("spam");
+  expect(organizeIcon({ kind: "move", folder: "inbox" })).toBe("inbox");
+  expect(organizeIcon({ kind: "setUnread", unread: false })).toBe("read");
+  expect(organizeIcon({ kind: "setUnread", unread: true })).toBe("unread");
+  expect(organizeIcon({ kind: "setStarred", starred: true })).toBe("star");
+  expect(organizeIcon({ kind: "moveToMailbox", mailboxId: 3 })).toBe("folder");
+});
+
+test("a completed undo is confirmed, and the dismiss command can close it", () => {
+  announceUndone(change);
+
+  expect(appToasts.keyTarget(false)).toBe("organize-undone");
+
+  appToasts.close("organize-undone");
 });

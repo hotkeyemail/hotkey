@@ -1,18 +1,20 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
-import { RELOADED_NOTICE_MILLISECONDS, reloadConfig } from "../../../lib/config-files";
+import { useEffect } from "react";
+import { reloadConfig } from "../../../lib/config-files";
+import { appToasts } from "../../../lib/toasts";
+
+/** How long the "reloaded" message stays before it goes away on its own. */
+const RELOADED_NOTICE_MILLISECONDS = 5000;
 
 /**
  * Takes in an edit made to either file while the window was in the background, when it
  * regains focus. Rust compares bounded file contents as well as metadata and only parses
- * what changed. Returns the message to announce, which clears itself.
+ * what changed.
  */
-export function useReloadConfigOnFocus(): string | null {
+export function useReloadConfigOnFocus(): void {
   const queryClient = useQueryClient();
-  const [notice, setNotice] = useState<string | null>(null);
   useEffect(() => {
     let running = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
     const reload = async () => {
       if (running || document.visibilityState === "hidden") {
         return;
@@ -21,9 +23,12 @@ export function useReloadConfigOnFocus(): string | null {
       try {
         const message = await reloadConfig(queryClient);
         if (message !== null) {
-          setNotice(message);
-          clearTimeout(timer);
-          timer = setTimeout(() => setNotice(null), RELOADED_NOTICE_MILLISECONDS);
+          appToasts.add({
+            id: "config-reload",
+            title: message,
+            timeout: RELOADED_NOTICE_MILLISECONDS,
+            data: { icon: "reload" },
+          });
         }
       } catch {
         // Nothing was taken in; the next time the window gains focus tries again.
@@ -36,8 +41,6 @@ export function useReloadConfigOnFocus(): string | null {
     return () => {
       window.removeEventListener("focus", reload);
       document.removeEventListener("visibilitychange", reload);
-      clearTimeout(timer);
     };
   }, [queryClient]);
-  return notice;
 }

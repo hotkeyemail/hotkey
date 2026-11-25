@@ -157,6 +157,3 @@ export async function reloadConfig(queryClient: QueryClient): Promise<string | n
   }
   return names.length === 0 ? null : describeReload(names);
 }
-
-/** How long the "reloaded" message stays before it goes away on its own. */
-export const RELOADED_NOTICE_MILLISECONDS = 5000;

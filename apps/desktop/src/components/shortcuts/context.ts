@@ -18,7 +18,6 @@ export type Action = {
 export type Shortcuts = {
   config: Config;
   issues: string[];
-  pending: string[];
   save: (
     config: Config,
     baseline: Config,

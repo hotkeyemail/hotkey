@@ -440,3 +440,38 @@ test("account shortcuts work with single-key shortcuts disabled but stay out of 
     );
   }
 });
+
+describe("the dismiss default", () => {
+  test.each([
+    ["superhuman", "d"],
+    ["gmail", "d"],
+    ["outlook", "Mod+d"],
+  ] as const)("yields to a saved %s binding on the same key", (preset, key) => {
+    const saved = config();
+    saved.preset = preset;
+    expect(effectiveBindings(saved, "dismissToast")).toEqual([key]);
+
+    saved.overrides[preset].archive = [key];
+
+    expect(effectiveBindings(saved, "dismissToast")).toEqual([]);
+    expect(effectiveBindings(saved, "archive")).toEqual([key]);
+    expect(configurationIssues(saved)).toEqual([]);
+    expect(new Resolver().handle(key, list, saved).command).toBe("archive");
+  });
+
+  test("yields to a saved sequence that starts with its key", () => {
+    const saved = config();
+    saved.overrides.superhuman.archive = ["d d"];
+
+    expect(effectiveBindings(saved, "dismissToast")).toEqual([]);
+    expect(configurationIssues(saved)).toEqual([]);
+  });
+
+  test("keeps a key saved for it, so a real conflict is still reported", () => {
+    const saved = config();
+    saved.overrides.superhuman.dismissToast = ["d"];
+    saved.overrides.superhuman.archive = ["d"];
+
+    expect(configurationIssues(saved)).not.toEqual([]);
+  });
+});

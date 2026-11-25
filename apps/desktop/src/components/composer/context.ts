@@ -7,13 +7,9 @@ import type {
   ReplyMode,
 } from "../../lib/tauri/generated/bindings";
 
-/** A message just queued, followed by the send status until the person is done with it. */
-export type TrackedMessage = { accountId: number; queued: OutgoingMessage };
-
 export type ComposerState = {
   /** The message being written, or `null` when the composer has nothing open. */
   composer: ComposerSnapshot | null;
-  tracked: TrackedMessage | null;
 };
 
 /**
@@ -55,7 +51,6 @@ export type ComposerControls = {
   discard: () => Promise<string | null>;
   /** The message was queued: forget its text and follow its delivery. */
   completeSend: (queued: OutgoingMessage) => void;
-  stopTracking: () => void;
 };
 
 export const ControlsContext = createContext<ComposerControls | null>(null);

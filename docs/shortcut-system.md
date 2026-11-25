@@ -117,6 +117,11 @@ Verified against official product documentation during implementation:
   web preset with the Mac desktop preset on 2026-11-17. Existing explicit
   per-command overrides remain intact.
 
+Dismissing the newest notification is a Hotkey command with no upstream equivalent: D in the
+Superhuman and Gmail presets, Command+D in Outlook. It does not resolve in editable fields,
+dialogs or the composer, and a G then D sequence still goes to drafts. A key saved for another
+command takes precedence: Dismiss then has no default key in that preset until one is assigned.
+
 These are familiarity presets for supported workflows, not exact emulations.
 Hotkey adds Command/Ctrl+K command menu, Command/Ctrl+comma settings, ? help,
 focused arrows/Home/End, Escape to exit settings and Command/Ctrl+Enter for the

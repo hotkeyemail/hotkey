@@ -18,7 +18,6 @@ import { useAccountStatus } from "../accounts/hooks/use-account-status";
 import { useAccounts } from "../accounts/hooks/use-accounts";
 import { useViewedAccount } from "../accounts/hooks/use-viewed-account";
 import { useComposerControls } from "../composer/hooks/use-composer-controls";
-import { SendStatus } from "../composer/send-status";
 import { Dialogs } from "../dialogs";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 import { ConfigFileNotices } from "../settings/config-files";
@@ -31,6 +30,7 @@ import {
   SidebarStatusLine,
   type SidebarView,
 } from "../sidebar";
+import { AppToaster } from "./app-toaster";
 import { AttentionIndicator } from "./attention-indicator";
 import { useSetDownloadsPaused } from "./hooks/use-set-downloads-paused";
 import { useSyncNow } from "./hooks/use-sync-now";
@@ -184,8 +184,9 @@ export function AppShell() {
       </div>
       <Outlet />
       <Dialogs />
-      <SendStatus />
-      <ConfigFileNotices />
+      <AppToaster>
+        <ConfigFileNotices />
+      </AppToaster>
       {developerMetrics && <PerformanceMetrics />}
     </div>
   );

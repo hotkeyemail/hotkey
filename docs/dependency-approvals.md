@@ -715,3 +715,9 @@ already part of `async-imap`'s approved graph. `Cargo.lock` gained `async-imap 0
 `stop-token 0.7.0`, plus `async-compression 0.4.54`, `compression-codecs 0.4.49` and
 `compression-core 0.4.34`, which belong to the disabled `compress` feature. No existing version
 changed, and `async-std` is not in the crate's tree. `cargo tree` was run on Linux.
+
+## Lyra Kbd component — 2026-11-25
+
+The maintainer asked for toasts to show their keys with the `kbd` component. It is the same
+shadcn `base-lyra` source, recorded once in [UI attribution](../packages/ui/THIRD_PARTY.md),
+and adds no package.
