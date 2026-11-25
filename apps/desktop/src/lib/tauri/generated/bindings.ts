@@ -1427,7 +1427,15 @@ export type ShortcutCommandId = "exitSettings" | "listTop" | "toggleSidebar" | "
 /**  Opens the folder picker for the open message. */
 "moveToFolder" | 
 /**  Focuses the search box. */
-"search" | "next" | "previous" | "first" | "last" | "reply" | "replyAll" | "forward" | "star" | "archive" | "trash" | 
+"search" | "next" | "previous" | "first" | "last" | 
+/**  Starts or ends selecting several conversations; while it is on, moving extends the range. */
+"toggleSelect" | 
+/**  Moves to the next conversation and extends the selection to it. */
+"extendNext" | 
+/**  Moves to the previous conversation and extends the selection to it. */
+"extendPrevious" | 
+/**  Selects every loaded conversation of the list. */
+"selectAll" | "reply" | "replyAll" | "forward" | "star" | "archive" | "trash" | 
 /**  Reports the selected message as spam, or, in Spam, marks it as not spam. */
 "spam" | "toggleRead" | "markRead" | "markUnread" | "undo" | "syncNow" | 
 /**  Pauses background downloading, or resumes it. */

@@ -84,6 +84,14 @@ shortcut_commands! {
     Previous = "previous",
     First = "first",
     Last = "last",
+    /// Starts or ends selecting several conversations; while it is on, moving extends the range.
+    ToggleSelect = "toggleSelect",
+    /// Moves to the next conversation and extends the selection to it.
+    ExtendNext = "extendNext",
+    /// Moves to the previous conversation and extends the selection to it.
+    ExtendPrevious = "extendPrevious",
+    /// Selects every loaded conversation of the list.
+    SelectAll = "selectAll",
     Reply = "reply",
     ReplyAll = "replyAll",
     Forward = "forward",
