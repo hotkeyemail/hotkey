@@ -116,11 +116,9 @@ describe("empty query", () => {
 });
 
 describe("typed query", () => {
-  test("the account icon picker is discoverable by icon and color from mail and settings", () => {
+  test("account appearance is edited from Settings instead of command search", () => {
     for (const context of ["inbox", "list", "reader", "settings"] as const) {
-      expect(rank(context, "change account icon")[0]).toBe("changeAccountIcon");
-      expect(rank(context, "account color")[0]).toBe("changeAccountIcon");
-      expect(rank(context, "")).not.toContain("changeAccountIcon");
+      expect(rank(context, "change account icon")).toEqual([]);
     }
   });
 

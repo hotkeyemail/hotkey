@@ -40,8 +40,8 @@ type UiPreferences = {
   motion: boolean;
   setMotion: (value: boolean) => void;
   overlay: Overlay;
-  accountIconTarget: number | "choose" | null;
-  openAccountIconPicker: (target: number | "choose") => void;
+  accountIconTarget: number | null;
+  openAccountIconPicker: (target: number) => void;
   setOverlay: (overlay: Overlay) => void;
 };
 const Context = createContext<UiPreferences | null>(null);
@@ -57,7 +57,7 @@ export function UiPreferencesProvider({ children }: { children: ReactNode }) {
   const savePreferences = useSavePreferences();
   const [{ overlay, accountIconTarget }, setDialog] = useState<{
     overlay: Overlay;
-    accountIconTarget: number | "choose" | null;
+    accountIconTarget: number | null;
   }>({ overlay: null, accountIconTarget: null });
   const setOverlay = useCallback((overlay: Overlay) => {
     setDialog({ overlay, accountIconTarget: null });

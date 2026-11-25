@@ -6,11 +6,10 @@ import {
   CommandInput,
   CommandItem,
   CommandList,
-  CommandShortcut,
 } from "@hotkey/ui";
-import { ChevronLeftIcon } from "@hotkey/ui/icons";
+import { CheckIcon, ChevronLeftIcon } from "@hotkey/ui/icons";
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { type KeyboardEvent, useState } from "react";
 import {
   accountColorName,
   accountColors,
@@ -23,68 +22,109 @@ import { describeError } from "../../lib/error";
 import type { Account, AccountColor, AccountIcon } from "../../lib/tauri/generated/bindings";
 import { AccountMark } from "../account-mark";
 
-type Step =
-  | { kind: "account" }
-  | { kind: "icon"; accountId: number }
-  | { kind: "color"; accountId: number; icon: AccountIcon };
-
-type AccountIconMenuProps = {
-  accounts: readonly Account[];
-  target: number | "choose";
-  onBack: () => void;
-  onSaved: () => void;
+const gridColumns = 5;
+const arrowOffsets: Record<string, number | undefined> = {
+  ArrowLeft: -1,
+  ArrowRight: 1,
+  ArrowUp: -gridColumns,
+  ArrowDown: gridColumns,
 };
 
-export function AccountIconMenu({ accounts, target, onBack, onSaved }: AccountIconMenuProps) {
-  const [step, setStep] = useState<Step>(() =>
-    target === "choose" ? { kind: "account" } : { kind: "icon", accountId: target },
-  );
+type AccountIconMenuProps = {
+  account: Account | undefined;
+  onClose: () => void;
+};
+
+export function AccountIconMenu({ account, onClose }: AccountIconMenuProps) {
+  const [icon, setIcon] = useState<AccountIcon | null>(null);
+  const [active, setActive] = useState("");
+  const [query, setQuery] = useState("");
   const queryClient = useQueryClient();
   const save = useSaveAccountIcon();
-  const account =
-    step.kind === "account"
-      ? undefined
-      : accounts.find((candidate) => candidate.id === step.accountId);
 
-  function back() {
-    if (save.isPending) {
-      return;
-    }
-    save.reset();
-    if (step.kind === "color") {
-      setStep({ kind: "icon", accountId: step.accountId });
-    } else if (step.kind === "icon" && target === "choose") {
-      setStep({ kind: "account" });
-    } else {
-      onBack();
-    }
+  function changeStep(nextIcon: AccountIcon | null) {
+    setActive("");
+    setQuery("");
+    setIcon(nextIcon);
   }
 
-  function saveColor(account: Account, icon: AccountIcon, color: AccountColor) {
+  function back() {
     if (queryClient.isMutating({ mutationKey: accountIconSaveKey })) {
       return;
     }
-    save.mutate({ accountId: account.id, appearance: { icon, color } }, { onSuccess: onSaved });
+    save.reset();
+    if (icon === null) {
+      onClose();
+    } else {
+      changeStep(null);
+    }
   }
 
-  const label =
-    step.kind === "account"
-      ? "Choose an account"
-      : step.kind === "icon"
-        ? "Choose an icon"
-        : "Choose a color";
+  function saveColor(accountId: number, selectedIcon: AccountIcon, color: AccountColor) {
+    if (queryClient.isMutating({ mutationKey: accountIconSaveKey })) {
+      return;
+    }
+    save.mutate({ accountId, appearance: { icon: selectedIcon, color } }, { onSuccess: onClose });
+  }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) {
+      return;
+    }
+    if (event.key === "Escape") {
+      event.preventDefault();
+      back();
+      return;
+    }
+    const offset = arrowOffsets[event.key];
+    if (
+      offset === undefined ||
+      query !== "" ||
+      !(event.target instanceof HTMLInputElement) ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey
+    ) {
+      return;
+    }
+    event.preventDefault();
+    const tiles = [...event.currentTarget.querySelectorAll('[cmdk-item][aria-disabled="false"]')];
+    const index = tiles.findIndex((tile) => tile.getAttribute("data-value") === active);
+    const next = index < 0 ? tiles[0] : tiles[index + offset];
+    if (next) {
+      setActive(next.getAttribute("data-value") ?? "");
+      next.scrollIntoView({ block: "nearest" });
+    }
+  }
+
+  const label = icon === null ? "Choose an icon" : "Choose a color";
+  const choices = account
+    ? icon === null
+      ? accountIcons.map((choice) => ({
+          value: choice,
+          name: accountIconName(choice),
+          appearance: { ...account.appearance, icon: choice },
+          current: account.appearance.icon === choice,
+          select: () => changeStep(choice),
+        }))
+      : accountColors.map((choice) => ({
+          value: choice,
+          name: accountColorName(choice),
+          appearance: { ...account.appearance, icon, color: choice },
+          current: account.appearance.icon === icon && account.appearance.color === choice,
+          select: () => saveColor(account.id, icon, choice),
+        }))
+    : [];
 
   return (
     <Command
-      key={step.kind}
+      key={label}
       label={label}
       loop
-      onKeyDown={(event) => {
-        if (event.key === "Escape" && !event.nativeEvent.isComposing && event.keyCode !== 229) {
-          event.preventDefault();
-          back();
-        }
-      }}
+      value={active}
+      onValueChange={setActive}
+      onKeyDown={handleKeyDown}
     >
       <div className="palette-search">
         <Button
@@ -97,7 +137,7 @@ export function AccountIconMenu({ accounts, target, onBack, onSaved }: AccountIc
           }}
           onClick={back}
           disabled={save.isPending}
-          aria-label="Back"
+          aria-label={icon === null ? "Close picker" : "Back to icons"}
         >
           <ChevronLeftIcon />
         </Button>
@@ -107,6 +147,8 @@ export function AccountIconMenu({ accounts, target, onBack, onSaved }: AccountIc
           aria-label={label}
           placeholder={label}
           readOnly={save.isPending}
+          value={query}
+          onValueChange={setQuery}
         />
         <kbd>esc</kbd>
       </div>
@@ -120,72 +162,44 @@ export function AccountIconMenu({ accounts, target, onBack, onSaved }: AccountIc
           Saving account icon…
         </p>
       )}
-      <CommandList>
-        <CommandEmpty>
-          {step.kind === "account" || account ? "No matches." : "This account is unavailable."}
-        </CommandEmpty>
-        {step.kind === "account" &&
-          accounts.map((candidate) => (
-            <CommandItem
-              key={candidate.id}
-              value={String(candidate.id)}
-              keywords={[candidate.appearance.name]}
-              onSelect={() => setStep({ kind: "icon", accountId: candidate.id })}
-            >
-              <AccountMark
-                appearance={candidate.appearance}
-                providerLabel={candidate.providerLabel}
-                size={20}
-              />
-              {candidate.appearance.name}
-            </CommandItem>
-          ))}
-        {account && step.kind === "icon" && (
-          <CommandGroup heading={account.appearance.name}>
-            {accountIcons.map((icon) => (
+      <CommandList className="max-h-[320px]">
+        <CommandEmpty>{account ? "No matches." : "This account is unavailable."}</CommandEmpty>
+        {account && (
+          <CommandGroup
+            heading={
+              icon === null
+                ? account.appearance.name
+                : `${account.appearance.name} · ${accountIconName(icon)}`
+            }
+            className="account-picker-grid"
+            style={{ "--account-picker-columns": gridColumns } as React.CSSProperties}
+          >
+            {choices.map(({ value, name, appearance, current, select }) => (
               <CommandItem
-                key={icon}
-                value={icon}
-                keywords={[accountIconName(icon)]}
-                onSelect={() => setStep({ kind: "color", accountId: account.id, icon })}
-              >
-                <AccountMark
-                  appearance={{ ...account.appearance, icon }}
-                  providerLabel={account.providerLabel}
-                  size={20}
-                />
-                {accountIconName(icon)}
-                {account.appearance.icon === icon && <CommandShortcut>Current</CommandShortcut>}
-              </CommandItem>
-            ))}
-          </CommandGroup>
-        )}
-        {account && step.kind === "color" && (
-          <CommandGroup heading={`${account.appearance.name} · ${accountIconName(step.icon)}`}>
-            {accountColors.map((color) => (
-              <CommandItem
-                key={color}
-                value={color}
+                key={value}
+                value={value}
+                keywords={[name]}
                 disabled={save.isPending}
-                onSelect={() => saveColor(account, step.icon, color)}
+                onSelect={select}
+                aria-label={current ? `${name}, current` : name}
               >
                 <AccountMark
-                  appearance={{ ...account.appearance, icon: step.icon, color }}
+                  appearance={appearance}
                   providerLabel={account.providerLabel}
-                  size={20}
+                  size={22}
                 />
-                {accountColorName(color)}
-                {account.appearance.color === color && account.appearance.icon === step.icon && (
-                  <CommandShortcut>Current</CommandShortcut>
-                )}
+                <span>{name}</span>
+                {current && <CheckIcon className="account-picker-current" aria-hidden="true" />}
               </CommandItem>
             ))}
           </CommandGroup>
         )}
       </CommandList>
       <footer className="dialog-foot">
-        ↑ ↓ to navigate{" "}
-        <span>↵ to {step.kind === "color" ? "save" : "select"} · Esc to go back</span>
+        {query === "" ? "↑ ↓ ← →" : "↑ ↓"} to navigate
+        <span>
+          ↵ to {icon === null ? "select" : "save"} · Esc to {icon === null ? "close" : "go back"}
+        </span>
       </footer>
     </Command>
   );

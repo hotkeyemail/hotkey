@@ -2,7 +2,6 @@ import type { ActionId } from "../core";
 
 export const actionWeights: Record<ActionId, number> = {
   checkForUpdates: 10,
-  changeAccountIcon: 0,
   openDeveloperTools: 5,
   toggleSidebar: 20,
   exitSettings: 100,

@@ -143,9 +143,6 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
     if (!applicable(entry, executionContext)) {
       return "This command is not available in the current context.";
     }
-    if (id === "changeAccountIcon") {
-      return accounts.length > 0 ? undefined : "Connect an account to change its icon.";
-    }
     if (id === "checkForUpdates") {
       return undefined;
     }
@@ -197,10 +194,6 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
       return;
     }
     setNotice("");
-    if (id === "changeAccountIcon") {
-      ui.openAccountIconPicker("choose");
-      return;
-    }
     if (id === "checkForUpdates") {
       ui.setOverlay(null);
       void commands

@@ -1,6 +1,8 @@
 import { Dialog } from "@hotkey/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { accountIconSaveKey } from "../../lib/account-profile";
+import { useAccounts } from "../../lib/mail";
+import { AccountIconMenu } from "../accounts/icon-menu";
 import { ComposerDialog } from "../composer/dialog";
 import { useUiPreferences } from "../ui-preferences";
 import { CommandMenu } from "./command-menu";
@@ -14,6 +16,7 @@ const titles = {
 export function Dialogs() {
   const { overlay, accountIconTarget, setOverlay } = useUiPreferences();
   const queryClient = useQueryClient();
+  const { accounts } = useAccounts();
   if (overlay === "compose") {
     return <ComposerDialog />;
   }
@@ -39,7 +42,15 @@ export function Dialogs() {
         }
       }}
     >
-      {overlay === "commands" && <CommandMenu />}
+      {overlay === "commands" &&
+        (accountIconTarget === null ? (
+          <CommandMenu />
+        ) : (
+          <AccountIconMenu
+            account={accounts.find(({ id }) => id === accountIconTarget)}
+            onClose={() => setOverlay(null)}
+          />
+        ))}
       {overlay === "shortcuts" && <ShortcutHelp />}
     </Dialog>
   );

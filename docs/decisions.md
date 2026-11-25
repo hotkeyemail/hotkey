@@ -2539,9 +2539,8 @@ and the Labels page. Implemented in one pull request, in small commits.
   can be accepted with Continue and cannot be dismissed otherwise. Reconnecting an account
   that exists does not show it. Settings reuses the editor, with Cancel. The icon is chosen in
   a grid during connection setup. For existing accounts, the Settings icon tile
-  opens the command palette at icon selection for that account. The palette's “Change account
-  icon” command starts with account selection. Choosing an icon asks for its color, and choosing
-  the color applies both.
+  opens the command palette at icon selection for that account. The palette presents searchable
+  grids of icons and colors in sequence. Choosing the color applies both.
 - **Order** is the person's, stored as `position`, edited by drag and drop in Settings with a
   dependency-free sortable (grip handle, pointer drag, and Space, arrows, Space, Escape from
   the keyboard with announcements). It drives the selector, the status list and the account
