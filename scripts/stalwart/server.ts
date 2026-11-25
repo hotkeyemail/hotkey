@@ -89,7 +89,7 @@ async function generateCertificate(runDir: string): Promise<{ certificate: strin
     "-subj",
     "/CN=localhost",
     "-addext",
-    "subjectAltName=DNS:localhost,IP:127.0.0.1",
+    "subjectAltName=DNS:localhost",
   ]);
   return { certificate: readFileSync(certificatePath, "utf8"), key: readFileSync(keyPath, "utf8") };
 }
@@ -344,7 +344,7 @@ async function launch(paths: Layout): Promise<Endpoint> {
 
   const endpoint: Endpoint = {
     version: STALWART_VERSION,
-    host: "127.0.0.1",
+    host: "localhost",
     ports: PORTS,
     username: `${ACCOUNT}@${DOMAIN}`,
     password: accountPassword,
