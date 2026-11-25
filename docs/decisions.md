@@ -2538,7 +2538,7 @@ and the Labels page. Implemented in one pull request, in small commits.
 - **The dialog is enforced** after a new connection (onboarding and Settings): prefilled, it
   can be accepted with Continue and cannot be dismissed otherwise. Reconnecting an account
   that exists does not show it. Settings reuses the editor, with Cancel. The icon is chosen in
-  a filterable grid during connection setup. For existing accounts, the Settings icon tile
+  a grid during connection setup. For existing accounts, the Settings icon tile
   opens the command palette at icon selection for that account. The palette's “Change account
   icon” command starts with account selection. Choosing an icon asks for its color, and choosing
   the color applies both.
@@ -2613,9 +2613,9 @@ and the Labels page. Implemented in one pull request, in small commits.
 **Settings → Accounts**
 
 - Add account (`user-add`); per row the grip, a small square with the icon in its color (a
-  button: it opens a popover of icons, choosing one opens a second popover of colors anchored to
-  the same square, and choosing a color applies both), the name (edited in place with the
-  shadcn.io `Editable`), the address, a short status line, Connect, Reconnect or Disconnect, a
+  button that opens the palette's icon step for that account, followed by its color step), the
+  name (edited in place with the shadcn.io `Editable`), the address, a short status line,
+  Connect, Reconnect or Disconnect, a
   danger-variant Remove (`user-unfollow`) and a chevron that points left and turns down when
   open. The chevron opens only the provider, first connection time and the counts of mail
   received, sent and caught as spam by the provider's filter, from the new local `account_stats`
