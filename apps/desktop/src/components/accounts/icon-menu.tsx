@@ -9,13 +9,15 @@ import {
   CommandShortcut,
 } from "@hotkey/ui";
 import { ChevronLeftIcon } from "@hotkey/ui/icons";
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import {
   accountColorName,
   accountColors,
   accountIconName,
+  accountIconSaveKey,
   accountIcons,
-  useSetAccountAppearance,
+  useSaveAccountIcon,
 } from "../../lib/account-profile";
 import { describeError } from "../../lib/error";
 import type { Account, AccountColor, AccountIcon } from "../../lib/tauri/generated/bindings";
@@ -37,7 +39,8 @@ export function AccountIconMenu({ accounts, target, onBack, onSaved }: AccountIc
   const [step, setStep] = useState<Step>(() =>
     target === "choose" ? { kind: "account" } : { kind: "icon", accountId: target },
   );
-  const save = useSetAccountAppearance();
+  const queryClient = useQueryClient();
+  const save = useSaveAccountIcon();
   const account =
     step.kind === "account"
       ? undefined
@@ -58,17 +61,10 @@ export function AccountIconMenu({ accounts, target, onBack, onSaved }: AccountIc
   }
 
   function saveColor(account: Account, icon: AccountIcon, color: AccountColor) {
-    if (save.isPending) {
+    if (queryClient.isMutating({ mutationKey: accountIconSaveKey })) {
       return;
     }
-    if (account.appearance.icon === icon && account.appearance.color === color) {
-      onSaved();
-      return;
-    }
-    save.mutate(
-      { accountId: account.id, appearance: { ...account.appearance, icon, color } },
-      { onSuccess: onSaved },
-    );
+    save.mutate({ accountId: account.id, appearance: { icon, color } }, { onSuccess: onSaved });
   }
 
   const label =

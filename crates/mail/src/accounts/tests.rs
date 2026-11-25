@@ -1524,32 +1524,42 @@ async fn an_account_can_be_renamed_but_not_to_a_name_another_account_has() -> Te
     let second = harness
         .connect_new("subject-2", "two@example.invalid")
         .await?;
-    let appearance = |name: &str| {
-        crate::AccountAppearance::new(
-            name,
-            crate::AccountColor::Purple,
-            crate::AccountIcon::Rocket,
-        )
-    };
-
     harness
         .lifecycle
-        .set_appearance(first, &appearance("Side project")?)
+        .set_appearance(first, Some("Side project"), None, None)
+        .await?;
+    harness
+        .lifecycle
+        .set_appearance(
+            first,
+            None,
+            Some(crate::AccountColor::Purple),
+            Some(crate::AccountIcon::Rocket),
+        )
+        .await?;
+    assert_eq!(
+        presentation_of(&harness, first)?.appearance.name(),
+        "Side project"
+    );
+    harness
+        .lifecycle
+        .set_appearance(first, Some("Renamed project"), None, None)
         .await?;
     let taken = harness
         .lifecycle
-        .set_appearance(second, &appearance("side PROJECT")?)
+        .set_appearance(second, Some("renamed PROJECT"), None, None)
         .await;
 
     assert_eq!(taken, Err(LifecycleError::NameTaken));
     let stored = presentation_of(&harness, first)?;
-    assert_eq!(stored.appearance.name(), "Side project");
+    assert_eq!(stored.appearance.name(), "Renamed project");
+    assert_eq!(stored.appearance.icon(), crate::AccountIcon::Rocket);
     assert_eq!(stored.appearance.color(), crate::AccountColor::Purple);
     assert_eq!(presentation_of(&harness, second)?.appearance.name(), "Work");
     assert_eq!(
         harness
             .lifecycle
-            .set_appearance(AccountId(99), &appearance("Ghost")?)
+            .set_appearance(AccountId(99), Some("Ghost"), None, None)
             .await,
         Err(LifecycleError::UnknownAccount)
     );
@@ -1734,7 +1744,7 @@ async fn presentation_edits_preserve_current_credential_availability() -> TestRe
 
     harness
         .lifecycle
-        .set_appearance(id, &sample_appearance())
+        .set_appearance(id, Some("Updated"), None, None)
         .await?;
     harness.lifecycle.reorder(&[id]).await?;
     assert_eq!(

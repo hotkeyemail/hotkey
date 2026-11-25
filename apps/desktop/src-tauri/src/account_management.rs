@@ -135,9 +135,9 @@ impl From<&MailAppearance> for AccountAppearance {
 #[derive(Deserialize, Type)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AccountAppearanceRequest {
-    name: String,
-    color: AccountColor,
-    icon: AccountIcon,
+    name: Option<String>,
+    color: Option<AccountColor>,
+    icon: Option<AccountIcon>,
 }
 
 #[derive(Serialize, Type)]
@@ -425,7 +425,7 @@ pub async fn remove_account(
     Ok(mail.accounts().remove(AccountId(account_id)).await?.into())
 }
 
-/// Replaces an account's name, color and icon.
+/// Updates the supplied parts of an account's appearance.
 #[tauri::command]
 #[specta::specta]
 pub async fn set_account_appearance(
@@ -433,14 +433,13 @@ pub async fn set_account_appearance(
     appearance: AccountAppearanceRequest,
     mail: State<'_, Arc<MailRuntime>>,
 ) -> Result<(), AccountError> {
-    let appearance = MailAppearance::new(
-        &appearance.name,
-        appearance.color.into(),
-        appearance.icon.into(),
-    )
-    .map_err(|_| AccountError::NameInvalid)?;
     mail.accounts()
-        .set_appearance(AccountId(account_id), &appearance)
+        .set_appearance(
+            AccountId(account_id),
+            appearance.name.as_deref(),
+            appearance.color.map(Into::into),
+            appearance.icon.map(Into::into),
+        )
         .await?;
     Ok(())
 }

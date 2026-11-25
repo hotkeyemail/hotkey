@@ -128,7 +128,7 @@ function AccountCard({ account, status, standing, handle }: AccountCardProps) {
       return;
     }
     save.mutate(
-      { accountId: account.id, appearance: { ...account.appearance, name: trimmed } },
+      { accountId: account.id, appearance: { name: trimmed } },
       { onError: () => setDraft(name) },
     );
   }
