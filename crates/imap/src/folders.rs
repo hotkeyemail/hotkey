@@ -130,12 +130,65 @@ fn select(mut listed: Vec<ListedFolder>, subscribed: &HashSet<String>) -> Vec<Re
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use std::collections::HashSet;
 
+    use async_imap::Client;
     use hotkey_engine::Role;
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, DuplexStream};
 
-    use super::{ListedFolder, select};
+    use super::{ListedFolder, discover, select};
+
+    async fn scripted_server(stream: DuplexStream) -> Vec<String> {
+        let mut stream = BufReader::new(stream);
+        let mut commands = Vec::new();
+        let mut line = String::new();
+        while stream.read_line(&mut line).await.unwrap() > 0 {
+            let (tag, command) = line.trim_end().split_once(' ').unwrap();
+            let untagged = match command.split(' ').next().unwrap() {
+                "CAPABILITY" => "* CAPABILITY IMAP4rev1 LIST-EXTENDED SPECIAL-USE\r\n",
+                "LIST" => concat!(
+                    "* LIST () \"/\" INBOX\r\n",
+                    "* LIST () \"/\" Work\r\n",
+                    "* LIST (\\Sent) \"/\" Outgoing\r\n",
+                ),
+                "LSUB" => "* LSUB (\\Noselect) \"/\" Work\r\n",
+                _ => "",
+            };
+            let reply = format!("{untagged}{tag} OK done\r\n");
+            stream.write_all(reply.as_bytes()).await.unwrap();
+            commands.push(command.to_owned());
+            line.clear();
+        }
+        commands
+    }
+
+    #[tokio::test]
+    async fn takes_selectability_from_list_and_asks_for_special_use() {
+        let (client, server) = tokio::io::duplex(4096);
+        let server = tokio::spawn(scripted_server(server));
+        let mut session = Client::new(client)
+            .login("alice", "synthetic-password")
+            .await
+            .map_err(|(error, _)| error)
+            .unwrap();
+
+        let mailboxes = discover(&mut session).await.unwrap();
+        drop(session);
+
+        let references: Vec<_> = mailboxes
+            .iter()
+            .map(|mailbox| mailbox.reference.as_str())
+            .collect();
+        assert_eq!(references, ["INBOX", "Outgoing", "Work"]);
+        assert!(
+            server
+                .await
+                .unwrap()
+                .contains(&"LIST \"\" \"*\" RETURN (SPECIAL-USE)".to_owned())
+        );
+    }
 
     fn folder(wire_name: &str, special_use: Option<Role>) -> ListedFolder {
         ListedFolder {
