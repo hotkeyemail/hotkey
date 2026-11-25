@@ -26,6 +26,7 @@ import {
   type MailCoverage,
   type Message,
   type OrganizeThreadOutcome,
+  type OrganizeThreadsOutcome,
   type PagePosition,
 } from "../tauri/generated/bindings";
 import { readCommand } from "../tauri/result";
@@ -334,6 +335,33 @@ export function organizeThreadMutation(
         queryClient.invalidateQueries({ queryKey: mailKeys.unified }),
       ]),
   };
+}
+
+export type OrganizeThreadsRequest = {
+  threads: { accountId: number; threadId: number }[];
+  change: Change;
+};
+
+export function organizeThreadsMutation(
+  queryClient: QueryClient,
+): MutationOptions<OrganizeThreadsOutcome, Error, OrganizeThreadsRequest> {
+  return {
+    mutationFn: (request) => readCommand(commands.organizeThreads(request), describeCommandError),
+    scope: organizeMutationScope,
+    onSettled: (_outcome, _error, request) =>
+      Promise.all([
+        ...[...new Set(request.threads.map((thread) => thread.accountId))].map((accountId) =>
+          queryClient.invalidateQueries({ queryKey: mailKeys.account(accountId) }),
+        ),
+        queryClient.invalidateQueries({ queryKey: mailKeys.unified }),
+      ]),
+  };
+}
+
+/** One change applied to several conversations, recorded as a single undoable batch. */
+export function useOrganizeThreads() {
+  const queryClient = useQueryClient();
+  return useMutation(organizeThreadsMutation(queryClient));
 }
 
 /** Archive, trash, read, star and label changes applied to a whole conversation. */
