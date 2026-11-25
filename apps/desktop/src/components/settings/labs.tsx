@@ -1,8 +1,8 @@
 import { Toggle } from "@hotkey/ui";
 import { TerminalIcon as Terminal } from "@hotkey/ui/icons";
-import { DeveloperTools } from "../developer-tools";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
-import { SyncInspector } from "../sync-inspector";
+import { DeveloperTools } from "./developer-tools";
+import { SyncInspector } from "./sync-inspector";
 
 export function LabsSettings() {
   const app = useUiPreferences();

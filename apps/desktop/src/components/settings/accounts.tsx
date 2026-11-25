@@ -23,9 +23,9 @@ import { describeError } from "../../lib/error";
 import { useAccountStatus, useAccounts, useConnectAccount } from "../../lib/mail";
 import { type SortableHandleProps, useSortableList } from "../../lib/sortable";
 import type { Account, AccountStatus } from "../../lib/tauri/generated/bindings";
-import { AccountMark } from "../account-mark";
 import { AccountStatusText } from "../accounts/status-text";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
+import { AccountMark } from "../shell/account-mark";
 import { useAccountStandings } from "../sidebar/hooks/use-standings";
 import { type AccountAction, AccountActionDialog } from "./remove-account";
 

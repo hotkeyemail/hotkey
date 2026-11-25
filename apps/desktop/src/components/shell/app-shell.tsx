@@ -10,21 +10,27 @@ import { PencilIcon as Pencil } from "@hotkey/ui/icons";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Outlet, useLocation } from "@tanstack/react-router";
 import { type CSSProperties, useEffect, useRef, useState } from "react";
-import { resolveScope, showsMergedInbox } from "../lib/account-scope";
-import { useAccountStatus, useAccounts } from "../lib/mail";
-import { appInfoQuery } from "../lib/preferences";
-import { isFirstSync, syncSnapshotQuery, useSetDownloadsPaused, useSyncNow } from "../lib/sync";
-import { resolveAccountId, useViewedAccount } from "../lib/viewed-account";
+import { resolveScope, showsMergedInbox } from "../../lib/account-scope";
+import { useAccountStatus, useAccounts } from "../../lib/mail";
+import { appInfoQuery } from "../../lib/preferences";
+import { isFirstSync, syncSnapshotQuery, useSetDownloadsPaused, useSyncNow } from "../../lib/sync";
+import { resolveAccountId, useViewedAccount } from "../../lib/viewed-account";
+import { useComposerControls } from "../composer/hooks/use-composer-controls";
+import { SendStatus } from "../composer/send-status";
+import { Dialogs } from "../dialogs";
+import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
+import { ConfigFileNotices } from "../settings/config-files";
+import { PerformanceMetrics } from "../settings/performance-metrics";
+import { UpdateIndicator } from "../settings/updates";
+import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
+import {
+  AccountSelector,
+  SidebarNavigation,
+  SidebarStatusLine,
+  type SidebarView,
+} from "../sidebar";
 import { AttentionIndicator } from "./attention-indicator";
-import { useComposerControls } from "./composer/hooks/use-composer-controls";
-import { SendStatus } from "./composer/send-status";
-import { ConfigFileNotices } from "./config-files";
-import { Dialogs } from "./dialogs";
-import { PerformanceMetrics } from "./performance-metrics";
-import { useUiPreferences } from "./preferences/hooks/use-ui-preferences";
 import { ResizeHandle } from "./resize-handle";
-import { useShortcuts } from "./shortcuts/hooks/use-shortcuts";
-import { AccountSelector, SidebarNavigation, SidebarStatusLine, type SidebarView } from "./sidebar";
 import {
   clampSidebarWidth,
   DEFAULT_SIDEBAR_WIDTH,
@@ -33,7 +39,6 @@ import {
   SidebarSettingsLink,
   SidebarToggle,
 } from "./sidebar-controls";
-import { UpdateIndicator } from "./updates";
 
 const Route = getRouteApi("/_app");
 

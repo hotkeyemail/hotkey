@@ -15,9 +15,9 @@ import {
   undoWindowPresets,
 } from "../../lib/preferences";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
-import { UpdateSettings } from "../updates";
 import { DesktopIntegrationSettings } from "./desktop-integration";
 import { SecondsSelect } from "./seconds-select";
+import { UpdateSettings } from "./updates";
 
 const AppRoute = getRouteApi("/_app");
 const Route = getRouteApi("/_app/settings");

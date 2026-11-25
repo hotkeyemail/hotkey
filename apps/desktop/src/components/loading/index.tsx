@@ -1,5 +1,5 @@
 import { Spinner } from "@hotkey/ui";
-import { RouteState } from "../route-state";
+import { RouteState } from "../shell/route-state";
 
 export function LoadingBoundary() {
   return (

@@ -24,9 +24,9 @@ import { readViewedAccount, resolveAccountId } from "../../lib/viewed-account";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 import {
   type ComposerControls,
-  type TrackedMessage,
   ControlsContext,
   StateContext,
+  type TrackedMessage,
 } from "./context";
 
 const appRoute = getRouteApi("/_app");

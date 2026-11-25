@@ -18,7 +18,7 @@ import {
 } from "../../lib/folder-actions";
 import type { FolderNode } from "../../lib/folders";
 import type { Account } from "../../lib/tauri/generated/bindings";
-import { AccountMark } from "../account-mark";
+import { AccountMark } from "../shell/account-mark";
 
 type FolderNameDialogProps =
   | {

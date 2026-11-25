@@ -5,9 +5,9 @@ import {
   describeConfigFile,
   useReloadConfigOnFocus,
   useResetConfigFile,
-} from "../lib/config-files";
-import { preferencesQuery } from "../lib/preferences";
-import { shortcutConfigQuery } from "../lib/shortcuts/storage";
+} from "../../lib/config-files";
+import { preferencesQuery } from "../../lib/preferences";
+import { shortcutConfigQuery } from "../../lib/shortcuts/storage";
 
 /**
  * Messages about the files a person edits by hand, in the shell so they show on every

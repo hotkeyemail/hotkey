@@ -12,7 +12,7 @@ import { useRouter } from "@tanstack/react-router";
 import { type AccountScope, navigateAccountScope } from "../../lib/account-scope";
 import { accountCommandIds } from "../../lib/shortcuts/core";
 import type { Account } from "../../lib/tauri/generated/bindings";
-import { AccountMark } from "../account-mark";
+import { AccountMark } from "../shell/account-mark";
 import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
 
 const ALL = "all";

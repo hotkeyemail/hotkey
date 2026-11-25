@@ -10,9 +10,9 @@ import {
 import { RefreshCwIcon } from "@hotkey/ui/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { commands } from "../lib/tauri/generated/bindings";
-import { UPDATE_UNAVAILABLE, updateChannelQuery, updateQuery } from "../lib/updater";
-import { useUiPreferences } from "./preferences/hooks/use-ui-preferences";
+import { commands } from "../../lib/tauri/generated/bindings";
+import { UPDATE_UNAVAILABLE, updateChannelQuery, updateQuery } from "../../lib/updater";
+import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 
 export function UpdateStatus() {
   const status = useQuery(updateQuery);

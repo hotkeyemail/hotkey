@@ -6,7 +6,7 @@ import {
   describeAttention,
   firstAccountNeedingAttention,
   totalAttention,
-} from "../lib/attention";
+} from "../../lib/attention";
 
 /**
  * A persistent notice, in the shell so it shows on every screen, while organizing changes or

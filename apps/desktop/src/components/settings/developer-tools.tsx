@@ -1,7 +1,7 @@
 import { Button } from "@hotkey/ui";
 import { useEffect, useRef, useState } from "react";
-import { describeDeveloperError, describeTransportError } from "../lib/error";
-import { commands } from "../lib/tauri/generated/bindings";
+import { describeDeveloperError, describeTransportError } from "../../lib/error";
+import { commands } from "../../lib/tauri/generated/bindings";
 
 export function DeveloperTools() {
   const [toolsNotice, setToolsNotice] = useState("");

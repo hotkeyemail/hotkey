@@ -59,7 +59,7 @@ import type {
 } from "../../lib/tauri/generated/bindings";
 import { useComposerControls } from "../composer/hooks/use-composer-controls";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
-import { ResizeHandle } from "../resize-handle";
+import { ResizeHandle } from "../shell/resize-handle";
 import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
 import { useMarkReadOnOpen } from "./hooks/use-mark-read-on-open";
 import { usePrefetchSenderLogos } from "./hooks/use-prefetch-sender-logos";

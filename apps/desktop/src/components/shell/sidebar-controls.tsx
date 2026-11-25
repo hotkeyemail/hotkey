@@ -1,7 +1,7 @@
 import { Button, buttonVariants } from "@hotkey/ui";
 import { SettingsIcon, SideBarIcon, SidebarUnfoldIcon } from "@hotkey/ui/icons";
 import { Link } from "@tanstack/react-router";
-import { useShortcuts } from "./shortcuts/hooks/use-shortcuts";
+import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
 
 export const MIN_SIDEBAR_WIDTH = 164;
 export const DEFAULT_SIDEBAR_WIDTH = 202;

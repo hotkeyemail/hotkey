@@ -1,7 +1,7 @@
 import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
-import { AppShell } from "../components/app-shell";
 import { ComposerProvider } from "../components/composer/provider";
+import { AppShell } from "../components/shell/app-shell";
 import { ShortcutsProvider } from "../components/shortcuts/provider";
 import { type UnifiedRole, unifiedFromParam } from "../lib/conversations";
 import { notificationSearch, observeNotificationOpened } from "../lib/desktop-integration";

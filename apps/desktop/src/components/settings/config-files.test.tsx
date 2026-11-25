@@ -8,18 +8,18 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { renderToStaticMarkup } from "react-dom/server";
-import { preferencesQuery } from "../lib/preferences";
-import { createQueryClient } from "../lib/query";
-import { defaults } from "../lib/shortcuts/core";
-import { shortcutConfigQuery } from "../lib/shortcuts/storage";
+import { preferencesQuery } from "../../lib/preferences";
+import { createQueryClient } from "../../lib/query";
+import { defaults } from "../../lib/shortcuts/core";
+import { shortcutConfigQuery } from "../../lib/shortcuts/storage";
 import type {
   ConfigFileStatus_Serialize as ConfigFileStatus,
   PreferencesState_Serialize as PreferencesState,
   ShortcutsState_Serialize as ShortcutsState,
-} from "../lib/tauri/generated/bindings";
+} from "../../lib/tauri/generated/bindings";
+import { OnboardingLayout } from "../onboarding/layout";
+import { ShortcutsStep } from "../onboarding/shortcuts";
 import { ConfigFileNotices } from "./config-files";
-import { OnboardingLayout } from "./onboarding/layout";
-import { ShortcutsStep } from "./onboarding/shortcuts";
 
 const healthy = (path: string): ConfigFileStatus => ({ path, problem: null, ignoredKeys: [] });
 

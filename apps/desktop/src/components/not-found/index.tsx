@@ -1,7 +1,7 @@
 import { Button } from "@hotkey/ui";
 import { FolderIcon } from "@hotkey/ui/icons";
 import { Link } from "@tanstack/react-router";
-import { RouteState } from "../route-state";
+import { RouteState } from "../shell/route-state";
 
 export function NotFoundBoundary() {
   return (

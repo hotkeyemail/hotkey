@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { type IpcSnapshot, ipcMeasurements, percentile } from "../lib/diagnostics";
+import { type IpcSnapshot, ipcMeasurements, percentile } from "../../lib/diagnostics";
 
 /** A fixed 60-second UI history or the latest 120 IPC completions. */
 function TimingGraph({
