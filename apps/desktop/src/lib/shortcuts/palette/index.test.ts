@@ -116,6 +116,14 @@ describe("empty query", () => {
 });
 
 describe("typed query", () => {
+  test("the account icon picker is discoverable by icon and color from mail and settings", () => {
+    for (const context of ["inbox", "list", "reader", "settings"] as const) {
+      expect(rank(context, "change account icon")[0]).toBe("changeAccountIcon");
+      expect(rank(context, "account color")[0]).toBe("changeAccountIcon");
+      expect(rank(context, "")).not.toContain("changeAccountIcon");
+    }
+  });
+
   test("movement between messages is found by typing", () => {
     for (const context of ["inbox", "list", "reader"] as const) {
       expect(rank(context, "next message")).toEqual(["next"]);

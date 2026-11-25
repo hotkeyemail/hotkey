@@ -1,5 +1,12 @@
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { createContext, type ReactNode, useContext, useLayoutEffect, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useLayoutEffect,
+  useState,
+} from "react";
 import { describeError } from "../lib/error";
 import {
   appInfoQuery,
@@ -33,6 +40,8 @@ type UiPreferences = {
   motion: boolean;
   setMotion: (value: boolean) => void;
   overlay: Overlay;
+  accountIconTarget: number | "choose" | null;
+  openAccountIconPicker: (target: number | "choose") => void;
   setOverlay: (overlay: Overlay) => void;
 };
 const Context = createContext<UiPreferences | null>(null);
@@ -46,7 +55,13 @@ export function UiPreferencesProvider({ children }: { children: ReactNode }) {
   const { data: stored } = useSuspenseQuery(preferencesQuery);
   const { data: appInfo } = useSuspenseQuery(appInfoQuery);
   const savePreferences = useSavePreferences();
-  const [overlay, setOverlay] = useState<Overlay>(null);
+  const [{ overlay, accountIconTarget }, setDialog] = useState<{
+    overlay: Overlay;
+    accountIconTarget: number | "choose" | null;
+  }>({ overlay: null, accountIconTarget: null });
+  const setOverlay = useCallback((overlay: Overlay) => {
+    setDialog({ overlay, accountIconTarget: null });
+  }, []);
   const preferences = stored.values;
 
   useLayoutEffect(() => {
@@ -78,7 +93,10 @@ export function UiPreferencesProvider({ children }: { children: ReactNode }) {
         motion: preferences.animations,
         setMotion: (animations) => update({ animations }),
         overlay,
+        accountIconTarget,
         setOverlay,
+        openAccountIconPicker: (accountIconTarget) =>
+          setDialog({ overlay: "commands", accountIconTarget }),
       }}
     >
       {children}

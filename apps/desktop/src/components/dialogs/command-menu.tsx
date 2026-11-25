@@ -52,6 +52,7 @@ import {
   type CommandId,
 } from "../../lib/shortcuts/core";
 import { rankItems } from "../../lib/shortcuts/palette";
+import { AccountIconMenu } from "../accounts/icon-menu";
 import { useShortcuts } from "../shortcuts/provider";
 import { folderLook, iconStyle } from "../sidebar/folder-icons";
 import { useUiPreferences } from "../ui-preferences";
@@ -59,6 +60,7 @@ import { useUiPreferences } from "../ui-preferences";
 // Exhaustive so new actions must choose a recognizable icon instead of a fallback.
 const actionIcons: Record<ActionId, ComponentType<IconProps>> = {
   checkForUpdates: RefreshCwIcon,
+  changeAccountIcon: UserRoundIcon,
   toggleSidebar: SideBarIcon,
   exitSettings: ChevronLeftIcon,
   listTop: ChevronUpIcon,
@@ -144,7 +146,7 @@ export function CommandMenu() {
   const [query, setQuery] = useState("");
   const folders = useFolderResults(query);
   const navigate = useNavigate();
-  const { setOverlay } = useUiPreferences();
+  const { accountIconTarget, setOverlay } = useUiPreferences();
   const debugBuild = useDebugBuild();
   // Developer tools exist only in debug builds, so release builds do not offer them.
   const { accounts } = useAccounts();
@@ -174,6 +176,16 @@ export function CommandMenu() {
       (debugBuild || action.id !== "openDeveloperTools") &&
       (accountNumberOf(action.id as CommandId) === undefined || action.id in accountTitles),
   });
+  if (accountIconTarget !== null) {
+    return (
+      <AccountIconMenu
+        accounts={accounts}
+        target={accountIconTarget}
+        onBack={() => setOverlay(accountIconTarget === "choose" ? "commands" : null)}
+        onSaved={() => setOverlay(null)}
+      />
+    );
+  }
   return (
     <Command label="Find a command" loop shouldFilter={false}>
       <div className="palette-search">

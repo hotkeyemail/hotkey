@@ -23,7 +23,7 @@ import { describeError } from "../../lib/error";
 import { useAccountStatus, useAccounts, useConnectAccount } from "../../lib/mail";
 import { type SortableHandleProps, useSortableList } from "../../lib/sortable";
 import type { Account, AccountStatus } from "../../lib/tauri/generated/bindings";
-import { AccountIconPicker } from "../accounts/icon-picker";
+import { AccountMark } from "../account-mark";
 import { AccountStatusText } from "../accounts/status-text";
 import { useAccountStandings } from "../sidebar/use-standings";
 import { useUiPreferences } from "../ui-preferences";
@@ -99,6 +99,7 @@ function AccountCard({ account, status, standing, handle }: AccountCardProps) {
   const navigate = Route.useNavigate();
   const connect = useConnectAccount();
   const save = useSetAccountAppearance();
+  const { openAccountIconPicker } = useUiPreferences();
   const pending = connect.isPending;
   const connected = status.authentication === "authenticated";
   const needsReconnect = status.authentication === "reconnectRequired" || status.syncFailed;
@@ -145,18 +146,19 @@ function AccountCard({ account, status, standing, handle }: AccountCardProps) {
           >
             <GripIcon size={14} />
           </button>
-          <AccountIconPicker
-            appearance={account.appearance}
-            providerLabel={account.providerLabel}
-            label={`Change the icon of ${name}`}
+          <button
+            type="button"
+            className="account-tile"
+            aria-label={`Change the icon of ${name}`}
             disabled={save.isPending}
-            onChange={(change) =>
-              save.mutate({
-                accountId: account.id,
-                appearance: { ...account.appearance, ...change },
-              })
-            }
-          />
+            onClick={() => openAccountIconPicker(account.id)}
+          >
+            <AccountMark
+              appearance={account.appearance}
+              providerLabel={account.providerLabel}
+              size={16}
+            />
+          </button>
           <span className="account-identity-text">
             <Editable
               value={draft}
