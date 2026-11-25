@@ -1,5 +1,5 @@
 import { Button } from "@hotkey/ui";
-import { keepPreviousData, useQueries, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { resolveScope } from "../../lib/account-scope";
@@ -43,7 +43,7 @@ import {
 import { useAccounts, useOrganizeMessage } from "../../lib/mail";
 import { mailboxesQuery, unifiedTitle, viewTitle } from "../../lib/mailboxes";
 import { motionAllowed } from "../../lib/motion";
-import { useLastChange } from "../../lib/organize-undo";
+import { readLastChange, settleUndo, useLastChange } from "../../lib/organize-undo";
 import { type Arrival, chosen, neighbourhood, readerTarget } from "../../lib/reader-swap";
 import { searchQuery, unifiedSearchQuery } from "../../lib/search";
 import type { CommandId } from "../../lib/shortcuts/core";
@@ -273,8 +273,6 @@ function Inbox({
   const loadError = inbox.isError && !loadedListing ? describeError(inbox.error) : "";
   // Conversations are selected by thread and account, which stay the same while a newer
   // message moves a conversation's row.
-  // Searching or filtering shows different conversations, so it ends select mode; the view
-  // is part of the state, and a state of another view reads as nothing selected.
   const viewKey = `${searchText ?? ""}/${unreadOnly}`;
   const [selection, setSelection] = useState<{
     key: string | null;
@@ -429,6 +427,7 @@ function Inbox({
   // Only the latest recorded change can be undone, and undoing it is not itself undoable.
   // Held in the query cache, not here, so it survives switching mailbox or account.
   const { lastChange, setLastChange } = useLastChange();
+  const queryClient = useQueryClient();
   // What the reader says when nothing is open, from the state of the list and the sync.
   let readerEmptyMessage = "Choose a conversation from the list to read it.";
   if (entries.length === 0) {
@@ -495,7 +494,6 @@ function Inbox({
         mailboxes.find((item) => item.id === mailboxId)?.kind.kind === "category",
       folder !== undefined && mailboxId === undefined,
     );
-    // Moving to a label leaves the Inbox, Spam and Trash, whichever of them is on screen.
     return (
       viewedFolder !== false &&
       ((change.kind === "move" && change.folder !== viewedFolder) ||
@@ -503,7 +501,6 @@ function Inbox({
     );
   }
 
-  // One change for every selected conversation, recorded as a single undoable batch.
   async function organizeSelection(change: Change, summary: string): Promise<boolean> {
     const snapshot = selection;
     setActionError("");
@@ -540,7 +537,6 @@ function Inbox({
     const removed = leavesView(change) ? chosenKeys.filter((key) => !failedKeys.has(key)) : [];
     const landing =
       removed.length > 0 ? (landingAfterRemoval(entryKeys, removed) ?? null) : cursorKey;
-    // A row chosen, a clear or a new search while the batch ran is the person's latest intent.
     setSelection((previous) =>
       previous === snapshot
         ? { key: landing, arrival: chosen, list: collapsed(landing), view: viewKey }
@@ -573,7 +569,6 @@ function Inbox({
       setLastChange({ summary, undo: outcome.undo, threadKey: selected.key });
     }
     const landing = outcome.kind === "recorded" && leavesView(change) ? neighbor?.key : undefined;
-    // Select mode ends with the action, as it does for a batch, unless the person has moved on.
     setSelection((previous) => {
       if (previous !== snapshot) {
         return previous;
@@ -591,7 +586,6 @@ function Inbox({
       return;
     }
     setActionError("");
-    // Every request is tried: one the engine refuses must not keep the others from being undone.
     const remaining: typeof lastChange.undo = [];
     let firstError: unknown;
     for (const request of lastChange.undo) {
@@ -606,6 +600,12 @@ function Inbox({
       setActionError(
         `${remaining.length} of ${lastChange.undo.length} changes could not be undone. ${describeError(firstError)}`,
       );
+    }
+    const settlement = settleUndo(lastChange, readLastChange(queryClient), remaining.length);
+    if (settlement === "superseded") {
+      return;
+    }
+    if (settlement === "retry") {
       // What was not undone can still be tried again.
       setLastChange({ ...lastChange, undo: remaining });
       return;

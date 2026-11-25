@@ -358,7 +358,6 @@ export function organizeThreadsMutation(
   };
 }
 
-/** One change applied to several conversations, recorded as a single undoable batch. */
 export function useOrganizeThreads() {
   const queryClient = useQueryClient();
   return useMutation(organizeThreadsMutation(queryClient));

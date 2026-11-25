@@ -1,9 +1,3 @@
-/**
- * Which conversations of a list are selected, apart from the cursor row the reader shows.
- *
- * `picked` is `null` outside select mode, where the cursor row alone is selected. The anchor is
- * the row a range grows from; outside select mode it follows the cursor.
- */
 export type ListSelection = {
   anchor: string | null;
   picked: ReadonlySet<string> | null;
@@ -19,7 +13,6 @@ export function isSelecting(selection: ListSelection): boolean {
   return selection.picked !== null;
 }
 
-/** The selected keys in list order. Rows that left the list are not selected any more. */
 export function selectedKeys(
   selection: ListSelection,
   order: readonly string[],
@@ -41,7 +34,6 @@ function between(order: readonly string[], from: string, to: string): Set<string
   return new Set(order.slice(Math.min(start, end), Math.max(start, end) + 1));
 }
 
-/** Starts select mode on the cursor row, or leaves it. */
 export function toggleMode(selection: ListSelection, cursor: string | undefined): ListSelection {
   if (isSelecting(selection) || cursor === undefined) {
     return collapsed(cursor ?? null);
@@ -49,15 +41,10 @@ export function toggleMode(selection: ListSelection, cursor: string | undefined)
   return { anchor: cursor, picked: new Set([cursor]) };
 }
 
-/**
- * What a row taking focus does to the selection. Moving the cursor focuses its row in the same
- * key press that extended a range, so focus keeps a range and only a plain focus collapses.
- */
 export function afterFocus(selection: ListSelection, key: string): ListSelection {
   return isSelecting(selection) ? selection : collapsed(key);
 }
 
-/** Selects the range from the anchor to `target`, replacing the rest of the selection. */
 export function extendTo(
   selection: ListSelection,
   order: readonly string[],
@@ -70,7 +57,6 @@ export function extendTo(
   return { anchor, picked: between(order, anchor, target) };
 }
 
-/** Adds the row to the selection, or removes it, and makes it the anchor. */
 export function toggleKey(
   selection: ListSelection,
   order: readonly string[],
@@ -92,10 +78,6 @@ export function selectAll(
   return { anchor: selection.anchor ?? cursor ?? order[0] ?? null, picked: new Set(order) };
 }
 
-/**
- * The row to continue from once `removed` rows leave the list: the one below the selection, or
- * the one above when nothing is below.
- */
 export function landingAfterRemoval(
   order: readonly string[],
   removed: readonly string[],
@@ -112,10 +94,6 @@ export function landingAfterRemoval(
   );
 }
 
-/**
- * Whether every selected conversation already has the state, so a toggle flips them all back
- * instead of setting the state on the ones that lack it.
- */
 export function allHave(states: readonly boolean[]): boolean {
   return states.length > 0 && states.every(Boolean);
 }

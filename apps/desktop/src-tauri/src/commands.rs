@@ -169,7 +169,6 @@ pub enum CommandError {
     InvalidPage,
     /// A search request outside the accepted limits.
     InvalidSearch,
-    /// A batch change that is empty, too large or not a change a batch can carry.
     InvalidBatch,
     UnknownAccount,
     ReadUnavailable,

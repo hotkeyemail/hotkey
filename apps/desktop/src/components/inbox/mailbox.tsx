@@ -30,11 +30,8 @@ type MailboxProps = {
   account: { label: string } | undefined;
   /** One row per conversation. */
   entries: ListEntry[];
-  /** The row the keyboard cursor and the reader are on. */
   selected: ListEntry | undefined;
-  /** Every selected row. Only the cursor row unless select mode is on. */
   selectedKeys: ReadonlySet<string>;
-  /** Select mode is on, with this many rows selected. */
   selecting: boolean;
   /** Names the account of a row. Given only where rows of several accounts are mixed. */
   accountLabelFor?: (accountId: number) => string | undefined;
@@ -62,9 +59,7 @@ type MailboxProps = {
   loadOlder: (() => void) | undefined;
   /** Adds the next page of older search results to the list. */
   showMoreResults: () => void;
-  /** A row took focus: the cursor moves to it without changing the selected rows. */
   focusRow: (key: string) => void;
-  /** A row was chosen with the pointer or Enter; modifiers extend or toggle the selection. */
   chooseRow: (key: string, modifiers: RowModifiers) => void;
   searchRef: React.RefObject<HTMLInputElement | null>;
   /** The drag edge that resizes the list. */
@@ -279,7 +274,6 @@ function MessageRow({
       data-message={entry.key}
       data-cursor={cursor}
       onMouseDown={(event) => {
-        // A modified click changes the selection without moving focus or selecting text.
         if (event.shiftKey || event.metaKey || event.ctrlKey) {
           event.preventDefault();
         }

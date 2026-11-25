@@ -88,7 +88,6 @@ export const commands = {
 	copySensitiveText: (text: string, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("copy_sensitive_text", { text }, options)),
 	/**  Applies a change to a whole thread. Each message gets its own recorded operation. */
 	organizeThread: (request: OrganizeThreadRequest, options?: InvokeOptions) => typedError<OrganizeThreadOutcome, CommandError>(__TAURI_INVOKE("organize_thread", { request }, options)),
-	/**  Applies one change to many threads, recording each thread before the next starts. */
 	organizeThreads: (request: OrganizeThreadsRequest, options?: InvokeOptions) => typedError<OrganizeThreadsOutcome, CommandError>(__TAURI_INVOKE("organize_threads", { request }, options)),
 	/**  For each mailbox of an account with unread mail, the conversations that have some. */
 	unreadCounts: (accountId: number, options?: InvokeOptions) => typedError<MailboxUnreadCount[], CommandError>(__TAURI_INVOKE("unread_counts", { accountId }, options)),
@@ -441,9 +440,7 @@ export type Change = { kind: "move"; folder: Folder } | { kind: "setUnread"; unr
 
 export type CommandError = { kind: "invalidPage" } | 
 /**  A search request outside the accepted limits. */
-{ kind: "invalidSearch" } | 
-/**  A batch change that is empty, too large or not a change a batch can carry. */
-{ kind: "invalidBatch" } | { kind: "unknownAccount" } | { kind: "readUnavailable" } | { kind: "messageNotFound" } | { kind: "mailboxNotFound" } | { kind: "sourceUnavailable" } | { kind: "organizeUnavailable" } | { kind: "operationUnavailable" } | { kind: "operationInProgress" } | { kind: "invalidRecipients" } | { kind: "sendUnavailable" } | { kind: "messageTooLarge" } | 
+{ kind: "invalidSearch" } | { kind: "invalidBatch" } | { kind: "unknownAccount" } | { kind: "readUnavailable" } | { kind: "messageNotFound" } | { kind: "mailboxNotFound" } | { kind: "sourceUnavailable" } | { kind: "organizeUnavailable" } | { kind: "operationUnavailable" } | { kind: "operationInProgress" } | { kind: "invalidRecipients" } | { kind: "sendUnavailable" } | { kind: "messageTooLarge" } | 
 /**  The provider could not be reached for a change that cannot wait in the queue. */
 { kind: "providerUnreachable" } | 
 /**  A label name or label the provider or the engine will not accept. */
@@ -1018,12 +1015,7 @@ export type OrganizeThreadRequest = {
 	change: Change,
 };
 
-/**
- *  The result of one change applied to many threads. Threads are independent: a
- *  failure never stops or reverts the others.
- */
 export type OrganizeThreadsOutcome = {
-	/**  Sending each of these back to the engine undoes every thread that changed. */
 	undo: OrganizeRequest[],
 	failed: ThreadFailure[],
 };
@@ -1427,15 +1419,7 @@ export type ShortcutCommandId = "exitSettings" | "listTop" | "toggleSidebar" | "
 /**  Opens the folder picker for the open message. */
 "moveToFolder" | 
 /**  Focuses the search box. */
-"search" | "next" | "previous" | "first" | "last" | 
-/**  Starts or ends selecting several conversations; while it is on, moving extends the range. */
-"toggleSelect" | 
-/**  Moves to the next conversation and extends the selection to it. */
-"extendNext" | 
-/**  Moves to the previous conversation and extends the selection to it. */
-"extendPrevious" | 
-/**  Selects every loaded conversation of the list. */
-"selectAll" | "reply" | "replyAll" | "forward" | "star" | "archive" | "trash" | 
+"search" | "next" | "previous" | "first" | "last" | "toggleSelect" | "extendNext" | "extendPrevious" | "selectAll" | "reply" | "replyAll" | "forward" | "star" | "archive" | "trash" | 
 /**  Reports the selected message as spam, or, in Spam, marks it as not spam. */
 "spam" | "toggleRead" | "markRead" | "markUnread" | "undo" | "syncNow" | 
 /**  Pauses background downloading, or resumes it. */
@@ -1585,7 +1569,6 @@ export type SyncSnapshot = {
 
 export type Theme = "system" | "light" | "dark";
 
-/**  A thread of a batch whose change was not recorded. */
 export type ThreadFailure = {
 	accountId: number,
 	threadId: number,

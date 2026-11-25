@@ -7,9 +7,7 @@ import { ShortcutKeys } from "../shortcuts/shortcut-keys";
 
 type SelectionSummaryProps = {
   count: number;
-  /** Why changes are disabled, if they are. */
   organizeUnavailable: string | undefined;
-  /** Why reporting spam is disabled, if it is. */
   spamUnavailable: string | undefined;
   organizing: boolean;
   allRead: boolean;
@@ -23,7 +21,6 @@ type SelectionSummaryProps = {
 
 const stepOf = (step: number) => ({ "--step": step }) as CSSProperties;
 
-/** Stands in for the reader while several conversations are selected. */
 export function SelectionSummary({
   count,
   organizeUnavailable,

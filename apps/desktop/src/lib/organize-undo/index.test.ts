@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { QueryObserver } from "@tanstack/react-query";
 import { mailKeys } from "../mail";
 import { createQueryClient } from "../query";
-import { type LastChange, readLastChange, rememberLastChange } from "./index";
+import { type LastChange, readLastChange, rememberLastChange, settleUndo } from "./index";
 
 const change: LastChange = {
   summary: "Archived",
@@ -79,4 +79,15 @@ test("repeating an identical change restarts the notice lifetime", () => {
   expect(readLastChange(queryClient)).toEqual(change);
   callbacks[1]?.();
   expect(readLastChange(queryClient)).toBeNull();
+});
+
+test("an undo that ends after a newer change was recorded leaves that record alone", () => {
+  const attempted: LastChange = { summary: "Archived", undo: [], threadKey: "1:1" };
+  const newer: LastChange = { summary: "Moved to trash", undo: [], threadKey: "1:2" };
+
+  expect(settleUndo(attempted, newer, 0)).toBe("superseded");
+  expect(settleUndo(attempted, newer, 2)).toBe("superseded");
+  expect(settleUndo(attempted, attempted, 2)).toBe("retry");
+  expect(settleUndo(attempted, attempted, 0)).toBe("done");
+  expect(settleUndo(attempted, null, 0)).toBe("done");
 });

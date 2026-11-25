@@ -94,8 +94,6 @@ pub struct OrganizeThreadRequest {
     change: Change,
 }
 
-/// The most threads one batch may carry, so a single request cannot occupy the engine
-/// for an unbounded time.
 const MAX_BATCH_THREADS: usize = 500;
 
 #[derive(Deserialize, Type)]
@@ -105,7 +103,6 @@ pub struct OrganizeThreadsRequest {
     change: Change,
 }
 
-/// A thread of a batch whose change was not recorded.
 #[derive(Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ThreadFailure {
@@ -114,12 +111,9 @@ pub struct ThreadFailure {
     error: CommandError,
 }
 
-/// The result of one change applied to many threads. Threads are independent: a
-/// failure never stops or reverts the others.
 #[derive(Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct OrganizeThreadsOutcome {
-    /// Sending each of these back to the engine undoes every thread that changed.
     undo: Vec<OrganizeRequest>,
     failed: Vec<ThreadFailure>,
 }
@@ -186,7 +180,6 @@ pub async fn organize_thread(
     organize_whole_thread(engine, request).await
 }
 
-/// Applies one change to many threads, recording each thread before the next starts.
 #[tauri::command]
 #[specta::specta]
 pub async fn organize_threads(

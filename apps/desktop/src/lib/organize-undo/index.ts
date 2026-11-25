@@ -63,6 +63,19 @@ export function rememberLastChange(
   }
 }
 
+export type UndoSettlement = "superseded" | "retry" | "done";
+
+export function settleUndo(
+  attempted: LastChange,
+  current: LastChange | null,
+  remaining: number,
+): UndoSettlement {
+  if (current !== null && current !== attempted) {
+    return "superseded";
+  }
+  return remaining > 0 ? "retry" : "done";
+}
+
 export function readLastChange(queryClient: QueryClient): LastChange | null {
   return queryClient.getQueryData(lastChangeQuery.queryKey) ?? null;
 }
