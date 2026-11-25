@@ -14,8 +14,9 @@ import {
   presetBindings,
   presets,
 } from "../../lib/shortcuts/core";
-import { shortcutConfigQuery, useSaveShortcuts } from "../../lib/shortcuts/storage";
+import { shortcutConfigQuery } from "../../lib/shortcuts/storage";
 import { ConfigFileNotices } from "../settings/config-files";
+import { useSaveShortcuts } from "../shortcuts/hooks/use-save-shortcuts";
 import { handOffToApp } from "./handoff";
 import { StepFrame } from "./step-frame";
 

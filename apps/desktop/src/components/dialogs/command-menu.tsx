@@ -42,7 +42,6 @@ import { type ComponentType, useState, useSyncExternalStore } from "react";
 import { type FolderEntry, folderEntries } from "../../lib/folders";
 import { searchBy } from "../../lib/fuzzy";
 import { mailboxesQuery } from "../../lib/mailboxes";
-import { useDebugBuild } from "../../lib/preferences";
 import {
   type ActionId,
   accountCommandIds,
@@ -53,6 +52,7 @@ import {
 import { rankItems } from "../../lib/shortcuts/palette";
 import { useAccounts } from "../accounts/hooks/use-accounts";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
+import { useDebugBuild } from "../shell/hooks/use-debug-build";
 import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
 import { folderLook, iconStyle } from "../sidebar/folder-icons";
 

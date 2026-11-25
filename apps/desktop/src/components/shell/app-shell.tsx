@@ -12,7 +12,7 @@ import { getRouteApi, Outlet, useLocation } from "@tanstack/react-router";
 import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { resolveScope, showsMergedInbox } from "../../lib/account-scope";
 import { appInfoQuery } from "../../lib/preferences";
-import { isFirstSync, syncSnapshotQuery, useSetDownloadsPaused, useSyncNow } from "../../lib/sync";
+import { isFirstSync, syncSnapshotQuery } from "../../lib/sync";
 import { resolveAccountId } from "../../lib/viewed-account";
 import { useAccountStatus } from "../accounts/hooks/use-account-status";
 import { useAccounts } from "../accounts/hooks/use-accounts";
@@ -32,6 +32,8 @@ import {
   type SidebarView,
 } from "../sidebar";
 import { AttentionIndicator } from "./attention-indicator";
+import { useSetDownloadsPaused } from "./hooks/use-set-downloads-paused";
+import { useSyncNow } from "./hooks/use-sync-now";
 import { ResizeHandle } from "./resize-handle";
 import {
   clampSidebarWidth,

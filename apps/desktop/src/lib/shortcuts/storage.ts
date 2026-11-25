@@ -1,10 +1,4 @@
-import {
-  type MutationOptions,
-  type QueryClient,
-  queryOptions,
-  useMutation,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { type MutationOptions, type QueryClient, queryOptions } from "@tanstack/react-query";
 import { describeShortcutError } from "../error";
 import {
   commands,
@@ -50,9 +44,4 @@ export function saveShortcutsMutation(
       queryClient.setQueryData(shortcutConfigQuery.queryKey, structuredClone(state));
     },
   };
-}
-
-export function useSaveShortcuts() {
-  const queryClient = useQueryClient();
-  return useMutation(saveShortcutsMutation(queryClient));
 }

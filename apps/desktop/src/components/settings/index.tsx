@@ -1,7 +1,7 @@
 import { ChevronRightIcon as ChevronRight } from "@hotkey/ui/icons";
 import { getRouteApi } from "@tanstack/react-router";
-import { useDebugBuild } from "../../lib/preferences";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
+import { useDebugBuild } from "../shell/hooks/use-debug-build";
 import { ShortcutEditor } from "../shortcuts/editor";
 import { AboutSettings } from "./about";
 import { AccountsSettings } from "./accounts";

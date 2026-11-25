@@ -4,7 +4,6 @@ import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, useLocation, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useReducer, useRef, useState } from "react";
 import { resolveScope } from "../../lib/account-scope";
-import { useDeveloperToolsUnavailableReason } from "../../lib/developer-tools";
 import {
   DesktopTransportError,
   describeDeveloperError,
@@ -27,11 +26,7 @@ import {
   Resolver,
 } from "../../lib/shortcuts/core";
 import { metadataChanged, type RegisteredMetadata } from "../../lib/shortcuts/registration";
-import {
-  type ShortcutOverrideRemoval,
-  shortcutConfigQuery,
-  useSaveShortcuts,
-} from "../../lib/shortcuts/storage";
+import { type ShortcutOverrideRemoval, shortcutConfigQuery } from "../../lib/shortcuts/storage";
 import { createSuggestionStore } from "../../lib/shortcuts/suggestions";
 import { commands } from "../../lib/tauri/generated/bindings";
 import { resolveAccountId } from "../../lib/viewed-account";
@@ -41,7 +36,9 @@ import { useComposerControls } from "../composer/hooks/use-composer-controls";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 import { type Action, ShortcutContext } from "./context";
 import { isNavigationCommand } from "./helpers/navigation";
+import { useDeveloperToolsUnavailableReason } from "./hooks/use-developer-tools-unavailable-reason";
 import { useMailNavigation } from "./hooks/use-mail-navigation";
+import { useSaveShortcuts } from "./hooks/use-save-shortcuts";
 
 const appRoute = getRouteApi("/_app");
 

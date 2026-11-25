@@ -7,10 +7,10 @@ import {
   type Preferences,
   preferencesQuery,
   updatePreferences,
-  useSavePreferences,
 } from "../../lib/preferences";
 import { syncWindowTheme } from "../../lib/window";
 import { Context, type Overlay } from "./context";
+import { useSavePreferences } from "./hooks/use-save-preferences";
 
 /**
  * Preferences live in Rust. The root route loads them before this renders, so the

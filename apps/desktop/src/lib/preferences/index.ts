@@ -1,11 +1,4 @@
-import {
-  type MutationOptions,
-  type QueryClient,
-  queryOptions,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { type MutationOptions, type QueryClient, queryOptions } from "@tanstack/react-query";
 import { describePreferencesError } from "../error";
 import {
   commands,
@@ -38,12 +31,6 @@ export const appInfoQuery = queryOptions({
   // A property of the installed build; it cannot change while the app runs.
   staleTime: Number.POSITIVE_INFINITY,
 });
-
-/** Whether developer surfaces (metrics, sync inspector, devtools) may be shown. */
-export function useDebugBuild(): boolean {
-  const info = useQuery(appInfoQuery);
-  return info.data?.debugBuild ?? false;
-}
 
 const savePreferencesKey = ["save-preferences"] as const;
 
@@ -88,11 +75,6 @@ export function savePreferencesMutation(
     // Re-read even with no component watching, so the cache returns to what Rust stored.
     onError: () => refreshWhenIdle(queryClient),
   };
-}
-
-export function useSavePreferences() {
-  const queryClient = useQueryClient();
-  return useMutation(savePreferencesMutation(queryClient));
 }
 
 /**

@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { describeTransportError } from "../error";
-import { appInfoQuery } from "../preferences";
+import { describeTransportError } from "../../../lib/error";
+import { appInfoQuery } from "../../../lib/preferences";
 
 /** Why the developer tools command cannot run, or undefined when it can. */
 export function useDeveloperToolsUnavailableReason(): string | undefined {
