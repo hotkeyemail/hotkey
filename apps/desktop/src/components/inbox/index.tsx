@@ -611,7 +611,9 @@ function Inbox({
       if (landing !== undefined) {
         return { key: landing, arrival: chosen, list: collapsed(landing), view: viewKey };
       }
-      return isSelecting(previous.list) ? { ...previous, list: collapsed(previous.key) } : previous;
+      return isSelecting(previous.list)
+        ? { ...previous, key: subject.key, list: collapsed(subject.key) }
+        : previous;
     });
     return true;
   }
