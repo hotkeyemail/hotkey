@@ -327,7 +327,8 @@ Suggestions are rows built from facts the engine found in the selected conversat
 [message signals](email-engine-design.md#message-signals)). A screen registers them like
 actions, and they rank with the actions: base weight 60 plus their confidence when the query
 is empty, fuzzy title and keyword match plus confidence when typed. A detected verification
-code therefore leads the empty palette, with the excerpt it came from under the title. A code
+code therefore leads the empty palette as one line, "Copy code" and the digits, with the excerpt it
+came from in a hover tooltip. A code
 scores at least 125 and Undo 110, so with both present the code comes first and Undo is
 the first action after it. Choosing one closes the palette, runs it and shows its result as a
 notice. A suggestion never acts until chosen. The registered suggestions live in a small

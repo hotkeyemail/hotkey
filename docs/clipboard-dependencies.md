@@ -56,10 +56,13 @@ reverted; the real change matches them.
 - **Not built:** the concealed-item marker. Declaring a second pasteboard type needs the unsafe
   `declareTypes:owner:`, which is a separate decision. Until then clipboard managers may record
   the code.
-- **Not yet verified:** the run on an installed `.app` against the real clipboard, which
-  confirms the main-thread hop works inside Tauri's event loop and that the code lands and clears
-  in a real app. Nothing else in "Verification after approval" is open except which clipboard
-  managers honor a concealed marker, which is not built.
+- **Verified in the running debug app** (`bun run dev`, on the real clipboard, 2026-11-25): Copy
+  code on a real Spanish access-code email put the code on the clipboard; it was still there at
+  30 seconds and gone at 66; a text copied by hand during the wait was still there afterwards;
+  and quitting right after a copy left the clipboard empty. This exercised the main-thread hop
+  inside Tauri's event loop.
+- **Not yet verified:** the same run on an installed release `.app`, and which clipboard managers
+  would honor a concealed marker, which is not built.
 
 ## Need
 
