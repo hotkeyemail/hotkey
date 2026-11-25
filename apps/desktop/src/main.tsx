@@ -21,7 +21,7 @@ if (!root) {
 }
 createRoot(root).render(
   <QueryClientProvider client={queryClient}>
-    <ToastProvider toastManager={toastManager} limit={5}>
+    <ToastProvider toastManager={toastManager} limit={6}>
       <RouterProvider router={router} />
     </ToastProvider>
   </QueryClientProvider>,

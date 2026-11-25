@@ -30,6 +30,7 @@ export {
   ToastKey,
   ToastProvider,
   ToastTitle,
+  toastActionButton,
 } from "./toast";
 export { Toggle, type ToggleProps } from "./toggle";
 export * from "./tooltip";

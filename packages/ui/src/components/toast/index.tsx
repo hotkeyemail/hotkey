@@ -72,6 +72,19 @@ export function ToastCard({
   );
 }
 
+/**
+ * Draws an action button. Base UI mounts it only if it has renderable children, so a toast
+ * without an action label must not receive the key hint either.
+ */
+export function toastActionButton(hint: string | undefined) {
+  return ({ children: label, ...props }: ComponentProps<"button">): ReactElement => (
+    <Button variant="secondary" {...props}>
+      {label}
+      {label && <ToastKey>{hint}</ToastKey>}
+    </Button>
+  );
+}
+
 type ToastObject<Data extends object> = ToastPrimitive.Root.ToastObject<Data>;
 
 type ToasterProps<Data extends object> = {
@@ -130,12 +143,7 @@ export function Toaster<Data extends object>({
                   </ToastBody>
                   <ToastPrimitive.Action
                     {...getActionProps?.(toast)}
-                    render={({ children: label, ...props }) => (
-                      <Button variant="secondary" {...props}>
-                        {label}
-                        <ToastKey>{getActionKey?.(toast)}</ToastKey>
-                      </Button>
-                    )}
+                    render={toastActionButton(getActionKey?.(toast))}
                   />
                 </>
               )}
