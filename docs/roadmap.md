@@ -135,18 +135,22 @@ performance evidence must accompany their respective acceptance claims.
 The full [decision](decisions.md#context-aware-palette-reminders-and-on-device-suggestions--2026-11-24)
 sets the rules; this is the delivery order. Each step leaves the app working.
 
-- [ ] **A. Palette ranking:** gate, weight, state and match score; the item union for
+- [x] **A. Palette ranking:** gate, weight, state and match score; the item union for
   providers; state-aware titles; "Mark done"; six-row empty state. Shortcut docs updated.
-- [ ] **B. Message signals:** engine extractor run when a body completes, versioned and
+- [x] **B. Message signals:** engine extractor run when a body completes, versioned and
   recomputed lazily, bounded backfill, one IPC read per conversation.
 - [ ] **C. Reminders:** engine command with undo, durable local store, the Remind Me
   entry, the Reminded section, the palette picker with typed parsing, launch catch-up and
   generic alerts. Supersedes the snoozing deferral.
+  - [x] Engine: local store, set, move, clear and restore, hiding from the Inbox, ending on a
+    newer message or when the conversation leaves the Inbox, due listing and counts.
+  - [ ] IPC, Remind Me entry and Reminded section, then the picker, then catch-up and alerts.
 - [ ] **D. Detected dates and quick wins:** plain-code date detection first, then the
   on-device model; attachments, search from sender and Join meeting.
 - [ ] **E. Unsubscribe, Add to calendar and Copy code.**
 - [ ] **F. RSVP** (sends mail; after Add to calendar).
-- [ ] **On-device model bridge:** dependency proposal and approval first; Swift package,
+- [ ] **On-device model bridge:** [dependency proposal](on-device-extraction-dependencies.md)
+  awaiting approval; Swift package,
   safe wrapper, stub build and platform checks.
 - [ ] **Review later:** the integrations that read message content or contact senders
   (meeting-host allowlist, unsubscribe, calendar parsing, code detection, date detection)

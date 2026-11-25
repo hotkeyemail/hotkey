@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO reminders (thread_id, due_at, created_at) VALUES (?, ?, ?)\n             ON CONFLICT (thread_id) DO UPDATE\n             SET due_at = excluded.due_at, created_at = excluded.created_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "b195ebb3ca6d2ee3b3926f9445dcb7f2f98a02641e0487bef4284c47e8305d19"
+}

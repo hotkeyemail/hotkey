@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT COUNT(DISTINCT messages.thread_id) AS \"total!: i64\"\n           FROM message_mailboxes AS member\n           JOIN messages ON messages.message_id = member.message_id\n           WHERE member.mailbox_id IN (SELECT value FROM json_each(?1))\n             AND (?3 = 0 OR EXISTS (SELECT 1 FROM message_mailboxes AS within\n                                    WHERE within.message_id = member.message_id\n                                      AND within.mailbox_id = ?3))\n             AND (?2 = 0 OR messages.unread)\n             AND (?4 = 0 OR NOT EXISTS (SELECT 1 FROM reminders\n                                        WHERE reminders.thread_id = messages.thread_id))",
+  "describe": {
+    "columns": [
+      {
+        "name": "total!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "e11c9355cee4cf71369db2fc5418811e2bf4b89e24c3382f94f7476a47f4d7cc"
+}
