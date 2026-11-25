@@ -35,7 +35,8 @@ import {
 } from "../../lib/shortcuts/storage";
 import { createSuggestionStore } from "../../lib/shortcuts/suggestions";
 import { commands } from "../../lib/tauri/generated/bindings";
-import { resolveAccountId, useViewedAccount } from "../../lib/viewed-account";
+import { resolveAccountId } from "../../lib/viewed-account";
+import { useViewedAccount } from "../accounts/hooks/use-viewed-account";
 import { useComposerControls } from "../composer/hooks/use-composer-controls";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 import { type Action, ShortcutContext } from "./context";

@@ -3,7 +3,7 @@ import { DraftIcon } from "@hotkey/ui/icons";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { draftRecipients, draftsQuery, draftTitle, useDiscardDraft } from "../../lib/drafts";
+import { draftRecipients, draftsQuery, draftTitle } from "../../lib/drafts";
 import { describeError } from "../../lib/error";
 import { useAccounts } from "../../lib/mail";
 import type { DraftSummary } from "../../lib/tauri/generated/bindings";
@@ -11,6 +11,7 @@ import { useComposerControls } from "../composer/hooks/use-composer-controls";
 import { messageTime } from "../inbox/presentation";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
+import { useDiscardDraft } from "./hooks/use-discard-draft";
 
 const Route = getRouteApi("/_app/drafts");
 
