@@ -76,6 +76,7 @@ pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             signals::thread_signals,
             clipboard::copy_sensitive_text,
             conversations::organize_thread,
+            conversations::organize_threads,
             conversations::unread_counts,
             message::message,
             message::request_message_body,

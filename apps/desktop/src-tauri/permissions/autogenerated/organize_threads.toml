@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-organize-threads"
+description = "Enables the organize_threads command without any pre-configured scope."
+commands.allow = ["organize_threads"]
+
+[[permission]]
+identifier = "deny-organize-threads"
+description = "Denies the organize_threads command without any pre-configured scope."
+commands.deny = ["organize_threads"]

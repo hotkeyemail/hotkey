@@ -44,6 +44,7 @@
     "allow-thread-signals",
     "allow-copy-sensitive-text",
     "allow-organize-thread",
+    "allow-organize-threads",
     "allow-unread-counts",
     "allow-message",
     "allow-request-message-body",

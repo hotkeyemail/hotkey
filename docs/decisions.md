@@ -2903,3 +2903,26 @@ still follows. The plan is in [the IMAP/SMTP adapter plan](imap-adapter-plan.md)
 - **Client.** `async-imap` with `CONDSTORE` and flag rescans is enough for the first
   release, so `QRESYNC` and `NOTIFY` wait. The dependencies were approved the same day, see
   [the approvals](dependency-approvals.md#imapsmtp-adapter--2026-11-24).
+
+## Selecting several conversations — 2026-11-25
+
+The user asked to select several conversations from the list and apply one action to all of
+them. This extends the single-conversation undo of
+[organizing commands](#organizing-commands-in-the-desktop--2026-11-18).
+
+- **Batch command.** `organize_threads` applies one change to up to 500 threads. It rejects an
+  empty batch, an oversized one and an undo as the change. Duplicates are applied once.
+  Threads run one after another, each recorded by the engine before the next starts. A thread
+  that fails is reported in `failed` with its typed error and does not stop or revert the rest.
+- **One undo group.** The outcome returns every recorded undo request. The list keeps them as
+  the latest change, so one undo reverses the whole batch. It stays single-level and open
+  inbox only. No engine outbox group was needed: the engine already records one undoable
+  operation per message, which is the grouping `organize_thread` returns.
+- **Selection model.** UI state in React: an anchor, a cursor and a set of conversation keys.
+  Shift+J/K and `x` enter a persistent select mode where J/K extend the range from the anchor;
+  Esc, an action, opening a conversation, a click or a change of view leaves it. Cmd+click
+  toggles one row, Shift+click selects the range from the anchor, `Mod+A` selects the loaded rows.
+- **Actions and picker.** Every action without a destination or the reader works on the
+  selection. Move and label need a picker and wait for the command palette to serve as one.
+  Read and star flip when every selected thread already has the state and otherwise set it.
+- **No confirmation.** Bulk archive and trash do not ask, matching the single-row actions.
