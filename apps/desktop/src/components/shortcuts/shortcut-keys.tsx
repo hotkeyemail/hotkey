@@ -1,4 +1,4 @@
-import { Kbd, KbdGroup } from "@hotkey/ui";
+import { Kbd } from "@hotkey/ui";
 
 type ShortcutKeysProps = {
   /** A label from the shortcut provider: bindings joined by " / ", keys by " + ". */
@@ -13,11 +13,11 @@ export function ShortcutKeys({ label }: ShortcutKeysProps) {
   }
   const keys = binding.split(" then ").flatMap((stroke) => stroke.split(" + "));
   return (
-    <KbdGroup>
+    <span className="shortcut-keys">
       {keys.map((key, index) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: A binding may repeat a key, and the list never reorders.
         <Kbd key={`${key}-${index}`}>{key}</Kbd>
       ))}
-    </KbdGroup>
+    </span>
   );
 }
