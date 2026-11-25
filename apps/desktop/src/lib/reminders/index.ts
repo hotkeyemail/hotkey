@@ -9,7 +9,12 @@ import {
 } from "../tauri/generated/bindings";
 import { readCommand } from "../tauri/result";
 
-export { parseReminderText, type ReminderPreset, reminderPresets } from "./time";
+export {
+  formatReminderTime,
+  parseReminderText,
+  type ReminderPreset,
+  reminderPresets,
+} from "./time";
 export type { ReminderList, ReminderUndo };
 
 export const remindersKey = [...mailKeys.unified, "reminders"];

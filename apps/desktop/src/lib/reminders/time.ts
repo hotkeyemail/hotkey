@@ -201,3 +201,17 @@ export function parseReminderText(input: string, now: Date): Date | null {
   const today = atHour(now, clock.hour, clock.minute);
   return today > now ? today : addDays(today, 1);
 }
+
+const MS_PER_DAY = 86_400_000;
+
+export function formatReminderTime(at: Date, now: Date, locale?: string): string {
+  const startOfDay = (date: Date) =>
+    new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+  const days = Math.round((startOfDay(at) - startOfDay(now)) / MS_PER_DAY);
+  const day = new Intl.DateTimeFormat(
+    locale,
+    days >= 0 && days < 7 ? { weekday: "short" } : { month: "short", day: "numeric" },
+  ).format(at);
+  const time = new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" }).format(at);
+  return `${day}, ${time}`;
+}

@@ -5,32 +5,17 @@ import {
   CommandInput,
   CommandItem,
   CommandList,
+  CommandShortcut,
 } from "@hotkey/ui";
-import { CalendarIcon, ClockIcon, type IconProps, MoonIcon, SunIcon } from "@hotkey/ui/icons";
-import { type ComponentType, useState } from "react";
+import { ClockIcon } from "@hotkey/ui/icons";
+import { useState } from "react";
 import { searchBy } from "../../lib/fuzzy";
-import { parseReminderText, type ReminderPreset, reminderPresets } from "../../lib/reminders";
+import { formatReminderTime, parseReminderText, reminderPresets } from "../../lib/reminders";
 
 type RemindMenuProps = {
   onRemind: (at: Date) => Promise<boolean>;
   onClose: () => void;
 };
-
-const presetIcons: Record<ReminderPreset["id"], ComponentType<IconProps>> = {
-  laterToday: MoonIcon,
-  tomorrow: SunIcon,
-  weekend: CalendarIcon,
-  nextWeek: CalendarIcon,
-  nextMonth: CalendarIcon,
-};
-
-const whenFormat = new Intl.DateTimeFormat(undefined, {
-  weekday: "short",
-  month: "short",
-  day: "numeric",
-  hour: "numeric",
-  minute: "2-digit",
-});
 
 export function RemindMenu({ onRemind, onClose }: RemindMenuProps) {
   const [opened] = useState(() => new Date());
@@ -86,25 +71,21 @@ export function RemindMenu({ onRemind, onClose }: RemindMenuProps) {
               disabled={reminding}
               onSelect={() => void remind(typed)}
             >
-              <ClockIcon />
-              <span className="command-description">{whenFormat.format(typed)}</span>
+              <span className="command-description">{text.trim()}</span>
+              <CommandShortcut>{formatReminderTime(typed, opened)}</CommandShortcut>
             </CommandItem>
           )}
-          {presets.map((preset) => {
-            const Icon = presetIcons[preset.id];
-            return (
-              <CommandItem
-                key={preset.id}
-                value={preset.id}
-                disabled={reminding}
-                onSelect={() => void remind(preset.at)}
-              >
-                <Icon />
-                <span className="command-description">{preset.label}</span>
-                <small className="command-reason">{whenFormat.format(preset.at)}</small>
-              </CommandItem>
-            );
-          })}
+          {presets.map((preset) => (
+            <CommandItem
+              key={preset.id}
+              value={preset.id}
+              disabled={reminding}
+              onSelect={() => void remind(preset.at)}
+            >
+              <span className="command-description">{preset.label}</span>
+              <CommandShortcut>{formatReminderTime(preset.at, opened)}</CommandShortcut>
+            </CommandItem>
+          ))}
         </CommandGroup>
       </CommandList>
       <footer className="dialog-foot">

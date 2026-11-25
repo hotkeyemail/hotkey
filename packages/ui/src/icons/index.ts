@@ -6,7 +6,6 @@ export * from "./bolt";
 export * from "./book";
 export * from "./briefcase";
 export * from "./building";
-export * from "./calendar";
 export * from "./camera";
 export * from "./car";
 export * from "./check";

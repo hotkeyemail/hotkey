@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { parseReminderText, reminderPresets } from "./time";
+import { formatReminderTime, parseReminderText, reminderPresets } from "./time";
 
 const now = new Date(2026, 10, 25, 10, 30);
 
@@ -69,5 +69,17 @@ describe("typed reminder times", () => {
     "today 9:00",
   ])("refuses %s", (text) => {
     expect(parseReminderText(text, now)).toBeNull();
+  });
+});
+
+describe("reminder time formatting", () => {
+  it("names the weekday within the coming week", () => {
+    expect(formatReminderTime(at(2026, 11, 26), now, "en-US")).toBe("Thu, 9:00 AM");
+    expect(formatReminderTime(at(2026, 11, 25, 15, 30), now, "en-US")).toBe("Wed, 3:30 PM");
+  });
+
+  it("gives the date once the week is over", () => {
+    expect(formatReminderTime(at(2026, 12, 2), now, "en-US")).toBe("Dec 2, 9:00 AM");
+    expect(formatReminderTime(at(2026, 12, 25), now, "en-US")).toBe("Dec 25, 9:00 AM");
   });
 });
