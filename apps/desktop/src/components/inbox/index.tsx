@@ -283,6 +283,9 @@ function Inbox({
     view: string;
   }>({ key: null, arrival: chosen, list: unselected, view: viewKey });
   const selectedKey = selection.key;
+  if (selection.view !== viewKey) {
+    setSelection({ ...selection, list: unselected, view: viewKey });
+  }
   const listSelection = selection.view === viewKey ? selection.list : unselected;
   const setSelectedKey = useCallback(
     (key: string | null) =>
@@ -502,6 +505,7 @@ function Inbox({
 
   // One change for every selected conversation, recorded as a single undoable batch.
   async function organizeSelection(change: Change, summary: string): Promise<boolean> {
+    const snapshot = selection;
     setActionError("");
     let outcome: OrganizeThreadsOutcome;
     try {
@@ -536,7 +540,12 @@ function Inbox({
     const removed = leavesView(change) ? chosenKeys.filter((key) => !failedKeys.has(key)) : [];
     const landing =
       removed.length > 0 ? (landingAfterRemoval(entryKeys, removed) ?? null) : cursorKey;
-    setSelection({ key: landing, arrival: chosen, list: collapsed(landing), view: viewKey });
+    // A row chosen, a clear or a new search while the batch ran is the person's latest intent.
+    setSelection((previous) =>
+      previous === snapshot
+        ? { key: landing, arrival: chosen, list: collapsed(landing), view: viewKey }
+        : previous,
+    );
     return true;
   }
 
@@ -551,18 +560,29 @@ function Inbox({
     // instead of letting it jump back to the top of the list.
     const index = entries.findIndex((entry) => entry.key === selected.key);
     const neighbor = entries[index + 1] ?? entries[index - 1];
+    const snapshot = selection;
     const outcome = await sendThreadChange({
       accountId: selected.accountId,
       threadId: selected.message.threadId,
       change,
     });
-    if (outcome?.kind !== "recorded") {
-      return outcome?.kind === "unchanged";
+    if (outcome === null) {
+      return false;
     }
-    setLastChange({ summary, undo: outcome.undo, threadKey: selected.key });
-    if (leavesView(change) && neighbor) {
-      setSelectedKey(neighbor.key);
+    if (outcome.kind === "recorded") {
+      setLastChange({ summary, undo: outcome.undo, threadKey: selected.key });
     }
+    const landing = outcome.kind === "recorded" && leavesView(change) ? neighbor?.key : undefined;
+    // Select mode ends with the action, as it does for a batch, unless the person has moved on.
+    setSelection((previous) => {
+      if (previous !== snapshot) {
+        return previous;
+      }
+      if (landing !== undefined) {
+        return { key: landing, arrival: chosen, list: collapsed(landing), view: viewKey };
+      }
+      return isSelecting(previous.list) ? { ...previous, list: collapsed(previous.key) } : previous;
+    });
     return true;
   }
 
@@ -571,14 +591,21 @@ function Inbox({
       return;
     }
     setActionError("");
-    const remaining = [...lastChange.undo];
-    try {
-      for (const request of lastChange.undo) {
+    // Every request is tried: one the engine refuses must not keep the others from being undone.
+    const remaining: typeof lastChange.undo = [];
+    let firstError: unknown;
+    for (const request of lastChange.undo) {
+      try {
         await organizeMutation.mutateAsync(request);
-        remaining.shift();
+      } catch (error) {
+        firstError ??= error;
+        remaining.push(request);
       }
-    } catch (error) {
-      setActionError(describeError(error));
+    }
+    if (remaining.length > 0) {
+      setActionError(
+        `${remaining.length} of ${lastChange.undo.length} changes could not be undone. ${describeError(firstError)}`,
+      );
       // What was not undone can still be tried again.
       setLastChange({ ...lastChange, undo: remaining });
       return;
@@ -748,11 +775,13 @@ function Inbox({
       ["markRead", () => void markRead()],
       ["markUnread", () => void markUnread()],
     ];
-    const unreadSelected = (selected?.unreadCount ?? 0) > 0;
+    const unreadSelected = multiple ? !allRead : (selected?.unreadCount ?? 0) > 0;
+    const starredSelected = multiple ? allHave(targets.map(isStarred)) : messageStarred;
+    const inSpamSelected = multiple ? allInSpam : messageInSpam;
     const stateTitles: Partial<Record<CommandId, string>> = {
       toggleRead: unreadSelected ? "Mark as read" : "Mark as unread",
-      star: messageStarred ? "Unstar" : "Star",
-      spam: messageInSpam ? "Not spam" : "Report spam",
+      star: starredSelected ? "Unstar" : "Star",
+      spam: inSpamSelected ? "Not spam" : "Report spam",
     };
     const spamEntries: [CommandId, () => void][] = [["spam", () => void reportSpam()]];
     const starEntries: [CommandId, () => void][] = [["star", () => void toggleStar()]];
@@ -876,6 +905,7 @@ function Inbox({
         <SelectionSummary
           count={targets.length}
           organizeUnavailable={organizeUnavailable}
+          spamUnavailable={spamUnavailable}
           organizing={organizeThreads.isPending}
           allRead={allRead}
           allInSpam={allInSpam}

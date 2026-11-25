@@ -51,6 +51,14 @@ describe("list selection", () => {
     expect(selectedKeys(extended, order, "d")).toEqual(["b", "c", "d"]);
   });
 
+  test("extending from an anchor that left the list continues from the cursor", () => {
+    const started = extendTo(toggleMode(unselected, "b"), order, "b", "c");
+    const refreshed = ["a", "c", "d", "e"];
+    const extended = extendTo(started, refreshed, "c", "e");
+    expect(extended.anchor).toBe("c");
+    expect(selectedKeys(extended, refreshed, "e")).toEqual(["c", "d", "e"]);
+  });
+
   test("toggling a row keeps the cursor row selected and moves the anchor", () => {
     const toggled = toggleKey(unselected, order, "a", "c");
     expect(selectedKeys(toggled, order, "c")).toEqual(["a", "c"]);
@@ -96,6 +104,8 @@ describe("list selection", () => {
     expect(landingAfterRemoval(order, ["b", "c"])).toBe("d");
     expect(landingAfterRemoval(order, ["d", "e"])).toBe("c");
     expect(landingAfterRemoval(order, ["a", "c"])).toBe("d");
+    expect(landingAfterRemoval(order, ["a", "e"])).toBe("b");
+    expect(landingAfterRemoval(order, ["a", "c", "e"])).toBe("b");
     expect(landingAfterRemoval(order, order)).toBeUndefined();
     expect(landingAfterRemoval(order, [])).toBeUndefined();
   });

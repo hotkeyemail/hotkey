@@ -9,6 +9,8 @@ type SelectionSummaryProps = {
   count: number;
   /** Why changes are disabled, if they are. */
   organizeUnavailable: string | undefined;
+  /** Why reporting spam is disabled, if it is. */
+  spamUnavailable: string | undefined;
   organizing: boolean;
   allRead: boolean;
   allInSpam: boolean;
@@ -25,6 +27,7 @@ const stepOf = (step: number) => ({ "--step": step }) as CSSProperties;
 export function SelectionSummary({
   count,
   organizeUnavailable,
+  spamUnavailable,
   organizing,
   allRead,
   allInSpam,
@@ -45,6 +48,7 @@ export function SelectionSummary({
       icon: SpamIcon,
       keys: shortcuts.label("spam"),
       run: reportSpam,
+      unavailable: spamUnavailable,
     },
     {
       name: allRead ? "Mark as unread" : "Mark as read",
@@ -80,7 +84,8 @@ export function SelectionSummary({
                 <Button
                   className="selection-action h-10 w-full justify-start gap-3 rounded-none px-5 font-normal"
                   variant="ghost"
-                  disabled={disabled}
+                  disabled={disabled || action.unavailable !== undefined}
+                  title={action.unavailable}
                   onClick={action.run}
                 >
                   <action.icon aria-hidden="true" />

@@ -64,7 +64,9 @@ export function extendTo(
   cursor: string | undefined,
   target: string,
 ): ListSelection {
-  const anchor = selection.anchor ?? cursor ?? target;
+  const kept =
+    selection.anchor !== null && order.includes(selection.anchor) ? selection.anchor : null;
+  const anchor = kept ?? cursor ?? target;
   return { anchor, picked: between(order, anchor, target) };
 }
 
@@ -102,7 +104,12 @@ export function landingAfterRemoval(
   if (indexes.length === 0) {
     return undefined;
   }
-  return order[Math.max(...indexes) + 1] ?? order[Math.min(...indexes) - 1];
+  const gone = new Set(removed);
+  return (
+    order[Math.max(...indexes) + 1] ??
+    order[Math.min(...indexes) - 1] ??
+    order.find((key) => !gone.has(key))
+  );
 }
 
 /**

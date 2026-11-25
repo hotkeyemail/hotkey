@@ -2929,3 +2929,9 @@ them. This extends the single-conversation undo of
 - **Key caps.** At the user's request the summary pane shows each action's key with the
   shadcn Base Lyra `Kbd` component, added to `packages/ui` from the pinned registry snapshot
   (hash in `packages/ui/THIRD_PARTY.md`). It has no dependency beyond the existing `cn`.
+- **Undo reaches every operation.** Undoing a batch tries every request and keeps the ones the
+  engine refused for another attempt, so one refusal does not block unrelated conversations.
+- **Known gap: a lost response.** If the response to a batch is lost after some threads were
+  recorded, the list has no grouped undo for them. Each stays an individual outbox operation
+  that can be resolved there. A batch receipt persisted as threads commit is future work; the
+  single-thread command has the same dependency on its response.
