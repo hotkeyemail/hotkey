@@ -2734,8 +2734,8 @@ and are not claimed to match Superhuman.
   next week, in a month) and a live parse of what is typed. Date-only input means 9:00.
   Setting a reminder is undoable, and a reminder can be changed or removed.
 - Superhuman-preset keys: `h` for Remind me and `g h` for Remind Me; the Gmail and Outlook
-  presets ship them unbound. The Superhuman keys are from memory and must be checked
-  against its documentation before they are committed.
+  presets ship them unbound. The Superhuman keys were checked against its Mac keyboard
+  reference v8: `H` Remind Me (Snooze) and `G` then `H` Go to Reminders.
 
 **Suggestions from message content.**
 - An engine signals layer runs plain extractors on every message when its body completes,

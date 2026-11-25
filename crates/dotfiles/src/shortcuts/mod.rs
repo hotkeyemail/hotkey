@@ -92,6 +92,8 @@ shortcut_commands! {
     Trash = "trash",
     /// Reports the selected message as spam, or, in Spam, marks it as not spam.
     Spam = "spam",
+    /// Opens the reminder picker for the open conversation.
+    Remind = "remind",
     ToggleRead = "toggleRead",
     MarkRead = "markRead",
     MarkUnread = "markUnread",

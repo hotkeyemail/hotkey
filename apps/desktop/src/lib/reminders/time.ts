@@ -1,0 +1,203 @@
+const DEFAULT_HOUR = 9;
+const MONTHS = [
+  "january",
+  "february",
+  "march",
+  "april",
+  "may",
+  "june",
+  "july",
+  "august",
+  "september",
+  "october",
+  "november",
+  "december",
+];
+const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+const UNIT_MILLISECONDS: Record<string, number> = {
+  minute: 60_000,
+  hour: 3_600_000,
+  day: 86_400_000,
+  week: 604_800_000,
+};
+
+export type ReminderPreset = {
+  id: "laterToday" | "tomorrow" | "weekend" | "nextWeek" | "nextMonth";
+  label: string;
+  at: Date;
+};
+
+function atHour(date: Date, hour: number, minute = 0): Date {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate(), hour, minute);
+}
+
+function addDays(date: Date, days: number): Date {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days, date.getHours());
+}
+
+function nextWeekday(from: Date, weekday: number, strictlyAfter: boolean): Date {
+  const ahead = (weekday - from.getDay() + 7) % 7;
+  const days = ahead === 0 && strictlyAfter ? 7 : ahead;
+  return atHour(addDays(from, days), DEFAULT_HOUR);
+}
+
+export function reminderPresets(now: Date): ReminderPreset[] {
+  const presets: ReminderPreset[] = [];
+  const laterToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), now.getHours() + 3);
+  if (laterToday.getDate() === now.getDate() && laterToday.getHours() <= 21) {
+    presets.push({ id: "laterToday", label: "Later today", at: laterToday });
+  }
+  presets.push({
+    id: "tomorrow",
+    label: "Tomorrow",
+    at: atHour(addDays(now, 1), DEFAULT_HOUR),
+  });
+  presets.push({
+    id: "weekend",
+    label: "This weekend",
+    at: nextWeekday(now, 6, now.getDay() === 6),
+  });
+  presets.push({
+    id: "nextWeek",
+    label: "Next week",
+    at: nextWeekday(now, 1, true),
+  });
+  presets.push({
+    id: "nextMonth",
+    label: "In a month",
+    at: new Date(now.getFullYear(), now.getMonth() + 1, now.getDate(), DEFAULT_HOUR),
+  });
+  return presets;
+}
+
+type Clock = { hour: number; minute: number };
+
+function parseClock(text: string): Clock | null {
+  const match = /^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/.exec(text);
+  if (!match) {
+    return null;
+  }
+  let hour = Number(match[1]);
+  const minute = match[2] === undefined ? 0 : Number(match[2]);
+  const meridiem = match[3];
+  if (minute > 59) {
+    return null;
+  }
+  if (meridiem === undefined) {
+    if (match[2] === undefined || hour > 23) {
+      return null;
+    }
+    return { hour, minute };
+  }
+  if (hour < 1 || hour > 12) {
+    return null;
+  }
+  if (meridiem === "pm" && hour < 12) {
+    hour += 12;
+  }
+  if (meridiem === "am" && hour === 12) {
+    hour = 0;
+  }
+  return { hour, minute };
+}
+
+function withClock(date: Date, clock: Clock | null): Date {
+  return clock ? atHour(date, clock.hour, clock.minute) : atHour(date, DEFAULT_HOUR);
+}
+
+function relativeDate(words: string[], now: Date): { date: Date; rest: string[] } | null {
+  const [first, second] = words;
+  if (first === "today") {
+    return { date: now, rest: words.slice(1) };
+  }
+  if (first === "tomorrow") {
+    return { date: addDays(now, 1), rest: words.slice(1) };
+  }
+  const weekday = WEEKDAYS.indexOf(first === "next" ? (second ?? "") : (first ?? ""));
+  if (weekday >= 0) {
+    return {
+      date: nextWeekday(now, weekday, true),
+      rest: words.slice(first === "next" ? 2 : 1),
+    };
+  }
+  if (first === "next" && second === "week") {
+    return { date: nextWeekday(now, 1, true), rest: words.slice(2) };
+  }
+  if (first === "next" && second === "month") {
+    return {
+      date: new Date(now.getFullYear(), now.getMonth() + 1, now.getDate()),
+      rest: words.slice(2),
+    };
+  }
+  return null;
+}
+
+function calendarDate(words: string[], now: Date): { date: Date; rest: string[] } | null {
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(words[0] ?? "");
+  if (iso) {
+    const date = new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]));
+    return date.getMonth() === Number(iso[2]) - 1 ? { date, rest: words.slice(1) } : null;
+  }
+  const named = [words[0], words[1]];
+  const reversed = [words[1], words[0]];
+  for (const [month, day] of [named, reversed]) {
+    const monthIndex = MONTHS.findIndex((name) => month !== undefined && name.startsWith(month));
+    const dayNumber = Number(day?.replace(/(st|nd|rd|th)$/, ""));
+    if (
+      month !== undefined &&
+      month.length >= 3 &&
+      monthIndex >= 0 &&
+      Number.isInteger(dayNumber) &&
+      dayNumber >= 1 &&
+      dayNumber <= 31
+    ) {
+      let date = new Date(now.getFullYear(), monthIndex, dayNumber);
+      if (date.getMonth() !== monthIndex) {
+        return null;
+      }
+      if (atHour(date, 23, 59) < now) {
+        date = new Date(now.getFullYear() + 1, monthIndex, dayNumber);
+      }
+      return { date, rest: words.slice(2) };
+    }
+  }
+  return null;
+}
+
+/**
+ * Reads a typed reminder time: "in 2 hours", "tomorrow 3pm", "friday", "next week", "3pm",
+ * "15:30", "2026-12-03 8:00" or "dec 3". A date without a time means 9:00; a time alone means
+ * its next occurrence. Numeric day/month forms are not read, so no input is ambiguous.
+ */
+export function parseReminderText(input: string, now: Date): Date | null {
+  const text = input.trim().toLowerCase().replace(/\s+/g, " ");
+  if (text === "") {
+    return null;
+  }
+  const relative = /^in (\d+) (minute|hour|day|week)s?$/.exec(text);
+  if (relative) {
+    const amount = Number(relative[1]);
+    const unit = UNIT_MILLISECONDS[relative[2] ?? ""];
+    if (unit === undefined || amount < 1 || amount > 1000) {
+      return null;
+    }
+    return new Date(now.getTime() + amount * unit);
+  }
+  const words = text.replace(/^at /, "").split(" ");
+  const dated = relativeDate(words, now) ?? calendarDate(words, now);
+  if (dated) {
+    const clockText = dated.rest.join("").replace(/^at/, "");
+    const clock = clockText === "" ? null : parseClock(clockText);
+    if (clockText !== "" && clock === null) {
+      return null;
+    }
+    const result = withClock(dated.date, clock);
+    return result > now ? result : null;
+  }
+  const clock = parseClock(words.join(""));
+  if (!clock) {
+    return null;
+  }
+  const today = atHour(now, clock.hour, clock.minute);
+  return today > now ? today : addDays(today, 1);
+}

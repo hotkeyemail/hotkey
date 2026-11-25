@@ -1479,7 +1479,9 @@ export type ShortcutCommandId = "exitSettings" | "listTop" | "toggleSidebar" | "
 /**  Focuses the search box. */
 "search" | "next" | "previous" | "first" | "last" | "reply" | "replyAll" | "forward" | "star" | "archive" | "trash" | 
 /**  Reports the selected message as spam, or, in Spam, marks it as not spam. */
-"spam" | "toggleRead" | "markRead" | "markUnread" | "undo" | "syncNow" | 
+"spam" | 
+/**  Opens the reminder picker for the open conversation. */
+"remind" | "toggleRead" | "markRead" | "markUnread" | "undo" | "syncNow" | 
 /**  Pauses background downloading, or resumes it. */
 "toggleDownloads" | "send" | "toggleBold" | "toggleItalic" | "insertLink" | "toggleInlineCode" | "toggleBulletedList" | "toggleNumberedList" | "toggleQuote" | "indentListItem" | "outdentListItem";
 

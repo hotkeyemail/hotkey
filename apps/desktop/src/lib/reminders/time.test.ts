@@ -1,0 +1,73 @@
+import { describe, expect, it } from "bun:test";
+import { parseReminderText, reminderPresets } from "./time";
+
+const now = new Date(2026, 10, 25, 10, 30);
+
+function at(year: number, month: number, day: number, hour = 9, minute = 0): Date {
+  return new Date(year, month - 1, day, hour, minute);
+}
+
+describe("reminder presets", () => {
+  it("offers the five choices with their times", () => {
+    const presets = reminderPresets(now);
+    expect(presets.map((preset) => [preset.id, preset.at])).toEqual([
+      ["laterToday", at(2026, 11, 25, 13)],
+      ["tomorrow", at(2026, 11, 26)],
+      ["weekend", at(2026, 11, 28)],
+      ["nextWeek", at(2026, 11, 30)],
+      ["nextMonth", at(2026, 12, 25)],
+    ]);
+  });
+
+  it("drops later today when it would pass the evening or midnight", () => {
+    const evening = new Date(2026, 10, 25, 19, 0);
+    expect(reminderPresets(evening).some((preset) => preset.id === "laterToday")).toBe(false);
+  });
+
+  it("moves the weekend to the next one when it is already Saturday", () => {
+    const saturday = new Date(2026, 10, 28, 10, 0);
+    const weekend = reminderPresets(saturday).find((preset) => preset.id === "weekend");
+    expect(weekend?.at).toEqual(at(2026, 12, 5));
+  });
+});
+
+describe("typed reminder times", () => {
+  it.each([
+    ["in 2 hours", new Date(now.getTime() + 2 * 3_600_000)],
+    ["in 3 days", new Date(now.getTime() + 3 * 86_400_000)],
+    ["tomorrow", at(2026, 11, 26)],
+    ["tomorrow 3pm", at(2026, 11, 26, 15)],
+    ["tomorrow at 15:30", at(2026, 11, 26, 15, 30)],
+    ["friday", at(2026, 11, 27)],
+    ["next monday", at(2026, 11, 30)],
+    ["wednesday", at(2026, 12, 2)],
+    ["next week", at(2026, 11, 30)],
+    ["next month", at(2026, 12, 25)],
+    ["3pm", at(2026, 11, 25, 15)],
+    ["9am", at(2026, 11, 26, 9)],
+    ["14:00", at(2026, 11, 25, 14)],
+    ["2026-12-03", at(2026, 12, 3)],
+    ["2026-12-03 8:00", at(2026, 12, 3, 8)],
+    ["dec 3", at(2026, 12, 3)],
+    ["3 december 5pm", at(2026, 12, 3, 17)],
+    ["jan 2", at(2027, 1, 2)],
+  ])("reads %s", (text, expected) => {
+    expect(parseReminderText(text, now)).toEqual(expected);
+  });
+
+  it.each([
+    "",
+    "soon",
+    "in 0 days",
+    "in 2000 hours",
+    "25:00",
+    "13pm",
+    "tomorrow 99",
+    "2026-02-30",
+    "feb 30",
+    "12/3",
+    "today 9:00",
+  ])("refuses %s", (text) => {
+    expect(parseReminderText(text, now)).toBeNull();
+  });
+});

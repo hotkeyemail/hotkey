@@ -42,7 +42,9 @@ fields, and are the only Option or Alt bindings the policy allows. Superhuman an
 Gmail bind `G` then `S` (starred), `T` (sent), `D` (drafts) and `#` (trash); Outlook
 leaves them unbound like its other single-key navigation. `moveToFolder` (`V` in
 Superhuman and Gmail, context inbox; it replaced `openLabels`) opens the Move to folder
-picker for the open message.
+picker for the open message. `remind` (`H` in Superhuman, from its keyboard reference v8; unbound
+in Gmail and Outlook, context inbox) opens the Remind me picker for the selected conversation.
+Superhuman's `G` then `H` (Go to Reminders) arrives with the Remind Me view.
 In the Drafts list the next/previous/first/last commands move focus between draft
 rows, and Enter opens the focused draft.
 

@@ -1,5 +1,5 @@
 import { Button } from "@hotkey/ui";
-import { keepPreviousData, useQueries, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { resolveScope } from "../../lib/account-scope";
@@ -30,6 +30,7 @@ import { mailboxesQuery, unifiedTitle, viewTitle } from "../../lib/mailboxes";
 import { motionAllowed } from "../../lib/motion";
 import { useLastChange } from "../../lib/organize-undo";
 import { type Arrival, chosen, neighbourhood, readerTarget } from "../../lib/reader-swap";
+import { restoreReminder, setReminder } from "../../lib/reminders";
 import { searchQuery, unifiedSearchQuery } from "../../lib/search";
 import type { CommandId } from "../../lib/shortcuts/core";
 import { codeSuggestions, copyCode, threadSignalsQuery } from "../../lib/signals";
@@ -48,6 +49,7 @@ import { clampListWidth, DEFAULT_LIST_WIDTH, MAX_LIST_WIDTH, MIN_LIST_WIDTH } fr
 import { Mailbox } from "./mailbox";
 import { arrivalAfter, type ListMove, rowAfterMove } from "./presentation";
 import { MessageReader } from "./reader";
+import { RemindPicker } from "./remind-picker";
 import { scrollRowIntoView } from "./scroll";
 import { MailboxUnavailable } from "./unavailable";
 import { useMarkReadOnOpen } from "./use-mark-read-on-open";
@@ -145,6 +147,12 @@ function viewedMoveFolder(
   }
   return mailboxId === undefined ? "inbox" : mailboxId === spamMailboxId && "spam";
 }
+
+const reminderTime = new Intl.DateTimeFormat(undefined, {
+  weekday: "short",
+  hour: "numeric",
+  minute: "2-digit",
+});
 
 const listMoves: ReadonlySet<CommandId> = new Set(["listTop", "next", "previous", "first", "last"]);
 
@@ -372,6 +380,8 @@ function Inbox({
   // Only the latest recorded change can be undone, and undoing it is not itself undoable.
   // Held in the query cache, not here, so it survives switching mailbox or account.
   const { lastChange, setLastChange } = useLastChange();
+  const queryClient = useQueryClient();
+  const [remindFor, setRemindFor] = useState<string | null>(null);
   // What the reader says when nothing is open, from the state of the list and the sync.
   let readerEmptyMessage = "Choose a conversation from the list to read it.";
   if (entries.length === 0) {
@@ -450,11 +460,65 @@ function Inbox({
     return true;
   }
 
+  async function remindSelected(at: Date): Promise<boolean> {
+    if (!selected) {
+      return false;
+    }
+    setActionError("");
+    const index = entries.findIndex((entry) => entry.key === selected.key);
+    const neighbor = entries[index + 1] ?? entries[index - 1];
+    try {
+      const undo = await setReminder(
+        queryClient,
+        selected.accountId,
+        selected.message.threadId,
+        at,
+      );
+      setLastChange({
+        summary: `Reminder set for ${reminderTime.format(at)}`,
+        undo: [],
+        reminder: {
+          accountId: selected.accountId,
+          threadId: selected.message.threadId,
+          previousDueAt: undo.previousDueAt ?? null,
+        },
+        threadKey: selected.key,
+      });
+    } catch (error) {
+      setActionError(describeError(error));
+      return false;
+    }
+    const inInbox =
+      viewedMoveFolder(
+        unified,
+        mailboxId,
+        spamMailboxId,
+        category !== undefined ||
+          mailboxes.find((item) => item.id === mailboxId)?.kind.kind === "category",
+        folder !== undefined && mailboxId === undefined,
+      ) === "inbox";
+    if (neighbor && inInbox) {
+      setSelectedKey(neighbor.key);
+    }
+    return true;
+  }
+
   async function undoLastChange() {
     if (!lastChange) {
       return;
     }
     setActionError("");
+    if (lastChange.reminder) {
+      try {
+        await restoreReminder(queryClient, lastChange.reminder);
+      } catch (error) {
+        setActionError(describeError(error));
+        return;
+      }
+      setLastChange(null);
+      setSelectedKey(lastChange.threadKey);
+      return;
+    }
     const remaining = [...lastChange.undo];
     try {
       for (const request of lastChange.undo) {
@@ -620,6 +684,10 @@ function Inbox({
       ...starEntries.map(([id, run]) =>
         shortcuts.register(id, { run, unavailable: starUnavailable, title: stateTitles[id] }),
       ),
+      shortcuts.register("remind", {
+        run: () => setRemindFor(selected?.key ?? null),
+        unavailable: selected ? undefined : "No conversation is selected.",
+      }),
       shortcuts.register("undo", {
         run: () => void undoLastChange(),
         unavailable: lastChange ? undefined : "There is no change to undo.",
@@ -647,6 +715,9 @@ function Inbox({
             </Button>
           )}
         </p>
+      )}
+      {remindFor !== null && remindFor === selected?.key && (
+        <RemindPicker busy={false} onRemind={remindSelected} onClose={() => setRemindFor(null)} />
       )}
       {lastChange && (
         // Fixed to the bottom of the window, so it never shifts the mailbox grid.

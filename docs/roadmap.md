@@ -144,7 +144,8 @@ sets the rules; this is the delivery order. Each step leaves the app working.
   generic alerts. Supersedes the snoozing deferral.
   - [x] Engine: local store, set, move, clear and restore, hiding from the Inbox, ending on a
     newer message or when the conversation leaves the Inbox, due listing and counts.
-  - [ ] IPC, Remind Me entry and Reminded section, then the picker, then catch-up and alerts.
+  - [x] IPC and the Remind me picker (presets and typed times), with undo.
+  - [ ] Remind Me view and sidebar entry, Reminded section, then catch-up and alerts.
 - [ ] **D. Detected dates and quick wins:** plain-code date detection first, then the
   on-device model; attachments, search from sender and Join meeting.
 - [ ] **E. Unsubscribe, Add to calendar and Copy code.**

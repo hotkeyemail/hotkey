@@ -9,6 +9,7 @@ import {
 } from "@hotkey/ui";
 import {
   ArchiveIcon,
+  BellIcon,
   CheckIcon,
   ChevronDownIcon,
   ChevronLeftIcon,
@@ -96,6 +97,7 @@ const actionIcons: Record<ActionId, ComponentType<IconProps>> = {
   archive: ArchiveIcon,
   trash: TrashIcon,
   spam: SpamIcon,
+  remind: BellIcon,
   toggleRead: CircleIcon,
   markRead: CheckIcon,
   markUnread: CircleIcon,

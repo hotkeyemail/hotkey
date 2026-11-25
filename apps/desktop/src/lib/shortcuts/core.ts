@@ -149,6 +149,13 @@ export const catalog: Command[] = [
     repeat: false,
   },
   {
+    id: "remind",
+    title: "Remind me",
+    aliases: ["remind later", "snooze", "later"],
+    contexts: ["inbox"],
+    repeat: false,
+  },
+  {
     id: "toggleRead",
     title: "Mark read or unread",
     aliases: ["toggle read"],
@@ -276,6 +283,7 @@ export const presetBindings: Record<Preset, Partial<Record<CommandId, string[]>>
     trash: ["#"],
     spam: ["!"],
     toggleRead: ["u"],
+    remind: ["h"],
     undo: ["z"],
   },
   gmail: {

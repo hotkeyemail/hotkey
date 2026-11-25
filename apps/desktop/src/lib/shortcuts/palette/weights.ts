@@ -40,6 +40,7 @@ export const actionWeights: Record<ActionId, number> = {
   archive: 100,
   trash: 60,
   spam: 40,
+  remind: 85,
   toggleRead: 80,
   markRead: 0,
   markUnread: 0,
