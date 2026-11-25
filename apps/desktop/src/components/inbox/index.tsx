@@ -10,6 +10,7 @@ import {
   type ListScope,
   listingFromSearch,
   listingFromUnifiedSearch,
+  type OrganizedThreads,
   threadKey,
   type UnifiedRole,
   unifiedScope,
@@ -53,7 +54,6 @@ import type {
   Folder,
   Mailbox_Serialize,
   OrganizeThreadOutcome,
-  OrganizeThreadsOutcome,
   ReplyMode,
 } from "../../lib/tauri/generated/bindings";
 import { useComposerControls } from "../composer/provider";
@@ -436,17 +436,14 @@ function Inbox({
         : `There are no messages to read in ${title}.`;
   }
   let organizeUnavailable: string | undefined;
-  if (!message) {
+  if (multiple) {
+    if (targets.some((entry) => !accountOf(entry.accountId)?.canOrganize)) {
+      organizeUnavailable = "An account of the selected conversations cannot be organized.";
+    }
+  } else if (!message) {
     organizeUnavailable = "No conversation is selected.";
   } else if (!account?.canOrganize) {
     organizeUnavailable = "This account does not support organizing messages.";
-  }
-  if (
-    organizeUnavailable === undefined &&
-    multiple &&
-    targets.some((entry) => !accountOf(entry.accountId)?.canOrganize)
-  ) {
-    organizeUnavailable = "An account of the selected conversations cannot be organized.";
   }
   // Stars are memberships of labelled mailboxes; folder accounts have no such thing yet.
   let starUnavailable = organizeUnavailable;
@@ -463,11 +460,14 @@ function Inbox({
   const spamMailboxId = selectedMailboxes.find((mailbox) => mailbox.role === "spam")?.id;
   const messageInSpam = spamMailboxId !== undefined && message?.mailboxIds.includes(spamMailboxId);
   let spamUnavailable = organizeUnavailable;
-  if (spamUnavailable === undefined && spamMailboxId === undefined) {
-    spamUnavailable = "This account has no Spam mailbox.";
-  }
-  if (spamUnavailable === undefined && multiple && !targets.every(hasSpamMailbox)) {
-    spamUnavailable = "An account of the selected conversations has no Spam mailbox.";
+  if (spamUnavailable === undefined) {
+    if (multiple) {
+      if (!targets.every(hasSpamMailbox)) {
+        spamUnavailable = "An account of the selected conversations has no Spam mailbox.";
+      }
+    } else if (spamMailboxId === undefined) {
+      spamUnavailable = "This account has no Spam mailbox.";
+    }
   }
 
   async function sendThreadChange(
@@ -503,7 +503,7 @@ function Inbox({
   async function organizeSelection(change: Change, summary: string): Promise<boolean> {
     const snapshot = selection;
     setActionError("");
-    let outcome: OrganizeThreadsOutcome;
+    let outcome: OrganizedThreads;
     try {
       outcome = await organizeThreads.mutateAsync({
         threads: targets.map((entry) => ({
@@ -516,8 +516,13 @@ function Inbox({
       setActionError(describeError(error));
       return false;
     }
+    const unsent = outcome.interrupted?.unsent ?? [];
     const [firstFailure] = outcome.failed;
-    if (firstFailure) {
+    if (outcome.interrupted) {
+      setActionError(
+        `${unsent.length} of ${targets.length} conversations were not changed. ${describeError(outcome.interrupted.error)}`,
+      );
+    } else if (firstFailure) {
       setActionError(
         `${outcome.failed.length} of ${targets.length} conversations could not be changed. ${describeCommandError(firstFailure.error)}`,
       );
@@ -525,13 +530,13 @@ function Inbox({
     const cursorKey = selected?.key ?? null;
     if (outcome.undo.length > 0) {
       setLastChange({
-        summary: `${summary} (${targets.length - outcome.failed.length} conversations)`,
+        summary: `${summary} (${targets.length - outcome.failed.length - unsent.length} conversations)`,
         undo: outcome.undo,
         threadKey: cursorKey ?? targets[0].key,
       });
     }
     const failedKeys = new Set(
-      outcome.failed.map((failure) => threadKey(failure.accountId, failure.threadId)),
+      [...outcome.failed, ...unsent].map((thread) => threadKey(thread.accountId, thread.threadId)),
     );
     const removed = leavesView(change) ? chosenKeys.filter((key) => !failedKeys.has(key)) : [];
     const landing =

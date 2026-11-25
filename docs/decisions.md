@@ -2914,6 +2914,8 @@ them. This extends the single-conversation undo of
   empty batch, an oversized one and an undo as the change. Duplicates are applied once.
   Threads run one after another, each recorded by the engine before the next starts. A thread
   that fails is reported in `failed` with its typed error and does not stop or revert the rest.
+  The list splits a larger selection into requests of at most 500 and joins their outcomes; if a
+  later request fails, the earlier outcomes are kept and the rest is reported as not changed.
 - **One undo group.** The outcome returns every recorded undo request. The list keeps them as
   the latest change, so one undo reverses the whole batch. It stays single-level and open
   inbox only. No engine outbox group was needed: the engine already records one undoable
@@ -2935,8 +2937,10 @@ them. This extends the single-conversation undo of
   recorded, the list has no grouped undo for them. Each stays an individual outbox operation
   that can be resolved there. A batch receipt persisted as threads commit is future work; the
   single-thread command has the same dependency on its response.
-- **Known gap: receipt retention.** The outbox keeps the newest finished receipts of an
-  account only up to a fixed count. A batch that records more operations than that, all synced
-  before the undo runs, can lose the oldest reversals, which the engine then refuses and the
-  list reports. The retention rule predates batches. Retaining receipts for the whole undo
-  window is future work with the batch receipt above.
+- **Known gap: receipt retention.** Each account's outbox keeps only its newest 50 synced or
+  obsolete operations, whichever messages they belong to, and the table lives in that
+  account's own database. A batch that records more than 50 operations in one account, all
+  synced before the undo runs, loses the oldest reversals, which the engine then refuses and
+  the list reports; so can a smaller batch once 50 newer operations of that account have
+  synced. The retention rule predates batches. Retaining receipts for the whole undo window is
+  future work with the batch receipt above.
