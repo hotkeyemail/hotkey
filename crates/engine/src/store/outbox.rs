@@ -753,6 +753,26 @@ async fn validate_mailboxes(tx: &mut WriteTransaction<'_>, change: &Change) -> R
     Ok(())
 }
 
+async fn thread_has_inbox_message(
+    tx: &mut WriteTransaction<'_>,
+    message_id: i64,
+    roles: &RoleMailboxes,
+) -> Result<bool, Error> {
+    let siblings: Vec<i64> = sqlx::query_scalar(
+        "SELECT message_id FROM messages
+         WHERE thread_id = (SELECT thread_id FROM messages WHERE message_id = ?)",
+    )
+    .bind(message_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    for sibling in siblings {
+        if roles.folder_of(&membership_of(tx, sibling).await?) == Folder::Inbox {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 async fn record_change(
     tx: &mut WriteTransaction<'_>,
     id: MessageId,
@@ -782,6 +802,7 @@ async fn record_change(
     write_projection_from(tx, message_id, &before, &after).await?;
     if roles.folder_of(&before.membership) == Folder::Inbox
         && roles.folder_of(&after.membership) != Folder::Inbox
+        && !thread_has_inbox_message(tx, message_id, roles).await?
     {
         sqlx::query!(
             "DELETE FROM reminders

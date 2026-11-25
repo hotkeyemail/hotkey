@@ -136,6 +136,11 @@ async fn resolve_selection(
                     },
                     None => Selection::empty(),
                 },
+                _ if roles.inbox == Some(*mailbox) => Selection {
+                    members: vec![id],
+                    within: None,
+                    hide_reminded: true,
+                },
                 _ if roles.starred == Some(*mailbox) => starred_selection(*mailbox, roles),
                 _ if is_label(label) => Selection {
                     members: labels
