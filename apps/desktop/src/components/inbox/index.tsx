@@ -61,6 +61,8 @@ import { useComposerControls } from "../composer/provider";
 import { ResizeHandle } from "../resize-handle";
 import { useShortcuts } from "../shortcuts/provider";
 import { useUiPreferences } from "../ui-preferences";
+import { useMarkReadOnOpen } from "./hooks/use-mark-read-on-open";
+import { usePrefetchSenderLogos } from "./hooks/use-prefetch-sender-logos";
 import { clampListWidth, DEFAULT_LIST_WIDTH, MAX_LIST_WIDTH, MIN_LIST_WIDTH } from "./list-width";
 import { Mailbox, type RowModifiers } from "./mailbox";
 import { arrivalAfter, type ListMove, rowAfterMove } from "./presentation";
@@ -68,8 +70,6 @@ import { MessageReader } from "./reader";
 import { scrollRowIntoView } from "./scroll";
 import { SelectionSummary } from "./selection-summary";
 import { MailboxUnavailable } from "./unavailable";
-import { useMarkReadOnOpen } from "./use-mark-read-on-open";
-import { usePrefetchSenderLogos } from "./use-prefetch-sender-logos";
 
 const Route = getRouteApi("/_app/");
 const noMailboxes: Mailbox_Serialize[] = [];

@@ -16,9 +16,9 @@ import type {
 import { AccountDot } from "../account-mark";
 import { useShortcuts } from "../shortcuts/provider";
 import { MailboxHeading } from "./heading";
+import { useLoadOlderNearEnd } from "./hooks/use-load-older-near-end";
+import { usePrefetchVisibleThreads } from "./hooks/use-prefetch-visible-threads";
 import { messageTime, senderName } from "./presentation";
-import { useLoadOlderNearEnd } from "./use-load-older-near-end";
-import { usePrefetchVisibleThreads } from "./use-prefetch-visible-threads";
 
 type MailboxProps = {
   /** A page of the mailbox, or search results when `searchText` is set. */

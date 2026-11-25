@@ -45,7 +45,8 @@ import { commands } from "../../lib/tauri/generated/bindings";
 import { resolveAccountId, useViewedAccount } from "../../lib/viewed-account";
 import { useComposerControls } from "../composer/provider";
 import { useUiPreferences } from "../ui-preferences";
-import { isNavigationCommand, useMailNavigation } from "./navigation";
+import { isNavigationCommand } from "./helpers/navigation";
+import { useMailNavigation } from "./hooks/use-mail-navigation";
 
 const appRoute = getRouteApi("/_app");
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { stepKeyIntent } from "../../lib/onboarding";
+import { stepKeyIntent } from "../../../lib/onboarding";
 
 type StepKeyHandlers = {
   /** Runs on Enter when the focused control does not handle Enter itself. */

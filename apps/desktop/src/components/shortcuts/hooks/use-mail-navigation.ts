@@ -1,17 +1,12 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
-import { navigateAccountScope, resolveScope, setAccountScope } from "../../lib/account-scope";
-import { describeError } from "../../lib/error";
-import { useAccounts } from "../../lib/mail";
-import { mailboxesQuery } from "../../lib/mailboxes";
-import {
-  type ActionId,
-  accountCommandIds,
-  accountNumberOf,
-  type CommandId,
-} from "../../lib/shortcuts/core";
-import type { MailboxRole } from "../../lib/tauri/generated/bindings";
-import { useUiPreferences } from "../ui-preferences";
+import { navigateAccountScope, resolveScope, setAccountScope } from "../../../lib/account-scope";
+import { describeError } from "../../../lib/error";
+import { useAccounts } from "../../../lib/mail";
+import { mailboxesQuery } from "../../../lib/mailboxes";
+import { accountNumberOf, type CommandId } from "../../../lib/shortcuts/core";
+import type { MailboxRole } from "../../../lib/tauri/generated/bindings";
+import { useUiPreferences } from "../../ui-preferences";
 
 /** The go-to commands that open a mailbox the provider lists, and the role each one means. */
 const mailboxRoleForCommand: Partial<
@@ -22,23 +17,6 @@ const mailboxRoleForCommand: Partial<
   goTrash: "trash",
   goSpam: "spam",
 };
-
-/** The commands this module runs. Each one only changes what the window shows. */
-export const navigationCommands: CommandId[] = [
-  "inbox",
-  "goStarred",
-  "goSent",
-  "goDrafts",
-  "goTrash",
-  "goSpam",
-  "switchAccount",
-  "showAllAccounts",
-  ...accountCommandIds,
-];
-
-export function isNavigationCommand(id: ActionId): id is CommandId {
-  return navigationCommands.some((command) => command === id);
-}
 
 export type MailNavigation = {
   /** Why a navigation command cannot run now, or `undefined` when it can. */

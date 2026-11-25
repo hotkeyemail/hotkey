@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { type RefObject, useEffect } from "react";
-import { type ListEntry, threadQuery } from "../../lib/conversations";
+import { type ListEntry, threadQuery } from "../../../lib/conversations";
 
 /** A row must stay in view this long before its conversation is read, so a fast scroll costs nothing. */
 const DWELL_MS = 150;

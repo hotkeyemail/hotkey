@@ -28,9 +28,9 @@ import {
   signInProviders,
   signInReducer,
 } from "../../lib/onboarding";
+import { useAutofocus } from "./hooks/use-autofocus";
 import { NameAccountStep } from "./name-account";
 import { StepFrame } from "./step-frame";
-import { useAutofocus } from "./use-autofocus";
 
 const accountNextStep = nextStep("account");
 

@@ -1,8 +1,8 @@
 import { useQueries } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
-import { messageAttachmentsQuery } from "../../lib/attachments";
-import { isThreadReady } from "../../lib/reader-swap";
-import type { MessageDetail } from "../../lib/tauri/generated/bindings";
+import { messageAttachmentsQuery } from "../../../lib/attachments";
+import { isThreadReady } from "../../../lib/reader-swap";
+import type { MessageDetail } from "../../../lib/tauri/generated/bindings";
 
 type ThreadReadyOptions = {
   accountId: number;

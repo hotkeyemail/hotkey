@@ -11,6 +11,7 @@ import { useComposerControls } from "../composer/provider";
 import { useUiPreferences } from "../ui-preferences";
 import { MessageAttachments } from "./attachments";
 import { EmailHtml } from "./email-html";
+import { useThreadReady } from "./hooks/use-thread-ready";
 import {
   bodyPreview,
   messageTime,
@@ -19,7 +20,6 @@ import {
   senderName,
 } from "./presentation";
 import { SenderAvatar } from "./sender-avatar";
-import { useThreadReady } from "./use-thread-ready";
 
 type ThreadViewProps = {
   accountId: number;
