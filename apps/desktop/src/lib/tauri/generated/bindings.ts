@@ -84,6 +84,7 @@ export const commands = {
 	conversationPage: (request: ConversationPageRequest_Deserialize, options?: InvokeOptions) => typedError<ConversationPage_Serialize, CommandError>(__TAURI_INVOKE("conversation_page", { request }, options)),
 	/**  Every message of a thread with its text, oldest first. */
 	threadMessages: (request: ThreadRequest, options?: InvokeOptions) => typedError<MessageDetail_Serialize[], CommandError>(__TAURI_INVOKE("thread_messages", { request }, options)),
+	threadSignals: (request: ThreadSignalsRequest, options?: InvokeOptions) => typedError<SignalSummary[], CommandError>(__TAURI_INVOKE("thread_signals", { request }, options)),
 	/**  Applies a change to a whole thread. Each message gets its own recorded operation. */
 	organizeThread: (request: OrganizeThreadRequest, options?: InvokeOptions) => typedError<OrganizeThreadOutcome, CommandError>(__TAURI_INVOKE("organize_thread", { request }, options)),
 	/**  For each mailbox of an account with unread mail, the conversations that have some. */
@@ -1479,6 +1480,15 @@ export type ShortcutsState_Serialize = {
 	file: ConfigFileStatus_Serialize,
 };
 
+export type SignalCategory = "verificationCode";
+
+export type SignalSummary = {
+	kind: SignalCategory,
+	value: string,
+	evidence: string,
+	confidence: number,
+};
+
 export type StatusSnapshot = StatusSnapshot_Serialize | StatusSnapshot_Deserialize;
 
 export type StatusSnapshot_Deserialize = {
@@ -1538,6 +1548,11 @@ export type SyncSnapshot = {
 export type Theme = "system" | "light" | "dark";
 
 export type ThreadRequest = {
+	accountId: number,
+	threadId: number,
+};
+
+export type ThreadSignalsRequest = {
 	accountId: number,
 	threadId: number,
 };

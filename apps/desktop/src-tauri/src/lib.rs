@@ -22,6 +22,7 @@ mod reply;
 mod search;
 mod sender_logos;
 mod shortcuts;
+mod signals;
 mod storage_events;
 mod sync_control;
 #[cfg(test)]
@@ -71,6 +72,7 @@ pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             commands::request_mail_sync,
             conversations::conversation_page,
             conversations::thread_messages,
+            signals::thread_signals,
             conversations::organize_thread,
             conversations::unread_counts,
             message::message,

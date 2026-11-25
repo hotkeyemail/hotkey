@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-thread-signals"
+description = "Enables the thread_signals command without any pre-configured scope."
+commands.allow = ["thread_signals"]
+
+[[permission]]
+identifier = "deny-thread-signals"
+description = "Denies the thread_signals command without any pre-configured scope."
+commands.deny = ["thread_signals"]
