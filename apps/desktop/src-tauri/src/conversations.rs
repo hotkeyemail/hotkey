@@ -246,14 +246,20 @@ async fn query_conversation_page(
         conversations: page
             .conversations
             .into_iter()
-            .map(|conversation| Conversation {
-                account_id: conversation.account_id.0,
-                message_count: conversation.message_count,
-                unread_count: conversation.unread_count,
-                latest: conversation.latest.into(),
-            })
+            .map(Conversation::from)
             .collect(),
     })
+}
+
+impl From<hotkey_engine::Conversation> for Conversation {
+    fn from(conversation: hotkey_engine::Conversation) -> Self {
+        Self {
+            account_id: conversation.account_id.0,
+            message_count: conversation.message_count,
+            unread_count: conversation.unread_count,
+            latest: conversation.latest.into(),
+        }
+    }
 }
 
 /// The least complete download among the accounts a list covers.
