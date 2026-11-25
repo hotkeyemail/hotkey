@@ -25,7 +25,7 @@ Multiple Gmail accounts; inbox and mailbox navigation; conversation threads; loc
 
 Keyboard operation must cover the complete core workflow with discoverable commands and visible focus. Final bindings and interaction design remain implementation work.
 
-Deferred: calendars, shared inboxes, send-later, public extensions, plugin marketplace, and AI. Generic IMAP/SMTP and Outlook follow the first Gmail milestone. JMAP is a planned future adapter, not a first-release commitment.
+Deferred: calendars, shared inboxes, send-later, public extensions, plugin marketplace, and AI. Generic IMAP/SMTP ships in the first release ([decision](decisions.md#imapsmtp-ships-in-the-first-release--2026-11-24)); Outlook follows. JMAP is a planned future adapter, not a first-release commitment.
 
 ## Offline and synchronization behavior
 
