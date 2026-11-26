@@ -1633,114 +1633,91 @@
   .compose-editor-loading {
     color: var(--muted-text);
   }
-  /* Keep Markdown source cues visible while the adjacent preview shows the result. */
-  .compose-editor .md-heading {
-    font-weight: 700;
+  .compose-rich-editor {
+    position: relative;
+    min-width: 0;
   }
-  .compose-editor .md-heading-minor,
-  .compose-editor .md-strong {
-    font-weight: 600;
-  }
-  .compose-editor .md-emphasis {
-    font-style: italic;
-  }
-  .compose-editor .md-strikethrough {
-    text-decoration: line-through;
-  }
-  .compose-editor .md-code {
-    background: var(--muted);
-  }
-  .compose-editor .md-link {
-    text-decoration: underline;
-    text-underline-offset: 2px;
-  }
-  .compose-editor .md-quote {
-    color: var(--muted-text);
-  }
-  .compose-editor .md-mark {
-    color: var(--muted-text);
-    font-weight: 400;
-  }
-  .compose-preview {
-    border-top: 1px solid var(--line);
-    padding: 16px 0 18px;
-  }
-  .compose-preview-label {
-    margin: 0 0 12px;
-    color: var(--muted-text);
-    font-size: 10px;
-    font-weight: 400;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-  }
-  .compose-preview-content {
-    min-height: 112px;
-    max-height: 30dvh;
-    overflow: auto;
-    font-size: 12px;
-    line-height: 1.9;
+  .compose-editor :where(.tiptap) {
+    min-height: 172px;
+    outline: none;
     overflow-wrap: anywhere;
+    white-space: pre-wrap;
   }
-  .compose-preview-content > :first-child {
-    margin-top: 0;
-  }
-  .compose-preview-content > :last-child {
-    margin-bottom: 0;
-  }
-  .compose-preview-content p,
-  .compose-preview-content ul,
-  .compose-preview-content ol,
-  .compose-preview-content blockquote,
-  .compose-preview-content pre {
-    margin: 0 0 14px;
-  }
-  .compose-preview-content h1,
-  .compose-preview-content h2,
-  .compose-preview-content h3,
-  .compose-preview-content h4,
-  .compose-preview-content h5,
-  .compose-preview-content h6 {
-    margin: 18px 0 8px;
-    font-size: 12px;
+  .compose-editor :where(.tiptap) h1,
+  .compose-editor :where(.tiptap) h2,
+  .compose-editor :where(.tiptap) h3 {
+    margin: 0.45em 0 0.2em;
     font-weight: 600;
-    line-height: 1.5;
+    line-height: 1.4;
   }
-  .compose-preview-content ul,
-  .compose-preview-content ol {
-    padding-left: 20px;
+  .compose-editor :where(.tiptap) h1 {
+    font-size: 1.6em;
   }
-  .compose-preview-content li > :where(p) {
-    margin-bottom: 0;
+  .compose-editor :where(.tiptap) h2 {
+    font-size: 1.3em;
   }
-  .compose-preview-content blockquote {
-    border-left: 1px solid var(--muted-text);
+  .compose-editor :where(.tiptap) h3 {
+    font-size: 1.14em;
+  }
+  .compose-editor :where(.tiptap) ul,
+  .compose-editor :where(.tiptap) ol {
+    padding-inline-start: 1.5em;
+  }
+  .compose-editor :where(.tiptap) ul {
+    list-style: disc;
+  }
+  .compose-editor :where(.tiptap) ol {
+    list-style: decimal;
+  }
+  .compose-editor :where(.tiptap) blockquote {
+    border-inline-start: 2px solid var(--line);
     color: var(--muted-text);
-    padding-left: 12px;
+    padding-inline-start: 12px;
   }
-  .compose-preview-content code {
+  .compose-editor :where(.tiptap) code {
     background: var(--muted);
     padding: 1px 3px;
   }
-  .compose-preview-content pre {
-    background: var(--muted);
-    overflow: auto;
-    padding: 12px;
-  }
-  .compose-preview-content pre code {
-    background: transparent;
-    padding: 0;
-  }
-  .compose-preview-content a {
+  .compose-editor :where(.tiptap) a {
     text-decoration: underline;
     text-underline-offset: 2px;
   }
-  .compose-preview-content hr {
-    border: 0;
-    border-top: 1px solid var(--line);
-    margin: 18px 0;
+  .compose-block-menu,
+  .compose-format-menu,
+  .compose-link-form {
+    z-index: 2;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--popover);
+    color: var(--popover-foreground);
+    box-shadow: 0 4px 20px rgb(0 0 0 / 0.18);
+    font-size: 12px;
+    padding: 4px;
   }
-  .compose-preview-placeholder {
-    color: var(--muted-text);
+  .compose-block-menu {
+    position: absolute;
+    inset-block-end: 0;
+    inset-inline-start: 0;
+    display: grid;
+    min-width: 144px;
+  }
+  .compose-block-menu button,
+  .compose-format-menu button,
+  .compose-link-form button {
+    text-align: start;
+    border-radius: 4px;
+    padding: 4px 8px;
+  }
+  .compose-block-menu button[aria-selected="true"],
+  .compose-block-menu button:hover,
+  .compose-format-menu button:hover,
+  .compose-link-form button:hover {
+    background: var(--muted);
+  }
+  .compose-link-form {
+    display: flex;
+    align-items: center;
+    gap: 4px;
   }
   .compose-hint {
     font-size: 10px;

@@ -724,8 +724,8 @@ and adds no package.
 
 ## Tiptap composer proposal
 
-2026-11-25. **Pending explicit approval.** For the desktop rich-text composer,
-propose the following exact pins from the public npm registry, all MIT and sourced
+2026-11-25. **Approved by the user on 2026-11-26.** For the desktop rich-text
+composer, use the following exact pins from the public npm registry, all MIT and sourced
 from the [Tiptap v3.35.0 release](https://github.com/ueberdosis/tiptap/releases/tag/v3.35.0).
 Scope covers the native prototype and production adoption if the prototype meets
 the [composer decision](decisions.md#rich-text-email-composer--2026-11-25).

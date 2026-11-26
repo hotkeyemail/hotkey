@@ -1,0 +1,44 @@
+import type { JSONContent } from "@tiptap/core";
+
+export function literalDocument(body: string): JSONContent {
+  return {
+    type: "doc",
+    content: body.split(/\r\n|\r|\n/).map((line) => ({
+      type: "paragraph",
+      content: line ? [{ type: "text", text: line }] : [],
+    })),
+  };
+}
+
+export function bodyText(document: JSONContent): string {
+  return (document.content ?? []).map(blockText).join("\n");
+}
+
+function blockText(node: JSONContent): string {
+  const children = node.content ?? [];
+  switch (node.type) {
+    case "blockquote":
+      return bodyText(node)
+        .split("\n")
+        .map((line) => (line ? `> ${line}` : ">"))
+        .join("\n");
+    case "bulletList":
+    case "orderedList":
+      return children
+        .map((item, index) => {
+          const start = Number(node.attrs?.start ?? 1);
+          const marker = node.type === "orderedList" ? `${start + index}. ` : "- ";
+          const [first, ...rest] = bodyText(item).split("\n");
+          return [marker + first, ...rest.map((line) => " ".repeat(marker.length) + line)].join(
+            "\n",
+          );
+        })
+        .join("\n");
+    default:
+      return children.map(inlineText).join("");
+  }
+}
+
+function inlineText(node: JSONContent): string {
+  return node.type === "hardBreak" ? "\n" : (node.text ?? "");
+}

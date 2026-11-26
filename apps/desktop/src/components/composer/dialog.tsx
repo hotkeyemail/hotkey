@@ -6,7 +6,6 @@ import { draftAttachmentsQuery } from "../../lib/attachments";
 import { type ComposerSnapshot, saveStatusLabel } from "../../lib/composer";
 import { draftsQuery, isOnProvider } from "../../lib/drafts";
 import { useAccounts } from "../../lib/mail";
-import { MarkdownPreview } from "../../lib/markdown-editor/preview";
 import { describeOutgoingError, useSendDraft } from "../../lib/outgoing";
 import { type CommandId, catalog } from "../../lib/shortcuts/core";
 import { useShortcuts } from "../shortcuts/provider";
@@ -15,9 +14,9 @@ import { ComposerAttachments } from "./attachments";
 import { useComposerControls, useComposerState } from "./provider";
 
 // The editor library is only needed once someone composes, so it stays out of startup.
-const MarkdownEditor = lazy(async () => {
-  const module = await import("./markdown-editor");
-  return { default: module.MarkdownEditor };
+const RichTextEditor = lazy(async () => {
+  const module = await import("./rich-text-editor");
+  return { default: module.RichTextEditor };
 });
 
 /** Shown under the editor. Commands the user has left unbound are omitted. */
@@ -234,15 +233,15 @@ function Composer({ composer }: { composer: ComposerSnapshot }) {
           />
         </Label>
         <Suspense fallback={<div className="compose-editor compose-editor-loading">Loading…</div>}>
-          <MarkdownEditor
+          <RichTextEditor
             initialSource={initialBody}
             disabled={busy}
             onChange={(body) => controls.edit({ body })}
           />
         </Suspense>
-        <MarkdownPreview source={draft.body} />
         <ComposerAttachments composer={composer} busy={busy} />
         <FormattingHint />
+        <p className="compose-hint">This preview saves and sends the body as plain text.</p>
       </div>
       {error && <p role="alert">{error} Your text is still here.</p>}
       <footer className="compose-footer">
@@ -267,7 +266,7 @@ function FormattingHint() {
     const keys = shortcuts.label(id);
     return title && keys ? [`${title} ${keys}`] : [];
   });
-  return <p className="compose-hint">{["Markdown", ...hints].join(" · ")}</p>;
+  return <p className="compose-hint">{["/ Insert block", ...hints].join(" · ")}</p>;
 }
 
 /**
