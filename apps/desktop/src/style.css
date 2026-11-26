@@ -1877,13 +1877,197 @@
   .compose-format-menu {
     display: flex;
     align-items: center;
-    gap: 1px;
-    padding: 4px;
+    gap: 2px;
+    padding: 5px;
+    width: max-content;
+    max-width: calc(100vw - 48px);
   }
-  .compose-format-link {
-    margin-inline-start: 3px;
+  .compose-tool {
+    flex-shrink: 0;
+    border-radius: var(--radius-sm);
+    font-size: 14px;
+  }
+  .compose-tool[aria-expanded="true"] {
+    background: var(--muted);
+  }
+  .compose-context-bar .compose-tool,
+  .compose-format-menu .compose-tool:not(.compose-tool-wide) {
+    width: 32px;
+    height: 32px;
+  }
+  .compose-format-menu .compose-tool-wide {
+    height: 32px;
+    gap: 7px;
+    padding-inline: 8px;
+    font-size: 12px;
+  }
+  .compose-tool-text {
+    min-width: 84px;
+    text-align: start;
+  }
+  .compose-tool-divider {
+    width: 1px;
+    height: 20px;
+    margin-inline: 3px;
+    background: var(--line);
+  }
+  .compose-tool-color {
+    display: grid;
+    justify-items: center;
+    gap: 1px;
+  }
+  .compose-tool-color-bar {
+    width: 16px;
+    height: 3px;
+  }
+  .compose-tool-panel {
+    position: absolute;
+    top: calc(100% + 6px);
+    margin: 0;
+    padding: 5px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--popover);
+    box-shadow: 0 8px 20px #0002;
+  }
+  .compose-tool-panel button {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-height: 30px;
+    padding: 3px 8px;
+    border-radius: var(--radius-sm);
+    text-align: start;
+    transition: none;
+  }
+  .compose-tool-panel button:hover {
+    background: var(--muted);
+  }
+  .compose-tool-blocks {
+    left: 0;
+    display: grid;
+    width: 200px;
+    max-height: 260px;
+    overflow: auto;
+  }
+  .compose-swatches {
+    left: 50%;
+    display: grid;
+    grid-template-columns: repeat(3, 108px);
+    translate: -35% 0;
+  }
+  .compose-swatches legend {
+    float: left;
+    grid-column: 1 / -1;
+    padding: 4px 8px;
+    color: var(--muted-text);
+    font-size: 10px;
+  }
+  .compose-swatch {
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    font-weight: 650;
+  }
+  .compose-context-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    padding: 4px 20px;
+    border-top: 1px solid var(--line);
+  }
+  .compose-context-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-inline-end: auto;
+    color: var(--muted-text);
+    font-size: 11px;
+  }
+  .compose-context-group {
+    display: flex;
+    gap: 2px;
+  }
+  .compose-context-group + .compose-context-group {
+    padding-inline-start: 10px;
+    border-inline-start: 1px solid var(--line);
+  }
+  .compose-editor :where(.tiptap) u {
+    text-decoration: underline;
+  }
+  .compose-editor :where(.tiptap) [style*="background-color"] {
+    color: #171717;
+  }
+  .compose-editor :where(.tiptap) pre {
+    margin-block: 0.6em;
+    padding: 10px 12px;
+    border-radius: var(--radius-sm);
+    background: var(--muted);
+    white-space: pre-wrap;
+  }
+  .compose-editor :where(.tiptap) pre code {
+    padding: 0;
+    background: none;
+  }
+  .compose-editor :where(.tiptap) hr {
+    margin-block: 1em;
+    border: 0;
+    border-top: 1px solid var(--line);
+  }
+  .compose-editor :where(.tiptap) table {
+    width: 100%;
+    margin-block: 0.6em;
+    border-collapse: collapse;
+    table-layout: fixed;
+  }
+  .compose-editor :where(.tiptap) :is(th, td) {
+    position: relative;
+    padding: 5px 9px;
+    border: 1px solid var(--line);
+    text-align: start;
+    vertical-align: top;
+  }
+  .compose-editor :where(.tiptap) th {
+    background: var(--muted);
+    font-weight: 600;
+  }
+  .compose-editor :where(.tiptap) .selectedCell {
+    background: color-mix(in oklch, var(--text) 10%, transparent);
+  }
+  .compose-editor :where(.tiptap) .compose-image {
+    width: fit-content;
+    max-width: 100%;
+    margin: 0.6em 0;
+  }
+  .compose-editor :where(.tiptap) .compose-image img {
+    display: block;
+    max-width: 100%;
+    height: auto;
+  }
+  .compose-editor :where(.tiptap) .compose-web-image {
+    display: grid;
+    gap: 2px;
+    width: auto;
+    padding: 10px 12px;
+    border: 1px dashed var(--line);
+    border-radius: var(--radius-sm);
+    font-size: 12px;
+  }
+  .compose-editor .compose-web-image span {
+    color: var(--muted-text);
+    font-size: 11px;
+    overflow-wrap: anywhere;
+  }
+  .compose-editor :where(.tiptap) .ProseMirror-selectednode {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
   }
   .compose-link-form {
+    position: static;
     display: flex;
     flex-wrap: wrap;
     align-items: center;

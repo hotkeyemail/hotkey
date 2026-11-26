@@ -17,6 +17,16 @@ export function bodyText(document: JSONContent): string {
 function blockText(node: JSONContent): string {
   const children = node.content ?? [];
   switch (node.type) {
+    case "horizontalRule":
+      return "---";
+    case "image":
+      return imageText(node);
+    case "table":
+      return children
+        .map((row) =>
+          (row.content ?? []).map((cell) => bodyText(cell).replaceAll("\n", " ")).join(" | "),
+        )
+        .join("\n");
     case "blockquote":
       return bodyText(node)
         .split("\n")
@@ -37,6 +47,13 @@ function blockText(node: JSONContent): string {
     default:
       return inlineText(children);
   }
+}
+
+function imageText(node: JSONContent): string {
+  const description = String(node.attrs?.alt ?? "").trim();
+  const source = String(node.attrs?.src ?? "");
+  const label = description ? `[Image: ${description}]` : "[Image]";
+  return source.startsWith("https:") ? `${label} <${source}>` : label;
 }
 
 function inlineText(nodes: JSONContent[]): string {

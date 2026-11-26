@@ -1,16 +1,24 @@
 import { Button } from "@hotkey/ui";
-import { CodeIcon } from "@hotkey/ui/icons";
-import { type ChainedCommands, Extension } from "@tiptap/core";
+import type { ChainedCommands, Editor } from "@tiptap/core";
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
-import { BubbleMenu } from "@tiptap/react/menus";
-import StarterKit from "@tiptap/starter-kit";
 import { useCallback, useRef, useState } from "react";
-import type { CommandId } from "../../lib/shortcuts/core";
+import type { CommandId } from "../../lib/shortcuts";
 import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
 import { ComposerBlockMenu } from "./block-menu";
-import { ComposerLinkIcon } from "./composer-icons";
 import { bodyText, literalDocument } from "./helpers/body-text";
-import { type SlashMenuState, slashMenu } from "./helpers/slash-menu";
+import { allowedLink, composerEscape, documentExtensions } from "./helpers/extensions";
+import {
+  embeddedBytes,
+  imageRefusal,
+  imageTypes,
+  readDataUrl,
+  withoutPastedWebImages,
+} from "./helpers/images";
+import { inertHtml } from "./helpers/inert-html";
+import { type ImageRequest, type SlashMenuState, slashMenu } from "./helpers/slash-menu";
+import { SelectionToolbar } from "./selection-toolbar";
+import { TableToolbar } from "./table-toolbar";
+import { WebImageForm } from "./web-image-form";
 
 type RichTextEditorProps = {
   initialSource: string;
@@ -31,94 +39,18 @@ const formatCommands = {
   outdentListItem: (chain) => chain.liftListItem("listItem"),
 } satisfies Partial<Record<CommandId, (chain: ChainedCommands) => ChainedCommands>>;
 
-const inlineActions = [
-  {
-    label: "Bold",
-    mark: "bold",
-    glyph: <strong>B</strong>,
-    command: "toggleBold",
-    apply: formatCommands.toggleBold,
-  },
-  {
-    label: "Italic",
-    mark: "italic",
-    glyph: <em>I</em>,
-    command: "toggleItalic",
-    apply: formatCommands.toggleItalic,
-  },
-  {
-    label: "Strikethrough",
-    mark: "strike",
-    glyph: <s>S</s>,
-    command: null,
-    apply: (chain: ChainedCommands) => chain.toggleStrike(),
-  },
-  {
-    label: "Inline code",
-    mark: "code",
-    glyph: <CodeIcon />,
-    command: "toggleInlineCode",
-    apply: formatCommands.toggleInlineCode,
-  },
-] as const;
-
-const composerEscape = Extension.create<{ dismiss: () => void }>({
-  name: "composerEscape",
-  addOptions: () => ({ dismiss: () => {} }),
-  addKeyboardShortcuts() {
-    return {
-      Escape: () => {
-        const { empty, to } = this.editor.state.selection;
-        if (empty) {
-          this.options.dismiss();
-          return true;
-        }
-        return this.editor.commands.setTextSelection(to);
-      },
-    };
-  },
-});
-
-const restoreMarkdownInput = Extension.create({
-  name: "restoreMarkdownInput",
-  priority: 1050,
-  addKeyboardShortcuts() {
-    return { "Mod-z": () => this.editor.commands.undoInputRule() };
-  },
-});
-
 function focusLinkInput(input: HTMLInputElement | null): void {
   input?.focus();
 }
 
-const hotkeyFormatting = new Set([
-  "bold",
-  "italic",
-  "code",
-  "strike",
-  "bulletList",
-  "orderedList",
-  "blockquote",
-]);
-
-const composerKit = StarterKit.extend({
-  addExtensions() {
-    return (this.parent?.() ?? []).map((extension) =>
-      hotkeyFormatting.has(extension.name)
-        ? extension.extend({ addKeyboardShortcuts: () => ({}) })
-        : extension,
-    );
-  },
-}).configure({
-  heading: { levels: [1, 2, 3] },
-  codeBlock: false,
-  horizontalRule: false,
-  underline: false,
-  link: { openOnClick: false, isAllowedUri: (url) => allowedLink(url) },
-});
-
-function allowedLink(value: string): boolean {
-  return URL.canParse(value) && ["https:", "http:", "mailto:"].includes(new URL(value).protocol);
+function embeddedBytesIn(editor: Editor): number {
+  let total = 0;
+  editor.state.doc.descendants((node) => {
+    if (node.type.name === "image") {
+      total += embeddedBytes(String(node.attrs.src));
+    }
+  });
+  return total;
 }
 
 export function RichTextEditor({
@@ -130,15 +62,65 @@ export function RichTextEditor({
 }: RichTextEditorProps) {
   const dismissRef = useRef(onDismiss);
   dismissRef.current = onDismiss;
-  const { register, label: shortcutLabel } = useShortcuts();
+  const { register } = useShortcuts();
   const [menu, setMenu] = useState<SlashMenuState | null>(null);
   const [editingLink, setEditingLink] = useState(false);
+  const [addingWebImage, setAddingWebImage] = useState(false);
+  const [imageError, setImageError] = useState("");
+  const [tooltipHost, setTooltipHost] = useState<HTMLElement | null>(null);
+  const imagePicker = useRef<HTMLInputElement>(null);
+  const editorRef = useRef<Editor | null>(null);
+  const requestImage = (request: ImageRequest) => {
+    setImageError("");
+    if (request === "web") {
+      setAddingWebImage(true);
+    } else {
+      imagePicker.current?.click();
+    }
+  };
+  const requestRef = useRef(requestImage);
+  requestRef.current = requestImage;
   const [extensions] = useState(() => [
-    composerKit,
-    restoreMarkdownInput,
+    ...documentExtensions,
     composerEscape.configure({ dismiss: () => dismissRef.current() }),
-    slashMenu(setMenu),
+    slashMenu(setMenu, (request) => requestRef.current(request)),
   ]);
+
+  async function insertImages(files: readonly File[], position?: number) {
+    const current = editorRef.current;
+    if (!current?.isEditable) {
+      return;
+    }
+    const refusal = imageRefusal(files, embeddedBytesIn(current));
+    setImageError(refusal ?? "");
+    if (refusal) {
+      return;
+    }
+    try {
+      const images = await Promise.all(
+        files.map(async (file) => ({
+          type: "image",
+          attrs: { src: await readDataUrl(file), alt: file.name },
+        })),
+      );
+      if (!current.isDestroyed) {
+        const at = position ?? current.state.selection.to;
+        current.chain().focus().insertContentAt(at, images).run();
+      }
+    } catch {
+      setImageError("That image could not be read.");
+    }
+  }
+
+  function takeImageFiles(list: FileList | undefined, position?: number): boolean {
+    const files = Array.from(list ?? []).filter((file) => file.type.startsWith("image/"));
+    if (files.length === 0) {
+      return false;
+    }
+    void insertImages(files, position);
+    return true;
+  }
+
   const editor = useEditor({
     extensions,
     content: initialHtml ?? literalDocument(initialSource),
@@ -151,20 +133,24 @@ export function RichTextEditor({
         "aria-multiline": "true",
         "aria-placeholder": "Write a message, or type / for blocks",
       },
+      transformPastedHTML: withoutPastedWebImages,
+      handlePaste: (_view, event) =>
+        !event.clipboardData?.getData("text/html") && takeImageFiles(event.clipboardData?.files),
+      handleDrop: (view, event) => {
+        const at = view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos;
+        return takeImageFiles(event.dataTransfer?.files, at);
+      },
     },
     onUpdate: ({ editor: current }) =>
-      onChange({ body: bodyText(current.getJSON()), bodyHtmlV1: current.getHTML() }),
+      onChange({ body: bodyText(current.getJSON()), bodyHtmlV1: inertHtml(current.state.doc) }),
   });
+  editorRef.current = editor;
 
-  const activeMarks = useEditorState({
+  const surface = useEditorState({
     editor,
     selector: ({ editor: current }) => ({
-      bold: current?.isActive("bold") ?? false,
-      italic: current?.isActive("italic") ?? false,
-      strike: current?.isActive("strike") ?? false,
-      code: current?.isActive("code") ?? false,
-      link: current?.isActive("link") ?? false,
       empty: current?.isEmpty ?? true,
+      inTable: current?.isActive("table") ?? false,
     }),
   });
 
@@ -174,6 +160,7 @@ export function RichTextEditor({
         return;
       }
       editor.setEditable(!disabled, false);
+      setTooltipHost(host.closest("dialog"));
       const unregister = Object.entries(formatCommands).map(([id, apply]) =>
         register(id as keyof typeof formatCommands, {
           run: () => {
@@ -205,7 +192,7 @@ export function RichTextEditor({
     <div className="compose-rich-editor" ref={connectEditor}>
       <EditorContent
         className="compose-editor"
-        data-empty={activeMarks?.empty ?? true}
+        data-empty={surface?.empty ?? true}
         editor={editor}
       />
       <span className="sr-only" role="status">
@@ -213,55 +200,45 @@ export function RichTextEditor({
       </span>
       {menu && !disabled && <ComposerBlockMenu menu={menu} />}
       {editor && !disabled && (
-        <BubbleMenu
+        <SelectionToolbar
           editor={editor}
-          className="compose-format-menu"
-          options={{ placement: "top", offset: 8 }}
-          role="group"
-          aria-label="Text formatting"
-          onKeyDown={(event) => {
-            if (event.key === "Escape") {
-              event.preventDefault();
-              editor.chain().focus().setTextSelection(editor.state.selection.to).run();
-            }
+          hidden={menu !== null || editingLink}
+          tooltipHost={tooltipHost}
+          onEditLink={() => setEditingLink(true)}
+        />
+      )}
+      {editor && surface?.inTable && !disabled && (
+        <TableToolbar editor={editor} tooltipHost={tooltipHost} />
+      )}
+      <input
+        ref={imagePicker}
+        type="file"
+        accept={imageTypes.join(",")}
+        multiple
+        hidden
+        tabIndex={-1}
+        aria-hidden="true"
+        onChange={(event) => {
+          takeImageFiles(event.target.files ?? undefined);
+          event.target.value = "";
+        }}
+      />
+      {imageError && (
+        <p className="compose-error" role="alert">
+          {imageError}
+        </p>
+      )}
+      {editor && addingWebImage && !disabled && (
+        <WebImageForm
+          onInsert={(image) => {
+            setAddingWebImage(false);
+            editor.chain().focus().insertContent({ type: "image", attrs: image }).run();
           }}
-          shouldShow={({ editor: current, state, element }) =>
-            !menu &&
-            !editingLink &&
-            !state.selection.empty &&
-            (current.isFocused || element.contains(document.activeElement))
-          }
-        >
-          {inlineActions.map(({ label, mark, glyph, command, apply }) => {
-            const binding = command && shortcutLabel(command);
-            return (
-              <Button
-                key={mark}
-                variant="ghost"
-                size="icon-sm"
-                aria-label={label}
-                aria-pressed={activeMarks?.[mark] ?? false}
-                title={binding ? `${label} (${binding})` : label}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => apply(editor.chain().focus()).run()}
-              >
-                {glyph}
-              </Button>
-            );
-          })}
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="compose-format-link"
-            aria-label="Edit link"
-            aria-pressed={activeMarks?.link ?? false}
-            title={shortcutLabel("insertLink") || "Edit link"}
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={() => setEditingLink(true)}
-          >
-            <ComposerLinkIcon />
-          </Button>
-        </BubbleMenu>
+          onCancel={() => {
+            setAddingWebImage(false);
+            editor.commands.focus();
+          }}
+        />
       )}
       {editor && editingLink && !disabled && (
         <form

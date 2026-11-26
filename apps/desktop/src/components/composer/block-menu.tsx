@@ -1,7 +1,12 @@
 import { Kbd } from "@hotkey/ui";
 import { ArrowUpRightIcon } from "@hotkey/ui/icons";
 import { createPortal } from "react-dom";
+import { ComposerIcon } from "./composer-icons";
 import type { BlockKind, SlashMenuState } from "./helpers/slash-menu";
+
+function revealOption(option: HTMLButtonElement | null): void {
+  option?.scrollIntoView({ block: "nearest" });
+}
 
 export function ComposerBlockMenu({ menu }: { menu: SlashMenuState }) {
   return createPortal(
@@ -11,6 +16,7 @@ export function ComposerBlockMenu({ menu }: { menu: SlashMenuState }) {
         {menu.items.map((item, index) => (
           <button
             key={item.kind}
+            ref={index === menu.active ? revealOption : undefined}
             type="button"
             tabIndex={-1}
             role="option"
@@ -38,7 +44,22 @@ export function ComposerBlockMenu({ menu }: { menu: SlashMenuState }) {
   );
 }
 
-function BlockIcon({ kind }: { kind: BlockKind }) {
+export function BlockIcon({ kind }: { kind: BlockKind }) {
+  if (kind === "code") {
+    return <ComposerIcon name="codeBlock" />;
+  }
+  if (kind === "divider") {
+    return <ComposerIcon name="divider" />;
+  }
+  if (kind === "table") {
+    return <ComposerIcon name="table" />;
+  }
+  if (kind === "image") {
+    return <ComposerIcon name="image" />;
+  }
+  if (kind === "web-image") {
+    return <ComposerIcon name="webImage" />;
+  }
   if (kind === "text" || kind.startsWith("heading")) {
     return (
       <span className="compose-block-glyph" aria-hidden="true">

@@ -1,0 +1,59 @@
+export const maxImageBytes = 1024 * 1024;
+export const maxImagesBytes = 3 * 1024 * 1024;
+export const imageTypes = ["image/png", "image/jpeg", "image/gif", "image/webp"] as const;
+
+const embeddedImage = /^data:image\/(?:png|jpeg|gif|webp);base64,[a-z0-9+/]+=*$/i;
+
+export function isEmbeddedImage(source: string): boolean {
+  return embeddedImage.test(source);
+}
+
+export function webImageUrl(value: string): string | null {
+  return URL.canParse(value) && new URL(value).protocol === "https:" ? new URL(value).href : null;
+}
+
+export function embeddedBytes(source: string): number {
+  if (!isEmbeddedImage(source)) {
+    return 0;
+  }
+  const payload = source.slice(source.indexOf(",") + 1).replace(/=+$/, "");
+  return Math.floor((payload.length * 3) / 4);
+}
+
+export function imageRefusal(
+  files: readonly Pick<File, "type" | "size">[],
+  usedBytes: number,
+): string | null {
+  if (files.some((file) => !(imageTypes as readonly string[]).includes(file.type))) {
+    return "Only PNG, JPEG, GIF and WebP images can go in the message. Attach other files instead.";
+  }
+  if (files.some((file) => file.size > maxImageBytes)) {
+    return "An image in the message can be up to 1 MB. Attach a larger one instead.";
+  }
+  const total = files.reduce((sum, file) => sum + file.size, usedBytes);
+  return total > maxImagesBytes
+    ? "Images in the message can total up to 3 MB. Attach the rest instead."
+    : null;
+}
+
+export function readDataUrl(file: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
+
+export function withoutPastedWebImages(html: string): string {
+  if (html.includes("data-pm-slice")) {
+    return html;
+  }
+  const pasted = new DOMParser().parseFromString(html, "text/html");
+  for (const image of pasted.querySelectorAll("img")) {
+    if (!isEmbeddedImage(image.getAttribute("src") ?? "")) {
+      image.remove();
+    }
+  }
+  return pasted.body.innerHTML;
+}

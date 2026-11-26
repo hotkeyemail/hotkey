@@ -8,15 +8,23 @@ export type BlockKind =
   | "heading-3"
   | "bullets"
   | "numbers"
-  | "quote";
+  | "quote"
+  | "code"
+  | "divider"
+  | "table"
+  | "image"
+  | "web-image";
+
+export type ImageRequest = "file" | "web";
 
 type BlockOption = {
   kind: BlockKind;
   label: string;
   apply: (chain: ChainedCommands) => ChainedCommands;
+  request?: ImageRequest;
 };
 
-const blocks: BlockOption[] = [
+export const textBlocks: readonly BlockOption[] = [
   { kind: "text", label: "Text", apply: (chain) => chain.setParagraph() },
   { kind: "heading-1", label: "Heading 1", apply: (chain) => chain.setHeading({ level: 1 }) },
   { kind: "heading-2", label: "Heading 2", apply: (chain) => chain.setHeading({ level: 2 }) },
@@ -24,6 +32,19 @@ const blocks: BlockOption[] = [
   { kind: "bullets", label: "Bulleted list", apply: (chain) => chain.toggleBulletList() },
   { kind: "numbers", label: "Numbered list", apply: (chain) => chain.toggleOrderedList() },
   { kind: "quote", label: "Quote", apply: (chain) => chain.toggleBlockquote() },
+  { kind: "code", label: "Code block", apply: (chain) => chain.toggleCodeBlock() },
+];
+
+const blocks: BlockOption[] = [
+  ...textBlocks,
+  { kind: "divider", label: "Divider", apply: (chain) => chain.setHorizontalRule() },
+  {
+    kind: "table",
+    label: "Table",
+    apply: (chain) => chain.insertTable({ rows: 3, cols: 3, withHeaderRow: true }),
+  },
+  { kind: "image", label: "Image", apply: (chain) => chain, request: "file" },
+  { kind: "web-image", label: "Image from link", apply: (chain) => chain, request: "web" },
 ];
 
 export type SlashMenuState = {
@@ -45,7 +66,10 @@ export function slashMenuDirection(
   return event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
 }
 
-export function slashMenu(onChange: (menu: SlashMenuState | null) => void): Extension {
+export function slashMenu(
+  onChange: (menu: SlashMenuState | null) => void,
+  onRequest: (request: ImageRequest) => void,
+): Extension {
   return Extension.create({
     name: "composerSlashMenu",
     priority: 1100,
@@ -64,6 +88,9 @@ export function slashMenu(onChange: (menu: SlashMenuState | null) => void): Exte
             blocks.filter(({ label }) => label.toLowerCase().includes(query.toLowerCase())),
           command: ({ editor, range, props: item }) => {
             item.apply(editor.chain().deleteRange(range)).run();
+            if (item.request) {
+              onRequest(item.request);
+            }
           },
           render: () => {
             let host: HTMLElement | null = null;

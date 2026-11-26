@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { bodyText, literalDocument } from "./body-text";
 
 test("keeps literal Markdown characters and blank lines", () => {
@@ -58,4 +58,36 @@ test("includes the destination once when a link spans differently formatted text
       ],
     }),
   ).toBe("Read the revised plan <https://example.test/plan>.");
+});
+
+describe("plain text for rich blocks", () => {
+  const paragraph = (text: string) => ({ type: "paragraph", content: [{ type: "text", text }] });
+
+  test("keeps table rows and cells readable", () => {
+    const row = (...cells: string[]) => ({
+      type: "tableRow",
+      content: cells.map((cell) => ({ type: "tableCell", content: [paragraph(cell)] })),
+    });
+    expect(
+      bodyText({
+        type: "doc",
+        content: [{ type: "table", content: [row("a", "b"), row("c", "d")] }],
+      }),
+    ).toBe("a | b\nc | d");
+  });
+
+  test("describes images without leaking embedded data", () => {
+    const image = (src: string, alt: string | null) => ({ type: "image", attrs: { src, alt } });
+    expect(
+      bodyText({
+        type: "doc",
+        content: [
+          image("data:image/png;base64,aGVsbG8=", "Chart"),
+          image("https://example.test/a.png", null),
+          { type: "horizontalRule" },
+          { type: "codeBlock", content: [{ type: "text", text: "let x;" }] },
+        ],
+      }),
+    ).toBe("[Image: Chart]\n[Image] <https://example.test/a.png>\n---\nlet x;");
+  });
 });

@@ -777,3 +777,21 @@ retain required upstream notices and verify clean setup. Allowlist the enabled
 document schema and URL schemes, and exercise pasted HTML and message excerpts
 with remote resources in synthetic native fixtures. Run workspace verification
 and the native keyboard, IME, clipboard and accessibility checks before shipping.
+
+## Composer tables, images and color
+
+2026-11-26. **Approved by the user on 2026-11-26** for the desktop composer, from the
+public npm registry, MIT, from the
+[Tiptap v3.35.0 release](https://github.com/ueberdosis/tiptap/releases/tag/v3.35.0).
+
+| Desktop dependency | Pin | Purpose |
+| --- | --- | --- |
+| `@tiptap/extension-text-style` | `3.35.0` | Text and background color |
+| `@tiptap/extension-table` | `3.35.0` | Table schema and editing commands |
+| `@tiptap/extension-image` | `3.35.0` | Image node |
+| `@tiptap/extension-text-align` | `3.35.0` | Paragraph and heading alignment |
+
+Each depends only on Tiptap peers already present, adds no service or setup, and no
+lockfile entry beyond itself. `bun audit` reports no advisory for them. With them and
+the new controls the lazily loaded editor chunk grew from 453 kB to 515 kB (142 kB to
+160 kB gzipped), which crosses Vite's 500 kB size warning.
