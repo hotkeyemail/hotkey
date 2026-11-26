@@ -68,6 +68,31 @@ migrations (`crates/mail/migrations`), the per-account mail migrations
 migration change. Never point `DATABASE_URL` at user mail. The CLI's own SQLite is
 unrelated to the application's linked engine.
 
+## Convention checks
+
+The Conventions workflow runs on every pull request, including title and
+description edits.
+
+- Non-merge commit subjects and the PR title use Conventional Commits with the
+  type `build`, `chore`, `ci`, `docs`, `feat`, `fix`, `perf`, `refactor`,
+  `revert`, `style` or `test`. The description does not start with a capitalized
+  word (acronyms are allowed) or end with a period. Aim for 72 characters; more
+  than 80 fails.
+- Commit messages, including merges, and PR descriptions carry no AI attribution
+  or AI co-author trailers. Human co-authors are allowed.
+- The PR description follows the [PR skill](../.agents/skills/pr/SKILL.md):
+  Summary, Evidence and Merge Danger in that order, with `**Before:**` and
+  `**After:**` evidence, a one-way or two-way `**Door:**` and a
+  `**Blast Radius:**`. Generated CodeRabbit summaries are ignored.
+
+Imperative mood, body quality and commit scope stay review concerns. Check a
+branch locally before pushing:
+
+```sh
+bun run conventions:commits origin/main HEAD
+gh pr view --json title,body > /tmp/pr.json && bun run conventions:pr /tmp/pr.json
+```
+
 ## Local IMAP/SMTP test server
 
 IMAP adapter integration tests run against [Stalwart](https://stalw.art) v1.2.0, an AGPL-3.0
