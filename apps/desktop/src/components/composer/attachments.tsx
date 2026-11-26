@@ -1,7 +1,7 @@
 import { Button } from "@hotkey/ui";
 import { CloseIcon, DraftIcon } from "@hotkey/ui/icons";
 import { useQuery } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import {
   draftAttachmentsQuery,
   formatBytes,
@@ -16,6 +16,8 @@ type ComposerAttachmentsProps = {
   composer: ComposerSnapshot;
   /** The message is being sent, discarded or moved: nothing may change. */
   busy: boolean;
+  before: ReactNode;
+  after: ReactNode;
 };
 
 /**
@@ -25,7 +27,7 @@ type ComposerAttachmentsProps = {
  * the person's original can be moved or deleted at once. Attaching stores the draft first,
  * because the files belong to a stored draft.
  */
-export function ComposerAttachments({ composer, busy }: ComposerAttachmentsProps) {
+export function ComposerAttachments({ composer, busy, before, after }: ComposerAttachmentsProps) {
   const controls = useComposerControls();
   const attached = useQuery(draftAttachmentsQuery(composer.accountId, composer.draftId));
   const actions = useDraftAttachmentActions();
@@ -79,42 +81,48 @@ export function ComposerAttachments({ composer, busy }: ComposerAttachmentsProps
   }
 
   return (
-    <section className="compose-attachments" aria-label="Attachments">
-      {files.length > 0 && (
-        <ul className="attachment-list">
-          {files.map((file) => (
-            <li className="attachment" key={file.id}>
-              <DraftIcon />
-              <span className="attachment-details">
-                <strong className="attachment-name">{file.fileName}</strong>
-                <span className="attachment-meta">{formatBytes(file.size)}</span>
-              </span>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                disabled={disabled}
-                aria-label={`Remove ${file.fileName}`}
-                onClick={() => void remove(file.id)}
-              >
-                <CloseIcon />
-              </Button>
-            </li>
-          ))}
-        </ul>
-      )}
-      <input
-        ref={input}
-        type="file"
-        multiple
-        hidden
-        tabIndex={-1}
-        aria-hidden="true"
-        onChange={(event) => void attach(event.target.files)}
-      />
-      <Button variant="ghost" size="sm" disabled={disabled} onClick={() => input.current?.click()}>
-        <ComposerPaperclipIcon /> {attaching ? "Attaching…" : "Attach"}
-      </Button>
-      {error && <p role="alert">{error}</p>}
-    </section>
+    <>
+      <section className="compose-attachments" aria-label="Attachments">
+        {files.length > 0 && (
+          <ul className="attachment-list">
+            {files.map((file) => (
+              <li className="attachment" key={file.id}>
+                <DraftIcon />
+                <span className="attachment-details">
+                  <strong className="attachment-name">{file.fileName}</strong>
+                  <span className="attachment-meta">{formatBytes(file.size)}</span>
+                </span>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  disabled={disabled}
+                  aria-label={`Remove ${file.fileName}`}
+                  onClick={() => void remove(file.id)}
+                >
+                  <CloseIcon />
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {error && <p role="alert">{error}</p>}
+      </section>
+      <div className="compose-footer-bar">
+        {before}
+        <input
+          ref={input}
+          type="file"
+          multiple
+          hidden
+          tabIndex={-1}
+          aria-hidden="true"
+          onChange={(event) => void attach(event.target.files)}
+        />
+        <Button variant="outline" disabled={disabled} onClick={() => input.current?.click()}>
+          <ComposerPaperclipIcon /> {attaching ? "Attaching…" : "Attach"}
+        </Button>
+        {after}
+      </div>
+    </>
   );
 }

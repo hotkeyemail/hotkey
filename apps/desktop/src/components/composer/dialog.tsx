@@ -55,6 +55,7 @@ function Composer({ composer }: { composer: ComposerSnapshot }) {
   const [showCopies, setShowCopies] = useState(draft.cc !== "" || draft.bcc !== "");
   // The editor starts from the text at the time the dialog opens and owns it from then on.
   const [initialBody] = useState(() => ({ text: draft.body, html: draft.bodyHtmlV1 }));
+  const sendShortcut = shortcuts.label("send");
   const sender = accounts.find((account) => account.id === composer.accountId);
   // The attached files belong to this account's stored draft, so they do not follow a
   // message to another account: the sender can change again once they are removed.
@@ -261,25 +262,37 @@ function Composer({ composer }: { composer: ComposerSnapshot }) {
         </p>
       )}
       <footer className="compose-footer">
-        <div className="compose-footer-details">
-          <ComposerAttachments composer={composer} busy={busy} />
-          <SaveStatus composer={composer} />
-        </div>
-        <div className="compose-footer-actions">
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Discard draft"
-            title="Discard draft"
-            disabled={busy}
-            onClick={() => void discard()}
-          >
-            <TrashIcon />
-          </Button>
-          <Button disabled={busy} title={shortcuts.label("send")} onClick={() => void send()}>
-            {sending ? "Sending…" : "Send"} <ArrowUpRight />
-          </Button>
-        </div>
+        <ComposerAttachments
+          composer={composer}
+          busy={busy}
+          before={
+            <Button className="compose-send" disabled={busy} onClick={() => void send()}>
+              <ArrowUpRight />
+              {sending ? "Sending…" : "Send"}
+              {sendShortcut && (
+                <Kbd className="ml-1.5 bg-transparent text-primary-foreground/60">
+                  {sendShortcut}
+                </Kbd>
+              )}
+            </Button>
+          }
+          after={
+            <div className="compose-footer-end">
+              <SaveStatus composer={composer} />
+              <Button
+                className="compose-discard"
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Discard draft"
+                title="Discard draft"
+                disabled={busy}
+                onClick={() => void discard()}
+              >
+                <TrashIcon />
+              </Button>
+            </div>
+          }
+        />
       </footer>
     </Dialog>
   );
