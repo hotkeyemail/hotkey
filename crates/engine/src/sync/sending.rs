@@ -10,11 +10,14 @@
 //!    automatically: only the person can choose to.
 //! 3. Due messages are sent one by one. Each is marked as being sent, durably,
 //!    before the provider is called.
+use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use super::import::{Fetch, Importer};
 use super::{SyncFailure, SyncSettings};
 use crate::provider::{MailProvider, Outgoing, ProviderError, SendOutcome};
 use crate::store::{AccountStore, SendResolution};
+use crate::{RemoteLocation, Role};
 
 /// Messages sent per pass, so a long queue cannot starve the rest of the pass.
 const SENDS_PER_PASS: usize = 10;
@@ -34,16 +37,22 @@ pub(crate) fn now_ms() -> i64 {
 /// Delivers what is due and returns when the next waiting message becomes due.
 pub(super) async fn deliver_outgoing(
     store: &AccountStore,
-    provider: &dyn MailProvider,
+    provider: &Arc<dyn MailProvider>,
     settings: SyncSettings,
+    accepted_send: &mut bool,
 ) -> Result<Option<i64>, SyncFailure> {
     if !provider.supports_sending() {
         // Queued mail waits for an adapter that can send; nothing to wake for.
         return Ok(None);
     }
-    verify_unknown_outcomes(store, provider).await?;
-    recheck_uncertain(store, provider, settings.uncertain_recheck_interval).await;
-    send_due(store, provider).await?;
+    verify_unknown_outcomes(store, provider.as_ref()).await?;
+    recheck_uncertain(
+        store,
+        provider.as_ref(),
+        settings.uncertain_recheck_interval,
+    )
+    .await;
+    send_due(store, provider, accepted_send).await?;
     Ok(store.next_send_after().await?)
 }
 
@@ -96,7 +105,11 @@ async fn recheck_uncertain(store: &AccountStore, provider: &dyn MailProvider, in
     }
 }
 
-async fn send_due(store: &AccountStore, provider: &dyn MailProvider) -> Result<(), SyncFailure> {
+async fn send_due(
+    store: &AccountStore,
+    provider: &Arc<dyn MailProvider>,
+    accepted_send: &mut bool,
+) -> Result<(), SyncFailure> {
     for _ in 0..SENDS_PER_PASS {
         let Some(claimed) = store.claim_due_send(now_ms()).await? else {
             return Ok(());
@@ -105,9 +118,13 @@ async fn send_due(store: &AccountStore, provider: &dyn MailProvider) -> Result<(
             raw: &claimed.raw,
             thread: claimed.thread_ref.as_deref(),
         };
-        let resolution = match provider.send(message).await {
-            Ok(SendOutcome::Accepted { reference }) => SendResolution::Sent { reference },
-            Ok(SendOutcome::Refused) => SendResolution::Failed,
+        let (resolution, sent_copy) = match provider.send(message).await {
+            Ok(SendOutcome::Accepted { location }) => {
+                *accepted_send = true;
+                let reference = location.as_ref().map(|copy| copy.reference.clone());
+                (SendResolution::Sent { reference }, location)
+            }
+            Ok(SendOutcome::Refused) => (SendResolution::Failed, None),
             Ok(SendOutcome::NotSent) => {
                 store
                     .resolve_send(claimed.id, "sending", &SendResolution::Rescheduled)
@@ -123,6 +140,33 @@ async fn send_due(store: &AccountStore, provider: &dyn MailProvider) -> Result<(
         store
             .resolve_send(claimed.id, "sending", &resolution)
             .await?;
+        if let Some(copy) = sent_copy {
+            let _ = import_sent_copy(store, provider, copy).await;
+        }
     }
     Ok(())
+}
+
+async fn import_sent_copy(
+    store: &AccountStore,
+    provider: &Arc<dyn MailProvider>,
+    copy: RemoteLocation,
+) -> Result<(), SyncFailure> {
+    if !store
+        .mailboxes()
+        .await?
+        .iter()
+        .any(|mailbox| mailbox.role == Some(Role::Sent))
+    {
+        return Ok(());
+    }
+
+    Importer {
+        store,
+        provider,
+        scope: &copy.scope,
+        concurrency: 1,
+    }
+    .import(&[copy.reference], Fetch::Full)
+    .await
 }

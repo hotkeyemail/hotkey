@@ -516,14 +516,18 @@ fn spawn_worker(
             let now = Instant::now();
             if clocks.foreground.is_due(now) {
                 clocks.begin(Lane::Foreground, now, provider.as_ref());
+                let mut accepted_send = false;
                 let work = async {
                     let _synchronization = store.synchronization.lock().await;
-                    pass::foreground(&store, &lanes, settings).await
+                    pass::foreground(&store, &lanes, settings, &mut accepted_send).await
                 };
                 let result = tokio::select! {
                     _ = stopped.changed() => return,
                     result = work => result,
                 };
+                if accepted_send {
+                    clocks.incremental.due = Instant::now();
+                }
                 let recovering = clocks.foreground.failures > 0;
                 match reporter.settle(result, &mut clocks.foreground, true, settings.max_backoff) {
                     ControlFlow::Break(()) => return,

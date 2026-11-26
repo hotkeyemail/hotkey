@@ -70,6 +70,7 @@ struct State {
     lose_next_reply: bool,
     applied: Vec<(String, Vec<RemoteDelta>)>,
     sending_enabled: bool,
+    files_sent_mail: bool,
     /// How the next sends behave, in order; then `SendBehavior::Accept`.
     send_script: std::collections::VecDeque<SendBehavior>,
     /// Message-IDs the fake has actually delivered, in order.
@@ -113,6 +114,7 @@ impl FakeDraft {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SendBehavior {
     Accept,
+    AcceptWithoutReference,
     Refuse,
     /// Not ready (no token): certainly not sent.
     NotSent,
@@ -131,6 +133,25 @@ pub struct FakeProvider {
     /// Notification channels `open_notification_channel` hands out, in order. With
     /// none left the provider has no channel.
     channels: Mutex<Vec<Box<dyn NotificationChannel>>>,
+}
+
+fn file_sent_copy(state: &mut State, reference: &str, raw: &[u8]) {
+    state.messages.push(FakeMessage {
+        reference: reference.to_owned(),
+        thread: Some(format!("thread-{reference}")),
+        mailboxes: vec!["SENT".to_owned()],
+        unread: false,
+        received_at: 1,
+        subject: String::new(),
+    });
+    state
+        .raw_overrides
+        .insert(reference.to_owned(), raw.to_vec());
+    state.version += 1;
+    let version = state.version;
+    state
+        .log
+        .push((version, ALL_SCOPE.to_owned(), reference.to_owned(), false));
 }
 
 /// The raw message the fake serves for `subject`.
@@ -299,6 +320,10 @@ impl FakeProvider {
 
     pub fn enable_sending(&self) {
         self.with_state(|state| state.sending_enabled = true);
+    }
+
+    pub fn file_sent_mail(&self) {
+        self.with_state(|state| state.files_sent_mail = true);
     }
 
     /// Queues how the next `send` calls behave.
@@ -626,12 +651,30 @@ impl MailProvider for FakeProvider {
                     .send_script
                     .pop_front()
                     .unwrap_or(SendBehavior::Accept);
+                let reference = format!("sent-{message_id}");
+                if state.files_sent_mail
+                    && matches!(
+                        behavior,
+                        SendBehavior::Accept
+                            | SendBehavior::AcceptWithoutReference
+                            | SendBehavior::DeliverThenLoseReply
+                    )
+                {
+                    file_sent_copy(state, &reference, message.raw);
+                }
                 match behavior {
                     SendBehavior::Accept => {
                         state.delivered.push(message_id.clone());
                         Ok(SendOutcome::Accepted {
-                            reference: Some(format!("sent-{message_id}")),
+                            location: Some(RemoteLocation {
+                                scope: ALL_SCOPE.into(),
+                                reference,
+                            }),
                         })
+                    }
+                    SendBehavior::AcceptWithoutReference => {
+                        state.delivered.push(message_id);
+                        Ok(SendOutcome::Accepted { location: None })
                     }
                     SendBehavior::Refuse => Ok(SendOutcome::Refused),
                     SendBehavior::NotSent => Ok(SendOutcome::NotSent),
@@ -828,6 +871,9 @@ impl MailProvider for FakeProvider {
                         mailbox("STARRED", Some(Role::Starred)),
                         mailbox("Projects", None),
                     ];
+                    if self.with_state(|state| state.files_sent_mail) {
+                        mailboxes.push(mailbox("SENT", Some(Role::Sent)));
+                    }
                     let custom = self.with_state(|state| state.custom_labels.clone());
                     for (reference, name) in custom {
                         mailboxes.push(RemoteMailbox {

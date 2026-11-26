@@ -187,9 +187,11 @@ pub struct Outgoing<'a> {
 /// the outcome is unknown: the message may or may not have been sent.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SendOutcome {
-    /// The provider accepted the message for delivery. `reference` is its stored
-    /// copy in the scope's sent mail, when the provider reports one.
-    Accepted { reference: Option<String> },
+    /// The provider accepted the message for delivery. `location` identifies its
+    /// stored copy in sent mail, when the provider reports one.
+    Accepted {
+        location: Option<crate::RemoteLocation>,
+    },
     /// The provider refused the message and did not send it, for example for an
     /// invalid recipient or a size limit. Sending it again unchanged will fail again.
     Refused,
