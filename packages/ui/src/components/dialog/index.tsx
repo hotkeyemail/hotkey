@@ -8,6 +8,7 @@ export type DialogProps = {
   title: string;
   titleIcon?: ReactNode;
   hideHeader?: boolean;
+  closeHint?: ReactNode;
   onClose: () => void;
   className?: string;
   children: ReactNode;
@@ -20,6 +21,7 @@ export function Dialog({
   title,
   titleIcon,
   hideHeader = false,
+  closeHint,
   onClose,
   className = "",
   children,
@@ -83,8 +85,13 @@ export function Dialog({
             {titleIcon}
             {title}
           </span>
-          <Button variant="ghost" size="icon-sm" aria-label="Close dialog" onClick={onClose}>
-            <CloseIcon />
+          <Button
+            variant="ghost"
+            size={closeHint ? "sm" : "icon-sm"}
+            aria-label="Close dialog"
+            onClick={onClose}
+          >
+            {closeHint ?? <CloseIcon />}
           </Button>
         </div>
       )}

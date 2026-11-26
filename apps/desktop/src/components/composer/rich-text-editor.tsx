@@ -61,6 +61,18 @@ const inlineActions = [
   },
 ] as const;
 
+const collapseSelectionOnEscape = Extension.create({
+  name: "collapseSelectionOnEscape",
+  addKeyboardShortcuts() {
+    return {
+      Escape: () => {
+        const { empty, to } = this.editor.state.selection;
+        return !empty && this.editor.commands.setTextSelection(to);
+      },
+    };
+  },
+});
+
 const restoreMarkdownInput = Extension.create({
   name: "restoreMarkdownInput",
   priority: 1050,
@@ -112,7 +124,12 @@ export function RichTextEditor({
   const { register, label: shortcutLabel } = useShortcuts();
   const [menu, setMenu] = useState<SlashMenuState | null>(null);
   const [editingLink, setEditingLink] = useState(false);
-  const [extensions] = useState(() => [composerKit, restoreMarkdownInput, slashMenu(setMenu)]);
+  const [extensions] = useState(() => [
+    composerKit,
+    restoreMarkdownInput,
+    collapseSelectionOnEscape,
+    slashMenu(setMenu),
+  ]);
   const editor = useEditor({
     extensions,
     content: initialHtml ?? literalDocument(initialSource),
@@ -193,6 +210,12 @@ export function RichTextEditor({
           options={{ placement: "top", offset: 8 }}
           role="group"
           aria-label="Text formatting"
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              event.preventDefault();
+              editor.chain().focus().setTextSelection(editor.state.selection.to).run();
+            }
+          }}
           shouldShow={({ editor: current, state, element }) =>
             !menu &&
             !editingLink &&
@@ -234,6 +257,13 @@ export function RichTextEditor({
       {editor && editingLink && !disabled && (
         <form
           className="compose-link-form"
+          onKeyDown={(event) => {
+            if (event.key === "Escape" && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              setEditingLink(false);
+              editor.commands.focus();
+            }
+          }}
           onSubmit={(event) => {
             event.preventDefault();
             const href = String(new FormData(event.currentTarget).get("url") ?? "").trim();

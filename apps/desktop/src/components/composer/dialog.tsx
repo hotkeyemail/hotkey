@@ -140,6 +140,7 @@ function Composer({ composer }: { composer: ComposerSnapshot }) {
       open
       title={draft.inReplyTo === null ? "New message" : "Reply"}
       titleIcon={draft.inReplyTo === null ? <MailIcon /> : <ReplyIcon />}
+      closeHint={<Kbd>Esc</Kbd>}
       onClose={() => {
         if (!busy) {
           void controls.close();
