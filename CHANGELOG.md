@@ -2,18 +2,69 @@
 
 ## Unreleased
 
-Changes after the baseline belong here. Declare breaking changes explicitly with
+Pending PR notes live in `.changes/` until the approved version bump. Declare breaking changes explicitly with
 `bun run release:bump -- --breaking`; Conventional Commit subjects alone are not
 authoritative.
 
-- Accounts have a name, color and icon, and an order the person sets. The sidebar lists
-  All Accounts or one account, with the basic folders and the folders the person made.
-  The sidebar layout setting, folded account sections and the Labels page are removed.
-- Folders are one concept on every provider, managed from the sidebar. Move to folder
-  (`V`) replaces the label picker (`L`). Option or Alt plus a digit shows an account.
+## 0.1.19
+
+- Set and manage conversation reminders from the desktop app.
+
+## 0.1.18
+
+- The mail engine can store local conversation reminders and hide reminded conversations from the Inbox until they are due.
+
+## 0.1.17
+
+- Dismiss toasts with a shortcut, see shortcut hints in notifications, and get confirmation after undo.
+
+## 0.1.16
+
+- The IMAP adapter can read confirmed mailbox snapshots.
+
+## 0.1.15
+
+- Select multiple conversations and apply mail actions to the selection together.
+
+## 0.1.14
+
+- Open account settings from the sidebar account status. Floating notices use toasts.
+
+## 0.1.13
+
+- The IMAP adapter can connect over TLS, sign in, and discover folders.
+
+## 0.1.11
+
+- Edit account icons and colors in the command palette, with keyboard navigation through the icon grid.
+
+## 0.1.10
+
+- Copy a verification code from the command palette. The clipboard clears after 60 seconds if it still holds the copied code.
+
+## 0.1.8
+
+- Verification-code recognition covers more languages and can analyze stored mail independently of sync.
+
+## 0.1.4
+
+- Command palette labels reflect the current state and include the Mark Done action.
+
+## 0.1.3
+
+- Command palette results rank actions by relevance to your query and current context.
+
+## 0.1.1
+
+- Open conversations more smoothly while moving through the message list with the keyboard.
 
 ## 0.1.0 — baseline (not published)
 
 - Establish the initial official Hotkey version and shared nightly/stable sequence.
 - Existing development functionality remains subject to the acceptance gates in
   `docs/roadmap.md`; this entry does not claim production readiness.
+- Accounts have a name, color and icon, and an order the person sets. The sidebar lists
+  All Accounts or one account, with the basic folders and the folders the person made.
+  The sidebar layout setting, folded account sections and the Labels page are removed.
+- Folders are one concept on every provider, managed from the sidebar. Move to folder
+  (`V`) replaces the label picker (`L`). Option or Alt plus a digit shows an account.

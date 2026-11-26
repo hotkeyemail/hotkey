@@ -25,12 +25,29 @@ When a PR is approved, rebase it on the latest `main` and run
 `bun run release:bump`, or `bun run release:bump -- --breaking` when the PR declares a
 breaking change. The script edits the workspace version, every private package version,
 the Bun workspace lock entries and the Cargo.lock entries together, then runs the
-`release:check` contract. Commit the result alone as
+`release:check` contract. The bump also folds pending changelog notes into the new version section and removes
+their files. Commit the result alone as
 `chore(release): bump version to X.Y.Z` and push it before merging. Do not bump while
 the PR is under review: concurrent PRs would all edit the same lines. If another PR
 merges first, drop the bump commit, rebase and bump again. Build jobs compile the
 version in the source; never relabel an already compiled artifact, and reject a build
 whose version has already been built.
+
+## Changelog and release preview
+
+For a user-facing PR, add a file such as `.changes/multi-select.md` with one line
+of Markdown written for users, without a leading bullet. Internal changes can
+skip the note. Versions with no user-facing changes have no changelog section.
+
+Run `bun run release:changelog-check origin/main HEAD` to check a PR's committed
+changes. It requires a note for product paths or a new section for the bumped
+version. The PR workflow passes `--skip-changelog` when the PR has that label.
+
+Run `bun run release:preview 0.1.0 HEAD` for the first nightly preview. For later
+nightlies, pass the preceding successful nightly's version. The command reads
+the candidate commit and prints the release body with its source SHA. A PR preview
+also shows pending notes. The Release preview workflow displays the Markdown
+in its job summary using the unpublished baseline.
 
 ## Publication requirements
 

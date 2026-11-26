@@ -1,0 +1,35 @@
+name: Release preview
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    name: Changelog and release preview
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@3d267786b128fe76c2f16a390aa2448b815359f3
+        with:
+          bun-version: 1.2.20
+      - name: Check changelog
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          SKIP_CHANGELOG: ${{ contains(github.event.pull_request.labels.*.name, 'skip-changelog') }}
+        run: |
+          args=("$BASE_SHA" HEAD)
+          if [[ "$SKIP_CHANGELOG" == true ]]; then
+            args+=(--skip-changelog)
+          fi
+          bun run release:changelog-check "${args[@]}"
+      - name: Preview first nightly
+        run: bun run release:preview 0.1.0 HEAD >> "$GITHUB_STEP_SUMMARY"
