@@ -3018,3 +3018,14 @@ Reduced motion and the motion setting turn the animation off.
   shows why one is unavailable, which replaces the reader's note about disabled actions.
 - A strip along the top of the reader, and the header while shown, still drag the window.
 - The summary of a multiple selection keeps its header and buttons.
+
+## Feature and fix version bumps — 2026-11-26
+
+The user chose minor bumps for features and patch bumps for fixes. This supersedes
+ordinary-change patch bumps in the shared release sequence and per-approved-PR
+policy. Maintenance and docs still bump patch; declared breaking changes still
+bump minor while below 1.0. Public M3 remains the gate for 1.0.
+
+The approval-time bump uses `--feature` for feature PRs, no flag for fixes or
+maintenance, and `--breaking` for breaking changes. Mixed PRs use the highest
+applicable bump. See [release procedure](releasing.md#bumping-on-approval).

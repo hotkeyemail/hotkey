@@ -887,7 +887,7 @@ installation-owned channel, superseding the initial compile-time-channel scope.
 
 `bun run release:check` verifies Cargo inheritance/lock versions, private JS package
 versions/Bun workspace lock entries and Tauri version inheritance against canonical
-Cargo workspace.package.version. `bun run release:bump [-- --breaking]` raises that
+Cargo workspace.package.version. `bun run release:bump [-- --feature | --breaking]` raises that
 version everywhere once a PR is approved. `bun run test:release` exercises the bump,
 schedule eligibility, manifest/lock drift and immutable stable promotion. Both checks
 run in root `bun run verify`. See [release procedure](releasing.md) for the bump steps,

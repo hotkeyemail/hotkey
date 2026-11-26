@@ -2,7 +2,7 @@ import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { addChangelogVersion, validateNote } from "./changelog";
 import { checkVersions } from "./check";
-import { nextVersion } from "./policy";
+import { nextVersion, type ReleaseChange } from "./policy";
 import { workspacePackagePaths } from "./workspace-packages";
 
 interface Replacement {
@@ -11,14 +11,14 @@ interface Replacement {
   replacement: string;
 }
 
-export function bumpVersion(root: string, breaking: boolean): string {
+export function bumpVersion(root: string, change: ReleaseChange): string {
   const read = (path: string): string => readFileSync(resolve(root, path), "utf8");
   const cargo = Bun.TOML.parse(read("Cargo.toml")) as {
     workspace: { package: { version: string }; members: string[] };
   };
   checkVersions(root);
   const current = cargo.workspace.package.version;
-  const next = nextVersion(current, breaking);
+  const next = nextVersion(current, change);
 
   const replacements: Replacement[] = [
     {
@@ -88,7 +88,21 @@ export function bumpVersion(root: string, breaking: boolean): string {
   return next;
 }
 
+export function parseReleaseChange(args: string[]): ReleaseChange {
+  const flags = args.filter((arg) => arg !== "--");
+  if (flags.some((arg) => arg !== "--feature" && arg !== "--breaking")) {
+    throw new Error("Usage: release:bump [--feature | --breaking]");
+  }
+  if (flags.includes("--feature") && flags.includes("--breaking")) {
+    throw new Error("Choose either --feature or --breaking");
+  }
+  if (flags.includes("--breaking")) {
+    return "breaking";
+  }
+  return flags.includes("--feature") ? "feature" : "fix";
+}
+
 if (import.meta.main) {
-  const breaking = Bun.argv.slice(2).includes("--breaking");
-  process.stdout.write(`${bumpVersion(resolve(import.meta.dir, "../.."), breaking)}\n`);
+  const change = parseReleaseChange(Bun.argv.slice(2));
+  process.stdout.write(`${bumpVersion(resolve(import.meta.dir, "../.."), change)}\n`);
 }
