@@ -7,6 +7,8 @@
 //! File names and types come from the sender, so they are cleaned before they are
 //! stored or shown: no path separators, no control characters, bounded length.
 use mail_parser::{MessageParser, MessagePart};
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex, PoisonError};
 
 /// The longest attachment file name kept, in bytes.
 pub const MAX_FILE_NAME_BYTES: usize = 200;
@@ -43,13 +45,28 @@ pub(super) fn attachments_of(message: &mail_parser::Message<'_>) -> Vec<Attachme
             file_name: clean_file_name(part.attachment_name().unwrap_or_default()),
             content_type: content_type_of(&part),
             size: size_of(&part),
-            content_id: part
-                .content_id()
-                .map(|id| id.trim().trim_matches(['<', '>']).to_owned())
-                .filter(|id| !id.is_empty()),
+            content_id: content_id_of(&part),
             inline: part.is_inline(),
         })
         .collect()
+}
+
+fn content_id_of(part: &MessagePart<'_>) -> Option<String> {
+    part.content_id()
+        .map(|id| id.trim().trim_matches(['<', '>']).to_owned())
+        .filter(|id| !id.is_empty())
+}
+
+/// The `data:` URL of a part a draft body can show.
+fn image_url_of(part: &MessagePart<'_>) -> Option<String> {
+    if part.decoded_len() > crate::rich_body::MAX_IMAGE_BYTES {
+        return None;
+    }
+    Some(format!(
+        "data:{};base64,{}",
+        content_type_of(part),
+        super::base64(&part.decoded())
+    ))
 }
 
 fn size_of(part: &MessagePart<'_>) -> u64 {
@@ -168,8 +185,36 @@ pub(crate) fn parse_draft(
     let message = MessageParser::default().parse(raw)?;
     let per_file = usize::try_from(crate::MAX_DRAFT_ATTACHMENT_BYTES).ok()?;
     let mut remaining = crate::raw_mime::MAX_RAW_BYTES;
+    let source = message
+        .html_body()
+        .find(|part| matches!(part.kind(), mail_parser::PartKind::Html))
+        .and_then(|part| part.text());
+    let images: HashMap<String, String> = message
+        .attachments()
+        .filter_map(|part| Some((content_id_of(&part)?, image_url_of(&part)?)))
+        .collect();
+    let images = Arc::new(images);
+    let shown = Arc::new(Mutex::new(HashSet::new()));
+    let html = source.as_deref().and_then(|html| {
+        let (images, shown) = (Arc::clone(&images), Arc::clone(&shown));
+        crate::rich_body::imported_draft_html(html, move |id| {
+            let url = images.get(id)?;
+            shown
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(id.to_owned());
+            Some(url.clone())
+        })
+    });
+    let shown = match html {
+        Some(_) => std::mem::take(&mut *shown.lock().unwrap_or_else(PoisonError::into_inner)),
+        None => HashSet::new(),
+    };
     let mut files = Vec::new();
     for part in message.attachments() {
+        if content_id_of(&part).is_some_and(|id| shown.contains(&id)) {
+            continue;
+        }
         let bytes = extract_part(&part, per_file.min(remaining))?;
         remaining -= bytes.len();
         files.push(crate::attachments::LoadedAttachment {
@@ -178,11 +223,6 @@ pub(crate) fn parse_draft(
             bytes,
         });
     }
-    let html = message
-        .html_body()
-        .find(|part| matches!(part.kind(), mail_parser::PartKind::Html))
-        .and_then(|part| part.text())
-        .and_then(|html| crate::html::draft_html(&html));
     Some((super::parse::parse_message(&message), html, files))
 }
 
@@ -207,6 +247,46 @@ Content-Transfer-Encoding: base64\r\n\
 \r\n\
 SGVsbG8gd29ybGQ=\r\n\
 --B--\r\n";
+
+    #[test]
+    fn an_embedded_image_survives_writing_and_reading_a_draft_back() {
+        let from = crate::mime::Address {
+            name: None,
+            address: "a@example.test".to_owned(),
+        };
+        let image = format!("data:image/png;base64,{}", "aGVs".repeat(40));
+        let html = format!(r#"<p>Chart</p><img src="{image}" alt="Chart">"#);
+        let raw = crate::mime::compose_with_attachments(
+            &crate::mime::Composition {
+                from: &from,
+                to: std::slice::from_ref(&from),
+                cc: &[],
+                bcc: &[],
+                subject: "Image",
+                text: "Chart",
+                html: Some(&html),
+                message_id: "m@example.test",
+                in_reply_to: None,
+                references: &[],
+                date: 0,
+            },
+            &[crate::mime::ComposedAttachment {
+                file_name: "notes.txt",
+                content_type: "text/plain",
+                bytes: b"notes",
+            }],
+        );
+        let written = String::from_utf8(raw.clone()).expect("the fixture is valid");
+        assert!(written.contains("multipart/related"));
+        assert!(written.contains("Content-ID: <image1.m@example.test>"));
+
+        let (parsed, body_html, files) = parse_draft(&raw).expect("the fixture is valid");
+
+        assert_eq!(parsed.body.trim(), "Chart");
+        assert!(body_html.expect("the fixture is valid").contains(&image));
+        let names: Vec<&str> = files.iter().map(|file| file.file_name.as_str()).collect();
+        assert_eq!(names, ["notes.txt"]);
+    }
 
     #[test]
     fn a_received_attachment_has_a_clean_name_type_and_decoded_size() {

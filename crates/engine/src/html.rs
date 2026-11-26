@@ -1,49 +1,6 @@
 //! Derive inert mail HTML from the original, never from a cached sanitizer result.
 use crate::{AccountId, Engine, Error, MessageId};
-use std::collections::{HashMap, HashSet};
-
-pub(crate) fn draft_html(html: &str) -> Option<String> {
-    const LIMIT: usize = 1024 * 1024;
-    if html.len() > LIMIT {
-        return None;
-    }
-    let clean = ammonia::Builder::default()
-        .tags(HashSet::from([
-            "p",
-            "div",
-            "h1",
-            "h2",
-            "h3",
-            "ul",
-            "ol",
-            "li",
-            "blockquote",
-            "strong",
-            "b",
-            "em",
-            "i",
-            "s",
-            "strike",
-            "del",
-            "code",
-            "br",
-            "a",
-        ]))
-        .clean_content_tags(HashSet::from([
-            "script", "style", "title", "template", "iframe",
-        ]))
-        .generic_attributes(HashSet::new())
-        .tag_attributes(HashMap::from([
-            ("ol", HashSet::from(["start"])),
-            ("a", HashSet::from(["href"])),
-        ]))
-        .url_schemes(HashSet::from(["https", "http", "mailto"]))
-        .url_relative(ammonia::UrlRelative::Deny)
-        .link_rel(None)
-        .clean(html)
-        .to_string();
-    (!clean.trim().is_empty() && clean.len() <= LIMIT).then_some(clean)
-}
+use std::collections::HashSet;
 
 static RENDER_SLOTS: std::sync::OnceLock<std::sync::Arc<tokio::sync::Semaphore>> =
     std::sync::OnceLock::new();

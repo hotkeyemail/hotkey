@@ -164,7 +164,7 @@ impl Draft {
             || self
                 .body_html_v1
                 .as_ref()
-                .is_some_and(|html| html.len() > max_body)
+                .is_some_and(|html| !crate::rich_body::within_limits(html))
         {
             return Err(Error::MessageTooLarge);
         }
@@ -181,7 +181,7 @@ impl Draft {
             body_html_v1: self
                 .body_html_v1
                 .as_deref()
-                .and_then(crate::html::draft_html),
+                .and_then(crate::rich_body::draft_html),
             reply_to_message: self.in_reply_to.map(|id| i64::from(id.0)),
         }
     }

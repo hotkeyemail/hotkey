@@ -31,6 +31,7 @@ const MAX_ENCODED_WORD_BYTES: usize =
 /// A plain word longer than this could not fit on a folded header line, so text
 /// holding one is written as encoded words, which can be split anywhere.
 const MAX_PLAIN_WORD: usize = MAX_HEADER_LINE - 1;
+const MAX_BASE64_LINE: usize = 76;
 /// The `Message-ID` domain when the given one has no usable characters.
 const FALLBACK_MESSAGE_ID_DOMAIN: &str = "localhost";
 
@@ -166,8 +167,46 @@ fn write_body(output: &mut String, message: &Composition<'_>) {
     output.push_str(&format!("--{boundary}\r\n"));
     write_text_part(output, "plain", message.text);
     output.push_str(&format!("--{boundary}\r\n"));
-    write_text_part(output, "html", html);
+    write_html_part(output, html, &clean_message_id(message.message_id));
     output.push_str(&format!("--{boundary}--\r\n"));
+}
+
+fn write_html_part(output: &mut String, html: &str, content_id_seed: &str) {
+    let seed = if content_id_seed.is_empty() {
+        FALLBACK_MESSAGE_ID_DOMAIN
+    } else {
+        content_id_seed
+    };
+    let (markup, images) = crate::rich_body::mail_html(html, seed);
+    if images.is_empty() {
+        write_text_part(output, "html", &markup);
+        return;
+    }
+    let boundary = new_boundary();
+    output.push_str(&format!(
+        "Content-Type: multipart/related; type=\"text/html\"; boundary=\"{boundary}\"\r\n\r\n"
+    ));
+    output.push_str(&format!("--{boundary}\r\n"));
+    write_text_part(output, "html", &markup);
+    for image in &images {
+        output.push_str(&format!("--{boundary}\r\n"));
+        write_image_part(output, image);
+    }
+    output.push_str(&format!("--{boundary}--\r\n"));
+}
+
+fn write_image_part(output: &mut String, image: &crate::rich_body::RelatedImage) {
+    output.push_str(&format!("Content-Type: {}\r\n", image.content_type));
+    output.push_str(&format!("Content-ID: <{}>\r\n", image.content_id));
+    output.push_str("Content-Disposition: inline\r\n");
+    output.push_str("Content-Transfer-Encoding: base64\r\n\r\n");
+    let mut rest = image.base64.as_str();
+    while !rest.is_empty() {
+        let (line, remaining) = rest.split_at(rest.len().min(MAX_BASE64_LINE));
+        output.push_str(line);
+        output.push_str("\r\n");
+        rest = remaining;
+    }
 }
 
 fn write_text_part(output: &mut String, subtype: &str, text: &str) {

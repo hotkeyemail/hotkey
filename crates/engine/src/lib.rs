@@ -29,6 +29,7 @@ mod raw_mime;
 mod registry;
 mod reminders;
 mod reply;
+mod rich_body;
 mod search;
 mod signals;
 mod storage_events;
