@@ -2,9 +2,10 @@ import { Button } from "@hotkey/ui";
 import type { ChainedCommands, Editor } from "@tiptap/core";
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import { useCallback, useRef, useState } from "react";
-import { type CommandId, effectiveBindings, eventStroke, isMac } from "../../lib/shortcuts";
+import { type CommandId, eventStroke, isMac } from "../../lib/shortcuts";
 import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
 import { ComposerBlockMenu } from "./block-menu";
+import { belongsToApp } from "./helpers/app-keys";
 import { bodyText, literalDocument } from "./helpers/body-text";
 import { allowedLink, composerEscape, documentExtensions } from "./helpers/extensions";
 import {
@@ -139,7 +140,7 @@ export function RichTextEditor({
       handleDOMEvents: {
         keydown: (_view, event) => {
           const stroke = eventStroke(event, isMac());
-          return stroke !== null && effectiveBindings(config, "send").includes(stroke);
+          return stroke !== null && belongsToApp(config, stroke);
         },
       },
       transformPastedHTML: withoutPastedWebImages,
