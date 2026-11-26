@@ -3000,3 +3000,15 @@ import updates; no behavior changed. Each step passed strict TypeScript, Biome
 and the 486 frontend tests, with injected violations confirming the Biome
 boundary rules fire on `react`, TanStack Query hooks and `components` imports
 under `src/lib/**`.
+
+## Reader header appears on scroll — 2026-11-26
+
+The user asked to remove the reader's top toolbar. An open message starts at its subject
+with no header. Once the subject scrolls out of view, an animated header shows it over the
+message. Reduced motion and the motion setting turn the animation off.
+
+- The toolbar's Archive, Trash, Spam, Star, Move to folder and command menu buttons are
+  gone. Their shortcuts and the command menu still run these actions, and the command menu
+  shows why one is unavailable, which replaces the reader's note about disabled actions.
+- A strip along the top of the reader, and the header while shown, still drag the window.
+- The summary of a multiple selection keeps its header and buttons.
