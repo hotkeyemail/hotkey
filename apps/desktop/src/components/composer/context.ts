@@ -50,7 +50,7 @@ export type ComposerControls = {
   /** Closes the composer and forgets the text, which could not be saved. */
   closeWithoutSaving: () => void;
   /** Throws the message away, including its stored draft. Resolves with a failure explanation. */
-  discard: () => Promise<string | null>;
+  discard: (options?: { stay?: boolean }) => Promise<string | null>;
   /** The message was queued: forget its text and follow its delivery. */
   completeSend: (queued: OutgoingMessage) => void;
 };

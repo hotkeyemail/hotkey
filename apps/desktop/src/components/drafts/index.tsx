@@ -1,5 +1,5 @@
 import { Button } from "@hotkey/ui";
-import { DraftIcon } from "@hotkey/ui/icons";
+import { DraftIcon, TrashIcon } from "@hotkey/ui/icons";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { useState } from "react";
@@ -59,7 +59,7 @@ function Drafts({ accountId }: { accountId: number }) {
     setError("");
     try {
       if (draft.id === writingHere) {
-        setError((await composer.discard()) ?? "");
+        setError((await composer.discard({ stay: true })) ?? "");
         return;
       }
       await discardDraft.mutateAsync({ accountId, draftId: draft.id });
@@ -141,13 +141,15 @@ function DraftRow({ draft, current, busy, open, discard }: DraftRowProps) {
         <p>{draft.onProvider ? "Saved" : "Saved on this device"}</p>
       </button>
       <Button
+        className="draft-discard"
         variant="ghost"
-        size="sm"
+        size="icon-sm"
         disabled={busy}
         aria-label={`Discard draft: ${title}`}
+        title="Discard draft"
         onClick={discard}
       >
-        Discard
+        <TrashIcon />
       </Button>
     </li>
   );

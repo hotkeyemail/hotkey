@@ -776,18 +776,30 @@
     background: var(--muted);
   }
   .draft-row {
-    display: flex;
-    align-items: center;
+    position: relative;
     border-bottom: 1px solid var(--line);
   }
   .draft-row .message-row {
-    flex: 1;
-    min-width: 0;
-    border-bottom: 0;
+    width: 100%;
+    border: 0;
   }
-  .draft-row > button:last-child {
-    flex-shrink: 0;
-    margin-right: 14px;
+  .draft-row p {
+    padding-inline-end: 34px;
+  }
+  .draft-row > .draft-discard {
+    position: absolute;
+    right: 12px;
+    bottom: 9px;
+    color: var(--muted-text);
+    opacity: 0;
+  }
+  .draft-row:is(:hover, :focus-within) > .draft-discard,
+  .draft-row:has([aria-current="true"]) > .draft-discard {
+    opacity: 1;
+  }
+  .draft-row > .draft-discard:is(:hover, :focus-visible) {
+    background: color-mix(in oklch, var(--destructive) 12%, transparent);
+    color: var(--destructive);
   }
   .reader {
     position: relative;
@@ -1713,6 +1725,15 @@
     min-height: 0;
     overflow: hidden;
     background: var(--background);
+  }
+  .drafts-page > .compose-panel {
+    animation: compose-in 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  @keyframes compose-in {
+    from {
+      opacity: 0;
+      translate: 18px 0;
+    }
   }
   .compose-header {
     display: flex;

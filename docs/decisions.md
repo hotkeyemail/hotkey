@@ -3093,6 +3093,8 @@ the workspace, not a modal.
 
 - **Writing.** A new message opens Drafts, with the composer in the preview pane beside
   the draft list. Reopened drafts and messages taken back from sending open the same way.
+  When Drafts was opened for a message from another screen, closing, sending or
+  discarding in the composer returns there. Choosing a draft from the list ends that.
 - **Answering.** Reply, reply-all and forward put the composer in the message list's
   place, keep the original in the reader and close the sidebar. The sidebar can be shown
   again and returns on its own when the reply ends. The list keeps its position.

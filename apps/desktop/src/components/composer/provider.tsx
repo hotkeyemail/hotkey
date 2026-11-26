@@ -1,5 +1,5 @@
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
-import { getRouteApi, useLocation, useNavigate } from "@tanstack/react-router";
+import { getRouteApi, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { resolveScope, resolveViewAccount } from "../../lib/account-scope";
 import {
@@ -23,6 +23,12 @@ import { viewSignature } from "./helpers/placement";
 import { useTakeBack } from "./hooks/use-take-back";
 
 const appRoute = getRouteApi("/_app");
+
+declare module "@tanstack/history" {
+  interface HistoryState {
+    returnsOnClose?: boolean;
+  }
+}
 
 /** A message the composer can open: a new one, a reply, or a stored draft. */
 type Start = { accountId: number; draftId: string | null; draft: Draft_Serialize };
@@ -59,6 +65,7 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
   const [replyHome, setReplyHome] = useState<string | null>(null);
   const sendToastRef = useRef<string | null>(null);
   const navigate = useNavigate();
+  const router = useRouter();
   const location = useLocation();
   const latestLocation = useRef(location);
   latestLocation.current = location;
@@ -95,9 +102,24 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
       }
     }
 
-    function showInDrafts(accountId: number) {
+    function showInDrafts(accountId: number, keepsReturn = false) {
       setOverlay(null);
-      void navigate({ to: "/drafts", search: { account: accountId } });
+      const { pathname, state } = latestLocation.current;
+      const within = pathname === "/drafts";
+      const returnsOnClose = within ? keepsReturn && state.returnsOnClose === true : true;
+      void navigate({
+        to: "/drafts",
+        search: { account: accountId },
+        replace: within,
+        state: { returnsOnClose },
+      });
+    }
+
+    function leaveDrafts() {
+      const { pathname, state } = latestLocation.current;
+      if (pathname === "/drafts" && state.returnsOnClose) {
+        router.history.back();
+      }
     }
 
     /**
@@ -125,7 +147,7 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
       setComposer(saver.snapshot());
       setReplyHome(home);
       if (home === null) {
-        showInDrafts(start.accountId);
+        showInDrafts(start.accountId, start.draftId === null);
       } else {
         setOverlay(null);
       }
@@ -190,7 +212,7 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
           if (unsaved === null) {
             install(blank);
           } else {
-            showInDrafts(open.snapshot().accountId);
+            showInDrafts(open.snapshot().accountId, true);
           }
         });
       },
@@ -272,12 +294,16 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
         const unsaved = await saveCurrent();
         if (unsaved === null) {
           forget();
+          leaveDrafts();
         }
       },
 
-      closeWithoutSaving: forget,
+      closeWithoutSaving() {
+        forget();
+        leaveDrafts();
+      },
 
-      async discard() {
+      async discard({ stay = false } = {}) {
         const saver = saverRef.current;
         const draftId = (await saver?.settle()) ?? null;
         if (saver && draftId !== null) {
@@ -288,6 +314,9 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
           }
         }
         forget();
+        if (!stay) {
+          leaveDrafts();
+        }
         return null;
       },
 
@@ -305,9 +334,10 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
             data: { send: { accountId, queued } },
           });
         }
+        leaveDrafts();
       },
     };
-  }, [queryClient, navigate, setOverlay, takeBack, discardDraftById]);
+  }, [queryClient, navigate, router, setOverlay, takeBack, discardDraftById]);
 
   const state = useMemo(() => ({ composer, replyHome }), [composer, replyHome]);
   return (
