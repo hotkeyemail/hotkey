@@ -109,6 +109,8 @@ def run():
             assert light["probe"]["whiteOnCanvas"] == "rgb(27, 27, 31)", light
             assert light["probe"]["whiteOnWhite"] == "rgb(27, 27, 31)", light
             assert light["probe"]["blackOnBlack"] == "rgb(232, 232, 234)", light
+            assert light["probe"]["overColumn"] == "rgb(0, 0, 0)", light
+            assert light["probe"]["overOpaqueCell"] == "rgb(232, 232, 234)", light
             assert dark["probe"]["whiteOnCanvas"] == "rgb(255, 255, 255)", dark
             assert dark["probe"]["whiteOnWhite"] == "rgb(255, 255, 255)", dark
             assert dark["probe"]["blackOnBlack"] == "rgb(235, 235, 235)", dark

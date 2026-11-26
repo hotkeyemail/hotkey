@@ -78,6 +78,12 @@ export const FRAME_SCRIPT = `(() => {
       element.style.setProperty(property, value, "important");
     }
   };
+  const hasPaintedColumns = (table) =>
+    Array.from(table.querySelectorAll(":scope > col, :scope > colgroup, :scope > colgroup > col")).some((column) => {
+      const style = getComputedStyle(column);
+      return style.display !== "none" &&
+        (style.backgroundImage !== "none" || parseColor(style.backgroundColor)?.[4] !== "0");
+    });
   const repairContrast = (canvasLuminance) => {
     const changes = [];
     const visit = (element, ancestorBackground, repairedParentColor) => {
@@ -109,7 +115,8 @@ export const FRAME_SCRIPT = `(() => {
       if (replacement || color === repairedParentColor) {
         changes.push([element, "color", replacement ?? color]);
       }
-      for (const child of element.children) visit(child, background, replacement ? color : undefined);
+      const childBackground = element.localName === "table" && hasPaintedColumns(element) ? null : background;
+      for (const child of element.children) visit(child, childBackground, replacement ? color : undefined);
     };
     visit(root, canvasLuminance, undefined);
     apply(changes);
@@ -143,7 +150,7 @@ export const FRAME_SCRIPT = `(() => {
   fit();
 })()`;
 /** `sha256-` + base64 digest of FRAME_SCRIPT; a test compares it with the script and the app CSP. */
-export const FRAME_SCRIPT_HASH = "sha256-Xs00MmhWRmoxNk1aux5YdvJpwTzttxKKwtWMYmiregU=";
+export const FRAME_SCRIPT_HASH = "sha256-fQO8rb6ZAV4Cu76VNLYP/6/ppJzZMYbhk1NpQV9fWC0=";
 
 /**
  * Defaults a mail client supplies before the message's own CSS. The canvas has no gutter, so

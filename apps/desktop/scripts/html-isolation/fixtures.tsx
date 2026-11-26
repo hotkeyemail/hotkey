@@ -53,6 +53,7 @@ const contrast = [
   '<div style="background:white;color:white"><p id="white-on-white">On white</p></div>',
   '<table style="background:black;color:black"><tr><td><span id="black-on-black">On black</span></td></tr></table>',
   '<div style="background:white;color:white">White section <span id="inherited-on-black" style="background:black">On black</span></div>',
+  '<table style="background:black;color:black"><colgroup><col style="background:white"></colgroup><tr><td id="over-column">On a white column</td><td id="over-opaque-cell" style="background:black">On a black cell</td></tr></table>',
   '<div style="background:linear-gradient(white,black);color:white"><p id="over-gradient">On a gradient</p></div>',
 ].join("");
 layoutFixture("light-colors", colors + contrast);
