@@ -15,6 +15,7 @@ import { FolderPicker } from "./folder-picker";
 import { useReaderLayers } from "./hooks/use-reader-layers";
 import { useSubjectScrolledAway } from "./hooks/use-subject-scrolled-away";
 import { ReaderHeader } from "./reader-header";
+import { ReaderHeaderLogo } from "./reader-header-logo";
 import { ReaderLayer } from "./reader-layer";
 import { ReaderPreview } from "./reader-preview";
 
@@ -93,6 +94,12 @@ export function MessageReader({
           key={layers.committed.key}
           subject={layers.committed.subject}
           visible={subjectHidden && !swapping}
+          logo={
+            <ReaderHeaderLogo
+              accountId={layers.committed.accountId}
+              threadId={layers.committed.threadId}
+            />
+          }
         />
       )}
       {layers.committed ? (
