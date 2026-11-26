@@ -6,6 +6,10 @@ Pending PR notes live in `.changes/` until the approved version bump. Declare br
 `bun run release:bump -- --breaking`; Conventional Commit subjects alone are not
 authoritative.
 
+## 0.1.26
+
+- Right-click conversations, individual messages, and attachments to open native menus for common mail and file actions.
+
 ## 0.1.25
 
 - The command palette no longer jumps back to an earlier item when you arrow through it with the mouse resting over the list.
