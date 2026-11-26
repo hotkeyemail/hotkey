@@ -2,7 +2,7 @@ import { Button } from "@hotkey/ui";
 import type { ChainedCommands, Editor } from "@tiptap/core";
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import { useCallback, useRef, useState } from "react";
-import type { CommandId } from "../../lib/shortcuts";
+import { type CommandId, effectiveBindings, eventStroke, isMac } from "../../lib/shortcuts";
 import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
 import { ComposerBlockMenu } from "./block-menu";
 import { bodyText, literalDocument } from "./helpers/body-text";
@@ -62,7 +62,7 @@ export function RichTextEditor({
 }: RichTextEditorProps) {
   const dismissRef = useRef(onDismiss);
   dismissRef.current = onDismiss;
-  const { register } = useShortcuts();
+  const { register, config } = useShortcuts();
   const [menu, setMenu] = useState<SlashMenuState | null>(null);
   const [editingLink, setEditingLink] = useState(false);
   const [addingWebImage, setAddingWebImage] = useState(false);
@@ -132,6 +132,12 @@ export function RichTextEditor({
         "aria-label": "Message body",
         "aria-multiline": "true",
         "aria-placeholder": "Write a message, or type / for blocks",
+      },
+      handleDOMEvents: {
+        keydown: (_view, event) => {
+          const stroke = eventStroke(event, isMac());
+          return stroke !== null && effectiveBindings(config, "send").includes(stroke);
+        },
       },
       transformPastedHTML: withoutPastedWebImages,
       handlePaste: (_view, event) =>

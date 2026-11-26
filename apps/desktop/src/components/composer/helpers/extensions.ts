@@ -10,7 +10,6 @@ const hotkeyFormatting = new Set([
   "bold",
   "italic",
   "code",
-  "codeBlock",
   "strike",
   "bulletList",
   "orderedList",
@@ -19,11 +18,19 @@ const hotkeyFormatting = new Set([
 
 const composerKit = StarterKit.extend({
   addExtensions() {
-    return (this.parent?.() ?? []).map((extension) =>
-      hotkeyFormatting.has(extension.name)
+    return (this.parent?.() ?? []).map((extension) => {
+      if (extension.name === "codeBlock") {
+        return extension.extend({
+          addKeyboardShortcuts() {
+            const { "Mod-Alt-c": _, ...editing } = this.parent?.() ?? {};
+            return editing;
+          },
+        });
+      }
+      return hotkeyFormatting.has(extension.name)
         ? extension.extend({ addKeyboardShortcuts: () => ({}) })
-        : extension,
-    );
+        : extension;
+    });
   },
 }).configure({
   heading: { levels: [1, 2, 3] },
