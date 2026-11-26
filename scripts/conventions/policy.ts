@@ -92,7 +92,7 @@ function withoutGeneratedContent(body: string): string {
   return body
     .replaceAll("\r\n", "\n")
     .replace(
-      /<!-- This is an auto-generated comment[\s\S]*?<!-- end of auto-generated comment[^>]*-->/g,
+      /<!-- This is an auto-generated comment: release notes by coderabbit\.ai -->[\s\S]*?<!-- end of auto-generated comment: release notes by coderabbit\.ai -->/g,
       "",
     )
     .replace(/<!--[\s\S]*?-->/g, "");
