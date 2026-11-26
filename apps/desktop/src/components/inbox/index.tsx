@@ -1,7 +1,15 @@
 import { Button } from "@hotkey/ui";
 import { keepPreviousData, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, useLocation } from "@tanstack/react-router";
-import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { resolveScope } from "../../lib/account-scope";
 import {
   categoryScope,
@@ -207,6 +215,7 @@ const listMoves: ReadonlySet<CommandId> = new Set([
 
 /** A selection that matches no row, for when a requested conversation is not listed. */
 const NO_CONVERSATION = "none";
+const handledAlertRequests = new Set<string>();
 
 /** The next older page is requested when the selection is this close to the loaded end. */
 const LOAD_AHEAD_ROWS = 10;
@@ -323,7 +332,17 @@ function Inbox({
     [viewKey],
   );
   const [handledAlert, setHandledAlert] = useState<string>();
-  if (alert && alert.requestId !== handledAlert && loadedListing) {
+  useLayoutEffect(() => {
+    if (handledAlert !== undefined) {
+      handledAlertRequests.add(handledAlert);
+    }
+  }, [handledAlert]);
+  if (
+    alert &&
+    alert.requestId !== handledAlert &&
+    !handledAlertRequests.has(alert.requestId) &&
+    loadedListing
+  ) {
     const found = loadedListing.entries.some((entry) => entry.key === alert.key);
     setHandledAlert(alert.requestId);
     setSelectedKey(found ? alert.key : NO_CONVERSATION);
