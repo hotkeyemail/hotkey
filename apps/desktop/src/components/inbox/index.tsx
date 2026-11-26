@@ -54,6 +54,7 @@ import { type NativeMenuItem, popUpMenu } from "../../lib/native-menu";
 import {
   announceUndone,
   beginLastChangeUndo,
+  hasPendingUndo,
   organizeIcon,
   settleUndo,
 } from "../../lib/organize-undo";
@@ -948,6 +949,7 @@ function Inbox({
     const useSelection = multiple && chosenKeySet.has(entry.key);
     const menuTargets = useSelection ? targets : [entry];
     const canOrganize =
+      !hasPendingUndo() &&
       !organizeThread.isPending &&
       !organizeThreads.isPending &&
       menuTargets.every((target) => accountOf(target.accountId)?.canOrganize);
@@ -961,6 +963,9 @@ function Inbox({
         text,
         enabled: canOrganize && enabled,
         action: () => {
+          if (hasPendingUndo()) {
+            return;
+          }
           if (useSelection) {
             void organizeSelection(change, summary);
           } else {
