@@ -16,7 +16,7 @@ export function ToastKey({ children }: { children?: string }) {
     return null;
   }
   return (
-    <Kbd aria-hidden className="border-0 bg-current/15 text-current">
+    <Kbd aria-hidden className="border-0 shrink-0 bg-current/15 whitespace-nowrap text-inherit">
       {children}
     </Kbd>
   );
@@ -24,12 +24,12 @@ export function ToastKey({ children }: { children?: string }) {
 
 const surface =
   "pointer-events-auto shrink-0 rounded-none border border-background/20 bg-foreground text-sm text-background shadow-xl";
-const layout = "flex flex-wrap items-center gap-3 p-4";
+const layout = "ui-toast-layout grid grid-cols-[1fr_auto] items-center gap-3 p-4";
 
 /** The icon and text of a toast; actions follow it as siblings. */
 export function ToastBody({ icon, children }: { icon?: ReactNode; children: ReactNode }) {
   return (
-    <div className="flex min-w-0 flex-1 basis-40 items-center gap-3">
+    <div className="col-span-2 flex min-w-0 items-start gap-3">
       {icon && (
         <span
           data-slot="toast-icon"
@@ -38,7 +38,7 @@ export function ToastBody({ icon, children }: { icon?: ReactNode; children: Reac
           {icon}
         </span>
       )}
-      <div className="min-w-0 flex-1 wrap-break-word">{children}</div>
+      <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">{children}</div>
     </div>
   );
 }
@@ -52,21 +52,28 @@ export function ToastCard({
   icon,
   title,
   actions,
+  tone = "default",
   children,
   ...props
 }: Omit<ComponentProps<"div">, "title"> & {
   icon?: ReactNode;
   title: ReactNode;
   actions?: ReactNode;
+  tone?: "default" | "warning";
 }): ReactElement {
   return (
-    <div data-slot="toast-card" className={cn("ui-toast-card", surface, className)} {...props}>
+    <div
+      data-slot="toast-card"
+      data-tone={tone}
+      className={cn("ui-toast-card w-full", surface, className)}
+      {...props}
+    >
       <div className={layout}>
         <ToastBody icon={icon}>
           <p className="font-semibold">{title}</p>
-          <div className="space-y-1 text-background/75">{children}</div>
+          <div className="space-y-1 opacity-80">{children}</div>
         </ToastBody>
-        {actions}
+        {actions && <div className="col-span-2 flex flex-wrap justify-end gap-2">{actions}</div>}
       </div>
     </div>
   );
@@ -120,7 +127,7 @@ export function Toaster<Data extends object>({
     <ToastPrimitive.Portal>
       <ToastPrimitive.Viewport
         data-slot="toast-viewport"
-        className="pointer-events-none fixed right-0 bottom-0 z-60 flex max-h-screen w-108 max-w-screen flex-col-reverse gap-2 overflow-x-hidden overflow-y-auto p-6 outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset"
+        className="pointer-events-none fixed right-0 bottom-0 z-60 flex max-h-screen w-160 max-w-screen flex-col-reverse items-end gap-2 overflow-x-hidden overflow-y-auto p-6 [scrollbar-width:none] outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset"
       >
         {shown.map((toast) => (
           <ToastPrimitive.Root
@@ -128,8 +135,9 @@ export function Toaster<Data extends object>({
             toast={toast}
             data-slot="toast"
             className={cn(
-              "ui-toast touch-none outline-none focus-visible:ring-1 focus-visible:ring-ring data-limited:hidden",
+              "ui-toast w-108 max-w-full touch-none outline-none focus-visible:ring-1 focus-visible:ring-ring data-limited:hidden",
               surface,
+              toast.description && "w-full",
             )}
           >
             <ToastPrimitive.Content className={layout}>
@@ -137,9 +145,7 @@ export function Toaster<Data extends object>({
                 <>
                   <ToastBody icon={renderIcon?.(toast)}>
                     <ToastPrimitive.Title className="font-semibold" />
-                    {toast.description && (
-                      <ToastPrimitive.Description className="text-background/75" />
-                    )}
+                    {toast.description && <ToastPrimitive.Description className="opacity-80" />}
                   </ToastBody>
                   <ToastPrimitive.Action
                     {...getActionProps?.(toast)}
@@ -151,12 +157,12 @@ export function Toaster<Data extends object>({
                 render={
                   <Button
                     variant="ghost"
-                    className="text-background hover:bg-background/15 hover:text-background dark:hover:bg-background/15"
+                    className="col-start-2 text-inherit hover:bg-background/15 hover:text-background dark:hover:bg-background/15"
                   />
                 }
               >
                 Dismiss
-                <ToastKey>{toast === keyTarget ? dismissKey : undefined}</ToastKey>
+                <ToastKey>{toast.id === keyTarget?.id ? dismissKey : undefined}</ToastKey>
               </ToastPrimitive.Close>
             </ToastPrimitive.Content>
           </ToastPrimitive.Root>

@@ -66,6 +66,7 @@ function ConfigFileNotice({ report, inline }: { report: ConfigFileReport; inline
   }
   return (
     <ToastCard
+      tone={isError ? "warning" : "default"}
       role={role}
       icon={isError ? <ErrorIcon /> : <InfoIcon />}
       title={report.headline}
