@@ -4,7 +4,8 @@ import { useRef, useState } from "react";
 import { draftFromMailto } from "../../lib/composer";
 import { expansionFor, threadQuery } from "../../lib/conversations";
 import { describeError } from "../../lib/error";
-import type { EmailAddress, MessageDetail } from "../../lib/tauri/generated/bindings";
+import { isContextMenuKey, popUpMenu } from "../../lib/native-menu";
+import type { EmailAddress, MessageDetail, ReplyMode } from "../../lib/tauri/generated/bindings";
 import { useComposerControls } from "../composer/hooks/use-composer-controls";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 import { MessageAttachments } from "./attachments";
@@ -115,6 +116,27 @@ function ThreadMessage({
   toggle,
   onFrameReadyChange,
 }: ThreadMessageProps) {
+  const { startReply } = useComposerControls();
+  const [replyProblem, setReplyProblem] = useState<string | null>(null);
+
+  async function reply(mode: ReplyMode) {
+    setReplyProblem(null);
+    setReplyProblem(await startReply(accountId, message.id, mode));
+  }
+
+  function openMenu(anchor?: HTMLElement) {
+    void popUpMenu(
+      [
+        { kind: "item", text: expanded ? "Collapse message" : "Expand message", action: toggle },
+        { kind: "separator" },
+        { kind: "item", text: "Reply", action: () => void reply("reply") },
+        { kind: "item", text: "Reply all", action: () => void reply("all") },
+        { kind: "item", text: "Forward", action: () => void reply("forward") },
+      ],
+      anchor,
+    ).catch(() => undefined);
+  }
+
   const received = messageTime(message.receivedAt, "full");
   const address = senderAddress(message.sender);
   const preview = bodyPreview(message.body);
@@ -130,6 +152,16 @@ function ThreadMessage({
         className="sender-details thread-message-header"
         aria-expanded={expanded}
         onClick={toggle}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          openMenu();
+        }}
+        onKeyDown={(event) => {
+          if (isContextMenuKey(event)) {
+            event.preventDefault();
+            openMenu(event.currentTarget);
+          }
+        }}
       >
         <SenderAvatar accountId={accountId} message={message} />
         <span className="sender-identity">
@@ -142,6 +174,7 @@ function ThreadMessage({
         </span>
         {received && <time dateTime={received.dateTime}>{received.label}</time>}
       </button>
+      {replyProblem && <p role="alert">{replyProblem}</p>}
       {expanded && (
         <div className="thread-message-body" data-fade={!openFromStart.current}>
           <Recipients to={message.to} cc={message.cc} />

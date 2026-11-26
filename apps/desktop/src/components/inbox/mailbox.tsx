@@ -8,6 +8,7 @@ import {
 import { Fragment } from "react";
 import type { AccountScope } from "../../lib/account-scope";
 import type { ListEntry, Listing } from "../../lib/conversations";
+import { isContextMenuKey } from "../../lib/native-menu";
 import { formatReminderTime, reminderUrgency } from "../../lib/reminders";
 import { describeSearchCoverage, MAX_SEARCH_TEXT_LENGTH } from "../../lib/search";
 import type {
@@ -66,6 +67,7 @@ type MailboxProps = {
   showMoreResults: () => void;
   focusRow: (key: string) => void;
   chooseRow: (key: string, modifiers: RowModifiers) => void;
+  openRowMenu: (entry: ListEntry, anchor?: HTMLElement) => void;
   searchRef: React.RefObject<HTMLInputElement | null>;
   /** The drag edge that resizes the list. */
   resizeHandle: React.ReactNode;
@@ -99,6 +101,7 @@ export function Mailbox({
   showMoreResults,
   focusRow,
   chooseRow,
+  openRowMenu,
   searchRef,
   resizeHandle,
 }: MailboxProps) {
@@ -235,6 +238,7 @@ export function Mailbox({
                 cursor={entry.key === selected?.key}
                 focusRow={focusRow}
                 chooseRow={chooseRow}
+                openRowMenu={openRowMenu}
               />
             </Fragment>
           ))}
@@ -257,6 +261,7 @@ type MessageRowProps = {
   cursor: boolean;
   focusRow: (key: string) => void;
   chooseRow: (key: string, modifiers: RowModifiers) => void;
+  openRowMenu: (entry: ListEntry, anchor?: HTMLElement) => void;
 };
 
 /**
@@ -275,11 +280,15 @@ function MessageRow({
   cursor,
   focusRow,
   chooseRow,
+  openRowMenu,
 }: MessageRowProps) {
   const item = entry.message;
   const unread = entry.unreadCount > 0;
-  function selectFromKeyboard(event: React.KeyboardEvent<HTMLDivElement>) {
-    if (event.key === "Enter" || event.key === " ") {
+  function handleRowKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
+    if (isContextMenuKey(event)) {
+      event.preventDefault();
+      openRowMenu(entry, event.currentTarget);
+    } else if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
       chooseRow(entry.key, plainChoice);
     }
@@ -296,13 +305,17 @@ function MessageRow({
       data-message={entry.key}
       data-cursor={cursor}
       onMouseDown={(event) => {
-        if (event.shiftKey || event.metaKey || event.ctrlKey) {
+        if (event.button === 2 || event.shiftKey || event.metaKey || event.ctrlKey) {
           event.preventDefault();
         }
       }}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        openRowMenu(entry);
+      }}
       onFocus={() => focusRow(entry.key)}
       onClick={(event) => chooseRow(entry.key, modifiersOf(event))}
-      onKeyDown={selectFromKeyboard}
+      onKeyDown={handleRowKeyDown}
     >
       <div className="row-sender">
         <span className={`unread-dot ${unread ? "visible" : ""}`} aria-hidden="true" />

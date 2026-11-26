@@ -1,3 +1,4 @@
+import { LogicalPosition } from "@tauri-apps/api/dpi";
 import { Menu } from "@tauri-apps/api/menu";
 
 /**
@@ -8,26 +9,40 @@ export type NativeMenuItem =
   | { kind: "item"; text: string; action: () => void; enabled?: boolean }
   | { kind: "separator" };
 
-/**
- * Shows the menu and resolves once it is dismissed. A menu that cannot be shown is a failure the
- * caller may ignore: every action it offers is also reachable another way.
- */
-export async function popUpMenu(items: readonly NativeMenuItem[]): Promise<void> {
-  const menu = await Menu.new({
-    items: items.map((item, index) =>
-      item.kind === "separator"
-        ? { item: "Separator" as const }
-        : {
-            id: `item-${index}`,
-            text: item.text,
-            enabled: item.enabled ?? true,
-            action: item.action,
-          },
-    ),
-  });
-  try {
-    await menu.popup();
-  } finally {
-    await menu.close();
+let previousMenu: Menu | undefined;
+let popupInProgress = false;
+
+export async function popUpMenu(
+  items: readonly NativeMenuItem[],
+  anchor?: HTMLElement,
+): Promise<void> {
+  if (popupInProgress) {
+    return;
   }
+  const bounds = anchor?.getBoundingClientRect();
+  const position = bounds && new LogicalPosition(bounds.left, bounds.bottom);
+  popupInProgress = true;
+  try {
+    const replacedMenu = previousMenu;
+    previousMenu = undefined;
+    await replacedMenu?.close().catch(() => undefined);
+    previousMenu = await Menu.new({
+      items: items.map((item) =>
+        item.kind === "separator"
+          ? { item: "Separator" as const }
+          : {
+              text: item.text,
+              enabled: item.enabled ?? true,
+              action: item.action,
+            },
+      ),
+    });
+    await previousMenu.popup(position);
+  } finally {
+    popupInProgress = false;
+  }
+}
+
+export function isContextMenuKey(event: Pick<KeyboardEvent, "key" | "shiftKey">): boolean {
+  return event.key === "ContextMenu" || (event.shiftKey && event.key === "F10");
 }
