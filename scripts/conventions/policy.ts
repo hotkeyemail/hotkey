@@ -116,8 +116,8 @@ function templateProblems(body: string): string[] {
   const evidence = found.get("Evidence");
   if (evidence?.trim()) {
     for (const label of ["Before", "After"]) {
-      const value = fieldValue(evidence, label);
-      if (value === undefined || value.startsWith("<screenshot/output/")) {
+      const value = evidenceValue(evidence, label);
+      if (!value || value.startsWith("<screenshot/output/")) {
         problems.push(`Fill in "**${label}:**" under Evidence`);
       }
     }
@@ -161,6 +161,19 @@ function readSections(body: string): Map<string, string> {
     }
   }
   return found;
+}
+
+function evidenceValue(section: string, label: string): string | undefined {
+  const marker = `**${label}:**`;
+  const start = section.indexOf(marker);
+  if (start === -1) {
+    return undefined;
+  }
+  return section
+    .slice(start + marker.length)
+    .split(/\*\*(?:Before|After):\*\*/, 1)[0]
+    ?.replace(/^\s*[-*+]?\s*$/gm, "")
+    .trim();
 }
 
 function fieldValue(section: string, label: string): string | undefined {
