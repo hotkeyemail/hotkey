@@ -144,6 +144,7 @@ export const FRAME_SCRIPT = `(() => {
     event.preventDefault();
     parent.postMessage({ hotkeyOpenLink: link.href }, "*");
   });
+  addEventListener("contextmenu", (event) => event.preventDefault());
   addEventListener("keydown", (event) => {
     if (event.isComposing) return;
     const { key, code, metaKey, ctrlKey, altKey, shiftKey, repeat } = event;
@@ -155,7 +156,7 @@ export const FRAME_SCRIPT = `(() => {
   theme();
 })()`;
 /** `sha256-` + base64 digest of FRAME_SCRIPT; a test compares it with the script and the app CSP. */
-export const FRAME_SCRIPT_HASH = "sha256-zRdfQc4YPaZ9mUUWUXQ90UzSzUAeRKho4XAjCWJMcBE=";
+export const FRAME_SCRIPT_HASH = "sha256-DNiOhwfx0AKQm7CSxT7tmSj9bCDotsNXK+LMC4UtZJs=";
 
 /**
  * Defaults a mail client supplies before the message's own CSS. The canvas has no gutter, so

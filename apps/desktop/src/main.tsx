@@ -10,6 +10,8 @@ import { createAppRouter } from "./routes/router";
 import "@hotkey/ui/fonts.css";
 import "./style.css";
 
+document.addEventListener("contextmenu", (event) => event.preventDefault());
+
 const queryClient = createQueryClient();
 let appliedPreferences: ReturnType<typeof readPreferences>;
 function readPreferences() {

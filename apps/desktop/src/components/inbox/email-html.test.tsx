@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
+import { runInNewContext } from "node:vm";
 import { renderToStaticMarkup } from "react-dom/server";
 import config from "../../../src-tauri/tauri.conf.json";
 import { EmailHtml, FRAME_SCRIPT, FRAME_SCRIPT_HASH } from "./email-html";
@@ -10,6 +11,31 @@ test("the height reporter's hash matches the script and both content policies", 
   expect(config.app.security.csp).toContain(`'${digest}'`);
   expect(config.app.security.devCsp).toContain(`'${digest}'`);
   expect(FRAME_SCRIPT).not.toContain("fetch");
+});
+
+test("the message frame suppresses the webview context menu", () => {
+  const frame = new EventTarget();
+  runInNewContext(FRAME_SCRIPT, {
+    document: {
+      documentElement: {
+        scrollWidth: 0,
+        clientWidth: 0,
+        getBoundingClientRect: () => ({ height: 0 }),
+      },
+      body: { style: {} },
+      querySelectorAll: () => [],
+    },
+    matchMedia: () => new EventTarget(),
+    getComputedStyle: () => ({ display: "none" }),
+    addEventListener: frame.addEventListener.bind(frame),
+    parent: { postMessage: () => {} },
+    ResizeObserver: class {
+      observe() {}
+    },
+  });
+  const event = new Event("contextmenu", { cancelable: true });
+  frame.dispatchEvent(event);
+  expect(event.defaultPrevented).toBe(true);
 });
 
 test("mail is confined to a frame with only the hashed height script, no origin, navigation or network", () => {
