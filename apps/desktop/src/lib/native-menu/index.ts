@@ -1,3 +1,4 @@
+import { LogicalPosition } from "@tauri-apps/api/dpi";
 import { Menu } from "@tauri-apps/api/menu";
 
 /**
@@ -12,13 +13,17 @@ export type NativeMenuItem =
  * Shows the menu and resolves once it is dismissed. A menu that cannot be shown is a failure the
  * caller may ignore: every action it offers is also reachable another way.
  */
-export async function popUpMenu(items: readonly NativeMenuItem[]): Promise<void> {
+export async function popUpMenu(
+  items: readonly NativeMenuItem[],
+  anchor?: HTMLElement,
+): Promise<void> {
+  const bounds = anchor?.getBoundingClientRect();
+  const position = bounds && new LogicalPosition(bounds.left, bounds.bottom);
   const menu = await Menu.new({
-    items: items.map((item, index) =>
+    items: items.map((item) =>
       item.kind === "separator"
         ? { item: "Separator" as const }
         : {
-            id: `item-${index}`,
             text: item.text,
             enabled: item.enabled ?? true,
             action: item.action,
@@ -26,8 +31,12 @@ export async function popUpMenu(items: readonly NativeMenuItem[]): Promise<void>
     ),
   });
   try {
-    await menu.popup();
+    await menu.popup(position);
   } finally {
     await menu.close();
   }
+}
+
+export function isContextMenuKey(event: Pick<KeyboardEvent, "key" | "shiftKey">): boolean {
+  return event.key === "ContextMenu" || (event.shiftKey && event.key === "F10");
 }
