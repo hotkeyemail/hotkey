@@ -1726,8 +1726,28 @@
     overflow: hidden;
     background: var(--background);
   }
-  .drafts-page > .compose-panel {
-    animation: compose-in 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  @media (prefers-reduced-motion: no-preference) {
+    :root:not([data-motion="off"])
+      :is(.drafts-page, .workspace-replying .list-slot)
+      > .compose-panel {
+      animation: compose-in 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    :root:not([data-motion="off"])
+      :is(
+        .compose-block-menu,
+        .compose-people,
+        .compose-link-form,
+        .compose-format-menu,
+        .compose-tool-panel
+      ) {
+      animation: compose-popover-in 145ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+  }
+  @keyframes compose-popover-in {
+    from {
+      opacity: 0;
+      translate: 0 4px;
+    }
   }
   @keyframes compose-in {
     from {

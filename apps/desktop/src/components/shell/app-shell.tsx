@@ -11,15 +11,12 @@ import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Outlet, useLocation } from "@tanstack/react-router";
 import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { resolveScope, resolveViewAccount, showsMergedInbox } from "../../lib/account-scope";
-import type { ComposerSnapshot } from "../../lib/composer";
 import { appInfoQuery } from "../../lib/preferences";
 import { isFirstSync, syncSnapshotQuery } from "../../lib/sync";
 import { useAccountStatus } from "../accounts/hooks/use-account-status";
 import { useAccounts } from "../accounts/hooks/use-accounts";
 import { useViewedAccount } from "../accounts/hooks/use-viewed-account";
 import { useComposerControls } from "../composer/hooks/use-composer-controls";
-import { useComposerPlacement } from "../composer/hooks/use-composer-placement";
-import { useComposerState } from "../composer/hooks/use-composer-state";
 import { Dialogs } from "../dialogs";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 import { ConfigFileNotices } from "../settings/config-files";
@@ -59,18 +56,8 @@ export function AppShell() {
     window.addEventListener("resize", resize);
     return () => window.removeEventListener("resize", resize);
   }, []);
-  const placement = useComposerPlacement();
-  const replyKey = useComposerState().composer?.key;
-  const [shownForReply, setShownForReply] = useState<ComposerSnapshot["key"] | null>(null);
-  const replying = placement === "reply";
-  const hidden = replying ? shownForReply !== replyKey : sidebarHidden;
-  const toggleSidebar = () => {
-    if (replying) {
-      setShownForReply(hidden ? (replyKey ?? null) : null);
-    } else {
-      setSidebarHidden((previous) => !previous);
-    }
-  };
+  const hidden = sidebarHidden;
+  const toggleSidebar = () => setSidebarHidden((previous) => !previous);
   const { developerMetrics, stored } = useUiPreferences();
   const appInfo = useQuery(appInfoQuery);
   const composer = useComposerControls();
