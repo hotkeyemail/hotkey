@@ -6,6 +6,10 @@ Pending PR notes live in `.changes/` until the approved version bump. Declare br
 `bun run release:bump -- --breaking`; Conventional Commit subjects alone are not
 authoritative.
 
+## 0.1.24
+
+- An open message no longer has a toolbar. Its subject, with the sender logo when there is one, slides in as a header once you scroll past it, and message actions remain in shortcuts and the command menu.
+
 ## 0.1.22
 
 - Email previews now repair white-on-white and black-on-black text so it stays readable in light and dark themes.
