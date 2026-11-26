@@ -109,6 +109,12 @@ function Composer({ composer }: { composer: ComposerSnapshot }) {
     }
   }
 
+  function close() {
+    if (!busy) {
+      void controls.close();
+    }
+  }
+
   // Leaving any field saves right away instead of waiting for the pause in typing. A native
   // listener on the container sees every field, including the editor's own. While sending
   // or discarding, the fields are disabled and losing focus must not start another save:
@@ -141,11 +147,7 @@ function Composer({ composer }: { composer: ComposerSnapshot }) {
       title={draft.inReplyTo === null ? "New message" : "Reply"}
       titleIcon={draft.inReplyTo === null ? <MailIcon /> : <ReplyIcon />}
       closeHint={<Kbd>Esc</Kbd>}
-      onClose={() => {
-        if (!busy) {
-          void controls.close();
-        }
-      }}
+      onClose={close}
       className="compose-dialog"
     >
       <div className="compose-fields" ref={fieldsRef}>
@@ -249,11 +251,9 @@ function Composer({ composer }: { composer: ComposerSnapshot }) {
             initialHtml={initialBody.html}
             disabled={busy}
             onChange={controls.edit}
+            onDismiss={close}
           />
         </Suspense>
-        <p className="compose-hint">
-          <Kbd>/</Kbd> Insert a block
-        </p>
       </div>
       {error && (
         <p className="compose-error" role="alert">

@@ -4,7 +4,7 @@ import { type ChainedCommands, Extension } from "@tiptap/core";
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import { BubbleMenu } from "@tiptap/react/menus";
 import StarterKit from "@tiptap/starter-kit";
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import type { CommandId } from "../../lib/shortcuts/core";
 import { useShortcuts } from "../shortcuts/provider";
 import { ComposerBlockMenu } from "./block-menu";
@@ -17,6 +17,7 @@ type RichTextEditorProps = {
   initialHtml: string | null;
   disabled: boolean;
   onChange: (body: { body: string; bodyHtmlV1: string }) => void;
+  onDismiss: () => void;
 };
 
 const formatCommands = {
@@ -61,13 +62,18 @@ const inlineActions = [
   },
 ] as const;
 
-const collapseSelectionOnEscape = Extension.create({
-  name: "collapseSelectionOnEscape",
+const composerEscape = Extension.create<{ dismiss: () => void }>({
+  name: "composerEscape",
+  addOptions: () => ({ dismiss: () => {} }),
   addKeyboardShortcuts() {
     return {
       Escape: () => {
         const { empty, to } = this.editor.state.selection;
-        return !empty && this.editor.commands.setTextSelection(to);
+        if (empty) {
+          this.options.dismiss();
+          return true;
+        }
+        return this.editor.commands.setTextSelection(to);
       },
     };
   },
@@ -120,14 +126,17 @@ export function RichTextEditor({
   initialHtml,
   disabled,
   onChange,
+  onDismiss,
 }: RichTextEditorProps) {
+  const dismissRef = useRef(onDismiss);
+  dismissRef.current = onDismiss;
   const { register, label: shortcutLabel } = useShortcuts();
   const [menu, setMenu] = useState<SlashMenuState | null>(null);
   const [editingLink, setEditingLink] = useState(false);
   const [extensions] = useState(() => [
     composerKit,
     restoreMarkdownInput,
-    collapseSelectionOnEscape,
+    composerEscape.configure({ dismiss: () => dismissRef.current() }),
     slashMenu(setMenu),
   ]);
   const editor = useEditor({
@@ -140,7 +149,7 @@ export function RichTextEditor({
         role: "textbox",
         "aria-label": "Message body",
         "aria-multiline": "true",
-        "aria-placeholder": "Write a message…",
+        "aria-placeholder": "Write a message, or type / for blocks",
       },
     },
     onUpdate: ({ editor: current }) =>
