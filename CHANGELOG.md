@@ -6,6 +6,10 @@ Pending PR notes live in `.changes/` until the approved version bump. Declare br
 `bun run release:bump -- --breaking`; Conventional Commit subjects alone are not
 authoritative.
 
+## 0.1.19
+
+- Set and manage conversation reminders from the desktop app.
+
 ## 0.1.18
 
 - The mail engine can store local conversation reminders and hide reminded conversations from the Inbox until they are due.
