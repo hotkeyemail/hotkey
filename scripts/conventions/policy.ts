@@ -18,8 +18,23 @@ const sections = ["Summary", "Evidence", "Merge Danger"];
 
 const assistants = "claude|anthropic|codex|openai|chatgpt|copilot|gemini|cursor ?agent";
 
+const assistantNames = [
+  "claude(?: code)?(?: (?:opus|sonnet|haiku|fable)(?: [\\d.]+)?)?(?: \\([^)<>\\n]*\\))?",
+  "(?:openai )?codex",
+  "chatgpt",
+  "(?:github )?copilot",
+  "gemini(?: cli)?",
+  "cursor ?agent",
+].join("|");
+
+const assistantEmails =
+  "noreply@(?:anthropic|openai)\\.com|[^<>\\s]*\\+copilot@users\\.noreply\\.github\\.com";
+
 const attributionPatterns = [
-  new RegExp(`^co-authored-by:.*\\b(?:${assistants})\\b`, "im"),
+  new RegExp(
+    `^co-authored-by:[ \\t]*(?:(?:${assistantNames})[ \\t]*(?:<|$)|.*<(?:${assistantEmails})>)`,
+    "im",
+  ),
   new RegExp(
     `^(?:🤖\\s*)?(?:co-)?(?:generated|written|authored|created) (?:with|by) \\[?(?:${assistants})\\b`,
     "imu",
