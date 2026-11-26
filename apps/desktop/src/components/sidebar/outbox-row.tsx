@@ -3,20 +3,19 @@ import { SentIcon } from "@hotkey/ui/icons";
 import { useQueries } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { pendingDeliveryQuery } from "../../lib/outgoing";
-import type { Account } from "../../lib/tauri/generated/bindings";
 
 type OutboxRowProps = {
-  accounts: Account[];
+  accountIds: number[];
   accountId: number | undefined;
   active: boolean;
 };
 
-export function SidebarOutboxRow({ accounts, accountId, active }: OutboxRowProps) {
+export function SidebarOutboxRow({ accountIds, accountId, active }: OutboxRowProps) {
   const queues = useQueries({
-    queries: accounts.map((account) => pendingDeliveryQuery(account.id)),
+    queries: accountIds.map(pendingDeliveryQuery),
   });
   const count = queues.reduce((total, query) => total + (query.data?.length ?? 0), 0);
-  const shown = count > 0;
+  const shown = count > 0 || queues.some((query) => query.isError);
 
   return (
     <SidebarMenuItem className="conditional-nav-row" data-shown={shown} inert={!shown}>
@@ -26,7 +25,7 @@ export function SidebarOutboxRow({ accounts, accountId, active }: OutboxRowProps
       >
         <SentIcon />
         <span>Outbox</span>
-        {shown && (
+        {count > 0 && (
           <span className="nav-count">
             <span aria-hidden="true">{count}</span>
             <span className="sr-only">{`, ${count} pending delivery`}</span>

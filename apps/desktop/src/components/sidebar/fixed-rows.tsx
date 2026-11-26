@@ -102,7 +102,7 @@ export function SidebarFixedRows({ accounts, scope, view }: FixedRowsProps) {
                 {role === "inbox" && <SidebarRemindersRow view={view} />}
                 {role === "drafts" && (
                   <SidebarOutboxRow
-                    accounts={listed}
+                    accountIds={listed.map(({ id }) => id)}
                     accountId={single?.id}
                     active={view.inOutbox}
                   />
