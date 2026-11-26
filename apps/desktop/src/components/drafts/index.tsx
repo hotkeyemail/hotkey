@@ -8,6 +8,8 @@ import { describeError } from "../../lib/error";
 import type { DraftSummary } from "../../lib/tauri/generated/bindings";
 import { useAccounts } from "../accounts/hooks/use-accounts";
 import { useComposerControls } from "../composer/hooks/use-composer-controls";
+import { useComposerState } from "../composer/hooks/use-composer-state";
+import { ComposerPanel } from "../composer/panel";
 import { messageTime } from "../inbox/presentation";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 import { useDiscardDraft } from "./hooks/use-discard-draft";
@@ -36,6 +38,8 @@ export function DraftsRoute() {
  */
 function Drafts({ accountId }: { accountId: number }) {
   const composer = useComposerControls();
+  const { composer: writing } = useComposerState();
+  const writingHere = writing?.accountId === accountId ? writing.draftId : null;
   const { accounts } = useAccounts();
   const drafts = useSuspenseQuery(draftsQuery(accountId)).data;
   const discardDraft = useDiscardDraft();
@@ -54,6 +58,10 @@ function Drafts({ accountId }: { accountId: number }) {
   async function discard(draft: DraftSummary) {
     setError("");
     try {
+      if (draft.id === writingHere) {
+        setError((await composer.discard()) ?? "");
+        return;
+      }
       await discardDraft.mutateAsync({ accountId, draftId: draft.id });
     } catch (failure) {
       setError(describeError(failure));
@@ -61,7 +69,7 @@ function Drafts({ accountId }: { accountId: number }) {
   }
 
   return (
-    <main className="drafts-page">
+    <main className={writing ? "workspace drafts-page drafts-writing" : "workspace drafts-page"}>
       <section className="mailbox" aria-label="Drafts">
         <header className="mailbox-heading" data-tauri-drag-region="deep">
           <div>
@@ -83,6 +91,7 @@ function Drafts({ accountId }: { accountId: number }) {
               <DraftRow
                 key={draft.id}
                 draft={draft}
+                current={draft.id === writingHere}
                 busy={discardDraft.isPending}
                 open={() => void open(draft)}
                 discard={() => void discard(draft)}
@@ -91,23 +100,38 @@ function Drafts({ accountId }: { accountId: number }) {
           </ul>
         )}
       </section>
+      {writing ? (
+        <ComposerPanel />
+      ) : (
+        <div className="empty-state">
+          <DraftIcon />
+          <h2>Nothing open</h2>
+          <p>Choose a draft, or start a new message.</p>
+        </div>
+      )}
     </main>
   );
 }
 
 type DraftRowProps = {
   draft: DraftSummary;
+  current: boolean;
   busy: boolean;
   open: () => void;
   discard: () => void;
 };
 
-function DraftRow({ draft, busy, open, discard }: DraftRowProps) {
+function DraftRow({ draft, current, busy, open, discard }: DraftRowProps) {
   const title = draftTitle(draft);
   const time = messageTime(draft.updatedAt, "short");
   return (
     <li className="draft-row">
-      <button type="button" className="message-row" onClick={open}>
+      <button
+        type="button"
+        className="message-row"
+        aria-current={current ? "true" : undefined}
+        onClick={open}
+      >
         <div className="row-sender">
           <strong>{draftRecipients(draft)}</strong>
           {time && <time dateTime={time.dateTime}>{time.label}</time>}

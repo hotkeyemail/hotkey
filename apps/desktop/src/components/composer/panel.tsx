@@ -1,4 +1,4 @@
-import { Button, Dialog, Kbd } from "@hotkey/ui";
+import { Button, Kbd } from "@hotkey/ui";
 import {
   ArrowUpRightIcon as ArrowUpRight,
   DraftIcon,
@@ -7,13 +7,12 @@ import {
   TrashIcon,
 } from "@hotkey/ui/icons";
 import { useQuery } from "@tanstack/react-query";
-import { lazy, Suspense, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useRef, useState } from "react";
 import { draftAttachmentsQuery } from "../../lib/attachments";
 import { type ComposerSnapshot, saveStatusLabel } from "../../lib/composer";
 import { draftsQuery, isOnProvider } from "../../lib/drafts";
 import { describeOutgoingError } from "../../lib/outgoing";
 import { useAccounts } from "../accounts/hooks/use-accounts";
-import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 import { useShortcutActions } from "../shortcuts/hooks/use-shortcut-actions";
 import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
 import { ComposerAttachments } from "./attachments";
@@ -29,21 +28,15 @@ const RichTextEditor = lazy(async () => {
   return { default: module.RichTextEditor };
 });
 
-export function ComposerDialog() {
-  const { composer } = useComposerState();
-  const { setOverlay } = useUiPreferences();
-  if (!composer) {
-    return (
-      <Dialog open title="New message" onClose={() => setOverlay(null)}>
-        <p role="alert">There is no message to write. Close this and start a new one.</p>
-      </Dialog>
-    );
-  }
+export function ComposerPanel() {
+  const { composer, replyHome } = useComposerState();
   // A different message starts the editor over from its own text.
-  return <Composer key={composer.key} composer={composer} />;
+  return composer ? (
+    <Composer key={composer.key} composer={composer} answering={replyHome !== null} />
+  ) : null;
 }
 
-function Composer({ composer }: { composer: ComposerSnapshot }) {
+function Composer({ composer, answering }: { composer: ComposerSnapshot; answering: boolean }) {
   const { draft } = composer;
   const { accounts } = useAccounts();
   const controls = useComposerControls();
@@ -122,6 +115,37 @@ function Composer({ composer }: { composer: ComposerSnapshot }) {
     }
   }
 
+  const latestClose = useRef(close);
+  latestClose.current = close;
+  const closeOnEscape = useCallback((panel: HTMLElement | null) => {
+    if (!panel) {
+      return;
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.key === "Escape" &&
+        !event.defaultPrevented &&
+        !event.isComposing &&
+        !document.querySelector("dialog[open]")
+      ) {
+        event.preventDefault();
+        latestClose.current();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+  const [startsInBody] = useState(() => answering && draft.to !== "");
+  const focusRecipient = useCallback(
+    (input: HTMLInputElement | null) => {
+      if (!startsInBody) {
+        input?.focus();
+      }
+    },
+    [startsInBody],
+  );
+  const title = draft.inReplyTo === null ? (answering ? "Forward" : "New message") : "Reply";
+
   useShortcutActions([
     [
       "send",
@@ -133,14 +157,16 @@ function Composer({ composer }: { composer: ComposerSnapshot }) {
   ]);
 
   return (
-    <Dialog
-      open
-      title={draft.inReplyTo === null ? "New message" : "Reply"}
-      titleIcon={draft.inReplyTo === null ? <MailIcon /> : <ReplyIcon />}
-      closeHint={<Kbd>Esc</Kbd>}
-      onClose={close}
-      className="compose-dialog"
-    >
+    <section className="compose-panel" aria-label={title} ref={closeOnEscape}>
+      <header className="compose-header" data-tauri-drag-region="deep">
+        <h2>
+          {draft.inReplyTo === null ? <MailIcon /> : <ReplyIcon />}
+          {title}
+        </h2>
+        <Button variant="ghost" size="sm" aria-label="Close composer" onClick={close}>
+          <Kbd>Esc</Kbd>
+        </Button>
+      </header>
       <fieldset
         className="compose-fields"
         onBlur={() => {
@@ -177,6 +203,7 @@ function Composer({ composer }: { composer: ComposerSnapshot }) {
           <div className="compose-recipient-row">
             <RecipientField
               label="To"
+              inputRef={focusRecipient}
               disabled={busy}
               people={people}
               value={draft.to}
@@ -237,6 +264,7 @@ function Composer({ composer }: { composer: ComposerSnapshot }) {
             disabled={busy}
             onChange={controls.edit}
             onDismiss={close}
+            autoFocus={startsInBody}
           />
         </Suspense>
       </fieldset>
@@ -278,7 +306,7 @@ function Composer({ composer }: { composer: ComposerSnapshot }) {
           }
         />
       </footer>
-    </Dialog>
+    </section>
   );
 }
 

@@ -79,7 +79,7 @@ export function slashMenu(
           editor: this.editor,
           char: "/",
           startOfLine: true,
-          container: ".compose-dialog",
+          container: ".compose-panel",
           offset: { mainAxis: 8 },
           floatingUi: { strategy: "fixed" },
           initialItems: blocks,

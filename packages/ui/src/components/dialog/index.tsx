@@ -6,9 +6,7 @@ export type DialogProps = {
   open: boolean;
   dialogRef?: RefObject<HTMLDialogElement | null>;
   title: string;
-  titleIcon?: ReactNode;
   hideHeader?: boolean;
-  closeHint?: ReactNode;
   onClose: () => void;
   className?: string;
   children: ReactNode;
@@ -19,9 +17,7 @@ export function Dialog({
   open,
   dialogRef,
   title,
-  titleIcon,
   hideHeader = false,
-  closeHint,
   onClose,
   className = "",
   children,
@@ -81,17 +77,9 @@ export function Dialog({
     >
       {!hideHeader && (
         <div className="dialog-top" data-slot="dialog-header">
-          <span id={titleId} className={titleIcon ? "dialog-title-with-icon" : undefined}>
-            {titleIcon}
-            {title}
-          </span>
-          <Button
-            variant="ghost"
-            size={closeHint ? "sm" : "icon-sm"}
-            aria-label="Close dialog"
-            onClick={onClose}
-          >
-            {closeHint ?? <CloseIcon />}
+          <span id={titleId}>{title}</span>
+          <Button variant="ghost" size="icon-sm" aria-label="Close dialog" onClick={onClose}>
+            <CloseIcon />
           </Button>
         </div>
       )}

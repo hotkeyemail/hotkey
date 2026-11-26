@@ -102,7 +102,7 @@ export function SelectionToolbar({
     <BubbleMenu
       editor={editor}
       className="compose-format-menu"
-      options={{ placement: "top", offset: 10, shift: { padding: 20 } }}
+      options={{ strategy: "fixed", placement: "top", offset: 10, shift: { padding: 12 } }}
       role="toolbar"
       aria-label="Text formatting"
       onKeyDown={(event) => {

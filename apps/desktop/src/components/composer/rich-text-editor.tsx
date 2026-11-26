@@ -24,6 +24,7 @@ type RichTextEditorProps = {
   initialSource: string;
   initialHtml: string | null;
   disabled: boolean;
+  autoFocus: boolean;
   onChange: (body: { body: string; bodyHtmlV1: string }) => void;
   onDismiss: () => void;
 };
@@ -57,6 +58,7 @@ export function RichTextEditor({
   initialSource,
   initialHtml,
   disabled,
+  autoFocus,
   onChange,
   onDismiss,
 }: RichTextEditorProps) {
@@ -126,6 +128,7 @@ export function RichTextEditor({
     content: initialHtml ?? literalDocument(initialSource),
     parseOptions: { preserveWhitespace: true },
     editable: !disabled,
+    autofocus: autoFocus ? "start" : false,
     editorProps: {
       attributes: {
         role: "textbox",
@@ -166,7 +169,7 @@ export function RichTextEditor({
         return;
       }
       editor.setEditable(!disabled, false);
-      setTooltipHost(host.closest("dialog"));
+      setTooltipHost(host.closest<HTMLElement>(".compose-panel"));
       const unregister = Object.entries(formatCommands).map(([id, apply]) =>
         register(id as keyof typeof formatCommands, {
           run: () => {

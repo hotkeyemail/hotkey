@@ -76,6 +76,8 @@ import type {
 } from "../../lib/tauri/generated/bindings";
 import { useAccounts } from "../accounts/hooks/use-accounts";
 import { useComposerControls } from "../composer/hooks/use-composer-controls";
+import { useComposerPlacement } from "../composer/hooks/use-composer-placement";
+import { ComposerPanel } from "../composer/panel";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 import { ResizeHandle } from "../shell/resize-handle";
 import { useShortcutActions } from "../shortcuts/hooks/use-shortcut-actions";
@@ -307,6 +309,7 @@ function Inbox({
     return () => observer.disconnect();
   }, [workspace, clampToWorkspace]);
   const shortcuts = useShortcuts();
+  const replying = useComposerPlacement() === "reply";
   const navigate = Route.useNavigate();
   // A failed refresh keeps the last page visible and explains why it is not newer.
   const refreshError = inbox.isError && loadedListing ? describeError(inbox.error) : "";
@@ -528,7 +531,9 @@ function Inbox({
         : `There are no messages to read in ${title}.`;
   }
   let organizeUnavailable: string | undefined;
-  if (multiple) {
+  if (replying) {
+    organizeUnavailable = "Close the message you are writing first.";
+  } else if (multiple) {
     if (targets.some((entry) => !accountOf(entry.accountId)?.canOrganize)) {
       organizeUnavailable = "An account of the selected conversations cannot be organized.";
     }
@@ -1087,13 +1092,15 @@ function Inbox({
             onRemind: remindSelected,
             onClear: subject && dueFor?.(subject) ? clearSelectedReminder : undefined,
           }),
-        unavailable: multiple
-          ? "Remind me works on one conversation at a time."
-          : !subject
-            ? "No conversation is selected."
-            : subjectInInbox
-              ? undefined
-              : "Only Inbox conversations can be reminded.",
+        unavailable: replying
+          ? organizeUnavailable
+          : multiple
+            ? "Remind me works on one conversation at a time."
+            : !subject
+              ? "No conversation is selected."
+              : subjectInInbox
+                ? undefined
+                : "Only Inbox conversations can be reminded.",
       },
     ],
     [
@@ -1107,7 +1114,7 @@ function Inbox({
   return (
     <main
       ref={setWorkspace}
-      className="workspace"
+      className={replying ? "workspace workspace-replying" : "workspace"}
       style={{ "--list-width": `${listWidth}px` } as CSSProperties}
       onKeyDown={(event) => {
         const editing =
@@ -1130,46 +1137,51 @@ function Inbox({
           )}
         </p>
       )}
-      <Mailbox
-        resizeHandle={
-          <ResizeHandle
-            label="Resize message list"
-            width={listWidth}
-            min={MIN_LIST_WIDTH}
-            max={MAX_LIST_WIDTH}
-            defaultWidth={DEFAULT_LIST_WIDTH}
-            clamp={clampToWorkspace}
-            preview={(width) => workspace?.style.setProperty("--list-width", `${width}px`)}
-            onResize={setListWidth}
+      <div className="list-slot">
+        <div className="list-slot-mail" inert={replying}>
+          <Mailbox
+            resizeHandle={
+              <ResizeHandle
+                label="Resize message list"
+                width={listWidth}
+                min={MIN_LIST_WIDTH}
+                max={MAX_LIST_WIDTH}
+                defaultWidth={DEFAULT_LIST_WIDTH}
+                clamp={clampToWorkspace}
+                preview={(width) => workspace?.style.setProperty("--list-width", `${width}px`)}
+                onResize={setListWidth}
+              />
+            }
+            page={page}
+            title={title}
+            accounts={accounts}
+            scope={merged ? accountScope : { kind: "account", accountId }}
+            account={merged ? { label: "All accounts" } : account}
+            entries={entries}
+            selected={selected}
+            selectedKeys={chosenKeySet}
+            selecting={selecting}
+            accountLabelFor={accountLabelFor}
+            accountAppearanceFor={accountAppearanceFor}
+            starColorFor={starColorFor}
+            dueFor={dueFor}
+            remindedCount={remindedEntries.length}
+            searchText={searchText}
+            searchFor={searchFor}
+            searching={searching && inbox.isFetching}
+            loading={inbox.isPending}
+            loadError={loadError}
+            retry={() => void inbox.refetch()}
+            unreadOnly={unreadOnly}
+            loadOlder={loadOlder}
+            showMoreResults={() => setSearchPages({ key: searchKey, pages: shownSearchPages + 1 })}
+            focusRow={focusRow}
+            chooseRow={chooseRow}
+            searchRef={searchRef}
           />
-        }
-        page={page}
-        title={title}
-        accounts={accounts}
-        scope={merged ? accountScope : { kind: "account", accountId }}
-        account={merged ? { label: "All accounts" } : account}
-        entries={entries}
-        selected={selected}
-        selectedKeys={chosenKeySet}
-        selecting={selecting}
-        accountLabelFor={accountLabelFor}
-        accountAppearanceFor={accountAppearanceFor}
-        starColorFor={starColorFor}
-        dueFor={dueFor}
-        remindedCount={remindedEntries.length}
-        searchText={searchText}
-        searchFor={searchFor}
-        searching={searching && inbox.isFetching}
-        loading={inbox.isPending}
-        loadError={loadError}
-        retry={() => void inbox.refetch()}
-        unreadOnly={unreadOnly}
-        loadOlder={loadOlder}
-        showMoreResults={() => setSearchPages({ key: searchKey, pages: shownSearchPages + 1 })}
-        focusRow={focusRow}
-        chooseRow={chooseRow}
-        searchRef={searchRef}
-      />
+        </div>
+        {replying && <ComposerPanel />}
+      </div>
       {multiple ? (
         <SelectionSummary
           count={targets.length}

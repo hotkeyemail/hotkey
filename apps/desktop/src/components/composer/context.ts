@@ -10,6 +10,8 @@ import type {
 export type ComposerState = {
   /** The message being written, or `null` when the composer has nothing open. */
   composer: ComposerSnapshot | null;
+  /** The mail view a reply or forward started from, where it replaces the list. */
+  replyHome: string | null;
 };
 
 /**

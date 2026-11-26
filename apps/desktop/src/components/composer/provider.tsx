@@ -1,5 +1,5 @@
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
-import { getRouteApi } from "@tanstack/react-router";
+import { getRouteApi, useLocation, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { resolveScope, resolveViewAccount } from "../../lib/account-scope";
 import {
@@ -19,6 +19,7 @@ import { useAccounts } from "../accounts/hooks/use-accounts";
 import { useDiscardDraft } from "../drafts/hooks/use-discard-draft";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 import { type ComposerControls, ControlsContext, StateContext } from "./context";
+import { viewSignature } from "./helpers/placement";
 import { useTakeBack } from "./hooks/use-take-back";
 
 const appRoute = getRouteApi("/_app");
@@ -55,7 +56,12 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
       readViewedAccount(queryClient),
     ) ?? null;
   const [composer, setComposer] = useState<ComposerSnapshot | null>(null);
+  const [replyHome, setReplyHome] = useState<string | null>(null);
   const sendToastRef = useRef<string | null>(null);
+  const navigate = useNavigate();
+  const location = useLocation();
+  const latestLocation = useRef(location);
+  latestLocation.current = location;
 
   // The saver is the buffer's owner; `composer` is what React renders of it.
   const saverRef = useRef<DraftSaver | null>(null);
@@ -89,8 +95,16 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
       }
     }
 
-    /** Opens `start`, replacing the message on screen; the replaced saver stops saving. */
-    function install(start: Start) {
+    function showInDrafts(accountId: number) {
+      setOverlay(null);
+      void navigate({ to: "/drafts", search: { account: accountId } });
+    }
+
+    /**
+     * Opens `start`, replacing the message on screen; the replaced saver stops saving.
+     * A reply names the view it started from; anything else is written in Drafts.
+     */
+    function install(start: Start, home: string | null = null) {
       const saver = new DraftSaver({
         accountId: start.accountId,
         draftId: start.draftId,
@@ -109,14 +123,19 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
       saverRef.current?.dispose();
       saverRef.current = saver;
       setComposer(saver.snapshot());
-      setOverlay("compose");
+      setReplyHome(home);
+      if (home === null) {
+        showInDrafts(start.accountId);
+      } else {
+        setOverlay(null);
+      }
     }
 
     function forget() {
       saverRef.current?.dispose();
       saverRef.current = null;
       setComposer(null);
-      setOverlay(null);
+      setReplyHome(null);
     }
 
     /** Saves the message on screen. Resolves with an explanation if it could not be saved. */
@@ -132,6 +151,7 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
     async function startFrom(
       prepare: () => Promise<Start>,
       describeFailure: (error: unknown) => string,
+      home: string | null = null,
     ): Promise<string | null> {
       const unsaved = await saveCurrent();
       if (unsaved !== null) {
@@ -148,23 +168,31 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
       if (unsavedNow !== null) {
         return unsavedNow;
       }
-      install(start);
+      install(start, home);
       return null;
     }
 
     return {
       startNewMessage() {
-        if (saverRef.current !== null) {
-          setOverlay("compose");
-          return;
-        }
         const accountId = latestViewedAccount.current;
         if (accountId === null) {
           // Nothing can be sent without an account.
           setOverlay("connect");
           return;
         }
-        install({ accountId, draftId: null, draft: EMPTY_DRAFT });
+        const blank = { accountId, draftId: null, draft: EMPTY_DRAFT };
+        const open = saverRef.current;
+        if (open === null) {
+          install(blank);
+          return;
+        }
+        void saveCurrent().then((unsaved) => {
+          if (unsaved === null) {
+            install(blank);
+          } else {
+            showInDrafts(open.snapshot().accountId);
+          }
+        });
       },
 
       startMessage(fields) {
@@ -180,6 +208,8 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
       },
 
       startReply(accountId, messageId, mode) {
+        const { current } = latestLocation;
+        const home = current.pathname === "/" ? viewSignature(current) : null;
         return startFrom(
           async () => ({
             accountId,
@@ -187,13 +217,14 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
             draft: await draftReply(accountId, messageId, mode),
           }),
           describeOutgoingError,
+          home,
         );
       },
 
       async openDraft(accountId, draftId) {
         const open = saverRef.current?.snapshot();
         if (open?.accountId === accountId && open.draftId === draftId) {
-          setOverlay("compose");
+          showInDrafts(accountId);
           return null;
         }
         return startFrom(
@@ -265,6 +296,7 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
         saverRef.current?.dispose();
         saverRef.current = null;
         setComposer(null);
+        setReplyHome(null);
         if (accountId !== undefined) {
           closeSendToast();
           sendToastRef.current = appToasts.add({
@@ -273,12 +305,11 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
             data: { send: { accountId, queued } },
           });
         }
-        setOverlay(null);
       },
     };
-  }, [queryClient, setOverlay, takeBack, discardDraftById]);
+  }, [queryClient, navigate, setOverlay, takeBack, discardDraftById]);
 
-  const state = useMemo(() => ({ composer }), [composer]);
+  const state = useMemo(() => ({ composer, replyHome }), [composer, replyHome]);
   return (
     <ControlsContext.Provider value={controls}>
       <StateContext.Provider value={state}>{children}</StateContext.Provider>
