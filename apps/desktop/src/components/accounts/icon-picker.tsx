@@ -11,7 +11,7 @@ import type {
   AccountColor,
   AccountIcon,
 } from "../../lib/tauri/generated/bindings";
-import { AccountMark } from "../account-mark";
+import { AccountMark } from "../shell/account-mark";
 
 type AccountIconPickerProps = {
   appearance: AccountAppearance;

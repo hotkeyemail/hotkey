@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { senderLogoQuery } from "../../lib/sender-logos";
 import type { MessageDetail } from "../../lib/tauri/generated/bindings";
-import { useUiPreferences } from "../ui-preferences";
+import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 import { initials } from "./presentation";
 
 type SenderAvatarProps = {

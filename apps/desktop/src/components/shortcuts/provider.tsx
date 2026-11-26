@@ -1,23 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, useLocation, useNavigate } from "@tanstack/react-router";
-import {
-  createContext,
-  type ReactNode,
-  useContext,
-  useEffect,
-  useReducer,
-  useRef,
-  useState,
-} from "react";
+import { type ReactNode, useEffect, useReducer, useRef, useState } from "react";
 import { resolveScope } from "../../lib/account-scope";
-import { useDeveloperToolsUnavailableReason } from "../../lib/developer-tools";
 import {
   DesktopTransportError,
   describeDeveloperError,
   describeError,
   describeTransportError,
 } from "../../lib/error";
-import { useAccounts } from "../../lib/mail";
 import {
   type ActionId,
   actionCatalog,
@@ -26,57 +16,35 @@ import {
   type Config,
   type Context,
   configurationIssues,
+  createSuggestionStore,
   defaults,
   effectiveBindings,
   eventStroke,
   formatBinding,
+  isMac,
+  metadataChanged,
+  type RegisteredMetadata,
   Resolver,
-} from "../../lib/shortcuts/core";
-import { metadataChanged, type RegisteredMetadata } from "../../lib/shortcuts/registration";
-import {
   type ShortcutOverrideRemoval,
   shortcutConfigQuery,
-  useSaveShortcuts,
-} from "../../lib/shortcuts/storage";
-import { createSuggestionStore, type SuggestionStore } from "../../lib/shortcuts/suggestions";
+} from "../../lib/shortcuts";
 import { commands } from "../../lib/tauri/generated/bindings";
 import { appToasts } from "../../lib/toasts";
-import { resolveAccountId, useViewedAccount } from "../../lib/viewed-account";
-import { useComposerControls } from "../composer/provider";
-import { useUiPreferences } from "../ui-preferences";
-import { isNavigationCommand, useMailNavigation } from "./navigation";
+import { resolveAccountId } from "../../lib/viewed-account";
+import { useAccounts } from "../accounts/hooks/use-accounts";
+import { useViewedAccount } from "../accounts/hooks/use-viewed-account";
+import { useComposerControls } from "../composer/hooks/use-composer-controls";
+import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
+import { type Action, ShortcutContext } from "./context";
+import { isNavigationCommand } from "./helpers/navigation";
+import { useDeveloperToolsUnavailableReason } from "./hooks/use-developer-tools-unavailable-reason";
+import { useMailNavigation } from "./hooks/use-mail-navigation";
+import { useSaveShortcuts } from "./hooks/use-save-shortcuts";
 
 const appRoute = getRouteApi("/_app");
 const NOTICE_TOAST_ID = "shortcut-notice";
 const PENDING_TOAST_ID = "shortcut-pending";
 
-type Action = {
-  run: () => void;
-  unavailable?: string;
-  title?: string;
-  fallbackShortcut?: CommandId;
-};
-type Shortcuts = {
-  config: Config;
-  issues: string[];
-  save: (
-    config: Config,
-    baseline: Config,
-    removals?: ShortcutOverrideRemoval[],
-  ) => Promise<Config | null>;
-  label: (id: CommandId) => string;
-  title: (id: ActionId) => string | undefined;
-  hint: (id: ActionId) => string;
-  execute: (id: ActionId) => void;
-  context: Context;
-  notice: string;
-  unavailable: (id: ActionId) => string | undefined;
-  register: (id: CommandId, action: Action) => () => void;
-  suggestionStore: SuggestionStore;
-  runSuggestion: (id: string) => void;
-};
-const ShortcutContext = createContext<Shortcuts | null>(null);
-export const isMac = () => /Mac|iPhone|iPad/.test(navigator.platform);
 export function ShortcutsProvider({ children }: { children: ReactNode }) {
   const ui = useUiPreferences();
   const composer = useComposerControls();
@@ -454,13 +422,6 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
       {children}
     </ShortcutContext.Provider>
   );
-}
-export function useShortcuts() {
-  const value = useContext(ShortcutContext);
-  if (!value) {
-    throw new Error("Shortcut context is missing");
-  }
-  return value;
 }
 
 function missingValue(): never {

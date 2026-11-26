@@ -1,10 +1,4 @@
-import {
-  type MutationOptions,
-  type QueryClient,
-  queryOptions,
-  useMutation,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { type MutationOptions, type QueryClient, queryOptions } from "@tanstack/react-query";
 import { describeIntegrationError } from "../error";
 import {
   commands,
@@ -35,26 +29,6 @@ export function launchAtLoginMutation(
     onError: () =>
       client.invalidateQueries({ queryKey: desktopSettingsQuery.queryKey, refetchType: "all" }),
   };
-}
-
-export function useLaunchAtLogin() {
-  return useMutation(launchAtLoginMutation(useQueryClient()));
-}
-
-export function useOpenNotificationSettings() {
-  return useMutation({
-    mutationFn: () => readCommand(commands.openNotificationSettings(), describeIntegrationError),
-  });
-}
-
-/**
- * Shows one alert on request. The system's permission cannot be read on desktop, so seeing
- * the alert is how a person confirms that alerts reach them.
- */
-export function useSendTestNotification() {
-  return useMutation({
-    mutationFn: () => readCommand(commands.sendTestNotification(), describeIntegrationError),
-  });
 }
 
 /**
@@ -89,11 +63,4 @@ export function observeNotificationOpened(open: (target: OpenTarget) => void): (
     active = false;
     void subscription.then((unlisten) => unlisten()).catch(() => undefined);
   };
-}
-
-/** Opens a web link from a message in the default browser. */
-export function useOpenLink() {
-  return useMutation({
-    mutationFn: (url: string) => readCommand(commands.openLink(url), describeIntegrationError),
-  });
 }

@@ -4,8 +4,8 @@ import { type CSSProperties, useEffect, useId, useRef } from "react";
 import { accountColorValue, MAX_ACCOUNT_NAME_CHARS } from "../../lib/account-profile";
 import { describeError } from "../../lib/error";
 import type { Account } from "../../lib/tauri/generated/bindings";
+import { useAccountIdentity } from "../accounts/hooks/use-account-identity";
 import { AccountIconPicker } from "../accounts/icon-picker";
-import { useAccountIdentity } from "../accounts/identity-fields";
 import { StepFrame } from "./step-frame";
 
 /** The step after signing in: a profile card to edit the new account's name, icon and color. */

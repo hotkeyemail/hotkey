@@ -16,11 +16,11 @@ import {
   accountIconName,
   accountIconSaveKey,
   accountIcons,
-  useSaveAccountIcon,
 } from "../../lib/account-profile";
 import { describeError } from "../../lib/error";
 import type { Account, AccountColor, AccountIcon } from "../../lib/tauri/generated/bindings";
-import { AccountMark } from "../account-mark";
+import { AccountMark } from "../shell/account-mark";
+import { useSaveAccountIcon } from "./hooks/use-save-account-icon";
 
 const gridColumns = 5;
 const arrowOffsets: Record<string, number | undefined> = {

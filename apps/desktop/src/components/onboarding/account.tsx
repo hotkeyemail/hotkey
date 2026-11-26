@@ -11,12 +11,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { type RefObject, useEffect, useReducer, useRef, useState } from "react";
 import { describeError } from "../../lib/error";
-import {
-  accountsQuery,
-  cancelConnectAccount,
-  useAccounts,
-  useConnectAccount,
-} from "../../lib/mail";
+import { accountsQuery, cancelConnectAccount } from "../../lib/mail";
 import {
   findSignInProvider,
   initialSignInState,
@@ -28,9 +23,11 @@ import {
   signInProviders,
   signInReducer,
 } from "../../lib/onboarding";
+import { useAccounts } from "../accounts/hooks/use-accounts";
+import { useConnectAccount } from "../accounts/hooks/use-connect-account";
+import { useAutofocus } from "./hooks/use-autofocus";
 import { NameAccountStep } from "./name-account";
 import { StepFrame } from "./step-frame";
-import { useAutofocus } from "./use-autofocus";
 
 const accountNextStep = nextStep("account");
 

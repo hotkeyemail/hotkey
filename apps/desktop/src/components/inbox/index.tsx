@@ -15,12 +15,9 @@ import {
   threadKey,
   type UnifiedRole,
   unifiedScope,
-  useConversationList,
-  useOrganizeThread,
-  useOrganizeThreads,
 } from "../../lib/conversations";
 import { describeCommandError, describeError } from "../../lib/error";
-import { createAndMoveFolder, useCreateFolder } from "../../lib/folder-actions";
+import { createAndMoveFolder } from "../../lib/folder-actions";
 import {
   categoryTitles,
   type FolderCategory,
@@ -43,7 +40,6 @@ import {
   toggleMode,
   unselected,
 } from "../../lib/list-selection";
-import { useAccounts, useOrganizeMessage } from "../../lib/mail";
 import { mailboxesQuery, unifiedTitle, viewTitle } from "../../lib/mailboxes";
 import { motionAllowed } from "../../lib/motion";
 import {
@@ -51,7 +47,6 @@ import {
   beginLastChangeUndo,
   organizeIcon,
   settleUndo,
-  useLastChange,
 } from "../../lib/organize-undo";
 import { type Arrival, chosen, neighbourhood, readerTarget } from "../../lib/reader-swap";
 import {
@@ -62,7 +57,7 @@ import {
   setReminder,
 } from "../../lib/reminders";
 import { searchQuery, unifiedSearchQuery } from "../../lib/search";
-import type { CommandId } from "../../lib/shortcuts/core";
+import type { CommandId } from "../../lib/shortcuts";
 import { codeSuggestions, copyCode, threadSignalsQuery } from "../../lib/signals";
 import type {
   Change,
@@ -71,10 +66,19 @@ import type {
   OrganizeThreadOutcome,
   ReplyMode,
 } from "../../lib/tauri/generated/bindings";
-import { useComposerControls } from "../composer/provider";
-import { ResizeHandle } from "../resize-handle";
-import { useShortcuts } from "../shortcuts/provider";
-import { useUiPreferences } from "../ui-preferences";
+import { useAccounts } from "../accounts/hooks/use-accounts";
+import { useComposerControls } from "../composer/hooks/use-composer-controls";
+import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
+import { ResizeHandle } from "../shell/resize-handle";
+import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
+import { useCreateFolder } from "../sidebar/hooks/use-create-folder";
+import { useConversationList } from "./hooks/use-conversation-list";
+import { useLastChange } from "./hooks/use-last-change";
+import { useMarkReadOnOpen } from "./hooks/use-mark-read-on-open";
+import { useOrganizeMessage } from "./hooks/use-organize-message";
+import { useOrganizeThread } from "./hooks/use-organize-thread";
+import { useOrganizeThreads } from "./hooks/use-organize-threads";
+import { usePrefetchSenderLogos } from "./hooks/use-prefetch-sender-logos";
 import { clampListWidth, DEFAULT_LIST_WIDTH, MAX_LIST_WIDTH, MIN_LIST_WIDTH } from "./list-width";
 import { Mailbox, type RowModifiers } from "./mailbox";
 import { arrivalAfter, type ListMove, rowAfterMove } from "./presentation";
@@ -82,8 +86,6 @@ import { MessageReader } from "./reader";
 import { scrollRowIntoView } from "./scroll";
 import { SelectionSummary } from "./selection-summary";
 import { MailboxUnavailable } from "./unavailable";
-import { useMarkReadOnOpen } from "./use-mark-read-on-open";
-import { usePrefetchSenderLogos } from "./use-prefetch-sender-logos";
 
 const Route = getRouteApi("/_app/");
 const noMailboxes: Mailbox_Serialize[] = [];

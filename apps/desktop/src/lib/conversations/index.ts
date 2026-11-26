@@ -3,11 +3,7 @@ import {
   type MutationOptions,
   type QueryClient,
   queryOptions,
-  useInfiniteQuery,
-  useMutation,
-  useQueryClient,
 } from "@tanstack/react-query";
-import { useMemo } from "react";
 import { DesktopTransportError, describeCommandError } from "../error";
 import type { FolderCategory } from "../folders";
 import {
@@ -250,19 +246,6 @@ export function listingFromPages(pages: readonly Listing[]): Listing | undefined
   return { entries, total: first.total, coverage: first.coverage, older: last.older, newer: null };
 }
 
-/**
- * The continuous list of `scope`: every page loaded so far as one listing, and the query
- * that loads the next older page. Nothing is requested while `enabled` is false.
- */
-export function useConversationList(scope: ListScope, unreadOnly: boolean, enabled: boolean) {
-  const query = useInfiniteQuery({ ...conversationListQuery(scope, unreadOnly), enabled });
-  const listing = useMemo(
-    () => (query.data ? listingFromPages(query.data.pages) : undefined),
-    [query.data],
-  );
-  return { query, listing };
-}
-
 /** Search results as list rows. Each row is a message; its thread is what actions apply to. */
 export function listingFromSearch(accountId: number, results: MailListing): Listing {
   return {
@@ -425,17 +408,6 @@ export function organizeThreadsMutation(
         queryClient.invalidateQueries({ queryKey: mailKeys.unified }),
       ]),
   };
-}
-
-export function useOrganizeThreads() {
-  const queryClient = useQueryClient();
-  return useMutation(organizeThreadsMutation(queryClient));
-}
-
-/** Archive, trash, read, star and label changes applied to a whole conversation. */
-export function useOrganizeThread() {
-  const queryClient = useQueryClient();
-  return useMutation(organizeThreadMutation(queryClient));
 }
 
 /**

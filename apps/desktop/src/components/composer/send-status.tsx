@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { outgoingQuery, secondsUntilSend, sendNoticeMilliseconds } from "../../lib/outgoing";
 import type { OutgoingMessage } from "../../lib/tauri/generated/bindings";
 import { appToasts } from "../../lib/toasts";
-import { useComposerControls } from "./provider";
+import { useComposerControls } from "./hooks/use-composer-controls";
 
 /** How long "Message sent" stays before it goes away on its own. */
 const SENT_NOTICE_MILLISECONDS = 4000;

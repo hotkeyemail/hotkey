@@ -1,4 +1,4 @@
-import { type QueryClient, queryOptions, useQuery } from "@tanstack/react-query";
+import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import { preferencesQuery } from "../preferences";
 
 /**
@@ -20,6 +20,8 @@ const viewedAccountQuery = queryOptions<number | null>({
   gcTime: Number.POSITIVE_INFINITY,
 });
 
+export { viewedAccountQuery };
+
 /**
  * Records the account a view resolved to for this session. Written every time, because the value
  * read back may come from the stored scope, which choosing All Accounts clears.
@@ -35,10 +37,6 @@ export function readViewedAccount(queryClient: QueryClient): number | null {
     queryClient.getQueryData(preferencesQuery.queryKey)?.values.lastViewedAccountId ??
     null
   );
-}
-
-export function useViewedAccount(): number | null {
-  return useQuery(viewedAccountQuery).data ?? null;
 }
 
 /**

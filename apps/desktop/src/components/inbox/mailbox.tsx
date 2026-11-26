@@ -9,18 +9,19 @@ import { Fragment } from "react";
 import type { AccountScope } from "../../lib/account-scope";
 import type { ListEntry, Listing } from "../../lib/conversations";
 import { formatReminderTime, reminderUrgency } from "../../lib/reminders";
-import { describeSearchCoverage, MAX_SEARCH_TEXT_LENGTH, useSearchDraft } from "../../lib/search";
+import { describeSearchCoverage, MAX_SEARCH_TEXT_LENGTH } from "../../lib/search";
 import type {
   Account,
   AccountAppearance,
   MailboxStarColor,
 } from "../../lib/tauri/generated/bindings";
-import { AccountDot } from "../account-mark";
-import { useShortcuts } from "../shortcuts/provider";
+import { AccountDot } from "../shell/account-mark";
+import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
 import { MailboxHeading } from "./heading";
+import { useLoadOlderNearEnd } from "./hooks/use-load-older-near-end";
+import { usePrefetchVisibleThreads } from "./hooks/use-prefetch-visible-threads";
+import { useSearchDraft } from "./hooks/use-search-draft";
 import { messageTime, senderName } from "./presentation";
-import { useLoadOlderNearEnd } from "./use-load-older-near-end";
-import { usePrefetchVisibleThreads } from "./use-prefetch-visible-threads";
 
 type MailboxProps = {
   /** A page of the mailbox, or search results when `searchText` is set. */

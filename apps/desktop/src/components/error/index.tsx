@@ -3,7 +3,7 @@ import { ErrorIcon } from "@hotkey/ui/icons";
 import { type ErrorComponentProps, Link, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import { describeError, describeTransportError } from "../../lib/error";
-import { RouteState } from "../route-state";
+import { RouteState } from "../shell/route-state";
 
 export function ErrorBoundary({ error, reset }: ErrorComponentProps) {
   const router = useRouter();

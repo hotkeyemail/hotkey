@@ -12,6 +12,7 @@ import {
 import { useBlocker } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import type { ShortcutOverrideRemoval } from "../../lib/shortcuts";
 import {
   bindingProblem,
   type CommandId,
@@ -22,10 +23,10 @@ import {
   effectiveBindings,
   eventStroke,
   formatBinding,
+  isMac,
   validateBindings,
-} from "../../lib/shortcuts/core";
-import type { ShortcutOverrideRemoval } from "../../lib/shortcuts/storage";
-import { isMac, useShortcuts } from "./provider";
+} from "../../lib/shortcuts";
+import { useShortcuts } from "./hooks/use-shortcuts";
 import "./editor.css";
 
 const presets = [

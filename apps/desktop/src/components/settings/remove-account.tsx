@@ -7,12 +7,14 @@ import {
   describeRevocation,
   hasUnsentWork,
   readUnsentWork,
-  useRemoveAccount,
 } from "../../lib/account-removal";
 import { describeError } from "../../lib/error";
-import { useDisconnectAccount } from "../../lib/mail";
-import { outgoingQuery, useSettle, useTakeBack } from "../../lib/outgoing";
+import { outgoingQuery } from "../../lib/outgoing";
 import type { AccountStatus } from "../../lib/tauri/generated/bindings";
+import { useTakeBack } from "../composer/hooks/use-take-back";
+import { useDisconnectAccount } from "./hooks/use-disconnect-account";
+import { useRemoveAccount } from "./hooks/use-remove-account";
+import { useSettle } from "./hooks/use-settle";
 
 export type AccountAction = "disconnect" | "remove";
 

@@ -2,7 +2,7 @@ import { Button } from "@hotkey/ui";
 import { useNavigate } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { type OnboardingStepId, previousStep } from "../../lib/onboarding";
-import { useStepKeys } from "./use-step-keys";
+import { useStepKeys } from "./hooks/use-step-keys";
 
 type StepFrameProps = {
   step: OnboardingStepId;

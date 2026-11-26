@@ -3,7 +3,7 @@ import { ArrowUpRightIcon as ArrowUpRight } from "@hotkey/ui/icons";
 import { useQuery } from "@tanstack/react-query";
 import appIcon from "../../../src-tauri/icons/icon.png";
 import { appInfoQuery } from "../../lib/preferences";
-import { useUiPreferences } from "../ui-preferences";
+import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 
 export function AboutSettings() {
   const app = useUiPreferences();

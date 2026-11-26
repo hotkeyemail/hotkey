@@ -2,7 +2,7 @@ import { Toaster } from "@hotkey/ui";
 import { Outlet, useLocation } from "@tanstack/react-router";
 import { onboardingSteps, stepIndexAtPath } from "../../lib/onboarding";
 import type { AppToastData } from "../../lib/toasts";
-import { toastIcon } from "../toast-icon";
+import { toastIcon } from "../shell/toast-icon";
 import { AsciiBackground } from "./ascii-background";
 import "./onboarding.css";
 

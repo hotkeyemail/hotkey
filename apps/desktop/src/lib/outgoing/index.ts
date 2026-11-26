@@ -1,10 +1,4 @@
-import {
-  type MutationOptions,
-  type QueryClient,
-  queryOptions,
-  useMutation,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { type MutationOptions, type QueryClient, queryOptions } from "@tanstack/react-query";
 import { reloadDrafts } from "../drafts";
 import { DesktopTransportError, describeCommandError, describeError } from "../error";
 import { mailKeys } from "../mail";
@@ -68,11 +62,6 @@ export function sendDraftMutation(
   };
 }
 
-export function useSendDraft() {
-  const queryClient = useQueryClient();
-  return useMutation(sendDraftMutation(queryClient));
-}
-
 /**
  * Rust's starting draft for a reply, reply-all or forward: recipients, subject and
  * threading filled in. Nothing is stored until the composer saves it. Not cached,
@@ -107,11 +96,6 @@ export function takeBackMutation(
   };
 }
 
-export function useTakeBack() {
-  const queryClient = useQueryClient();
-  return useMutation(takeBackMutation(queryClient));
-}
-
 /** The person's decisions about a failed or uncertain message that keep it in the queue. */
 export type SettleAction = "sendAgain" | "markSent";
 
@@ -131,11 +115,6 @@ export function settleMutation(
     scope: outgoingMutationScope,
     onSettled: (_result, _error, { accountId }) => reloadOutgoing(queryClient, accountId),
   };
-}
-
-export function useSettle() {
-  const queryClient = useQueryClient();
-  return useMutation(settleMutation(queryClient));
 }
 
 /**

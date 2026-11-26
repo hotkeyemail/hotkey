@@ -1,7 +1,7 @@
 import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
-import { AppShell } from "../components/app-shell";
 import { ComposerProvider } from "../components/composer/provider";
+import { AppShell } from "../components/shell/app-shell";
 import { ShortcutsProvider } from "../components/shortcuts/provider";
 import { type UnifiedRole, unifiedFromParam } from "../lib/conversations";
 import { notificationSearch, observeNotificationOpened } from "../lib/desktop-integration";
@@ -9,7 +9,7 @@ import { categoryFromParam, type FolderCategory, folderPathFromParam } from "../
 import { accountsQuery, observeAccountStatus, observeMailSync } from "../lib/mail";
 import { mailboxIdFromSearch } from "../lib/mailboxes";
 import { isOnboardingComplete } from "../lib/onboarding";
-import { shortcutConfigQuery } from "../lib/shortcuts/storage";
+import { shortcutConfigQuery } from "../lib/shortcuts";
 import { invalidateSyncSnapshots } from "../lib/sync";
 import { enterAppWindow } from "../lib/window";
 

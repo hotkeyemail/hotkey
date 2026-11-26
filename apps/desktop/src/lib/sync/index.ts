@@ -1,4 +1,4 @@
-import { type QueryClient, queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import { describeCommandError } from "../error";
 import { mailKeys } from "../mail";
 import {
@@ -33,25 +33,6 @@ export function syncSnapshotQuery(accountId: number) {
 export function invalidateSyncSnapshots(queryClient: QueryClient): Promise<void> {
   return queryClient.invalidateQueries({
     predicate: (query) => query.queryKey[0] === "mail" && query.queryKey[2] === SYNC_KEY_SEGMENT,
-  });
-}
-
-/** Asks Rust's worker to check for mail now. It answers once the request is recorded. */
-export function useSyncNow() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (accountId: number) =>
-      readCommand(commands.syncAccountNow(accountId), describeCommandError),
-    onSettled: () => invalidateSyncSnapshots(queryClient),
-  });
-}
-
-export function useSetDownloadsPaused() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({ accountId, paused }: { accountId: number; paused: boolean }) =>
-      readCommand(commands.setDownloadsPaused(accountId, paused), describeCommandError),
-    onSettled: () => invalidateSyncSnapshots(queryClient),
   });
 }
 
