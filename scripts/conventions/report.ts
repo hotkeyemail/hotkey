@@ -4,8 +4,15 @@ export function report(subject: string, problems: string[]): void {
     return;
   }
   for (const problem of problems) {
-    process.stderr.write(`- ${problem}\n`);
+    process.stderr.write(`- ${printable(problem)}\n`);
   }
   process.stderr.write('See "Convention checks" in docs/development.md\n');
   process.exit(1);
+}
+
+export function printable(text: string): string {
+  return text
+    .replace(/\p{Cc}/gu, " ")
+    .replaceAll("::", ": :")
+    .replaceAll("##[", "## [");
 }
