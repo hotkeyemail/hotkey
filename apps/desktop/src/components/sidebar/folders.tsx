@@ -10,12 +10,13 @@ import {
 import { Folder2FillIcon, FolderAddFillIcon, FolderOpenFillIcon } from "@hotkey/ui/icons";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { type CSSProperties, type ReactElement, useEffect, useRef, useState } from "react";
+import { type CSSProperties, type ReactElement, useEffect, useRef } from "react";
 import { accountColorValue } from "../../lib/account-profile";
 import type { AccountScope } from "../../lib/account-scope";
 import { unreadCountOf, unreadCountsQuery } from "../../lib/conversations";
 import { folderManagementUnavailable } from "../../lib/folder-actions";
 import {
+  allFolders,
   type FolderNode,
   folderTarget,
   folderTree,
@@ -25,15 +26,17 @@ import {
 } from "../../lib/folders";
 import { mailboxesQuery } from "../../lib/mailboxes";
 import { type NativeMenuItem, popUpMenu } from "../../lib/native-menu";
+import type { FolderAction } from "../../lib/shortcuts";
 import type {
   Account,
   ExpandedFolder,
   MailboxUnreadCount,
 } from "../../lib/tauri/generated/bindings";
 import { useAccountStatus } from "../accounts/hooks/use-account-status";
+import { folderTargetPage } from "../dialogs/helpers/folder-target-page";
+import type { FolderDestination } from "../preferences/context";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
-import { DeleteFolderDialog } from "./delete-folder";
-import { FolderNameDialog } from "./folder-name-dialog";
+import { useShortcutActions } from "../shortcuts/hooks/use-shortcut-actions";
 import { UnreadCount } from "./unread-count";
 import type { SidebarView } from "./view-state";
 
@@ -42,12 +45,6 @@ type SidebarFoldersProps = {
   scope: AccountScope;
   view: SidebarView;
 };
-
-/** What the person is doing to a folder right now, if anything. */
-type Editing =
-  | { kind: "create"; accountId: number | null; parent: string | null }
-  | { kind: "rename"; accountId: number; node: FolderNode }
-  | { kind: "delete"; accountId: number; node: FolderNode };
 
 /**
  * The folders the person made, below the fixed rows. Under All Accounts every account's folders
@@ -62,9 +59,8 @@ export function SidebarFolders({ accounts, scope, view }: SidebarFoldersProps) {
   const mailboxes = useQueries({ queries: listed.map((account) => mailboxesQuery(account.id)) });
   const counts = useQueries({ queries: listed.map((account) => unreadCountsQuery(account.id)) });
   const status = useAccountStatus();
-  const { stored } = useUiPreferences();
+  const { stored, openPalettePage } = useUiPreferences();
   const expanded = stored.values.expandedFolders ?? [];
-  const [editing, setEditing] = useState<Editing | null>(null);
   const trees = mailboxes.map((query) => folderTree(query.data ?? []));
   const showAccount = scope.kind === "all" && accounts.length > 1;
   const queryClient = useQueryClient();
@@ -96,10 +92,6 @@ export function SidebarFolders({ accounts, scope, view }: SidebarFoldersProps) {
       setFolderExpanded(queryClient, account.id, ancestor.path, true);
     }
   }, [listed, mailboxes, queryClient, trees, view]);
-  const renaming =
-    editing?.kind === "rename"
-      ? listed.find((account) => account.id === editing.accountId)
-      : undefined;
   const unavailable = (account: Account) =>
     folderManagementUnavailable(
       account.appearance.name,
@@ -109,6 +101,55 @@ export function SidebarFolders({ accounts, scope, view }: SidebarFoldersProps) {
   const manageable = listed.filter((account) => unavailable(account) === undefined);
   const addUnavailable =
     manageable.length === 0 ? (listed[0] ? unavailable(listed[0]) : "No account.") : undefined;
+
+  const destinations = listed.flatMap((account, index) =>
+    unavailable(account) === undefined
+      ? allFolders(trees[index] ?? []).map((node) => ({ account, node }))
+      : [],
+  );
+  const activeFolder = destinations.find(
+    ({ account, node }) =>
+      view.inInbox &&
+      view.accountId === account.id &&
+      (node.mailbox ? node.mailbox.id === view.mailboxId : node.key === view.folder?.toLowerCase()),
+  );
+
+  function newFolder() {
+    const [account] = manageable;
+    if (!account) {
+      return;
+    }
+    openPalettePage(
+      manageable.length === 1
+        ? { kind: "folderName", account, parent: null }
+        : { kind: "folderAccount", accounts: manageable, preferredAccountId: view.accountId },
+      true,
+    );
+  }
+
+  function folderAction(action: FolderAction, destination?: FolderDestination) {
+    openPalettePage(
+      destination
+        ? folderTargetPage(action, destination)
+        : { kind: "folderTarget", action, destinations },
+      true,
+    );
+  }
+
+  const folderUnavailable =
+    addUnavailable ??
+    (destinations.length === 0 ? "There are no folders to change in this view." : undefined);
+  const folderActions: FolderAction[] = ["createSubfolder", "renameFolder", "deleteFolder"];
+  useShortcutActions([
+    ["createFolder", { run: newFolder, unavailable: addUnavailable }],
+    ...folderActions.map(
+      (action) =>
+        [
+          action,
+          { run: () => folderAction(action, activeFolder), unavailable: folderUnavailable },
+        ] as const,
+    ),
+  ]);
 
   return (
     <section className="sidebar-folders" aria-label="Folders">
@@ -123,7 +164,10 @@ export function SidebarFolders({ accounts, scope, view }: SidebarFoldersProps) {
                 className="folders-add"
                 aria-label="New folder"
                 disabled={addUnavailable !== undefined}
-                onClick={() => setEditing({ kind: "create", accountId: null, parent: null })}
+                onClick={(event) => {
+                  event.currentTarget.focus();
+                  newFolder();
+                }}
               />
             }
           >
@@ -146,40 +190,12 @@ export function SidebarFolders({ accounts, scope, view }: SidebarFoldersProps) {
                 view={view}
                 showAccount={showAccount}
                 unavailable={unavailable(account)}
-                editing={editing}
-                setEditing={setEditing}
+                folderAction={folderAction}
               />
             ))}
           </SidebarMenu>
         </nav>
       </div>
-      {editing?.kind === "create" && manageable.length > 0 && (
-        <FolderNameDialog
-          key={`create:${editing.accountId ?? "all"}:${editing.parent ?? "root"}`}
-          kind="create"
-          accounts={manageable}
-          parent={editing.parent}
-          defaultAccountId={
-            editing.accountId ?? (listed.length === 1 ? listed[0]?.id : view.accountId)
-          }
-          onClose={() => setEditing(null)}
-        />
-      )}
-      {editing?.kind === "rename" && renaming && (
-        <FolderNameDialog
-          kind="rename"
-          account={renaming}
-          node={editing.node}
-          onClose={() => setEditing(null)}
-        />
-      )}
-      {editing?.kind === "delete" && (
-        <DeleteFolderDialog
-          account={listed.find((account) => account.id === editing.accountId)}
-          node={editing.node}
-          onClose={() => setEditing(null)}
-        />
-      )}
     </section>
   );
 }
@@ -194,8 +210,7 @@ type FolderItemsProps = {
   showAccount: boolean;
   /** Why this account's folders cannot be changed now, if they cannot. */
   unavailable: string | undefined;
-  editing: Editing | null;
-  setEditing: (editing: Editing | null) => void;
+  folderAction: (action: FolderAction, destination: FolderDestination) => void;
 };
 
 /** The folders above the one on screen, outermost first, for the account that holds it. */
@@ -229,7 +244,7 @@ function folderMenu(
   node: FolderNode,
   account: Account,
   unavailable: string | undefined,
-  setEditing: (editing: Editing | null) => void,
+  folderAction: FolderItemsProps["folderAction"],
 ): NativeMenuItem[] {
   const enabled = unavailable === undefined;
   // Actions still to be built, shown disabled so the menu previews what is coming.
@@ -247,13 +262,13 @@ function folderMenu(
       kind: "item",
       text: "New subfolder",
       enabled,
-      action: () => setEditing({ kind: "create", accountId: account.id, parent: node.path }),
+      action: () => folderAction("createSubfolder", { account, node }),
     },
     {
       kind: "item",
       text: "Rename",
       enabled,
-      action: () => setEditing({ kind: "rename", accountId: account.id, node }),
+      action: () => folderAction("renameFolder", { account, node }),
     },
     placeholder("Change color…"),
     placeholder("Change icon…"),
@@ -263,14 +278,14 @@ function folderMenu(
       kind: "item",
       text: "Delete…",
       enabled,
-      action: () => setEditing({ kind: "delete", accountId: account.id, node }),
+      action: () => folderAction("deleteFolder", { account, node }),
     },
   ];
 }
 
 function FolderItems(props: FolderItemsProps) {
   const { account, nodes, depth, expanded, counts, view, showAccount, unavailable } = props;
-  const { setEditing } = props;
+  const { folderAction } = props;
   const queryClient = useQueryClient();
   return nodes.map((node) => {
     const hasChildren = node.children.length > 0;
@@ -289,7 +304,7 @@ function FolderItems(props: FolderItemsProps) {
       <Folder2FillIcon key="closed" size={15} className="folder-glyph" />
     );
     const openMenu = () =>
-      void popUpMenu(folderMenu(node, account, unavailable, setEditing)).catch(() => undefined);
+      void popUpMenu(folderMenu(node, account, unavailable, folderAction)).catch(() => undefined);
     const toggle = () => setFolderExpanded(queryClient, account.id, node.path, !open);
     // A parent that is only a container has nothing of its own to open.
     const onlyToggles = hasChildren && node.mailbox === null;
@@ -300,6 +315,7 @@ function FolderItems(props: FolderItemsProps) {
         style={{ "--folder-depth": depth, "--folder-color": color } as CSSProperties}
         onContextMenu={(event) => {
           event.preventDefault();
+          event.currentTarget.querySelector<HTMLElement>(".folder-link")?.focus();
           openMenu();
         }}
         onKeyDown={(event) => {

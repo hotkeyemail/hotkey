@@ -26,13 +26,7 @@ import {
 } from "../../lib/conversations";
 import { describeCommandError, describeError } from "../../lib/error";
 import { createAndMoveFolder } from "../../lib/folder-actions";
-import {
-  categoryTitles,
-  type FolderCategory,
-  pickerFolders,
-  starColorOf,
-  starColors,
-} from "../../lib/folders";
+import { categoryTitles, type FolderCategory, starColorOf, starColors } from "../../lib/folders";
 import {
   afterFocus,
   allHave,
@@ -81,11 +75,11 @@ import { useComposerControls } from "../composer/hooks/use-composer-controls";
 import { useComposerPlacement } from "../composer/hooks/use-composer-placement";
 import { useComposerState } from "../composer/hooks/use-composer-state";
 import { ComposerPanel } from "../composer/panel";
+import { useCreateFolder } from "../dialogs/hooks/use-create-folder";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 import { ResizeHandle } from "../shell/resize-handle";
 import { useShortcutActions } from "../shortcuts/hooks/use-shortcut-actions";
 import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
-import { useCreateFolder } from "../sidebar/hooks/use-create-folder";
 import { useConversationList } from "./hooks/use-conversation-list";
 import { useLastChange } from "./hooks/use-last-change";
 import { useMarkReadOnOpen } from "./hooks/use-mark-read-on-open";
@@ -483,7 +477,6 @@ function Inbox({
       : undefined;
   const account = accounts.find((item) => item.id === selectedAccountId);
   const selectedMailboxes = useQuery(mailboxesQuery(selectedAccountId)).data ?? noMailboxes;
-  const folders = pickerFolders(selectedMailboxes);
   // The color of each row's star comes from the colored-star labels of the row's own account.
   const rowAccounts = [...new Set(entries.map((entry) => entry.accountId))];
   const accountMailboxes = useQueries({
@@ -1292,7 +1285,6 @@ function Inbox({
           accountId={selectedAccountId}
           emptyMessage={readerEmptyMessage}
           organizeUnavailable={organizeUnavailable}
-          folders={folders}
           organizing={organizeThread.isPending || organizeMutation.isPending}
           createFolder={createFolderFor}
           moveToFolder={moveToFolder}

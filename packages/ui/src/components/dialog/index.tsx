@@ -8,6 +8,7 @@ export type DialogProps = {
   title: string;
   hideHeader?: boolean;
   onClose: () => void;
+  focusFallback?: (trigger: HTMLElement) => () => void;
   className?: string;
   children: ReactNode;
 };
@@ -19,6 +20,7 @@ export function Dialog({
   title,
   hideHeader = false,
   onClose,
+  focusFallback,
   className = "",
   children,
 }: DialogProps) {
@@ -31,6 +33,8 @@ export function Dialog({
       if (dialogRef) {
         dialogRef.current = dialog;
       }
+      const trigger = dialog.ownerDocument.activeElement;
+      const restoreFocus = trigger instanceof HTMLElement ? focusFallback?.(trigger) : undefined;
       if (open) {
         const autofocus = dialog.querySelector<HTMLElement>("[autofocus]");
         const input = autofocus
@@ -45,12 +49,15 @@ export function Dialog({
       }
       return () => {
         dialog.close();
+        if (trigger && !trigger.isConnected) {
+          restoreFocus?.();
+        }
         if (dialogRef) {
           dialogRef.current = null;
         }
       };
     },
-    [dialogRef, open],
+    [dialogRef, focusFallback, open],
   );
 
   return (
