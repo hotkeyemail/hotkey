@@ -36,7 +36,7 @@ const attributionPatterns = [
     "im",
   ),
   new RegExp(
-    `^(?:🤖\\s*)?(?:co-)?(?:generated|written|authored|created) (?:with|by) \\[?(?:${assistants})\\b`,
+    `^[ \\t]*(?:🤖\\s*)?(?:co-)?(?:generated|written|authored|created) (?:with|by) \\[?(?:${assistants})\\b`,
     "imu",
   ),
 ];
