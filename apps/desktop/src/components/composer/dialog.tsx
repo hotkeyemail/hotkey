@@ -1,5 +1,11 @@
-import { Button, Dialog, Input, Label } from "@hotkey/ui";
-import { ArrowUpRightIcon as ArrowUpRight } from "@hotkey/ui/icons";
+import { Button, Dialog, Kbd } from "@hotkey/ui";
+import {
+  ArrowUpRightIcon as ArrowUpRight,
+  DraftIcon,
+  MailIcon,
+  ReplyIcon,
+  TrashIcon,
+} from "@hotkey/ui/icons";
 import { useQuery } from "@tanstack/react-query";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { draftAttachmentsQuery } from "../../lib/attachments";
@@ -7,7 +13,6 @@ import { type ComposerSnapshot, saveStatusLabel } from "../../lib/composer";
 import { draftsQuery, isOnProvider } from "../../lib/drafts";
 import { useAccounts } from "../../lib/mail";
 import { describeOutgoingError, useSendDraft } from "../../lib/outgoing";
-import { type CommandId, catalog } from "../../lib/shortcuts/core";
 import { useShortcuts } from "../shortcuts/provider";
 import { useUiPreferences } from "../ui-preferences";
 import { ComposerAttachments } from "./attachments";
@@ -18,14 +23,6 @@ const RichTextEditor = lazy(async () => {
   const module = await import("./rich-text-editor");
   return { default: module.RichTextEditor };
 });
-
-/** Shown under the editor. Commands the user has left unbound are omitted. */
-const hintedCommands: CommandId[] = [
-  "toggleBold",
-  "toggleItalic",
-  "toggleInlineCode",
-  "insertLink",
-];
 
 export function ComposerDialog() {
   const { composer } = useComposerState();
@@ -54,6 +51,7 @@ function Composer({ composer }: { composer: ComposerSnapshot }) {
   const busy = sending || discarding || changingSender;
   const [error, setError] = useState("");
   // Cc and Bcc stay out of the way until the message uses them or the person asks.
+  const focusCcOnOpen = useRef(false);
   const [showCopies, setShowCopies] = useState(draft.cc !== "" || draft.bcc !== "");
   // The editor starts from the text at the time the dialog opens and owns it from then on.
   const [initialBody] = useState(() => ({ text: draft.body, html: draft.bodyHtmlV1 }));
@@ -140,7 +138,8 @@ function Composer({ composer }: { composer: ComposerSnapshot }) {
   return (
     <Dialog
       open
-      title="New message"
+      title={draft.inReplyTo === null ? "New message" : "Reply"}
+      titleIcon={draft.inReplyTo === null ? <MailIcon /> : <ReplyIcon />}
       onClose={() => {
         if (!busy) {
           void controls.close();
@@ -149,89 +148,100 @@ function Composer({ composer }: { composer: ComposerSnapshot }) {
       className="compose-dialog"
     >
       <div className="compose-fields" ref={fieldsRef}>
-        {canChooseSender ? (
-          <Label className="compose-sender-choice">
-            From
-            <select
-              value={composer.accountId}
-              disabled={busy || hasFiles}
-              title={hasFiles ? "Remove the attachments to send from another account" : undefined}
-              onChange={(event) => void changeSender(Number(event.target.value))}
-            >
-              {accounts.map((account) => (
-                <option key={account.id} value={account.id}>
-                  {`${account.appearance.name} · ${account.label}`}
-                </option>
-              ))}
-            </select>
-          </Label>
-        ) : (
-          <p className="compose-sender">
-            From{" "}
-            <span className="compose-sender-name">
-              {sender ? `${sender.appearance.name} · ${sender.label}` : "this account"}
-            </span>
-          </p>
-        )}
-        <Label>
-          To
-          <Input
-            autoFocus
-            disabled={busy}
-            type="text"
-            inputMode="email"
-            autoComplete="off"
-            placeholder="name@example.test, other@example.test"
-            value={draft.to}
-            onChange={(event) => controls.edit({ to: event.target.value })}
-          />
-        </Label>
-        {!showCopies && (
-          <Button
-            className="compose-copies-toggle"
-            variant="ghost"
-            size="sm"
-            disabled={busy}
-            onClick={() => setShowCopies(true)}
-          >
-            Add Cc or Bcc
-          </Button>
-        )}
-        {showCopies && (
-          <>
-            <Label>
-              Cc
-              <Input
+        <div className="compose-envelope">
+          {canChooseSender ? (
+            <label className="compose-sender-choice">
+              From
+              <select
+                value={composer.accountId}
+                disabled={busy || hasFiles}
+                title={hasFiles ? "Remove the attachments to send from another account" : undefined}
+                onChange={(event) => void changeSender(Number(event.target.value))}
+              >
+                {accounts.map((account) => (
+                  <option key={account.id} value={account.id}>
+                    {`${account.appearance.name} · ${account.label}`}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <p className="compose-sender">
+              From{" "}
+              <span className="compose-sender-name">
+                {sender ? `${sender.appearance.name} · ${sender.label}` : "this account"}
+              </span>
+            </p>
+          )}
+          <div className="compose-recipient-row">
+            <label>
+              To
+              <input
+                autoFocus
                 disabled={busy}
                 type="text"
                 inputMode="email"
                 autoComplete="off"
-                value={draft.cc}
-                onChange={(event) => controls.edit({ cc: event.target.value })}
+                value={draft.to}
+                onChange={(event) => controls.edit({ to: event.target.value })}
               />
-            </Label>
-            <Label>
-              Bcc
-              <Input
+            </label>
+            {!showCopies && (
+              <Button
+                className="compose-copies-toggle"
+                variant="ghost"
+                size="sm"
                 disabled={busy}
-                type="text"
-                inputMode="email"
-                autoComplete="off"
-                value={draft.bcc}
-                onChange={(event) => controls.edit({ bcc: event.target.value })}
-              />
-            </Label>
-          </>
-        )}
-        <Label>
-          Subject
-          <Input
-            disabled={busy}
-            placeholder="A good place to start"
-            value={draft.subject}
-            onChange={(event) => controls.edit({ subject: event.target.value })}
-          />
-        </Label>
+                onClick={() => {
+                  focusCcOnOpen.current = true;
+                  setShowCopies(true);
+                }}
+              >
+                Cc / Bcc
+              </Button>
+            )}
+          </div>
+          {showCopies && (
+            <>
+              <label>
+                Cc
+                <input
+                  disabled={busy}
+                  type="text"
+                  inputMode="email"
+                  autoComplete="off"
+                  ref={(input) => {
+                    if (input && focusCcOnOpen.current) {
+                      focusCcOnOpen.current = false;
+                      input.focus();
+                    }
+                  }}
+                  value={draft.cc}
+                  onChange={(event) => controls.edit({ cc: event.target.value })}
+                />
+              </label>
+              <label>
+                Bcc
+                <input
+                  disabled={busy}
+                  type="text"
+                  inputMode="email"
+                  autoComplete="off"
+                  value={draft.bcc}
+                  onChange={(event) => controls.edit({ bcc: event.target.value })}
+                />
+              </label>
+            </>
+          )}
+          <label>
+            Subject
+            <input
+              disabled={busy}
+              value={draft.subject}
+              onChange={(event) => controls.edit({ subject: event.target.value })}
+            />
+          </label>
+        </div>
         <Suspense fallback={<div className="compose-editor compose-editor-loading">Loading…</div>}>
           <RichTextEditor
             initialSource={initialBody.text}
@@ -240,33 +250,38 @@ function Composer({ composer }: { composer: ComposerSnapshot }) {
             onChange={controls.edit}
           />
         </Suspense>
-        <ComposerAttachments composer={composer} busy={busy} />
-        <FormattingHint />
+        <p className="compose-hint">
+          <Kbd>/</Kbd> Insert a block
+        </p>
       </div>
-      {error && <p role="alert">{error} Your text is still here.</p>}
+      {error && (
+        <p className="compose-error" role="alert">
+          {error} Your text is still here.
+        </p>
+      )}
       <footer className="compose-footer">
-        <div>
-          <Button variant="ghost" size="sm" disabled={busy} onClick={() => void discard()}>
-            Discard
-          </Button>
+        <div className="compose-footer-details">
+          <ComposerAttachments composer={composer} busy={busy} />
           <SaveStatus composer={composer} />
         </div>
-        <Button disabled={busy} title={shortcuts.label("send")} onClick={() => void send()}>
-          {sending ? "Sending…" : "Send"} <ArrowUpRight />
-        </Button>
+        <div className="compose-footer-actions">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Discard draft"
+            title="Discard draft"
+            disabled={busy}
+            onClick={() => void discard()}
+          >
+            <TrashIcon />
+          </Button>
+          <Button disabled={busy} title={shortcuts.label("send")} onClick={() => void send()}>
+            {sending ? "Sending…" : "Send"} <ArrowUpRight />
+          </Button>
+        </div>
       </footer>
     </Dialog>
   );
-}
-
-function FormattingHint() {
-  const shortcuts = useShortcuts();
-  const hints = hintedCommands.flatMap((id) => {
-    const title = catalog.find((command) => command.id === id)?.title;
-    const keys = shortcuts.label(id);
-    return title && keys ? [`${title} ${keys}`] : [];
-  });
-  return <p className="compose-hint">{["/ Insert block", ...hints].join(" · ")}</p>;
 }
 
 /**
@@ -292,5 +307,11 @@ function SaveStatus({ composer }: { composer: ComposerSnapshot }) {
       </div>
     );
   }
-  return <p className="compose-save-status">{saveStatusLabel(composer.status, onProvider)}</p>;
+  const label = saveStatusLabel(composer.status, onProvider);
+  return label ? (
+    <p className="compose-save-status">
+      <DraftIcon />
+      {label}
+    </p>
+  ) : null;
 }

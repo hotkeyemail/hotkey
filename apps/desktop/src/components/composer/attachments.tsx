@@ -1,4 +1,5 @@
 import { Button } from "@hotkey/ui";
+import { CloseIcon, DraftIcon } from "@hotkey/ui/icons";
 import { useQuery } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import {
@@ -8,6 +9,7 @@ import {
 } from "../../lib/attachments";
 import type { ComposerSnapshot } from "../../lib/composer";
 import { describeError } from "../../lib/error";
+import { ComposerPaperclipIcon } from "./composer-icons";
 import { useComposerControls } from "./provider";
 
 type ComposerAttachmentsProps = {
@@ -82,18 +84,19 @@ export function ComposerAttachments({ composer, busy }: ComposerAttachmentsProps
         <ul className="attachment-list">
           {files.map((file) => (
             <li className="attachment" key={file.id}>
+              <DraftIcon />
               <span className="attachment-details">
                 <strong className="attachment-name">{file.fileName}</strong>
                 <span className="attachment-meta">{formatBytes(file.size)}</span>
               </span>
               <Button
                 variant="ghost"
-                size="sm"
+                size="icon-sm"
                 disabled={disabled}
                 aria-label={`Remove ${file.fileName}`}
                 onClick={() => void remove(file.id)}
               >
-                Remove
+                <CloseIcon />
               </Button>
             </li>
           ))}
@@ -109,7 +112,7 @@ export function ComposerAttachments({ composer, busy }: ComposerAttachmentsProps
         onChange={(event) => void attach(event.target.files)}
       />
       <Button variant="ghost" size="sm" disabled={disabled} onClick={() => input.current?.click()}>
-        {attaching ? "Attaching…" : "Attach files"}
+        <ComposerPaperclipIcon /> {attaching ? "Attaching…" : "Attach"}
       </Button>
       {error && <p role="alert">{error}</p>}
     </section>

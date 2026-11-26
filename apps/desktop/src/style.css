@@ -839,11 +839,24 @@
   }
   .compose-attachments {
     display: grid;
-    gap: 8px;
-    padding-bottom: 10px;
+    min-width: 0;
+    gap: 6px;
   }
   .compose-attachments > button {
     justify-self: start;
+  }
+  .compose-attachments .attachment-list {
+    margin: 0;
+    max-height: 110px;
+    overflow: auto;
+  }
+  .compose-attachments .attachment {
+    padding: 2px 4px 2px 8px;
+    border-radius: var(--radius-sm);
+    gap: 6px;
+  }
+  .compose-attachments .attachment-details {
+    flex: 1;
   }
   .message-recipients {
     display: grid;
@@ -1578,70 +1591,104 @@
     font-size: 10px;
   }
   .compose-dialog {
-    width: 860px;
+    width: 700px;
+    border-radius: var(--radius-md);
+    background: var(--background);
+    overflow: auto;
+  }
+  .compose-dialog .dialog-top {
+    padding-inline: 20px 12px;
+  }
+  .dialog-title-with-icon {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+  }
+  .dialog-title-with-icon :where(svg) {
+    color: var(--muted-text);
   }
   .compose-fields {
-    padding: 0 22px;
+    display: grid;
+    min-width: 0;
   }
-  .compose-sender {
+  .compose-envelope {
+    padding: 0 20px;
+    border-bottom: 1px solid var(--line);
+  }
+  .compose-sender,
+  .compose-envelope :where(label) {
+    display: grid;
+    grid-template-columns: 64px minmax(0, 1fr);
+    align-items: center;
+    min-height: 33px;
     margin: 0;
-    padding-block: 12px;
-    font-size: 10px;
+    font-size: 11px;
     color: var(--muted-text);
+  }
+  .compose-envelope > :where(label, p, div):not(:last-child) {
     border-bottom: 1px solid var(--line);
   }
   .compose-sender-name {
     color: var(--text);
-    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
-  .compose-fields select {
-    flex: 1;
+  .compose-envelope :where(select, input) {
     min-width: 0;
+    min-height: 28px;
+    padding: 0 4px;
     border: 0;
+    outline: none;
     background: transparent;
     color: var(--text);
     font-size: 12px;
-    font-weight: 500;
   }
-  .compose-copies-toggle {
-    margin-block: 4px;
+  .compose-envelope :where(select, input):focus-visible {
+    box-shadow: inset 0 -1px var(--ring);
   }
-  .compose-fields label {
+  .compose-recipient-row {
     display: flex;
     align-items: center;
-    gap: 15px;
-    border-bottom: 1px solid var(--line);
-    font-size: 10px;
-    color: var(--muted-text);
-    height: 48px;
+    gap: 8px;
   }
-  .compose-fields input {
+  .compose-recipient-row :where(label) {
     flex: 1;
-    min-width: 0;
-    border: 0;
-    outline: none;
-    font-size: 12px;
+  }
+  .compose-copies-toggle {
+    margin-inline-end: -8px;
+    color: var(--muted-text);
   }
   .compose-editor {
-    min-height: 220px;
-    max-height: 42dvh;
+    min-height: min(346px, 39dvh);
+    max-height: 46dvh;
     overflow-y: auto;
-    padding: 24px 0;
-    font-size: 12px;
-    line-height: 1.9;
+    padding: 18px 24px 16px;
+    font-size: 14px;
+    line-height: 1.65;
   }
   .compose-editor-loading {
     color: var(--muted-text);
   }
   .compose-rich-editor {
-    position: relative;
     min-width: 0;
   }
   .compose-editor :where(.tiptap) {
-    min-height: 172px;
+    min-height: min(308px, 33dvh);
     outline: none;
     overflow-wrap: anywhere;
     white-space: pre-wrap;
+  }
+  .compose-editor
+    :where(.tiptap)
+    > p:only-child:has(> .ProseMirror-trailingBreak:only-child)::before {
+    content: "Write a message…";
+    position: absolute;
+    pointer-events: none;
+    color: var(--muted-text);
+  }
+  .compose-editor :where(.tiptap) > :where(p + p) {
+    margin-block-start: 0.6em;
   }
   .compose-editor :where(.tiptap) h1,
   .compose-editor :where(.tiptap) h2,
@@ -1682,63 +1729,134 @@
     text-decoration: underline;
     text-underline-offset: 2px;
   }
+  .compose-block-anchor {
+    z-index: 3;
+  }
   .compose-block-menu,
   .compose-format-menu,
   .compose-link-form {
     z-index: 2;
     border: 1px solid var(--line);
-    border-radius: 8px;
+    border-radius: var(--radius-md);
     background: var(--popover);
     color: var(--popover-foreground);
-    box-shadow: 0 4px 20px rgb(0 0 0 / 0.18);
+    box-shadow: 0 8px 20px #0002;
     font-size: 12px;
-    padding: 4px;
   }
   .compose-block-menu {
-    position: absolute;
-    inset-block-end: 0;
-    inset-inline-start: 0;
+    width: min(244px, calc(100vw - 64px));
+  }
+  .compose-block-options {
     display: grid;
-    min-width: 144px;
+    gap: 1px;
+    padding: 4px;
+    max-height: 40dvh;
+    overflow: auto;
   }
-  .compose-block-menu button,
-  .compose-format-menu button,
-  .compose-link-form button {
+  .compose-block-options :where(p) {
+    padding: 8px;
+    color: var(--muted-text);
+  }
+  .compose-block-options :where(button) {
+    display: grid;
+    grid-template-columns: 18px minmax(0, 1fr) 16px;
+    align-items: center;
+    gap: 8px;
+    min-height: 28px;
+    padding: 3px 7px;
+    border-radius: var(--radius-sm);
     text-align: start;
-    border-radius: 4px;
-    padding: 4px 8px;
   }
-  .compose-block-menu button[aria-selected="true"],
-  .compose-block-menu button:hover,
-  .compose-format-menu button:hover,
-  .compose-link-form button:hover {
+  .compose-block-options button[aria-selected="true"],
+  .compose-format-menu button[aria-pressed="true"] {
+    background: color-mix(in oklch, var(--text) 12%, var(--popover));
+    color: var(--popover-foreground);
+  }
+  .compose-block-options :where(button:hover) {
     background: var(--muted);
+  }
+  .compose-block-glyph {
+    font-size: 12px;
+    font-weight: 650;
+    text-align: center;
+  }
+  .compose-block-apply {
+    color: var(--muted-text);
+  }
+  .compose-menu-keys,
+  .compose-menu-keys > :where(span),
+  .compose-hint,
+  .compose-save-status {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .compose-menu-keys {
+    justify-content: space-between;
+    padding: 5px 8px;
+    border-top: 1px solid var(--line);
+    color: var(--muted-text);
+    font-size: 10px;
+  }
+  .compose-format-menu {
+    display: flex;
+    align-items: center;
+    gap: 1px;
+    padding: 4px;
+  }
+  .compose-format-link {
+    margin-inline-start: 3px;
   }
   .compose-link-form {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 4px;
+    gap: 6px;
+    margin: 0 20px 8px;
+    padding: 6px;
+  }
+  .compose-link-form label {
+    display: flex;
+    flex: 1 1 210px;
+    align-items: center;
+    gap: 8px;
+  }
+  .compose-link-form input {
+    flex: 1;
+    min-width: 0;
+    border: 1px solid var(--line);
+    padding: 3px 6px;
+  }
+  .compose-hint,
+  .compose-error {
+    padding: 0 20px 8px;
+    font-size: 11px;
   }
   .compose-hint {
-    font-size: 10px;
     color: var(--muted-text);
-    padding-bottom: 14px;
   }
   .compose-footer {
     border-top: 1px solid var(--line);
-    padding: 18px 22px;
+    padding: 9px 14px;
     display: flex;
     justify-content: space-between;
-    align-items: center;
+    align-items: flex-end;
+    gap: 12px;
   }
-  .compose-footer p {
-    font-size: 10px;
-    color: var(--muted-text);
-    margin-top: 8px;
+  .compose-footer-details,
+  .compose-footer-actions {
+    display: flex;
+    align-items: flex-end;
+    gap: 8px;
   }
-  /* Keeps the footer from jumping as the status changes between empty and a label. */
+  .compose-footer-details {
+    flex-wrap: wrap;
+    min-width: 0;
+  }
   .compose-save-status {
-    min-height: 1.4em;
+    min-height: 28px;
+    color: var(--muted-text);
+    font-size: 11px;
   }
   .compose-save-failure {
     display: flex;

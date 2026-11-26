@@ -1,22 +1,33 @@
 import { type ChainedCommands, Extension } from "@tiptap/core";
 import Suggestion, { type SuggestionProps } from "@tiptap/suggestion";
 
+export type BlockKind =
+  | "text"
+  | "heading-1"
+  | "heading-2"
+  | "heading-3"
+  | "bullets"
+  | "numbers"
+  | "quote";
+
 type BlockOption = {
+  kind: BlockKind;
   label: string;
   apply: (chain: ChainedCommands) => ChainedCommands;
 };
 
 const blocks: BlockOption[] = [
-  { label: "Text", apply: (chain) => chain.setParagraph() },
-  { label: "Heading 1", apply: (chain) => chain.setHeading({ level: 1 }) },
-  { label: "Heading 2", apply: (chain) => chain.setHeading({ level: 2 }) },
-  { label: "Heading 3", apply: (chain) => chain.setHeading({ level: 3 }) },
-  { label: "Bulleted list", apply: (chain) => chain.toggleBulletList() },
-  { label: "Numbered list", apply: (chain) => chain.toggleOrderedList() },
-  { label: "Quote", apply: (chain) => chain.toggleBlockquote() },
+  { kind: "text", label: "Text", apply: (chain) => chain.setParagraph() },
+  { kind: "heading-1", label: "Heading 1", apply: (chain) => chain.setHeading({ level: 1 }) },
+  { kind: "heading-2", label: "Heading 2", apply: (chain) => chain.setHeading({ level: 2 }) },
+  { kind: "heading-3", label: "Heading 3", apply: (chain) => chain.setHeading({ level: 3 }) },
+  { kind: "bullets", label: "Bulleted list", apply: (chain) => chain.toggleBulletList() },
+  { kind: "numbers", label: "Numbered list", apply: (chain) => chain.toggleOrderedList() },
+  { kind: "quote", label: "Quote", apply: (chain) => chain.toggleBlockquote() },
 ];
 
 export type SlashMenuState = {
+  host: HTMLElement;
   items: readonly BlockOption[];
   active: number;
   choose: (item: BlockOption) => void;
@@ -44,6 +55,9 @@ export function slashMenu(onChange: (menu: SlashMenuState | null) => void): Exte
           editor: this.editor,
           char: "/",
           startOfLine: true,
+          container: ".compose-dialog",
+          offset: { mainAxis: 8 },
+          floatingUi: { strategy: "fixed" },
           initialItems: blocks,
           allow: ({ state }) => state.selection.$from.parent.type.name === "paragraph",
           items: ({ query }) =>
@@ -52,18 +66,31 @@ export function slashMenu(onChange: (menu: SlashMenuState | null) => void): Exte
             item.apply(editor.chain().deleteRange(range)).run();
           },
           render: () => {
+            let host: HTMLElement | null = null;
+            let unmount: (() => void) | undefined;
             let menu: SlashMenuState | null = null;
             let query: string | undefined;
             const update = (props: SuggestionProps<BlockOption, BlockOption>) => {
+              if (!host) {
+                return;
+              }
               const active = query === props.query ? (menu?.active ?? 0) : 0;
               query = props.query;
-              menu = { items: props.items, active, choose: props.command };
+              menu = { host, items: props.items, active, choose: props.command };
               onChange(menu);
             };
             return {
-              onStart: update,
+              onStart: (props) => {
+                host = document.createElement("div");
+                host.className = "compose-block-anchor";
+                unmount = props.mount(host);
+                update(props);
+              },
               onUpdate: update,
               onExit: () => {
+                unmount?.();
+                unmount = undefined;
+                host = null;
                 menu = null;
                 query = undefined;
                 onChange(null);
