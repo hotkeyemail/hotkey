@@ -31,6 +31,17 @@ export function outgoingQuery(accountId: number) {
   });
 }
 
+export function pendingDeliveryQuery(accountId: number) {
+  return {
+    ...outgoingQuery(accountId),
+    select: pendingDelivery,
+  };
+}
+
+function pendingDelivery(messages: OutgoingMessage[]): OutgoingMessage[] {
+  return messages.filter(({ state }) => state !== "sent");
+}
+
 /** Outgoing commands share one scope, so their effects reach Rust in the order they were made. */
 const outgoingMutationScope = { id: "outgoing-message" };
 

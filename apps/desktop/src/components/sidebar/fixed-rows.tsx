@@ -11,6 +11,7 @@ import {
 } from "../../lib/conversations";
 import { mailboxesQuery, showsUnreadCount } from "../../lib/mailboxes";
 import type { Account, MailboxRole } from "../../lib/tauri/generated/bindings";
+import { SidebarOutboxRow } from "./outbox-row";
 import { SidebarRemindersRow } from "./reminders-row";
 import { type FixedRole, fixedRoles, rows } from "./role-icons";
 import { UnreadCount } from "./unread-count";
@@ -99,6 +100,13 @@ export function SidebarFixedRows({ accounts, scope, view }: FixedRowsProps) {
                   </SidebarMenuButton>
                 </SidebarMenuItem>
                 {role === "inbox" && <SidebarRemindersRow view={view} />}
+                {role === "drafts" && (
+                  <SidebarOutboxRow
+                    accounts={listed}
+                    accountId={single?.id}
+                    active={view.inOutbox}
+                  />
+                )}
               </Fragment>
             );
           })}

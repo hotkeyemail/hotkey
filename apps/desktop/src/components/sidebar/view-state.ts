@@ -7,6 +7,7 @@ export type SidebarView = {
   accountId: number | null;
   inInbox: boolean;
   inDrafts: boolean;
+  inOutbox: boolean;
   /** The mailbox on screen, or `undefined` for an Inbox or a merged role. */
   mailboxId: number | undefined;
   /** The folder on screen by path, when it has no mailbox of its own. */
