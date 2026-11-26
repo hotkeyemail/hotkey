@@ -56,6 +56,8 @@ import { folderLook, iconStyle } from "../sidebar/folder-icons";
 import { useFolderResults } from "./hooks/use-folder-results";
 
 // Exhaustive so new actions must choose a recognizable icon instead of a fallback.
+const suggestionIcons = { draft: DraftIcon, send: SentIcon, discard: TrashIcon };
+
 const actionIcons: Record<ActionId, ComponentType<IconProps>> = {
   checkForUpdates: RefreshCwIcon,
   toggleSidebar: SideBarIcon,
@@ -156,6 +158,7 @@ export function CommandMenu() {
     unavailable: shortcuts.unavailable,
     offered: (action) =>
       (debugBuild || action.id !== "openDeveloperTools") &&
+      (action.id !== "send" || !suggestions.some(({ icon }) => icon === "send")) &&
       (accountNumberOf(action.id as CommandId) === undefined || action.id in accountTitles),
   });
   return (
@@ -182,6 +185,8 @@ export function CommandMenu() {
         <CommandGroup>
           {items.map((item) => {
             if (item.kind === "suggestion") {
+              const { icon } = item.suggestion;
+              const Icon = icon ? suggestionIcons[icon] : KeyIcon;
               return (
                 <CommandItem
                   key={item.suggestion.id}
@@ -189,8 +194,16 @@ export function CommandMenu() {
                   value={`suggestion:${item.suggestion.id}`}
                   onSelect={() => shortcuts.runSuggestion(item.suggestion.id)}
                 >
-                  <KeyIcon />
-                  <span className="command-description">{item.suggestion.title}</span>
+                  <Icon />
+                  <span className="command-description">
+                    {item.suggestion.title}
+                    {icon && (
+                      <span className="command-suggestion-subject">
+                        {" "}
+                        · {item.suggestion.evidence}
+                      </span>
+                    )}
+                  </span>
                 </CommandItem>
               );
             }

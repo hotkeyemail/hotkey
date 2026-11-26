@@ -3095,9 +3095,13 @@ the workspace, not a modal.
   the draft list. Reopened drafts and messages taken back from sending open the same way.
   When Drafts was opened for a message from another screen, closing, sending or
   discarding in the composer returns there. Choosing a draft from the list ends that.
+  On Drafts, the command palette
+  offers open, send and discard for the focused draft, then the open draft or the
+  first row as a fallback. Opening is the default suggestion. Sending uses the
+  normal outbox and undo window.
 - **Answering.** Reply, reply-all and forward put the composer in the message list's
-  place, keep the original in the reader and close the sidebar. The sidebar can be shown
-  again and returns on its own when the reply ends. The list keeps its position.
+  place, keep the original in the reader and respect the current sidebar visibility.
+  The list keeps its position.
   Organizing the answered conversation waits until the composer closes, so the message
   beside the reply cannot change.
 - **Leaving.** Esc dismisses an open menu first, then saves and closes the composer.

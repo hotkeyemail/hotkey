@@ -1,17 +1,22 @@
 import { Button } from "@hotkey/ui";
-import { DraftIcon, TrashIcon } from "@hotkey/ui/icons";
+import { DraftIcon } from "@hotkey/ui/icons";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { draftRecipients, draftsQuery, draftTitle } from "../../lib/drafts";
 import { describeError } from "../../lib/error";
+import { describeOutgoingError } from "../../lib/outgoing";
 import type { DraftSummary } from "../../lib/tauri/generated/bindings";
+import { appToasts } from "../../lib/toasts";
 import { useAccounts } from "../accounts/hooks/use-accounts";
 import { useComposerControls } from "../composer/hooks/use-composer-controls";
 import { useComposerState } from "../composer/hooks/use-composer-state";
+import { useSendDraft } from "../composer/hooks/use-send-draft";
 import { ComposerPanel } from "../composer/panel";
 import { messageTime } from "../inbox/presentation";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
+import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
+import { draftPaletteTarget } from "./helpers/palette-target";
 import { useDiscardDraft } from "./hooks/use-discard-draft";
 import { useDraftListNavigation } from "./hooks/use-draft-list-navigation";
 
@@ -43,33 +48,100 @@ function Drafts({ accountId }: { accountId: number }) {
   const { accounts } = useAccounts();
   const drafts = useSuspenseQuery(draftsQuery(accountId)).data;
   const discardDraft = useDiscardDraft();
+  const sendDraft = useSendDraft();
+  const shortcuts = useShortcuts();
+  const [focusedDraftId, setFocusedDraftId] = useState<string | null>(null);
+  const pending = useRef(false);
+  const target = draftPaletteTarget(drafts, focusedDraftId, writingHere);
   const [error, setError] = useState("");
   const account = accounts.find((item) => item.id === accountId);
   useDraftListNavigation();
 
-  async function open(draft: DraftSummary) {
+  async function open(draft: DraftSummary): Promise<string> {
     setError("");
     const failure = await composer.openDraft(accountId, draft.id);
     if (failure) {
       setError(failure);
     }
+    return failure ?? "";
   }
 
-  async function discard(draft: DraftSummary) {
+  async function changeDraft(draft: DraftSummary, action: "send" | "discard"): Promise<string> {
+    if (pending.current) {
+      return "";
+    }
     setError("");
+    if (action === "send" && draft.id === writingHere) {
+      shortcuts.execute("send");
+      return "";
+    }
+    pending.current = true;
     try {
-      if (draft.id === writingHere) {
-        setError((await composer.discard({ stay: true })) ?? "");
-        return;
+      if (action === "send") {
+        const queued = await sendDraft.mutateAsync({ accountId, draftId: draft.id });
+        appToasts.add({
+          id: `send-${accountId}-${queued.id}`,
+          timeout: 0,
+          data: { send: { accountId, queued } },
+        });
+      } else if (draft.id === writingHere) {
+        const failure = await composer.discard({ stay: true });
+        setError(failure ?? "");
+        return failure ?? "";
+      } else {
+        await discardDraft.mutateAsync({ accountId, draftId: draft.id });
       }
-      await discardDraft.mutateAsync({ accountId, draftId: draft.id });
+      return "";
     } catch (failure) {
-      setError(describeError(failure));
+      const message = action === "send" ? describeOutgoingError(failure) : describeError(failure);
+      setError(message);
+      return message;
+    } finally {
+      pending.current = false;
     }
   }
 
+  function registerDraftSuggestions(element: HTMLElement | null) {
+    if (!element || !target) {
+      return;
+    }
+    const evidence = draftTitle(target);
+    return shortcuts.suggestionStore.register([
+      {
+        id: `draft-open-${target.id}`,
+        title: "Open draft",
+        icon: "draft",
+        evidence,
+        confidence: 90,
+        keywords: ["edit draft", evidence],
+        run: () => open(target),
+      },
+      {
+        id: `draft-send-${target.id}`,
+        title: "Send draft",
+        icon: "send",
+        evidence,
+        confidence: 80,
+        keywords: ["send message"],
+        run: () => changeDraft(target, "send"),
+      },
+      {
+        id: `draft-discard-${target.id}`,
+        title: "Discard draft",
+        icon: "discard",
+        evidence,
+        confidence: 70,
+        keywords: ["delete draft", "trash draft"],
+        run: () => changeDraft(target, "discard"),
+      },
+    ]);
+  }
+
   return (
-    <main className={writing ? "workspace drafts-page drafts-writing" : "workspace drafts-page"}>
+    <main
+      ref={registerDraftSuggestions}
+      className={writing ? "workspace drafts-page drafts-writing" : "workspace drafts-page"}
+    >
       <section className="mailbox" aria-label="Drafts">
         <header className="mailbox-heading" data-tauri-drag-region="deep">
           <div>
@@ -92,9 +164,8 @@ function Drafts({ accountId }: { accountId: number }) {
                 key={draft.id}
                 draft={draft}
                 current={draft.id === writingHere}
-                busy={discardDraft.isPending}
+                focus={() => setFocusedDraftId(draft.id)}
                 open={() => void open(draft)}
-                discard={() => void discard(draft)}
               />
             ))}
           </ul>
@@ -116,12 +187,11 @@ function Drafts({ accountId }: { accountId: number }) {
 type DraftRowProps = {
   draft: DraftSummary;
   current: boolean;
-  busy: boolean;
+  focus: () => void;
   open: () => void;
-  discard: () => void;
 };
 
-function DraftRow({ draft, current, busy, open, discard }: DraftRowProps) {
+function DraftRow({ draft, current, focus, open }: DraftRowProps) {
   const title = draftTitle(draft);
   const time = messageTime(draft.updatedAt, "short");
   return (
@@ -130,6 +200,7 @@ function DraftRow({ draft, current, busy, open, discard }: DraftRowProps) {
         type="button"
         className="message-row"
         aria-current={current ? "true" : undefined}
+        onFocus={focus}
         onClick={open}
       >
         <div className="row-sender">
@@ -140,17 +211,6 @@ function DraftRow({ draft, current, busy, open, discard }: DraftRowProps) {
         {/* Rust reports whether the provider holds the draft; until it does, only this device does. */}
         <p>{draft.onProvider ? "Saved" : "Saved on this device"}</p>
       </button>
-      <Button
-        className="draft-discard"
-        variant="ghost"
-        size="icon-sm"
-        disabled={busy}
-        aria-label={`Discard draft: ${title}`}
-        title="Discard draft"
-        onClick={discard}
-      >
-        <TrashIcon />
-      </Button>
     </li>
   );
 }

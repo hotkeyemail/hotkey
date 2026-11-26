@@ -12,8 +12,8 @@ export type SuggestionStore = {
 const none: readonly PaletteSuggestion[] = [];
 
 function describe(suggestion: RegisteredSuggestion): PaletteSuggestion {
-  const { id, title, evidence, confidence, keywords } = suggestion;
-  return { id, title, evidence, confidence, keywords };
+  const { id, title, evidence, confidence, keywords, icon } = suggestion;
+  return { id, title, evidence, confidence, keywords, ...(icon ? { icon } : {}) };
 }
 
 function signature(suggestions: readonly PaletteSuggestion[]): string {

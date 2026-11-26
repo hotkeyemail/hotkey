@@ -132,7 +132,10 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
   const unavailable = (id: ActionId) => {
     const entry = actionCatalog.find((command) => command.id === id) ?? missingValue();
     const executionContext = composing ? "compose" : context;
-    if (!applicable(entry, executionContext)) {
+    if (
+      !applicable(entry, executionContext) ||
+      (id === "commands" && composing && location.pathname !== "/drafts")
+    ) {
       return "This command is not available in the current context.";
     }
     if (id === "checkForUpdates") {

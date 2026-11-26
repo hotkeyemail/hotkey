@@ -77,7 +77,7 @@ export const catalog: Command[] = [
   {
     id: "commands",
     title: "Command menu",
-    contexts: ["global"],
+    contexts: ["global", "compose"],
     repeat: false,
     allowInInput: true,
   },
