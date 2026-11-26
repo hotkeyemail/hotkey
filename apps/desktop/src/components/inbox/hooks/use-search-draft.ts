@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { SEARCH_DEBOUNCE_MS } from "../../../lib/search";
 
 /**
@@ -18,17 +18,26 @@ export function useSearchDraft(
     setDraft(applied);
   }
 
-  useEffect(() => {
-    if (draft.trim() === applied) {
-      return;
-    }
-    const timer = setTimeout(() => apply(draft.trim()), delayMs);
-    return () => clearTimeout(timer);
-  }, [draft, applied, apply, delayMs]);
+  const pending = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const cancelPending = () => {
+    clearTimeout(pending.current);
+    pending.current = undefined;
+  };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: A search applied from navigation cancels any pending input.
+  useEffect(() => () => clearTimeout(pending.current), [applied]);
 
+  const changeDraft = (text: string) => {
+    cancelPending();
+    setDraft(text);
+    const trimmed = text.trim();
+    if (trimmed !== applied) {
+      pending.current = setTimeout(() => apply(trimmed), delayMs);
+    }
+  };
   const applyNow = (text: string) => {
+    cancelPending();
     setDraft(text);
     apply(text.trim());
   };
-  return [draft, setDraft, applyNow];
+  return [draft, changeDraft, applyNow];
 }

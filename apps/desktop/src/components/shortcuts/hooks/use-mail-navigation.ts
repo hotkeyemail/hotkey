@@ -1,12 +1,15 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
-import { navigateAccountScope, resolveScope, setAccountScope } from "../../../lib/account-scope";
+import {
+  type AccountScope,
+  navigateAccountScope,
+  setAccountScope,
+} from "../../../lib/account-scope";
 import { describeError } from "../../../lib/error";
 import { mailboxesQuery } from "../../../lib/mailboxes";
 import { accountNumberOf, type CommandId } from "../../../lib/shortcuts";
 import type { MailboxRole } from "../../../lib/tauri/generated/bindings";
 import { useAccounts } from "../../accounts/hooks/use-accounts";
-import { useUiPreferences } from "../../preferences/hooks/use-ui-preferences";
 
 /** The go-to commands that open a mailbox the provider lists, and the role each one means. */
 const mailboxRoleForCommand: Partial<
@@ -30,17 +33,15 @@ export type MailNavigation = {
  * account. The router owns where the window is, so every command is a navigation, and
  * Rust's mailbox list decides which roles the viewed account has.
  */
-export function useMailNavigation(viewedAccountId: number | null): MailNavigation {
+export function useMailNavigation(
+  viewedAccountId: number | null,
+  scope: AccountScope,
+): MailNavigation {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const router = useRouter();
   const pathname = useLocation().pathname;
   const { accounts } = useAccounts();
-  const { stored } = useUiPreferences();
-  const scope = resolveScope(
-    accounts.map((account) => account.id),
-    stored.values.lastViewedAccountId,
-  );
 
   function unavailable(id: CommandId): string | undefined {
     // The Inbox is the place with nothing to read yet, so it opens with no account too.

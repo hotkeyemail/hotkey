@@ -1,7 +1,7 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { resolveScope } from "../../lib/account-scope";
+import { resolveScope, resolveViewAccount } from "../../lib/account-scope";
 import {
   COMPOSER_UNSAVED_MESSAGE,
   type ComposerSnapshot,
@@ -14,7 +14,7 @@ import { describeOutgoingError, draftReply } from "../../lib/outgoing";
 import type { Draft_Serialize } from "../../lib/tauri/generated/bindings";
 import { appToasts } from "../../lib/toasts";
 import { observeUpdateRestart } from "../../lib/updater";
-import { readViewedAccount, resolveAccountId } from "../../lib/viewed-account";
+import { readViewedAccount } from "../../lib/viewed-account";
 import { useAccounts } from "../accounts/hooks/use-accounts";
 import { useDiscardDraft } from "../drafts/hooks/use-discard-draft";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
@@ -42,19 +42,16 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
   const discardStoredDraft = useDiscardDraft();
   // A new message goes out from the account named in the address, else the one the sidebar is
   // filtered to, else the one viewed last, else the first. The composer's From field changes it.
-  const accountScope = resolveScope(
-    accounts.map((item) => item.id),
-    ui.stored.values.lastViewedAccountId,
-  );
+  const accountIds = accounts.map((account) => account.id);
+  const accountScope = resolveScope(accountIds, ui.stored.values.lastViewedAccountId);
   const namedAccountId = appRoute.useSearch().account;
   const viewedAccountId =
-    resolveAccountId(
-      accounts.map((account) => account.id),
-      accounts.some((account) => account.id === namedAccountId)
+    resolveViewAccount(
+      accountIds,
+      accountScope,
+      namedAccountId !== undefined && accountIds.includes(namedAccountId)
         ? namedAccountId
-        : accountScope.kind === "account"
-          ? accountScope.accountId
-          : undefined,
+        : undefined,
       readViewedAccount(queryClient),
     ) ?? null;
   const [composer, setComposer] = useState<ComposerSnapshot | null>(null);
@@ -72,12 +69,8 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
       observeUpdateRestart(async () => {
         // The modal has stopped new input. Let already submitted edits settle before
         // acknowledging persistence; an uncertain/long-running edit blocks restart.
-        const deadline = Date.now() + 10_000;
-        while (queryClient.isMutating() > 0) {
-          if (Date.now() >= deadline) {
-            return false;
-          }
-          await new Promise((resolve) => setTimeout(resolve, 50));
+        if (!(await waitForMutations(queryClient))) {
+          return false;
         }
         return (await saverRef.current?.flush()) ?? true;
       }),
@@ -291,4 +284,25 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
       <StateContext.Provider value={state}>{children}</StateContext.Provider>
     </ControlsContext.Provider>
   );
+}
+
+function waitForMutations(queryClient: QueryClient): Promise<boolean> {
+  if (queryClient.isMutating() === 0) {
+    return Promise.resolve(true);
+  }
+  const deadline = AbortSignal.timeout(10_000);
+  return new Promise((resolve) => {
+    const timeout = () => finish(false);
+    const unsubscribe = queryClient.getMutationCache().subscribe(() => {
+      if (queryClient.isMutating() === 0) {
+        finish(true);
+      }
+    });
+    function finish(settled: boolean) {
+      deadline.removeEventListener("abort", timeout);
+      unsubscribe();
+      resolve(settled);
+    }
+    deadline.addEventListener("abort", timeout);
+  });
 }

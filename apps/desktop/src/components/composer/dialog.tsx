@@ -1,7 +1,7 @@
 import { Button, Dialog, Input, Label } from "@hotkey/ui";
 import { ArrowUpRightIcon as ArrowUpRight } from "@hotkey/ui/icons";
 import { useQuery } from "@tanstack/react-query";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { draftAttachmentsQuery } from "../../lib/attachments";
 import { type ComposerSnapshot, saveStatusLabel } from "../../lib/composer";
 import { draftsQuery, isOnProvider } from "../../lib/drafts";
@@ -9,6 +9,7 @@ import { describeOutgoingError } from "../../lib/outgoing";
 import { type CommandId, catalog } from "../../lib/shortcuts";
 import { useAccounts } from "../accounts/hooks/use-accounts";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
+import { useShortcutActions } from "../shortcuts/hooks/use-shortcut-actions";
 import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
 import { ComposerAttachments } from "./attachments";
 import { useComposerControls } from "./hooks/use-composer-controls";
@@ -114,31 +115,15 @@ function Composer({ composer }: { composer: ComposerSnapshot }) {
     }
   }
 
-  // Leaving any field saves right away instead of waiting for the pause in typing. A native
-  // listener on the container sees every field, including the editor's own. While sending
-  // or discarding, the fields are disabled and losing focus must not start another save:
-  // saving a draft that is being discarded would bring it back.
-  const fieldsRef = useRef<HTMLDivElement>(null);
-  const busyRef = useRef(busy);
-  busyRef.current = busy;
-  const { saveNow } = controls;
-  useEffect(() => {
-    const fields = fieldsRef.current;
-    const saveOnLeave = () => {
-      if (!busyRef.current) {
-        void saveNow();
-      }
-    };
-    fields?.addEventListener("focusout", saveOnLeave);
-    return () => fields?.removeEventListener("focusout", saveOnLeave);
-  }, [saveNow]);
-
-  useEffect(() =>
-    shortcuts.register("send", {
-      run: () => void send(),
-      unavailable: busy ? "This message is already being handled." : undefined,
-    }),
-  );
+  useShortcutActions([
+    [
+      "send",
+      {
+        run: () => void send(),
+        unavailable: busy ? "This message is already being handled." : undefined,
+      },
+    ],
+  ]);
 
   return (
     <Dialog
@@ -151,7 +136,14 @@ function Composer({ composer }: { composer: ComposerSnapshot }) {
       }}
       className="compose-dialog"
     >
-      <div className="compose-fields" ref={fieldsRef}>
+      <fieldset
+        className="compose-fields"
+        onBlur={() => {
+          if (!busy) {
+            void controls.saveNow();
+          }
+        }}
+      >
         {canChooseSender ? (
           <Label className="compose-sender-choice">
             From
@@ -245,7 +237,7 @@ function Composer({ composer }: { composer: ComposerSnapshot }) {
         <MarkdownPreview source={draft.body} />
         <ComposerAttachments composer={composer} busy={busy} />
         <FormattingHint />
-      </div>
+      </fieldset>
       {error && <p role="alert">{error} Your text is still here.</p>}
       <footer className="compose-footer">
         <div>

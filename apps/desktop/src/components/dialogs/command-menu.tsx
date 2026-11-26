@@ -38,12 +38,8 @@ import {
   TrashIcon,
   UserRoundIcon,
 } from "@hotkey/ui/icons";
-import { useQueries } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { type ComponentType, useState, useSyncExternalStore } from "react";
-import { type FolderEntry, folderEntries } from "../../lib/folders";
-import { searchBy } from "../../lib/fuzzy";
-import { mailboxesQuery } from "../../lib/mailboxes";
 import {
   type ActionId,
   accountCommandIds,
@@ -57,6 +53,7 @@ import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 import { useDebugBuild } from "../shell/hooks/use-debug-build";
 import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
 import { folderLook, iconStyle } from "../sidebar/folder-icons";
+import { useFolderResults } from "./hooks/use-folder-results";
 
 // Exhaustive so new actions must choose a recognizable icon instead of a fallback.
 const actionIcons: Record<ActionId, ComponentType<IconProps>> = {
@@ -125,28 +122,6 @@ const actionIcons: Record<ActionId, ComponentType<IconProps>> = {
   indentListItem: PencilIcon,
   outdentListItem: PencilIcon,
 };
-
-/** The most folders the palette lists at once; typing narrows them. */
-const MAX_FOLDER_RESULTS = 8;
-
-/**
- * The folders of every account that match what was typed, best first. Nothing is listed before
- * typing, so the commands stay the first thing the palette shows.
- */
-function useFolderResults(query: string): (FolderEntry & { accountLabel: string | undefined })[] {
-  const { accounts } = useAccounts();
-  const lists = useQueries({ queries: accounts.map((account) => mailboxesQuery(account.id)) });
-  if (query.trim() === "") {
-    return [];
-  }
-  const entries = accounts.flatMap((account, index) =>
-    folderEntries(account.id, lists[index]?.data ?? []).map((entry) => ({
-      ...entry,
-      accountLabel: accounts.length > 1 ? account.appearance.name : undefined,
-    })),
-  );
-  return searchBy(entries, query, (entry) => entry.title).slice(0, MAX_FOLDER_RESULTS);
-}
 
 export function CommandMenu() {
   const shortcuts = useShortcuts();

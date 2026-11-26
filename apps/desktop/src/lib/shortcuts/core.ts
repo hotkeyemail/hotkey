@@ -784,6 +784,6 @@ export class Resolver {
   }
 }
 
-function missingValue(): never {
+export function missingValue(): never {
   throw new Error("Required value is missing; internal invariant violated.");
 }

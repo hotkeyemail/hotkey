@@ -1648,6 +1648,7 @@
     width: 860px;
   }
   .compose-fields {
+    min-inline-size: 0;
     padding: 0 22px;
   }
   .compose-sender {

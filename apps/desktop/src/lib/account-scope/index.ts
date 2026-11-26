@@ -2,6 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { preferencesQuery } from "../preferences";
 import { commands } from "../tauri/generated/bindings";
 import { settleCommand } from "../tauri/result";
+import { resolveAccountId } from "../viewed-account";
 
 /**
  * Which mail the sidebar lists: every account together, or one account.
@@ -24,6 +25,19 @@ export function resolveScope(
     return { kind: "account", accountId: selected };
   }
   return { kind: "all" };
+}
+
+export function resolveViewAccount(
+  accountIds: readonly number[],
+  scope: AccountScope,
+  named: number | undefined,
+  viewed: number | null,
+): number | undefined {
+  return resolveAccountId(
+    accountIds,
+    named ?? (scope.kind === "account" ? scope.accountId : undefined),
+    viewed,
+  );
 }
 
 /** The stored choice from the cached preferences, or `null` before they are read. */

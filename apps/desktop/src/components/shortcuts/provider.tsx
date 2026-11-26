@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, useLocation, useNavigate } from "@tanstack/react-router";
-import { type ReactNode, useEffect, useReducer, useRef, useState } from "react";
-import { resolveScope } from "../../lib/account-scope";
+import { type ReactNode, useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { resolveScope, resolveViewAccount } from "../../lib/account-scope";
 import {
   DesktopTransportError,
   describeDeveloperError,
@@ -23,6 +23,7 @@ import {
   formatBinding,
   isMac,
   metadataChanged,
+  missingValue,
   type RegisteredMetadata,
   Resolver,
   type ShortcutOverrideRemoval,
@@ -30,12 +31,11 @@ import {
 } from "../../lib/shortcuts";
 import { commands } from "../../lib/tauri/generated/bindings";
 import { appToasts } from "../../lib/toasts";
-import { resolveAccountId } from "../../lib/viewed-account";
 import { useAccounts } from "../accounts/hooks/use-accounts";
 import { useViewedAccount } from "../accounts/hooks/use-viewed-account";
 import { useComposerControls } from "../composer/hooks/use-composer-controls";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
-import { type Action, ShortcutContext } from "./context";
+import { type Action, ShortcutContext, type Shortcuts } from "./context";
 import { isNavigationCommand } from "./helpers/navigation";
 import { useDeveloperToolsUnavailableReason } from "./hooks/use-developer-tools-unavailable-reason";
 import { useMailNavigation } from "./hooks/use-mail-navigation";
@@ -55,24 +55,20 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
   const accountIds = accounts.map((account) => account.id);
   const scope = resolveScope(accountIds, ui.stored.values.lastViewedAccountId);
   const namedAccountId = accountIds.includes(search.account ?? -1) ? search.account : undefined;
-  const accountId =
-    resolveAccountId(
-      accountIds,
-      namedAccountId ?? (scope.kind === "account" ? scope.accountId : undefined),
-      viewedAccountId,
-    ) ?? null;
+  const accountId = resolveViewAccount(accountIds, scope, namedAccountId, viewedAccountId) ?? null;
   const navigate = useNavigate();
-  const navigation = useMailNavigation(accountId);
+  const navigation = useMailNavigation(accountId, scope);
   const location = useLocation();
   // The active configuration is what Rust has acknowledged; editors keep their own buffer.
   const config: Config = storedShortcuts.data?.config ?? defaults;
-  const [issues, setIssues] = useState<string[]>(() => {
-    if (storedShortcuts.error) {
-      const loadError = describeError(storedShortcuts.error);
-      return [`${loadError} Defaults are active; saving will replace the stored configuration.`];
-    }
-    return configurationIssues(config);
-  });
+  const [saveIssues, setSaveIssues] = useState<string[] | null>(null);
+  const issues =
+    saveIssues ??
+    (storedShortcuts.error && !storedShortcuts.data
+      ? [
+          `${describeError(storedShortcuts.error)} Defaults are active; saving will replace the stored configuration.`,
+        ]
+      : configurationIssues(config));
   const [notice, setNoticeState] = useState("");
   const setNotice = (message: string) => {
     setNoticeState(message);
@@ -97,6 +93,19 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
   const saveShortcuts = useSaveShortcuts();
   const openingDeveloperTools = useRef(false);
   const cancelSequence = useRef<() => void>(() => {});
+  const register = useCallback<Shortcuts["register"]>((id, action) => {
+    actions.current.set(id, action);
+    const metadata = { title: action.title, fallbackShortcut: action.fallbackShortcut };
+    if (metadataChanged(registeredMetadata.current.get(id), metadata)) {
+      registeredMetadata.current.set(id, metadata);
+      refreshRegistered();
+    }
+    return () => {
+      if (actions.current.get(id) === action) {
+        actions.current.delete(id);
+      }
+    };
+  }, []);
   const [paletteContext, setPaletteContext] = useState<Context>("inbox");
   const developerToolsReason = useDeveloperToolsUnavailableReason();
   useEffect(() => {
@@ -369,20 +378,20 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
     }
     const errors = configurationIssues(next);
     if (errors.length) {
-      setIssues(errors);
+      setSaveIssues(errors);
       return null;
     }
     saving.current = true;
     try {
       // Rust may merge outside edits; return the acknowledged configuration to editors.
       const state = await saveShortcuts.mutateAsync({ config: next, baseline, removals });
-      setIssues([]);
+      setSaveIssues(null);
       return state.config;
     } catch (error) {
       if (error instanceof DesktopTransportError) {
-        setIssues([`${error.message} Your active shortcuts have not changed.`]);
+        setSaveIssues([`${error.message} Your active shortcuts have not changed.`]);
       } else {
-        setIssues([describeError(error)]);
+        setSaveIssues([describeError(error)]);
       }
       return null;
     } finally {
@@ -399,19 +408,7 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
         save,
         execute,
         unavailable,
-        register: (id, action) => {
-          actions.current.set(id, action);
-          const metadata = { title: action.title, fallbackShortcut: action.fallbackShortcut };
-          if (metadataChanged(registeredMetadata.current.get(id), metadata)) {
-            registeredMetadata.current.set(id, metadata);
-            refreshRegistered();
-          }
-          return () => {
-            if (actions.current.get(id) === action) {
-              actions.current.delete(id);
-            }
-          };
-        },
+        register,
         suggestionStore,
         runSuggestion,
         label: labelOf,
@@ -422,10 +419,6 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
       {children}
     </ShortcutContext.Provider>
   );
-}
-
-function missingValue(): never {
-  throw new Error("Required value is missing; internal invariant violated.");
 }
 
 function showPendingSequence(pending: string[]): void {

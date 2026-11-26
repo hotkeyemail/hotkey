@@ -1,11 +1,17 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 import { InboxRoute } from "../components/inbox";
-import { readSelectedAccount, resolveScope, showsMergedInbox } from "../lib/account-scope";
+import {
+  readSelectedAccount,
+  resolveScope,
+  resolveViewAccount,
+  showsMergedInbox,
+} from "../lib/account-scope";
 import {
   categoryScope,
   conversationListQuery,
   type ListScope,
+  threadKey,
   unifiedScope,
 } from "../lib/conversations";
 import { isMailboxUnavailable } from "../lib/error";
@@ -18,7 +24,13 @@ import {
   unifiedSearchQuery,
   unreadOnlyFromParam,
 } from "../lib/search";
-import { readViewedAccount, rememberViewedAccount, resolveAccountId } from "../lib/viewed-account";
+import { readViewedAccount, rememberViewedAccount } from "../lib/viewed-account";
+
+declare module "@tanstack/history" {
+  interface HistoryState {
+    inboxAlert?: { key: string; requestId: string };
+  }
+}
 
 type InboxSearch = {
   /** Search text. While present the screen shows search results, not a mailbox page. */
@@ -66,9 +78,23 @@ export const Route = createFileRoute("/_app/")({
     category: search.category,
     unified: search.unified,
     q: search.q,
+    thread: search.thread,
     unread: search.unread === true,
   }),
-  loader: async ({ deps, context: { queryClient } }) => {
+  loader: async ({ deps, context: { queryClient }, location, preload }) => {
+    if (!preload && deps.account !== undefined && deps.thread !== undefined) {
+      throw redirect({
+        to: "/",
+        replace: true,
+        search: { ...location.search, thread: undefined },
+        state: {
+          inboxAlert: {
+            key: threadKey(deps.account, deps.thread),
+            requestId: location.state.__TSR_key ?? location.href,
+          },
+        },
+      });
+    }
     // Shares the layout's in-flight accounts read; a failure carries its own message.
     const accounts = await queryClient.ensureQueryData(accountsQuery);
     // The remembered account comes from the stored preferences; without them the first one opens.
@@ -76,9 +102,10 @@ export const Route = createFileRoute("/_app/")({
     const accountIds = accounts.map((account) => account.id);
     const accountScope = resolveScope(accountIds, readSelectedAccount(queryClient));
     // Without an account in the address, a single-account scope opens that account.
-    const accountId = resolveAccountId(
+    const accountId = resolveViewAccount(
       accountIds,
-      deps.account ?? (accountScope.kind === "account" ? accountScope.accountId : undefined),
+      accountScope,
+      deps.account,
       readViewedAccount(queryClient),
     );
     if (accountId === undefined) {
