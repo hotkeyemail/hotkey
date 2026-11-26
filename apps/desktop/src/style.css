@@ -1629,6 +1629,7 @@
     border-bottom: 1px solid var(--line);
   }
   .compose-sender-name {
+    padding-inline: 4px;
     color: var(--text);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1767,6 +1768,9 @@
     border-radius: var(--radius-sm);
     text-align: start;
   }
+  .compose-block-options button {
+    transition: none;
+  }
   .compose-block-options button[aria-selected="true"],
   .compose-format-menu button[aria-pressed="true"] {
     background: color-mix(in oklch, var(--text) 12%, var(--popover));
@@ -1852,6 +1856,10 @@
   .compose-footer-details {
     flex-wrap: wrap;
     min-width: 0;
+  }
+  .compose-attachments > button,
+  .compose-footer-actions > button {
+    min-height: 28px;
   }
   .compose-save-status {
     min-height: 28px;
