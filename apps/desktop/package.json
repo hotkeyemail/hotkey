@@ -1,7 +1,7 @@
 {
   "name": "@hotkey/desktop",
   "private": true,
-  "version": "0.1.21",
+  "version": "0.1.22",
   "scripts": {
     "frontend": "tsc --noEmit && vite build",
     "dev:frontend": "vite",

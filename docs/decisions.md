@@ -1922,7 +1922,9 @@ First implementation batch from the next desktop backlog:
   saturation, so colors that already suit a dark page, including a message's own
   dark-mode styles and colored buttons, stay. Anything over a background image is left
   alone so its text stays readable, and images are not altered; a transparent dark logo
-  can still be hard to see. Switching theme restores or reapplies the colors. The document
+  can still be hard to see. After theme recoloring, the frame also restores readable text
+  when near-white or near-black text matches a solid background, including through
+  transparent wrappers. Switching theme recomputes the preview colors. The document
   always takes its content height, including for templates that set `height:100%`, and
   anchors keep a link color and underline so messages read as they do elsewhere.
   Only images outside tables are fitted to the frame, and a lone `height` attribute is
