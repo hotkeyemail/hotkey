@@ -27,16 +27,19 @@ const attributionPatterns = [
 ];
 
 export interface PullRequest {
+  branch: string;
   title: string;
   body: string;
 }
 
 export function subjectProblems(subject: string): string[] {
-  const match = /^([a-z]+)(?:\([a-z0-9][a-z0-9./_-]*\))?!?: (\S.*)$/.exec(subject);
+  const match = /^([a-z]+)\([a-z0-9][a-z0-9./_-]*\)!?: (\S.*)$/.exec(subject);
   const type = match?.[1];
   const description = match?.[2];
   if (!type || !description || !types.includes(type)) {
-    return [`Use "type(optional-scope): description" with one of: ${types.join(", ")}`];
+    return [
+      `Use "type(scope): description", such as "feat(web): add search", with one of: ${types.join(", ")}`,
+    ];
   }
 
   const problems: string[] = [];
@@ -57,6 +60,13 @@ export function subjectProblems(subject: string): string[] {
   return problems;
 }
 
+export function branchProblems(branch: string): string[] {
+  const match = /^([a-z]+)\/[a-z0-9]+(?:[._-][a-z0-9]+)*$/.exec(branch);
+  return match?.[1] && types.includes(match[1])
+    ? []
+    : [`Use "type/short-name", such as "feat/add-search", with one of: ${types.join(", ")}`];
+}
+
 export function attributionProblems(text: string): string[] {
   return attributionPatterns.some((pattern) => pattern.test(text))
     ? ["Remove the AI attribution or AI co-author trailer"]
@@ -68,9 +78,10 @@ export function commitProblems(message: string, isMerge: boolean): string[] {
   return [...(isMerge ? [] : subjectProblems(subject)), ...attributionProblems(message)];
 }
 
-export function pullRequestProblems({ title, body }: PullRequest): string[] {
+export function pullRequestProblems({ branch, title, body }: PullRequest): string[] {
   const authored = withoutGeneratedContent(body);
   return [
+    ...branchProblems(branch).map((problem) => `Branch "${branch}": ${problem}`),
     ...subjectProblems(title).map((problem) => `Title: ${problem}`),
     ...attributionProblems(authored).map((problem) => `Description: ${problem}`),
     ...templateProblems(authored).map((problem) => `Description: ${problem}`),

@@ -73,9 +73,13 @@ unrelated to the application's linked engine.
 The Conventions workflow runs on every pull request, including title and
 description edits.
 
-- Non-merge commit subjects and the PR title use Conventional Commits with the
-  type `build`, `chore`, `ci`, `docs`, `feat`, `fix`, `perf`, `refactor`,
-  `revert`, `style` or `test`. The description does not start with a capitalized
+- PR branches are named `type/short-name`, such as `feat/add-search`. The name
+  is lowercase letters and digits separated by `-`, `.` or `_`.
+- Non-merge commit subjects and the PR title use `type(scope): description`, such
+  as `feat(web): add search`. The scope is required.
+- Branches and subjects use the type `build`, `chore`, `ci`, `docs`, `feat`,
+  `fix`, `perf`, `refactor`, `revert`, `style` or `test`.
+- The description does not start with a capitalized
   word (acronyms are allowed) or end with a period. Aim for 72 characters; more
   than 80 fails.
 - Commit messages, including merges, and PR descriptions carry no AI attribution
@@ -90,7 +94,7 @@ branch locally before pushing:
 
 ```sh
 bun run conventions:commits origin/main HEAD
-gh pr view --json title,body > /tmp/pr.json && bun run conventions:pr /tmp/pr.json
+gh pr view --json headRefName,title,body > /tmp/pr.json && bun run conventions:pr /tmp/pr.json
 ```
 
 ## Local IMAP/SMTP test server
