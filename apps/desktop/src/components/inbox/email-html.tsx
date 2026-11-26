@@ -28,11 +28,14 @@ export const FRAME_SCRIPT = `(() => {
     parent.postMessage({ hotkeyEmailHeight: Math.ceil(root.getBoundingClientRect().height) }, "*");
   };
   const linear = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  const parseColor = (value) => /^rgba?\\(([\\d.]+),? ([\\d.]+),? ([\\d.]+)(?:,? \\/? ?([\\d.]+))?\\)$/.exec(value);
+  const channels = (color) => color.slice(1, 4).map((part) => part / 255);
+  const luminance = ([r, g, b]) => 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
   const recolor = (value, applies, lightness) => {
-    const match = /^rgba?\\(([\\d.]+),? ([\\d.]+),? ([\\d.]+)(?:,? \\/? ?([\\d.]+))?\\)$/.exec(value);
+    const match = parseColor(value);
     if (!match || match[4] === "0") return null;
-    const [r, g, b] = match.slice(1, 4).map((part) => part / 255);
-    if (!applies(0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b))) return null;
+    const [r, g, b] = channels(match);
+    if (!applies(luminance([r, g, b]))) return null;
     const max = Math.max(r, g, b);
     const min = Math.min(r, g, b);
     const range = max - min;
@@ -67,18 +70,60 @@ export const FRAME_SCRIPT = `(() => {
       for (const child of element.children) visit(child);
     };
     visit(body);
-    restore = changes.map(([element, property, value]) => {
-      const original = [element, property, element.style.getPropertyValue(property), element.style.getPropertyPriority(property)];
+    apply(changes);
+  };
+  const apply = (changes) => {
+    for (const [element, property, value] of changes) {
+      restore.push([element, property, element.style.getPropertyValue(property), element.style.getPropertyPriority(property)]);
       element.style.setProperty(property, value, "important");
-      return original;
-    });
+    }
+  };
+  const repairContrast = (canvasLuminance) => {
+    const changes = [];
+    const visit = (element, ancestorBackground, repairedParentColor) => {
+      const style = getComputedStyle(element);
+      if (style.display === "none") return;
+      const color = style.color;
+      const paint = parseColor(style.backgroundColor);
+      const alpha = paint ? Number(paint[4] ?? 1) : NaN;
+      let background = null;
+      if (style.backgroundImage === "none") {
+        if (alpha === 0) background = ancestorBackground;
+        if (alpha === 1) background = luminance(channels(paint));
+      }
+      let replacement;
+      const text = parseColor(color);
+      if (background !== null && text && Number(text[4] ?? 1) === 1 && style.visibility === "visible") {
+        const foreground = luminance(channels(text));
+        const bothLight = foreground >= 0.95 && background >= 0.95;
+        const bothDark = foreground <= 0.01 && background <= 0.01;
+        if (bothLight || bothDark) {
+          for (const node of element.childNodes) {
+            if (node.nodeType === Node.TEXT_NODE && node.textContent.trim()) {
+              replacement = bothLight ? "#1b1b1f" : "#e8e8ea";
+              break;
+            }
+          }
+        }
+      }
+      if (replacement || color === repairedParentColor) {
+        changes.push([element, "color", replacement ?? color]);
+      }
+      for (const child of element.children) visit(child, background, replacement ? color : undefined);
+    };
+    visit(root, canvasLuminance, undefined);
+    apply(changes);
   };
   const undo = () => {
-    for (const [element, property, value, priority] of restore) element.style.setProperty(property, value, priority);
+    for (const [element, property, value, priority] of restore.reverse()) element.style.setProperty(property, value, priority);
     restore = [];
   };
   const scheme = matchMedia("(prefers-color-scheme: dark)");
-  const theme = () => (scheme.matches ? darken() : undo());
+  const theme = () => {
+    undo();
+    if (scheme.matches) darken();
+    repairContrast(scheme.matches ? 0 : 1);
+  };
   scheme.addEventListener("change", theme);
   theme();
   for (const link of document.querySelectorAll("a[href]")) link.title ||= link.href;
@@ -98,7 +143,7 @@ export const FRAME_SCRIPT = `(() => {
   fit();
 })()`;
 /** `sha256-` + base64 digest of FRAME_SCRIPT; a test compares it with the script and the app CSP. */
-export const FRAME_SCRIPT_HASH = "sha256-GS+m2EMalUmMpuM+B4VDJUDIOxQSToohWk2d4VAZ9k0=";
+export const FRAME_SCRIPT_HASH = "sha256-Xs00MmhWRmoxNk1aux5YdvJpwTzttxKKwtWMYmiregU=";
 
 /**
  * Defaults a mail client supplies before the message's own CSS. The canvas has no gutter, so
