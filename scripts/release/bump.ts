@@ -2,22 +2,12 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { checkVersions } from "./check";
 import { nextVersion } from "./policy";
+import { workspacePackagePaths } from "./workspace-packages";
 
 interface Replacement {
   path: string;
   pattern: RegExp;
   replacement: string;
-}
-
-function workspacePackagePaths(root: string, read: (path: string) => string): string[] {
-  const rootPackage = JSON.parse(read("package.json"));
-  const paths = ["package.json"];
-  for (const pattern of rootPackage.workspaces) {
-    for (const path of new Bun.Glob(`${pattern}/package.json`).scanSync({ cwd: root })) {
-      paths.push(path);
-    }
-  }
-  return paths;
 }
 
 export function bumpVersion(root: string, breaking: boolean): string {
