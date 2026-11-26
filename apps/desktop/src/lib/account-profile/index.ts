@@ -124,6 +124,18 @@ export function inOrder(
   accounts: readonly AccountStatus[],
   order: readonly number[],
 ): AccountStatus[] {
-  const named = order.flatMap((id) => accounts.filter((item) => item.id === id));
-  return [...named, ...accounts.filter((item) => !order.includes(item.id))];
+  const byId = new Map<number, AccountStatus[]>();
+  for (const account of accounts) {
+    const group = byId.get(account.id);
+    if (group) {
+      group.push(account);
+    } else {
+      byId.set(account.id, [account]);
+    }
+  }
+  const orderedIds = new Set(order);
+  return [
+    ...order.flatMap((id) => byId.get(id) ?? []),
+    ...accounts.filter((item) => !orderedIds.has(item.id)),
+  ];
 }

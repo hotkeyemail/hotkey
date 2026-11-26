@@ -141,21 +141,23 @@ export function describeTransportError(): string {
   return "The desktop request failed. Retry to reconnect.";
 }
 
+const fallbackMessages = {
+  ...configFileMessages,
+  ...commandMessages,
+  ...shortcutMessages,
+  ...preferenceMessages,
+  ...accountMessages,
+  ...developerMessages,
+  ...integrationMessages,
+};
+
 /** Route error values are unknown even when application results are generated. */
 export function describeError(error: unknown): string {
   if (error instanceof DesktopRequestError) {
     return error.message;
   }
   if (error && typeof error === "object" && "kind" in error) {
-    const messages = {
-      ...commandMessages,
-      ...shortcutMessages,
-      ...preferenceMessages,
-      ...accountMessages,
-      ...developerMessages,
-      ...integrationMessages,
-    };
-    for (const [kind, message] of Object.entries(messages)) {
+    for (const [kind, message] of Object.entries(fallbackMessages)) {
       if (error.kind === kind) {
         return message;
       }

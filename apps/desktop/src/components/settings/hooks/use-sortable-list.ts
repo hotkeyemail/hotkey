@@ -1,4 +1,5 @@
 import { type KeyboardEvent, type PointerEvent, useCallback, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import {
   type Drag,
   dragLayout,
@@ -6,7 +7,6 @@ import {
   type ItemBox,
   moveItem,
   type Options,
-  SETTLE_MILLISECONDS,
   type SortableHandleProps,
   type SortableItemProps,
   shiftOf,
@@ -30,7 +30,6 @@ export function useSortableList({ ids, label, onReorder, disabled = false }: Opt
   if (drag && !ids.includes(drag.id)) {
     setDrag(null);
   }
-  const settling = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const measure = useCallback((): ItemBox[] => {
     const nodes = ids.map((id) =>
@@ -48,7 +47,6 @@ export function useSortableList({ ids, label, onReorder, disabled = false }: Opt
   const step = drag ? dragLayout(drag.boxes, draggedIndex, target).step : 0;
 
   function finishDrop(id: number, before: readonly number[], to: number) {
-    settling.current = null;
     setDrag(null);
     const current = latest.current;
     const order = dropOrder(before, current.ids, id, to);
@@ -98,8 +96,22 @@ export function useSortableList({ ids, label, onReorder, disabled = false }: Opt
       const offset = upEvent.clientY - started.startY;
       const to = cancelled ? from : targetIndex(started.boxes, from, offset);
       const settleOffset = dragLayout(started.boxes, from, to).offset;
-      setDrag({ ...started, offset, settledTo: settleOffset });
-      settling.current = setTimeout(() => finishDrop(id, ids, to), SETTLE_MILLISECONDS);
+      const row = handle.closest<HTMLElement>("[data-sortable-id]");
+      flushSync(() => setDrag({ ...started, offset, settledTo: settleOffset }));
+      const transition = row
+        ?.getAnimations()
+        .find(
+          (animation) =>
+            "transitionProperty" in animation && animation.transitionProperty === "transform",
+        );
+      if (transition) {
+        void transition.finished.then(
+          () => finishDrop(id, ids, to),
+          () => finishDrop(id, ids, to),
+        );
+      } else {
+        finishDrop(id, ids, to);
+      }
     };
     handle.addEventListener("pointermove", move);
     handle.addEventListener("pointerup", up);

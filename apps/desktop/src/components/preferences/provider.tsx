@@ -1,14 +1,12 @@
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { type ReactNode, useCallback, useLayoutEffect, useState } from "react";
+import { type ReactNode, useCallback, useState } from "react";
 import { describeError } from "../../lib/error";
 import {
   appInfoQuery,
-  applyPreferencesToDocument,
   type Preferences,
   preferencesQuery,
   updatePreferences,
 } from "../../lib/preferences";
-import { syncWindowTheme } from "../../lib/window";
 import { Context, type Overlay, type PalettePage } from "./context";
 import { useSavePreferences } from "./hooks/use-save-preferences";
 
@@ -40,13 +38,6 @@ export function UiPreferencesProvider({ children }: { children: ReactNode }) {
     setDialog({ overlay: "commands", accountIconTarget: null, palettePage });
   }, []);
   const preferences = stored.values;
-
-  useLayoutEffect(() => {
-    applyPreferencesToDocument(preferences, document.documentElement);
-  }, [preferences]);
-  useLayoutEffect(() => {
-    void syncWindowTheme(preferences.theme);
-  }, [preferences.theme]);
 
   const update = (change: Partial<Preferences>) => {
     updatePreferences(queryClient, (next) => savePreferences.mutate(next), change);
