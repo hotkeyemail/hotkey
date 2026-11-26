@@ -86,6 +86,7 @@ export const FRAME_SCRIPT = `(() => {
     });
   const repairContrast = (canvasLuminance) => {
     const changes = [];
+    const repairedBackgrounds = [];
     const visit = (element, ancestorBackground, repairedParentColor) => {
       const style = getComputedStyle(element);
       if (style.display === "none") return;
@@ -112,6 +113,9 @@ export const FRAME_SCRIPT = `(() => {
           }
         }
       }
+      if (replacement && alpha === 1) {
+        repairedBackgrounds.push([element, "background-color", style.backgroundColor]);
+      }
       if (replacement || color === repairedParentColor) {
         changes.push([element, "color", replacement ?? color]);
       }
@@ -120,6 +124,7 @@ export const FRAME_SCRIPT = `(() => {
     };
     visit(root, canvasLuminance, undefined);
     apply(changes);
+    apply(repairedBackgrounds.filter(([element, , background]) => getComputedStyle(element).backgroundColor !== background));
   };
   const undo = () => {
     for (const [element, property, value, priority] of restore.reverse()) element.style.setProperty(property, value, priority);
@@ -150,7 +155,7 @@ export const FRAME_SCRIPT = `(() => {
   fit();
 })()`;
 /** `sha256-` + base64 digest of FRAME_SCRIPT; a test compares it with the script and the app CSP. */
-export const FRAME_SCRIPT_HASH = "sha256-fQO8rb6ZAV4Cu76VNLYP/6/ppJzZMYbhk1NpQV9fWC0=";
+export const FRAME_SCRIPT_HASH = "sha256-Q3+b4lmcilpk/0uIcg2p2zGromXHhvZ92U8v27Lm+f4=";
 
 /**
  * Defaults a mail client supplies before the message's own CSS. The canvas has no gutter, so
