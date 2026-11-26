@@ -2012,8 +2012,7 @@
     grid-template-columns: repeat(3, 108px);
     translate: -35% 0;
   }
-  .compose-swatches legend {
-    float: left;
+  .compose-swatches-title {
     grid-column: 1 / -1;
     padding: 4px 8px;
     color: var(--muted-text);

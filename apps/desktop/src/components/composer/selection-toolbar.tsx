@@ -102,7 +102,7 @@ export function SelectionToolbar({
     <BubbleMenu
       editor={editor}
       className="compose-format-menu"
-      options={{ placement: "top", offset: 10 }}
+      options={{ placement: "top", offset: 10, shift: { padding: 20 } }}
       role="toolbar"
       aria-label="Text formatting"
       onKeyDown={(event) => {
@@ -284,7 +284,10 @@ type SwatchesProps = {
 function Swatches({ title, swatches, current, kind, onChoose }: SwatchesProps) {
   return (
     <fieldset className="compose-tool-panel compose-swatches">
-      <legend>{title}</legend>
+      <legend className="sr-only">{title}</legend>
+      <span className="compose-swatches-title" aria-hidden="true">
+        {title}
+      </span>
       {[{ label: "Default", value: null }, ...swatches].map(({ label, value }) => (
         <button
           key={label}
