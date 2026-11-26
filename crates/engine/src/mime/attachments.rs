@@ -162,6 +162,7 @@ pub(crate) fn parse_draft(
     raw: &[u8],
 ) -> Option<(
     super::ParsedMessage,
+    Option<String>,
     Vec<crate::attachments::LoadedAttachment>,
 )> {
     let message = MessageParser::default().parse(raw)?;
@@ -177,7 +178,12 @@ pub(crate) fn parse_draft(
             bytes,
         });
     }
-    Some((super::parse::parse_message(&message), files))
+    let html = message
+        .html_body()
+        .find(|part| matches!(part.kind(), mail_parser::PartKind::Html))
+        .and_then(|part| part.text())
+        .and_then(|html| crate::html::draft_html(&html));
+    Some((super::parse::parse_message(&message), html, files))
 }
 
 #[cfg(test)]

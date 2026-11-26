@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "DELETE FROM outgoing_messages\n               WHERE outgoing_id = ? AND status IN (?, ?)\n               RETURNING to_text, cc_text, bcc_text, subject, body, reply_to_message,\n                         thread_ref, draft_message_id, draft_remote_ref,\n                         draft_remote_revision, draft_pushed, in_reply_to_id, references_text",
+  "query": "DELETE FROM outgoing_messages\n               WHERE outgoing_id = ? AND status IN (?, ?)\n               RETURNING to_text, cc_text, bcc_text, subject, body, body_html_v1, reply_to_message,\n                         thread_ref, draft_message_id, draft_remote_ref,\n                         draft_remote_revision, draft_pushed, in_reply_to_id, references_text",
   "describe": {
     "columns": [
       {
@@ -59,8 +59,19 @@
         }
       },
       {
-        "name": "reply_to_message",
+        "name": "body_html_v1",
         "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "outgoing_messages",
+            "name": "body_html_v1"
+          }
+        }
+      },
+      {
+        "name": "reply_to_message",
+        "ordinal": 6,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -71,7 +82,7 @@
       },
       {
         "name": "thread_ref",
-        "ordinal": 6,
+        "ordinal": 7,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -82,7 +93,7 @@
       },
       {
         "name": "draft_message_id",
-        "ordinal": 7,
+        "ordinal": 8,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -93,7 +104,7 @@
       },
       {
         "name": "draft_remote_ref",
-        "ordinal": 8,
+        "ordinal": 9,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -104,7 +115,7 @@
       },
       {
         "name": "draft_remote_revision",
-        "ordinal": 9,
+        "ordinal": 10,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -115,7 +126,7 @@
       },
       {
         "name": "draft_pushed",
-        "ordinal": 10,
+        "ordinal": 11,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -126,7 +137,7 @@
       },
       {
         "name": "in_reply_to_id",
-        "ordinal": 11,
+        "ordinal": 12,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -137,7 +148,7 @@
       },
       {
         "name": "references_text",
-        "ordinal": 12,
+        "ordinal": 13,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -161,10 +172,11 @@
       true,
       true,
       true,
+      true,
       false,
       true,
       false
     ]
   },
-  "hash": "ec80a6a2389e6fb38c67c529521da2a68835f4cd65cd2b09a42a9232d2ee69d4"
+  "hash": "a364835c2124290cc61670e7f539b12d65d2befe3b8e69b2ab2e407358728156"
 }

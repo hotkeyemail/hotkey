@@ -2983,7 +2983,10 @@ to move content. Tables, inline media, task lists and block drag handles are def
   available image descriptions. Convert incoming content through the supported
   schema and URL policy before it reaches the editor.
 - **Drafts.** Hotkey owns a small versioned document format and adapts it to the
-  editor. Known Markdown drafts open formatted. Ambiguous legacy bodies open
+  editor. Version one uses an allowlisted semantic HTML fragment alongside its
+  plain-text alternative in drafts and queued messages. This format is independent
+  of Tiptap and is sanitized by the engine for local edits and provider imports.
+  Known Markdown drafts open formatted. Ambiguous legacy bodies open
   as literal text with a Convert Markdown action. Opening a draft leaves its
   saved body intact. Keep the original through conversion until the revised draft
   is durably acknowledged. A Hotkey save and reopen preserves supported structure.

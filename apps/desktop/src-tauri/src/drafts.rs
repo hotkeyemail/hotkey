@@ -24,6 +24,7 @@ pub struct Draft {
     pub bcc: String,
     pub subject: String,
     pub body: String,
+    pub body_html_v1: Option<String>,
     /// The message this one answers; it threads the reply.
     pub in_reply_to: Option<u32>,
 }
@@ -36,6 +37,7 @@ impl From<Draft> for hotkey_engine::Draft {
             bcc: draft.bcc,
             subject: draft.subject,
             body: draft.body,
+            body_html_v1: draft.body_html_v1,
             in_reply_to: draft.in_reply_to.map(MessageId),
         }
     }
@@ -49,6 +51,7 @@ impl From<hotkey_engine::Draft> for Draft {
             bcc: draft.bcc,
             subject: draft.subject,
             body: draft.body,
+            body_html_v1: draft.body_html_v1,
             in_reply_to: draft.in_reply_to.map(|message| message.0),
         }
     }

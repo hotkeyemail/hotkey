@@ -10,8 +10,9 @@ import { type SlashMenuState, slashMenu } from "./helpers/slash-menu";
 
 type RichTextEditorProps = {
   initialSource: string;
+  initialHtml: string | null;
   disabled: boolean;
-  onChange: (body: string) => void;
+  onChange: (body: { body: string; bodyHtmlV1: string }) => void;
 };
 
 const formatCommands = {
@@ -75,19 +76,26 @@ function allowedLink(value: string): boolean {
   return URL.canParse(value) && ["https:", "http:", "mailto:"].includes(new URL(value).protocol);
 }
 
-export function RichTextEditor({ initialSource, disabled, onChange }: RichTextEditorProps) {
+export function RichTextEditor({
+  initialSource,
+  initialHtml,
+  disabled,
+  onChange,
+}: RichTextEditorProps) {
   const { register } = useShortcuts();
   const [menu, setMenu] = useState<SlashMenuState | null>(null);
   const [editingLink, setEditingLink] = useState(false);
   const [extensions] = useState(() => [composerKit, restoreMarkdownInput, slashMenu(setMenu)]);
   const editor = useEditor({
     extensions,
-    content: literalDocument(initialSource),
+    content: initialHtml ?? literalDocument(initialSource),
+    parseOptions: { preserveWhitespace: true },
     editable: !disabled,
     editorProps: {
       attributes: { role: "textbox", "aria-label": "Message body", "aria-multiline": "true" },
     },
-    onUpdate: ({ editor: current }) => onChange(bodyText(current.getJSON())),
+    onUpdate: ({ editor: current }) =>
+      onChange({ body: bodyText(current.getJSON()), bodyHtmlV1: current.getHTML() }),
   });
 
   const connectEditor = useCallback(

@@ -35,10 +35,32 @@ function blockText(node: JSONContent): string {
         })
         .join("\n");
     default:
-      return children.map(inlineText).join("");
+      return inlineText(children);
   }
 }
 
-function inlineText(node: JSONContent): string {
-  return node.type === "hardBreak" ? "\n" : (node.text ?? "");
+function inlineText(nodes: JSONContent[]): string {
+  let text = "";
+  let linkText = "";
+  let href: string | undefined;
+  for (const node of nodes) {
+    const url: unknown = node.marks?.find((mark) => mark.type === "link")?.attrs?.href;
+    const nextHref = typeof url === "string" && /^(https?:|mailto:)/i.test(url) ? url : undefined;
+    if (nextHref !== href) {
+      text += renderLink(linkText, href);
+      linkText = "";
+      href = nextHref;
+    }
+    const value = node.type === "hardBreak" ? "\n" : (node.text ?? "");
+    if (href) {
+      linkText += value;
+    } else {
+      text += value;
+    }
+  }
+  return text + renderLink(linkText, href);
+}
+
+function renderLink(label: string, href: string | undefined): string {
+  return href && label !== href ? `${label} <${href}>` : label;
 }

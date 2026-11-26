@@ -39,3 +39,23 @@ test("keeps list numbers and quote boundaries readable", () => {
     }),
   ).toBe("3. > First line\n   > Second line");
 });
+
+test("includes the destination once when a link spans differently formatted text", () => {
+  const link = { type: "link", attrs: { href: "https://example.test/plan" } };
+  expect(
+    bodyText({
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [
+            { type: "text", text: "Read the " },
+            { type: "text", text: "revised ", marks: [link, { type: "bold" }] },
+            { type: "text", text: "plan", marks: [link] },
+            { type: "text", text: "." },
+          ],
+        },
+      ],
+    }),
+  ).toBe("Read the revised plan <https://example.test/plan>.");
+});

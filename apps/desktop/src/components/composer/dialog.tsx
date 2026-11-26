@@ -56,7 +56,7 @@ function Composer({ composer }: { composer: ComposerSnapshot }) {
   // Cc and Bcc stay out of the way until the message uses them or the person asks.
   const [showCopies, setShowCopies] = useState(draft.cc !== "" || draft.bcc !== "");
   // The editor starts from the text at the time the dialog opens and owns it from then on.
-  const [initialBody] = useState(draft.body);
+  const [initialBody] = useState(() => ({ text: draft.body, html: draft.bodyHtmlV1 }));
   const sender = accounts.find((account) => account.id === composer.accountId);
   // The attached files belong to this account's stored draft, so they do not follow a
   // message to another account: the sender can change again once they are removed.
@@ -234,14 +234,14 @@ function Composer({ composer }: { composer: ComposerSnapshot }) {
         </Label>
         <Suspense fallback={<div className="compose-editor compose-editor-loading">Loading…</div>}>
           <RichTextEditor
-            initialSource={initialBody}
+            initialSource={initialBody.text}
+            initialHtml={initialBody.html}
             disabled={busy}
-            onChange={(body) => controls.edit({ body })}
+            onChange={controls.edit}
           />
         </Suspense>
         <ComposerAttachments composer={composer} busy={busy} />
         <FormattingHint />
-        <p className="compose-hint">This preview saves and sends the body as plain text.</p>
       </div>
       {error && <p role="alert">{error} Your text is still here.</p>}
       <footer className="compose-footer">

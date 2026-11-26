@@ -735,6 +735,7 @@ export type Draft_Deserialize = {
 	bcc: string,
 	subject: string,
 	body: string,
+	bodyHtmlV1?: string | null,
 	/**  The message this one answers; it threads the reply. */
 	inReplyTo?: number | null,
 };
@@ -750,6 +751,7 @@ export type Draft_Serialize = {
 	bcc: string,
 	subject: string,
 	body: string,
+	bodyHtmlV1: string | null,
 	/**  The message this one answers; it threads the reply. */
 	inReplyTo: number | null,
 };

@@ -159,7 +159,13 @@ impl Engine {
 impl Draft {
     pub(crate) fn check_size(&self, max_header: usize, max_body: usize) -> Result<(), Error> {
         let headers = [&self.to, &self.cc, &self.bcc, &self.subject];
-        if headers.iter().any(|header| header.len() > max_header) || self.body.len() > max_body {
+        if headers.iter().any(|header| header.len() > max_header)
+            || self.body.len() > max_body
+            || self
+                .body_html_v1
+                .as_ref()
+                .is_some_and(|html| html.len() > max_body)
+        {
             return Err(Error::MessageTooLarge);
         }
         Ok(())
@@ -172,6 +178,10 @@ impl Draft {
             bcc: self.bcc.clone(),
             subject: self.subject.clone(),
             body: self.body.clone(),
+            body_html_v1: self
+                .body_html_v1
+                .as_deref()
+                .and_then(crate::html::draft_html),
             reply_to_message: self.in_reply_to.map(|id| i64::from(id.0)),
         }
     }
