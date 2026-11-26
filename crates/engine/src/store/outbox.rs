@@ -8,7 +8,7 @@ use super::{
 use crate::{
     Change, Error, MailboxId, MessageId, OperationId, OperationKind, OperationState, OutboxEntry,
     OutboxPage, RecordedChange, RemoteLocation, ThreadId, conflict,
-    organize::{Delta, MembershipModel, Organizable, RoleMailboxes, plan},
+    organize::{Delta, Folder, MembershipModel, Organizable, RoleMailboxes, plan},
     provider::{ApplyResult, RemoteDelta, RemoteOperation},
 };
 use sqlx::Connection;
@@ -753,6 +753,36 @@ async fn validate_mailboxes(tx: &mut WriteTransaction<'_>, change: &Change) -> R
     Ok(())
 }
 
+async fn reminder_stays(
+    tx: &mut WriteTransaction<'_>,
+    message_id: i64,
+    roles: &RoleMailboxes,
+) -> Result<bool, Error> {
+    let reminded: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM reminders
+         WHERE thread_id = (SELECT thread_id FROM messages WHERE message_id = ?))",
+    )
+    .bind(message_id)
+    .fetch_one(&mut **tx)
+    .await?;
+    if !reminded {
+        return Ok(true);
+    }
+    let siblings: Vec<i64> = sqlx::query_scalar(
+        "SELECT message_id FROM messages
+         WHERE thread_id = (SELECT thread_id FROM messages WHERE message_id = ?)",
+    )
+    .bind(message_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    for sibling in siblings {
+        if roles.folder_of(&membership_of(tx, sibling).await?) == Folder::Inbox {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 async fn record_change(
     tx: &mut WriteTransaction<'_>,
     id: MessageId,
@@ -780,5 +810,17 @@ async fn record_change(
     save_initial_base(tx, message_id, &before).await?;
     let id = record_deltas(tx, message_id, &deltas, true).await?;
     write_projection_from(tx, message_id, &before, &after).await?;
+    if roles.folder_of(&before.membership) == Folder::Inbox
+        && roles.folder_of(&after.membership) != Folder::Inbox
+        && !reminder_stays(tx, message_id, roles).await?
+    {
+        sqlx::query!(
+            "DELETE FROM reminders
+             WHERE thread_id = (SELECT thread_id FROM messages WHERE message_id = ?)",
+            message_id
+        )
+        .execute(&mut **tx)
+        .await?;
+    }
     Ok(Some(id))
 }

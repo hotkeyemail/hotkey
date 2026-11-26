@@ -8,6 +8,7 @@ export const navigationCommands: CommandId[] = [
   "goDrafts",
   "goTrash",
   "goSpam",
+  "goReminders",
   "switchAccount",
   "showAllAccounts",
   ...accountCommandIds,

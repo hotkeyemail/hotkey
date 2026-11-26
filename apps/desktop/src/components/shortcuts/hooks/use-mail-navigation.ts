@@ -113,6 +113,10 @@ export function useMailNavigation(viewedAccountId: number | null): MailNavigatio
     if (viewedAccountId === null) {
       return "No account is connected.";
     }
+    if (id === "goReminders") {
+      await navigate({ to: "/", search: { unified: "reminders" } });
+      return null;
+    }
     if (id === "goDrafts") {
       await navigate({ to: "/drafts", search: { account: viewedAccountId } });
       return null;

@@ -11,6 +11,7 @@ import type {
 const commandMessages = {
   invalidPage: "The requested page is invalid.",
   invalidSearch: "That search is too long. Shorten it and try again.",
+  invalidReminder: "That reminder time is not valid.",
   invalidBatch: "Too many conversations are selected for one action. Select fewer and try again.",
   unknownAccount: "This account is unavailable.",
   readUnavailable: "This account does not support inbox reading.",

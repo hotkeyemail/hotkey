@@ -9,7 +9,7 @@ import {
   updatePreferences,
 } from "../../lib/preferences";
 import { syncWindowTheme } from "../../lib/window";
-import { Context, type Overlay } from "./context";
+import { Context, type Overlay, type PalettePage } from "./context";
 import { useSavePreferences } from "./hooks/use-save-preferences";
 
 /**
@@ -21,12 +21,23 @@ export function UiPreferencesProvider({ children }: { children: ReactNode }) {
   const { data: stored } = useSuspenseQuery(preferencesQuery);
   const { data: appInfo } = useSuspenseQuery(appInfoQuery);
   const savePreferences = useSavePreferences();
-  const [{ overlay, accountIconTarget }, setDialog] = useState<{
+  const [{ overlay, accountIconTarget, palettePage }, setDialog] = useState<{
     overlay: Overlay;
     accountIconTarget: number | null;
-  }>({ overlay: null, accountIconTarget: null });
+    palettePage: PalettePage | null;
+  }>({ overlay: null, accountIconTarget: null, palettePage: null });
   const setOverlay = useCallback((overlay: Overlay) => {
-    setDialog({ overlay, accountIconTarget: null });
+    setDialog({ overlay, accountIconTarget: null, palettePage: null });
+  }, []);
+  const closePalettePage = useCallback((page: PalettePage) => {
+    setDialog((current) =>
+      current.palettePage === page
+        ? { overlay: null, accountIconTarget: null, palettePage: null }
+        : current,
+    );
+  }, []);
+  const openPalettePage = useCallback((palettePage: PalettePage) => {
+    setDialog({ overlay: "commands", accountIconTarget: null, palettePage });
   }, []);
   const preferences = stored.values;
 
@@ -60,9 +71,12 @@ export function UiPreferencesProvider({ children }: { children: ReactNode }) {
         setMotion: (animations) => update({ animations }),
         overlay,
         accountIconTarget,
+        palettePage,
+        openPalettePage,
+        closePalettePage,
         setOverlay,
         openAccountIconPicker: (accountIconTarget) =>
-          setDialog({ overlay: "commands", accountIconTarget }),
+          setDialog({ overlay: "commands", accountIconTarget, palettePage: null }),
       }}
     >
       {children}

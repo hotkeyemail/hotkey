@@ -16,6 +16,7 @@ import {
 import type { MailListing, SearchSummary, UnifiedSearchResults } from "../search";
 import {
   type Change,
+  type Conversation_Serialize,
   type ConversationScope,
   commands,
   type MailboxUnreadCount,
@@ -37,7 +38,15 @@ import { readCommand } from "../tauri/result";
  */
 
 /** The roles the grouped sidebar merges across accounts. Drafts stay per account. */
-export const unifiedRoles = ["inbox", "starred", "sent", "spam", "trash", "archive"] as const;
+export const unifiedRoles = [
+  "inbox",
+  "starred",
+  "sent",
+  "spam",
+  "trash",
+  "archive",
+  "reminders",
+] as const;
 export type UnifiedRole = (typeof unifiedRoles)[number];
 
 /**
@@ -48,7 +57,8 @@ export type ListScope =
   | { kind: "mailbox"; accountId: number; mailboxId: number | undefined }
   | { kind: "folder"; accountId: number; path: string }
   | { kind: "unifiedInbox" }
-  | { kind: "unifiedRole"; role: Exclude<UnifiedRole, "inbox"> }
+  | { kind: "unifiedRole"; role: Exclude<UnifiedRole, "inbox" | "reminders"> }
+  | { kind: "reminders" }
   | { kind: "unifiedCategory"; category: FolderCategory };
 
 /** One row of the message list, whether it came from a mailbox or from a search. */
@@ -98,7 +108,10 @@ export function categoryScope(category: FolderCategory): ListScope {
 
 /** The list scope that merges `role` across accounts. */
 export function unifiedScope(role: UnifiedRole): ListScope {
-  return role === "inbox" ? { kind: "unifiedInbox" } : { kind: "unifiedRole", role };
+  if (role === "inbox") {
+    return { kind: "unifiedInbox" };
+  }
+  return role === "reminders" ? { kind: "reminders" } : { kind: "unifiedRole", role };
 }
 
 function conversationPageKey(scope: ListScope, view: object): readonly unknown[] {
@@ -107,6 +120,8 @@ function conversationPageKey(scope: ListScope, view: object): readonly unknown[]
       return [...mailKeys.unified, "conversations", view];
     case "unifiedRole":
       return [...mailKeys.unified, "conversations", scope.role, view];
+    case "reminders":
+      return [...mailKeys.unified, "conversations", "reminders", view];
     case "unifiedCategory":
       return [...mailKeys.unified, "conversations", "category", scope.category, view];
     case "folder":
@@ -122,6 +137,8 @@ function conversationScopeRequest(scope: ListScope): ConversationScope {
       return { kind: "unifiedInbox" };
     case "unifiedRole":
       return { kind: "unifiedRole", role: scope.role };
+    case "reminders":
+      return { kind: "reminders" };
     case "unifiedCategory":
       return { kind: "unifiedCategory", category: scope.category };
     case "folder":
@@ -129,6 +146,16 @@ function conversationScopeRequest(scope: ListScope): ConversationScope {
     case "mailbox":
       return { kind: "mailbox", accountId: scope.accountId, mailboxId: scope.mailboxId ?? null };
   }
+}
+
+export function listEntryOf(conversation: Conversation_Serialize): ListEntry {
+  return {
+    key: threadKey(conversation.accountId, conversation.latest.threadId),
+    accountId: conversation.accountId,
+    message: conversation.latest,
+    messageCount: conversation.messageCount,
+    unreadCount: conversation.unreadCount,
+  };
 }
 
 async function readListing(
@@ -147,13 +174,7 @@ async function readListing(
     describeCommandError,
   );
   return {
-    entries: page.conversations.map((conversation) => ({
-      key: threadKey(conversation.accountId, conversation.latest.threadId),
-      accountId: conversation.accountId,
-      message: conversation.latest,
-      messageCount: conversation.messageCount,
-      unreadCount: conversation.unreadCount,
-    })),
+    entries: page.conversations.map(listEntryOf),
     total: page.total,
     coverage: page.coverage,
     older: page.older,

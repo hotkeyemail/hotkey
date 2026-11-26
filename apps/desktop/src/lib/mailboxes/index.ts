@@ -149,7 +149,10 @@ export function categoryTitle(category: FolderCategory): string {
 
 /** The heading of a role merged across accounts: "All inboxes", else the role's name. */
 export function unifiedTitle(role: UnifiedRole): string {
-  return role === "inbox" ? "All inboxes" : roleTitles[role];
+  if (role === "inbox") {
+    return "All inboxes";
+  }
+  return role === "reminders" ? "Remind Me" : roleTitles[role];
 }
 
 /** The heading of the page being shown: the Inbox when no mailbox is chosen. */

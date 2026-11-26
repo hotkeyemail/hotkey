@@ -3,6 +3,12 @@ import type { Preferences, Theme } from "../../lib/preferences";
 import type { PreferencesState_Serialize as PreferencesState } from "../../lib/tauri/generated/bindings";
 
 export type Overlay = "compose" | "commands" | "shortcuts" | "connect" | null;
+
+export type PalettePage = {
+  kind: "remind";
+  onRemind: (at: Date) => Promise<boolean>;
+  onClear: (() => Promise<boolean>) | undefined;
+};
 export type UiPreferences = {
   /** The preferences Rust has stored, and the limits it enforces on them. */
   stored: PreferencesState;
@@ -23,6 +29,9 @@ export type UiPreferences = {
   setMotion: (value: boolean) => void;
   overlay: Overlay;
   accountIconTarget: number | null;
+  palettePage: PalettePage | null;
+  openPalettePage: (page: PalettePage) => void;
+  closePalettePage: (page: PalettePage) => void;
   openAccountIconPicker: (target: number) => void;
   setOverlay: (overlay: Overlay) => void;
 };

@@ -247,6 +247,7 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
       case "goDrafts":
       case "goTrash":
       case "goSpam":
+      case "goReminders":
       case "switchAccount":
       case "showAllAccounts":
       case "showAccount1":
