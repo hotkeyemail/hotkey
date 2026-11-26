@@ -1761,7 +1761,7 @@
     border-right: 1px solid var(--line);
   }
   .workspace-replying .list-slot-mail {
-    visibility: hidden;
+    opacity: 0;
   }
   .compose-fields {
     display: flex;
