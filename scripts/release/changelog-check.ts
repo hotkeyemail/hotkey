@@ -1,8 +1,10 @@
 import { compareVersions, readChangelog, validateNote } from "./changelog";
 import { git, notePaths, resolveCommit, snapshotVersion } from "./snapshot";
 
-const [base, candidate = "HEAD", ...extra] = Bun.argv.slice(2);
-if (!base || extra.some((option) => option !== "--skip-changelog")) {
+const args = Bun.argv.slice(2);
+const options = args.filter((arg) => arg.startsWith("-"));
+const [base, candidate = "HEAD", ...extra] = args.filter((arg) => !arg.startsWith("-"));
+if (!base || extra.length > 0 || options.some((option) => option !== "--skip-changelog")) {
   throw new Error(
     "Usage: bun run release:changelog-check <base-ref> [candidate-ref] [--skip-changelog]",
   );
@@ -32,7 +34,7 @@ const relevant = changedPaths.some((path) => {
   }
   return true;
 });
-if (relevant && pending.length === 0 && !extra.includes("--skip-changelog")) {
+if (relevant && pending.length === 0 && !options.includes("--skip-changelog")) {
   const version = snapshotVersion(commit);
   const before = readChangelog(git("show", `${mergeBase}:CHANGELOG.md`));
   const after = readChangelog(git("show", `${commit}:CHANGELOG.md`));
