@@ -5,13 +5,11 @@ import { useCallback, useEffect, useState } from "react";
 import { outgoingQuery, secondsUntilSend, sendNoticeMilliseconds } from "../../lib/outgoing";
 import type { OutgoingMessage } from "../../lib/tauri/generated/bindings";
 import { appToasts } from "../../lib/toasts";
-import { useComposerControls } from "./provider";
+import { useComposerControls } from "./hooks/use-composer-controls";
+import { useNow } from "./hooks/use-now";
 
 /** How long "Message sent" stays before it goes away on its own. */
 const SENT_NOTICE_MILLISECONDS = 4000;
-
-/** The countdown redraws a few times a second so it never lags the engine's deadline. */
-const COUNTDOWN_TICK_MILLISECONDS = 250;
 
 /**
  * Follows the message the person just sent: a countdown with Undo while Rust still holds
@@ -41,25 +39,29 @@ export function SendToast({
   const countingDown = entry?.state === "scheduled";
   const now = useNow(countingDown);
 
-  // The notice is transient even if delivery waits offline. Rust's queue and the
-  // shell's attention indicator retain failures after this reminder disappears.
-  useEffect(() => {
-    const timer = setTimeout(close, sendNoticeMilliseconds(queued.sendAfter, Date.now()));
-    return () => clearTimeout(timer);
-  }, [queued.sendAfter, close]);
-  // A message that left the queue was undone elsewhere or has aged out of the list.
   const gone = entry === undefined;
   const sent = entry?.state === "sent";
+  const [noticeDeadline, setNoticeDeadline] = useState(() => ({
+    sendAfter: queued.sendAfter,
+    at: Date.now() + sendNoticeMilliseconds(queued.sendAfter, Date.now()),
+  }));
+  if (noticeDeadline.sendAfter !== queued.sendAfter) {
+    const now = Date.now();
+    setNoticeDeadline({
+      sendAfter: queued.sendAfter,
+      at: now + sendNoticeMilliseconds(queued.sendAfter, now),
+    });
+  }
   useEffect(() => {
     if (gone) {
       close();
       return;
     }
-    if (sent) {
-      const timer = setTimeout(close, SENT_NOTICE_MILLISECONDS);
-      return () => clearTimeout(timer);
-    }
-  }, [gone, sent, close]);
+    const remaining = Math.max(0, noticeDeadline.at - Date.now());
+    const delay = sent ? Math.min(remaining, SENT_NOTICE_MILLISECONDS) : remaining;
+    const timer = setTimeout(close, delay);
+    return () => clearTimeout(timer);
+  }, [gone, sent, close, noticeDeadline]);
 
   if (!entry) {
     return null;
@@ -116,18 +118,4 @@ function StatusText({ entry, secondsLeft }: { entry: OutgoingMessage; secondsLef
     case "uncertain":
       return <p>This message may or may not have been sent.</p>;
   }
-}
-
-/** The current time in milliseconds, redrawn while `active` so a countdown can follow it. */
-function useNow(active: boolean): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!active) {
-      return;
-    }
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), COUNTDOWN_TICK_MILLISECONDS);
-    return () => clearInterval(timer);
-  }, [active]);
-  return now;
 }

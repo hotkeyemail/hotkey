@@ -26,7 +26,7 @@ const {
   NEWEST_PAGE,
   organizeMessageMutation,
   reloadMail,
-  requestMessageBodyMutation,
+  requestMessageBodyQuery,
 } = await import("./index");
 
 beforeEach(() => {
@@ -200,10 +200,7 @@ test("asking for a missing body sends only the account and message", async () =>
   };
   const queryClient = createQueryClient();
 
-  await new MutationObserver(queryClient, requestMessageBodyMutation).mutate({
-    accountId: 1,
-    messageId: 7,
-  });
+  await queryClient.fetchQuery(requestMessageBodyQuery(1, 7));
 
   expect(sent).toEqual({ request: { accountId: 1, messageId: 7 } });
 });

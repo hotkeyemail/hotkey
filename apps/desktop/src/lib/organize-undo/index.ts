@@ -1,4 +1,4 @@
-import { type QueryClient, queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import type { Change, OrganizeRequest } from "../tauri/generated/bindings";
 import { appToasts, type ToastIconName } from "../toasts";
 
@@ -21,6 +21,7 @@ export type LastChange = {
    * records one per message; undoing it sends them all.
    */
   undo: OrganizeRequest[];
+  reminder?: { accountId: number; threadId: number; previousDueAt: string | null };
   /** The conversation to select again once the change is undone. */
   threadKey: string;
 };
@@ -29,7 +30,7 @@ export type RecordedChange = Omit<LastChange, "id">;
 
 let lastChangeId = 0;
 
-const lastChangeQuery = queryOptions<LastChange | null>({
+export const lastChangeQuery = queryOptions<LastChange | null>({
   queryKey: ["organize-undo"],
   // Never fetched: it only holds what a recorded change left behind.
   queryFn: () => null,
@@ -42,7 +43,7 @@ const lastChangeQuery = queryOptions<LastChange | null>({
 type ScheduleExpiry = (callback: () => void) => () => void;
 const cancellations = new WeakMap<QueryClient, () => void>();
 const generations = new WeakMap<QueryClient, object>();
-const scheduleExpiry: ScheduleExpiry = (callback) => {
+export const scheduleExpiry: ScheduleExpiry = (callback) => {
   const timer = setTimeout(callback, 8000);
   return () => clearTimeout(timer);
 };
@@ -121,10 +122,8 @@ export function organizeIcon(change: Change): ToastIconName {
   }
 }
 
-const activeToastIds = new WeakMap<QueryClient, string>();
-const UNDONE_TOAST_ID = "organize-undone";
+export const UNDONE_TOAST_ID = "organize-undone";
 const relocatingIcons: ReadonlySet<ToastIconName> = new Set(["archive", "trash", "spam", "folder"]);
-let nextToastId = 0;
 
 /** Confirms a completed undo, which otherwise only takes the reminder away. */
 export function announceUndone({ icon, summary }: RecordedChange): void {
@@ -135,50 +134,4 @@ export function announceUndone({ icon, summary }: RecordedChange): void {
     timeout: 5000,
     data: { icon: "undo" },
   });
-}
-
-export function useLastChange(): {
-  lastChange: LastChange | null;
-  setLastChange: (change: RecordedChange | null) => void;
-} {
-  const queryClient = useQueryClient();
-  const { data } = useQuery(lastChangeQuery);
-  return {
-    lastChange: data ?? null,
-    setLastChange: (change) => {
-      const previousToastId = activeToastIds.get(queryClient);
-      const toastId = `organize-undo-${++nextToastId}`;
-      const clearIfCurrent = rememberLastChange(queryClient, change, scheduleExpiry, () =>
-        appToasts.close(toastId),
-      );
-      if (previousToastId) {
-        activeToastIds.delete(queryClient);
-        appToasts.close(previousToastId);
-      }
-      if (change) {
-        appToasts.close(UNDONE_TOAST_ID);
-        const recordedChange = readLastChange(queryClient);
-        activeToastIds.set(queryClient, toastId);
-        appToasts.add({
-          id: toastId,
-          title: change.summary,
-          timeout: 0,
-          actionProps: { children: "Undo" },
-          data: {
-            icon: change.icon,
-            canUndo: (candidate) =>
-              candidate !== null &&
-              candidate.id === recordedChange?.id &&
-              readLastChange(queryClient)?.id === candidate.id,
-          },
-          onClose: () => {
-            if (activeToastIds.get(queryClient) === toastId) {
-              activeToastIds.delete(queryClient);
-            }
-            clearIfCurrent?.();
-          },
-        });
-      }
-    },
-  };
 }

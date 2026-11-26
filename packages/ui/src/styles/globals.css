@@ -382,23 +382,51 @@
     }
   }
 }
+.ui-spinner-window {
+  display: block;
+  block-size: 1lh;
+  overflow: hidden;
+}
+
+.ui-spinner-frames {
+  display: block;
+  text-align: center;
+  white-space: pre;
+  animation: ui-spinner-advance calc(var(--spinner-frame-count) * 100ms)
+    steps(var(--spinner-frame-count), end) infinite;
+}
+
+@keyframes ui-spinner-advance {
+  to {
+    transform: translateY(-100%);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  :not(.ui-spinner-frames),
+  *::before,
+  *::after {
+    /* biome-ignore lint/complexity/noImportantStyles: Accessibility overrides must win over component animation utilities. */
+    animation: none !important;
+  }
   *,
   *::before,
   *::after {
-    /* biome-ignore lint/complexity/noImportantStyles: Accessibility and selection overrides must win over component animation and selection utilities. */
-    animation: none !important;
     /* biome-ignore lint/complexity/noImportantStyles: Accessibility and selection overrides must win over component animation and selection utilities. */
     transition: none !important;
     /* biome-ignore lint/complexity/noImportantStyles: Accessibility and selection overrides must win over component animation and selection utilities. */
     scroll-behavior: auto !important;
   }
 }
+:root[data-motion="off"] :not(.ui-spinner-frames),
+:root[data-motion="off"] *::before,
+:root[data-motion="off"] *::after {
+  /* biome-ignore lint/complexity/noImportantStyles: Accessibility overrides must win over component animation utilities. */
+  animation: none !important;
+}
 :root[data-motion="off"] *,
 :root[data-motion="off"] *::before,
 :root[data-motion="off"] *::after {
-  /* biome-ignore lint/complexity/noImportantStyles: Accessibility and selection overrides must win over component animation and selection utilities. */
-  animation: none !important;
   /* biome-ignore lint/complexity/noImportantStyles: Accessibility and selection overrides must win over component animation and selection utilities. */
   transition: none !important;
 }

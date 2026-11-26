@@ -1,25 +1,24 @@
 import { Button } from "@hotkey/ui";
 import { LockIcon, MailIcon, RefreshCwIcon, ShieldCheckIcon } from "@hotkey/ui/icons";
-import { type CSSProperties, useEffect, useId, useRef } from "react";
+import { type CSSProperties, useId } from "react";
 import { accountColorValue, MAX_ACCOUNT_NAME_CHARS } from "../../lib/account-profile";
 import { describeError } from "../../lib/error";
 import type { Account } from "../../lib/tauri/generated/bindings";
+import { useAccountIdentity } from "../accounts/hooks/use-account-identity";
 import { AccountIconPicker } from "../accounts/icon-picker";
-import { useAccountIdentity } from "../accounts/identity-fields";
 import { StepFrame } from "./step-frame";
+
+function selectAccountName(input: HTMLInputElement | null) {
+  input?.focus();
+  input?.select();
+}
 
 /** The step after signing in: a profile card to edit the new account's name, icon and color. */
 export function NameAccountStep({ account, onDone }: { account: Account; onDone: () => void }) {
   const identity = useAccountIdentity(account, onDone);
   const formId = useId();
   const nameId = useId();
-  const nameInput = useRef<HTMLInputElement>(null);
   const { appearance, setAppearance, valid, problem, save } = identity;
-
-  // Typing starts at once, replacing the suggested name.
-  useEffect(() => {
-    nameInput.current?.select();
-  }, []);
 
   return (
     <StepFrame
@@ -63,7 +62,7 @@ export function NameAccountStep({ account, onDone }: { account: Account; onDone:
                 Name
               </label>
               <input
-                ref={nameInput}
+                ref={selectAccountName}
                 id={nameId}
                 className="profile-card-name"
                 disabled={save.isPending}

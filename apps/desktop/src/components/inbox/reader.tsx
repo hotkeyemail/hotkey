@@ -11,18 +11,21 @@ import {
   StarIcon as Star,
   TrashIcon as Trash2,
 } from "@hotkey/ui/icons";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import type { FolderChoice, FolderCreation } from "../../lib/folder-actions";
-import { type ReaderTarget, readerTarget, useReaderLayers } from "../../lib/reader-swap";
-import type { CommandId } from "../../lib/shortcuts/core";
+import { type ReaderTarget, readerTarget } from "../../lib/reader-swap";
+import type { CommandId } from "../../lib/shortcuts";
 import type {
   Mailbox_Serialize,
   MailboxStarColor,
   Message,
   ReplyMode,
 } from "../../lib/tauri/generated/bindings";
-import { useShortcuts } from "../shortcuts/provider";
+import { useShortcutActions } from "../shortcuts/hooks/use-shortcut-actions";
+import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
 import { FolderPicker } from "./folder-picker";
+import { useReaderLayers } from "./hooks/use-reader-layers";
+import { useSubjectScrolledAway } from "./hooks/use-subject-scrolled-away";
 import { ReaderLayer } from "./reader-layer";
 import { ReaderPreview } from "./reader-preview";
 
@@ -119,12 +122,15 @@ export function MessageReader({
     ? describeUnavailableActions(organizeUnavailable, spamUnavailable, starUnavailable)
     : "";
   const describedBy = (reason: string | undefined) => (reason ? ACTION_NOTE_ID : undefined);
-  useEffect(() =>
-    shortcuts.register("moveToFolder", {
-      run: () => setFoldersOpen(true),
-      unavailable: message ? organizeUnavailable : "No message is selected.",
-    }),
-  );
+  useShortcutActions([
+    [
+      "moveToFolder",
+      {
+        run: () => setFoldersOpen(true),
+        unavailable: message ? organizeUnavailable : "No message is selected.",
+      },
+    ],
+  ]);
 
   return (
     // biome-ignore lint/a11y/noNoninteractiveTabindex: The reader is a programmatic keyboard focus destination for the reader shortcut.
@@ -279,38 +285,6 @@ export function MessageReader({
       )}
     </section>
   );
-}
-
-/**
- * Whether the open conversation's subject has scrolled up out of the reader, so the toolbar can
- * carry it instead. An observer on the subject avoids measuring layout on every scroll event.
- */
-function useSubjectScrolledAway(threadKey: string | null) {
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const [hidden, setHidden] = useState(false);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: each conversation remounts the scroll area, so its subject is observed afresh.
-  useEffect(() => {
-    setHidden(false);
-    const root = scrollRef.current;
-    const subject = root?.querySelector("h1");
-    if (!root || !subject) {
-      return;
-    }
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry) {
-          setHidden(
-            !entry.isIntersecting &&
-              entry.boundingClientRect.bottom <= (entry.rootBounds?.top ?? 0),
-          );
-        }
-      },
-      { root },
-    );
-    observer.observe(subject);
-    return () => observer.disconnect();
-  }, [threadKey]);
-  return [scrollRef, hidden] as const;
 }
 
 /** The distinct reasons some actions are disabled, as one sentence per reason. */

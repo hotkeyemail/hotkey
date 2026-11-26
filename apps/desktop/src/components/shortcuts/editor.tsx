@@ -12,6 +12,7 @@ import {
 import { useBlocker } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import type { ShortcutOverrideRemoval } from "../../lib/shortcuts";
 import {
   bindingProblem,
   type CommandId,
@@ -22,10 +23,11 @@ import {
   effectiveBindings,
   eventStroke,
   formatBinding,
+  isMac,
+  missingValue,
   validateBindings,
-} from "../../lib/shortcuts/core";
-import type { ShortcutOverrideRemoval } from "../../lib/shortcuts/storage";
-import { isMac, useShortcuts } from "./provider";
+} from "../../lib/shortcuts";
+import { useShortcuts } from "./hooks/use-shortcuts";
 import "./editor.css";
 
 const presets = [
@@ -36,6 +38,30 @@ const presets = [
 const clone = (config: Config): Config => structuredClone(config);
 const displayBinding = (binding: string) => formatBinding(binding, isMac());
 const commandTitle = (id: CommandId) => catalog.find((command) => command.id === id)?.title ?? id;
+
+function sameConfig(left: Config, right: Config): boolean {
+  if (
+    left.version !== right.version ||
+    left.preset !== right.preset ||
+    left.singleKeys !== right.singleKeys
+  ) {
+    return false;
+  }
+  return presets.every(({ id }) => {
+    const entries = Object.entries(left.overrides[id]);
+    const rightOverrides = right.overrides[id];
+    return (
+      entries.length === Object.keys(rightOverrides).length &&
+      entries.every(([command, bindings]) => {
+        const other = rightOverrides[command as CommandId];
+        return (
+          other?.length === bindings.length &&
+          bindings.every((binding, index) => binding === other[index])
+        );
+      })
+    );
+  });
+}
 
 export function ShortcutEditor() {
   const shortcuts = useShortcuts();
@@ -52,8 +78,8 @@ export function ShortcutEditor() {
   const [noticeError, setNoticeError] = useState(false);
   const removals = useRef(new Map<string, ShortcutOverrideRemoval>());
   const recorder = useRef<HTMLDivElement>(null);
-  const dirty = JSON.stringify(draft) !== JSON.stringify(baseline);
-  if (!dirty && JSON.stringify(baseline) !== JSON.stringify(shortcuts.config)) {
+  const dirty = !sameConfig(draft, baseline);
+  if (!dirty && !sameConfig(baseline, shortcuts.config)) {
     // Nothing here is changed, so an edit taken in from outside becomes the starting point.
     setDraft(clone(shortcuts.config));
     setBaseline(clone(shortcuts.config));
@@ -150,7 +176,7 @@ export function ShortcutEditor() {
       if (event.isComposing || event.repeat) {
         return;
       }
-      const stroke = eventStroke(event, /Mac|iPhone|iPad/.test(navigator.platform));
+      const stroke = eventStroke(event, isMac());
       if (stroke) {
         setStrokes((previous) => (previous.length < 4 ? [...previous, stroke] : previous));
       }
@@ -517,8 +543,4 @@ export function ShortcutEditor() {
       </div>
     </div>
   );
-}
-
-function missingValue(): never {
-  throw new Error("Required value is missing; internal invariant violated.");
 }

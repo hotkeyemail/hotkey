@@ -62,6 +62,8 @@ shortcut_commands! {
     GoDrafts = "goDrafts",
     GoTrash = "goTrash",
     GoSpam = "goSpam",
+    /// Opens the Remind Me list of reminded conversations across accounts.
+    GoReminders = "goReminders",
     /// Moves to the next connected account, wrapping after the last.
     SwitchAccount = "switchAccount",
     /// Shows the mail of every account together.
@@ -96,6 +98,8 @@ shortcut_commands! {
     Trash = "trash",
     /// Reports the selected message as spam, or, in Spam, marks it as not spam.
     Spam = "spam",
+    /// Opens the reminder picker for the open conversation.
+    Remind = "remind",
     ToggleRead = "toggleRead",
     MarkRead = "markRead",
     MarkUnread = "markUnread",

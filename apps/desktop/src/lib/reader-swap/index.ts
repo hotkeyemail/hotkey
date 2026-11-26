@@ -5,7 +5,15 @@
  * a selection that is not built yet is previewed from the list's own data.
  */
 export { type Arrival, chosen, type StepDirection } from "./arrival";
-export { type ReaderTarget, readerTarget } from "./layers";
+export {
+  advance,
+  commitReady,
+  heldConversations,
+  noReader,
+  previewing,
+  type ReaderTarget,
+  readerTarget,
+} from "./layers";
 export { neighbourhood } from "./neighbourhood";
 export { isThreadReady, type MessageReadiness } from "./readiness";
-export { useReaderLayers } from "./use-reader-layers";
+export { NEIGHBOUR_SETTLE_MS, SETTLE_MS, SWAP_CAP_MS } from "./timing";

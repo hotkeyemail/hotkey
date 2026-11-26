@@ -1,7 +1,8 @@
 import { Button, Dialog } from "@hotkey/ui";
 import { useRef } from "react";
 import type { Account } from "../../lib/tauri/generated/bindings";
-import { AccountIdentityFields, useAccountIdentity } from "./identity-fields";
+import { useAccountIdentity } from "./hooks/use-account-identity";
+import { AccountIdentityFields } from "./identity-fields";
 
 type IdentityDialogProps = {
   account: Account;

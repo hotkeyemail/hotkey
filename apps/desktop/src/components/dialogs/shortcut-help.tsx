@@ -1,5 +1,5 @@
-import { catalog } from "../../lib/shortcuts/core";
-import { useShortcuts } from "../shortcuts/provider";
+import { catalog } from "../../lib/shortcuts";
+import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
 
 export function ShortcutHelp() {
   const shortcuts = useShortcuts();

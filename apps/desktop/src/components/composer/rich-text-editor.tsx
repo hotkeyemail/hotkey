@@ -6,7 +6,7 @@ import { BubbleMenu } from "@tiptap/react/menus";
 import StarterKit from "@tiptap/starter-kit";
 import { useCallback, useRef, useState } from "react";
 import type { CommandId } from "../../lib/shortcuts/core";
-import { useShortcuts } from "../shortcuts/provider";
+import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
 import { ComposerBlockMenu } from "./block-menu";
 import { ComposerLinkIcon } from "./composer-icons";
 import { bodyText, literalDocument } from "./helpers/body-text";

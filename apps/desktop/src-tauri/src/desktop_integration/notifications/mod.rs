@@ -89,6 +89,7 @@ impl NotificationSink for NativeSink {
 #[derive(Default)]
 struct Claim {
     arrivals: Vec<Arrivals>,
+    reminders: Vec<(hotkey_engine::AccountId, u32)>,
     /// A mailbox could not be read, so a later cycle must look again.
     failed: bool,
 }
@@ -116,6 +117,13 @@ impl CycleSource for EngineSource {
                     alerts,
                 }),
                 Ok(None) => {}
+                Err(_) => claim.failed = true,
+            }
+        }
+        let now = now_milliseconds();
+        for account in engine.accounts() {
+            match engine.claim_due_reminder_alerts(account.id, now).await {
+                Ok(count) => claim.reminders.push((account.id, count)),
                 Err(_) => claim.failed = true,
             }
         }
@@ -156,7 +164,7 @@ async fn run_cycle(
     // The claim is already consumed, so mail that would break the interval is dropped like
     // any other consumed hint.
     let alert = within_interval(
-        Alert::for_arrivals(&claim.arrivals),
+        Alert::for_claim(&claim.arrivals, &claim.reminders),
         *last_alert,
         Instant::now(),
     );
@@ -401,6 +409,7 @@ mod tests {
                     },
                 },
             }],
+            reminders: Vec::new(),
             failed: false,
         }
     }
@@ -498,6 +507,84 @@ mod tests {
         assert_eq!(
             integration.problem(),
             Some(NotificationProblem::PreparationFailed)
+        );
+    }
+    struct OnlyReminders;
+    impl CycleSource for OnlyReminders {
+        fn enabled(&self) -> bool {
+            true
+        }
+        async fn claim(&self, _: i64) -> Claim {
+            Claim {
+                reminders: vec![(hotkey_engine::AccountId(1), 2)],
+                ..Claim::default()
+            }
+        }
+    }
+    #[test]
+    fn due_reminders_alone_produce_one_counted_alert() {
+        let sink = FakeSink {
+            calls: Cell::new(0),
+            fail: false,
+        };
+        let integration = DesktopIntegration::new();
+        let mut last_alert = None;
+        tauri::async_runtime::block_on(run_cycle(
+            &OnlyReminders,
+            &sink,
+            &integration,
+            &mut last_alert,
+            0,
+        ));
+        assert_eq!(sink.calls.get(), 1);
+        assert!(last_alert.is_some());
+    }
+    struct CapturingSink {
+        shown: std::cell::RefCell<Vec<Alert>>,
+    }
+    impl NotificationSink for CapturingSink {
+        fn reserve(&self) -> bool {
+            true
+        }
+        fn release(&self) {}
+        fn show(&self, alert: &Alert) -> Result<(), NotificationProblem> {
+            self.shown.borrow_mut().push(alert.clone());
+            Ok(())
+        }
+    }
+    struct MailAndReminders;
+    impl CycleSource for MailAndReminders {
+        fn enabled(&self) -> bool {
+            true
+        }
+        async fn claim(&self, _: i64) -> Claim {
+            Claim {
+                reminders: vec![(hotkey_engine::AccountId(1), 1)],
+                ..one_arrival()
+            }
+        }
+    }
+    #[test]
+    fn a_due_reminder_is_delivered_in_every_cycle_that_also_brings_mail() {
+        let sink = CapturingSink {
+            shown: std::cell::RefCell::new(Vec::new()),
+        };
+        let integration = DesktopIntegration::new();
+        for _ in 0..3 {
+            tauri::async_runtime::block_on(run_cycle(
+                &MailAndReminders,
+                &sink,
+                &integration,
+                &mut None,
+                0,
+            ));
+        }
+        let shown = sink.shown.borrow();
+        assert_eq!(shown.len(), 3);
+        assert!(
+            shown
+                .iter()
+                .all(|alert| alert.body == "1 new message · 1 reminder due")
         );
     }
     /// Alerts are off when a cycle begins and on again by the time its claim returns.

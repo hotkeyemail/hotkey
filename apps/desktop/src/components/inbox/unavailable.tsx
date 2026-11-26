@@ -3,7 +3,7 @@ import { ErrorIcon } from "@hotkey/ui/icons";
 import { Link, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import { describeTransportError } from "../../lib/error";
-import { RouteState } from "../route-state";
+import { RouteState } from "../shell/route-state";
 
 /**
  * Shown in place of the mailbox when the account's local mail could not be opened. The

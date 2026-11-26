@@ -1,10 +1,4 @@
-import {
-  type QueryClient,
-  queryOptions,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import { describeCommandError } from "../error";
 import { mailKeys } from "../mail";
 import { type AttachmentSummary, commands } from "../tauri/generated/bindings";
@@ -53,80 +47,13 @@ export function draftAttachmentsQuery(accountId: number, draftId: string | null)
   });
 }
 
-function reloadAttachments(queryClient: QueryClient, accountId: number): Promise<void> {
+export function reloadAttachments(queryClient: QueryClient, accountId: number): Promise<void> {
   return queryClient.invalidateQueries({ queryKey: attachmentsKey(accountId) });
 }
 
-type AttachmentRequest = { accountId: number; attachmentId: string };
+export type AttachmentRequest = { accountId: number; attachmentId: string };
 
-/** Downloads, opens and keeps a received attachment. Each reloads the account's list. */
-export function useAttachmentActions() {
-  const queryClient = useQueryClient();
-  const settled = (_data: unknown, _error: Error | null, { accountId }: { accountId: number }) =>
-    reloadAttachments(queryClient, accountId);
-  const download = useMutation({
-    mutationFn: ({ accountId, attachmentId }: AttachmentRequest) =>
-      readCommand(commands.downloadAttachment(accountId, attachmentId), describeCommandError),
-    // Also after a failure: the file may have been stored before the transport failed.
-    onSettled: settled,
-  });
-  const open = useMutation({
-    mutationFn: ({ accountId, attachmentId }: AttachmentRequest) =>
-      readCommand(commands.openAttachment(accountId, attachmentId), describeCommandError),
-    onSettled: settled,
-  });
-  const keepOffline = useMutation({
-    mutationFn: ({ accountId, attachmentId, keep }: AttachmentRequest & { keep: boolean }) =>
-      readCommand(
-        commands.keepAttachmentOffline(accountId, attachmentId, keep),
-        describeCommandError,
-      ),
-    onSettled: settled,
-  });
-  return { download, open, keepOffline };
-}
-
-type AddRequest = { accountId: number; draftId: string; file: File };
-
-/** Attaches a file to a stored draft, and removes one. Each reloads the account's list. */
-export function useDraftAttachmentActions() {
-  const queryClient = useQueryClient();
-  const add = useMutation({
-    mutationFn: async ({ accountId, draftId, file }: AddRequest) => {
-      if (file.size > MAX_ATTACHED_FILE_BYTES) {
-        throw new FileTooLargeError(file.name);
-      }
-      return readCommand(
-        commands.addDraftAttachment({
-          accountId,
-          draftId,
-          fileName: file.name,
-          contentType: file.type,
-          data: await readAsBase64(file),
-        }),
-        describeCommandError,
-      );
-    },
-    onSettled: (_data, _error, { accountId }) => reloadAttachments(queryClient, accountId),
-  });
-  const remove = useMutation({
-    mutationFn: ({
-      accountId,
-      draftId,
-      attachmentId,
-    }: {
-      accountId: number;
-      draftId: string;
-      attachmentId: string;
-    }) =>
-      readCommand(
-        commands.removeDraftAttachment(accountId, draftId, attachmentId),
-        describeCommandError,
-      ),
-    onSettled: (_data, _error, { accountId }) => reloadAttachments(queryClient, accountId),
-  });
-  return { add, remove };
-}
+export type AddRequest = { accountId: number; draftId: string; file: File };
 
 /** A file the interface will not read because Rust would refuse it. */
 export class FileTooLargeError extends Error {
@@ -173,9 +100,4 @@ export function attachmentStateLabel(attachment: AttachmentSummary): string {
     return "Downloaded";
   }
   return attachment.availableOffline ? "Available offline" : "Not downloaded";
-}
-
-/** The attachments of an open message; waits until `enabled` (its body has downloaded). */
-export function useMessageAttachments(accountId: number, messageId: number, enabled: boolean) {
-  return useQuery({ ...messageAttachmentsQuery(accountId, messageId), enabled });
 }

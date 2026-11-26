@@ -14,6 +14,7 @@ import {
   ChevronLeftIcon,
   ChevronUpIcon,
   CircleIcon,
+  ClockIcon,
   CloseIcon,
   CloudOffIcon,
   DraftIcon,
@@ -37,25 +38,22 @@ import {
   TrashIcon,
   UserRoundIcon,
 } from "@hotkey/ui/icons";
-import { useQueries } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { type ComponentType, useState, useSyncExternalStore } from "react";
-import { type FolderEntry, folderEntries } from "../../lib/folders";
-import { searchBy } from "../../lib/fuzzy";
-import { useAccounts } from "../../lib/mail";
-import { mailboxesQuery } from "../../lib/mailboxes";
-import { useDebugBuild } from "../../lib/preferences";
 import {
   type ActionId,
   accountCommandIds,
   accountNumberOf,
   actionCatalog,
   type CommandId,
-} from "../../lib/shortcuts/core";
-import { rankItems } from "../../lib/shortcuts/palette";
-import { useShortcuts } from "../shortcuts/provider";
+  rankItems,
+} from "../../lib/shortcuts";
+import { useAccounts } from "../accounts/hooks/use-accounts";
+import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
+import { useDebugBuild } from "../shell/hooks/use-debug-build";
+import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
 import { folderLook, iconStyle } from "../sidebar/folder-icons";
-import { useUiPreferences } from "../ui-preferences";
+import { useFolderResults } from "./hooks/use-folder-results";
 
 // Exhaustive so new actions must choose a recognizable icon instead of a fallback.
 const actionIcons: Record<ActionId, ComponentType<IconProps>> = {
@@ -73,6 +71,7 @@ const actionIcons: Record<ActionId, ComponentType<IconProps>> = {
   goDrafts: DraftIcon,
   goTrash: TrashIcon,
   goSpam: SpamIcon,
+  goReminders: ClockIcon,
   switchAccount: UserRoundIcon,
   moveToFolder: FolderIcon,
   showAllAccounts: UserRoundIcon,
@@ -101,6 +100,7 @@ const actionIcons: Record<ActionId, ComponentType<IconProps>> = {
   archive: ArchiveIcon,
   trash: TrashIcon,
   spam: SpamIcon,
+  remind: ClockIcon,
   toggleRead: CircleIcon,
   markRead: CheckIcon,
   markUnread: CircleIcon,
@@ -122,28 +122,6 @@ const actionIcons: Record<ActionId, ComponentType<IconProps>> = {
   indentListItem: PencilIcon,
   outdentListItem: PencilIcon,
 };
-
-/** The most folders the palette lists at once; typing narrows them. */
-const MAX_FOLDER_RESULTS = 8;
-
-/**
- * The folders of every account that match what was typed, best first. Nothing is listed before
- * typing, so the commands stay the first thing the palette shows.
- */
-function useFolderResults(query: string): (FolderEntry & { accountLabel: string | undefined })[] {
-  const { accounts } = useAccounts();
-  const lists = useQueries({ queries: accounts.map((account) => mailboxesQuery(account.id)) });
-  if (query.trim() === "") {
-    return [];
-  }
-  const entries = accounts.flatMap((account, index) =>
-    folderEntries(account.id, lists[index]?.data ?? []).map((entry) => ({
-      ...entry,
-      accountLabel: accounts.length > 1 ? account.appearance.name : undefined,
-    })),
-  );
-  return searchBy(entries, query, (entry) => entry.title).slice(0, MAX_FOLDER_RESULTS);
-}
 
 export function CommandMenu() {
   const shortcuts = useShortcuts();

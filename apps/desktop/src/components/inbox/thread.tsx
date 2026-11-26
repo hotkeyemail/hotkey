@@ -1,16 +1,17 @@
 import { Button } from "@hotkey/ui";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { draftFromMailto } from "../../lib/composer";
 import { expansionFor, threadQuery } from "../../lib/conversations";
-import { useOpenLink } from "../../lib/desktop-integration";
 import { describeError } from "../../lib/error";
-import { useRequestMessageBody } from "../../lib/mail";
 import type { EmailAddress, MessageDetail } from "../../lib/tauri/generated/bindings";
-import { useComposerControls } from "../composer/provider";
-import { useUiPreferences } from "../ui-preferences";
+import { useComposerControls } from "../composer/hooks/use-composer-controls";
+import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 import { MessageAttachments } from "./attachments";
 import { EmailHtml } from "./email-html";
+import { useOpenLink } from "./hooks/use-open-link";
+import { useRequestMessageBody } from "./hooks/use-request-message-body";
+import { useThreadReady } from "./hooks/use-thread-ready";
 import {
   bodyPreview,
   messageTime,
@@ -19,7 +20,6 @@ import {
   senderName,
 } from "./presentation";
 import { SenderAvatar } from "./sender-avatar";
-import { useThreadReady } from "./use-thread-ready";
 
 type ThreadViewProps = {
   accountId: number;
@@ -40,14 +40,10 @@ export function ThreadView({ accountId, threadId, subject, onReady }: ThreadView
   const thread = useQuery(threadQuery(accountId, threadId));
   const messages = thread.data ?? noMessages;
   const [choices, setChoices] = useState<ReadonlyMap<number, boolean>>(new Map());
-  // Decided during render so the first paint is already right; kept in state so that a message
-  // marked read a moment later does not collapse under the reader.
   const expansion = expansionFor(choices, messages);
-  useEffect(() => {
-    if (expansion !== choices) {
-      setChoices(expansion);
-    }
-  }, [expansion, choices]);
+  if (expansion !== choices) {
+    setChoices(expansion);
+  }
 
   const setFrameReady = useThreadReady({
     accountId,
@@ -179,11 +175,8 @@ function MessageBody({
   onFrameReadyChange: (ready: boolean) => void;
 }) {
   const { stored } = useUiPreferences();
-  const requestBody = useRequestMessageBody();
-  const requestedBody = useRef(false);
   const bodyMissing = !message.bodyComplete;
-  const { mutate: requestBodyDownload } = requestBody;
-  const messageId = message.id;
+  const requestBody = useRequestMessageBody(accountId, message.id, bodyMissing);
   const { startMessage } = useComposerControls();
   const openLink = useOpenLink();
   const [linkProblem, setLinkProblem] = useState<string | null>(null);
@@ -198,14 +191,6 @@ function MessageBody({
     }
     openLink.mutate(href, { onError: (error) => setLinkProblem(describeError(error)) });
   }
-
-  useEffect(() => {
-    if (!bodyMissing || requestedBody.current) {
-      return;
-    }
-    requestedBody.current = true;
-    requestBodyDownload({ accountId, messageId });
-  }, [accountId, bodyMissing, messageId, requestBodyDownload]);
 
   return (
     <div className="email-body" data-selectable>
@@ -230,8 +215,8 @@ function MessageBody({
           <p>This message's body has not downloaded yet.</p>
           <Button
             variant="outline"
-            disabled={requestBody.isPending}
-            onClick={() => requestBodyDownload({ accountId, messageId })}
+            disabled={requestBody.isFetching}
+            onClick={() => void requestBody.refetch()}
           >
             Retry download
           </Button>

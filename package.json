@@ -18,6 +18,8 @@
     "lint:fix": "biome check --write --error-on-warnings .",
     "test:frontend": "bun run --cwd apps/desktop test:frontend",
     "release:check": "bun scripts/release/check.ts",
+    "release:changelog-check": "bun scripts/release/changelog-check.ts",
+    "release:preview": "bun scripts/release/preview.ts",
     "release:bump": "bun scripts/release/bump.ts",
     "test:release": "bun test scripts/release",
     "stalwart:start": "bun scripts/stalwart/cli.ts start",
@@ -33,5 +35,5 @@
     "apps/*",
     "packages/*"
   ],
-  "version": "0.1.18"
+  "version": "0.1.21"
 }

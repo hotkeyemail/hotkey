@@ -103,6 +103,13 @@ export const catalog: Command[] = [
   { id: "goTrash", title: "Go to trash", contexts: ["global"], repeat: false },
   { id: "goSpam", title: "Go to spam", aliases: ["junk"], contexts: ["global"], repeat: false },
   {
+    id: "goReminders",
+    title: "Go to Remind Me",
+    aliases: ["reminders", "snoozed", "later"],
+    contexts: ["global"],
+    repeat: false,
+  },
+  {
     id: "switchAccount",
     title: "Switch account",
     aliases: ["next account"],
@@ -173,6 +180,13 @@ export const catalog: Command[] = [
     id: "spam",
     title: "Report spam or not spam",
     aliases: ["junk", "not spam"],
+    contexts: ["inbox"],
+    repeat: false,
+  },
+  {
+    id: "remind",
+    title: "Remind me",
+    aliases: ["remind later", "snooze", "later"],
     contexts: ["inbox"],
     repeat: false,
   },
@@ -303,6 +317,7 @@ export const presetBindings: Record<Preset, Partial<Record<CommandId, string[]>>
     goDrafts: ["g d"],
     goTrash: ["g #"],
     goSpam: ["g !"],
+    goReminders: ["g h"],
     moveToFolder: ["v"],
     search: ["/"],
     next: ["j", "ArrowDown"],
@@ -315,6 +330,7 @@ export const presetBindings: Record<Preset, Partial<Record<CommandId, string[]>>
     trash: ["#"],
     spam: ["!"],
     toggleRead: ["u"],
+    remind: ["h"],
     undo: ["z"],
     dismissToast: ["d"],
   },
@@ -642,6 +658,8 @@ export function eventStroke(event: KeyEvent, mac: boolean): string | null {
   const stroke = parts.join("+");
   return validStroke(stroke) ? stroke : null;
 }
+export const isMac = () => /Mac|iPhone|iPad/.test(navigator.platform);
+
 export function formatBinding(binding: string, mac = true): string {
   const labels: Record<string, string> = {
     Mod: mac ? "⌘" : "Ctrl",
@@ -766,6 +784,6 @@ export class Resolver {
   }
 }
 
-function missingValue(): never {
+export function missingValue(): never {
   throw new Error("Required value is missing; internal invariant violated.");
 }

@@ -2,7 +2,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@hotkey/ui";
 import { Link } from "@tanstack/react-router";
 import { summarizeStandings } from "../../lib/account-standing";
 import type { Account } from "../../lib/tauri/generated/bindings";
-import { useAccountStandings } from "./use-standings";
+import { useAccountStandings } from "./hooks/use-standings";
 
 export function SidebarStatusLine({ accounts }: { accounts: Account[] }) {
   const standings = useAccountStandings(accounts);

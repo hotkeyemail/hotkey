@@ -2,15 +2,12 @@ import { Button } from "@hotkey/ui";
 import { CloseIcon, DraftIcon } from "@hotkey/ui/icons";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useRef, useState } from "react";
-import {
-  draftAttachmentsQuery,
-  formatBytes,
-  useDraftAttachmentActions,
-} from "../../lib/attachments";
+import { draftAttachmentsQuery, formatBytes } from "../../lib/attachments";
 import type { ComposerSnapshot } from "../../lib/composer";
 import { describeError } from "../../lib/error";
 import { ComposerPaperclipIcon } from "./composer-icons";
-import { useComposerControls } from "./provider";
+import { useComposerControls } from "./hooks/use-composer-controls";
+import { useDraftAttachmentActions } from "./hooks/use-draft-attachment-actions";
 
 type ComposerAttachmentsProps = {
   composer: ComposerSnapshot;

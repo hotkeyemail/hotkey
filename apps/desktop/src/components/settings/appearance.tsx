@@ -1,13 +1,12 @@
 import { Toggle } from "@hotkey/ui";
 import {
   CheckIcon as Check,
-  MonitorIcon as Monitor,
-  MoonIcon as Moon,
   PaletteIcon as Palette,
   SettingsIcon as Settings,
-  SunIcon as Sun,
 } from "@hotkey/ui/icons";
-import { useUiPreferences } from "../ui-preferences";
+import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
+
+import { ThemePreview, themeOptions } from "../preferences/theme-preview";
 
 export function AppearanceSettings() {
   const app = useUiPreferences();
@@ -20,13 +19,7 @@ export function AppearanceSettings() {
         </h3>
         <p className="group-description">Choose the light you work in.</p>
         <div className="theme-options">
-          {(
-            [
-              { id: "light", label: "Light", icon: Sun },
-              { id: "dark", label: "Dark", icon: Moon },
-              { id: "system", label: "System", icon: Monitor },
-            ] as const
-          ).map((theme) => (
+          {themeOptions.map((theme) => (
             <button
               type="button"
               key={theme.id}
@@ -34,18 +27,7 @@ export function AppearanceSettings() {
               className={`theme-option ${theme.id} ${app.theme === theme.id ? "chosen" : ""}`}
               onClick={() => app.setTheme(theme.id)}
             >
-              <div className="theme-preview">
-                <div />
-                <section>
-                  <i />
-                  <i />
-                  <i />
-                </section>
-                <article>
-                  <i />
-                  <i />
-                </article>
-              </div>
+              <ThemePreview />
               <span>
                 <theme.icon size={14} />
                 {theme.label}

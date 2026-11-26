@@ -13,12 +13,12 @@ import {
   folderNameProblem,
   MAX_FOLDER_NAME_LENGTH,
   renamedFolders,
-  useCreateFolder,
-  useRenameFolderTree,
 } from "../../lib/folder-actions";
 import type { FolderNode } from "../../lib/folders";
 import type { Account } from "../../lib/tauri/generated/bindings";
-import { AccountMark } from "../account-mark";
+import { AccountMark } from "../shell/account-mark";
+import { useCreateFolder } from "./hooks/use-create-folder";
+import { useRenameFolderTree } from "./hooks/use-rename-folder-tree";
 
 type FolderNameDialogProps =
   | {

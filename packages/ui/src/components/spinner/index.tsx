@@ -1,5 +1,5 @@
 import { cva, type VariantProps } from "class-variance-authority";
-import { useEffect, useState } from "react";
+import type { CSSProperties } from "react";
 import { cn } from "../../lib";
 
 const spinnerVariants = cva(
@@ -41,35 +41,21 @@ function Spinner({
   ...props
 }: React.ComponentProps<"span"> &
   VariantProps<typeof spinnerVariants> & {
-    variant?:
-      | "dot"
-      | "dots"
-      | "block"
-      | "vertical"
-      | "horizontal"
-      | "arrow"
-      | "cross"
-      | "triangle"
-      | "square"
-      | "clock"
-      | "circle";
+    variant?: keyof typeof SEQUENCES;
   }) {
-  const indexLength = SEQUENCES[variant].length;
-  const [index, setIndex] = useState(0);
-
-  useEffect(() => {
-    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const timer = window.setInterval(() => {
-      if (!media.matches && document.documentElement.dataset.motion !== "off") {
-        setIndex((previous) => (previous + 1) % indexLength);
-      }
-    }, 100);
-    return () => window.clearInterval(timer);
-  }, [indexLength]);
+  const frames = SEQUENCES[variant];
+  const strip = frames.join("\n");
 
   return (
     <span data-slot="spinner" className={cn(spinnerVariants({ size, className }))} {...props}>
-      {SEQUENCES[variant][index % indexLength]}
+      <span className="ui-spinner-window" aria-hidden="true">
+        <span
+          className="ui-spinner-frames"
+          style={{ "--spinner-frame-count": frames.length } as CSSProperties}
+        >
+          {strip}
+        </span>
+      </span>
     </span>
   );
 }

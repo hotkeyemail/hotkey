@@ -1,15 +1,13 @@
 import { Button, Toggle } from "@hotkey/ui";
 import { BellIcon as Bell, MonitorIcon as Monitor } from "@hotkey/ui/icons";
 import { useQuery } from "@tanstack/react-query";
-import {
-  desktopSettingsQuery,
-  useLaunchAtLogin,
-  useOpenNotificationSettings,
-  useSendTestNotification,
-} from "../../lib/desktop-integration";
+import { desktopSettingsQuery } from "../../lib/desktop-integration";
 import { describeError } from "../../lib/error";
 import type { DesktopSettings_Serialize as DesktopSettings } from "../../lib/tauri/generated/bindings";
-import { useUiPreferences } from "../ui-preferences";
+import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
+import { useLaunchAtLogin } from "./hooks/use-launch-at-login";
+import { useOpenNotificationSettings } from "./hooks/use-open-notification-settings";
+import { useSendTestNotification } from "./hooks/use-send-test-notification";
 
 const notificationProblemText = {
   queueUnavailable: "New mail alerts could not read a local mailbox. Hotkey will check again.",

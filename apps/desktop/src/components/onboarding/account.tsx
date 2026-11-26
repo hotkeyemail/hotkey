@@ -9,14 +9,9 @@ import {
 } from "@hotkey/ui/icons";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { type RefObject, useEffect, useReducer, useRef, useState } from "react";
+import { type KeyboardEvent, useReducer, useRef, useState } from "react";
 import { describeError } from "../../lib/error";
-import {
-  accountsQuery,
-  cancelConnectAccount,
-  useAccounts,
-  useConnectAccount,
-} from "../../lib/mail";
+import { accountsQuery, cancelConnectAccount } from "../../lib/mail";
 import {
   findSignInProvider,
   initialSignInState,
@@ -28,9 +23,11 @@ import {
   signInProviders,
   signInReducer,
 } from "../../lib/onboarding";
+import { useAccounts } from "../accounts/hooks/use-accounts";
+import { useConnectAccount } from "../accounts/hooks/use-connect-account";
+import { useChooserKeys } from "./hooks/use-chooser-keys";
 import { NameAccountStep } from "./name-account";
 import { StepFrame } from "./step-frame";
-import { useAutofocus } from "./use-autofocus";
 
 const accountNextStep = nextStep("account");
 
@@ -165,43 +162,32 @@ function primaryActionFor(
 
 const arrowKeySteps: Record<string, number> = { ArrowDown: 1, ArrowUp: -1 };
 
-/** Up and Down move focus between the enabled buttons inside `list`, wrapping at either end. */
-function useArrowKeyFocus(list: RefObject<HTMLElement | null>) {
-  useEffect(() => {
-    const container = list.current;
-    if (!container) {
-      return;
-    }
-    const handleKeyDown = (event: KeyboardEvent) => {
-      const step = arrowKeySteps[event.key];
-      if (step === undefined) {
-        return;
-      }
-      const buttons = [...container.querySelectorAll("button:not(:disabled)")];
-      const focusedIndex = buttons.findIndex((button) => button.matches(":focus"));
-      const nextIndex = (focusedIndex + step + buttons.length) % buttons.length;
-      event.preventDefault();
-      const nextButton = buttons[nextIndex];
-      if (nextButton instanceof HTMLElement) {
-        nextButton.focus();
-      }
-    };
-    container.addEventListener("keydown", handleKeyDown);
-    return () => container.removeEventListener("keydown", handleKeyDown);
-  }, [list]);
+function focusFirstProvider(button: HTMLButtonElement | null) {
+  button?.focus();
+}
+
+function moveProviderFocus(event: KeyboardEvent<HTMLUListElement>) {
+  const step = arrowKeySteps[event.key];
+  if (step === undefined) {
+    return;
+  }
+  const buttons = [
+    ...event.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"),
+  ];
+  const focusedIndex = buttons.findIndex((button) => button.matches(":focus"));
+  const nextIndex = (focusedIndex + step + buttons.length) % buttons.length;
+  event.preventDefault();
+  buttons[nextIndex]?.focus();
 }
 
 function ProviderList({ onSelect }: { onSelect: (provider: SignInProviderId) => void }) {
-  const firstProviderRef = useAutofocus<HTMLButtonElement>();
-  const listRef = useRef<HTMLUListElement>(null);
-  useArrowKeyFocus(listRef);
   return (
-    <ul ref={listRef} className="onboarding-providers" aria-label="Email providers">
+    <ul onKeyDown={moveProviderFocus} className="onboarding-providers" aria-label="Email providers">
       {signInProviders.map((provider, index) => (
         <li key={provider.id}>
           <button
             type="button"
-            ref={index === 0 ? firstProviderRef : undefined}
+            ref={index === 0 ? focusFirstProvider : undefined}
             className="onboarding-provider"
             disabled={!provider.available}
             onClick={() => onSelect(provider.id)}
@@ -274,29 +260,4 @@ function ConnectedSummary({ provider }: { provider: SignInProvider }) {
       </div>
     </div>
   );
-}
-
-/** Number keys pick a provider while the list is showing. */
-function useChooserKeys(state: SignInState, selectProvider: (provider: SignInProviderId) => void) {
-  // The latest handler, so the listener below never calls one from an old render.
-  const selectRef = useRef(selectProvider);
-  selectRef.current = selectProvider;
-
-  useEffect(() => {
-    if (state.phase !== "choosing") {
-      return;
-    }
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) {
-        return;
-      }
-      const provider = signInProviders[Number(event.key) - 1];
-      if (provider?.available) {
-        event.preventDefault();
-        selectRef.current(provider.id);
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [state.phase]);
 }

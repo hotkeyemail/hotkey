@@ -1,99 +1,30 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
-import {
-  createContext,
-  type ReactNode,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
-import { resolveScope } from "../../lib/account-scope";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { resolveScope, resolveViewAccount } from "../../lib/account-scope";
 import {
   COMPOSER_UNSAVED_MESSAGE,
   type ComposerSnapshot,
   DraftSaver,
   EMPTY_DRAFT,
 } from "../../lib/composer";
-import {
-  getDraft,
-  observeQuitRequests,
-  reloadDrafts,
-  saveDraft,
-  useDiscardDraft,
-} from "../../lib/drafts";
+import { getDraft, observeQuitRequests, reloadDrafts, saveDraft } from "../../lib/drafts";
 import { describeError } from "../../lib/error";
-import { useAccounts } from "../../lib/mail";
-import {
-  describeOutgoingError,
-  draftReply,
-  type TakeBackAction,
-  useTakeBack,
-} from "../../lib/outgoing";
-import type {
-  Draft_Serialize,
-  OutgoingMessage,
-  ReplyMode,
-} from "../../lib/tauri/generated/bindings";
+import { describeOutgoingError, draftReply } from "../../lib/outgoing";
+import type { Draft_Serialize } from "../../lib/tauri/generated/bindings";
 import { appToasts } from "../../lib/toasts";
 import { observeUpdateRestart } from "../../lib/updater";
-import { readViewedAccount, resolveAccountId } from "../../lib/viewed-account";
-import { useUiPreferences } from "../ui-preferences";
+import { readViewedAccount } from "../../lib/viewed-account";
+import { useAccounts } from "../accounts/hooks/use-accounts";
+import { useDiscardDraft } from "../drafts/hooks/use-discard-draft";
+import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
+import { type ComposerControls, ControlsContext, StateContext } from "./context";
+import { useTakeBack } from "./hooks/use-take-back";
 
 const appRoute = getRouteApi("/_app");
 
-type ComposerState = {
-  /** The message being written, or `null` when the composer has nothing open. */
-  composer: ComposerSnapshot | null;
-};
-
 /** A message the composer can open: a new one, a reply, or a stored draft. */
 type Start = { accountId: number; draftId: string | null; draft: Draft_Serialize };
-
-/**
- * Operations that start, change or finish a message. They are stable between renders so
- * the inbox and settings do not re-render on every keystroke in the composer.
- *
- * The starting operations resolve with a safe explanation when they could not start,
- * or `null` when the composer is now open.
- */
-type ComposerControls = {
-  /** Opens the composer on the message being written, or a blank one for the viewed account. */
-  startNewMessage: () => void;
-  /** Opens a new message from the viewed account with these fields filled in. */
-  startMessage: (fields: Partial<Draft_Serialize>) => Promise<string | null>;
-  startReply: (accountId: number, messageId: number, mode: ReplyMode) => Promise<string | null>;
-  /** Opens a stored draft in the composer. */
-  openDraft: (accountId: number, draftId: string) => Promise<string | null>;
-  /** Takes a message back from the outgoing queue and opens its restored draft. */
-  takeBack: (
-    accountId: number,
-    outgoingId: string,
-    action: TakeBackAction,
-  ) => Promise<string | null>;
-  edit: (changes: Partial<Draft_Serialize>) => void;
-  /**
-   * Chooses the account that sends the message, moving its stored draft there. Resolves
-   * with a safe explanation when it could not, `null` when the account was changed.
-   */
-  changeSender: (accountId: number) => Promise<string | null>;
-  /** Saves any pending edit now. Resolves `true` once nothing is left unsaved. */
-  saveNow: () => Promise<boolean>;
-  /** Stores the latest text and resolves with the draft to send, or `null` if it was not stored. */
-  prepareToSend: () => Promise<string | null>;
-  /** Saves, then closes the composer. It stays open, showing why, if the save failed. */
-  close: () => Promise<void>;
-  /** Closes the composer and forgets the text, which could not be saved. */
-  closeWithoutSaving: () => void;
-  /** Throws the message away, including its stored draft. Resolves with a failure explanation. */
-  discard: () => Promise<string | null>;
-  /** The message was queued: forget its text and follow its delivery. */
-  completeSend: (queued: OutgoingMessage) => void;
-};
-
-const ControlsContext = createContext<ComposerControls | null>(null);
-const StateContext = createContext<ComposerState | null>(null);
 
 /**
  * Holds the composer's editing buffer for the mail shell and keeps it saved.
@@ -111,19 +42,16 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
   const discardStoredDraft = useDiscardDraft();
   // A new message goes out from the account named in the address, else the one the sidebar is
   // filtered to, else the one viewed last, else the first. The composer's From field changes it.
-  const accountScope = resolveScope(
-    accounts.map((item) => item.id),
-    ui.stored.values.lastViewedAccountId,
-  );
+  const accountIds = accounts.map((account) => account.id);
+  const accountScope = resolveScope(accountIds, ui.stored.values.lastViewedAccountId);
   const namedAccountId = appRoute.useSearch().account;
   const viewedAccountId =
-    resolveAccountId(
-      accounts.map((account) => account.id),
-      accounts.some((account) => account.id === namedAccountId)
+    resolveViewAccount(
+      accountIds,
+      accountScope,
+      namedAccountId !== undefined && accountIds.includes(namedAccountId)
         ? namedAccountId
-        : accountScope.kind === "account"
-          ? accountScope.accountId
-          : undefined,
+        : undefined,
       readViewedAccount(queryClient),
     ) ?? null;
   const [composer, setComposer] = useState<ComposerSnapshot | null>(null);
@@ -141,12 +69,8 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
       observeUpdateRestart(async () => {
         // The modal has stopped new input. Let already submitted edits settle before
         // acknowledging persistence; an uncertain/long-running edit blocks restart.
-        const deadline = Date.now() + 10_000;
-        while (queryClient.isMutating() > 0) {
-          if (Date.now() >= deadline) {
-            return false;
-          }
-          await new Promise((resolve) => setTimeout(resolve, 50));
+        if (!(await waitForMutations(queryClient))) {
+          return false;
         }
         return (await saverRef.current?.flush()) ?? true;
       }),
@@ -362,19 +286,23 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
   );
 }
 
-export function useComposerControls(): ComposerControls {
-  const controls = useContext(ControlsContext);
-  if (!controls) {
-    throw new Error("Composer context is missing");
+function waitForMutations(queryClient: QueryClient): Promise<boolean> {
+  if (queryClient.isMutating() === 0) {
+    return Promise.resolve(true);
   }
-  return controls;
-}
-
-/** The message being written. Re-renders on every edit; use sparingly. */
-export function useComposerState(): ComposerState {
-  const state = useContext(StateContext);
-  if (!state) {
-    throw new Error("Composer context is missing");
-  }
-  return state;
+  const deadline = AbortSignal.timeout(10_000);
+  return new Promise((resolve) => {
+    const timeout = () => finish(false);
+    const unsubscribe = queryClient.getMutationCache().subscribe(() => {
+      if (queryClient.isMutating() === 0) {
+        finish(true);
+      }
+    });
+    function finish(settled: boolean) {
+      deadline.removeEventListener("abort", timeout);
+      unsubscribe();
+      resolve(settled);
+    }
+    deadline.addEventListener("abort", timeout);
+  });
 }

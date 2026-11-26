@@ -1,6 +1,7 @@
 import { SidebarGroup, SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "@hotkey/ui";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { Fragment } from "react";
 import type { AccountScope } from "../../lib/account-scope";
 import {
   type UnifiedRole,
@@ -10,6 +11,7 @@ import {
 } from "../../lib/conversations";
 import { mailboxesQuery, showsUnreadCount } from "../../lib/mailboxes";
 import type { Account, MailboxRole } from "../../lib/tauri/generated/bindings";
+import { SidebarRemindersRow } from "./reminders-row";
 import { type FixedRole, fixedRoles, rows } from "./role-icons";
 import { UnreadCount } from "./unread-count";
 import type { SidebarView } from "./view-state";
@@ -82,19 +84,22 @@ export function SidebarFixedRows({ accounts, scope, view }: FixedRowsProps) {
               unread = unreadCountOf(singleCounts, mailbox?.id);
             }
             return (
-              <SidebarMenuItem key={role}>
-                <SidebarMenuButton render={link} isActive={active}>
-                  <Icon className={role === "trash" ? "system-trash-icon" : undefined} />
-                  <span>{title}</span>
-                  {role !== "drafts" &&
-                    showsUnreadCount(role) &&
-                    (scope.kind === "all" && merged ? (
-                      <MergedUnread role={merged} />
-                    ) : (
-                      <UnreadCount count={unread} />
-                    ))}
-                </SidebarMenuButton>
-              </SidebarMenuItem>
+              <Fragment key={role}>
+                <SidebarMenuItem>
+                  <SidebarMenuButton render={link} isActive={active}>
+                    <Icon className={role === "trash" ? "system-trash-icon" : undefined} />
+                    <span>{title}</span>
+                    {role !== "drafts" &&
+                      showsUnreadCount(role) &&
+                      (scope.kind === "all" && merged ? (
+                        <MergedUnread role={merged} />
+                      ) : (
+                        <UnreadCount count={unread} />
+                      ))}
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+                {role === "inbox" && <SidebarRemindersRow view={view} />}
+              </Fragment>
             );
           })}
         </SidebarMenu>

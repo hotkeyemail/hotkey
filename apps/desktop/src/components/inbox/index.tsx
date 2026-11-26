@@ -1,25 +1,31 @@
 import { Button } from "@hotkey/ui";
-import { keepPreviousData, useQueries, useQuery } from "@tanstack/react-query";
-import { getRouteApi } from "@tanstack/react-router";
-import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { keepPreviousData, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { getRouteApi, useLocation } from "@tanstack/react-router";
+import {
+  type CSSProperties,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { resolveScope } from "../../lib/account-scope";
 import {
   categoryScope,
   type ListEntry,
   type Listing,
   type ListScope,
+  listEntryOf,
   listingFromSearch,
   listingFromUnifiedSearch,
   type OrganizedThreads,
   threadKey,
   type UnifiedRole,
   unifiedScope,
-  useConversationList,
-  useOrganizeThread,
-  useOrganizeThreads,
 } from "../../lib/conversations";
 import { describeCommandError, describeError } from "../../lib/error";
-import { createAndMoveFolder, useCreateFolder } from "../../lib/folder-actions";
+import { createAndMoveFolder } from "../../lib/folder-actions";
 import {
   categoryTitles,
   type FolderCategory,
@@ -42,7 +48,6 @@ import {
   toggleMode,
   unselected,
 } from "../../lib/list-selection";
-import { useAccounts, useOrganizeMessage } from "../../lib/mail";
 import { mailboxesQuery, unifiedTitle, viewTitle } from "../../lib/mailboxes";
 import { motionAllowed } from "../../lib/motion";
 import {
@@ -50,11 +55,17 @@ import {
   beginLastChangeUndo,
   organizeIcon,
   settleUndo,
-  useLastChange,
 } from "../../lib/organize-undo";
 import { type Arrival, chosen, neighbourhood, readerTarget } from "../../lib/reader-swap";
+import {
+  clearReminder,
+  inboxRows,
+  remindersQuery,
+  restoreReminder,
+  setReminder,
+} from "../../lib/reminders";
 import { searchQuery, unifiedSearchQuery } from "../../lib/search";
-import type { CommandId } from "../../lib/shortcuts/core";
+import type { CommandId } from "../../lib/shortcuts";
 import { codeSuggestions, copyCode, threadSignalsQuery } from "../../lib/signals";
 import type {
   Change,
@@ -63,10 +74,20 @@ import type {
   OrganizeThreadOutcome,
   ReplyMode,
 } from "../../lib/tauri/generated/bindings";
-import { useComposerControls } from "../composer/provider";
-import { ResizeHandle } from "../resize-handle";
-import { useShortcuts } from "../shortcuts/provider";
-import { useUiPreferences } from "../ui-preferences";
+import { useAccounts } from "../accounts/hooks/use-accounts";
+import { useComposerControls } from "../composer/hooks/use-composer-controls";
+import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
+import { ResizeHandle } from "../shell/resize-handle";
+import { useShortcutActions } from "../shortcuts/hooks/use-shortcut-actions";
+import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
+import { useCreateFolder } from "../sidebar/hooks/use-create-folder";
+import { useConversationList } from "./hooks/use-conversation-list";
+import { useLastChange } from "./hooks/use-last-change";
+import { useMarkReadOnOpen } from "./hooks/use-mark-read-on-open";
+import { useOrganizeMessage } from "./hooks/use-organize-message";
+import { useOrganizeThread } from "./hooks/use-organize-thread";
+import { useOrganizeThreads } from "./hooks/use-organize-threads";
+import { usePrefetchSenderLogos } from "./hooks/use-prefetch-sender-logos";
 import { clampListWidth, DEFAULT_LIST_WIDTH, MAX_LIST_WIDTH, MIN_LIST_WIDTH } from "./list-width";
 import { Mailbox, type RowModifiers } from "./mailbox";
 import { arrivalAfter, type ListMove, rowAfterMove } from "./presentation";
@@ -74,14 +95,13 @@ import { MessageReader } from "./reader";
 import { scrollRowIntoView } from "./scroll";
 import { SelectionSummary } from "./selection-summary";
 import { MailboxUnavailable } from "./unavailable";
-import { useMarkReadOnOpen } from "./use-mark-read-on-open";
-import { usePrefetchSenderLogos } from "./use-prefetch-sender-logos";
 
 const Route = getRouteApi("/_app/");
 const noMailboxes: Mailbox_Serialize[] = [];
 
 export function InboxRoute() {
   const page = Route.useLoaderData();
+  const alert = useLocation({ select: (location) => location.state.inboxAlert });
   const { setOverlay } = useUiPreferences();
   if (page === null) {
     return (
@@ -106,6 +126,7 @@ export function InboxRoute() {
             ? `category:${page.category}`
             : `${page.accountId}:${page.mailboxId}:${page.folder}`
       }
+      alert={alert}
       accountId={page.accountId}
       mailboxId={page.mailboxId}
       folder={page.folder}
@@ -118,6 +139,7 @@ export function InboxRoute() {
 }
 
 type InboxProps = {
+  alert: { key: string; requestId: string } | undefined;
   /**
    * The account the view is anchored to: the one whose mailboxes name the view. A merged view
    * searches every account instead. Every conversation still acts on its own account.
@@ -158,6 +180,9 @@ function viewedMoveFolder(
   inFolder: boolean,
 ): Folder | false {
   if (unified !== undefined) {
+    if (unified === "reminders") {
+      return "inbox";
+    }
     return unified === "inbox" || unified === "spam" ? unified : false;
   }
   // An inbox category lists the Inbox mail that carries it, so leaving the Inbox leaves it.
@@ -169,6 +194,12 @@ function viewedMoveFolder(
   }
   return mailboxId === undefined ? "inbox" : mailboxId === spamMailboxId && "spam";
 }
+
+const reminderTime = new Intl.DateTimeFormat(undefined, {
+  weekday: "short",
+  hour: "numeric",
+  minute: "2-digit",
+});
 
 const listMoves: ReadonlySet<CommandId> = new Set([
   "listTop",
@@ -184,11 +215,13 @@ const listMoves: ReadonlySet<CommandId> = new Set([
 
 /** A selection that matches no row, for when a requested conversation is not listed. */
 const NO_CONVERSATION = "none";
+const handledAlertRequests = new Set<string>();
 
 /** The next older page is requested when the selection is this close to the loaded end. */
 const LOAD_AHEAD_ROWS = 10;
 
 function Inbox({
+  alert,
   accountId,
   mailboxId,
   folder,
@@ -198,6 +231,7 @@ function Inbox({
   unreadOnly,
 }: InboxProps) {
   const ui = useUiPreferences();
+  const queryClient = useQueryClient();
   const composer = useComposerControls();
   const { accounts } = useAccounts();
   const mailboxes = useQuery(mailboxesQuery(accountId)).data ?? noMailboxes;
@@ -297,28 +331,23 @@ function Inbox({
       setSelection({ key, arrival: chosen, list: collapsed(key), view: viewKey }),
     [viewKey],
   );
-  // A clicked alert names the conversation to show. Once the list has loaded it is selected, or
-  // the person is told it is no longer listed rather than shown an unrelated conversation. The
-  // request is then removed from the address, so a later alert for the same conversation is a
-  // new request and a manual selection is never overridden.
-  const requestedAccount = Route.useSearch({ select: (search) => search.account });
-  const requestedThread = Route.useSearch({ select: (search) => search.thread });
-  useEffect(() => {
-    if (requestedAccount === undefined || requestedThread === undefined || !loadedListing) {
-      return;
+  const [handledAlert, setHandledAlert] = useState<string>();
+  useLayoutEffect(() => {
+    if (handledAlert !== undefined) {
+      handledAlertRequests.add(handledAlert);
     }
-    const requestedKey = threadKey(requestedAccount, requestedThread);
-    if (loadedListing.entries.some((entry) => entry.key === requestedKey)) {
-      setSelectedKey(requestedKey);
-      setActionError("");
-    } else {
-      // Select nothing until the person chooses, so no unrelated conversation is shown or
-      // marked read in its place.
-      setSelectedKey(NO_CONVERSATION);
-      setActionError("That conversation is no longer in the Inbox list.");
-    }
-    void navigate({ search: (previous) => ({ ...previous, thread: undefined }), replace: true });
-  }, [requestedAccount, requestedThread, loadedListing, navigate, setSelectedKey]);
+  }, [handledAlert]);
+  if (
+    alert &&
+    alert.requestId !== handledAlert &&
+    !handledAlertRequests.has(alert.requestId) &&
+    loadedListing
+  ) {
+    const found = loadedListing.entries.some((entry) => entry.key === alert.key);
+    setHandledAlert(alert.requestId);
+    setSelectedKey(found ? alert.key : NO_CONVERSATION);
+    setActionError(found ? "" : "That conversation is no longer in the Inbox list.");
+  }
   const searchRef = useRef<HTMLInputElement>(null);
   // Typing in the search box updates the address, so the view survives
   // a reload and back/forward. Typing replaces the entry instead of adding one per pause.
@@ -331,21 +360,66 @@ function Inbox({
     },
     [navigate],
   );
-  const entries = page.entries;
-  // While an alert's request is waiting for the effect above, derive its outcome here, so the
-  // render before the effect never shows the first row in place of the requested conversation.
-  const requestedKey =
-    loadedListing && requestedAccount !== undefined && requestedThread !== undefined
-      ? threadKey(requestedAccount, requestedThread)
+  const showsReminded =
+    !searching &&
+    !unreadOnly &&
+    category === undefined &&
+    folder === undefined &&
+    mailboxId === undefined &&
+    (unified === undefined || unified === "inbox");
+  const reminders = useQuery({
+    ...remindersQuery,
+    enabled: unified === "reminders" || showsReminded,
+  });
+  const remindedEntries = useMemo(() => {
+    if (!showsReminded) {
+      return [];
+    }
+    const now = Date.now();
+    return (reminders.data?.reminders ?? [])
+      .filter(
+        (reminder) =>
+          Number(reminder.dueAt) <= now &&
+          (unified === "inbox" || reminder.conversation.accountId === accountId),
+      )
+      .map((reminder) => listEntryOf(reminder.conversation));
+  }, [showsReminded, reminders.data, unified, accountId]);
+  const remindedKeys = useMemo(
+    () => new Set(remindedEntries.map((entry) => entry.key)),
+    [remindedEntries],
+  );
+  const dueByKey = useMemo(
+    () =>
+      new Map(
+        (reminders.data?.reminders ?? []).map((reminder) => [
+          threadKey(reminder.conversation.accountId, reminder.conversation.latest.threadId),
+          new Date(Number(reminder.dueAt)),
+        ]),
+      ),
+    [reminders.data],
+  );
+  const dueFor =
+    unified === "reminders" || remindedKeys.size > 0
+      ? (entry: ListEntry) =>
+          unified === "reminders" || remindedKeys.has(entry.key)
+            ? dueByKey.get(entry.key)
+            : undefined
       : undefined;
-  let shownKey = selectedKey;
-  if (requestedKey !== undefined) {
-    shownKey = entries.some((entry) => entry.key === requestedKey) ? requestedKey : NO_CONVERSATION;
-  }
+  const [openedEntry, setOpenedEntry] = useState<ListEntry | null>(null);
+  const entries = useMemo(
+    () =>
+      inboxRows(
+        remindedEntries,
+        searching || unreadOnly ? null : openedEntry,
+        selectedKey,
+        page.entries,
+      ),
+    [remindedEntries, openedEntry, selectedKey, page.entries, searching, unreadOnly],
+  );
   const cursorEntry =
-    shownKey === NO_CONVERSATION
+    selectedKey === NO_CONVERSATION
       ? undefined
-      : (entries.find((entry) => entry.key === shownKey) ?? entries[0]);
+      : (entries.find((entry) => entry.key === selectedKey) ?? entries[0]);
   const entryKeys = useMemo(() => entries.map((entry) => entry.key), [entries]);
   const selecting = isSelecting(listSelection);
   const chosenKeys = selectedKeysOf(listSelection, entryKeys, cursorEntry?.key);
@@ -406,27 +480,32 @@ function Inbox({
   const accountMailboxes = useQueries({
     queries: rowAccounts.map((id) => mailboxesQuery(id)),
   });
+  const rowMailboxDetails = new Map(
+    rowAccounts.map((id, index) => {
+      const mailboxes = accountMailboxes[index]?.data ?? noMailboxes;
+      return [
+        id,
+        {
+          colors: starColors(mailboxes),
+          spamId: mailboxes.find((mailbox) => mailbox.role === "spam")?.id,
+        },
+      ] as const;
+    }),
+  );
   const starColorFor = (entry: ListEntry) => {
-    const index = rowAccounts.indexOf(entry.accountId);
-    const mailboxesOfRow = accountMailboxes[index]?.data;
-    return mailboxesOfRow
-      ? starColorOf(entry.message.mailboxIds, starColors(mailboxesOfRow))
-      : undefined;
+    const colors = rowMailboxDetails.get(entry.accountId)?.colors;
+    return colors ? starColorOf(entry.message.mailboxIds, colors) : undefined;
   };
   const subject = selecting ? targets[0] : selected;
   const accountOf = (id: number) => accounts.find((item) => item.id === id);
   const isStarred = (entry: ListEntry) =>
     entry.message.starred || starColorFor(entry) !== undefined;
   const isInSpam = (entry: ListEntry) => {
-    const spamId = accountMailboxes[rowAccounts.indexOf(entry.accountId)]?.data?.find(
-      (item) => item.role === "spam",
-    )?.id;
+    const spamId = rowMailboxDetails.get(entry.accountId)?.spamId;
     return spamId !== undefined && entry.message.mailboxIds.includes(spamId);
   };
   const hasSpamMailbox = (entry: ListEntry) =>
-    accountMailboxes[rowAccounts.indexOf(entry.accountId)]?.data?.some(
-      (item) => item.role === "spam",
-    ) === true;
+    rowMailboxDetails.get(entry.accountId)?.spamId !== undefined;
   const organizeMutation = useOrganizeMessage();
   const organizeThread = useOrganizeThread();
   const organizeThreads = useOrganizeThreads();
@@ -473,6 +552,9 @@ function Inbox({
 
   // Spam is a mailbox the provider lists; without one a message cannot be reported.
   const spamMailboxId = selectedMailboxes.find((mailbox) => mailbox.role === "spam")?.id;
+  const inboxMailboxId = selectedMailboxes.find((mailbox) => mailbox.role === "inbox")?.id;
+  const subjectInInbox =
+    inboxMailboxId !== undefined && subject?.message.mailboxIds.includes(inboxMailboxId);
   const messageInSpam = spamMailboxId !== undefined && message?.mailboxIds.includes(spamMailboxId);
   let spamUnavailable = organizeUnavailable;
   if (spamUnavailable === undefined) {
@@ -579,6 +661,12 @@ function Inbox({
     const removed = leavesView(change) ? applied : [];
     const landing =
       removed.length > 0 ? (landingAfterRemoval(entryKeys, removed) ?? null) : cursorKey;
+    if (removed.length > 0) {
+      setOpenedEntry(null);
+      if (unified === "reminders" && landing === null) {
+        leaveReminders();
+      }
+    }
     setSelection((previous) =>
       previous === snapshot
         ? { key: landing, arrival: chosen, list: collapsed(landing), view: viewKey }
@@ -619,6 +707,12 @@ function Inbox({
       });
     }
     const landing = outcome.kind === "recorded" && leavesView(change) ? neighbor?.key : undefined;
+    if (outcome.kind === "recorded" && leavesView(change)) {
+      setOpenedEntry(null);
+      if (unified === "reminders" && landing === undefined) {
+        leaveReminders();
+      }
+    }
     setSelection((previous) => {
       if (previous !== snapshot) {
         return previous;
@@ -633,6 +727,97 @@ function Inbox({
     return true;
   }
 
+  function leaveReminders() {
+    void navigate({ to: "/", search: {}, replace: true });
+  }
+
+  async function clearSelectedReminder(): Promise<boolean> {
+    if (!subject) {
+      return false;
+    }
+    setActionError("");
+    const index = entries.findIndex((entry) => entry.key === subject.key);
+    const neighbor = entries[index + 1] ?? entries[index - 1];
+    try {
+      const undo = await clearReminder(queryClient, subject.accountId, subject.message.threadId);
+      setLastChange({
+        summary: "Reminder removed and conversation moved to the Inbox",
+        icon: "reminder",
+        undo: [],
+        reminder: {
+          accountId: subject.accountId,
+          threadId: subject.message.threadId,
+          previousDueAt: undo.previousDueAt ?? null,
+        },
+        threadKey: subject.key,
+      });
+    } catch (error) {
+      setActionError(describeError(error));
+      return false;
+    }
+    if (unified === "reminders") {
+      if (neighbor) {
+        setSelectedKey(neighbor.key);
+      } else {
+        leaveReminders();
+      }
+    }
+    return true;
+  }
+
+  function openEntry(key: string) {
+    const entry = remindedEntries.find((candidate) => candidate.key === key);
+    if (!entry) {
+      return;
+    }
+    setOpenedEntry(entry);
+    clearReminder(queryClient, entry.accountId, entry.message.threadId).catch((error: unknown) =>
+      setActionError(describeError(error)),
+    );
+  }
+
+  async function remindSelected(at: Date): Promise<boolean> {
+    if (!subject) {
+      return false;
+    }
+    setActionError("");
+    const index = entries.findIndex((entry) => entry.key === subject.key);
+    const neighbor = entries[index + 1] ?? entries[index - 1];
+    try {
+      const undo = await setReminder(queryClient, subject.accountId, subject.message.threadId, at);
+      setLastChange({
+        summary: `Reminder set for ${reminderTime.format(at)}`,
+        icon: "reminder",
+        undo: [],
+        reminder: {
+          accountId: subject.accountId,
+          threadId: subject.message.threadId,
+          previousDueAt: undo.previousDueAt ?? null,
+        },
+        threadKey: subject.key,
+      });
+    } catch (error) {
+      setActionError(describeError(error));
+      return false;
+    }
+    const inInbox =
+      viewedMoveFolder(
+        unified,
+        mailboxId,
+        spamMailboxId,
+        category !== undefined ||
+          mailboxes.find((item) => item.id === mailboxId)?.kind.kind === "category",
+        folder !== undefined && mailboxId === undefined,
+      ) === "inbox";
+    if (inInbox && unified !== "reminders") {
+      setOpenedEntry(null);
+      if (neighbor) {
+        setSelectedKey(neighbor.key);
+      }
+    }
+    return true;
+  }
+
   async function undoLastChange() {
     if (!lastChange) {
       return;
@@ -642,6 +827,22 @@ function Inbox({
       return;
     }
     setActionError("");
+    if (lastChange.reminder) {
+      try {
+        await restoreReminder(queryClient, lastChange.reminder);
+      } catch (error) {
+        setActionError(describeError(error));
+        finishUndo();
+        return;
+      }
+      finishUndo();
+      if (settleUndo(lastChange, 0) === "superseded") {
+        return;
+      }
+      setLastChange(null);
+      setSelectedKey(lastChange.threadKey);
+      return;
+    }
     const remaining: typeof lastChange.undo = [];
     let firstError: unknown;
     for (const request of lastChange.undo) {
@@ -759,126 +960,150 @@ function Inbox({
       });
     } else {
       setSelectedKey(key);
+      openEntry(key);
     }
   };
-  useEffect(() => {
-    // Focusing a row would scroll it into view with an instant jump, so focus without scrolling
-    // and animate the scroll ourselves.
-    const revealMessageRow = (rowKey: string) => {
-      const row = document.querySelector<HTMLElement>(`[data-message="${rowKey}"]`);
-      const list = row?.closest<HTMLElement>(".inbox-list");
-      if (!row || !list) {
-        return;
-      }
-      row.focus({ preventScroll: true });
-      scrollRowIntoView(list, row, motionAllowed());
-    };
-    const move = (id: ListMove, extend = selecting) => {
-      const target = rowAfterMove(entryKeys, selected?.key, id);
-      if (target === undefined) {
-        return;
-      }
-      setSelection({
-        key: target,
-        arrival: arrivalAfter(id),
-        list: extend
-          ? extendTo(listSelection, entryKeys, selected?.key, target)
-          : collapsed(target),
-        view: viewKey,
-      });
-      revealMessageRow(target);
-    };
-    const changeSelection = (list: ListSelection) =>
-      setSelection({ ...selection, key: selected?.key ?? selection.key, list, view: viewKey });
-    // Moving through the list needs rows, not a selection; replying needs a message.
-    const listUnavailable = (id: CommandId): string | undefined => {
-      if (id === "search") {
-        return undefined;
-      }
-      if (listMoves.has(id)) {
-        return entries.length === 0 ? "There are no conversations." : undefined;
-      }
-      if (multiple && (id === "reply" || id === "replyAll" || id === "forward")) {
-        return "Several conversations are selected.";
-      }
-      return message ? undefined : "No message is selected.";
-    };
-    const listEntries: [CommandId, () => void][] = [
-      [
-        "listTop",
-        () => {
-          move("first");
-          const list = document.querySelector<HTMLElement>(".inbox-list");
-          if (list) {
-            list.scrollTop = 0;
-          }
-        },
-      ],
-      ["search", () => searchRef.current?.focus()],
-      ["next", () => move("next")],
-      ["previous", () => move("previous")],
-      ["first", () => move("first")],
-      ["last", () => move("last")],
-      ["toggleSelect", () => changeSelection(toggleMode(listSelection, selected?.key))],
-      ["extendNext", () => move("next", true)],
-      ["extendPrevious", () => move("previous", true)],
-      ["selectAll", () => changeSelection(selectAll(listSelection, entryKeys, selected?.key))],
-      ["reply", () => reply("reply")],
-      ["replyAll", () => reply("all")],
-      ["forward", () => reply("forward")],
-    ];
-    const organizeEntries: [CommandId, () => void][] = [
-      ["archive", () => void archive()],
-      ["trash", () => void trash()],
-      ["toggleRead", () => void toggleRead()],
-      ["markRead", () => void markRead()],
-      ["markUnread", () => void markUnread()],
-    ];
-    const unreadSelected = multiple ? !allRead : (subject?.unreadCount ?? 0) > 0;
-    const starredSelected = multiple ? allHave(targets.map(isStarred)) : messageStarred;
-    const inSpamSelected = multiple ? allInSpam : messageInSpam;
-    const stateTitles: Partial<Record<CommandId, string>> = {
-      toggleRead: unreadSelected ? "Mark as read" : "Mark as unread",
-      star: starredSelected ? "Unstar" : "Star",
-      spam: inSpamSelected ? "Not spam" : "Report spam",
-    };
-    const spamEntries: [CommandId, () => void][] = [["spam", () => void reportSpam()]];
-    const starEntries: [CommandId, () => void][] = [["star", () => void toggleStar()]];
-    const cleanups = [
-      shortcuts.suggestionStore.register(
-        codes.map((code) => ({ ...code, run: () => copyCode(code.value) })),
-      ),
-      ...listEntries.map(([id, run]) =>
-        shortcuts.register(id, {
-          run,
-          unavailable: listUnavailable(id),
-        }),
-      ),
-      ...organizeEntries.map(([id, run]) =>
-        shortcuts.register(id, {
-          run,
-          unavailable: organizeUnavailable,
-          title: stateTitles[id],
-          fallbackShortcut:
-            id === "toggleRead" ? (unreadSelected ? "markRead" : "markUnread") : undefined,
-        }),
-      ),
-      ...spamEntries.map(([id, run]) =>
-        shortcuts.register(id, { run, unavailable: spamUnavailable, title: stateTitles[id] }),
-      ),
-      ...starEntries.map(([id, run]) =>
-        shortcuts.register(id, { run, unavailable: starUnavailable, title: stateTitles[id] }),
-      ),
-      shortcuts.register("undo", {
+  // Focusing a row would scroll it into view with an instant jump, so focus without scrolling
+  // and animate the scroll ourselves.
+  const revealMessageRow = (rowKey: string) => {
+    const row = document.querySelector<HTMLElement>(`[data-message="${rowKey}"]`);
+    const list = row?.closest<HTMLElement>(".inbox-list");
+    if (!row || !list) {
+      return;
+    }
+    row.focus({ preventScroll: true });
+    scrollRowIntoView(list, row, motionAllowed());
+  };
+  const move = (id: ListMove, extend = selecting) => {
+    const target = rowAfterMove(entryKeys, selected?.key, id);
+    if (target === undefined) {
+      return;
+    }
+    setSelection({
+      key: target,
+      arrival: arrivalAfter(id),
+      list: extend ? extendTo(listSelection, entryKeys, selected?.key, target) : collapsed(target),
+      view: viewKey,
+    });
+    revealMessageRow(target);
+  };
+  const changeSelection = (list: ListSelection) =>
+    setSelection({ ...selection, key: selected?.key ?? selection.key, list, view: viewKey });
+  // Moving through the list needs rows, not a selection; replying needs a message.
+  const listUnavailable = (id: CommandId): string | undefined => {
+    if (id === "search") {
+      return undefined;
+    }
+    if (listMoves.has(id)) {
+      return entries.length === 0 ? "There are no conversations." : undefined;
+    }
+    if (multiple && (id === "reply" || id === "replyAll" || id === "forward")) {
+      return "Several conversations are selected.";
+    }
+    return message ? undefined : "No message is selected.";
+  };
+  const listEntries: [CommandId, () => void][] = [
+    [
+      "listTop",
+      () => {
+        move("first");
+        const list = document.querySelector<HTMLElement>(".inbox-list");
+        if (list) {
+          list.scrollTop = 0;
+        }
+      },
+    ],
+    ["search", () => searchRef.current?.focus()],
+    ["next", () => move("next")],
+    ["previous", () => move("previous")],
+    ["first", () => move("first")],
+    ["last", () => move("last")],
+    ["toggleSelect", () => changeSelection(toggleMode(listSelection, selected?.key))],
+    ["extendNext", () => move("next", true)],
+    ["extendPrevious", () => move("previous", true)],
+    ["selectAll", () => changeSelection(selectAll(listSelection, entryKeys, selected?.key))],
+    ["reply", () => reply("reply")],
+    ["replyAll", () => reply("all")],
+    ["forward", () => reply("forward")],
+  ];
+  const organizeEntries: [CommandId, () => void][] = [
+    ["archive", () => void archive()],
+    ["trash", () => void trash()],
+    ["toggleRead", () => void toggleRead()],
+    ["markRead", () => void markRead()],
+    ["markUnread", () => void markUnread()],
+  ];
+  const unreadSelected = multiple ? !allRead : (subject?.unreadCount ?? 0) > 0;
+  const starredSelected = multiple ? allHave(targets.map(isStarred)) : messageStarred;
+  const inSpamSelected = multiple ? allInSpam : messageInSpam;
+  const stateTitles: Partial<Record<CommandId, string>> = {
+    toggleRead: unreadSelected ? "Mark as read" : "Mark as unread",
+    star: starredSelected ? "Unstar" : "Star",
+    spam: inSpamSelected ? "Not spam" : "Report spam",
+  };
+  const spamEntries: [CommandId, () => void][] = [["spam", () => void reportSpam()]];
+  const starEntries: [CommandId, () => void][] = [["star", () => void toggleStar()]];
+  useEffect(() =>
+    shortcuts.suggestionStore.register(
+      codes.map((code) => ({ ...code, run: () => copyCode(code.value) })),
+    ),
+  );
+  useShortcutActions([
+    ...listEntries.map(
+      ([id, run]) =>
+        [
+          id,
+          {
+            run,
+            unavailable: listUnavailable(id),
+          },
+        ] as const,
+    ),
+    ...organizeEntries.map(
+      ([id, run]) =>
+        [
+          id,
+          {
+            run,
+            unavailable: organizeUnavailable,
+            title: stateTitles[id],
+            fallbackShortcut:
+              id === "toggleRead" ? (unreadSelected ? "markRead" : "markUnread") : undefined,
+          },
+        ] as const,
+    ),
+    ...spamEntries.map(
+      ([id, run]) => [id, { run, unavailable: spamUnavailable, title: stateTitles[id] }] as const,
+    ),
+    ...starEntries.map(
+      ([id, run]) => [id, { run, unavailable: starUnavailable, title: stateTitles[id] }] as const,
+    ),
+    [
+      "remind",
+      {
+        run: () =>
+          ui.openPalettePage({
+            kind: "remind",
+            onRemind: remindSelected,
+            onClear: subject && dueFor?.(subject) ? clearSelectedReminder : undefined,
+          }),
+        unavailable: multiple
+          ? "Remind me works on one conversation at a time."
+          : !subject
+            ? "No conversation is selected."
+            : subjectInInbox
+              ? undefined
+              : "Only Inbox conversations can be reminded.",
+      },
+    ],
+    [
+      "undo",
+      {
         run: () => void undoLastChange(),
         unavailable: lastChange ? undefined : "There is no change to undo.",
-      }),
-    ];
-    return () =>
-      cleanups.forEach((cleanup) => {
-        cleanup();
-      });
-  });
+      },
+    ] as const,
+  ]);
   return (
     <main
       ref={setWorkspace}
@@ -930,6 +1155,8 @@ function Inbox({
         accountLabelFor={accountLabelFor}
         accountAppearanceFor={accountAppearanceFor}
         starColorFor={starColorFor}
+        dueFor={dueFor}
+        remindedCount={remindedEntries.length}
         searchText={searchText}
         searchFor={searchFor}
         searching={searching && inbox.isFetching}

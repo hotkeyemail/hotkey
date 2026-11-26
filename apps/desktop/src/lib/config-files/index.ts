@@ -1,5 +1,4 @@
-import { type QueryClient, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect } from "react";
+import type { QueryClient } from "@tanstack/react-query";
 import { describeConfigFileError } from "../error";
 import { preferencesQuery } from "../preferences";
 import { shortcutConfigQuery } from "../shortcuts/storage";
@@ -10,7 +9,6 @@ import {
   commands,
 } from "../tauri/generated/bindings";
 import { readCommand } from "../tauri/result";
-import { appToasts } from "../toasts";
 
 /**
  * The two files a person edits by hand, `config.toml` and `shortcuts.toml`. Rust reads
@@ -158,64 +156,4 @@ export async function reloadConfig(queryClient: QueryClient): Promise<string | n
     queryClient.setQueryData(shortcutConfigQuery.queryKey, result.shortcuts);
   }
   return names.length === 0 ? null : describeReload(names);
-}
-
-const RELOADED_NOTICE_MILLISECONDS = 5000;
-
-/**
- * Takes in an edit made to either file while the window was in the background, when it
- * regains focus. Rust compares bounded file contents as well as metadata and only parses
- * what changed.
- */
-export function useReloadConfigOnFocus(): void {
-  const queryClient = useQueryClient();
-  useEffect(() => {
-    let running = false;
-    const reload = async () => {
-      if (running || document.visibilityState === "hidden") {
-        return;
-      }
-      running = true;
-      try {
-        const message = await reloadConfig(queryClient);
-        if (message !== null) {
-          appToasts.add({
-            id: "config-reload",
-            title: message,
-            timeout: RELOADED_NOTICE_MILLISECONDS,
-            data: { icon: "reload" },
-          });
-        }
-      } catch {
-        // Nothing was taken in; the next time the window gains focus tries again.
-      } finally {
-        running = false;
-      }
-    };
-    window.addEventListener("focus", reload);
-    document.addEventListener("visibilitychange", reload);
-    return () => {
-      window.removeEventListener("focus", reload);
-      document.removeEventListener("visibilitychange", reload);
-    };
-  }, [queryClient]);
-}
-
-/** Replaces a file Hotkey cannot use with the default one, keeping a `.bak` copy. */
-export function useResetConfigFile() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (kind: ConfigFileKind) => {
-      await readCommand(commands.resetConfigFile(kind), describeConfigFileError);
-    },
-    // Re-read even with no component watching, so the cache returns to what Rust holds.
-    onSettled: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: preferencesQuery.queryKey, refetchType: "all" }),
-        queryClient.invalidateQueries({
-          queryKey: shortcutConfigQuery.queryKey,
-          refetchType: "all",
-        }),
-      ]),
-  });
 }

@@ -1,22 +1,12 @@
 import { Button, Toggle } from "@hotkey/ui";
-import {
-  CheckIcon as Check,
-  MonitorIcon as Monitor,
-  MoonIcon as Moon,
-  SunIcon as Sun,
-} from "@hotkey/ui/icons";
+import { CheckIcon as Check } from "@hotkey/ui/icons";
 import { useNavigate } from "@tanstack/react-router";
 import { nextStep } from "../../lib/onboarding";
-import { useUiPreferences } from "../ui-preferences";
+import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
+import { ThemePreview, themeOptions } from "../preferences/theme-preview";
 import { StepFrame } from "./step-frame";
 
 const appearanceNextStep = nextStep("appearance");
-
-const themeOptions = [
-  { id: "light", label: "Light", icon: Sun },
-  { id: "dark", label: "Dark", icon: Moon },
-  { id: "system", label: "System", icon: Monitor },
-] as const;
 
 /** Choices apply to the live window immediately, so the backdrop previews them. */
 export function AppearanceStep() {
@@ -54,18 +44,7 @@ export function AppearanceStep() {
                 checked={chosen}
                 onChange={() => preferences.setTheme(theme.id)}
               />
-              <div className="theme-preview">
-                <div />
-                <section>
-                  <i />
-                  <i />
-                  <i />
-                </section>
-                <article>
-                  <i />
-                  <i />
-                </article>
-              </div>
+              <ThemePreview />
               <span>
                 <theme.icon size={14} />
                 {theme.label}

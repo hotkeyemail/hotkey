@@ -11,6 +11,7 @@ import type {
 const commandMessages = {
   invalidPage: "The requested page is invalid.",
   invalidSearch: "That search is too long. Shorten it and try again.",
+  invalidReminder: "That reminder time is not valid.",
   invalidBatch: "Too many conversations are selected for one action. Select fewer and try again.",
   unknownAccount: "This account is unavailable.",
   readUnavailable: "This account does not support inbox reading.",
@@ -140,21 +141,23 @@ export function describeTransportError(): string {
   return "The desktop request failed. Retry to reconnect.";
 }
 
+const fallbackMessages = {
+  ...configFileMessages,
+  ...commandMessages,
+  ...shortcutMessages,
+  ...preferenceMessages,
+  ...accountMessages,
+  ...developerMessages,
+  ...integrationMessages,
+};
+
 /** Route error values are unknown even when application results are generated. */
 export function describeError(error: unknown): string {
   if (error instanceof DesktopRequestError) {
     return error.message;
   }
   if (error && typeof error === "object" && "kind" in error) {
-    const messages = {
-      ...commandMessages,
-      ...shortcutMessages,
-      ...preferenceMessages,
-      ...accountMessages,
-      ...developerMessages,
-      ...integrationMessages,
-    };
-    for (const [kind, message] of Object.entries(messages)) {
+    for (const [kind, message] of Object.entries(fallbackMessages)) {
       if (error.kind === kind) {
         return message;
       }
