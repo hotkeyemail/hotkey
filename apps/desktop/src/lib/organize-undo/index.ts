@@ -21,6 +21,7 @@ export type LastChange = {
    * records one per message; undoing it sends them all.
    */
   undo: OrganizeRequest[];
+  reminder?: { accountId: number; threadId: number; previousDueAt: string | null };
   /** The conversation to select again once the change is undone. */
   threadKey: string;
 };

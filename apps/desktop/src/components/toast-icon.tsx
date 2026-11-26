@@ -1,6 +1,7 @@
 import {
   ArchiveIcon,
   CheckIcon,
+  ClockIcon,
   FolderIcon,
   type IconProps,
   InboxIcon,
@@ -28,6 +29,7 @@ const icons: Record<ToastIconName, ComponentType<IconProps>> = {
   info: InfoIcon,
   keyboard: KeyboardIcon,
   reload: RefreshCwIcon,
+  reminder: ClockIcon,
   undo: ReplyIcon,
 };
 

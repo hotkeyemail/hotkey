@@ -5,8 +5,10 @@ import {
   StarIcon as Star,
   CloseIcon as X,
 } from "@hotkey/ui/icons";
+import { Fragment } from "react";
 import type { AccountScope } from "../../lib/account-scope";
 import type { ListEntry, Listing } from "../../lib/conversations";
+import { formatReminderTime, reminderUrgency } from "../../lib/reminders";
 import { describeSearchCoverage, MAX_SEARCH_TEXT_LENGTH, useSearchDraft } from "../../lib/search";
 import type {
   Account,
@@ -39,6 +41,8 @@ type MailboxProps = {
   accountAppearanceFor?: (accountId: number) => AccountAppearance | undefined;
   /** The color of a row's star, when the message carries a colored star. */
   starColorFor?: (entry: ListEntry) => MailboxStarColor | undefined;
+  dueFor?: (entry: ListEntry) => Date | undefined;
+  remindedCount: number;
   /** What the list is searching for, or `undefined` while it shows the mailbox. */
   searchText: string | undefined;
   /** Searches for the text; empty text ends the search. */
@@ -81,6 +85,8 @@ export function Mailbox({
   accountLabelFor,
   accountAppearanceFor,
   starColorFor,
+  dueFor,
+  remindedCount,
   searchText,
   searchFor,
   searching,
@@ -207,18 +213,29 @@ export function Mailbox({
           ref={older.listRef}
           onScroll={older.onScroll}
         >
-          {entries.map((entry) => (
-            <MessageRow
-              key={entry.key}
-              entry={entry}
-              accountLabel={accountLabelFor?.(entry.accountId)}
-              accountAppearance={accountAppearanceFor?.(entry.accountId)}
-              starColor={starColorFor?.(entry)}
-              selected={selectedKeys.has(entry.key)}
-              cursor={entry.key === selected?.key}
-              focusRow={focusRow}
-              chooseRow={chooseRow}
-            />
+          {entries.map((entry, index) => (
+            <Fragment key={entry.key}>
+              {remindedCount > 0 && (index === 0 || index === remindedCount) && (
+                <div
+                  role="presentation"
+                  className={`list-section ${index === 0 ? "reminded-in" : ""}`}
+                >
+                  {index === 0 ? "Reminded" : title}
+                </div>
+              )}
+              <MessageRow
+                entry={entry}
+                accountLabel={accountLabelFor?.(entry.accountId)}
+                accountAppearance={accountAppearanceFor?.(entry.accountId)}
+                starColor={starColorFor?.(entry)}
+                due={dueFor?.(entry)}
+                reminded={index < remindedCount}
+                selected={selectedKeys.has(entry.key)}
+                cursor={entry.key === selected?.key}
+                focusRow={focusRow}
+                chooseRow={chooseRow}
+              />
+            </Fragment>
           ))}
         </div>
       )}
@@ -233,7 +250,9 @@ type MessageRowProps = {
   accountAppearance: AccountAppearance | undefined;
   /** The color of the message's star; a plain star when absent. */
   starColor: MailboxStarColor | undefined;
+  due: Date | undefined;
   selected: boolean;
+  reminded: boolean;
   cursor: boolean;
   focusRow: (key: string) => void;
   chooseRow: (key: string, modifiers: RowModifiers) => void;
@@ -249,7 +268,9 @@ function MessageRow({
   accountLabel,
   accountAppearance,
   starColor,
+  due,
   selected,
+  reminded,
   cursor,
   focusRow,
   chooseRow,
@@ -270,7 +291,7 @@ function MessageRow({
       role="option"
       aria-selected={selected}
       tabIndex={cursor ? 0 : -1}
-      className={`message-row ${unread ? "unread" : ""}`}
+      className={`message-row ${unread ? "unread" : ""} ${reminded ? "reminded-in" : ""}`}
       data-message={entry.key}
       data-cursor={cursor}
       onMouseDown={(event) => {
@@ -299,7 +320,7 @@ function MessageRow({
             {accountLabel}
           </span>
         )}
-        <MessageListTime receivedAt={item.receivedAt} />
+        {due ? <ReminderDue due={due} /> : <MessageListTime receivedAt={item.receivedAt} />}
       </div>
       <div className="row-subject">
         {item.subject}
@@ -319,6 +340,15 @@ function MessageRow({
       </div>
       <p>{item.snippet}</p>
     </div>
+  );
+}
+
+function ReminderDue({ due }: { due: Date }) {
+  const now = new Date();
+  return (
+    <time className="row-due" dateTime={due.toISOString()} data-urgency={reminderUrgency(due, now)}>
+      {formatReminderTime(due, now)}
+    </time>
   );
 }
 
