@@ -845,6 +845,7 @@
     height: 1px;
     background: var(--line);
     scale: 0 1;
+    transform-origin: left;
     transition: scale 200ms ease;
   }
   .reader-header-title {
