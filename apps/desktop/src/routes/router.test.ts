@@ -178,6 +178,21 @@ test("inbox loader validates URL state and uses the first Rust account by defaul
   ]);
 });
 
+test("an inbox alert becomes a one-time selection request in the history entry", async () => {
+  const router = routerAt("/");
+  await router.load();
+  await router.navigate({ to: "/", search: { account: 2, thread: 17 } });
+
+  expect(router.state.location.search).toMatchObject({ account: 2 });
+  expect(router.state.location.search.thread).toBeUndefined();
+  expect(router.state.location.state.inboxAlert?.key).toBe("2:17");
+  const first = router.state.location.state.inboxAlert?.requestId;
+  await router.navigate({ to: "/", search: { account: 2, thread: 17 } });
+  expect(router.state.location.state.inboxAlert?.requestId).not.toBe(first);
+  await router.navigate({ to: "/", search: { account: 2, unread: true } });
+  expect(router.state.location.state.inboxAlert).toBeUndefined();
+});
+
 test("the inbox opens its account connection state without asking Rust for mail", async () => {
   noAccounts = true;
   const router = routerAt("/");

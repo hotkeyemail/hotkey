@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { ASCII_RAMP, rampIndex, sampleField, smoothstep } from "../../lib/ascii-field";
 import { motionAllowed } from "../../lib/motion";
+import type { Preferences } from "../../lib/preferences";
 
 const FONT_SIZE = 13;
 const CELL_WIDTH = 8;
@@ -26,7 +27,13 @@ const RESIZE_SETTLE_MS = 150;
  * entirely when motion is reduced or disabled in preferences. It is purely
  * decorative and ignores the pointer.
  */
-export function AsciiBackground() {
+export function AsciiBackground({
+  theme,
+  motion,
+}: {
+  theme: Preferences["theme"];
+  motion: boolean;
+}) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
@@ -36,9 +43,9 @@ export function AsciiBackground() {
       return;
     }
 
-    const root = document.documentElement;
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const darkScheme = window.matchMedia("(prefers-color-scheme: dark)");
+    const darkScheme =
+      theme === "system" ? window.matchMedia("(prefers-color-scheme: dark)") : null;
 
     let columns = 0;
     let rows = 0;
@@ -143,7 +150,7 @@ export function AsciiBackground() {
     const syncLoop = () => {
       cancelAnimationFrame(frameHandle);
       frameHandle = 0;
-      if (motionAllowed()) {
+      if (motion && motionAllowed()) {
         frameHandle = requestAnimationFrame(tick);
       } else {
         drawCurrentTime();
@@ -175,25 +182,21 @@ export function AsciiBackground() {
     };
 
     const sizeObserver = new ResizeObserver(resizeWhenSettled);
+    if (canvas.dataset.ready === "true") {
+      resize();
+    }
     sizeObserver.observe(canvas);
-    // Theme and animation preferences are applied as root classes/attributes.
-    const preferenceObserver = new MutationObserver(refreshColors);
-    preferenceObserver.observe(root, {
-      attributes: true,
-      attributeFilter: ["class", "data-motion"],
-    });
-    darkScheme.addEventListener("change", refreshColors);
+    darkScheme?.addEventListener("change", refreshColors);
     reducedMotion.addEventListener("change", syncLoop);
 
     return () => {
       cancelAnimationFrame(frameHandle);
       window.clearTimeout(resizeTimer);
       sizeObserver.disconnect();
-      preferenceObserver.disconnect();
-      darkScheme.removeEventListener("change", refreshColors);
+      darkScheme?.removeEventListener("change", refreshColors);
       reducedMotion.removeEventListener("change", syncLoop);
     };
-  }, []);
+  }, [theme, motion]);
 
   return (
     <div className="ascii-background" aria-hidden="true">

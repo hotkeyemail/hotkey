@@ -1,4 +1,4 @@
-import { type ReactNode, type RefObject, useEffect, useId, useRef } from "react";
+import { type ReactNode, type RefObject, useCallback, useId } from "react";
 import { CloseIcon } from "../../icons/close";
 import { Button } from "../button";
 
@@ -22,41 +22,41 @@ export function Dialog({
   className = "",
   children,
 }: DialogProps) {
-  const ownedRef = useRef<HTMLDialogElement>(null);
-  const ref = dialogRef ?? ownedRef;
   const titleId = useId();
-  const returnFocus = useRef<HTMLElement | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (returnFocus.current?.isConnected) {
-        returnFocus.current.focus();
+  const attachDialog = useCallback(
+    (dialog: HTMLDialogElement | null) => {
+      if (!dialog) {
+        return;
       }
-    };
-  }, []);
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: This dependency intentionally triggers a reset or reload when the owning UI context changes.
-  useEffect(() => {
-    const dialog = ref.current;
-    if (!dialog) {
-      return;
-    }
-    if (open) {
-      if (!dialog.open) {
-        returnFocus.current =
-          document.activeElement instanceof HTMLElement ? document.activeElement : null;
-        dialog.showModal();
+      if (dialogRef) {
+        dialogRef.current = dialog;
       }
-      dialog.querySelector<HTMLInputElement>("input")?.focus();
-    } else {
-      dialog.close();
-    }
-  }, [open, title]);
+      if (open) {
+        const autofocus = dialog.querySelector<HTMLElement>("[autofocus]");
+        const input = autofocus
+          ? null
+          : dialog.querySelector<HTMLInputElement>("input:not(:disabled)");
+        input?.setAttribute("autofocus", "");
+        try {
+          dialog.showModal();
+        } finally {
+          input?.removeAttribute("autofocus");
+        }
+      }
+      return () => {
+        dialog.close();
+        if (dialogRef) {
+          dialogRef.current = null;
+        }
+      };
+    },
+    [dialogRef, open],
+  );
 
   return (
     // biome-ignore lint/a11y/useKeyWithClickEvents: Keyboard dismissal is handled by the native dialog cancel event or the focused listbox owner.
     <dialog
-      ref={ref}
+      ref={attachDialog}
       data-slot="dialog-content"
       aria-labelledby={hideHeader ? undefined : titleId}
       aria-label={hideHeader ? title : undefined}

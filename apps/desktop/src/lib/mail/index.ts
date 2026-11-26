@@ -148,14 +148,19 @@ export function messageQuery(accountId: number, messageId: number) {
  * Asks Rust to download a message's missing body now. The body arrives later through
  * the change event, so success only means the request was accepted.
  */
-export const requestMessageBodyMutation: MutationOptions<
-  null,
-  Error,
-  { accountId: number; messageId: number }
-> = {
-  mutationFn: ({ accountId, messageId }) =>
-    readCommand(commands.requestMessageBody({ accountId, messageId }), describeCommandError),
-};
+export function requestMessageBodyQuery(accountId: number, messageId: number) {
+  return queryOptions({
+    queryKey: ["requestMessageBody", accountId, messageId],
+    queryFn: () =>
+      readCommand(commands.requestMessageBody({ accountId, messageId }), describeCommandError),
+    retry: false,
+    retryOnMount: true,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    gcTime: 0,
+  });
+}
 
 /** Keep cached mail in step with native sync while the mail shell is open. */
 export function observeMailSync(queryClient: QueryClient): () => void {

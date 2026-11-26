@@ -1,7 +1,15 @@
 import { Button } from "@hotkey/ui";
 import { keepPreviousData, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { getRouteApi } from "@tanstack/react-router";
-import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { getRouteApi, useLocation } from "@tanstack/react-router";
+import {
+  type CSSProperties,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { resolveScope } from "../../lib/account-scope";
 import {
   categoryScope,
@@ -70,6 +78,7 @@ import { useAccounts } from "../accounts/hooks/use-accounts";
 import { useComposerControls } from "../composer/hooks/use-composer-controls";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 import { ResizeHandle } from "../shell/resize-handle";
+import { useShortcutActions } from "../shortcuts/hooks/use-shortcut-actions";
 import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
 import { useCreateFolder } from "../sidebar/hooks/use-create-folder";
 import { useConversationList } from "./hooks/use-conversation-list";
@@ -92,6 +101,7 @@ const noMailboxes: Mailbox_Serialize[] = [];
 
 export function InboxRoute() {
   const page = Route.useLoaderData();
+  const alert = useLocation({ select: (location) => location.state.inboxAlert });
   const { setOverlay } = useUiPreferences();
   if (page === null) {
     return (
@@ -116,6 +126,7 @@ export function InboxRoute() {
             ? `category:${page.category}`
             : `${page.accountId}:${page.mailboxId}:${page.folder}`
       }
+      alert={alert}
       accountId={page.accountId}
       mailboxId={page.mailboxId}
       folder={page.folder}
@@ -128,6 +139,7 @@ export function InboxRoute() {
 }
 
 type InboxProps = {
+  alert: { key: string; requestId: string } | undefined;
   /**
    * The account the view is anchored to: the one whose mailboxes name the view. A merged view
    * searches every account instead. Every conversation still acts on its own account.
@@ -203,11 +215,13 @@ const listMoves: ReadonlySet<CommandId> = new Set([
 
 /** A selection that matches no row, for when a requested conversation is not listed. */
 const NO_CONVERSATION = "none";
+const handledAlertRequests = new Set<string>();
 
 /** The next older page is requested when the selection is this close to the loaded end. */
 const LOAD_AHEAD_ROWS = 10;
 
 function Inbox({
+  alert,
   accountId,
   mailboxId,
   folder,
@@ -317,28 +331,23 @@ function Inbox({
       setSelection({ key, arrival: chosen, list: collapsed(key), view: viewKey }),
     [viewKey],
   );
-  // A clicked alert names the conversation to show. Once the list has loaded it is selected, or
-  // the person is told it is no longer listed rather than shown an unrelated conversation. The
-  // request is then removed from the address, so a later alert for the same conversation is a
-  // new request and a manual selection is never overridden.
-  const requestedAccount = Route.useSearch({ select: (search) => search.account });
-  const requestedThread = Route.useSearch({ select: (search) => search.thread });
-  useEffect(() => {
-    if (requestedAccount === undefined || requestedThread === undefined || !loadedListing) {
-      return;
+  const [handledAlert, setHandledAlert] = useState<string>();
+  useLayoutEffect(() => {
+    if (handledAlert !== undefined) {
+      handledAlertRequests.add(handledAlert);
     }
-    const requestedKey = threadKey(requestedAccount, requestedThread);
-    if (loadedListing.entries.some((entry) => entry.key === requestedKey)) {
-      setSelectedKey(requestedKey);
-      setActionError("");
-    } else {
-      // Select nothing until the person chooses, so no unrelated conversation is shown or
-      // marked read in its place.
-      setSelectedKey(NO_CONVERSATION);
-      setActionError("That conversation is no longer in the Inbox list.");
-    }
-    void navigate({ search: (previous) => ({ ...previous, thread: undefined }), replace: true });
-  }, [requestedAccount, requestedThread, loadedListing, navigate, setSelectedKey]);
+  }, [handledAlert]);
+  if (
+    alert &&
+    alert.requestId !== handledAlert &&
+    !handledAlertRequests.has(alert.requestId) &&
+    loadedListing
+  ) {
+    const found = loadedListing.entries.some((entry) => entry.key === alert.key);
+    setHandledAlert(alert.requestId);
+    setSelectedKey(found ? alert.key : NO_CONVERSATION);
+    setActionError(found ? "" : "That conversation is no longer in the Inbox list.");
+  }
   const searchRef = useRef<HTMLInputElement>(null);
   // Typing in the search box updates the address, so the view survives
   // a reload and back/forward. Typing replaces the entry instead of adding one per pause.
@@ -375,12 +384,19 @@ function Inbox({
       )
       .map((reminder) => listEntryOf(reminder.conversation));
   }, [showsReminded, reminders.data, unified, accountId]);
-  const remindedKeys = new Set(remindedEntries.map((entry) => entry.key));
-  const dueByKey = new Map(
-    (reminders.data?.reminders ?? []).map((reminder) => [
-      threadKey(reminder.conversation.accountId, reminder.conversation.latest.threadId),
-      new Date(Number(reminder.dueAt)),
-    ]),
+  const remindedKeys = useMemo(
+    () => new Set(remindedEntries.map((entry) => entry.key)),
+    [remindedEntries],
+  );
+  const dueByKey = useMemo(
+    () =>
+      new Map(
+        (reminders.data?.reminders ?? []).map((reminder) => [
+          threadKey(reminder.conversation.accountId, reminder.conversation.latest.threadId),
+          new Date(Number(reminder.dueAt)),
+        ]),
+      ),
+    [reminders.data],
   );
   const dueFor =
     unified === "reminders" || remindedKeys.size > 0
@@ -400,20 +416,10 @@ function Inbox({
       ),
     [remindedEntries, openedEntry, selectedKey, page.entries, searching, unreadOnly],
   );
-  // While an alert's request is waiting for the effect above, derive its outcome here, so the
-  // render before the effect never shows the first row in place of the requested conversation.
-  const requestedKey =
-    loadedListing && requestedAccount !== undefined && requestedThread !== undefined
-      ? threadKey(requestedAccount, requestedThread)
-      : undefined;
-  let shownKey = selectedKey;
-  if (requestedKey !== undefined) {
-    shownKey = entries.some((entry) => entry.key === requestedKey) ? requestedKey : NO_CONVERSATION;
-  }
   const cursorEntry =
-    shownKey === NO_CONVERSATION
+    selectedKey === NO_CONVERSATION
       ? undefined
-      : (entries.find((entry) => entry.key === shownKey) ?? entries[0]);
+      : (entries.find((entry) => entry.key === selectedKey) ?? entries[0]);
   const entryKeys = useMemo(() => entries.map((entry) => entry.key), [entries]);
   const selecting = isSelecting(listSelection);
   const chosenKeys = selectedKeysOf(listSelection, entryKeys, cursorEntry?.key);
@@ -474,27 +480,32 @@ function Inbox({
   const accountMailboxes = useQueries({
     queries: rowAccounts.map((id) => mailboxesQuery(id)),
   });
+  const rowMailboxDetails = new Map(
+    rowAccounts.map((id, index) => {
+      const mailboxes = accountMailboxes[index]?.data ?? noMailboxes;
+      return [
+        id,
+        {
+          colors: starColors(mailboxes),
+          spamId: mailboxes.find((mailbox) => mailbox.role === "spam")?.id,
+        },
+      ] as const;
+    }),
+  );
   const starColorFor = (entry: ListEntry) => {
-    const index = rowAccounts.indexOf(entry.accountId);
-    const mailboxesOfRow = accountMailboxes[index]?.data;
-    return mailboxesOfRow
-      ? starColorOf(entry.message.mailboxIds, starColors(mailboxesOfRow))
-      : undefined;
+    const colors = rowMailboxDetails.get(entry.accountId)?.colors;
+    return colors ? starColorOf(entry.message.mailboxIds, colors) : undefined;
   };
   const subject = selecting ? targets[0] : selected;
   const accountOf = (id: number) => accounts.find((item) => item.id === id);
   const isStarred = (entry: ListEntry) =>
     entry.message.starred || starColorFor(entry) !== undefined;
   const isInSpam = (entry: ListEntry) => {
-    const spamId = accountMailboxes[rowAccounts.indexOf(entry.accountId)]?.data?.find(
-      (item) => item.role === "spam",
-    )?.id;
+    const spamId = rowMailboxDetails.get(entry.accountId)?.spamId;
     return spamId !== undefined && entry.message.mailboxIds.includes(spamId);
   };
   const hasSpamMailbox = (entry: ListEntry) =>
-    accountMailboxes[rowAccounts.indexOf(entry.accountId)]?.data?.some(
-      (item) => item.role === "spam",
-    ) === true;
+    rowMailboxDetails.get(entry.accountId)?.spamId !== undefined;
   const organizeMutation = useOrganizeMessage();
   const organizeThread = useOrganizeThread();
   const organizeThreads = useOrganizeThreads();
@@ -952,115 +963,124 @@ function Inbox({
       openEntry(key);
     }
   };
-  useEffect(() => {
-    // Focusing a row would scroll it into view with an instant jump, so focus without scrolling
-    // and animate the scroll ourselves.
-    const revealMessageRow = (rowKey: string) => {
-      const row = document.querySelector<HTMLElement>(`[data-message="${rowKey}"]`);
-      const list = row?.closest<HTMLElement>(".inbox-list");
-      if (!row || !list) {
-        return;
-      }
-      row.focus({ preventScroll: true });
-      scrollRowIntoView(list, row, motionAllowed());
-    };
-    const move = (id: ListMove, extend = selecting) => {
-      const target = rowAfterMove(entryKeys, selected?.key, id);
-      if (target === undefined) {
-        return;
-      }
-      setSelection({
-        key: target,
-        arrival: arrivalAfter(id),
-        list: extend
-          ? extendTo(listSelection, entryKeys, selected?.key, target)
-          : collapsed(target),
-        view: viewKey,
-      });
-      revealMessageRow(target);
-    };
-    const changeSelection = (list: ListSelection) =>
-      setSelection({ ...selection, key: selected?.key ?? selection.key, list, view: viewKey });
-    // Moving through the list needs rows, not a selection; replying needs a message.
-    const listUnavailable = (id: CommandId): string | undefined => {
-      if (id === "search") {
-        return undefined;
-      }
-      if (listMoves.has(id)) {
-        return entries.length === 0 ? "There are no conversations." : undefined;
-      }
-      if (multiple && (id === "reply" || id === "replyAll" || id === "forward")) {
-        return "Several conversations are selected.";
-      }
-      return message ? undefined : "No message is selected.";
-    };
-    const listEntries: [CommandId, () => void][] = [
-      [
-        "listTop",
-        () => {
-          move("first");
-          const list = document.querySelector<HTMLElement>(".inbox-list");
-          if (list) {
-            list.scrollTop = 0;
-          }
-        },
-      ],
-      ["search", () => searchRef.current?.focus()],
-      ["next", () => move("next")],
-      ["previous", () => move("previous")],
-      ["first", () => move("first")],
-      ["last", () => move("last")],
-      ["toggleSelect", () => changeSelection(toggleMode(listSelection, selected?.key))],
-      ["extendNext", () => move("next", true)],
-      ["extendPrevious", () => move("previous", true)],
-      ["selectAll", () => changeSelection(selectAll(listSelection, entryKeys, selected?.key))],
-      ["reply", () => reply("reply")],
-      ["replyAll", () => reply("all")],
-      ["forward", () => reply("forward")],
-    ];
-    const organizeEntries: [CommandId, () => void][] = [
-      ["archive", () => void archive()],
-      ["trash", () => void trash()],
-      ["toggleRead", () => void toggleRead()],
-      ["markRead", () => void markRead()],
-      ["markUnread", () => void markUnread()],
-    ];
-    const unreadSelected = multiple ? !allRead : (subject?.unreadCount ?? 0) > 0;
-    const starredSelected = multiple ? allHave(targets.map(isStarred)) : messageStarred;
-    const inSpamSelected = multiple ? allInSpam : messageInSpam;
-    const stateTitles: Partial<Record<CommandId, string>> = {
-      toggleRead: unreadSelected ? "Mark as read" : "Mark as unread",
-      star: starredSelected ? "Unstar" : "Star",
-      spam: inSpamSelected ? "Not spam" : "Report spam",
-    };
-    const spamEntries: [CommandId, () => void][] = [["spam", () => void reportSpam()]];
-    const starEntries: [CommandId, () => void][] = [["star", () => void toggleStar()]];
-    const cleanups = [
-      shortcuts.suggestionStore.register(
-        codes.map((code) => ({ ...code, run: () => copyCode(code.value) })),
-      ),
-      ...listEntries.map(([id, run]) =>
-        shortcuts.register(id, {
-          run,
-          unavailable: listUnavailable(id),
-        }),
-      ),
-      ...organizeEntries.map(([id, run]) =>
-        shortcuts.register(id, {
-          run,
-          unavailable: organizeUnavailable,
-          title: stateTitles[id],
-          fallbackShortcut:
-            id === "toggleRead" ? (unreadSelected ? "markRead" : "markUnread") : undefined,
-        }),
-      ),
-      ...spamEntries.map(([id, run]) =>
-        shortcuts.register(id, { run, unavailable: spamUnavailable, title: stateTitles[id] }),
-      ),
-      ...starEntries.map(([id, run]) =>
-        shortcuts.register(id, { run, unavailable: starUnavailable, title: stateTitles[id] }),
-      ),
-      shortcuts.register("remind", {
+  // Focusing a row would scroll it into view with an instant jump, so focus without scrolling
+  // and animate the scroll ourselves.
+  const revealMessageRow = (rowKey: string) => {
+    const row = document.querySelector<HTMLElement>(`[data-message="${rowKey}"]`);
+    const list = row?.closest<HTMLElement>(".inbox-list");
+    if (!row || !list) {
+      return;
+    }
+    row.focus({ preventScroll: true });
+    scrollRowIntoView(list, row, motionAllowed());
+  };
+  const move = (id: ListMove, extend = selecting) => {
+    const target = rowAfterMove(entryKeys, selected?.key, id);
+    if (target === undefined) {
+      return;
+    }
+    setSelection({
+      key: target,
+      arrival: arrivalAfter(id),
+      list: extend ? extendTo(listSelection, entryKeys, selected?.key, target) : collapsed(target),
+      view: viewKey,
+    });
+    revealMessageRow(target);
+  };
+  const changeSelection = (list: ListSelection) =>
+    setSelection({ ...selection, key: selected?.key ?? selection.key, list, view: viewKey });
+  // Moving through the list needs rows, not a selection; replying needs a message.
+  const listUnavailable = (id: CommandId): string | undefined => {
+    if (id === "search") {
+      return undefined;
+    }
+    if (listMoves.has(id)) {
+      return entries.length === 0 ? "There are no conversations." : undefined;
+    }
+    if (multiple && (id === "reply" || id === "replyAll" || id === "forward")) {
+      return "Several conversations are selected.";
+    }
+    return message ? undefined : "No message is selected.";
+  };
+  const listEntries: [CommandId, () => void][] = [
+    [
+      "listTop",
+      () => {
+        move("first");
+        const list = document.querySelector<HTMLElement>(".inbox-list");
+        if (list) {
+          list.scrollTop = 0;
+        }
+      },
+    ],
+    ["search", () => searchRef.current?.focus()],
+    ["next", () => move("next")],
+    ["previous", () => move("previous")],
+    ["first", () => move("first")],
+    ["last", () => move("last")],
+    ["toggleSelect", () => changeSelection(toggleMode(listSelection, selected?.key))],
+    ["extendNext", () => move("next", true)],
+    ["extendPrevious", () => move("previous", true)],
+    ["selectAll", () => changeSelection(selectAll(listSelection, entryKeys, selected?.key))],
+    ["reply", () => reply("reply")],
+    ["replyAll", () => reply("all")],
+    ["forward", () => reply("forward")],
+  ];
+  const organizeEntries: [CommandId, () => void][] = [
+    ["archive", () => void archive()],
+    ["trash", () => void trash()],
+    ["toggleRead", () => void toggleRead()],
+    ["markRead", () => void markRead()],
+    ["markUnread", () => void markUnread()],
+  ];
+  const unreadSelected = multiple ? !allRead : (subject?.unreadCount ?? 0) > 0;
+  const starredSelected = multiple ? allHave(targets.map(isStarred)) : messageStarred;
+  const inSpamSelected = multiple ? allInSpam : messageInSpam;
+  const stateTitles: Partial<Record<CommandId, string>> = {
+    toggleRead: unreadSelected ? "Mark as read" : "Mark as unread",
+    star: starredSelected ? "Unstar" : "Star",
+    spam: inSpamSelected ? "Not spam" : "Report spam",
+  };
+  const spamEntries: [CommandId, () => void][] = [["spam", () => void reportSpam()]];
+  const starEntries: [CommandId, () => void][] = [["star", () => void toggleStar()]];
+  useEffect(() =>
+    shortcuts.suggestionStore.register(
+      codes.map((code) => ({ ...code, run: () => copyCode(code.value) })),
+    ),
+  );
+  useShortcutActions([
+    ...listEntries.map(
+      ([id, run]) =>
+        [
+          id,
+          {
+            run,
+            unavailable: listUnavailable(id),
+          },
+        ] as const,
+    ),
+    ...organizeEntries.map(
+      ([id, run]) =>
+        [
+          id,
+          {
+            run,
+            unavailable: organizeUnavailable,
+            title: stateTitles[id],
+            fallbackShortcut:
+              id === "toggleRead" ? (unreadSelected ? "markRead" : "markUnread") : undefined,
+          },
+        ] as const,
+    ),
+    ...spamEntries.map(
+      ([id, run]) => [id, { run, unavailable: spamUnavailable, title: stateTitles[id] }] as const,
+    ),
+    ...starEntries.map(
+      ([id, run]) => [id, { run, unavailable: starUnavailable, title: stateTitles[id] }] as const,
+    ),
+    [
+      "remind",
+      {
         run: () =>
           ui.openPalettePage({
             kind: "remind",
@@ -1074,17 +1094,16 @@ function Inbox({
             : subjectInInbox
               ? undefined
               : "Only Inbox conversations can be reminded.",
-      }),
-      shortcuts.register("undo", {
+      },
+    ],
+    [
+      "undo",
+      {
         run: () => void undoLastChange(),
         unavailable: lastChange ? undefined : "There is no change to undo.",
-      }),
-    ];
-    return () =>
-      cleanups.forEach((cleanup) => {
-        cleanup();
-      });
-  });
+      },
+    ] as const,
+  ]);
   return (
     <main
       ref={setWorkspace}

@@ -1,33 +1,18 @@
 import { Button } from "@hotkey/ui";
-import { useEffect, useRef, useState } from "react";
+import { useMutation } from "@tanstack/react-query";
 import { describeDeveloperError, describeTransportError } from "../../lib/error";
 import { commands } from "../../lib/tauri/generated/bindings";
 
 export function DeveloperTools() {
-  const [toolsNotice, setToolsNotice] = useState("");
-  const active = useRef(true);
-  useEffect(() => {
-    active.current = true;
-    return () => {
-      active.current = false;
-    };
-  }, []);
-  async function openTools() {
-    try {
+  const tools = useMutation({
+    mutationFn: async () => {
       const response = await commands.openDeveloperTools();
-      if (active.current) {
-        setToolsNotice(
-          response.status === "ok"
-            ? "Developer tools requested."
-            : describeDeveloperError(response.error),
-        );
-      }
-    } catch {
-      if (active.current) {
-        setToolsNotice(describeTransportError());
-      }
-    }
-  }
+      return response.status === "ok"
+        ? "Developer tools requested."
+        : describeDeveloperError(response.error);
+    },
+  });
+  const toolsNotice = tools.isError ? describeTransportError() : tools.data;
   return (
     <div className="settings-group">
       <h3>Developer actions</h3>
@@ -39,7 +24,12 @@ export function DeveloperTools() {
           </p>
           {toolsNotice && <p role="status">{toolsNotice}</p>}
         </div>
-        <Button variant="outline" size="sm" onClick={() => void openTools()}>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={tools.isPending}
+          onClick={() => tools.mutate()}
+        >
           Open tools
         </Button>
       </div>

@@ -104,7 +104,6 @@ export function dragLayout(
 }
 
 /** Milliseconds a dropped item takes to settle; matches the CSS transition. */
-export const SETTLE_MILLISECONDS = 160;
 
 export type Drag = {
   id: number;

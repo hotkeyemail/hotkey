@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useFrameReady } from "./hooks/use-frame-ready";
 
 export type EmailResourcePolicy = { remoteImages: boolean; remoteStyles: boolean };
 
@@ -140,37 +141,6 @@ function reportedKeyDown(value: unknown): KeyboardEvent | null {
     init[name] = (value as Record<string, unknown>)[name] === true;
   }
   return new KeyboardEvent("keydown", init);
-}
-
-/**
- * Reports through `onReadyChange` whether the frame's current document has loaded and reported
- * its height, in either order. A replacement document starts again, and the frame stops being
- * ready when it is replaced or unmounted. Returns what to call as each step happens.
- */
-function useFrameReady(
-  onReadyChange: ((ready: boolean) => void) | undefined,
-  document: string,
-): (step: "loaded" | "sized") => void {
-  const callback = useRef(onReadyChange);
-  callback.current = onReadyChange;
-  const progress = useRef({ loaded: false, sized: false, ready: false });
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new document is a new frame to wait for.
-  useEffect(() => {
-    progress.current = { loaded: false, sized: false, ready: false };
-    return () => {
-      if (progress.current.ready) {
-        callback.current?.(false);
-      }
-    };
-  }, [document]);
-  return useCallback((step) => {
-    progress.current[step] = true;
-    const { loaded, sized, ready } = progress.current;
-    if (loaded && sized && !ready) {
-      progress.current.ready = true;
-      callback.current?.(true);
-    }
-  }, []);
 }
 
 /**

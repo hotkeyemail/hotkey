@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseVersion } from "./policy";
+import { workspacePackagePaths } from "./workspace-packages";
 
 export function checkVersions(root: string): void {
   const read = (path: string): string => readFileSync(resolve(root, path), "utf8");
@@ -26,13 +27,7 @@ export function checkVersions(root: string): void {
       throw new Error(`${member} Cargo.lock version drift`);
     }
   }
-  const rootPackage = JSON.parse(read("package.json"));
-  const paths = ["package.json"];
-  for (const pattern of rootPackage.workspaces) {
-    for (const path of new Bun.Glob(`${pattern}/package.json`).scanSync({ cwd: root })) {
-      paths.push(path);
-    }
-  }
+  const paths = workspacePackagePaths(root, read);
   const bunLock = JSON.parse(read("bun.lock").replace(/,\s*([}\]])/g, "$1"));
   for (const path of paths) {
     const pkg = JSON.parse(read(path));

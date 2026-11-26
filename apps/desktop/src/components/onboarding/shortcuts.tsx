@@ -105,7 +105,7 @@ export function ShortcutsStep() {
     completeOnboarding();
     await handOffToApp(
       () => router.preloadRoute({ to: "/" }),
-      (options) => navigate({ to: "/", ...options }),
+      () => navigate({ to: "/", viewTransition: false }),
     );
   };
 

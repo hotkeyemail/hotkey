@@ -10,10 +10,9 @@ import { PencilIcon as Pencil } from "@hotkey/ui/icons";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Outlet, useLocation } from "@tanstack/react-router";
 import { type CSSProperties, useEffect, useRef, useState } from "react";
-import { resolveScope, showsMergedInbox } from "../../lib/account-scope";
+import { resolveScope, resolveViewAccount, showsMergedInbox } from "../../lib/account-scope";
 import { appInfoQuery } from "../../lib/preferences";
 import { isFirstSync, syncSnapshotQuery } from "../../lib/sync";
-import { resolveAccountId } from "../../lib/viewed-account";
 import { useAccountStatus } from "../accounts/hooks/use-account-status";
 import { useAccounts } from "../accounts/hooks/use-accounts";
 import { useViewedAccount } from "../accounts/hooks/use-viewed-account";
@@ -23,6 +22,7 @@ import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 import { ConfigFileNotices } from "../settings/config-files";
 import { PerformanceMetrics } from "../settings/performance-metrics";
 import { UpdateIndicator } from "../settings/updates";
+import { useShortcutActions } from "../shortcuts/hooks/use-shortcut-actions";
 import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
 import {
   AccountSelector,
@@ -70,26 +70,25 @@ export function AppShell() {
   const accountIds = accounts.map((item) => item.id);
   const scope = resolveScope(accountIds, stored.values.lastViewedAccountId);
   // Without an account in the address, a single-account scope shows that account.
-  const shownAccountId = resolveAccountId(
-    accountIds,
-    namedAccountId ?? (scope.kind === "account" ? scope.accountId : undefined),
-    viewedAccountId,
-  );
+  const shownAccountId = resolveViewAccount(accountIds, scope, namedAccountId, viewedAccountId);
   const account = accounts.find((item) => item.id === shownAccountId);
   const accountId = account?.id ?? null;
   const shortcuts = useShortcuts();
-  useEffect(() => shortcuts.register("toggleSidebar", { run: toggleSidebar }));
+  useShortcutActions([["toggleSidebar", { run: toggleSidebar }]]);
   const syncNow = useSyncNow();
-  useEffect(() =>
-    shortcuts.register("syncNow", {
-      run: () => {
-        if (accountId !== null) {
-          syncNow.mutate(accountId);
-        }
+  useShortcutActions([
+    [
+      "syncNow",
+      {
+        run: () => {
+          if (accountId !== null) {
+            syncNow.mutate(accountId);
+          }
+        },
+        unavailable: accountId === null ? "No account is connected." : undefined,
       },
-      unavailable: accountId === null ? "No account is connected." : undefined,
-    }),
-  );
+    ],
+  ]);
   const status = useAccountStatus();
   const snapshot = useQuery({ ...syncSnapshotQuery(accountId ?? 0), enabled: accountId !== null });
   const setDownloadsPaused = useSetDownloadsPaused();
@@ -99,21 +98,24 @@ export function AppShell() {
     accountStatus !== undefined &&
     (isFirstSync(accountStatus, snapshot.data) ||
       accountStatus.syncActivity === "downloadingOlderMail");
-  useEffect(() =>
-    shortcuts.register("toggleDownloads", {
-      run: () => {
-        if (accountId !== null) {
-          setDownloadsPaused.mutate({ accountId, paused: !downloadsPaused });
-        }
+  useShortcutActions([
+    [
+      "toggleDownloads",
+      {
+        run: () => {
+          if (accountId !== null) {
+            setDownloadsPaused.mutate({ accountId, paused: !downloadsPaused });
+          }
+        },
+        unavailable:
+          accountId === null
+            ? "No account is connected."
+            : downloading || downloadsPaused
+              ? undefined
+              : "Nothing is downloading.",
       },
-      unavailable:
-        accountId === null
-          ? "No account is connected."
-          : downloading || downloadsPaused
-            ? undefined
-            : "Nothing is downloading.",
-    }),
-  );
+    ],
+  ]);
   const pathname = useLocation().pathname;
   const inInbox = pathname === "/";
   const inDrafts = pathname === "/drafts";
