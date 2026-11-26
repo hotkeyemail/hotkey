@@ -1922,7 +1922,9 @@ First implementation batch from the next desktop backlog:
   saturation, so colors that already suit a dark page, including a message's own
   dark-mode styles and colored buttons, stay. Anything over a background image is left
   alone so its text stays readable, and images are not altered; a transparent dark logo
-  can still be hard to see. Switching theme restores or reapplies the colors. The document
+  can still be hard to see. After theme recoloring, the frame also restores readable text
+  when near-white or near-black text matches a solid background, including through
+  transparent wrappers. Switching theme recomputes the preview colors. The document
   always takes its content height, including for templates that set `height:100%`, and
   anchors keep a link color and underline so messages read as they do elsewhere.
   Only images outside tables are fitted to the frame, and a lone `height` attribute is
@@ -2998,6 +3000,19 @@ import updates; no behavior changed. Each step passed strict TypeScript, Biome
 and the 486 frontend tests, with injected violations confirming the Biome
 boundary rules fire on `react`, TanStack Query hooks and `components` imports
 under `src/lib/**`.
+
+## Reader header appears on scroll — 2026-11-26
+
+The user asked to remove the reader's top toolbar. An open message starts at its subject
+with no header. Once the subject scrolls out of view, an animated header shows it over the
+message, with the newest message's sender logo when there is one and no initials otherwise.
+Reduced motion and the motion setting turn the animation off.
+
+- The toolbar's Archive, Trash, Spam, Star, Move to folder and command menu buttons are
+  gone. Their shortcuts and the command menu still run these actions, and the command menu
+  shows why one is unavailable, which replaces the reader's note about disabled actions.
+- A strip along the top of the reader, and the header while shown, still drag the window.
+- The summary of a multiple selection keeps its header and buttons.
 
 ## Rich-text email composer — 2026-11-25
 

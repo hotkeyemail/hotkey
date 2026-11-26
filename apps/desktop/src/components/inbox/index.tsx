@@ -1192,20 +1192,11 @@ function Inbox({
           accountId={selectedAccountId}
           emptyMessage={readerEmptyMessage}
           organizeUnavailable={organizeUnavailable}
-          starUnavailable={starUnavailable}
           folders={folders}
-          starColor={selected ? starColorFor(selected) : undefined}
           organizing={organizeThread.isPending || organizeMutation.isPending}
-          archive={() => void archive()}
-          trash={() => void trash()}
-          reportSpam={() => void reportSpam()}
-          inSpam={Boolean(messageInSpam)}
-          spamUnavailable={spamUnavailable}
           createFolder={createFolderFor}
-          toggleStar={() => void toggleStar()}
           moveToFolder={moveToFolder}
           reply={(mode) => void reply(mode)}
-          openCommands={() => ui.setOverlay("commands")}
         />
       )}
     </main>

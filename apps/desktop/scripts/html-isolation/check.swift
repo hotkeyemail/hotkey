@@ -12,9 +12,18 @@ struct Fixture: Decodable { let key: String; let html: String }
         super.init()
         let config = WKWebViewConfiguration()
         config.userContentController.addUserScript(WKUserScript(source: "window.scriptRan=false;window.links=[];window.keys=[];addEventListener('message',(e)=>{if(e.data&&typeof e.data==='object'&&typeof e.data.hotkeyOpenLink==='string')window.links.push(e.data.hotkeyOpenLink);else if(e.data&&typeof e.data==='object'&&e.data.hotkeyKeyDown)window.keys.push(e.data.hotkeyKeyDown);else if(!(e.data&&typeof e.data==='object'&&typeof e.data.hotkeyEmailHeight==='number'))window.scriptRan=true;else{window.heights=(window.heights||0)+1;window.lastHeight=e.data.hotkeyEmailHeight}})", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        config.userContentController.addUserScript(WKUserScript(source: """
+            if (window !== top) {
+                const original = window.getComputedStyle;
+                window.getComputedStyle = (element, pseudoElement) => {
+                    if (element.id === "theme-failure") throw new Error("Synthetic theme failure");
+                    return original.call(window, element, pseudoElement);
+                };
+            }
+            """, injectionTime: .atDocumentStart, forMainFrameOnly: false))
         // Inside the mail frame, in a separate world the mail cannot see: read the colors the
         // frame script left, click the fixture link and press a shortcut the way a person would.
-        config.userContentController.addUserScript(WKUserScript(source: "if(window!==top&&document.querySelector('#probe')){const q=(s)=>document.querySelector(s),c=(s,p)=>getComputedStyle(q(s))[p],click=new MouseEvent('click',{bubbles:true,cancelable:true});q('#link').dispatchEvent(click);document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'k',code:'KeyK',metaKey:true,bubbles:true}));webkit.messageHandlers.probe.postMessage({background:c('#probe','backgroundColor'),text:c('#probe','color'),border:c('#probe','borderTopColor'),link:c('#link','color'),kept:c('#kept','backgroundColor'),overImage:c('#over-image','color'),prevented:click.defaultPrevented,title:q('#link').title})}", injectionTime: .atDocumentEnd, forMainFrameOnly: false, in: .defaultClient))
+        config.userContentController.addUserScript(WKUserScript(source: "if(window!==top&&document.querySelector('#probe')){const q=(s)=>document.querySelector(s),c=(s,p)=>getComputedStyle(q(s))[p],click=new MouseEvent('click',{bubbles:true,cancelable:true});q('#link').dispatchEvent(click);document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'k',code:'KeyK',metaKey:true,bubbles:true}));webkit.messageHandlers.probe.postMessage({background:c('#probe','backgroundColor'),text:c('#probe','color'),border:c('#probe','borderTopColor'),link:c('#link','color'),kept:c('#kept','backgroundColor'),overImage:c('#over-image','color'),whiteOnCanvas:c('#white-on-canvas','color'),whiteOnWhite:c('#white-on-white','color'),blackOnBlack:c('#black-on-black','color'),inheritedOnBlack:c('#inherited-on-black','color'),overColumn:c('#over-column','color'),overOpaqueCell:c('#over-opaque-cell','color'),currentColorBackground:c('#current-color','backgroundColor'),currentColorText:c('#current-color','color'),currentColorChild:c('#current-color-child','color'),overGradient:c('#over-gradient','color'),overContents:c('#over-contents','color'),prevented:click.defaultPrevented,title:q('#link').title})}", injectionTime: .atDocumentEnd, forMainFrameOnly: false, in: .defaultClient))
         config.userContentController.add(self, contentWorld: .defaultClient, name: "probe")
         web = WKWebView(frame: NSRect(x: 0, y: 0, width: 900, height: 700), configuration: config)
         web.navigationDelegate = self

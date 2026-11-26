@@ -48,6 +48,17 @@ layoutFixture(
 // darkened and its dark text lightened, while a dark block and text over a background image
 // keep their colors. In both modes a click is reported to the app and the frame stays put.
 const colors = `<div id="probe" style="background:#fff;color:#000;border:1px solid #ddd">Text <a id="link" href="https://example.test/path">link</a></div><div id="kept" style="background:#123">Dark</div><div style="background-image:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j8S8AAAAASUVORK5CYII=)"><p id="over-image" style="color:#000">On an image</p></div>`;
-layoutFixture("light-colors", colors);
-layoutFixture("dark-colors", colors);
+const contrast = [
+  '<p id="white-on-canvas" style="color:white">On the canvas</p>',
+  '<div style="background:white;color:white"><p id="white-on-white">On white</p></div>',
+  '<table style="background:black;color:black"><tr><td><span id="black-on-black">On black</span></td></tr></table>',
+  '<div style="background:white;color:white">White section <span id="inherited-on-black" style="background:black">On black</span></div>',
+  '<table style="background:black;color:black"><colgroup><col style="background:white"></colgroup><tr><td id="over-column">On a white column</td><td id="over-opaque-cell" style="background:black">On a black cell</td></tr></table>',
+  '<style>#current-color{color:white;background:currentColor}</style><div id="current-color">Heading <span id="current-color-child" style="color:black">On white</span></div>',
+  '<div id="over-contents" style="display:contents;background:black;color:black">Readable</div>',
+  '<div style="background:linear-gradient(white,black);color:white"><p id="over-gradient">On a gradient</p></div>',
+].join("");
+layoutFixture("light-colors", colors + contrast);
+layoutFixture("dark-colors", colors + contrast);
+layoutFixture("theme-failure", '<p id="theme-failure">Preview survives theme failure</p>');
 await Bun.write(process.argv[3], JSON.stringify(fixtures));

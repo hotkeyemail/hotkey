@@ -159,7 +159,7 @@ export function CommandMenu() {
       (accountNumberOf(action.id as CommandId) === undefined || action.id in accountTitles),
   });
   return (
-    <Command label="Find a command" loop shouldFilter={false}>
+    <Command label="Find a command" loop shouldFilter={false} disablePointerSelection>
       <div className="palette-search">
         <SearchIcon size={20} className="size-5" />
         <CommandInput
