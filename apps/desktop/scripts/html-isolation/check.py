@@ -117,6 +117,7 @@ def run():
             assert dark["probe"]["whiteOnCanvas"] == "rgb(255, 255, 255)", dark
             assert dark["probe"]["whiteOnWhite"] == "rgb(255, 255, 255)", dark
             assert dark["probe"]["blackOnBlack"] == "rgb(235, 235, 235)", dark
+            assert light["probe"]["overContents"] == "rgb(0, 0, 0)", light
             for state in (light, dark):
                 assert state["probe"]["inheritedOnBlack"] == "rgb(255, 255, 255)", state
                 assert state["probe"]["overGradient"] == "rgb(255, 255, 255)", state

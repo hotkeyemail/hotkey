@@ -96,7 +96,7 @@ export const FRAME_SCRIPT = `(() => {
       let background = null;
       if (style.backgroundImage === "none") {
         if (alpha === 0) background = ancestorBackground;
-        if (alpha === 1) background = luminance(channels(paint));
+        if (alpha === 1) background = style.display === "contents" ? ancestorBackground : luminance(channels(paint));
       }
       let replacement;
       const text = parseColor(color);
@@ -155,7 +155,7 @@ export const FRAME_SCRIPT = `(() => {
   theme();
 })()`;
 /** `sha256-` + base64 digest of FRAME_SCRIPT; a test compares it with the script and the app CSP. */
-export const FRAME_SCRIPT_HASH = "sha256-QiyWuL8B/SXsEX/8CxLUCiQa2d1gWu7b8hoeVHPVCSY=";
+export const FRAME_SCRIPT_HASH = "sha256-zRdfQc4YPaZ9mUUWUXQ90UzSzUAeRKho4XAjCWJMcBE=";
 
 /**
  * Defaults a mail client supplies before the message's own CSS. The canvas has no gutter, so
