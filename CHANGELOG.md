@@ -6,6 +6,10 @@ Pending PR notes live in `.changes/` until the approved version bump. Declare br
 `bun run release:bump -- --breaking`; Conventional Commit subjects alone are not
 authoritative.
 
+## 0.1.22
+
+- Email previews now repair white-on-white and black-on-black text so it stays readable in light and dark themes.
+
 ## 0.1.19
 
 - Set and manage conversation reminders from the desktop app.
