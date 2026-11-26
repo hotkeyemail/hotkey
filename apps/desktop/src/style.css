@@ -1726,8 +1726,64 @@
     align-items: center;
     gap: 8px;
   }
-  .compose-recipient-row :where(label) {
+  .compose-recipient-field {
+    position: relative;
+  }
+  .compose-recipient-row > .compose-recipient-field {
     flex: 1;
+    min-width: 0;
+  }
+  .compose-people {
+    position: absolute;
+    z-index: 4;
+    top: calc(100% + 2px);
+    left: 64px;
+    display: grid;
+    width: min(380px, calc(100% - 64px));
+    padding: 4px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--popover);
+    color: var(--popover-foreground);
+    box-shadow: 0 8px 20px #0002;
+  }
+  .compose-people button {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    padding: 6px 8px;
+    border-radius: var(--radius-sm);
+    text-align: start;
+    transition: none;
+  }
+  .compose-people button[aria-selected="true"] {
+    background: color-mix(in oklch, var(--text) 10%, var(--popover));
+  }
+  .compose-person-initial {
+    display: grid;
+    flex-shrink: 0;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    border-radius: var(--radius-sm);
+    background: var(--muted);
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .compose-person {
+    display: grid;
+    min-width: 0;
+    font-size: 12px;
+  }
+  .compose-person > :where(strong, span) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .compose-person > :where(span) {
+    color: var(--muted-text);
+    font-size: 11px;
   }
   .compose-copies-toggle {
     margin-inline-end: -8px;

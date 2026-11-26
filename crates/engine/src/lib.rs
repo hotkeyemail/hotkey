@@ -26,6 +26,7 @@ mod page;
 pub mod provider;
 mod raw_message;
 mod raw_mime;
+mod recipients;
 mod registry;
 mod reminders;
 mod reply;

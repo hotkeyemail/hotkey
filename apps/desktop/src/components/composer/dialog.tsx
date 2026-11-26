@@ -19,7 +19,9 @@ import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
 import { ComposerAttachments } from "./attachments";
 import { useComposerControls } from "./hooks/use-composer-controls";
 import { useComposerState } from "./hooks/use-composer-state";
+import { useRecipientSuggestions } from "./hooks/use-recipient-suggestions";
 import { useSendDraft } from "./hooks/use-send-draft";
+import { RecipientField } from "./recipient-field";
 
 // The editor library is only needed once someone composes, so it stays out of startup.
 const RichTextEditor = lazy(async () => {
@@ -59,6 +61,7 @@ function Composer({ composer }: { composer: ComposerSnapshot }) {
   // The editor starts from the text at the time the dialog opens and owns it from then on.
   const [initialBody] = useState(() => ({ text: draft.body, html: draft.bodyHtmlV1 }));
   const sendShortcut = shortcuts.label("send");
+  const people = useRecipientSuggestions(composer.accountId);
   const sender = accounts.find((account) => account.id === composer.accountId);
   // The attached files belong to this account's stored draft, so they do not follow a
   // message to another account: the sender can change again once they are removed.
@@ -172,18 +175,13 @@ function Composer({ composer }: { composer: ComposerSnapshot }) {
             </p>
           )}
           <div className="compose-recipient-row">
-            <label>
-              To
-              <input
-                autoFocus
-                disabled={busy}
-                type="text"
-                inputMode="email"
-                autoComplete="off"
-                value={draft.to}
-                onChange={(event) => controls.edit({ to: event.target.value })}
-              />
-            </label>
+            <RecipientField
+              label="To"
+              disabled={busy}
+              people={people}
+              value={draft.to}
+              onChange={(to) => controls.edit({ to })}
+            />
             {!showCopies && (
               <Button
                 className="compose-copies-toggle"
@@ -201,34 +199,26 @@ function Composer({ composer }: { composer: ComposerSnapshot }) {
           </div>
           {showCopies && (
             <>
-              <label>
-                Cc
-                <input
-                  disabled={busy}
-                  type="text"
-                  inputMode="email"
-                  autoComplete="off"
-                  ref={(input) => {
-                    if (input && focusCcOnOpen.current) {
-                      focusCcOnOpen.current = false;
-                      input.focus();
-                    }
-                  }}
-                  value={draft.cc}
-                  onChange={(event) => controls.edit({ cc: event.target.value })}
-                />
-              </label>
-              <label>
-                Bcc
-                <input
-                  disabled={busy}
-                  type="text"
-                  inputMode="email"
-                  autoComplete="off"
-                  value={draft.bcc}
-                  onChange={(event) => controls.edit({ bcc: event.target.value })}
-                />
-              </label>
+              <RecipientField
+                label="Cc"
+                disabled={busy}
+                people={people}
+                inputRef={(input) => {
+                  if (input && focusCcOnOpen.current) {
+                    focusCcOnOpen.current = false;
+                    input.focus();
+                  }
+                }}
+                value={draft.cc}
+                onChange={(cc) => controls.edit({ cc })}
+              />
+              <RecipientField
+                label="Bcc"
+                disabled={busy}
+                people={people}
+                value={draft.bcc}
+                onChange={(bcc) => controls.edit({ bcc })}
+              />
             </>
           )}
           <label>
