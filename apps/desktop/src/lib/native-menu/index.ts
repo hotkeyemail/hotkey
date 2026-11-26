@@ -9,31 +9,36 @@ export type NativeMenuItem =
   | { kind: "item"; text: string; action: () => void; enabled?: boolean }
   | { kind: "separator" };
 
-/**
- * Shows the menu and resolves once it is dismissed. A menu that cannot be shown is a failure the
- * caller may ignore: every action it offers is also reachable another way.
- */
+let previousMenu: Menu | undefined;
+let popupInProgress = false;
+
 export async function popUpMenu(
   items: readonly NativeMenuItem[],
   anchor?: HTMLElement,
 ): Promise<void> {
+  if (popupInProgress) {
+    return;
+  }
   const bounds = anchor?.getBoundingClientRect();
   const position = bounds && new LogicalPosition(bounds.left, bounds.bottom);
-  const menu = await Menu.new({
-    items: items.map((item) =>
-      item.kind === "separator"
-        ? { item: "Separator" as const }
-        : {
-            text: item.text,
-            enabled: item.enabled ?? true,
-            action: item.action,
-          },
-    ),
-  });
+  popupInProgress = true;
   try {
-    await menu.popup(position);
+    await previousMenu?.close();
+    previousMenu = undefined;
+    previousMenu = await Menu.new({
+      items: items.map((item) =>
+        item.kind === "separator"
+          ? { item: "Separator" as const }
+          : {
+              text: item.text,
+              enabled: item.enabled ?? true,
+              action: item.action,
+            },
+      ),
+    });
+    await previousMenu.popup(position);
   } finally {
-    await menu.close();
+    popupInProgress = false;
   }
 }
 
