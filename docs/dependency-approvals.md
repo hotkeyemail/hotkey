@@ -737,3 +737,12 @@ The hosted job consumes runner minutes and executes the pinned actions and Bun
 distribution. It checks out the PR commit without persisting the read-only
 checkout token. The same checks and preview run locally with Bun and Git.
 Signing, building and publishing are outside this approval.
+
+## Convention checks CI — 2026-11-26
+
+The user requested CI that enforces commit and PR conventions. The read-only
+Conventions workflow reuses the actions, pins, runner and Bun version listed under
+[Release preview CI](#release-preview-ci--2026-11-26) and adds no package or
+action. It costs one short hosted job per PR push or title and description edit,
+and checks out without persisting the token. The same checks run locally with Bun
+and Git.
