@@ -19,6 +19,7 @@ mod outbox;
 mod outgoing;
 mod preference_storage;
 mod quit_flush;
+mod reminders;
 mod reply;
 mod search;
 mod sender_logos;
@@ -73,6 +74,10 @@ pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             commands::request_mail_sync,
             conversations::conversation_page,
             conversations::thread_messages,
+            reminders::set_reminder,
+            reminders::clear_reminder,
+            reminders::restore_reminder,
+            reminders::reminders,
             signals::thread_signals,
             clipboard::copy_sensitive_text,
             conversations::organize_thread,

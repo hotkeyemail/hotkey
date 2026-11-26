@@ -23,7 +23,6 @@ import {
   isFolderExpanded,
   setFolderExpanded,
 } from "../../lib/folders";
-import { useAccountStatus } from "../../lib/mail";
 import { mailboxesQuery } from "../../lib/mailboxes";
 import { type NativeMenuItem, popUpMenu } from "../../lib/native-menu";
 import type {
@@ -31,7 +30,8 @@ import type {
   ExpandedFolder,
   MailboxUnreadCount,
 } from "../../lib/tauri/generated/bindings";
-import { useUiPreferences } from "../ui-preferences";
+import { useAccountStatus } from "../accounts/hooks/use-account-status";
+import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 import { DeleteFolderDialog } from "./delete-folder";
 import { FolderNameDialog } from "./folder-name-dialog";
 import { UnreadCount } from "./unread-count";

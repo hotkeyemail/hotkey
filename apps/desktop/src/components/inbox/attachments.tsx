@@ -1,12 +1,9 @@
 import { Button } from "@hotkey/ui";
-import {
-  attachmentStateLabel,
-  formatBytes,
-  useAttachmentActions,
-  useMessageAttachments,
-} from "../../lib/attachments";
+import { attachmentStateLabel, formatBytes } from "../../lib/attachments";
 import { describeError } from "../../lib/error";
 import type { AttachmentSummary } from "../../lib/tauri/generated/bindings";
+import { useAttachmentActions } from "./hooks/use-attachment-actions";
+import { useMessageAttachments } from "./hooks/use-message-attachments";
 
 type MessageAttachmentsProps = {
   accountId: number;

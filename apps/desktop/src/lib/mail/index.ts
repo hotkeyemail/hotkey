@@ -3,21 +3,14 @@ import {
   type Query,
   type QueryClient,
   queryOptions,
-  useMutation,
-  useQuery,
-  useQueryClient,
 } from "@tanstack/react-query";
 import { Channel } from "@tauri-apps/api/core";
-import { useMemo } from "react";
-import { orderedAccounts } from "../account-profile/order";
-import { describeAccountError, describeCommandError, describeError } from "../error";
+import { describeAccountError, describeCommandError } from "../error";
 import {
-  type Account,
   commands,
   events,
   type OrganizeOutcome,
   type OrganizeRequest,
-  type OutboxResolution,
   type PagePosition,
   type StatusSnapshot,
 } from "../tauri/generated/bindings";
@@ -72,9 +65,7 @@ const accountStatusQuery = queryOptions({
   staleTime: Number.POSITIVE_INFINITY,
 });
 
-export function useAccountStatus() {
-  return useQuery(accountStatusQuery);
-}
+export { accountStatusQuery };
 
 /**
  * Mirrors Rust's account status into the cache until the returned function is called.
@@ -109,23 +100,6 @@ export function observeAccountStatus(
       .then((listenerId) => commands.unwatchAccountStatus(listenerId))
       .catch(() => undefined);
   };
-}
-
-export function useRequestMailSync() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: () => readCommand(commands.requestMailSync(), describeCommandError),
-    onSuccess: () => reloadMail(queryClient),
-  });
-}
-
-export function useDisconnectAccount() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (accountId: number) =>
-      readCommand(commands.disconnectAccount(accountId), describeAccountError),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: mailKeys.accountStatus }),
-  });
 }
 
 /** The first page: the newest messages. */
@@ -183,10 +157,6 @@ export const requestMessageBodyMutation: MutationOptions<
     readCommand(commands.requestMessageBody({ accountId, messageId }), describeCommandError),
 };
 
-export function useRequestMessageBody() {
-  return useMutation(requestMessageBodyMutation);
-}
-
 /** Keep cached mail in step with native sync while the mail shell is open. */
 export function observeMailSync(queryClient: QueryClient): () => void {
   let active = true;
@@ -216,25 +186,6 @@ export function observeMailSync(queryClient: QueryClient): () => void {
     window.removeEventListener("focus", wakeWorkers);
     window.removeEventListener("online", wakeWorkers);
     void subscription.then((unlisten) => unlisten()).catch(() => undefined);
-  };
-}
-
-const noAccounts: Account[] = [];
-
-/** Registered accounts, or none with a safe explanation when Rust could not list them. */
-export function useAccounts(): { accounts: Account[]; error: string | null } {
-  const query = useQuery(accountsQuery);
-  const status = useQuery(accountStatusQuery);
-  const statuses = status.data?.accounts;
-  // The list is read once; the pushed status carries each account's current appearance and the
-  // person's order, so the two are merged here.
-  const accounts = useMemo(
-    () => (query.data ? orderedAccounts(query.data, statuses) : noAccounts),
-    [query.data, statuses],
-  );
-  return {
-    accounts,
-    error: query.error ? describeError(query.error) : null,
   };
 }
 
@@ -276,11 +227,6 @@ export function connectAccountMutation(
   };
 }
 
-export function useConnectAccount() {
-  const queryClient = useQueryClient();
-  return useMutation(connectAccountMutation(queryClient));
-}
-
 /**
  * Stops a running new-account sign-in. Rust then rejects its late result, so the
  * pending connect resolves as cancelled. Best effort: if the request itself
@@ -315,25 +261,9 @@ export function organizeMessageMutation(
   };
 }
 
-/** Archive, trash, read, star and label changes, recorded by Rust before they resolve. */
-export function useOrganizeMessage() {
-  const queryClient = useQueryClient();
-  return useMutation(organizeMessageMutation(queryClient));
-}
-
 export function mailOutboxQuery(accountId: number, before: string | null) {
   return queryOptions({
     queryKey: [...mailKeys.account(accountId), "outbox", before],
     queryFn: () => readCommand(commands.mailOutbox(accountId, before), describeCommandError),
-  });
-}
-
-export function useResolveMailOperation(accountId: number) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    scope: organizeMutationScope,
-    mutationFn: ({ id, resolution }: { id: string; resolution: OutboxResolution }) =>
-      readCommand(commands.resolveMailOperation(accountId, id, resolution), describeCommandError),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: mailKeys.account(accountId) }),
   });
 }

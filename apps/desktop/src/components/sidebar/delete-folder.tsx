@@ -1,8 +1,9 @@
 import { Button, Dialog } from "@hotkey/ui";
 import { describeError } from "../../lib/error";
-import { deletionOrder, useDeleteFolderTree } from "../../lib/folder-actions";
+import { deletionOrder } from "../../lib/folder-actions";
 import type { FolderNode } from "../../lib/folders";
 import type { Account } from "../../lib/tauri/generated/bindings";
+import { useDeleteFolderTree } from "./hooks/use-delete-folder-tree";
 
 type DeleteFolderDialogProps = {
   account: Account | undefined;

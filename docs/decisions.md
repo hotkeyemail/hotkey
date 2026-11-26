@@ -2714,12 +2714,14 @@ and are not claimed to match Superhuman.
 - A reminder is local to Hotkey. The provider is untouched and the conversation is hidden
   from the local Inbox view. Losing local state returns the conversation to the Inbox, so
   a lost reminder fails safe. Gmail on the web keeps showing it.
-- A reminder belongs to a whole conversation and one account. It can be set from any
-  mailbox. The sidebar lists one "Remind Me" entry after Starred, only while a reminder
+- A reminder belongs to a whole conversation and one account. It can be set only on a
+  conversation that is in the Inbox (decided 2026-11-25), so a reminder never describes mail
+  that is already done. The sidebar lists one "Remind Me" entry after Starred, only while a reminder
   exists, across accounts like "All inboxes". Its badge counts reminders due now.
 - A due conversation appears in a pinned "Reminded" section at the top of the Inbox, not
   by re-sorting the list, so keyset pagination is unchanged. It leaves the section when
-  opened, marked done or when its reminder is removed. A new reply returns it at once,
+  opened (a click or Enter, not moving through the list), marked done or when its reminder
+  is removed. A new reply returns it at once,
   unread, and clears the reminder. A reminder ends without firing when the conversation is
   archived, trashed or marked done anywhere.
 - Reminders fire while the app runs. Reminders missed while it was closed appear at launch,
@@ -2731,11 +2733,15 @@ and are not claimed to match Superhuman.
   ("N reminders are due") and shows no sender or subject. Whether a single due reminder
   should show its subject instead is open.
 - Setting one is a second palette step with presets (later today, tomorrow, this weekend,
-  next week, in a month) and a live parse of what is typed. Date-only input means 9:00.
+  next week, in a month) and a live parse of what is typed. Date-only input means 9:00; a
+  time alone means its next occurrence. Weekdays, months and relative words may be
+  shortened to three letters, "a" and "p" stand for am and pm, and durations read as "2h"
+  or "in 3 days". Numeric day/month forms such as "12/3" are refused because they are
+  ambiguous.
   Setting a reminder is undoable, and a reminder can be changed or removed.
 - Superhuman-preset keys: `h` for Remind me and `g h` for Remind Me; the Gmail and Outlook
-  presets ship them unbound. The Superhuman keys are from memory and must be checked
-  against its documentation before they are committed.
+  presets ship them unbound. The Superhuman keys were checked against its Mac keyboard
+  reference v8: `H` Remind Me (Snooze) and `G` then `H` Go to Reminders.
 
 **Suggestions from message content.**
 - An engine signals layer runs plain extractors on every message when its body completes,
@@ -2956,3 +2962,39 @@ them. This extends the single-conversation undo of
   the list reports; so can a smaller batch once 50 newer operations of that account have
   synced. The retention rule predates batches. Retaining receipts for the whole undo window is
   future work with the batch receipt above.
+
+## Strict frontend folder structure — 2026-11-25
+
+The user replaced the earlier rule that put all reusable logic in named `lib/`
+folders. An audit found React hooks loose in component folders, exported from
+provider files, and inside twenty `lib/` module indexes, so hooks lived in four
+different kinds of places. The agreed rules, written into
+[development](development.md#frontend-folder-structure--2026-11-25) and
+AGENTS.md:
+
+- `routes/` owns navigation, loaders, screen composition and the shared router
+  configuration in `routes/router.ts`, which moved out of `lib/router` so `lib`
+  imports no React components.
+- Every feature folder holds its components, a `hooks/` folder with one React
+  hook per `use-<name>.ts` file, `helpers/` with pure single-feature logic, and
+  colocated tests. No hook is exported from a provider or component file.
+- `lib/` holds only React-free logic shared by two or more features, imported
+  by folder through an `index.ts` entry. Biome forbids `react` imports and
+  TanStack Query hook imports under `src/lib/**`, keeping `queryOptions` and
+  the client types allowed, which enforces the boundary instead of leaving it
+  to review.
+- The twelve loose files at the `components/` root moved: app-level pieces into
+  `shell/`, theme and density context into `preferences/`, and settings-only
+  files into `settings/`.
+
+The migration moved the nine loose hook files, extracted the five provider
+hooks, moved roughly forty query hooks out of the twenty `lib/` indexes into
+the features that call them, moved the router configuration and test into
+`routes/`, moved the sortable module to settings helpers and the markdown
+preview component to the composer feature, and added an `index.ts` entry to
+`lib/shortcuts`. The caller-less `useResolveMailOperation` was removed and the
+one-module `lib/developer-tools` was deleted. Every step is a file move plus
+import updates; no behavior changed. Each step passed strict TypeScript, Biome
+and the 486 frontend tests, with injected violations confirming the Biome
+boundary rules fire on `react`, TanStack Query hooks and `components` imports
+under `src/lib/**`.

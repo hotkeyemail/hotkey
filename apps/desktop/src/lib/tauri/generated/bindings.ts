@@ -84,6 +84,11 @@ export const commands = {
 	conversationPage: (request: ConversationPageRequest_Deserialize, options?: InvokeOptions) => typedError<ConversationPage_Serialize, CommandError>(__TAURI_INVOKE("conversation_page", { request }, options)),
 	/**  Every message of a thread with its text, oldest first. */
 	threadMessages: (request: ThreadRequest, options?: InvokeOptions) => typedError<MessageDetail_Serialize[], CommandError>(__TAURI_INVOKE("thread_messages", { request }, options)),
+	setReminder: (request: SetReminderRequest, options?: InvokeOptions) => typedError<ReminderUndo_Serialize, CommandError>(__TAURI_INVOKE("set_reminder", { request }, options)),
+	clearReminder: (request: ClearReminderRequest, options?: InvokeOptions) => typedError<ReminderUndo_Serialize, CommandError>(__TAURI_INVOKE("clear_reminder", { request }, options)),
+	restoreReminder: (request: RestoreReminderRequest_Deserialize, options?: InvokeOptions) => typedError<ReminderUndo_Serialize, CommandError>(__TAURI_INVOKE("restore_reminder", { request }, options)),
+	/**  Every reminder soonest first, with how many exist and how many are due now. */
+	reminders: (options?: InvokeOptions) => typedError<ReminderList_Serialize, CommandError>(__TAURI_INVOKE("reminders", undefined, options)),
 	threadSignals: (request: ThreadSignalsRequest, options?: InvokeOptions) => typedError<SignalSummary[], CommandError>(__TAURI_INVOKE("thread_signals", { request }, options)),
 	copySensitiveText: (text: string, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("copy_sensitive_text", { text }, options)),
 	/**  Applies a change to a whole thread. Each message gets its own recorded operation. */
@@ -438,9 +443,16 @@ export type Change = { kind: "move"; folder: Folder } | { kind: "setUnread"; unr
 /**  A receipt from an earlier command. The engine resolves the inverse. */
 { kind: "undo"; operationId: string };
 
+export type ClearReminderRequest = {
+	accountId: number,
+	threadId: number,
+};
+
 export type CommandError = { kind: "invalidPage" } | 
 /**  A search request outside the accepted limits. */
-{ kind: "invalidSearch" } | { kind: "invalidBatch" } | { kind: "unknownAccount" } | { kind: "readUnavailable" } | { kind: "messageNotFound" } | { kind: "mailboxNotFound" } | { kind: "sourceUnavailable" } | { kind: "organizeUnavailable" } | { kind: "operationUnavailable" } | { kind: "operationInProgress" } | { kind: "invalidRecipients" } | { kind: "sendUnavailable" } | { kind: "messageTooLarge" } | 
+{ kind: "invalidSearch" } | 
+/**  A reminder time that is not a number of milliseconds. */
+{ kind: "invalidReminder" } | { kind: "invalidBatch" } | { kind: "unknownAccount" } | { kind: "readUnavailable" } | { kind: "messageNotFound" } | { kind: "mailboxNotFound" } | { kind: "sourceUnavailable" } | { kind: "organizeUnavailable" } | { kind: "operationUnavailable" } | { kind: "operationInProgress" } | { kind: "invalidRecipients" } | { kind: "sendUnavailable" } | { kind: "messageTooLarge" } | 
 /**  The provider could not be reached for a change that cannot wait in the queue. */
 { kind: "providerUnreachable" } | 
 /**  A label name or label the provider or the engine will not accept. */
@@ -621,7 +633,9 @@ export type ConversationScope_Deserialize =
 /**  One inbox category of every account that has it, merged. */
 { kind: "unifiedCategory"; category: MailboxCategory } | 
 /**  One role of every account that has it, merged: the grouped sidebar's folders. */
-{ kind: "unifiedRole"; role: MailboxRole };
+{ kind: "unifiedRole"; role: MailboxRole } | 
+/**  Every reminded conversation of every account, soonest due first. */
+{ kind: "reminders" };
 
 /**  Which conversations a list shows. */
 export type ConversationScope_Serialize = 
@@ -637,7 +651,9 @@ export type ConversationScope_Serialize =
 /**  One inbox category of every account that has it, merged. */
 { kind: "unifiedCategory"; category: MailboxCategory } | 
 /**  One role of every account that has it, merged: the grouped sidebar's folders. */
-{ kind: "unifiedRole"; role: MailboxRole };
+{ kind: "unifiedRole"; role: MailboxRole } | 
+/**  Every reminded conversation of every account, soonest due first. */
+{ kind: "reminders" };
 
 /**
  *  A list row for a thread: its newest message in the listed mailbox and the thread's
@@ -1265,6 +1281,42 @@ export type Preferences_Serialize = {
  */
 export type QuitRequested = null;
 
+export type Reminder = Reminder_Serialize | Reminder_Deserialize;
+
+export type ReminderList = ReminderList_Serialize | ReminderList_Deserialize;
+
+export type ReminderList_Deserialize = {
+	reminders: Reminder_Deserialize[],
+	total: number,
+	due: number,
+};
+
+export type ReminderList_Serialize = {
+	reminders: Reminder_Serialize[],
+	total: number,
+	due: number,
+};
+
+export type ReminderUndo = ReminderUndo_Serialize | ReminderUndo_Deserialize;
+
+export type ReminderUndo_Deserialize = {
+	previousDueAt?: string | null,
+};
+
+export type ReminderUndo_Serialize = {
+	previousDueAt: string | null,
+};
+
+export type Reminder_Deserialize = {
+	dueAt: string,
+	conversation: Conversation_Deserialize,
+};
+
+export type Reminder_Serialize = {
+	dueAt: string,
+	conversation: Conversation_Serialize,
+};
+
 export type RemoteRevocation = "notNeeded" | "revoked" | 
 /**  The provider could not be told; the grant may remain active there. */
 "failed";
@@ -1289,6 +1341,20 @@ export type RequestMetrics = {
 	latencyP95Ms: number,
 	/**  The requests and budget wait of each lane of work. */
 	lanes: LaneBreakdown,
+};
+
+export type RestoreReminderRequest = RestoreReminderRequest_Serialize | RestoreReminderRequest_Deserialize;
+
+export type RestoreReminderRequest_Deserialize = {
+	accountId: number,
+	threadId: number,
+	previousDueAt?: string | null,
+};
+
+export type RestoreReminderRequest_Serialize = {
+	accountId: number,
+	threadId: number,
+	previousDueAt: string | null,
 };
 
 /**
@@ -1409,7 +1475,16 @@ export type SenderLogoRequest = {
 	messageId: number,
 };
 
+export type SetReminderRequest = {
+	accountId: number,
+	threadId: number,
+	/**  Unix milliseconds, carried as a string like message times. */
+	dueAt: string,
+};
+
 export type ShortcutCommandId = "exitSettings" | "listTop" | "toggleSidebar" | "commands" | "compose" | "settings" | "shortcuts" | "inbox" | "goStarred" | "goSent" | "goDrafts" | "goTrash" | "goSpam" | 
+/**  Opens the Remind Me list of reminded conversations across accounts. */
+"goReminders" | 
 /**  Moves to the next connected account, wrapping after the last. */
 "switchAccount" | 
 /**  Shows the mail of every account together. */
@@ -1421,7 +1496,9 @@ export type ShortcutCommandId = "exitSettings" | "listTop" | "toggleSidebar" | "
 /**  Focuses the search box. */
 "search" | "next" | "previous" | "first" | "last" | "toggleSelect" | "extendNext" | "extendPrevious" | "selectAll" | "reply" | "replyAll" | "forward" | "star" | "archive" | "trash" | 
 /**  Reports the selected message as spam, or, in Spam, marks it as not spam. */
-"spam" | "toggleRead" | "markRead" | "markUnread" | "undo" | 
+"spam" | 
+/**  Opens the reminder picker for the open conversation. */
+"remind" | "toggleRead" | "markRead" | "markUnread" | "undo" | 
 /**  Closes the newest notification. */
 "dismissToast" | "syncNow" | 
 /**  Pauses background downloading, or resumes it. */

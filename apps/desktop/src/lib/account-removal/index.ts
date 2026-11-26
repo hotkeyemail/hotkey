@@ -1,9 +1,4 @@
-import {
-  type MutationOptions,
-  type QueryClient,
-  useMutation,
-  useQueryClient,
-} from "@tanstack/react-query";
+import type { MutationOptions, QueryClient } from "@tanstack/react-query";
 import { describeAccountError, describeCommandError } from "../error";
 import { mailKeys } from "../mail";
 import { commands, type RemoteRevocation, type UnsentWork } from "../tauri/generated/bindings";
@@ -83,10 +78,4 @@ export function removeAccountMutation(
     // Also after a failure: Rust may have removed the account before the transport failed.
     onSettled: () => reloadAccounts(queryClient),
   };
-}
-
-/** Permanently removes the account. Callers must have shown `describeLoss` first. */
-export function useRemoveAccount() {
-  const queryClient = useQueryClient();
-  return useMutation(removeAccountMutation(queryClient));
 }

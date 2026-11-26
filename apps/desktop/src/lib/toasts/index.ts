@@ -14,6 +14,7 @@ export type ToastIconName =
   | "info"
   | "keyboard"
   | "reload"
+  | "reminder"
   | "undo";
 
 export type AppToastData = {

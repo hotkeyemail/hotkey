@@ -4,8 +4,8 @@ import {
   ShieldCheckIcon as ShieldCheck,
   UserRoundIcon as UserRound,
 } from "@hotkey/ui/icons";
-import { useDebugBuild } from "../../lib/preferences";
-import { useUiPreferences } from "../ui-preferences";
+import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
+import { useDebugBuild } from "../shell/hooks/use-debug-build";
 
 export function PrivacySettings() {
   const debugBuild = useDebugBuild();

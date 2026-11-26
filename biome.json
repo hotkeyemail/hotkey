@@ -86,5 +86,35 @@
         "organizeImports": "on"
       }
     }
-  }
+  },
+  "overrides": [
+    {
+      "includes": ["apps/desktop/src/lib/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "react": "lib/ holds React-free logic; components and hooks belong in a feature folder"
+                },
+                "patterns": [
+                  {
+                    "group": ["@tanstack/react-query"],
+                    "importNamePattern": "use[A-Z][A-Za-z]*|\\*",
+                    "message": "React Query hooks belong in a feature hooks folder, not in lib/"
+                  },
+                  {
+                    "group": ["**/components/**"],
+                    "message": "lib/ must not import presentation; routes compose components"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
 }

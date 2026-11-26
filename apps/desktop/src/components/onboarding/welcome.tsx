@@ -2,7 +2,7 @@ import { Button } from "@hotkey/ui";
 import { useNavigate } from "@tanstack/react-router";
 import appIcon from "../../../src-tauri/icons/icon.png";
 import { nextStep } from "../../lib/onboarding";
-import { useStepKeys } from "./use-step-keys";
+import { useStepKeys } from "./hooks/use-step-keys";
 
 const welcomeNextStep = nextStep("welcome");
 

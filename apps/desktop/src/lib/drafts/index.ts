@@ -1,10 +1,4 @@
-import {
-  type MutationOptions,
-  type QueryClient,
-  queryOptions,
-  useMutation,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { type MutationOptions, type QueryClient, queryOptions } from "@tanstack/react-query";
 import { DesktopRequestError, describeCommandError } from "../error";
 import { mailKeys } from "../mail";
 import {
@@ -93,11 +87,6 @@ export function discardDraftMutation(
     // Also after a failure: the transport may have failed after Rust discarded it.
     onSettled: (_result, _error, { accountId }) => reloadDrafts(queryClient, accountId),
   };
-}
-
-export function useDiscardDraft() {
-  const queryClient = useQueryClient();
-  return useMutation(discardDraftMutation(queryClient));
 }
 
 /**

@@ -77,10 +77,10 @@ describe("empty query", () => {
     expect(rank("reader", "")).toEqual([
       "archive",
       "reply",
+      "remind",
       "toggleRead",
       "star",
       "moveToFolder",
-      "trash",
     ]);
   });
 
@@ -94,7 +94,7 @@ describe("empty query", () => {
     const shown = rank("list", "", { unavailable: withoutMessage });
     expect(shown).not.toContain("reply");
     expect(shown).not.toContain("archive");
-    expect(shown.slice(0, 2)).toEqual(["compose", "search"]);
+    expect(shown.slice(0, 3)).toEqual(["remind", "compose", "search"]);
   });
 
   test("only a few rows show, and settings leads with leaving settings", () => {

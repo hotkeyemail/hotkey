@@ -169,6 +169,8 @@ pub enum CommandError {
     InvalidPage,
     /// A search request outside the accepted limits.
     InvalidSearch,
+    /// A reminder time that is not a number of milliseconds.
+    InvalidReminder,
     InvalidBatch,
     UnknownAccount,
     ReadUnavailable,

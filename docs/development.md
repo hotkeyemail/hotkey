@@ -104,8 +104,10 @@ bun run --cwd apps/desktop frontend
 The framework-independent engine owns mailbox behavior. The shared `hotkey-mail`
 runtime owns the account lifecycle and starts mail storage and synchronization.
 Desktop Rust owns transport, OS integration and preference persistence. Routes compose screens
-and own navigation/loading. Components present query snapshots and editing buffers.
-See the [organization plan and implementation record](code-organization-plan.md).
+and own navigation, loading and the shared router configuration. Components present query
+snapshots and editing buffers, with their hooks in feature `hooks/` folders.
+See the [organization plan and implementation record](code-organization-plan.md) and the
+[current folder structure](#frontend-folder-structure--2026-11-25).
 The composer's text is an unacknowledged React buffer until Rust acknowledges a
 `save_draft`; drafts are then durable engine state (see Drafts below). The Gmail read
 adapter and sync worker are described below.
@@ -119,6 +121,30 @@ Biome's shared `biome.json` covers JS/TS/JSX/TSX, JSON/JSONC and CSS with Tailwi
 v4 syntax. Root lint checks formatting, lint rules and import organization;
 warnings fail. Build outputs, generated source and historical UI evidence are
 excluded. Rust, Markdown, Python and Swift use their respective tooling.
+
+## Frontend folder structure — 2026-11-25
+
+An audit found React hooks in four kinds of places: loose in component folders,
+exported from provider files, inside `lib/` module indexes, and as hook files in
+`lib/`. The rules below replace the earlier sentence that put all reusable
+logic in `lib/`; see the
+[decision](decisions.md#strict-frontend-folder-structure--2026-11-25).
+
+- `routes/` owns navigation, loaders, screen composition and the shared router
+  configuration in `routes/router.ts`.
+- `components/<feature>/` holds component files, `hooks/` with one React hook
+  per `use-<name>.ts` file, `helpers/` with pure single-feature logic, and
+  colocated tests beside the files they test. `index.tsx` is the feature's
+  screen or section entry, never a barrel re-export. A stylesheet belongs in
+  the folder only when its markup exists nowhere else.
+- App-level components (app shell, resize handle, account mark, route state,
+  attention indicator, sidebar controls) live in `components/shell/`; theme
+  and density context live in `components/preferences/`.
+- `lib/<module>/` holds React-free logic shared by two or more features, one
+  folder per module with an `index.ts` entry and colocated tests, imported by
+  folder. Biome forbids `react` imports and TanStack Query hook imports under
+  `src/lib/**` (`queryOptions` and the client types stay allowed), so query
+  hooks live in the feature that calls them.
 
 ## Dependencies and attribution
 
@@ -261,6 +287,10 @@ build artifact retention and `git diff --check` passed. No native acceptance,
 release packaging or clean-machine checks were run for this cleanup.
 
 ## Shared route fallbacks — 2026-11-17
+
+> Superseded on 2026-11-25: the router configuration and its tests moved from
+> `lib/router` to `routes/router.ts`, and the folder rules below were replaced
+> by the [current folder structure](#frontend-folder-structure--2026-11-25).
 
 `src/lib/router/index.ts` configures shared ErrorBoundary, LoadingBoundary and
 NotFoundBoundary defaults, used by production and memory-history tests. Routes
