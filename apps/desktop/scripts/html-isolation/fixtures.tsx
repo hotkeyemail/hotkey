@@ -59,4 +59,5 @@ const contrast = [
 ].join("");
 layoutFixture("light-colors", colors + contrast);
 layoutFixture("dark-colors", colors + contrast);
+layoutFixture("theme-failure", '<p id="theme-failure">Preview survives theme failure</p>');
 await Bun.write(process.argv[3], JSON.stringify(fixtures));

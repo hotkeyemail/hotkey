@@ -80,7 +80,7 @@ def run():
                 print(result.stderr)
                 raise SystemExit(result.returncode)
             lines = result.stdout.strip().splitlines()
-            assert len(lines) == 8, "Each resource-policy combination, layout and color case must finish"
+            assert len(lines) == 9, "Each resource-policy combination, layout and color case must finish"
             states = {}
             for line in lines:
                 key, state = line.split(" ", 1)
@@ -133,7 +133,7 @@ def run():
                     assert ("/font" in paths) == styles, (key, paths)
                     assert "/fetch" not in paths, (key, paths)
             assert all(request["referer"] is None for request in REQUESTS)
-            print("PASS: WebKit resource matrix, redirects, CSS imports/backgrounds, hostile script denial, fonts only with remote styles, hashed height reporter, fit-to-width content height, attribute image sizes, dark-mode recoloring, solid-background text contrast, link clicks reported without navigation, key presses reported to the app, opaque origin and no-referrer")
+            print("PASS: WebKit resource matrix, redirects, CSS imports/backgrounds, hostile script denial, fonts only with remote styles, hashed height reporter, fit-to-width content height, attribute image sizes, dark-mode recoloring, solid-background text contrast, height reporting after theme failure, link clicks reported without navigation, key presses reported to the app, opaque origin and no-referrer")
         finally:
             server.shutdown()
             server.server_close()

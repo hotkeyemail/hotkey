@@ -137,7 +137,6 @@ export const FRAME_SCRIPT = `(() => {
     repairContrast(scheme.matches ? 0 : 1);
   };
   scheme.addEventListener("change", theme);
-  theme();
   for (const link of document.querySelectorAll("a[href]")) link.title ||= link.href;
   addEventListener("click", (event) => {
     const link = event.target.closest?.("a[href]");
@@ -153,9 +152,10 @@ export const FRAME_SCRIPT = `(() => {
   addEventListener("load", fit);
   new ResizeObserver(fit).observe(root);
   fit();
+  theme();
 })()`;
 /** `sha256-` + base64 digest of FRAME_SCRIPT; a test compares it with the script and the app CSP. */
-export const FRAME_SCRIPT_HASH = "sha256-Q3+b4lmcilpk/0uIcg2p2zGromXHhvZ92U8v27Lm+f4=";
+export const FRAME_SCRIPT_HASH = "sha256-QiyWuL8B/SXsEX/8CxLUCiQa2d1gWu7b8hoeVHPVCSY=";
 
 /**
  * Defaults a mail client supplies before the message's own CSS. The canvas has no gutter, so
