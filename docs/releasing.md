@@ -41,12 +41,13 @@ skip the note. Versions with no user-facing changes have no changelog section.
 
 Run `bun run release:changelog-check origin/main HEAD` to check a PR's committed
 changes. It requires a note for product paths or a new section for the bumped
-version. CI can pass `--skip-changelog` after checking the PR's exemption label.
+version. The PR workflow passes `--skip-changelog` when the PR has that label.
 
 Run `bun run release:preview 0.1.0 HEAD` for the first nightly preview. For later
 nightlies, pass the preceding successful nightly's version. The command reads
 the candidate commit and prints the release body with its source SHA. A PR preview
-also shows pending notes. Save the Markdown to the CI job summary for review.
+also shows pending notes. The Release preview workflow displays the Markdown
+in its job summary using the unpublished baseline.
 
 ## Publication requirements
 

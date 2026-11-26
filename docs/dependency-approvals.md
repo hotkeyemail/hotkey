@@ -721,3 +721,19 @@ changed, and `async-std` is not in the crate's tree. `cargo tree` was run on Lin
 The maintainer asked for toasts to show their keys with the `kbd` component. It is the same
 shadcn `base-lyra` source, recorded once in [UI attribution](../packages/ui/THIRD_PARTY.md),
 and adds no package.
+
+## Release preview CI — 2026-11-26
+
+The user approved GitHub Actions on the hosted Ubuntu 24.04 runner for the
+read-only PR changelog check and release preview. The job uses these MIT-licensed
+upstream actions:
+
+- [actions/checkout v6.0.2](https://github.com/actions/checkout/tree/de0fac2e4500dabe0009e67214ff5f5447ce83dd)
+  at `de0fac2e4500dabe0009e67214ff5f5447ce83dd`.
+- [oven-sh/setup-bun v2.1.2](https://github.com/oven-sh/setup-bun/tree/3d267786b128fe76c2f16a390aa2448b815359f3)
+  at `3d267786b128fe76c2f16a390aa2448b815359f3`, installing Bun 1.2.20.
+
+The hosted job consumes runner minutes and executes the pinned actions and Bun
+distribution. It checks out the PR commit without persisting the read-only
+checkout token. The same checks and preview run locally with Bun and Git.
+Signing, building and publishing are outside this approval.
