@@ -1594,6 +1594,7 @@
     width: 700px;
     border-radius: var(--radius-md);
     background: var(--background);
+    backdrop-filter: none;
     overflow: auto;
   }
   .compose-dialog .dialog-top {
