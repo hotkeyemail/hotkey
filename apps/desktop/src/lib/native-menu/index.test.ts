@@ -21,10 +21,14 @@ class TestMenu extends Menu {
   }
 }
 
-test("a dismissed popup keeps its resource until the next menu replaces it", async () => {
+test("a popup retains its resource and replacement tolerates failed cleanup", async () => {
   const first = new TestMenu(1);
   const second = new TestMenu(2);
-  const create = spyOn(Menu, "new").mockResolvedValueOnce(first).mockResolvedValueOnce(second);
+  const third = new TestMenu(3);
+  const create = spyOn(Menu, "new")
+    .mockResolvedValueOnce(first)
+    .mockResolvedValueOnce(second)
+    .mockResolvedValueOnce(third);
   try {
     const firstPopup = popUpMenu([]);
     await first.shown.promise;
@@ -39,6 +43,12 @@ test("a dismissed popup keeps its resource until the next menu replaces it", asy
     await popUpMenu([]);
     expect(first.closed).toBe(true);
     expect(second.closed).toBe(false);
+
+    spyOn(second, "close").mockRejectedValueOnce(new Error("Resource already released"));
+    third.dismissed.resolve();
+    await popUpMenu([]);
+    expect(create).toHaveBeenCalledTimes(3);
+    expect(third.closed).toBe(false);
   } finally {
     create.mockRestore();
   }

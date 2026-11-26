@@ -23,8 +23,9 @@ export async function popUpMenu(
   const position = bounds && new LogicalPosition(bounds.left, bounds.bottom);
   popupInProgress = true;
   try {
-    await previousMenu?.close();
+    const replacedMenu = previousMenu;
     previousMenu = undefined;
+    await replacedMenu?.close().catch(() => undefined);
     previousMenu = await Menu.new({
       items: items.map((item) =>
         item.kind === "separator"
