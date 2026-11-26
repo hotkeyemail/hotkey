@@ -1,12 +1,14 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import type { CommandId } from "../../../lib/shortcuts";
 import type { Action } from "../context";
 import { useShortcuts } from "./use-shortcuts";
 
 export function useShortcutActions(actions: readonly (readonly [CommandId, Action])[]): void {
   const { register } = useShortcuts();
-  const current = useRef(new Map(actions));
-  current.current = new Map(actions);
+  const current = useRef(new Map<CommandId, Action>());
+  useLayoutEffect(() => {
+    current.current = new Map(actions);
+  }, [actions]);
   const metadata = JSON.stringify(
     actions.map(([id, action]) => [id, action.title, action.fallbackShortcut]),
   );
