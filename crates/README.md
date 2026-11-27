@@ -5,7 +5,7 @@ independent of Tauri and external dependencies. Create further crates only when
 real responsibilities justify a separate boundary.
 
 `imap/` (package `hotkey-imap`) is the generic IMAP adapter, being built to the
-[plan](../docs/imap-adapter-plan.md). It connects over TLS, signs in and lists folders; it
+[plan](../docs/engine/imap-provider.md). It connects over TLS, signs in and lists folders; it
 does not implement the provider contract yet and the app does not use it.
 
 `dotfiles/` (package `hotkey-dotfiles`) owns the files a person edits by hand and

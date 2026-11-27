@@ -1,6 +1,6 @@
 //! The core mail actions the specification lists, each as a typed command with a
 //! receipt (or an explicit result) and an engine-side check of what the account
-//! can do. See the audit table in `docs/engine-remaining-plan.md`.
+//! can do. See the audit table in `docs/archive/engine-remaining-plan.md`.
 mod common;
 
 use std::sync::Arc;

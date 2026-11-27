@@ -1,7 +1,7 @@
 # Hotkey updater
 
 Read-only Tauri update service. No signing keys, binaries, database or request logs.
-See [the contract](../../docs/update-server-design.md).
+See [the contract](../../docs/services/updater.md).
 
 ```sh
 cargo test --locked -p hotkey-updater
@@ -47,5 +47,5 @@ At the HTTPS reverse proxy for `updates.hotkey.email`:
   delay, request limits, SIGTERM shutdown and privacy behavior before deployment.
 
 No proxy installation, infrastructure provisioning or deployment is part of this
-PR. The [release checklist](../../docs/update-server-design.md#operations-and-release-pipeline)
+PR. The [release checklist](../../docs/services/updater.md#operations-and-release-pipeline)
 remains gated on paid Apple membership and real-machine verification.

@@ -98,7 +98,7 @@ outside this service task. Paid Apple membership is not yet available; test the
 service with synthetic manifests and defer live signing/notarization/update tests.
 Prerelease macOS bundle launch/notarization is a required gate; any numeric bundle
 short-version fallback must be verified separately. See the
-[design and release checklist](update-server-design.md).
+[design and release checklist](services/updater.md).
 
 ## CodeRabbit review gate — 2026-11-21
 
@@ -115,7 +115,7 @@ pull requests”; it replaces the previous commit-only-on-request convention.
 
 ## Account foundation design — 2026-11-17
 
-The user confirmed the [account foundation design](account-foundation-design.md)
+The user confirmed the [account foundation design](account-foundation.md)
 and requested implementation. First prove connect/restart/recover for one Gmail
 development account, with multiple-account identity modeled from the start.
 Rust coordinates durable account metadata, OS credentials and safe typed status
@@ -134,7 +134,7 @@ code without extending it to the full measurement gate. Consequences:
 
 - SQLx 0.9.0, Tokio 1.54.1 and the bundled SQLite 3.51.3 are production
   dependencies of desktop Rust (still absent from the engine). The measurement gate
-  in [storage-design.md](storage-design.md) is **not** satisfied: sustained mixed
+  in [engine/storage.md](engine/storage.md) is **not** satisfied: sustained mixed
   load, crash/interruption recovery, multiple accounts, checkpoint/FTS maintenance
   and native UI latency remain unmeasured and must be recorded before the mail
   schema is built on this choice.
@@ -156,7 +156,7 @@ code without extending it to the full measurement gate. Consequences:
 
 ## Authentication adapters — 2026-11-17
 
-The user approved the [authentication dependency set](authentication-dependencies.md)
+The user approved the [authentication dependency set](account-foundation.md#authentication)
 as proposed and chose identity-only scopes (`openid email`) for the first milestone.
 
 - The OS credential store (macOS Keychain through `keyring`) and the Google OAuth
@@ -209,7 +209,7 @@ Agreed during project planning on 2026-11-16.
   storage evaluation direction after considering redb, LMDB/heed, Fjall, RocksDB
   and a separate Tantivy index. UI responsiveness takes priority over backfill
   throughput. Production adoption remains gated by measurements and dependency approval. See
-  [requirements, evidence and experiment gate](storage-design.md).
+  [requirements, evidence and experiment gate](engine/storage.md).
 
 ## Repository working rules
 
@@ -228,14 +228,14 @@ The bare scaffold uses Node 24.6.0, Bun 1.2.20, Rust 1.100.0, and Turbo 2.11.11.
 
 - HTML integration: production isolation and interaction validation.
 - Persistence/search adoption and concurrency implementation: validate the
-  [provisional storage direction](storage-design.md) and approve concrete
-  dependencies before implementation. Gmail uses the REST API and IMAP shapes the adapter contract; see the [email engine design](email-engine-design.md).
+  [provisional storage direction](engine/storage.md) and approve concrete
+  dependencies before implementation. Gmail uses the REST API and IMAP shapes the adapter contract; see the [email engine design](engine/README.md).
 - Gmail authentication and distribution constraints: current official documentation research in M2.
 - Exact license: dependency review before public distribution.
 - Memory/CPU budgets: production measurements.
 - Minimum macOS version and supported hardware: production requirements, finalized before release.
 - Signing, packaging, updates, rollback, and diagnostics policy: before public binary distribution.
-  The [updater service design](update-server-design.md) records the agreed policy and remaining native release gates.
+  The [updater service design](services/updater.md) records the agreed policy and remaining native release gates.
 - Outlook account types: before the Outlook adapter.
 - Extension runtime, sandboxing, and permission enforcement: before public extension support.
 - Local model/runtime selection and distribution licenses: before AI implementation.
@@ -280,7 +280,7 @@ This supersedes earlier statements that framework adoption remains unresolved;
 remaining M0 acceptance checks are still open and are not waived.
 
 Production dependency scope and exact approved Specta pins are in
-[the scaffold proposal](dependency-approvals.md#production-scaffold-proposal). The user prefers Vite;
+[the scaffold proposal](archive/dependency-records.md#production-scaffold-proposal). The user prefers Vite;
 the user subsequently approved Vite 8.3.8, plugin-react 6.3.0 and router-plugin 1.169.0 for file-based routes. Production IPC permissions and CSP remain narrowly scoped.
 
 A root production Cargo workspace now contains dependency-free `hotkey-engine`.
@@ -443,7 +443,7 @@ Rust owns application data/rules; Router owns navigation; React owns presentatio
 and editing buffers. The independent engine and desktop adapter retain distinct
 responsibilities. These standing principles are recorded in `AGENTS.md`.
 
-The [concrete migration plan](code-organization-plan.md), including the proposed
+The [concrete migration plan](archive/code-organization-plan.md), including the proposed
 Rust-owned temporary star/composer state and typed shortcut settings migration,
 was subsequently approved and implemented as recorded below. Session previews remain temporary;
 this record does not adopt durable storage, dependencies or additional product
@@ -452,7 +452,7 @@ including shortcomings to avoid; it is not adopted wholesale.
 
 ## Organization plan implementation and Vite lifecycle — 2026-11-17
 
-The user approved the [organization plan](code-organization-plan.md), including
+The user approved the [organization plan](archive/code-organization-plan.md), including
 Rust-owned temporary star/composer state. `features/` and the mixed application
 context are removed. Routes own loading/navigation, focused components own
 presentation, and library modules own keyboard/error/transport logic. Generated
@@ -463,7 +463,7 @@ context resolution. Unknown IPC failures use sanitized presentation messages.
 
 The user also explicitly approved `@tailwindcss/vite@4.3.5` replacing the desktop
 CLI and direct desktop `serde_json@1.0.154`; see the [assessment and resolved
-adoption](dependency-approvals.md#refactor-dependency-proposal). Tauri starts Vite directly, which owns
+adoption](archive/dependency-records.md#refactor-dependency-proposal). Tauri starts Vite directly, which owns
 Tailwind CSS/HMR, eliminating `dev.ts` and intermediate generated theme CSS. Root
 verification now includes frontend tests. Biome's non-null assertion rule again
 matches the accepted strict policy. No production storage/provider integration
@@ -568,7 +568,7 @@ traffic-light buttons, to grow open, and for a more dramatic handoff into the ap
 Findings that shaped it: Tauri ignores `transparent: true` on macOS unless the
 `macos-private-api` feature is enabled, so the window was never truly transparent;
 and Tauri cannot hide the window buttons (see the
-[approval](dependency-approvals.md#macos-window-chrome-objc2--objc2-app-kit)).
+[approval](archive/dependency-records.md#macos-window-chrome-objc2--objc2-app-kit)).
 
 Decisions. (1) Enable `macos-private-api` and `app.macOSPrivateApi`. Tradeoff: it
 uses private WebKit API, which App Store review may reject; direct, notarized
@@ -662,7 +662,7 @@ Checked: typecheck, frontend tests and a debug Rust build. Not checked visually.
 ## TanStack Query for Rust snapshots — 2026-11-18
 
 The user approved adopting TanStack Query (see
-[dependency approval](dependency-approvals.md#tanstack-query-tanstackreact-query))
+[dependency approval](archive/dependency-records.md#tanstack-query-tanstackreact-query))
 ahead of the research note's M1 recommendation. Router keeps navigation, validated
 search state, route composition and loading/error/not-found recovery. Query holds
 replaceable snapshots of Rust data; Rust stays authoritative for mail rules,
@@ -699,7 +699,7 @@ persistence and retries. Query caches are never persisted or used as an outbox.
 ## Durable message state ahead of the storage gate — 2026-11-18
 
 The user chose to build per-account SQLite mail storage before the
-[measurement gate](storage-design.md#experiment-and-decision-gate) is satisfied,
+[measurement gate](engine/storage.md#experiment-and-decision-gate) is satisfied,
 limited to the smallest schema the organizing commands need. Consequences:
 
 - Each account's `mail.sqlite` holds only message state (folder, unread) and
@@ -733,7 +733,7 @@ The user asked to wire the organizing commands into the desktop.
 
 ## Email engine design — 2026-11-18
 
-The user confirmed the [email engine design](email-engine-design.md) after a
+The user confirmed the [email engine design](engine/README.md) after a
 structured review. Decisions:
 
 - **Boundary:** the engine owns per-account mail storage, synchronization, the
@@ -779,7 +779,7 @@ proposals. No code, manifest or dependency changed with this decision.
 
 ## Accounts drive the engine; providers first — 2026-11-18
 
-The user decided how the [email engine](email-engine-design.md) joins the
+The user decided how the [email engine](engine/README.md) joins the
 existing account foundation:
 
 - **Ownership:** the account lifecycle (desktop Rust, `app.sqlite`, Keychain,
@@ -816,7 +816,7 @@ existing account foundation:
 
 ## Engine-owned account storage implemented — 2026-11-18
 
-Build step 1 of the [email engine design](email-engine-design.md#build-order):
+Build step 1 of the [email engine design](engine/README.md#build-order):
 
 - The engine owns per-account mail storage (`accounts/<id>/mail.sqlite`) and the
   database opener with the shared durability settings, which the desktop's
@@ -855,7 +855,7 @@ an immediate rendered preview below the source editor.
 - **Editing model:** source editing with an immediate rendered preview. The user
   types Markdown in CodeMirror and sees its formatted result in a separate,
   read-only preview as they type; Markdown text remains the only source of truth.
-  Built on CodeMirror 6 ([approval](dependency-approvals.md#codemirror-6-markdown-composer-editor)).
+  Built on CodeMirror 6 ([approval](archive/dependency-records.md#codemirror-6-markdown-composer-editor)).
   No toolbar and no document-model editor.
 - **Dialect:** CommonMark plus autolinks and strikethrough. Tables, task lists,
   images and raw HTML are excluded; typed HTML is to be escaped, never passed through.
@@ -895,7 +895,7 @@ an immediate rendered preview below the source editor.
 
 ## Mail model and keyset pages implemented — 2026-11-18
 
-Build step 2 of the [email engine design](email-engine-design.md#build-order):
+Build step 2 of the [email engine design](engine/README.md#build-order):
 
 - Migration 0002 replaces the single-folder schema: mailboxes (optional fixed
   role, opaque provider reference), threads (optional provider reference),
@@ -966,7 +966,7 @@ see the user's IP address when they read a message.
 
 ## Storage gate passed; engine robustness — 2026-11-18
 
-The [storage gate](storage-design.md#storage-gate-results--2026-11-18) ran against
+The [storage gate](engine/storage.md#storage-gate-results--2026-11-18) ran against
 the real schema and **passes at 100,000 messages** for the engine, with recorded
 limits. Gmail dogfooding (M2) is no longer blocked on it. The desktop UI, power-loss
 durability and attachments remain unmeasured.
@@ -1469,7 +1469,7 @@ Wiring plan items 14 and 18.
   `@hotkey/ui/lib` subpath); and **`storage_probe`**. The probe was evaluation-only and the
   real-schema storage gate (see "Storage gate passed") supersedes it, so its example,
   its SQL in `sqlx-prepare.sh` and its `.sqlx` entries are gone; its recorded numbers stay
-  in `storage-design.md` and cannot be reproduced without an earlier revision.
+  in `engine/storage.md` and cannot be reproduced without an earlier revision.
 - **Kept deliberately:** `AccountLifecycle::credentials_rejected` keeps its
   `expect(dead_code)` outside tests: nothing calls it until a provider request reports a
   rejection, which needs the sync path to surface authorization failures. `resetOnboarding`
@@ -1479,7 +1479,7 @@ Wiring plan items 14 and 18.
 
 ## Engine completion and sync speed — 2026-11-19
 
-Accepted. Plan: [engine-completion-plan.md](engine-completion-plan.md). Nothing is
+Accepted. Plan: [engine-completion-plan.md](archive/engine-completion-plan.md). Nothing is
 implemented yet; the roadmap tracks the items.
 
 - **The problem.** A first sync of a real Gmail account showed under 100 messages after
@@ -1552,13 +1552,13 @@ no before/after elapsed-time speedup is claimed. On 2026-11-19 the user explicit
 accepted closing Phase 1 with this comparison limitation documented. Phase 1 is
 closed as stable within its accepted scope. Five-minute first-run timing,
 quota budgeting and concurrency acceptance remain Phase 2 work. See
-[the evidence record](engine-phase1-evidence.md).
+[the evidence record](archive/engine-phase1-evidence.md).
 
 ## Phase 2: request budget, lanes and scheduling — 2026-11-19
 
 Accepted as the implementation of Phase 2 in the
-[engine completion plan](engine-completion-plan.md); evidence in
-[engine-phase2-evidence.md](engine-phase2-evidence.md). It refines the plan in these
+[engine completion plan](archive/engine-completion-plan.md); evidence in
+[engine-phase2-evidence.md](archive/engine-phase2-evidence.md). It refines the plan in these
 ways:
 
 - **The budget mechanism is in the engine, the costs are in the adapter.**
@@ -1664,7 +1664,7 @@ ways:
 
 ## Storage completion and attachments (W4, W7 engine side) — 2026-11-19
 
-Implements steps 4 of the [remaining engine plan](engine-remaining-plan.md): workstream
+Implements steps 4 of the [remaining engine plan](archive/engine-remaining-plan.md): workstream
 W4 and the engine side of W7, with the desktop transport and a minimal interface. It
 refines the plan in these ways:
 
@@ -1674,7 +1674,7 @@ refines the plan in these ways:
   message that existed before the migration. Expanding is bounded by the recorded size
   (and by 64 MiB), so a damaged row cannot make the engine allocate without bound. The
   level (6) and threshold come from the measurement in
-  [storage-design.md](storage-design.md#raw-mime-and-attachment-files--2026-11-19).
+  [engine/storage.md](engine/storage.md#raw-mime-and-attachment-files--2026-11-19).
   `Engine::raw_message` is the export and reparse path; it reports `RawCopyUnavailable`
   for a partial message.
 - **Attachment bytes come from the raw copy when there is one.** A message that kept its
@@ -1736,7 +1736,7 @@ Not done, recorded as limitations:
 
 ## W3: conflict rules, notification channels and suspension — 2026-11-19
 
-Implements W3 of the [engine completion plan](engine-completion-plan.md). Verified with
+Implements W3 of the [engine completion plan](archive/engine-completion-plan.md). Verified with
 fakes and the paused clock, not against a provider.
 
 - **Conflict rules are pure functions in `crates/engine/src/conflict/`.** `merge` replays
@@ -1833,7 +1833,7 @@ Repeated restarts with a lost send response and delayed Sent visibility must pro
 one send attempt. Credential rejection followed by expired-history reconciliation
 must retain queued offline intent on both label and folder providers. These cases
 extend the existing crash/disk-full, draft and outbox recovery tests. The behavioral
-[provider contract](provider-adapter-contract.md) maps these obligations to evidence.
+[provider contract](engine/provider-contract.md) maps these obligations to evidence.
 Daily use, real-token recovery, native HTML isolation and performance acceptance are
 separate gates and remain open.
 
@@ -1950,7 +1950,7 @@ First implementation batch from the next desktop backlog:
   tagline, current Gmail/offline workflow and explicit alpha limits. The version
   remains Rust-owned. Header avatars still use monograms pending source/trust selection.
 - **Notifications and login:** the user approved the
-  [native plugins](desktop-integration-dependencies.md). The engine records alert
+  [native plugins](archive/dependency-records.md#desktop-notifications-and-launch-at-login). The engine records alert
   candidates only for mail imported by incremental change pages, never initial sync,
   history or body upgrades, and claims them durably before delivery so a restart
   cannot replay them. Desktop Rust rechecks that mail is unread in the Inbox,
@@ -2050,7 +2050,7 @@ earlier "unified is the default for multiple accounts".**
   transparency still paints it solid.
 - **Primitives.** Tooltip and Collapsible come from the pinned shadcn 4.23.0 CLI as
   Base Lyra registry snapshots (see
-  [dependency approvals](dependency-approvals.md#shadcn-tooltip-and-collapsible--2026-11-20)).
+  [dependency approvals](archive/dependency-records.md#shadcn-tooltip-and-collapsible--2026-11-20)).
 
 
 ## Labels as folders and Gmail system labels — 2026-11-20
@@ -2210,8 +2210,8 @@ The user chose to build the sender-logo source as a separate open-source server,
 **Glyphs** (`apps/glyphs`), settling the "Revisit with a relay or BIMI" notes in
 [Sender icons — 2026-11-18](#sender-icons--2026-11-18) and in
 [Structured senders, snippets and the reader](#structured-senders-snippets-and-the-reader--2026-11-19).
-The full design is in [glyphs-design.md](glyphs-design.md); the dependencies it needs are
-a proposal in [glyphs-dependencies.md](glyphs-dependencies.md) and none is approved.
+The full design is in [services/glyphs.md](services/glyphs.md); the dependencies it needs are
+a proposal in [the Glyphs dependency record](archive/dependency-records.md#glyphs-sender-icon-server--2026-11-20), approved on 2026-11-21.
 
 - **Source.** BIMI first, then the domain's own site icon, else nothing (the client
   keeps its monogram). The server fetches from sender domains so the desktop never
@@ -2228,7 +2228,7 @@ a proposal in [glyphs-dependencies.md](glyphs-dependencies.md) and none is appro
   BIMI specifies. The site-icon step runs only on the registrable domain, a refinement
   that avoids fetching pages from sender subdomains.
 - **Output.** One fixed 128×128 opaque PNG tile (revised 2026-11-22: it was transparent
-  padding, never cropped; see [the design](glyphs-design.md#normalization)); bitmaps under
+  padding, never cropped; see [the design](services/glyphs.md#normalization)); bitmaps under
   64 px are rejected so a crisp monogram wins over a blurry favicon. SVG is never sent to
   the client, and SVG site icons are not used in v1.
 - **Mailbox providers.** Consumer mailbox and ISP domains (Gmail, Outlook and similar)
@@ -2408,7 +2408,7 @@ user chose each point below on 2026-11-20.
   field. A template that cannot be written (a read-only directory) is reported in the
   banner; the app still starts on the defaults.
 - **Dependencies.** `toml_edit` for parsing and in-place edits, in the new crate only;
-  see [dependency approvals](dependency-approvals.md#dotfiles-crate-dependencies--2026-11-20).
+  see [dependency approvals](archive/dependency-records.md#dotfiles-crate-dependencies--2026-11-20).
 
 ## Notification content, clicks and permission — 2026-11-22
 
@@ -2451,12 +2451,12 @@ alerts carry no sender or subject.
   push relay and a background-process design; closing the window still quits the app.
 - **Sound.** Every alert, including the test alert, plays a sound. macOS plays the bundled
   `new-mail.caf` sound (the name needs its extension), `sounds/new-mail.caf` placed in the app's `Resources` by `tauri.conf.json`
-  (see [dependency approvals](dependency-approvals.md#notification-sound--2026-11-24)).
+  (see [dependency approvals](archive/dependency-records.md#notification-sound--2026-11-24)).
   The user chose macOS only, so Windows keeps the system `Default` sound and Linux and
   BSD the `message-new-instant` theme sound. There is no Hotkey setting; the system's
   per-app notification settings and Do Not Disturb decide whether it plays.
 - **Dependencies.** No new crate; see
-  [dependency approvals](dependency-approvals.md#notification-click-handling--2026-11-22).
+  [dependency approvals](archive/dependency-records.md#notification-click-handling--2026-11-22).
 
 ## Shared release version sequence — 2026-11-22
 
@@ -2629,7 +2629,7 @@ vendored with their hashes in `packages/ui/THIRD_PARTY.md`, and the shadcn `drop
 `popover` were added with the pinned CLI. At the user's explicit request two components from
 shadcn.io (MIT; a free account token is needed to download them) were vendored, which added
 the exact dependencies `@ark-ui/react` 5.40.1 (Editable) and `tailwind-variants` 4.0.2
-(Status), see [dependency approvals](dependency-approvals.md). Menus and popovers fade in with
+(Status), see [dependency approvals](dependencies.md). Menus and popovers fade in with
 one small keyframe in `packages/ui`.
 
 **Not done.** Emoji, free colors, editing a label's color, showing provider labels again,
@@ -2680,7 +2680,7 @@ this follow-up; keep the PR draft and hand it back after verification and push.
 The user wants conversations near the selection to open already rendered, not only
 ones already visited, because the mail is read from the local database and a half-second
 build-up on first view is noticeable. This resolves the open product question in the
-[reader render note](reader-render-smoothness-research.md): the reader builds the two
+[reader render note](archive/reader-render-smoothness-research.md): the reader builds the two
 conversations on each side of the selection out of sight, through the same frames and
 the same remote-content settings as an opened message. With remote images or styles on,
 that can fire tracking requests for mail the person has not opened, and a neighbour whose
@@ -2870,7 +2870,7 @@ when it began building a conversation only after the selection rests. This refin
 
 ## Clipboard guard for copied codes — 2026-11-24
 
-The user approved the [clipboard proposal](clipboard-dependencies.md): AppKit's pasteboard
+The user approved the [clipboard proposal](archive/dependency-records.md#clipboard-guard-for-copied-codes): AppKit's pasteboard
 through the already approved `objc2-app-kit`, no new third-party crate, and a 60-second
 delay. A copied verification code is written by Rust, which records the pasteboard's change
 counter and clears the clipboard after the delay only if the counter is unchanged, so a later
@@ -2883,7 +2883,7 @@ native verification stay open. This supersedes the interim webview clipboard wri
 
 The user decided the first release includes generic IMAP/SMTP beside Gmail. This supersedes
 the roadmap's M2/M3/M4 ordering and the spec's "follows the first Gmail milestone". Outlook
-still follows. The plan is in [the IMAP/SMTP adapter plan](imap-adapter-plan.md).
+still follows. The plan is in [the IMAP/SMTP adapter plan](engine/imap-provider.md).
 
 - **Release scope.** The first release needs the adapter's slices 1 to 6: read-only sync,
   organizing, SMTP sending, drafts and notifications. Cross-folder deduplication, the tuned
@@ -2899,7 +2899,7 @@ still follows. The plan is in [the IMAP/SMTP adapter plan](imap-adapter-plan.md)
   `EXPUNGE` is never used.
 - **Counts.** The engine computes counts from synced state, so every provider follows one
   rule. This resolves the open IMAP question in the
-  [engine completion plan](engine-completion-plan.md).
+  [engine completion plan](archive/engine-completion-plan.md).
 - **Folders only.** IMAP keywords are not shown as labels in the first release.
 - **Sending.** `APPEND` to Sent unless the server saves it, deduplicated by `Message-ID`,
   with the existing uncertain-send recovery.
@@ -2910,7 +2910,7 @@ still follows. The plan is in [the IMAP/SMTP adapter plan](imap-adapter-plan.md)
   fake providers.
 - **Client.** `async-imap` with `CONDSTORE` and flag rescans is enough for the first
   release, so `QRESYNC` and `NOTIFY` wait. The dependencies were approved the same day, see
-  [the approvals](dependency-approvals.md#imapsmtp-adapter--2026-11-24).
+  [the approvals](archive/dependency-records.md#imapsmtp-adapter--2026-11-24).
 
 ## One toast stack for transient feedback — 2026-11-25
 
@@ -3058,7 +3058,7 @@ to move content. Tables, inline media, task lists and block drag handles are def
   plain-text alternative automatically. Keep lists legible and include link URLs
   in plain text. Retain the existing durable save, attachment and send recovery flows.
 - **Editor.** Tiptap is the selected production candidate, contingent on explicit
-  [package approval](dependency-approvals.md#tiptap-composer-proposal) and native
+  [package approval](archive/dependency-records.md#tiptap-composer-proposal) and native
   prototype evidence. Test keyboard-only compose and reply, both slash-menu
   navigation paths, rebinding, menu and dialog focus restoration, IME, undo, paste
   and screen-reader access in the native desktop webview. Verify draft round trips

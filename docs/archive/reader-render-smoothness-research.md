@@ -64,7 +64,7 @@ Nothing here has been measured. Section "Verification plan" says what to time fi
   Key: `accountId:messageId:remoteImages:remoteStyles:widthBucket`, with width rounded to
   a coarse step (for example 16 px), so a window resize does not reuse a stale height.
 - **Content identity.** `MessageDetail.html` is derived at read time and never stored
-  (`docs/html-sanitization-dependencies.md:99`). If the sanitizer changes between app
+  (`docs/dependencies.md`). If the sanitizer changes between app
   versions the cache is gone anyway, because it lives in memory only. Do not persist it.
 - **Bounding.** A module-level LRU of a few hundred numbers is enough. No mail content, so
   no AGENTS.md diagnostics concern.
@@ -211,7 +211,7 @@ Nothing here has been measured. Section "Verification plan" says what to time fi
 - Dark-mode recolor depends on computed styles (`email-html.tsx:52-74`) and must follow the
   live `prefers-color-scheme` (`:79-82`). Doing it in Rust would mean parsing and
   cascading CSS in the engine, a new sanitizer-adjacent surface. The sanitizer is
-  deliberately small and approved (`html-sanitization-dependencies.md`). Not worth it.
+  deliberately small and approved (`dependencies.md`). Not worth it.
 - Image sizing: the sanitizer could add explicit `width`/`height` for inline data images
   it already decodes (`crates/engine/src/html.rs`, inline CID parts up to 1 MiB each).
   That is the one narrow, safe pre-processing candidate, but it only helps when the image
@@ -316,12 +316,12 @@ behind the one on screen and replaces it when its frames have loaded and been si
 attachments are known (cap 300 ms), and the four conversations ahead of the selection are built
 once nothing else is being built. A selection withheld while a key is held is shown from the
 list's own data until it is built. The height cache (option 1) was not built. The
-[later decisions](decisions.md) record the changes since this note was written.
+[later decisions](../decisions.md) record the changes since this note was written.
 
 Differences from the plan above, each from measurement or use:
 
 - **Neighbours are built ahead, which this note advised against.** The user decided to accept
-  the remote-content exposure; see the 2026-11-24 entry in [decisions](decisions.md). They follow
+  the remote-content exposure; see the 2026-11-24 entry in [decisions](../decisions.md). They follow
   the selection once it has rested 110 ms, so a held key builds nothing.
 - **The cap was 800 ms, not 250 ms, at first.** A swap before a remote image arrives lets the
   image push the page down (+200 px in the WebKit check below). It is now 300 ms.

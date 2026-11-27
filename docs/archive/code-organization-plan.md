@@ -1,7 +1,7 @@
 # Code organization and state ownership plan
 
 Historical migration plan and verification record. Current ownership rules live in
-[AGENTS.md](../AGENTS.md). See the [decision record](decisions.md) for later changes.
+[AGENTS.md](../../AGENTS.md). See the [decision record](../decisions.md) for later changes.
 
 Status: approved by the user on 2026-11-17; implemented. The ownership and
 readability principles below were explicitly requested on 2026-11-17. The initial
@@ -181,7 +181,7 @@ Do not duplicate the entire browser resolver in Rust.
 
 **Dependency checkpoint (resolved):** at audit time desktop Rust had no direct
 `serde_json` dependency. The user subsequently approved exact serde_json 1.0.154
-and Tailwind Vite 4.3.5 through the [concrete proposal](dependency-approvals.md#refactor-dependency-proposal).
+and Tailwind Vite 4.3.5 through the [concrete proposal](dependency-records.md#refactor-dependency-proposal).
 Both are now adopted. Future dependency changes retain the approval policy;
 framework reexports must not be used to evade it.
 
@@ -243,7 +243,7 @@ work or add dependencies, speculative crates, providers or generalized interface
 
 The user approved the layout, state ownership and implementation sequence,
 including Rust-owned temporary stars/composer state. The user separately approved
-the exact dependencies in [the dependency proposal](dependency-approvals.md#refactor-dependency-proposal).
+the exact dependencies in [the dependency proposal](dependency-records.md#refactor-dependency-proposal).
 Production persistence remains a separate design and dependency gate.
 
 ## Checks performed for this planning change
@@ -316,4 +316,4 @@ Stars are now engine organizing changes and the composer buffer is a React editi
 buffer saved through durable engine drafts (the session preview is removed), so the "Rust-owned temporary stars/composer state" rows above no longer
 describe the desktop. Mailbox navigation uses a `mailbox` search parameter instead of
 `starred`. See the
-[decision record](decisions.md#sending-real-stars-and-mailbox-navigation-in-the-desktop--2026-11-19).
+[decision record](../decisions.md#sending-real-stars-and-mailbox-navigation-in-the-desktop--2026-11-19).

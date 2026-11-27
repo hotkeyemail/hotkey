@@ -3,8 +3,8 @@
 The framework-independent core of Hotkey: each account's local mail storage,
 queries and organizing commands. No UI framework, provider identifiers,
 credentials or network access. The adapter obligations are in the
-[provider contract](../../docs/provider-adapter-contract.md). The agreed direction is in the
-[email engine design](../../docs/email-engine-design.md).
+[provider contract](../../docs/engine/provider-contract.md). The agreed direction is in the
+[email engine design](../../docs/engine/README.md).
 
 ## Accounts and storage
 

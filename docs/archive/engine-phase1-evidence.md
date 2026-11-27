@@ -3,7 +3,7 @@
 Status: **Phase 1 closed as stable on 2026-11-19**, with the user’s explicit
 acceptance of the missing pre-change live comparison. Local verification, the live
 baseline and isolated quota observation pass.
-This is not production acceptance. The [roadmap](roadmap.md) remains the status index.
+This is not production acceptance. The [roadmap](../roadmap.md) remains the status index.
 
 ## Implemented
 
@@ -45,7 +45,7 @@ This is not production acceptance. The [roadmap](roadmap.md) remains the status 
 - Opt-in synthetic metadata benchmark: passed; Gmail Clippy passed.
 - 100,050-message / 33,351-thread query, coverage, database and FTS integrity checks:
   passed using the preserved synthetic gate database. The query-plan fix and final
-  timings are in [storage design](storage-design.md#phase-1-conversation-query-measurement--2026-11-19).
+  timings are in [storage design](../engine/storage.md#phase-1-conversation-query-measurement--2026-11-19).
   The initial measurement assertion confused messages with threads; that harness
   assertion is fixed. A 62-message smoke run passed. The subsequent full import
   completed, but slow query sampling was stopped to fix its plan and re-measure

@@ -2,17 +2,17 @@
 
 Milestones are ordered by dependency, without delivery dates. Unchecked work is
 planned, not implemented. Product scope is defined in [the specification](project-spec.md);
-the engine architecture is defined in the [email engine design](email-engine-design.md).
+the engine architecture is defined in the [email engine design](engine/README.md).
 Roadmap restructured on 2026-11-18 to follow that design. The remaining engine work
 and a plan to make synchronization fast within Gmail's quota are in the accepted
-[engine completion plan](engine-completion-plan.md). Phase 1 implementation and
-verification are tracked in [the evidence record](engine-phase1-evidence.md).
+[engine completion plan](archive/engine-completion-plan.md). Phase 1 implementation and
+verification are tracked in [the evidence record](archive/engine-phase1-evidence.md).
 
 ## Where things stand
 
 Phase 1 of the engine completion plan is **closed as stable** on 2026-11-19.
 The user accepted the missing pre-change live comparison; no before/after speedup
-is claimed. [Evidence and scope](engine-phase1-evidence.md) keep Phase 2 scheduling
+is claimed. [Evidence and scope](archive/engine-phase1-evidence.md) keep Phase 2 scheduling
 and speed targets separate from this completion.
 
 - **Desktop shell (Tauri):** mail shell, routes, shared UI package, shortcut
@@ -39,7 +39,7 @@ and speed targets separate from this completion.
   clients can embed the runtime and use typed engine commands and subscriptions.
   See [headless development](development.md#run-hotkey-headless).
 - **Storage gate:** passed at 100,000 messages with recorded limits; see
-  [storage-design.md](storage-design.md#storage-gate-results--2026-11-18).
+  [engine/storage.md](engine/storage.md#storage-gate-results--2026-11-18).
 - **Gmail actions, sending and drafts:** organizing changes (archive, move, labels,
   read state, stars, trash) are pushed to Gmail; mail is sent with an undo window and
   recovered if the outcome is unknown; drafts are durable locally and synchronized
@@ -66,7 +66,7 @@ establishing a delivery sequence.
 - [ ] **Sender logo / BIMI in the header:** replace the monogram when an appropriate
   logo is available, with a monogram fallback. The source is the Glyphs server (BIMI,
   then the site's own icon), decided on 2026-11-20 with an opt-out Privacy control; see
-  [the design](glyphs-design.md) and the M3 Glyphs items. The removed Google favicon
+  [the design](services/glyphs.md) and the M3 Glyphs items. The removed Google favicon
   service is not approved again. The desktop client, toggle and avatar are built (see
   [the decision](decisions.md#sender-logos-in-the-desktop-client--2026-11-21)); dark-mode,
   accessibility and toggle verification remain open, so this stays unchecked.
@@ -124,7 +124,7 @@ resource/isolation check passed; see the
 Unchecked items retain work: full native reader interaction,
 logo/BIMI sourcing and visual/accessibility/performance acceptance. Opt-in
 notifications and launch at login use the approved
-[native plugins](desktop-integration-dependencies.md); their native evidence is open.
+[native plugins](archive/dependency-records.md#desktop-notifications-and-launch-at-login); their native evidence is open.
 
 New dependencies or services for any item still require the repository's explicit
 dependency approval process. Native notification, startup, HTML isolation and
@@ -157,7 +157,7 @@ sets the rules; this is the delivery order. Each step leaves the app working.
   on-device model; attachments, search from sender and Join meeting.
 - [ ] **E. Unsubscribe, Add to calendar and Copy code.**
 - [ ] **F. RSVP** (sends mail; after Add to calendar).
-- [ ] **On-device model bridge:** [dependency proposal](on-device-extraction-dependencies.md)
+- [ ] **On-device model bridge:** [dependency proposal](archive/dependency-records.md#on-device-extraction--proposal)
   awaiting approval; Swift package,
   safe wrapper, stub build and platform checks.
 - [ ] **Review later:** the integrations that read message content or contact senders
@@ -166,7 +166,7 @@ sets the rules; this is the delivery order. Each step leaves the app working.
 - [ ] Open: palette usage ranking, an OS-scheduled alert for reminders while the app is
   closed.
 - [ ] Copy code clears the clipboard after 60 seconds if nothing else was copied, and when the
-  app quits ([approved](clipboard-dependencies.md)). Built, with every pasteboard call on the
+  app quits ([approved](archive/dependency-records.md#clipboard-guard-for-copied-codes)). Built, with every pasteboard call on the
   main thread, and tested with a fake pasteboard and on private system pasteboards. Checked in
   the running debug app on the real clipboard (copy, clear after 60 seconds, a later copy kept,
   clear at quit); the same run on an installed release `.app`, and the concealed-item marker
@@ -175,7 +175,7 @@ sets the rules; this is the delivery order. Each step leaves the app working.
 ## M0 — Production interface acceptance
 
 Tauri is selected for production under the approved
-[scaffold scope](dependency-approvals.md#production-scaffold-proposal).
+[scaffold scope](archive/dependency-records.md#production-scaffold-proposal).
 
 - [x] Establish the production Rust workspace, desktop app and shared UI package.
 - [x] Configure pinned tooling and local task orchestration.
@@ -194,7 +194,7 @@ Several items depend on real content from M1 and M2.
 
 Build the provider-agnostic engine directly against Gmail, with fake providers
 for automated tests. Follows build steps 1–5 of the
-[engine design](email-engine-design.md#build-order).
+[engine design](engine/README.md#build-order).
 
 ### Accounts drive the engine
 
@@ -246,7 +246,7 @@ for automated tests. Follows build steps 1–5 of the
   headers, drafts, and structured senders with snippets (migrations 0001–0012).
 - [x] Rest of the schema: compressed raw MIME with `raw_partial` and attachment
   metadata (migration 0015, flate2; measured in
-  [storage-design.md](storage-design.md#raw-mime-and-attachment-files--2026-11-19)).
+  [engine/storage.md](engine/storage.md#raw-mime-and-attachment-files--2026-11-19)).
 - [x] Content-addressed attachment file store: temp → fsync → rename → commit,
   orphan sweep, pinning and LRU eviction (migration 0016, sha2). The killed-process
   and full-disk gate tests cover attachments; the 100,000-message gate was not re-run
@@ -305,7 +305,7 @@ for automated tests. Follows build steps 1–5 of the
   Native keyboard, VoiceOver and live Gmail checks of these surfaces remain open.
 - [x] Measure conversation lists against the 100,000-message storage-gate database;
   fixed the thread lookup plan and recorded conversation, unread and search timings
-  in [storage design](storage-design.md#phase-1-conversation-query-measurement--2026-11-19).
+  in [storage design](engine/storage.md#phase-1-conversation-query-measurement--2026-11-19).
 
 ### Gmail reading and synchronization core
 
@@ -315,19 +315,19 @@ for automated tests. Follows build steps 1–5 of the
   reader list), tracked under M2 above.
 - [x] Polling with desktop focus and network-restoration triggers.
 - [x] Wake a write-capable worker for queued changes and pull after pushing.
-- [x] Provider adapter contract ([behavior and evidence](provider-adapter-contract.md)): capabilities, sync scopes, `changes_since`,
+- [x] Provider adapter contract ([behavior and evidence](engine/provider-contract.md)): capabilities, sync scopes, `changes_since`,
   paging, fetch, apply, send, draft operations, lookup by `Message-ID` and
   notification channels.
 - [x] Gmail-like and IMAP-like fake providers with fault injection and shared
   sync behavior tests.
 - [x] Per-account worker with foreground, incremental and history lanes on their own
   schedules and backoff, history in interruptible steps, and the person's own work
-  never waiting for it. See [Phase 2 evidence](engine-phase2-evidence.md).
+  never waiting for it. See [Phase 2 evidence](archive/engine-phase2-evidence.md).
 - [x] Sync measurement: counters for requests, quota units, rate-limit responses and
   backoff in the inspector, plus a recorded fresh-sign-in live baseline. An isolated
   read probe throttled near 6,000 estimated units; retain that budget. Aggregate
   counters precede Phase 2 lane attribution. The missing pre-change timing is an
-  explicit deviation in [Phase 1 evidence](engine-phase1-evidence.md).
+  explicit deviation in [Phase 1 evidence](archive/engine-phase1-evidence.md).
 - [x] First-run phases: the newest 1,000 Inbox messages listed with snippets, the newest
   500 fully downloaded, then the rest of the history fetched once as raw in the
   provider's order (Inbox, Sent, the rest, Spam and Trash last).
@@ -399,7 +399,7 @@ for automated tests. Follows build steps 1–5 of the
   acknowledged change, an interrupted sync resumes without loss or duplicates,
   accounts stay independent under concurrent load and failure, a full disk is
   refused whole, and an opt-in 100,000-message mixed-load measurement.
-  Results and limits: [storage-design.md](storage-design.md#storage-gate-results--2026-11-18).
+  Results and limits: [engine/storage.md](engine/storage.md#storage-gate-results--2026-11-18).
 
 Exit: a connected Gmail account syncs recent mail and backfills history, reading
 and search work offline afterwards, local drafts and pending operations survive
@@ -419,7 +419,7 @@ before dogfooding.
 - [x] Actions: archive, move (to Inbox, Archive, Trash, Spam or one of the account's own
   mailboxes), label, read state, star, trash, each a typed command with a receipt and an
   engine-side capability check (audit in
-  [engine-remaining-plan](engine-remaining-plan.md#w6-audit-of-the-core-actions)).
+  [engine-remaining-plan](archive/engine-remaining-plan.md#w6-audit-of-the-core-actions)).
   Permanent delete is deferred: it is not reversible, so it needs its own confirmed
   command path (see decisions).
 - [x] Sending through `messages.send`, undo-send window and uncertain-send
@@ -448,7 +448,7 @@ polling. Record remaining limitations before inviting testers.
 
 - [x] Synthetic crash/network recovery tests for sync, drafts, sends and operations:
   killed-process durability, lost responses, persistent checkpoints and disk-full
-  atomicity. See [the test map](provider-adapter-contract.md#automated-evidence).
+  atomicity. See [the test map](engine/provider-contract.md#automated-evidence).
 - [x] Verify uncertain-send recovery without blind duplicate sends, including repeated
   restarts while Sent visibility is delayed (fake provider).
 - [x] Synthetic authorization rejection followed by expired-history reconciliation
@@ -487,7 +487,7 @@ polling. Record remaining limitations before inviting testers.
 
 ### Update server
 
-Design: [update-server-design.md](update-server-design.md). It depends on the
+Design: [services/updater.md](services/updater.md). It depends on the
 packaging and signing decision under Release preparation.
 
 - [x] Design the update protocol, offer rules and release metadata.
@@ -503,8 +503,8 @@ packaging and signing decision under Release preparation.
 
 ### Glyphs sender icon server
 
-Design: [glyphs-design.md](glyphs-design.md). Dependencies are proposed in
-[glyphs-dependencies.md](glyphs-dependencies.md) and need explicit approval first.
+Design: [services/glyphs.md](services/glyphs.md). Dependencies are proposed in
+[the Glyphs dependency record](archive/dependency-records.md#glyphs-sender-icon-server--2026-11-20) and need explicit approval first.
 
 - [x] `apps/glyphs` in Rust: domain validation, mailbox-provider list, DMARC and BIMI
   lookup, SVG Tiny PS validation and rasterization, site-icon discovery, 128×128 PNG
@@ -538,14 +538,14 @@ Design: [glyphs-design.md](glyphs-design.md). Dependencies are proposed in
   update and rollback approach before public binary distribution.
 
 Exit: first release with documented recovery behavior and measured performance. It
-includes generic IMAP/SMTP (slices 1 to 6 of the [IMAP/SMTP plan](imap-adapter-plan.md));
+includes generic IMAP/SMTP (slices 1 to 6 of the [IMAP/SMTP plan](engine/imap-provider.md));
 Outlook follows. See the [decision](decisions.md#imapsmtp-ships-in-the-first-release--2026-11-24). Gate public distribution on the provider authentication requirements
 found in M2.
 
 ## M4 — Prove provider independence
 
 Build step 9 of the engine design. The IMAP/SMTP adapter moved into the first release;
-see the [plan](imap-adapter-plan.md). Deduplication, the tuned cost model and the contract
+see the [plan](engine/imap-provider.md). Deduplication, the tuned cost model and the contract
 revision remain here.
 
 - [ ] IMAP/SMTP adapter: authentication, per-folder sync scopes, `UIDVALIDITY`

@@ -5,10 +5,10 @@ pre-change comparison limitation explicitly accepted by the user.**
 See [Phase 1 evidence](engine-phase1-evidence.md) for implemented scope, verification
 and accepted limitations. The
 resolutions are in [Decisions](#decisions) and recorded in
-[decisions.md](decisions.md#engine-completion-and-sync-speed--2026-11-19). Work that
+[decisions.md](../decisions.md#engine-completion-and-sync-speed--2026-11-19). Work that
 needs a new dependency waits for that dependency's approval (see
 [Dependency approvals needed](#dependency-approvals-needed)). Items are checked off
-in the [roadmap](roadmap.md), which stays the source of truth for status.
+in the [roadmap](../roadmap.md), which stays the source of truth for status.
 
 This plan covers every unchecked engine item in the roadmap and adds the work to make
 synchronization fast within Gmail's quota. [Traceability](#traceability) maps each
@@ -108,7 +108,7 @@ latency. That hypothesis is the first thing to test.
   returns early, so every page costs several passes.
 - The local store is not the limit: the storage gate imported 288 messages a second
   through the real worker with a fake provider
-  ([results](storage-design.md#storage-gate-results--2026-11-18)). Write batching is
+  ([results](../engine/storage.md#storage-gate-results--2026-11-18)). Write batching is
   not part of this plan.
 
 ## First-run target
@@ -337,7 +337,7 @@ is done. Items are the roadmap's unchecked engine items unless marked **new**.
 
 Done when: a recorded baseline exists, the quota emulator runs in the ordinary test
 suite, and the conversation-list measurement is recorded in
-[storage-design.md](storage-design.md).
+[engine/storage.md](../engine/storage.md).
 
 ### W2. Provider contract, scheduler and speed
 
@@ -494,7 +494,7 @@ and Phase 7 can start once Phase 3 lands.
 ## Decisions
 
 Accepted by the user on 2026-11-19 and recorded in
-[decisions.md](decisions.md#engine-completion-and-sync-speed--2026-11-19).
+[decisions.md](../decisions.md#engine-completion-and-sync-speed--2026-11-19).
 
 | Topic | Resolution |
 | --- | --- |
@@ -530,10 +530,10 @@ first three were drafted on 2026-11-19; the others wait until their phases are n
 
 | Need | Used by | Proposal |
 | --- | --- | --- |
-| Content hash for the attachment store | W4 | `sha2 =0.11.1`, a scope change: [engine-storage-dependencies.md](engine-storage-dependencies.md#proposal-1-sha-256-for-the-attachment-store-sha2-scope-change) |
-| Raw MIME compression | W4 | `flate2 =1.1.11` with the pure-Rust backend, a scope change; `zstd` is the fallback: [engine-storage-dependencies.md](engine-storage-dependencies.md#proposal-2-raw-mime-compression-flate2-scope-change) |
-| HTML sanitizer | W5 | [html-sanitization-dependencies.md](html-sanitization-dependencies.md) |
-| IMAP client and SMTP client | W10 | [imap-dependencies.md](imap-dependencies.md) (proposed, awaiting approval). |
+| Content hash for the attachment store | W4 | `sha2 =0.11.1`, a scope change: [the engine storage proposal](dependency-records.md#proposal-1-sha-256-for-the-attachment-store-sha2-scope-change) |
+| Raw MIME compression | W4 | `flate2 =1.1.11` with the pure-Rust backend, a scope change; `zstd` is the fallback: [the engine storage proposal](dependency-records.md#proposal-2-raw-mime-compression-flate2-scope-change) |
+| HTML sanitizer | W5 | [the sanitizer proposal](dependency-records.md#engine-storage-and-html-sanitization-proposals) |
+| IMAP client and SMTP client | W10 | [the IMAP/SMTP dependency record](dependency-records.md#imapsmtp-adapter--2026-11-24) (proposed, awaiting approval). |
 | WebSocket server and Pub/Sub access | W9 | Drafted when W9 is next. REST over the existing HTTP client versus a gRPC client. |
 
 Deliberately avoided: no new crate for concurrency (`JoinSet` is in the approved
@@ -541,7 +541,7 @@ Deliberately avoided: no new crate for concurrency (`JoinSet` is in the approved
 
 ## Verification and evidence
 
-- Code changes: the checks in [development](development.md) (`bun run verify`,
+- Code changes: the checks in [development](../development.md) (`bun run verify`,
   `bun run test`), regression tests for every fix, fake providers for failure and
   recovery, live-provider checks opt-in only.
 - Speed: the acceptance list above, plus the recorded baseline and live run, with

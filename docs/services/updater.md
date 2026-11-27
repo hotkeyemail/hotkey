@@ -60,7 +60,7 @@ Returning to stable waits for a newer compatible stable; never downgrade.
 
 ## Manifest and selection
 
-See [the synthetic example](../apps/updater/manifest.example.json). The JSON has
+See [the synthetic example](../../apps/updater/manifest.example.json). The JSON has
 `releases`, each with `channel`, `version`, optional `requires`, `notes`, `pub_date`,
 optional `yanked` (false), and an `artifacts` map keyed by `darwin-aarch64` or
 `darwin-x86_64`. Artifacts have `url` and `signature`. Unknown fields, invalid
@@ -120,7 +120,7 @@ signatures, IP addresses or transport error chains. Health checks expose no cata
 
 ## Operations and release pipeline
 
-[Runbook](../apps/updater/README.md) contains configuration and local commands.
+[Runbook](../../apps/updater/README.md) contains configuration and local commands.
 No deployment or public release is performed by this change. Until paid Apple
 membership exists, use synthetic manifests; do not enable a production updater or
 publish real release artifacts.
@@ -155,7 +155,7 @@ manual independently verified reinstallation may be necessary.
 ## Dependencies and verification
 
 Exact approved server scope and resolved additions are in
-[dependency approvals](dependency-approvals.md#updater-service--2026-11-21).
+[dependency approvals](../archive/dependency-records.md#updater-service--2026-11-21).
 The service uses Axum/Tokio, serde/serde_json, semver, ureq with explicitly selected
 native-tls, base64 and url. No updater plugin or desktop dependency is added here.
 Native TLS feature names alone do not promise OS trust roots; this service uses

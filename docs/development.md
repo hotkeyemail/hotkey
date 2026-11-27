@@ -100,7 +100,7 @@ gh pr view --json headRefName,title,body > /tmp/pr.json && bun run conventions:p
 ## Local IMAP/SMTP test server
 
 IMAP adapter integration tests run against [Stalwart](https://stalw.art) v1.2.0, an AGPL-3.0
-server used only as a separate test process (see [dependency approvals](dependency-approvals.md#imapsmtp-adapter--2026-11-24)).
+server used only as a separate test process (see [dependency approvals](archive/dependency-records.md#imapsmtp-adapter--2026-11-24)).
 It is opt-in and is not part of `bun run verify` or `bun run test`. It needs `openssl`
 and ports 8080, 1143, 1465, 1587 and 1993 free on `127.0.0.1`.
 
@@ -135,7 +135,7 @@ runtime owns the account lifecycle and starts mail storage and synchronization.
 Desktop Rust owns transport, OS integration and preference persistence. Routes compose screens
 and own navigation, loading and the shared router configuration. Components present query
 snapshots and editing buffers, with their hooks in feature `hooks/` folders.
-See the [organization plan and implementation record](code-organization-plan.md) and the
+See the [organization plan and implementation record](archive/code-organization-plan.md) and the
 [current folder structure](#frontend-folder-structure--2026-11-25).
 The composer's text is an unacknowledged React buffer until Rust acknowledges a
 `save_draft`; drafts are then durable engine state (see Drafts below). The Gmail read
@@ -178,7 +178,7 @@ logic in `lib/`; see the
 ## Dependencies and attribution
 
 Exact dependency scopes, sources, assessments and approvals are consolidated in
-[dependency approvals](dependency-approvals.md) and the [decision record](decisions.md).
+[dependency approvals](dependencies.md) and the [decision record](decisions.md).
 Manifests and lockfiles describe the current dependency graph. Removed historical
 CSV inventories must not be treated as a current redistribution audit.
 
@@ -270,7 +270,7 @@ processes need a transport owned by one host to share a live profile.
 
 Earlier native checks covered inbox/reader navigation, filtering, themes,
 text selection, command/composer dialogs, window chrome and shortcut editing.
-The later [organization verification](code-organization-plan.md) records engine
+The later [organization verification](archive/code-organization-plan.md) records engine
 session ownership, generated transport checks, route guards and native checks.
 A [historical baseline](ui-evidence/README.md) is retained for context; obsolete
 screenshots and stale source-hash receipts were removed.
@@ -483,7 +483,7 @@ HOTKEY_GATE_MESSAGES=100000 cargo test --release -p hotkey-engine \
 ```
 
 Use a release build, close other heavy work while it runs (about 6 minutes), and
-record the result in [storage-design.md](storage-design.md) when it changes.
+record the result in [engine/storage.md](engine/storage.md) when it changes.
 
 Before a migration changes an existing database, a copy is kept beside it as
 `<file>.backup-v<version>` (the newest two). To undo a bad migration, quit the app
@@ -617,7 +617,7 @@ in memory and downloads into a disposable database. It prints only aggregate
 counts, coverage and timings every 15 seconds, stops when the initial header batch
 finishes (or after ten minutes), shuts down the worker and deletes the temporary
 mail. It does not send mail or queue provider edits. This is a post-change baseline;
-no timed pre-change live baseline was captured. See [Phase 1 evidence](engine-phase1-evidence.md).
+no timed pre-change live baseline was captured. See [Phase 1 evidence](archive/engine-phase1-evidence.md).
 
 
 An adapter-only synthetic benchmark isolates the old state-plus-header sequence
@@ -638,7 +638,7 @@ Phase 1 measurement found and fixed a mailbox-first correlated conversation look
 Conversation and unread pages now use the existing thread index before checking
 membership; both query directions and SQLx metadata changed together. The retained
 synthetic 100,050-message dataset and final read/integrity measurements are documented
-in [storage design](storage-design.md#phase-1-conversation-query-measurement--2026-11-19).
+in [storage design](engine/storage.md#phase-1-conversation-query-measurement--2026-11-19).
 
 
 For an isolated quota observation, close other Hotkey instances and run:
@@ -657,7 +657,7 @@ bounds are printed; message IDs, headers, addresses and tokens are not.
 
 The maintainer’s recorded observation throttled after 304 reads / 6,080 estimated
 units. Use the documented 6,000-unit budget; do not depend on the console’s earlier
-15,000 value. See [Phase 1 evidence](engine-phase1-evidence.md) for the baseline,
+15,000 value. See [Phase 1 evidence](archive/engine-phase1-evidence.md) for the baseline,
 competing-process limitation and the missing pre-change comparison.
 
 ## Engine Phase 2 tests — 2026-11-19
@@ -758,7 +758,7 @@ persisted toggles reset on quit has been corrected.
 `apps/updater` (`hotkey-updater`) is a standalone HTTP service. Local commands,
 configuration, proxy requirements and the synthetic manifest are in its
 [runbook](../apps/updater/README.md); the desktop client contract and release
-checklist are in [the design](update-server-design.md).
+checklist are in [the design](services/updater.md).
 
 Passed in the existing update-server thread worktree on macOS arm64:
 
@@ -800,7 +800,7 @@ cargo clippy -p hotkey-glyphs --all-targets --locked -- -D warnings
 ```
 
 See the [app README](../apps/glyphs/README.md) for running and configuring it, and the
-[design](glyphs-design.md) for what is verified. Live checks against real sites are manual:
+[design](services/glyphs.md) for what is verified. Live checks against real sites are manual:
 run the binary and request a few well-known domains. The fakes cannot reveal a TLS provider
 or a system DNS problem, and a live run did exactly that on 2026-11-21 (see the
 [decision](decisions.md#glyphs-the-sender-icon-server--2026-11-20)). Linux needs the OpenSSL

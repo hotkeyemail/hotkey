@@ -3,8 +3,8 @@
 Status: **Phase 2 implemented and locally verified; not yet exercised against a live
 Gmail account.** The first-run targets are proven on the request budget and on the
 request mix the engine issues, not on Gmail's real latency and quota. This is not
-production acceptance. The [roadmap](roadmap.md) remains the status index and the
-[decision record](decisions.md#phase-2-request-budget-lanes-and-scheduling--2026-11-19)
+production acceptance. The [roadmap](../roadmap.md) remains the status index and the
+[decision record](../decisions.md#phase-2-request-budget-lanes-and-scheduling--2026-11-19)
 lists where the implementation refined the [plan](engine-completion-plan.md).
 
 ## Implemented
@@ -85,7 +85,7 @@ What the acceptance tests establish:
   for this change.
 - **No IMAP cost model** exists; the budget is reusable but only Gmail uses it.
 - **The tokio `test-util` feature is enabled in two dev-dependencies**; no new package.
-  It is recorded in [dependency-approvals.md](dependency-approvals.md) for acknowledgement.
+  It is recorded in [dependencies.md](../dependencies.md) for acknowledgement.
 - Native keyboard, VoiceOver, IME and HTML isolation were not checked by any of this.
 
 ## Boundaries
