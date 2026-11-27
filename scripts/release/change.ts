@@ -33,14 +33,13 @@ export function detectReleaseChange(root: string, base: string): ReleaseChange {
         "Cannot read release commits; fetch the base and rebase the PR before bumping",
       );
     }
-    return result.stdout.toString().trimEnd();
+    return result.stdout.toString();
   };
-  const baseCommit = git("rev-parse", "--verify", "--end-of-options", `${base}^{commit}`);
+  const baseCommit = git("rev-parse", "--verify", "--end-of-options", `${base}^{commit}`).trimEnd();
   git("merge-base", "--is-ancestor", baseCommit, "HEAD");
-  const messages = git("log", "--no-merges", "--format=%B%x00", `${baseCommit}..HEAD`)
+  const messages = git("log", "--no-merges", "-z", "--format=%B", `${baseCommit}..HEAD`)
     .split("\0")
-    .map((message) => message.trim())
-    .filter(Boolean);
+    .slice(0, -1);
   return classifyReleaseChange(messages);
 }
 

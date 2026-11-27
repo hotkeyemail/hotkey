@@ -215,6 +215,12 @@ test("approval bump derives the feature from Git and updates the workspace", () 
     expect(readFileSync(join(root, "Cargo.toml"), "utf8")).toBe(originalCargo);
     git("commit", "--allow-empty", "-m", "feat(desktop): add example");
     const current = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version;
+    for (const message of ["fix(repo): restore check ", "", " fix(repo): restore check", " "]) {
+      git("commit", "--allow-empty", "--allow-empty-message", "--cleanup=verbatim", "-m", message);
+      expect(() => bumpFromCommits(root, [])).toThrow("conventions");
+      expect(readFileSync(join(root, "Cargo.toml"), "utf8")).toBe(originalCargo);
+      git("reset", "--hard", "HEAD^");
+    }
     expect(bumpFromCommits(root, [])).toBe(nextVersion(current, "feature"));
     checkVersions(root);
   } finally {
