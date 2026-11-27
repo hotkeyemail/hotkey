@@ -55,7 +55,7 @@ export function imageRefusal(
     : null;
 }
 
-export function readDataUrl(file: Blob): Promise<string> {
+function readDataUrl(file: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));
@@ -64,15 +64,43 @@ export function readDataUrl(file: Blob): Promise<string> {
   });
 }
 
+type ImageInsert = { type: "image"; attrs: { src: string; alt: string } };
+
+export async function prepareImageInsert(
+  files: readonly File[],
+  usedBytes: () => number,
+  read: (file: File) => Promise<string> = readDataUrl,
+): Promise<{ images: ImageInsert[] } | { refusal: string }> {
+  const images = await Promise.all(
+    files.map(
+      async (file): Promise<ImageInsert> => ({
+        type: "image",
+        attrs: { src: await read(file), alt: file.name },
+      }),
+    ),
+  );
+  const refusal = imageRefusal(files, usedBytes());
+  return refusal ? { refusal } : { images };
+}
+
 export function boundedPastedImages(
   html: string,
   usedBytes: number,
 ): { html: string; refused: boolean } {
   const fromEditor = html.includes("data-pm-slice");
   const pasted = new DOMParser().parseFromString(html, "text/html");
+  const refused = limitPastedImages(pasted.querySelectorAll("img"), usedBytes, fromEditor);
+  return { html: pasted.body.innerHTML, refused };
+}
+
+export function limitPastedImages(
+  images: Iterable<Pick<HTMLImageElement, "getAttribute" | "remove">>,
+  usedBytes: number,
+  fromEditor: boolean,
+): boolean {
   let refused = false;
   let total = usedBytes;
-  for (const image of pasted.querySelectorAll("img")) {
+  for (const image of images) {
     const source = image.getAttribute("src") ?? "";
     if (!isEmbeddedImage(source)) {
       if (!fromEditor) {
@@ -88,5 +116,5 @@ export function boundedPastedImages(
       total += bytes;
     }
   }
-  return { html: pasted.body.innerHTML, refused };
+  return refused;
 }

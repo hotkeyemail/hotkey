@@ -14,7 +14,7 @@ import {
   imageRefusal,
   imageTypes,
   maxImagesBytes,
-  readDataUrl,
+  prepareImageInsert,
 } from "./helpers/images";
 import { inertHtml } from "./helpers/inert-html";
 import { type ImageRequest, type SlashMenuState, slashMenu } from "./helpers/slash-menu";
@@ -96,22 +96,16 @@ export function RichTextEditor({
     readingImages.current = true;
     onImageReadPending(true);
     try {
-      const images = await Promise.all(
-        files.map(async (file) => ({
-          type: "image",
-          attrs: { src: await readDataUrl(file), alt: file.name },
-        })),
-      );
+      const prepared = await prepareImageInsert(files, () => embeddedBytesIn(current.state.doc));
       if (current.isDestroyed || !current.isEditable) {
         return;
       }
-      const changedBudget = imageRefusal(files, embeddedBytesIn(current.state.doc));
-      if (changedBudget) {
-        setImageError(changedBudget);
+      if ("refusal" in prepared) {
+        setImageError(prepared.refusal);
         return;
       }
       const at = Math.min(position ?? current.state.selection.to, current.state.doc.content.size);
-      current.chain().focus().insertContentAt(at, images).run();
+      current.chain().focus().insertContentAt(at, prepared.images).run();
     } catch {
       setImageError("That image could not be read.");
     } finally {
