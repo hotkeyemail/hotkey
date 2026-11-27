@@ -10,10 +10,12 @@ This index summarizes approved and proposed direct dependencies. The current man
 | Desktop integration | objc2, objc2-app-kit, Tauri notification and autostart plugins | Approved |
 | UI and editing | TanStack Query, CodeMirror 6, shadcn components, clipboard integration | Approved |
 | Services | axum, reqwest, image, moka, semver | Approved for the relevant service |
-| IMAP/SMTP provider | async-imap, lettre, tokio-native-tls | Proposed; approval status is recorded in the decision record |
+| IMAP/SMTP provider | async-imap, lettre, tokio-native-tls | Approved 2026-11-24; see detailed record |
 | Local IMAP test server | Stalwart 1.2.0 | Approved opt-in tool; not linked into the application |
 | On-device extraction | model runtime and tokenizer candidates | Proposal only |
 
 Review the owning design before changing a dependency. Record new approvals here and in
 the decision record, including exact versions, source, license, maintenance, security,
 setup and runtime costs, transitive risks, alternatives and verification.
+
+For exact historical versions, features, licenses and provenance, see the [detailed approval records](archive/dependency-records.md). Later decisions supersede those records.

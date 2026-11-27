@@ -100,7 +100,7 @@ gh pr view --json headRefName,title,body > /tmp/pr.json && bun run conventions:p
 ## Local IMAP/SMTP test server
 
 IMAP adapter integration tests run against [Stalwart](https://stalw.art) v1.2.0, an AGPL-3.0
-server used only as a separate test process (see [dependency approvals](dependencies.md#imapsmtp-adapter--2026-11-24)).
+server used only as a separate test process (see [dependency approvals](archive/dependency-records.md#imapsmtp-adapter--2026-11-24)).
 It is opt-in and is not part of `bun run verify` or `bun run test`. It needs `openssl`
 and ports 8080, 1143, 1465, 1587 and 1993 free on `127.0.0.1`.
 

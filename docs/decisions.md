@@ -280,7 +280,7 @@ This supersedes earlier statements that framework adoption remains unresolved;
 remaining M0 acceptance checks are still open and are not waived.
 
 Production dependency scope and exact approved Specta pins are in
-[the scaffold proposal](dependencies.md#production-scaffold-proposal). The user prefers Vite;
+[the scaffold proposal](archive/dependency-records.md#production-scaffold-proposal). The user prefers Vite;
 the user subsequently approved Vite 8.3.8, plugin-react 6.3.0 and router-plugin 1.169.0 for file-based routes. Production IPC permissions and CSP remain narrowly scoped.
 
 A root production Cargo workspace now contains dependency-free `hotkey-engine`.
@@ -463,7 +463,7 @@ context resolution. Unknown IPC failures use sanitized presentation messages.
 
 The user also explicitly approved `@tailwindcss/vite@4.3.5` replacing the desktop
 CLI and direct desktop `serde_json@1.0.154`; see the [assessment and resolved
-adoption](dependencies.md#refactor-dependency-proposal). Tauri starts Vite directly, which owns
+adoption](archive/dependency-records.md#refactor-dependency-proposal). Tauri starts Vite directly, which owns
 Tailwind CSS/HMR, eliminating `dev.ts` and intermediate generated theme CSS. Root
 verification now includes frontend tests. Biome's non-null assertion rule again
 matches the accepted strict policy. No production storage/provider integration
@@ -568,7 +568,7 @@ traffic-light buttons, to grow open, and for a more dramatic handoff into the ap
 Findings that shaped it: Tauri ignores `transparent: true` on macOS unless the
 `macos-private-api` feature is enabled, so the window was never truly transparent;
 and Tauri cannot hide the window buttons (see the
-[approval](dependencies.md#macos-window-chrome-objc2--objc2-app-kit)).
+[approval](archive/dependency-records.md#macos-window-chrome-objc2--objc2-app-kit)).
 
 Decisions. (1) Enable `macos-private-api` and `app.macOSPrivateApi`. Tradeoff: it
 uses private WebKit API, which App Store review may reject; direct, notarized
@@ -662,7 +662,7 @@ Checked: typecheck, frontend tests and a debug Rust build. Not checked visually.
 ## TanStack Query for Rust snapshots — 2026-11-18
 
 The user approved adopting TanStack Query (see
-[dependency approval](dependencies.md#tanstack-query-tanstackreact-query))
+[dependency approval](archive/dependency-records.md#tanstack-query-tanstackreact-query))
 ahead of the research note's M1 recommendation. Router keeps navigation, validated
 search state, route composition and loading/error/not-found recovery. Query holds
 replaceable snapshots of Rust data; Rust stays authoritative for mail rules,
@@ -855,7 +855,7 @@ an immediate rendered preview below the source editor.
 - **Editing model:** source editing with an immediate rendered preview. The user
   types Markdown in CodeMirror and sees its formatted result in a separate,
   read-only preview as they type; Markdown text remains the only source of truth.
-  Built on CodeMirror 6 ([approval](dependencies.md#codemirror-6-markdown-composer-editor)).
+  Built on CodeMirror 6 ([approval](archive/dependency-records.md#codemirror-6-markdown-composer-editor)).
   No toolbar and no document-model editor.
 - **Dialect:** CommonMark plus autolinks and strikethrough. Tables, task lists,
   images and raw HTML are excluded; typed HTML is to be escaped, never passed through.
@@ -1950,7 +1950,7 @@ First implementation batch from the next desktop backlog:
   tagline, current Gmail/offline workflow and explicit alpha limits. The version
   remains Rust-owned. Header avatars still use monograms pending source/trust selection.
 - **Notifications and login:** the user approved the
-  [native plugins](dependencies.md#desktop-notifications-and-launch-at-login). The engine records alert
+  [native plugins](archive/dependency-records.md#desktop-notifications-and-launch-at-login). The engine records alert
   candidates only for mail imported by incremental change pages, never initial sync,
   history or body upgrades, and claims them durably before delivery so a restart
   cannot replay them. Desktop Rust rechecks that mail is unread in the Inbox,
@@ -2050,7 +2050,7 @@ earlier "unified is the default for multiple accounts".**
   transparency still paints it solid.
 - **Primitives.** Tooltip and Collapsible come from the pinned shadcn 4.23.0 CLI as
   Base Lyra registry snapshots (see
-  [dependency approvals](dependencies.md#shadcn-tooltip-and-collapsible--2026-11-20)).
+  [dependency approvals](archive/dependency-records.md#shadcn-tooltip-and-collapsible--2026-11-20)).
 
 
 ## Labels as folders and Gmail system labels — 2026-11-20
@@ -2211,7 +2211,7 @@ The user chose to build the sender-logo source as a separate open-source server,
 [Sender icons — 2026-11-18](#sender-icons--2026-11-18) and in
 [Structured senders, snippets and the reader](#structured-senders-snippets-and-the-reader--2026-11-19).
 The full design is in [services/glyphs.md](services/glyphs.md); the dependencies it needs are
-a proposal in [the Glyphs dependency record](dependencies.md#glyphs-sender-icon-server--2026-11-20), approved on 2026-11-21.
+a proposal in [the Glyphs dependency record](archive/dependency-records.md#glyphs-sender-icon-server--2026-11-20), approved on 2026-11-21.
 
 - **Source.** BIMI first, then the domain's own site icon, else nothing (the client
   keeps its monogram). The server fetches from sender domains so the desktop never
@@ -2408,7 +2408,7 @@ user chose each point below on 2026-11-20.
   field. A template that cannot be written (a read-only directory) is reported in the
   banner; the app still starts on the defaults.
 - **Dependencies.** `toml_edit` for parsing and in-place edits, in the new crate only;
-  see [dependency approvals](dependencies.md#dotfiles-crate-dependencies--2026-11-20).
+  see [dependency approvals](archive/dependency-records.md#dotfiles-crate-dependencies--2026-11-20).
 
 ## Notification content, clicks and permission — 2026-11-22
 
@@ -2451,12 +2451,12 @@ alerts carry no sender or subject.
   push relay and a background-process design; closing the window still quits the app.
 - **Sound.** Every alert, including the test alert, plays a sound. macOS plays the bundled
   `new-mail.caf` sound (the name needs its extension), `sounds/new-mail.caf` placed in the app's `Resources` by `tauri.conf.json`
-  (see [dependency approvals](dependencies.md#notification-sound--2026-11-24)).
+  (see [dependency approvals](archive/dependency-records.md#notification-sound--2026-11-24)).
   The user chose macOS only, so Windows keeps the system `Default` sound and Linux and
   BSD the `message-new-instant` theme sound. There is no Hotkey setting; the system's
   per-app notification settings and Do Not Disturb decide whether it plays.
 - **Dependencies.** No new crate; see
-  [dependency approvals](dependencies.md#notification-click-handling--2026-11-22).
+  [dependency approvals](archive/dependency-records.md#notification-click-handling--2026-11-22).
 
 ## Shared release version sequence — 2026-11-22
 
@@ -2870,7 +2870,7 @@ when it began building a conversation only after the selection rests. This refin
 
 ## Clipboard guard for copied codes — 2026-11-24
 
-The user approved the [clipboard proposal](dependencies.md#clipboard-guard-for-copied-codes): AppKit's pasteboard
+The user approved the [clipboard proposal](archive/dependency-records.md#clipboard-guard-for-copied-codes): AppKit's pasteboard
 through the already approved `objc2-app-kit`, no new third-party crate, and a 60-second
 delay. A copied verification code is written by Rust, which records the pasteboard's change
 counter and clears the clipboard after the delay only if the counter is unchanged, so a later
@@ -2910,7 +2910,7 @@ still follows. The plan is in [the IMAP/SMTP adapter plan](engine/imap-provider.
   fake providers.
 - **Client.** `async-imap` with `CONDSTORE` and flag rescans is enough for the first
   release, so `QRESYNC` and `NOTIFY` wait. The dependencies were approved the same day, see
-  [the approvals](dependencies.md#imapsmtp-adapter--2026-11-24).
+  [the approvals](archive/dependency-records.md#imapsmtp-adapter--2026-11-24).
 
 ## One toast stack for transient feedback — 2026-11-25
 

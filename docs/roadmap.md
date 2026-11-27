@@ -124,7 +124,7 @@ resource/isolation check passed; see the
 Unchecked items retain work: full native reader interaction,
 logo/BIMI sourcing and visual/accessibility/performance acceptance. Opt-in
 notifications and launch at login use the approved
-[native plugins](dependencies.md#desktop-notifications-and-launch-at-login); their native evidence is open.
+[native plugins](archive/dependency-records.md#desktop-notifications-and-launch-at-login); their native evidence is open.
 
 New dependencies or services for any item still require the repository's explicit
 dependency approval process. Native notification, startup, HTML isolation and
@@ -157,7 +157,7 @@ sets the rules; this is the delivery order. Each step leaves the app working.
   on-device model; attachments, search from sender and Join meeting.
 - [ ] **E. Unsubscribe, Add to calendar and Copy code.**
 - [ ] **F. RSVP** (sends mail; after Add to calendar).
-- [ ] **On-device model bridge:** [dependency proposal](dependencies.md#on-device-extraction--proposal)
+- [ ] **On-device model bridge:** [dependency proposal](archive/dependency-records.md#on-device-extraction--proposal)
   awaiting approval; Swift package,
   safe wrapper, stub build and platform checks.
 - [ ] **Review later:** the integrations that read message content or contact senders
@@ -166,7 +166,7 @@ sets the rules; this is the delivery order. Each step leaves the app working.
 - [ ] Open: palette usage ranking, an OS-scheduled alert for reminders while the app is
   closed.
 - [ ] Copy code clears the clipboard after 60 seconds if nothing else was copied, and when the
-  app quits ([approved](dependencies.md#clipboard-guard-for-copied-codes)). Built, with every pasteboard call on the
+  app quits ([approved](archive/dependency-records.md#clipboard-guard-for-copied-codes)). Built, with every pasteboard call on the
   main thread, and tested with a fake pasteboard and on private system pasteboards. Checked in
   the running debug app on the real clipboard (copy, clear after 60 seconds, a later copy kept,
   clear at quit); the same run on an installed release `.app`, and the concealed-item marker
@@ -175,7 +175,7 @@ sets the rules; this is the delivery order. Each step leaves the app working.
 ## M0 — Production interface acceptance
 
 Tauri is selected for production under the approved
-[scaffold scope](dependencies.md#production-scaffold-proposal).
+[scaffold scope](archive/dependency-records.md#production-scaffold-proposal).
 
 - [x] Establish the production Rust workspace, desktop app and shared UI package.
 - [x] Configure pinned tooling and local task orchestration.
@@ -502,7 +502,7 @@ packaging and signing decision under Release preparation.
 ### Glyphs sender icon server
 
 Design: [services/glyphs.md](services/glyphs.md). Dependencies are proposed in
-[the Glyphs dependency record](dependencies.md#glyphs-sender-icon-server--2026-11-20) and need explicit approval first.
+[the Glyphs dependency record](archive/dependency-records.md#glyphs-sender-icon-server--2026-11-20) and need explicit approval first.
 
 - [x] `apps/glyphs` in Rust: domain validation, mailbox-provider list, DMARC and BIMI
   lookup, SVG Tiny PS validation and rasterization, site-icon discovery, 128×128 PNG

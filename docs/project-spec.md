@@ -57,7 +57,7 @@ These are responsibilities, not a fixed crate layout or finalized API.
 2. Persistence and search: durable local state, attachment cache, index, migrations, and pending operations. Per-account SQLite databases and FTS5 are in use. See the [storage gate results](engine/storage.md#storage-gate-results--2026-11-18) for measured limits. Attachment storage remains planned.
 3. Synchronization: incremental fetching, progressive backfill, retry policy, reconciliation, and observable progress.
 4. Provider adapters: provider-specific authentication, identifiers, mailbox semantics, and capabilities. Order: Gmail, generic IMAP/SMTP, Outlook. Do not force every provider into identical semantics.
-5. Desktop interface: keyboard workflow, rendering, composing, accessibility, and platform integration. Tauri is selected for production under the [approved scaffold scope](dependencies.md#production-scaffold-proposal). Production interaction, isolation, accessibility and performance acceptance remain open.
+5. Desktop interface: keyboard workflow, rendering, composing, accessibility, and platform integration. Tauri is selected for production under the [approved scaffold scope](archive/dependency-records.md#production-scaffold-proposal). Production interaction, isolation, accessibility and performance acceptance remain open.
 
 Use the second adapter to validate the shared engine rather than designing speculative abstractions for every protocol up front.
 

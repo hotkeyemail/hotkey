@@ -155,7 +155,7 @@ manual independently verified reinstallation may be necessary.
 ## Dependencies and verification
 
 Exact approved server scope and resolved additions are in
-[dependency approvals](../dependencies.md#updater-service--2026-11-21).
+[dependency approvals](../archive/dependency-records.md#updater-service--2026-11-21).
 The service uses Axum/Tokio, serde/serde_json, semver, ureq with explicitly selected
 native-tls, base64 and url. No updater plugin or desktop dependency is added here.
 Native TLS feature names alone do not promise OS trust roots; this service uses
