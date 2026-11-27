@@ -311,6 +311,34 @@ async fn due_messages_are_sent_before_fetching_their_sent_copies() -> TestResult
     Ok(())
 }
 
+#[tokio::test]
+async fn a_later_send_failure_keeps_the_earlier_sent_copy() -> TestResult {
+    let provider = sending_provider();
+    let test = TestEngine::new();
+    let engine = &test.engine;
+    engine
+        .open_account(ACCOUNT, profile("Test", provider.capabilities()))
+        .await?;
+    engine
+        .synchronize_once(ACCOUNT, &provider, distant_poll())
+        .await?;
+    provider.script_sends(&[SendBehavior::Accept, SendBehavior::NotSent]);
+    engine.send(ACCOUNT, &draft(), Duration::ZERO).await?;
+    engine.send(ACCOUNT, &draft(), Duration::ZERO).await?;
+
+    assert!(matches!(
+        engine
+            .synchronize_once(ACCOUNT, &provider, distant_poll())
+            .await,
+        Err(hotkey_engine::SyncFailure::Provider(
+            hotkey_engine::provider::ProviderError::Temporary
+        ))
+    ));
+    assert_eq!(provider.delivered().len(), 1);
+    assert_eq!(sent_count(&test).await?, 1);
+    Ok(())
+}
+
 async fn archive_newest(test: &TestEngine) -> Result<(), Box<dyn Error>> {
     let newest = test.engine.inbox(ACCOUNT, PageRequest::newest(1)?).await?;
     let outcome = test

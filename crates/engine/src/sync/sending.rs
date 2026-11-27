@@ -53,13 +53,15 @@ pub(super) async fn deliver_outgoing(
         settings.uncertain_recheck_interval,
     )
     .await;
-    let sent_copies = send_due(store, provider.as_ref(), accepted_send).await?;
+    let mut sent_copies = Vec::new();
+    let delivery = send_due(store, provider.as_ref(), accepted_send, &mut sent_copies).await;
     let imports = async {
         for copy in sent_copies {
             let _ = import_sent_copy(store, provider, copy).await;
         }
     };
     let _ = tokio::time::timeout(SENT_COPY_IMPORT_BUDGET, imports).await;
+    delivery?;
     Ok(store.next_send_after().await?)
 }
 
@@ -116,8 +118,8 @@ async fn send_due(
     store: &AccountStore,
     provider: &dyn MailProvider,
     accepted_send: &mut bool,
-) -> Result<Vec<RemoteLocation>, SyncFailure> {
-    let mut sent_copies = Vec::new();
+    sent_copies: &mut Vec<RemoteLocation>,
+) -> Result<(), SyncFailure> {
     for _ in 0..SENDS_PER_PASS {
         let Some(claimed) = store.claim_due_send(now_ms()).await? else {
             break;
@@ -151,7 +153,7 @@ async fn send_due(
             .await?;
         sent_copies.extend(sent_copy);
     }
-    Ok(sent_copies)
+    Ok(())
 }
 
 async fn import_sent_copy(
