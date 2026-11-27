@@ -35,14 +35,13 @@ export function UiPreferencesProvider({ children }: { children: ReactNode }) {
     );
   }, []);
   const openPalettePage = useCallback((page: PalettePage, keepPrevious = false) => {
-    setDialog((current) => ({
-      overlay: "commands",
-      accountIconTarget: null,
-      palettePages:
-        keepPrevious && current.overlay === "commands" && current.accountIconTarget === null
-          ? [...(current.palettePages.length ? current.palettePages : [null]), page]
-          : [page],
-    }));
+    setDialog((current) => {
+      if (!keepPrevious || current.overlay !== "commands" || current.accountIconTarget !== null) {
+        return { overlay: "commands", accountIconTarget: null, palettePages: [page] };
+      }
+      const previousPages = current.palettePages.length > 0 ? current.palettePages : [null];
+      return { ...current, palettePages: [...previousPages, page] };
+    });
   }, []);
   const backPalettePage = useCallback(() => {
     setDialog((current) => {

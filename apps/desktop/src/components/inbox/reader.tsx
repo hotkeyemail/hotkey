@@ -71,21 +71,21 @@ export function MessageReader({
   // The reply buttons act on the selection, so they wait until the conversation they act on is
   // the one on screen.
   const swapping = (layers.committed?.key ?? null) !== (selected?.key ?? null);
-  const selectionKey = selected?.key;
-  const activeSelection = useRef<{ key: string } | null>(null);
+  const selectionKey = message ? selected?.key : undefined;
+  const moveSelection = useRef<symbol | null>(null);
   const attachReader = useCallback(
     (reader: HTMLElement | null) => {
-      activeSelection.current = reader && selectionKey ? { key: selectionKey } : null;
+      moveSelection.current = reader && selectionKey ? Symbol(selectionKey) : null;
     },
     [selectionKey],
   );
 
   function openMovePalette() {
-    const origin = activeSelection.current;
+    const origin = moveSelection.current;
     if (!origin) {
       return;
     }
-    const isCurrent = () => activeSelection.current === origin;
+    const isCurrent = () => moveSelection.current === origin;
     openPalettePage(
       {
         kind: "folderMove",
