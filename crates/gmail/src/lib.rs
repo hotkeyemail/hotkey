@@ -55,6 +55,13 @@ pub trait AccessToken: Send + Sync {
     fn invalidate(&self) {}
 }
 
+pub trait NotificationConnector: Send + Sync {
+    fn open<'a>(
+        &'a self,
+        gmail: &'a Gmail,
+    ) -> ProviderFuture<'a, Option<Box<dyn hotkey_engine::notification::NotificationChannel>>>;
+}
+
 /// One Gmail account. Requests are bounded and blocking HTTP runs off async workers.
 ///
 /// Cloning is cheap and shares the account's budget, connections and counters; a
@@ -67,9 +74,32 @@ pub struct Gmail {
     metrics: Arc<metrics::Metrics>,
     limits: Arc<limits::Limits>,
     lane: Lane,
+    notifications: Option<Arc<dyn NotificationConnector>>,
 }
 
 impl Gmail {
+    pub fn with_notifications(mut self, connector: Arc<dyn NotificationConnector>) -> Self {
+        self.notifications = Some(connector);
+        self
+    }
+
+    pub async fn watch(&self, topic: &str) -> Result<u64, ProviderError> {
+        #[derive(Deserialize)]
+        struct Watch {
+            expiration: String,
+        }
+        let body = serde_json::to_vec(&serde_json::json!({"topicName": topic}))
+            .map_err(|_| ProviderError::Failed)?;
+        let watch: Watch = self
+            .post("/watch".to_owned(), Some(body), |bytes| {
+                serde_json::from_slice(bytes)
+            })
+            .await
+            .map_err(|error| error.into_provider_error(ProviderError::Failed))?
+            .map_err(|_| ProviderError::Failed)?;
+        watch.expiration.parse().map_err(|_| ProviderError::Failed)
+    }
+
     pub fn new(token: Arc<dyn AccessToken>) -> Self {
         Self::with_limits(token, API_ROOT.to_owned(), true, limits::Limits::gmail())
     }
@@ -101,6 +131,7 @@ impl Gmail {
             // A handle the engine did not tag keeps up with the account; the engine
             // tags its own with `with_lane`.
             lane: Lane::Incremental,
+            notifications: None,
         }
     }
 }
@@ -290,6 +321,15 @@ fn star_color(id: &str) -> Option<StarColor> {
 }
 
 impl MailProvider for Gmail {
+    fn open_notification_channel(
+        &self,
+    ) -> ProviderFuture<'_, Option<Box<dyn hotkey_engine::notification::NotificationChannel>>> {
+        match &self.notifications {
+            Some(connector) => connector.open(self),
+            None => Box::pin(async { Ok(None) }),
+        }
+    }
+
     fn request_metrics(&self) -> hotkey_engine::provider::RequestMetrics {
         let mut snapshot = self.metrics.snapshot();
         let waited = self.limits.budget.snapshot();
@@ -1183,5 +1223,28 @@ mod tests {
         assert_eq!(fake.finish().len(), 8);
         assert_eq!(token.invalidations(), 1);
         assert_eq!(throttled, 4);
+    }
+}
+
+#[cfg(test)]
+mod watch_tests {
+    use crate::test_support::FakeGmail;
+    #[tokio::test]
+    async fn watch_posts_topic_and_does_not_import_the_returned_cursor() {
+        let fake = FakeGmail::start(vec![(
+            "200 OK",
+            r#"{"historyId":"999","expiration":"4102444800000"}"#,
+        )]);
+        assert_eq!(
+            fake.gmail.watch("projects/test/topics/mail").await,
+            Ok(4102444800000)
+        );
+        let requests = fake.finish();
+        assert_eq!(requests[0].path, "/watch");
+        assert_eq!(requests[0].method, "POST");
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&requests[0].body).expect("watch body"),
+            serde_json::json!({"topicName":"projects/test/topics/mail"})
+        );
     }
 }

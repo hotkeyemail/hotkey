@@ -1,6 +1,10 @@
+mod google;
+mod server;
+pub use server::{Config, ConfigError, run};
+
 use std::collections::HashMap;
 use std::num::NonZeroUsize;
-use std::sync::mpsc::{SyncSender, TrySendError};
+use tokio::sync::mpsc::{Sender, error::TrySendError};
 
 #[derive(Clone, Eq, Hash, PartialEq)]
 pub struct Mailbox(String);
@@ -80,7 +84,7 @@ pub struct SessionId(pub u64);
 pub struct Changed;
 
 pub struct Sessions {
-    mailboxes: HashMap<RoutingKey, HashMap<SessionId, SyncSender<Changed>>>,
+    mailboxes: HashMap<RoutingKey, HashMap<SessionId, Sender<Changed>>>,
     limits: SessionLimits,
 }
 
@@ -96,7 +100,7 @@ impl Sessions {
         &mut self,
         mailbox: RoutingKey,
         id: SessionId,
-        sender: SyncSender<Changed>,
+        sender: Sender<Changed>,
     ) -> Result<(), RegistrationError> {
         if self
             .mailboxes
@@ -130,7 +134,7 @@ impl Sessions {
         if let Some(sessions) = self.mailboxes.get_mut(mailbox) {
             sessions.retain(|_, sender| match sender.try_send(Changed) {
                 Ok(()) | Err(TrySendError::Full(_)) => true,
-                Err(TrySendError::Disconnected(_)) => false,
+                Err(TrySendError::Closed(_)) => false,
             });
             if sessions.is_empty() {
                 self.mailboxes.remove(mailbox);
@@ -145,7 +149,7 @@ mod tests {
         Changed, Mailbox, RegistrationError, RoutingKey, SessionId, SessionLimits, Sessions,
     };
     use std::num::NonZeroUsize;
-    use std::sync::mpsc::{TryRecvError, sync_channel};
+    use tokio::sync::mpsc::{channel, error::TryRecvError};
 
     fn sessions(total: usize, per_account: usize) -> Sessions {
         Sessions::new(
@@ -166,9 +170,9 @@ mod tests {
         let mailbox = gmail("Alice@example.test");
         let same = gmail("alice@EXAMPLE.test");
         let other = gmail("bob@example.test");
-        let (first, first_rx) = sync_channel(1);
-        let (second, second_rx) = sync_channel(1);
-        let (unrelated, unrelated_rx) = sync_channel(1);
+        let (first, mut first_rx) = channel(1);
+        let (second, mut second_rx) = channel(1);
+        let (unrelated, mut unrelated_rx) = channel(1);
         let mut sessions = sessions(10, 3);
         assert_eq!(
             sessions.register(mailbox.clone(), SessionId(1), first),
@@ -204,8 +208,8 @@ mod tests {
             assert!(Mailbox::parse(value).is_none());
         }
         let mailbox = gmail("a@example.test");
-        let (sender, receiver) = sync_channel(1);
-        let (duplicate, _) = sync_channel(1);
+        let (sender, mut receiver) = channel(1);
+        let (duplicate, _) = channel(1);
         let mut sessions = sessions(10, 3);
         assert_eq!(
             sessions.register(mailbox.clone(), SessionId(1), sender),
@@ -223,18 +227,18 @@ mod tests {
         let gmail = gmail("alice@example.test");
         let outlook = RoutingKey::outlook("alice@example.test").expect("valid synthetic fixture");
         let mut sessions = sessions(2, 1);
-        let (google_tx, google_rx) = sync_channel(1);
-        let (microsoft_tx, microsoft_rx) = sync_channel(1);
+        let (google_tx, mut google_rx) = channel(1);
+        let (microsoft_tx, mut microsoft_rx) = channel(1);
         assert_eq!(
             sessions.register(gmail.clone(), SessionId(1), google_tx),
             Ok(())
         );
-        let (extra, _) = sync_channel(1);
+        let (extra, _) = channel(1);
         assert_eq!(
             sessions.register(gmail.clone(), SessionId(2), extra),
             Err(RegistrationError::Capacity)
         );
-        let (duplicate, _) = sync_channel(1);
+        let (duplicate, _) = channel(1);
         assert_eq!(
             sessions.register(outlook.clone(), SessionId(1), duplicate),
             Err(RegistrationError::DuplicateSession)
@@ -248,7 +252,7 @@ mod tests {
         assert_eq!(microsoft_rx.try_recv(), Err(TryRecvError::Empty));
         drop(google_rx);
         sessions.notify(&gmail);
-        let (replacement, replacement_rx) = sync_channel(1);
+        let (replacement, mut replacement_rx) = channel(1);
         assert_eq!(
             sessions.register(gmail.clone(), SessionId(3), replacement),
             Ok(())
@@ -262,18 +266,18 @@ mod tests {
         let mut sessions = sessions(1, 1);
         let first = gmail("a@example.test");
         let second = gmail("b@example.test");
-        let (sender, _receiver) = sync_channel(1);
+        let (sender, _receiver) = channel(1);
         assert_eq!(
             sessions.register(first.clone(), SessionId(1), sender),
             Ok(())
         );
-        let (extra, _) = sync_channel(1);
+        let (extra, _) = channel(1);
         assert_eq!(
             sessions.register(second.clone(), SessionId(2), extra),
             Err(RegistrationError::Capacity)
         );
         sessions.remove(&first, SessionId(1));
-        let (sender, _receiver) = sync_channel(1);
+        let (sender, _receiver) = channel(1);
         assert_eq!(sessions.register(second, SessionId(1), sender), Ok(()));
     }
 

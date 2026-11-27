@@ -322,16 +322,16 @@ the current access-token provider discards refreshed ID tokens. Live validation 
 prove refresh supplies them before enabling the channel. Local fakes precede Google
 project provisioning, which remains separately approved work.
 
-### Dependency proposal (pending approval)
+### Dependency scope (approved 2026-11-27)
 
-Proposed crates.io additions, pinned exactly:
+Approved crates.io scope, pinned exactly:
 
 - `tokio-tungstenite = 0.30.0` (MIT): shared WebSocket implementation for relay and
   desktop Rust; handshake/connect and native TLS for the client. Maintained by the
   Tungstenite project; Rust 1.85 minimum. Avoid a second HTTP framework in this slice.
-- `futures-util = 0.3.32` (MIT OR Apache-2.0): `Sink`/`Stream` extensions for those
+- `futures-util = 0.3.34` (MIT OR Apache-2.0): `Sink`/`Stream` extensions for those
   connections, scoped to relay and desktop Rust. Maintained by rust-lang futures;
-  Rust 1.71 minimum. Enable only async/sink features actually used.
+  Reuses the IMAP pin. Enable only async/sink features actually used.
 - `jsonwebtoken = 12.0.0` (MIT): relay-only Google ID-token verification using the
   RustCrypto backend, without PEM parsing. Rust 1.88 minimum. Validate only RS256,
   fixed Google issuers, configured audience, expiry and verified email. Never take
@@ -358,4 +358,34 @@ graph, inspect features/licenses/advisories and native libraries; do not claim a
 security audit from metadata alone. Test signed synthetic tokens and rotation,
 provider isolation, overflow, shutdown, reconnect and polling recovery, then run
 workspace verification. Live tests use a dedicated Google project and record results
-without mail or credentials. No manifests change until explicit approval.
+without mail or credentials. The user approved this scope, including reuse of the existing futures-util 0.3.34 pin.
+
+### Implemented local test slice
+
+The executable now binds loopback only. It pulls bounded REST batches, attempts
+acknowledgement before forwarding, verifies RS256 Google identities using a bounded
+periodically refreshed key set, expires sessions with their tokens, and sends v1
+WebSocket hints with ping/pong health. Tokio queues replace the original synchronous
+queues. The shared desktop/headless runtime opens this channel only when both relay
+settings are provided. It preserves refreshed ID tokens in memory, registers an
+unfiltered Gmail watch and renews at the earlier of one day or one minute before
+provider expiration. Reconnect always requests reconciliation. It never calls
+`users.stop`, since removing one device must not stop other devices' watch.
+
+The router's Outlook namespace is isolation infrastructure only. Graph subscription
+registration, token verification and ingress are not implemented. Production rollout
+also remains open: per-IP limits, separate handshake capacity, health/metrics endpoints,
+operational credential rotation, TLS proxy logging controls, load measurement and
+live Google evidence are not established by the local tests. The current subscriber
+uses an operator-supplied access-token file, reread for every pull; it has no embedded
+service-account key or automatic service-account credential exchange. A missing,
+unreadable or expired token makes subscriber health false and closes active streams,
+so desktops return to normal polling. Safe aggregate counters report malformed
+deliveries and uncertain acknowledgement outcomes; raw provider errors are discarded.
+
+The WebSocket callback has a narrowly scoped Clippy exception for `result_large_err`
+because Tungstenite requires an HTTP response as its rejection type.
+
+Synthetic JWT fixtures use a disposable RSA-2048 key and reserved `.test` mailbox
+addresses. Only its public key and signed test tokens are retained; the private key
+was discarded. They are not Google-issued credentials.

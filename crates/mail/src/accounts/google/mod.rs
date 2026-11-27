@@ -14,6 +14,7 @@ mod development_file;
 mod identity;
 mod loopback;
 mod pkce;
+mod relay;
 #[cfg(test)]
 mod tests;
 mod token_client;
@@ -67,6 +68,7 @@ pub struct GoogleProvider {
     authorization_endpoint: String,
     open_browser: OpenBrowser,
     mail_enabled: bool,
+    relay: Option<relay::RelayConfig>,
 }
 
 impl GoogleProvider {
@@ -84,6 +86,7 @@ impl GoogleProvider {
                 true,
             ),
             mail_enabled: true,
+            relay: None,
             authorization_endpoint: AUTHORIZATION_ENDPOINT.to_owned(),
             open_browser: Arc::new(|url| open::that_detached(url).map_err(|_| BrowserLaunchFailed)),
         }
@@ -96,7 +99,9 @@ impl GoogleProvider {
     pub fn from_environment() -> Option<Self> {
         let client_id = setting(CLIENT_ID_VARIABLE)?;
         let client_secret = setting(CLIENT_SECRET_VARIABLE)?;
-        Some(Self::new(client_id, client_secret))
+        let mut provider = Self::new(client_id, client_secret);
+        provider.relay = relay::RelayConfig::from_settings();
+        Some(provider)
     }
 
     /// Test constructor: plain-HTTP endpoints on a local fake server and a fake browser.
@@ -115,6 +120,7 @@ impl GoogleProvider {
         Self {
             http: TokenClient::new(client, token_endpoint, revoke_endpoint, false),
             mail_enabled: false,
+            relay: None,
             authorization_endpoint,
             open_browser,
         }
@@ -210,8 +216,17 @@ impl IdentityProvider for GoogleProvider {
         if !self.mail_enabled {
             return None;
         }
-        let token = access_token::GoogleAccessToken::new(account, credentials, self.http.clone());
-        Some(Arc::new(hotkey_gmail::Gmail::new(Arc::new(token))))
+        let token = Arc::new(access_token::GoogleAccessToken::new(
+            account,
+            credentials,
+            self.http.clone(),
+        ));
+        let mut gmail = hotkey_gmail::Gmail::new(token.clone());
+        if let Some(config) = &self.relay {
+            gmail =
+                gmail.with_notifications(Arc::new(relay::GoogleRelay::new(config.clone(), token)));
+        }
+        Some(Arc::new(gmail))
     }
 
     fn authorize(

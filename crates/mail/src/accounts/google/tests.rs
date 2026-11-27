@@ -920,3 +920,38 @@ async fn live_google_sync_baseline() -> TestResult {
     result??;
     Ok(())
 }
+
+#[tokio::test]
+async fn refresh_retains_id_token_only_in_memory_and_missing_identity_preserves_polling()
+-> TestResult {
+    use hotkey_gmail::AccessToken;
+    let google = FakeGoogle::start().await?;
+    google.reply_to_token_requests_with(TokenReply::Raw(
+        200,
+        r#"{"access_token":"temporary-access","expires_in":3600,"id_token":"synthetic-identity"}"#
+            .into(),
+    ));
+    let browser = FakeBrowser::new(Browser::Approves, &google);
+    let identity = provider(&google, &browser);
+    let store = Arc::new(MemoryStore::default());
+    let account = AccountId(42);
+    store.write(account, &Secret::new(REFRESH_TOKEN.as_bytes().to_vec()))?;
+    let tokens = super::access_token::GoogleAccessToken::new(
+        account,
+        Credentials::new(store),
+        identity.http.clone(),
+    );
+    assert_eq!(tokens.id_token().await?.as_str(), "synthetic-identity");
+    assert_eq!(google.token_requests().len(), 1);
+    tokens.invalidate();
+    google.reply_to_token_requests_with(TokenReply::Raw(
+        200,
+        r#"{"access_token":"temporary-access","expires_in":3600}"#.into(),
+    ));
+    assert_eq!(tokens.access_token().await?, "temporary-access");
+    assert!(matches!(
+        tokens.id_token().await,
+        Err(hotkey_engine::provider::ProviderError::Temporary)
+    ));
+    Ok(())
+}

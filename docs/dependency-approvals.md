@@ -804,3 +804,22 @@ Each depends only on Tiptap peers already present, adds no service or setup, and
 lockfile entry beyond itself. `bun audit` reports no advisory for them. With them and
 the new controls the lazily loaded editor chunk grew from 453 kB to 515 kB (142 kB to
 160 kB gzipped), which crosses Vite's 500 kB size warning.
+
+## Relay foundation and Gmail desktop channel — 2026-11-27
+
+The user explicitly approved tokio-tungstenite 0.30.0 (MIT), futures-util 0.3.34
+(MIT OR Apache-2.0) for relay and desktop runtime, jsonwebtoken 12.0.0 (MIT,
+RustCrypto backend) for relay Google-token verification, and reuse of the pinned
+Tokio, ureq, serde, serde_json and base64 in the relay. Scope and alternatives are
+in [the relay design](gmail-relay-design.md#dependency-scope-approved-2026-11-27).
+The desktop runtime is `crates/mail`, shared by the desktop and headless host.
+Ordinary transitive resolution is included. No host, Google Cloud provisioning,
+billing, system-package installation or public deployment is approved here.
+
+Resolved evidence: `Cargo.lock` adds 29 packages. New packages' manifest licenses
+are MIT, Apache-2.0/MIT dual variants, or BSD-3-Clause. The extra crypto graph includes
+RSA 0.10.0, P-256/P-384 0.14.0 and Ed25519 3.0.0 even though verification accepts
+only RS256; jsonwebtoken's backend feature selects that graph. A 2026-11-27 OSV
+batch lookup found no published vulnerability matches for those 29 exact versions.
+This is a point-in-time advisory lookup, not a full application security audit.
+No new native TLS backend or vendored OpenSSL was enabled.

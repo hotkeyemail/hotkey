@@ -33,6 +33,7 @@ pub struct TokenResponse {
 
 #[derive(Deserialize)]
 pub struct RefreshedToken {
+    pub id_token: Option<String>,
     pub access_token: String,
     pub expires_in: u64,
 }

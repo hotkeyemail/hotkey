@@ -26,3 +26,6 @@ zeroize = "=1.9.2"
 sha2 = "=0.11.1"
 getrandom = "=0.4.3"
 url = "=2.5.8"
+
+tokio-tungstenite = { version = "=0.30.0", default-features = false, features = ["connect", "native-tls"] }
+futures-util = { version = "=0.3.34", default-features = false, features = ["std", "sink"] }

@@ -77,7 +77,7 @@ fn percentile(bins: &[u32; 10], percent: u64) -> u32 {
 /// https://developers.google.com/workspace/gmail/api/reference/quota
 /// Metadata uses the base read cost. Never store the path.
 pub(crate) fn quota_cost(path: &str, format: Option<&str>, verb: &str) -> u32 {
-    if path.ends_with("/send") {
+    if path == "/watch" || path.ends_with("/send") {
         100
     } else if path.ends_with("/batchModify") {
         50

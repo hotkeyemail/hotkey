@@ -15,6 +15,7 @@ use super::{super::credentials::Credentials, token_client::TokenClient};
 
 struct CachedToken {
     value: Zeroizing<String>,
+    identity: Option<Zeroizing<String>>,
     expires_at: Instant,
 }
 
@@ -26,6 +27,16 @@ pub struct GoogleAccessToken {
 }
 
 impl GoogleAccessToken {
+    pub async fn id_token(&self) -> Result<Zeroizing<String>, ProviderError> {
+        let _ = self.access_token().await?;
+        self.cached
+            .lock()
+            .map_err(|_| ProviderError::Temporary)?
+            .as_ref()
+            .and_then(|cached| cached.identity.clone())
+            .ok_or(ProviderError::Temporary)
+    }
+
     pub fn new(account: AccountId, credentials: Credentials, client: TokenClient) -> Self {
         Self {
             account,
@@ -68,6 +79,7 @@ impl AccessToken for GoogleAccessToken {
             if let Ok(mut cache) = self.cached.lock() {
                 *cache = Some(CachedToken {
                     value: Zeroizing::new(value.to_string()),
+                    identity: refreshed.id_token.map(Zeroizing::new),
                     expires_at,
                 });
             }
