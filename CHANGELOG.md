@@ -6,6 +6,10 @@ Pending PR notes live in `.changes/` until the approved version bump. Declare br
 `bun run release:bump -- --breaking`; Conventional Commit subjects alone are not
 authoritative.
 
+## 0.4.0
+
+- Outbox appears beside Drafts while mail is queued or its delivery needs attention.
+
 ## 0.3.0
 
 - Create, rename, delete, and move to folders from the command palette, with keyboard navigation and a retry option if moving into a new folder fails.
