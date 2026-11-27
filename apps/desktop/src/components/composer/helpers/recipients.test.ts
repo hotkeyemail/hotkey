@@ -32,3 +32,13 @@ describe("recipient completion", () => {
     );
   });
 });
+
+test("an escaped quote in an earlier recipient does not hide the following entry", () => {
+  const earlier = recipientText({ name: 'Jo "J', address: "jo@example.test" });
+  expect(acceptRecipient(`${earlier}, b`, bo)).toBe(`${earlier}, bo@work.test, `);
+});
+
+test("duplicate filtering compares whole mailboxes", () => {
+  expect(matchingPeople("joana@example.test, an", [ana])).toEqual([ana]);
+  expect(matchingPeople("Ana <ANA@example.test>, an", [ana])).toEqual([]);
+});
