@@ -22,7 +22,18 @@ export function PaletteCommand({
     <Command label={label} loop shouldFilter={false} disablePointerSelection>
       <div className="palette-search">
         {icon}
-        <CommandInput autoFocus className="h-16 text-base" aria-label={label} {...input} />
+        <CommandInput
+          autoFocus
+          className="h-16 text-base"
+          aria-label={label}
+          {...input}
+          onKeyDown={(event) => {
+            input.onKeyDown?.(event);
+            if (!event.currentTarget.readOnly && (event.key === "Home" || event.key === "End")) {
+              event.stopPropagation();
+            }
+          }}
+        />
         <kbd>esc</kbd>
       </div>
       {notice}
