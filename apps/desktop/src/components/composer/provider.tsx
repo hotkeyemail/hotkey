@@ -291,8 +291,9 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
       },
 
       async close() {
+        const saver = saverRef.current;
         const unsaved = await saveCurrent();
-        if (unsaved === null) {
+        if (unsaved === null && saverRef.current === saver) {
           forget();
           leaveDrafts();
         }
@@ -313,28 +314,26 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
             return describeError(error);
           }
         }
-        forget();
-        if (!stay) {
-          leaveDrafts();
+        if (saverRef.current === saver) {
+          forget();
+          if (!stay) {
+            leaveDrafts();
+          }
         }
         return null;
       },
 
-      completeSend(queued) {
-        const accountId = saverRef.current?.snapshot().accountId;
-        saverRef.current?.dispose();
-        saverRef.current = null;
-        setComposer(null);
-        setReplyHome(null);
-        if (accountId !== undefined) {
-          closeSendToast();
-          sendToastRef.current = appToasts.add({
-            id: `send-${accountId}-${queued.id}`,
-            timeout: 0,
-            data: { send: { accountId, queued } },
-          });
+      completeSend(queued, origin) {
+        if (saverRef.current?.snapshot().key === origin.key) {
+          forget();
+          leaveDrafts();
         }
-        leaveDrafts();
+        closeSendToast();
+        sendToastRef.current = appToasts.add({
+          id: `send-${origin.accountId}-${queued.id}`,
+          timeout: 0,
+          data: { send: { accountId: origin.accountId, queued } },
+        });
       },
     };
   }, [queryClient, navigate, router, setOverlay, takeBack, discardDraftById]);

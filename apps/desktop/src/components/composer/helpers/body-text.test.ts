@@ -83,7 +83,7 @@ describe("plain text for rich blocks", () => {
         type: "doc",
         content: [
           image("data:image/png;base64,aGVsbG8=", "Chart"),
-          image("https://example.test/a.png", null),
+          image("HTTPS://example.test/a.png", null),
           { type: "horizontalRule" },
           { type: "codeBlock", content: [{ type: "text", text: "let x;" }] },
         ],

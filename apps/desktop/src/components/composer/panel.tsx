@@ -44,6 +44,12 @@ function Composer({ composer, answering }: { composer: ComposerSnapshot; answeri
   const sendDraft = useSendDraft();
   // Saving the text and queueing it are one step for the person.
   const [sending, setSending] = useState(false);
+  const [readingImages, setReadingImages] = useState(false);
+  const imageReadPending = useRef(false);
+  function setImageReadPending(pending: boolean) {
+    imageReadPending.current = pending;
+    setReadingImages(pending);
+  }
   const [discarding, setDiscarding] = useState(false);
   const [changingSender, setChangingSender] = useState(false);
   const busy = sending || discarding || changingSender;
@@ -74,7 +80,7 @@ function Composer({ composer, answering }: { composer: ComposerSnapshot; answeri
   }
 
   async function send() {
-    if (busy) {
+    if (busy || imageReadPending.current) {
       return;
     }
     setSending(true);
@@ -87,7 +93,7 @@ function Composer({ composer, answering }: { composer: ComposerSnapshot; answeri
         return;
       }
       const queued = await sendDraft.mutateAsync({ accountId: composer.accountId, draftId });
-      controls.completeSend(queued);
+      controls.completeSend(queued, composer);
     } catch (failure) {
       // The draft stays stored and in the composer, so nothing is lost by a refusal.
       setError(describeOutgoingError(failure));
@@ -151,7 +157,11 @@ function Composer({ composer, answering }: { composer: ComposerSnapshot; answeri
       "send",
       {
         run: () => void send(),
-        unavailable: busy ? "This message is already being handled." : undefined,
+        unavailable: readingImages
+          ? "Wait for the images to finish loading."
+          : busy
+            ? "This message is already being handled."
+            : undefined,
       },
     ],
   ]);
@@ -264,6 +274,7 @@ function Composer({ composer, answering }: { composer: ComposerSnapshot; answeri
             disabled={busy}
             onChange={controls.edit}
             onDismiss={close}
+            onImageReadPending={setImageReadPending}
             autoFocus={startsInBody}
           />
         </Suspense>
@@ -278,7 +289,11 @@ function Composer({ composer, answering }: { composer: ComposerSnapshot; answeri
           composer={composer}
           busy={busy}
           before={
-            <Button className="compose-send" disabled={busy} onClick={() => void send()}>
+            <Button
+              className="compose-send"
+              disabled={busy || readingImages}
+              onClick={() => void send()}
+            >
               <ArrowUpRight />
               {sending ? "Sending…" : "Send"}
               {sendShortcut && (

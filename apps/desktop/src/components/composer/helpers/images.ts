@@ -45,15 +45,29 @@ export function readDataUrl(file: Blob): Promise<string> {
   });
 }
 
-export function withoutPastedWebImages(html: string): string {
-  if (html.includes("data-pm-slice")) {
-    return html;
-  }
+export function boundedPastedImages(
+  html: string,
+  usedBytes: number,
+): { html: string; refused: boolean } {
+  const fromEditor = html.includes("data-pm-slice");
   const pasted = new DOMParser().parseFromString(html, "text/html");
+  let refused = false;
+  let total = usedBytes;
   for (const image of pasted.querySelectorAll("img")) {
-    if (!isEmbeddedImage(image.getAttribute("src") ?? "")) {
+    const source = image.getAttribute("src") ?? "";
+    if (!isEmbeddedImage(source)) {
+      if (!fromEditor) {
+        image.remove();
+      }
+      continue;
+    }
+    const bytes = embeddedBytes(source);
+    if (bytes > maxImageBytes || total + bytes > maxImagesBytes) {
+      refused = true;
       image.remove();
+    } else {
+      total += bytes;
     }
   }
-  return pasted.body.innerHTML;
+  return { html: pasted.body.innerHTML, refused };
 }

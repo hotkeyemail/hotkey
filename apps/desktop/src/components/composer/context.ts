@@ -52,7 +52,10 @@ export type ComposerControls = {
   /** Throws the message away, including its stored draft. Resolves with a failure explanation. */
   discard: (options?: { stay?: boolean }) => Promise<string | null>;
   /** The message was queued: forget its text and follow its delivery. */
-  completeSend: (queued: OutgoingMessage) => void;
+  completeSend: (
+    queued: OutgoingMessage,
+    origin: Pick<ComposerSnapshot, "key" | "accountId">,
+  ) => void;
 };
 
 export const ControlsContext = createContext<ComposerControls | null>(null);

@@ -1,4 +1,5 @@
 import type { JSONContent } from "@tiptap/core";
+import { webImageUrl } from "./images";
 
 export function literalDocument(body: string): JSONContent {
   return {
@@ -51,9 +52,9 @@ function blockText(node: JSONContent): string {
 
 function imageText(node: JSONContent): string {
   const description = String(node.attrs?.alt ?? "").trim();
-  const source = String(node.attrs?.src ?? "");
+  const source = webImageUrl(String(node.attrs?.src ?? ""));
   const label = description ? `[Image: ${description}]` : "[Image]";
-  return source.startsWith("https:") ? `${label} <${source}>` : label;
+  return source ? `${label} <${source}>` : label;
 }
 
 function inlineText(nodes: JSONContent[]): string {

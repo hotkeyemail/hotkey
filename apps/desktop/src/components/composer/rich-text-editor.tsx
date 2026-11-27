@@ -9,11 +9,11 @@ import { belongsToApp } from "./helpers/app-keys";
 import { bodyText, literalDocument } from "./helpers/body-text";
 import { allowedLink, composerEscape, documentExtensions } from "./helpers/extensions";
 import {
+  boundedPastedImages,
   embeddedBytes,
   imageRefusal,
   imageTypes,
   readDataUrl,
-  withoutPastedWebImages,
 } from "./helpers/images";
 import { inertHtml } from "./helpers/inert-html";
 import { type ImageRequest, type SlashMenuState, slashMenu } from "./helpers/slash-menu";
@@ -28,6 +28,7 @@ type RichTextEditorProps = {
   autoFocus: boolean;
   onChange: (body: { body: string; bodyHtmlV1: string }) => void;
   onDismiss: () => void;
+  onImageReadPending: (pending: boolean) => void;
 };
 
 const formatCommands = {
@@ -62,6 +63,7 @@ export function RichTextEditor({
   autoFocus,
   onChange,
   onDismiss,
+  onImageReadPending,
 }: RichTextEditorProps) {
   const dismissRef = useRef(onDismiss);
   dismissRef.current = onDismiss;
@@ -72,6 +74,7 @@ export function RichTextEditor({
   const [imageError, setImageError] = useState("");
   const [tooltipHost, setTooltipHost] = useState<HTMLElement | null>(null);
   const imagePicker = useRef<HTMLInputElement>(null);
+  const readingImages = useRef(false);
   const editorRef = useRef<Editor | null>(null);
   const requestImage = (request: ImageRequest) => {
     setImageError("");
@@ -91,7 +94,7 @@ export function RichTextEditor({
 
   async function insertImages(files: readonly File[], position?: number) {
     const current = editorRef.current;
-    if (!current?.isEditable) {
+    if (!current?.isEditable || readingImages.current) {
       return;
     }
     const refusal = imageRefusal(files, embeddedBytesIn(current));
@@ -99,6 +102,8 @@ export function RichTextEditor({
     if (refusal) {
       return;
     }
+    readingImages.current = true;
+    onImageReadPending(true);
     try {
       const images = await Promise.all(
         files.map(async (file) => ({
@@ -106,12 +111,21 @@ export function RichTextEditor({
           attrs: { src: await readDataUrl(file), alt: file.name },
         })),
       );
-      if (!current.isDestroyed) {
-        const at = position ?? current.state.selection.to;
-        current.chain().focus().insertContentAt(at, images).run();
+      if (current.isDestroyed || !current.isEditable) {
+        return;
       }
+      const changedBudget = imageRefusal(files, embeddedBytesIn(current));
+      if (changedBudget) {
+        setImageError(changedBudget);
+        return;
+      }
+      const at = Math.min(position ?? current.state.selection.to, current.state.doc.content.size);
+      current.chain().focus().insertContentAt(at, images).run();
     } catch {
       setImageError("That image could not be read.");
+    } finally {
+      readingImages.current = false;
+      onImageReadPending(false);
     }
   }
 
@@ -143,7 +157,14 @@ export function RichTextEditor({
           return stroke !== null && belongsToApp(config, stroke);
         },
       },
-      transformPastedHTML: withoutPastedWebImages,
+      transformPastedHTML: (html) => {
+        const current = editorRef.current;
+        const result = boundedPastedImages(html, current ? embeddedBytesIn(current) : 0);
+        if (result.refused) {
+          setImageError("Some pasted images exceeded the inline image limit. Attach them instead.");
+        }
+        return result.html;
+      },
       handlePaste: (_view, event) =>
         !event.clipboardData?.getData("text/html") && takeImageFiles(event.clipboardData?.files),
       handleDrop: (view, event) => {

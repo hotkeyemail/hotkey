@@ -63,23 +63,46 @@ function Drafts({ accountId }: { accountId: number }) {
   const actionId = navigation.selecting && !bulk ? [...navigation.selected][0] : navigation.cursor;
   const target = drafts.find(({ id }) => id === actionId);
 
+  function draftActionPending(): string {
+    const message = "Wait for the current draft action to finish.";
+    setError(message);
+    return message;
+  }
+
   async function open(draft: DraftSummary): Promise<string> {
-    setError("");
-    const failure = await composer.openDraft(accountId, draft.id);
-    if (failure) {
-      setError(failure);
+    if (pending.current) {
+      return draftActionPending();
     }
-    return failure ?? "";
+    pending.current = true;
+    setError("");
+    try {
+      const failure = await composer.openDraft(accountId, draft.id);
+      if (failure) {
+        setError(failure);
+      }
+      return failure ?? "";
+    } finally {
+      pending.current = false;
+    }
+  }
+
+  function sendOpenMessage(): string {
+    const unavailable = shortcuts.unavailable("send");
+    if (unavailable) {
+      setError(unavailable);
+      return unavailable;
+    }
+    shortcuts.execute("send");
+    return "";
   }
 
   async function changeDraft(draft: DraftSummary, action: "send" | "discard"): Promise<string> {
     if (pending.current) {
-      return "";
+      return draftActionPending();
     }
     setError("");
     if (action === "send" && draft.id === writingHere) {
-      shortcuts.execute("send");
-      return "";
+      return sendOpenMessage();
     }
     pending.current = true;
     try {
@@ -109,7 +132,7 @@ function Drafts({ accountId }: { accountId: number }) {
 
   async function discardSelected(ids: readonly string[]): Promise<string> {
     if (pending.current) {
-      return "";
+      return draftActionPending();
     }
     let failure = "";
     for (const id of ids) {
@@ -128,8 +151,25 @@ function Drafts({ accountId }: { accountId: number }) {
   }
 
   function registerDraftSuggestions(element: HTMLElement | null) {
-    if (!element || !target) {
+    if (!element) {
       return;
+    }
+    const openMessageSend =
+      writing && (!target || target.id !== writingHere || bulk)
+        ? [
+            {
+              id: `composer-send-${writing.key}`,
+              title: "Send open message",
+              icon: "send" as const,
+              evidence: writing.draft.subject.trim() || "(No subject)",
+              confidence: 65,
+              keywords: ["send message"],
+              run: async () => sendOpenMessage(),
+            },
+          ]
+        : [];
+    if (!target) {
+      return shortcuts.suggestionStore.register(openMessageSend);
     }
     const evidence = draftTitle(target);
     const openSuggestion = {
@@ -147,6 +187,7 @@ function Drafts({ accountId }: { accountId: number }) {
     if (bulk) {
       return shortcuts.suggestionStore.register([
         openSuggestion,
+        ...openMessageSend,
         {
           id: "discard-selected-drafts",
           title: "Discard selected drafts",
@@ -160,6 +201,7 @@ function Drafts({ accountId }: { accountId: number }) {
     }
     return shortcuts.suggestionStore.register([
       openSuggestion,
+      ...openMessageSend,
       {
         id: `draft-send-${target.id}`,
         title: "Send draft",
