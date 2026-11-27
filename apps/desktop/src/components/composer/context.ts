@@ -7,11 +7,20 @@ import type {
   ReplyMode,
 } from "../../lib/tauri/generated/bindings";
 
+export type ReplyTarget = {
+  accountId: number;
+  threadId: number;
+  messageId: number;
+  subject: string;
+};
+
+export type ComposerReply = { view: string; target: ReplyTarget };
+
 export type ComposerState = {
   /** The message being written, or `null` when the composer has nothing open. */
   composer: ComposerSnapshot | null;
   /** The mail view a reply or forward started from, where it replaces the list. */
-  replyHome: string | null;
+  reply: ComposerReply | null;
 };
 
 /**
@@ -26,7 +35,7 @@ export type ComposerControls = {
   startNewMessage: () => void;
   /** Opens a new message from the viewed account with these fields filled in. */
   startMessage: (fields: Partial<Draft_Serialize>) => Promise<string | null>;
-  startReply: (accountId: number, messageId: number, mode: ReplyMode) => Promise<string | null>;
+  startReply: (target: ReplyTarget, mode: ReplyMode) => Promise<string | null>;
   /** Opens a stored draft in the composer. */
   openDraft: (accountId: number, draftId: string) => Promise<string | null>;
   /** Takes a message back from the outgoing queue and opens its restored draft. */

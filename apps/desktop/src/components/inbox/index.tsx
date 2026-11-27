@@ -79,6 +79,7 @@ import type {
 import { useAccounts } from "../accounts/hooks/use-accounts";
 import { useComposerControls } from "../composer/hooks/use-composer-controls";
 import { useComposerPlacement } from "../composer/hooks/use-composer-placement";
+import { useComposerState } from "../composer/hooks/use-composer-state";
 import { ComposerPanel } from "../composer/panel";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 import { ResizeHandle } from "../shell/resize-handle";
@@ -313,11 +314,8 @@ function Inbox({
   const shortcuts = useShortcuts();
   const replying = useComposerPlacement() === "reply";
   const preparingReply = useRef(false);
-  const [replyTarget, setReplyTarget] = useState<{
-    message: ListEntry["message"];
-    accountId: number;
-  } | null>(null);
-  const pinnedReply = replying ? replyTarget : null;
+  const { reply: activeReply } = useComposerState();
+  const pinnedReply = replying ? activeReply?.target : undefined;
   const navigate = Route.useNavigate();
   // A failed refresh keeps the last page visible and explains why it is not newer.
   const refreshError = inbox.isError && loadedListing ? describeError(inbox.error) : "";
@@ -525,7 +523,7 @@ function Inbox({
   // would hand the selection to the next one, which would be read and vanish in turn.
   const { keepUnread } = useMarkReadOnOpen(
     selected,
-    Boolean(account?.canOrganize) && !unreadOnly && !selecting,
+    Boolean(account?.canOrganize) && !unreadOnly && !selecting && !replying,
   );
   // Only the latest recorded change can be undone, and undoing it is not itself undoable.
   // Held in the query cache, not here, so it survives switching mailbox or account.
@@ -947,15 +945,21 @@ function Inbox({
     );
   }
   const reply = async (mode: ReplyMode) => {
-    const original = pinnedReply ?? { message, accountId: selectedAccountId };
-    if (!original.message || preparingReply.current) {
+    const original =
+      pinnedReply ??
+      (message && {
+        accountId: selectedAccountId,
+        threadId: message.threadId,
+        messageId: message.id,
+        subject: message.subject,
+      });
+    if (!original || preparingReply.current) {
       return;
     }
     preparingReply.current = true;
-    setReplyTarget({ message: original.message, accountId: original.accountId });
     setActionError("");
     try {
-      const failure = await composer.startReply(original.accountId, original.message.id, mode);
+      const failure = await composer.startReply(original, mode);
       if (failure) {
         setActionError(failure);
       }
@@ -1281,10 +1285,11 @@ function Inbox({
         />
       ) : (
         <MessageReader
-          message={pinnedReply?.message ?? message}
+          message={pinnedReply ? undefined : message}
+          pinnedReply={pinnedReply}
           neighbours={pinnedReply ? [] : neighbours}
           stepping={!pinnedReply && arrival.kind === "stepped"}
-          accountId={pinnedReply?.accountId ?? selectedAccountId}
+          accountId={selectedAccountId}
           emptyMessage={readerEmptyMessage}
           organizeUnavailable={organizeUnavailable}
           folders={folders}

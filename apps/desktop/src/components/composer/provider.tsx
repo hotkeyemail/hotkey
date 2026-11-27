@@ -18,7 +18,12 @@ import { readViewedAccount } from "../../lib/viewed-account";
 import { useAccounts } from "../accounts/hooks/use-accounts";
 import { useDiscardDraft } from "../drafts/hooks/use-discard-draft";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
-import { type ComposerControls, ControlsContext, StateContext } from "./context";
+import {
+  type ComposerControls,
+  type ComposerReply,
+  ControlsContext,
+  StateContext,
+} from "./context";
 import { viewSignature } from "./helpers/placement";
 import { useTakeBack } from "./hooks/use-take-back";
 
@@ -62,7 +67,7 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
       readViewedAccount(queryClient),
     ) ?? null;
   const [composer, setComposer] = useState<ComposerSnapshot | null>(null);
-  const [replyHome, setReplyHome] = useState<string | null>(null);
+  const [reply, setReply] = useState<ComposerReply | null>(null);
   const sendToastRef = useRef<string | null>(null);
   const navigate = useNavigate();
   const router = useRouter();
@@ -126,7 +131,7 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
      * Opens `start`, replacing the message on screen; the replaced saver stops saving.
      * A reply names the view it started from; anything else is written in Drafts.
      */
-    function install(start: Start, home: string | null = null) {
+    function install(start: Start, reply: ComposerReply | null = null) {
       const saver = new DraftSaver({
         accountId: start.accountId,
         draftId: start.draftId,
@@ -145,8 +150,8 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
       saverRef.current?.dispose();
       saverRef.current = saver;
       setComposer(saver.snapshot());
-      setReplyHome(home);
-      if (home === null) {
+      setReply(reply);
+      if (reply === null) {
         showInDrafts(start.accountId, start.draftId === null);
       } else {
         setOverlay(null);
@@ -157,7 +162,7 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
       saverRef.current?.dispose();
       saverRef.current = null;
       setComposer(null);
-      setReplyHome(null);
+      setReply(null);
     }
 
     /** Saves the message on screen. Resolves with an explanation if it could not be saved. */
@@ -173,7 +178,7 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
     async function startFrom(
       prepare: () => Promise<Start>,
       describeFailure: (error: unknown) => string,
-      home: string | null = null,
+      reply: ComposerReply | null = null,
     ): Promise<string | null> {
       const unsaved = await saveCurrent();
       if (unsaved !== null) {
@@ -190,7 +195,7 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
       if (unsavedNow !== null) {
         return unsavedNow;
       }
-      install(start, home);
+      install(start, reply);
       return null;
     }
 
@@ -229,9 +234,10 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
         );
       },
 
-      startReply(accountId, messageId, mode) {
+      startReply(target, mode) {
+        const { accountId, messageId } = target;
         const { current } = latestLocation;
-        const home = current.pathname === "/" ? viewSignature(current) : null;
+        const reply = current.pathname === "/" ? { view: viewSignature(current), target } : null;
         return startFrom(
           async () => ({
             accountId,
@@ -239,7 +245,7 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
             draft: await draftReply(accountId, messageId, mode),
           }),
           describeOutgoingError,
-          home,
+          reply,
         );
       },
 
@@ -338,7 +344,7 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
     };
   }, [queryClient, navigate, router, setOverlay, takeBack, discardDraftById]);
 
-  const state = useMemo(() => ({ composer, replyHome }), [composer, replyHome]);
+  const state = useMemo(() => ({ composer, reply }), [composer, reply]);
   return (
     <ControlsContext.Provider value={controls}>
       <StateContext.Provider value={state}>{children}</StateContext.Provider>

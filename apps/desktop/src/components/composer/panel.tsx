@@ -29,10 +29,10 @@ const RichTextEditor = lazy(async () => {
 });
 
 export function ComposerPanel() {
-  const { composer, replyHome } = useComposerState();
+  const { composer, reply } = useComposerState();
   // A different message starts the editor over from its own text.
   return composer ? (
-    <Composer key={composer.key} composer={composer} answering={replyHome !== null} />
+    <Composer key={composer.key} composer={composer} answering={reply !== null} />
   ) : null;
 }
 

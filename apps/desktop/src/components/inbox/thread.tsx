@@ -88,6 +88,8 @@ export function ThreadView({ accountId, threadId, subject, onReady }: ThreadView
           <ThreadMessage
             key={message.id}
             accountId={accountId}
+            threadId={threadId}
+            subject={subject}
             message={message}
             expanded={expansion.get(message.id) ?? false}
             toggle={() => toggle(message.id)}
@@ -101,6 +103,8 @@ export function ThreadView({ accountId, threadId, subject, onReady }: ThreadView
 
 type ThreadMessageProps = {
   accountId: number;
+  threadId: number;
+  subject: string;
   message: MessageDetail;
   expanded: boolean;
   toggle: () => void;
@@ -111,6 +115,8 @@ type ThreadMessageProps = {
 /** One message of the thread: a header that opens and closes it, and its text when open. */
 function ThreadMessage({
   accountId,
+  threadId,
+  subject,
   message,
   expanded,
   toggle,
@@ -121,7 +127,9 @@ function ThreadMessage({
 
   async function reply(mode: ReplyMode) {
     setReplyProblem(null);
-    setReplyProblem(await startReply(accountId, message.id, mode));
+    setReplyProblem(
+      await startReply({ accountId, threadId, messageId: message.id, subject }, mode),
+    );
   }
 
   function openMenu(anchor?: HTMLElement) {
