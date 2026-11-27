@@ -935,3 +935,56 @@ editable name, separate account identity from status/actions, sequence footer
 fades and align the collapsed-sidebar breadcrumb. The native automation surface
 could not attach to the running development executable, so native placement,
 motion and layout verification remain outstanding.
+
+## Local Gmail relay test
+
+The relay is opt-in and loopback-only in this first slice. Ordinary tests need no
+Google account, credentials or service:
+
+```sh
+cargo test -p hotkey-relay --locked
+cargo test -p hotkey-mail accounts::google --locked
+```
+
+For a live desktop test, use an existing approved Google test project whose desktop
+OAuth client and Pub/Sub topic share that project. It needs a pull subscription,
+Gmail publisher permission on the topic, and a subscriber identity allowed to pull
+and acknowledge. See Google's [push setup](https://developers.google.com/workspace/gmail/api/guides/push).
+Provisioning or enabling billing remains a separate operator decision.
+
+In a relay terminal, provide these environment variables (the relay does not read
+`.env`), then run `cargo run --locked -p hotkey-relay`:
+
+```text
+HOTKEY_GOOGLE_CLIENT_ID=<same desktop OAuth client ID>
+HOTKEY_RELAY_LISTEN=127.0.0.1:8787
+HOTKEY_RELAY_SUBSCRIPTION=projects/<project>/subscriptions/<subscription>
+HOTKEY_RELAY_SUBSCRIBER_TOKEN_FILE=<absolute path to operator access-token file>
+```
+
+Keep the short-lived subscriber token in an owner-only file outside the repository.
+Refresh that file with your existing Google tooling before its token expires; replace
+it atomically. The relay rereads it each pull and never prints it. Do not use the
+desktop user's Gmail token for this file. No Google tooling is installed by Hotkey.
+
+In the desktop checkout's ignored `.env`, retain its existing Google OAuth settings
+and add:
+
+```text
+HOTKEY_GMAIL_RELAY_URL=ws://127.0.0.1:8787/v1/stream
+HOTKEY_GMAIL_RELAY_TOPIC=projects/<project>/topics/<topic>
+```
+
+Run `bun run dev` from that checkout. Debug desktop builds read this file; release
+builds need process environment variables. The URL requires TLS except for literal
+loopback addresses, and may not contain credentials, a query or a fragment. Remove
+either relay setting and restart to restore polling-only behavior. Invalid relay
+settings also leave polling enabled. No new interface toggle is included yet.
+
+With a dedicated test mailbox: send it a message, confirm it appears and account
+channel status changes to notified, stop the relay and confirm polling recovers,
+restart it and confirm reconciliation, then repeat with two connected clients.
+Settings → Labs → Sync inspector shows the notification channel (`notified`,
+`polling`, or `No worker`).
+Record actual timing and refresh/renewal behavior separately; automated fakes do
+not prove live Google setup, production readiness or operation while the app is quit.

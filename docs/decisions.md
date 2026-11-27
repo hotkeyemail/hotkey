@@ -3127,3 +3127,22 @@ The approval-time bump automatically classifies the PR's commits against
 bump patch; breaking headers or footers bump minor before 1.0. Mixed PRs use the
 highest applicable bump. Merge and release bump commits do not affect selection.
 See [release procedure](releasing.md#bumping-on-approval).
+
+## Shared relay foundation and Gmail test slice — 2026-11-27
+
+The user requested shared infrastructure for Gmail and Outlook in the same server,
+followed by enough Gmail integration to test Pub/Sub with the current desktop.
+Keep one `apps/relay` process, provider-scoped routing, shared bounded WebSocket
+transport and provider-specific ingress/authentication. Pub/Sub pull remains the
+Gmail ingress; Graph delivery is later work. No hosted Hotkey account, mail storage
+or provider refresh tokens belong on the relay.
+
+This increment is loopback-only and opt-in. The desktop owns watch registration,
+renewal and reconciliation, keeps refreshed Google ID tokens in memory, and uses
+the engine's existing notification monitor and polling fallback. The Labs sync
+inspector reports the active channel. Subscriber authorization is an operator-owned
+short-lived token file; production identity exchange and hosting remain deferred.
+Dependency scope was explicitly approved, with futures-util adjusted to the existing
+0.3.34 pin after Cargo rejected 0.3.32 alongside it. See the
+[design and remaining production gates](gmail-relay-design.md#implemented-local-test-slice)
+and [local test instructions](development.md#local-gmail-relay-test).

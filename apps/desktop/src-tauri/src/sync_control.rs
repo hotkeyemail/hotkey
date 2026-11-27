@@ -23,6 +23,23 @@ pub struct SyncSnapshot {
     /// The person paused downloading recent and older mail.
     downloads_paused: bool,
     request_metrics: RequestMetrics,
+    notification_channel: Option<NotificationChannel>,
+}
+
+#[derive(Debug, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum NotificationChannel {
+    Polling,
+    Notified,
+}
+
+impl From<hotkey_engine::ChannelMode> for NotificationChannel {
+    fn from(mode: hotkey_engine::ChannelMode) -> Self {
+        match mode {
+            hotkey_engine::ChannelMode::Polling => Self::Polling,
+            hotkey_engine::ChannelMode::Notified => Self::Notified,
+        }
+    }
 }
 
 /// Numeric, per-account adapter counters since the worker started.
@@ -73,6 +90,7 @@ async fn snapshot(engine: &Engine, account: AccountId) -> Result<SyncSnapshot, E
     let metrics = engine.request_metrics(account).await;
     Ok(SyncSnapshot {
         coverage: engine.sync_coverage(account).await?.into(),
+        notification_channel: engine.notification_mode(account).await.map(Into::into),
         stored_messages: engine.stored_message_count(account).await?,
         downloads_paused: engine.backfill_paused(account).await,
         request_metrics: RequestMetrics {
@@ -184,6 +202,7 @@ mod tests {
         let snapshot = snapshot(&mail.engine, AccountId(1)).await?;
 
         assert_eq!(snapshot.stored_messages, 3);
+        assert!(snapshot.notification_channel.is_none());
         assert!(!snapshot.downloads_paused, "no worker holds anything back");
         // No adapter is connected, so nothing has been counted in any lane.
         assert_eq!(snapshot.request_metrics.budget_wait_ms, 0);

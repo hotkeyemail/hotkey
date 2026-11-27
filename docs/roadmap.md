@@ -49,7 +49,7 @@ and speed targets separate from this completion.
   Unified roles/search are engine APIs, and the desktop searches every account from its
   merged views. Native HTML isolation, configurable remote loading, live recovery and
   daily-use acceptance remain open.
-- **Later:** permanent delete, the relay (`apps/relay` has in-memory routing only)
+- **Later:** permanent delete, the relay (local Gmail testing is implemented; production rollout remains open)
   and Outlook. IMAP/SMTP is planned for the first release.
 
 ## Next desktop work — requested 2026-11-19
@@ -470,10 +470,15 @@ polling. Record remaining limitations before inviting testers.
 
 ### Gmail relay (build step 8)
 
-- [ ] `apps/relay` in Rust: Pub/Sub pull, Google ID token client authentication,
+- [x] Local test slice: provider-isolated bounded routing, loopback WebSockets,
+  Google ID-token verification, Pub/Sub REST pull/ack, opt-in desktop watch/channel,
+  and notification-mode diagnostics. Synthetic integration evidence only; see the
+  [local setup](development.md#local-gmail-relay-test).
+
+- [ ] Production acceptance of `apps/relay`: Pub/Sub pull, Google ID token authentication,
   WebSocket hints with heartbeats, at-most-once delivery, no persistence and no
-  logging of addresses or history IDs (dependencies need approval).
-- [ ] Desktop relay channel: daily `users.watch` renewal, health monitor and
+  logging of addresses or history IDs (local-slice dependencies approved).
+- [ ] Live desktop relay acceptance: daily `users.watch` renewal, health monitor and
   fallback to polling.
 - [ ] Build configurations: official builds enable `relay.hotkey.email` by default
   (same Cloud project as the official OAuth client) with a setting to disable;

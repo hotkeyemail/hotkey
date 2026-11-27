@@ -30,7 +30,7 @@ export const commands = {
 	/**  Reads local databases only. */
 	needsAttention: (options?: InvokeOptions) => typedError<AccountAttention[], CommandError>(__TAURI_INVOKE("needs_attention", undefined, options)),
 	/**  Reads the local database only; it never contacts the provider. */
-	syncSnapshot: (accountId: number, options?: InvokeOptions) => typedError<SyncSnapshot, CommandError>(__TAURI_INVOKE("sync_snapshot", { accountId }, options)),
+	syncSnapshot: (accountId: number, options?: InvokeOptions) => typedError<SyncSnapshot_Serialize, CommandError>(__TAURI_INVOKE("sync_snapshot", { accountId }, options)),
 	/**  Counts of the account's stored mail, for the account details. Reads the local database only. */
 	accountStats: (accountId: number, options?: InvokeOptions) => typedError<AccountStats, CommandError>(__TAURI_INVOKE("account_stats", { accountId }, options)),
 	/**  Asks the account's worker to check for mail now instead of waiting. */
@@ -992,6 +992,8 @@ export type Message_Serialize = {
 	mailboxIds: number[],
 };
 
+export type NotificationChannel = "polling" | "notified";
+
 /**
  *  The person clicked an alert. The page navigates to the target. No message content
  *  crosses this event: only the identifiers of the conversation to open.
@@ -1650,7 +1652,13 @@ export type SyncActivity = "checkingMailboxes" | "checkingForChanges" | "downloa
  *  How far the account's mail has been downloaded. What the worker is doing right
  *  now, and when it last finished, arrive with the account status.
  */
-export type SyncSnapshot = {
+export type SyncSnapshot = SyncSnapshot_Serialize | SyncSnapshot_Deserialize;
+
+/**
+ *  How far the account's mail has been downloaded. What the worker is doing right
+ *  now, and when it last finished, arrive with the account status.
+ */
+export type SyncSnapshot_Deserialize = {
 	coverage: MailCoverage,
 	/**
 	 *  Messages stored on this device. The provider does not say how many remain,
@@ -1660,6 +1668,24 @@ export type SyncSnapshot = {
 	/**  The person paused downloading recent and older mail. */
 	downloadsPaused: boolean,
 	requestMetrics: RequestMetrics,
+	notificationChannel?: NotificationChannel | null,
+};
+
+/**
+ *  How far the account's mail has been downloaded. What the worker is doing right
+ *  now, and when it last finished, arrive with the account status.
+ */
+export type SyncSnapshot_Serialize = {
+	coverage: MailCoverage,
+	/**
+	 *  Messages stored on this device. The provider does not say how many remain,
+	 *  so this is a count, not a fraction.
+	 */
+	storedMessages: number,
+	/**  The person paused downloading recent and older mail. */
+	downloadsPaused: boolean,
+	requestMetrics: RequestMetrics,
+	notificationChannel: NotificationChannel | null,
 };
 
 export type Theme = "system" | "light" | "dark";

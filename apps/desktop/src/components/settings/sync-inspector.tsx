@@ -59,6 +59,7 @@ function AccountSyncSnapshot({ account }: { account: AccountStatus }) {
   const fields = [
     ["Authentication", account.authentication],
     ["Connection", account.connection],
+    ["Notification channel", snapshot.data?.notificationChannel ?? "No worker"],
     ["Worker activity", account.syncActivity ?? "None reported"],
     ["Sync failed", String(account.syncFailed)],
     ...(metrics
