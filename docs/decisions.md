@@ -98,7 +98,7 @@ outside this service task. Paid Apple membership is not yet available; test the
 service with synthetic manifests and defer live signing/notarization/update tests.
 Prerelease macOS bundle launch/notarization is a required gate; any numeric bundle
 short-version fallback must be verified separately. See the
-[design and release checklist](update-server-design.md).
+[design and release checklist](update-server.md).
 
 ## CodeRabbit review gate — 2026-11-21
 
@@ -134,7 +134,7 @@ code without extending it to the full measurement gate. Consequences:
 
 - SQLx 0.9.0, Tokio 1.54.1 and the bundled SQLite 3.51.3 are production
   dependencies of desktop Rust (still absent from the engine). The measurement gate
-  in [storage-design.md](storage-design.md) is **not** satisfied: sustained mixed
+  in [storage.md](storage.md) is **not** satisfied: sustained mixed
   load, crash/interruption recovery, multiple accounts, checkpoint/FTS maintenance
   and native UI latency remain unmeasured and must be recorded before the mail
   schema is built on this choice.
@@ -209,7 +209,7 @@ Agreed during project planning on 2026-11-16.
   storage evaluation direction after considering redb, LMDB/heed, Fjall, RocksDB
   and a separate Tantivy index. UI responsiveness takes priority over backfill
   throughput. Production adoption remains gated by measurements and dependency approval. See
-  [requirements, evidence and experiment gate](storage-design.md).
+  [requirements, evidence and experiment gate](storage.md).
 
 ## Repository working rules
 
@@ -228,14 +228,14 @@ The bare scaffold uses Node 24.6.0, Bun 1.2.20, Rust 1.100.0, and Turbo 2.11.11.
 
 - HTML integration: production isolation and interaction validation.
 - Persistence/search adoption and concurrency implementation: validate the
-  [provisional storage direction](storage-design.md) and approve concrete
-  dependencies before implementation. Gmail uses the REST API and IMAP shapes the adapter contract; see the [email engine design](email-engine-design.md).
+  [provisional storage direction](storage.md) and approve concrete
+  dependencies before implementation. Gmail uses the REST API and IMAP shapes the adapter contract; see the [email engine design](email-engine.md).
 - Gmail authentication and distribution constraints: current official documentation research in M2.
 - Exact license: dependency review before public distribution.
 - Memory/CPU budgets: production measurements.
 - Minimum macOS version and supported hardware: production requirements, finalized before release.
 - Signing, packaging, updates, rollback, and diagnostics policy: before public binary distribution.
-  The [updater service design](update-server-design.md) records the agreed policy and remaining native release gates.
+  The [updater service design](update-server.md) records the agreed policy and remaining native release gates.
 - Outlook account types: before the Outlook adapter.
 - Extension runtime, sandboxing, and permission enforcement: before public extension support.
 - Local model/runtime selection and distribution licenses: before AI implementation.
@@ -699,7 +699,7 @@ persistence and retries. Query caches are never persisted or used as an outbox.
 ## Durable message state ahead of the storage gate — 2026-11-18
 
 The user chose to build per-account SQLite mail storage before the
-[measurement gate](storage-design.md#experiment-and-decision-gate) is satisfied,
+[measurement gate](storage.md#experiment-and-decision-gate) is satisfied,
 limited to the smallest schema the organizing commands need. Consequences:
 
 - Each account's `mail.sqlite` holds only message state (folder, unread) and
@@ -733,7 +733,7 @@ The user asked to wire the organizing commands into the desktop.
 
 ## Email engine design — 2026-11-18
 
-The user confirmed the [email engine design](email-engine-design.md) after a
+The user confirmed the [email engine design](email-engine.md) after a
 structured review. Decisions:
 
 - **Boundary:** the engine owns per-account mail storage, synchronization, the
@@ -779,7 +779,7 @@ proposals. No code, manifest or dependency changed with this decision.
 
 ## Accounts drive the engine; providers first — 2026-11-18
 
-The user decided how the [email engine](email-engine-design.md) joins the
+The user decided how the [email engine](email-engine.md) joins the
 existing account foundation:
 
 - **Ownership:** the account lifecycle (desktop Rust, `app.sqlite`, Keychain,
@@ -816,7 +816,7 @@ existing account foundation:
 
 ## Engine-owned account storage implemented — 2026-11-18
 
-Build step 1 of the [email engine design](email-engine-design.md#build-order):
+Build step 1 of the [email engine design](email-engine.md#build-order):
 
 - The engine owns per-account mail storage (`accounts/<id>/mail.sqlite`) and the
   database opener with the shared durability settings, which the desktop's
@@ -895,7 +895,7 @@ an immediate rendered preview below the source editor.
 
 ## Mail model and keyset pages implemented — 2026-11-18
 
-Build step 2 of the [email engine design](email-engine-design.md#build-order):
+Build step 2 of the [email engine design](email-engine.md#build-order):
 
 - Migration 0002 replaces the single-folder schema: mailboxes (optional fixed
   role, opaque provider reference), threads (optional provider reference),
@@ -966,7 +966,7 @@ see the user's IP address when they read a message.
 
 ## Storage gate passed; engine robustness — 2026-11-18
 
-The [storage gate](storage-design.md#storage-gate-results--2026-11-18) ran against
+The [storage gate](storage.md#storage-gate-results--2026-11-18) ran against
 the real schema and **passes at 100,000 messages** for the engine, with recorded
 limits. Gmail dogfooding (M2) is no longer blocked on it. The desktop UI, power-loss
 durability and attachments remain unmeasured.
@@ -1469,7 +1469,7 @@ Wiring plan items 14 and 18.
   `@hotkey/ui/lib` subpath); and **`storage_probe`**. The probe was evaluation-only and the
   real-schema storage gate (see "Storage gate passed") supersedes it, so its example,
   its SQL in `sqlx-prepare.sh` and its `.sqlx` entries are gone; its recorded numbers stay
-  in `storage-design.md` and cannot be reproduced without an earlier revision.
+  in `storage.md` and cannot be reproduced without an earlier revision.
 - **Kept deliberately:** `AccountLifecycle::credentials_rejected` keeps its
   `expect(dead_code)` outside tests: nothing calls it until a provider request reports a
   rejection, which needs the sync path to surface authorization failures. `resetOnboarding`
@@ -1674,7 +1674,7 @@ refines the plan in these ways:
   message that existed before the migration. Expanding is bounded by the recorded size
   (and by 64 MiB), so a damaged row cannot make the engine allocate without bound. The
   level (6) and threshold come from the measurement in
-  [storage-design.md](storage-design.md#raw-mime-and-attachment-files--2026-11-19).
+  [storage.md](storage.md#raw-mime-and-attachment-files--2026-11-19).
   `Engine::raw_message` is the export and reparse path; it reports `RawCopyUnavailable`
   for a partial message.
 - **Attachment bytes come from the raw copy when there is one.** A message that kept its
@@ -2210,7 +2210,7 @@ The user chose to build the sender-logo source as a separate open-source server,
 **Glyphs** (`apps/glyphs`), settling the "Revisit with a relay or BIMI" notes in
 [Sender icons — 2026-11-18](#sender-icons--2026-11-18) and in
 [Structured senders, snippets and the reader](#structured-senders-snippets-and-the-reader--2026-11-19).
-The full design is in [glyphs-design.md](glyphs-design.md); the dependencies it needs are
+The full design is in [glyphs.md](glyphs.md); the dependencies it needs are
 a proposal in [the Glyphs dependency record](dependency-approvals.md#glyphs-sender-icon-server--2026-11-20), approved on 2026-11-21.
 
 - **Source.** BIMI first, then the domain's own site icon, else nothing (the client
@@ -2228,7 +2228,7 @@ a proposal in [the Glyphs dependency record](dependency-approvals.md#glyphs-send
   BIMI specifies. The site-icon step runs only on the registrable domain, a refinement
   that avoids fetching pages from sender subdomains.
 - **Output.** One fixed 128×128 opaque PNG tile (revised 2026-11-22: it was transparent
-  padding, never cropped; see [the design](glyphs-design.md#normalization)); bitmaps under
+  padding, never cropped; see [the design](glyphs.md#normalization)); bitmaps under
   64 px are rejected so a crisp monogram wins over a blurry favicon. SVG is never sent to
   the client, and SVG site icons are not used in v1.
 - **Mailbox providers.** Consumer mailbox and ISP domains (Gmail, Outlook and similar)

@@ -108,7 +108,7 @@ latency. That hypothesis is the first thing to test.
   returns early, so every page costs several passes.
 - The local store is not the limit: the storage gate imported 288 messages a second
   through the real worker with a fake provider
-  ([results](../storage-design.md#storage-gate-results--2026-11-18)). Write batching is
+  ([results](../storage.md#storage-gate-results--2026-11-18)). Write batching is
   not part of this plan.
 
 ## First-run target
@@ -337,7 +337,7 @@ is done. Items are the roadmap's unchecked engine items unless marked **new**.
 
 Done when: a recorded baseline exists, the quota emulator runs in the ordinary test
 suite, and the conversation-list measurement is recorded in
-[storage-design.md](../storage-design.md).
+[storage.md](../storage.md).
 
 ### W2. Provider contract, scheduler and speed
 

@@ -344,7 +344,7 @@ deleted after a successful send.
 - One SQLite database (WAL, FTS5) per account, owned by the engine, with checked
   SQLx queries and committed offline metadata.
 - The shared `app.sqlite` keeps account metadata, owned by the mail runtime.
-- Durability settings follow [storage-design.md](storage-design.md)
+- Durability settings follow [storage.md](storage.md)
   (`synchronous=FULL`, macOS full fsync).
 - Search index updates commit in the same transactions as message data initially.
 
@@ -374,7 +374,7 @@ deleted after a successful send.
 
 ### Storage gate
 
-The [measurement gate](storage-design.md#experiment-and-decision-gate) is carried
+The [measurement gate](storage.md#experiment-and-decision-gate) is carried
 out as **automated tests on the real schema**, driven by fake-provider backfill:
 sustained mixed load, checkpoint/FTS maintenance, crash and restart, and multiple
 accounts. It must pass before Gmail dogfooding, not before implementation starts.
@@ -383,7 +383,7 @@ Implemented in `crates/engine/tests/storage_gate.rs` (killed-process,
 interrupted-sync and multi-account tests in the ordinary suite; the 100,000-message
 measurement is opt-in), with the disk-full case in the store's unit tests. Results
 are recorded in
-[storage-design.md](storage-design.md#storage-gate-results--2026-11-18).
+[storage.md](storage.md#storage-gate-results--2026-11-18).
 
 ### Robustness behavior
 
@@ -634,7 +634,7 @@ dependencies, not a new adoption.
   remain; change events later replace time-based freshness.
 - Build steps 3 to 5 are implemented: Gmail read synchronization with resumable
   backfill, the organizing outbox with undo, and the storage gate (results in
-  [storage-design.md](storage-design.md#storage-gate-results--2026-11-18)).
+  [storage.md](storage.md#storage-gate-results--2026-11-18)).
 - Build steps 6 and 7 are implemented: Gmail actions, sending with an undo window
   and uncertain-send recovery (`crates/engine/src/outgoing.rs`,
   `sync/sending.rs`, `store/outgoing.rs`, migration 0009), reply headers (0010) and

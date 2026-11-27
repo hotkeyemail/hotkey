@@ -3,7 +3,7 @@
 Status: agreed requirements and provisional technology direction, 2026-11-16.
 Production adoption requires validation and explicit dependency approval.
 
-Update 2026-11-18: the [email engine design](email-engine-design.md#storage) keeps
+Update 2026-11-18: the [email engine design](email-engine.md#storage) keeps
 SQLite + FTS5 per account, moves mail storage into the engine, stores attachments
 as content-addressed files (`sled` rejected) and runs the gate below as automated
 tests on the real schema, required before Gmail dogfooding.

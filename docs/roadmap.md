@@ -2,7 +2,7 @@
 
 Milestones are ordered by dependency, without delivery dates. Unchecked work is
 planned, not implemented. Product scope is defined in [the specification](project-spec.md);
-the engine architecture is defined in the [email engine design](email-engine-design.md).
+the engine architecture is defined in the [email engine design](email-engine.md).
 Roadmap restructured on 2026-11-18 to follow that design. The remaining engine work
 and a plan to make synchronization fast within Gmail's quota are in the accepted
 [engine completion plan](archive/engine-completion-plan.md). Phase 1 implementation and
@@ -39,7 +39,7 @@ and speed targets separate from this completion.
   clients can embed the runtime and use typed engine commands and subscriptions.
   See [headless development](development.md#run-hotkey-headless).
 - **Storage gate:** passed at 100,000 messages with recorded limits; see
-  [storage-design.md](storage-design.md#storage-gate-results--2026-11-18).
+  [storage.md](storage.md#storage-gate-results--2026-11-18).
 - **Gmail actions, sending and drafts:** organizing changes (archive, move, labels,
   read state, stars, trash) are pushed to Gmail; mail is sent with an undo window and
   recovered if the outcome is unknown; drafts are durable locally and synchronized
@@ -66,7 +66,7 @@ establishing a delivery sequence.
 - [ ] **Sender logo / BIMI in the header:** replace the monogram when an appropriate
   logo is available, with a monogram fallback. The source is the Glyphs server (BIMI,
   then the site's own icon), decided on 2026-11-20 with an opt-out Privacy control; see
-  [the design](glyphs-design.md) and the M3 Glyphs items. The removed Google favicon
+  [the design](glyphs.md) and the M3 Glyphs items. The removed Google favicon
   service is not approved again. The desktop client, toggle and avatar are built (see
   [the decision](decisions.md#sender-logos-in-the-desktop-client--2026-11-21)); dark-mode,
   accessibility and toggle verification remain open, so this stays unchecked.
@@ -194,7 +194,7 @@ Several items depend on real content from M1 and M2.
 
 Build the provider-agnostic engine directly against Gmail, with fake providers
 for automated tests. Follows build steps 1–5 of the
-[engine design](email-engine-design.md#build-order).
+[engine design](email-engine.md#build-order).
 
 ### Accounts drive the engine
 
@@ -246,7 +246,7 @@ for automated tests. Follows build steps 1–5 of the
   headers, drafts, and structured senders with snippets (migrations 0001–0012).
 - [x] Rest of the schema: compressed raw MIME with `raw_partial` and attachment
   metadata (migration 0015, flate2; measured in
-  [storage-design.md](storage-design.md#raw-mime-and-attachment-files--2026-11-19)).
+  [storage.md](storage.md#raw-mime-and-attachment-files--2026-11-19)).
 - [x] Content-addressed attachment file store: temp → fsync → rename → commit,
   orphan sweep, pinning and LRU eviction (migration 0016, sha2). The killed-process
   and full-disk gate tests cover attachments; the 100,000-message gate was not re-run
@@ -305,7 +305,7 @@ for automated tests. Follows build steps 1–5 of the
   Native keyboard, VoiceOver and live Gmail checks of these surfaces remain open.
 - [x] Measure conversation lists against the 100,000-message storage-gate database;
   fixed the thread lookup plan and recorded conversation, unread and search timings
-  in [storage design](storage-design.md#phase-1-conversation-query-measurement--2026-11-19).
+  in [storage design](storage.md#phase-1-conversation-query-measurement--2026-11-19).
 
 ### Gmail reading and synchronization core
 
@@ -399,7 +399,7 @@ for automated tests. Follows build steps 1–5 of the
   acknowledged change, an interrupted sync resumes without loss or duplicates,
   accounts stay independent under concurrent load and failure, a full disk is
   refused whole, and an opt-in 100,000-message mixed-load measurement.
-  Results and limits: [storage-design.md](storage-design.md#storage-gate-results--2026-11-18).
+  Results and limits: [storage.md](storage.md#storage-gate-results--2026-11-18).
 
 Exit: a connected Gmail account syncs recent mail and backfills history, reading
 and search work offline afterwards, local drafts and pending operations survive
@@ -485,7 +485,7 @@ polling. Record remaining limitations before inviting testers.
 
 ### Update server
 
-Design: [update-server-design.md](update-server-design.md). It depends on the
+Design: [update-server.md](update-server.md). It depends on the
 packaging and signing decision under Release preparation.
 
 - [x] Design the update protocol, offer rules and release metadata.
@@ -501,7 +501,7 @@ packaging and signing decision under Release preparation.
 
 ### Glyphs sender icon server
 
-Design: [glyphs-design.md](glyphs-design.md). Dependencies are proposed in
+Design: [glyphs.md](glyphs.md). Dependencies are proposed in
 [the Glyphs dependency record](dependency-approvals.md#glyphs-sender-icon-server--2026-11-20) and need explicit approval first.
 
 - [x] `apps/glyphs` in Rust: domain validation, mailbox-provider list, DMARC and BIMI

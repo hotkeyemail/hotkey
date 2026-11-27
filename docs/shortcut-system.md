@@ -331,7 +331,7 @@ are left out of the palette because the one read row covers both. Archive is tit
 done"; when an alias is what matched, it shows beside the title.
 
 Suggestions are rows built from facts the engine found in the selected conversation (see
-[message signals](email-engine-design.md#message-signals)). A screen registers them like
+[message signals](email-engine.md#message-signals)). A screen registers them like
 actions, and they rank with the actions: base weight 60 plus their confidence when the query
 is empty, fuzzy title and keyword match plus confidence when typed. A detected verification
 code therefore leads the empty palette as one line, a key icon and "Copy OTP code" with the digits, with the excerpt it

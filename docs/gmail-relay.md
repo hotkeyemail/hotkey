@@ -2,7 +2,7 @@
 
 Status: implementation design for review, 2026-11-18, with the cost and operation
 research from the same date consolidated here. The accepted baseline is
-[the email engine design](email-engine-design.md#change-notifications-and-the-gmail-relay)
+[the email engine design](email-engine.md#change-notifications-and-the-gmail-relay)
 and the M3 milestone in [the roadmap](roadmap.md#m3--reliability-the-relay-and-the-first-release).
 A small VPS or similar host is the intended deployment direction; no provider,
 dependency, Google Cloud billing account, or change from pull to push is approved
@@ -406,7 +406,7 @@ adds that quota increases will require billing to be enabled. No prices had been
 published as of 2026-11-18.
 
 Rough per-user daily usage, computed from the
-[design's](email-engine-design.md#channel-selection-and-fallback) polling defaults:
+[design's](email-engine.md#channel-selection-and-fallback) polling defaults:
 
 | Pattern | Units per user per day | Users before the 80M threshold |
 | --- | --- | --- |

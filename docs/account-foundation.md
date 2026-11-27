@@ -18,7 +18,7 @@ connected or reconnect-required state. Model multiple accounts from the start;
 prove the first workflow with one account. Synchronization, sending and the full
 mail schema follow. Ordinary development and tests remain provider-independent.
 
-Complete the existing [storage experiment gate](storage-design.md) before adopting
+Complete the existing [storage experiment gate](storage.md) before adopting
 production persistence. Account metadata alone cannot validate mail storage. SQLx is
 the preferred wrapper candidate, subject to exact dependency approval, linked SQLite
 assessment and measured results.
@@ -160,7 +160,7 @@ The existing stack has no SQLite driver, checked SQL queries or migration tool.
 Handwritten SQLite FFI and SQL validation would add substantial maintenance and
 safety work. This proposal authorizes the storage experiment and subsequent
 foundation implementation with the same dependencies, conditional on passing the
-[storage validation gate](storage-design.md). It does not authorize OAuth, HTTP,
+[storage validation gate](storage.md). It does not authorize OAuth, HTTP,
 credential-store dependencies or production adoption without measurement.
 
 #### Exact candidates
@@ -236,7 +236,7 @@ benchmark them; native-link version constraints may conflict.
 Recorded 2026-11-17. Direct pins are unchanged from the table above. They
 started as desktop `[dev-dependencies]` for the experiment and moved to
 `[dependencies]` when the user chose to build the account foundation on them (see
-the decision record); the [measurement gate](storage-design.md) is still open.
+the decision record); the [measurement gate](storage.md) is still open.
 
 - Cargo added 42 lockfile entries. `sqlx-mysql` and `sqlx-postgres` appear in
   `Cargo.lock` as optional resolutions, but neither is in the compiled graph

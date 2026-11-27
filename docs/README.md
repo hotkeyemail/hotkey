@@ -18,23 +18,23 @@ with it, the roadmap and the latest decision win.
 
 ## Architecture and design
 
-- [Email engine design](email-engine-design.md) — the framework-independent engine:
+- [Email engine design](email-engine.md) — the framework-independent engine:
   domain model, commands, synchronization, sending, drafts, storage and signals.
 - [Provider adapter contract](provider-adapter-contract.md) — the behavioral
   obligations every provider adapter implements, and its automated evidence.
-- [Storage design](storage-design.md) — the local SQLite direction, the measurement
+- [Storage design](storage.md) — the local SQLite direction, the measurement
   gate and its results.
 - [Account foundation](account-foundation.md) — account lifecycle, authentication,
   status and the approved storage and credential dependencies.
 - [Shortcut system](shortcut-system.md) — shortcut resolution, editing, presets and
   the desktop settings contract.
-- [Glyphs design](glyphs-design.md) — the sender icon server: eligibility, BIMI,
+- [Glyphs design](glyphs.md) — the sender icon server: eligibility, BIMI,
   caching, privacy and operations.
 - [Gmail relay](gmail-relay.md) — the optional push-hint relay, its cost and
   operation research, and the decisions still open.
 - [IMAP/SMTP adapter plan](imap-adapter-plan.md) — the second provider's shape,
   rules and delivery order.
-- [Updater service](update-server-design.md) — the release catalog and updater
+- [Updater service](update-server.md) — the release catalog and updater
   contract.
 
 ## Dependencies and security

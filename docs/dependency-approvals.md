@@ -416,7 +416,7 @@ webview were not checked; they remain open under the M0 composing gate.
 ## MIME parsing (mail-parser) and Gmail adapter scope
 
 Approved by the user on 2026-11-18 for build step 3 of the
-[email engine design](email-engine-design.md).
+[email engine design](email-engine.md).
 
 - **mail-parser =1.0.1 with `full_encoding`**, in `crates/engine`: parses raw
   RFC 5322/MIME from every provider (Gmail `format=RAW`, IMAP bodies). License
@@ -445,7 +445,7 @@ Status: **approved and adopted 2026-11-19.** Each proposal was approved on its o
 and is recorded here. They serve
 [workstream W4](archive/engine-completion-plan.md#w4-storage-completion): compressed
 raw MIME with `raw_partial`, and the content-addressed attachment file store described
-in the [email engine design](email-engine-design.md#message-representation).
+in the [email engine design](email-engine.md#message-representation).
 
 Registry facts were read on 2026-11-19 from crates.io, docs.rs and RustSec. Where a
 page did not say, this document says "not found" instead of guessing.
@@ -524,7 +524,7 @@ is a **scope change**, not a new crate. The exact feature set is confirmed with
     attachments and malformed input.
   - A synthetic corpus run recording compression ratio and time at deflate levels 1 and
     6 for messages up to the 2 MB threshold; the threshold and level are chosen from it
-    and recorded in [storage-design.md](storage-design.md).
+    and recorded in [storage.md](storage.md).
   - Corrupt and truncated blobs return a typed error and never panic or expand past
     `raw_size`.
   - The killed-process and full-disk gate tests extended to compressed rows.
@@ -539,7 +539,7 @@ is a **scope change**, not a new crate. The exact feature set is confirmed with
 ### HTML sanitization
 
 Status: **approved 2026-11-19 and adopted at exactly 4.2.5.** It serves [workstream W5](archive/engine-completion-plan.md#w5-reading-search-and-organization)
-and the [content safety design](email-engine-design.md#content-safety): the engine
+and the [content safety design](email-engine.md#content-safety): the engine
 produces sanitized HTML with remote resources replaced by placeholders, and the
 desktop renders it in a sandboxed frame with a strict content security policy as a
 second, independent layer.
@@ -1016,7 +1016,7 @@ or Apple signing/notarization acceptance follows from these checks.
 Status: **approved by the user on 2026-11-21 as proposed, and adopted at exactly
 these pins.** The lockfile gained 62 packages across all platforms (the estimate below
 was 66). Nothing was upgraded. It serves the
-[glyphs design](glyphs-design.md) and the
+[glyphs design](glyphs.md) and the
 [decision](decisions.md#glyphs-the-sender-icon-server--2026-11-20). Facts were read on
 2026-11-20 from crates.io, the RustSec advisory database (shallow clone dated
 2026-11-20) and a throwaway project outside the repository on the pinned Rust 1.100.0.

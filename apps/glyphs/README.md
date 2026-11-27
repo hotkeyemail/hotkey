@@ -3,7 +3,7 @@
 A small server that turns a sender's domain into a safe 128×128 PNG logo tile for the
 message list and reader. It looks for a BIMI logo first, then the domain's own site icon,
 and answers `404` when there is nothing good, so the client keeps its monogram. The design
-and its privacy rules are in [the design](../../docs/glyphs-design.md); the decision is in
+and its privacy rules are in [the design](../../docs/glyphs.md); the decision is in
 [the record](../../docs/decisions.md#glyphs-the-sender-icon-server--2026-11-20).
 
 This crate is the **server only**. The desktop client that uses it (a Rust fetcher, the Privacy

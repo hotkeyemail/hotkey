@@ -483,7 +483,7 @@ HOTKEY_GATE_MESSAGES=100000 cargo test --release -p hotkey-engine \
 ```
 
 Use a release build, close other heavy work while it runs (about 6 minutes), and
-record the result in [storage-design.md](storage-design.md) when it changes.
+record the result in [storage.md](storage.md) when it changes.
 
 Before a migration changes an existing database, a copy is kept beside it as
 `<file>.backup-v<version>` (the newest two). To undo a bad migration, quit the app
@@ -638,7 +638,7 @@ Phase 1 measurement found and fixed a mailbox-first correlated conversation look
 Conversation and unread pages now use the existing thread index before checking
 membership; both query directions and SQLx metadata changed together. The retained
 synthetic 100,050-message dataset and final read/integrity measurements are documented
-in [storage design](storage-design.md#phase-1-conversation-query-measurement--2026-11-19).
+in [storage design](storage.md#phase-1-conversation-query-measurement--2026-11-19).
 
 
 For an isolated quota observation, close other Hotkey instances and run:
@@ -758,7 +758,7 @@ persisted toggles reset on quit has been corrected.
 `apps/updater` (`hotkey-updater`) is a standalone HTTP service. Local commands,
 configuration, proxy requirements and the synthetic manifest are in its
 [runbook](../apps/updater/README.md); the desktop client contract and release
-checklist are in [the design](update-server-design.md).
+checklist are in [the design](update-server.md).
 
 Passed in the existing update-server thread worktree on macOS arm64:
 
@@ -800,7 +800,7 @@ cargo clippy -p hotkey-glyphs --all-targets --locked -- -D warnings
 ```
 
 See the [app README](../apps/glyphs/README.md) for running and configuring it, and the
-[design](glyphs-design.md) for what is verified. Live checks against real sites are manual:
+[design](glyphs.md) for what is verified. Live checks against real sites are manual:
 run the binary and request a few well-known domains. The fakes cannot reveal a TLS provider
 or a system DNS problem, and a live run did exactly that on 2026-11-21 (see the
 [decision](decisions.md#glyphs-the-sender-icon-server--2026-11-20)). Linux needs the OpenSSL
