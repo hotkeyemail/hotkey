@@ -10,9 +10,10 @@ import { bodyText, literalDocument } from "./helpers/body-text";
 import { allowedLink, composerEscape, documentExtensions } from "./helpers/extensions";
 import {
   boundedPastedImages,
-  embeddedBytes,
+  embeddedBytesIn,
   imageRefusal,
   imageTypes,
+  maxImagesBytes,
   readDataUrl,
 } from "./helpers/images";
 import { inertHtml } from "./helpers/inert-html";
@@ -44,16 +45,6 @@ const formatCommands = {
 
 function focusLinkInput(input: HTMLInputElement | null): void {
   input?.focus();
-}
-
-function embeddedBytesIn(editor: Editor): number {
-  let total = 0;
-  editor.state.doc.descendants((node) => {
-    if (node.type.name === "image") {
-      total += embeddedBytes(String(node.attrs.src));
-    }
-  });
-  return total;
 }
 
 export function RichTextEditor({
@@ -97,7 +88,7 @@ export function RichTextEditor({
     if (!current?.isEditable || readingImages.current) {
       return;
     }
-    const refusal = imageRefusal(files, embeddedBytesIn(current));
+    const refusal = imageRefusal(files, embeddedBytesIn(current.state.doc));
     setImageError(refusal ?? "");
     if (refusal) {
       return;
@@ -114,7 +105,7 @@ export function RichTextEditor({
       if (current.isDestroyed || !current.isEditable) {
         return;
       }
-      const changedBudget = imageRefusal(files, embeddedBytesIn(current));
+      const changedBudget = imageRefusal(files, embeddedBytesIn(current.state.doc));
       if (changedBudget) {
         setImageError(changedBudget);
         return;
@@ -157,9 +148,8 @@ export function RichTextEditor({
           return stroke !== null && belongsToApp(config, stroke);
         },
       },
-      transformPastedHTML: (html) => {
-        const current = editorRef.current;
-        const result = boundedPastedImages(html, current ? embeddedBytesIn(current) : 0);
+      transformPastedHTML: (html, { state }) => {
+        const result = boundedPastedImages(html, embeddedBytesIn(state.doc, state.selection));
         if (result.refused) {
           setImageError("Some pasted images exceeded the inline image limit. Attach them instead.");
         }
@@ -167,9 +157,19 @@ export function RichTextEditor({
       },
       handlePaste: (_view, event) =>
         !event.clipboardData?.getData("text/html") && takeImageFiles(event.clipboardData?.files),
-      handleDrop: (view, event) => {
+      handleDrop: (view, event, slice, move) => {
         const at = view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos;
-        return takeImageFiles(event.dataTransfer?.files, at);
+        if (takeImageFiles(event.dataTransfer?.files, at)) {
+          return true;
+        }
+        if (
+          !move &&
+          embeddedBytesIn(view.state.doc) + embeddedBytesIn(slice.content) > maxImagesBytes
+        ) {
+          setImageError("Images in the message can total up to 3 MB. Attach the rest instead.");
+          return true;
+        }
+        return false;
       },
     },
     onUpdate: ({ editor: current }) =>

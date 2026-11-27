@@ -1,3 +1,6 @@
+import type { Fragment, Node } from "@tiptap/pm/model";
+import type { Selection } from "@tiptap/pm/state";
+
 export const maxImageBytes = 1024 * 1024;
 export const maxImagesBytes = 3 * 1024 * 1024;
 export const imageTypes = ["image/png", "image/jpeg", "image/gif", "image/webp"] as const;
@@ -18,6 +21,22 @@ export function embeddedBytes(source: string): number {
   }
   const payload = source.slice(source.indexOf(",") + 1).replace(/=+$/, "");
   return Math.floor((payload.length * 3) / 4);
+}
+
+export function embeddedBytesIn(content: Node | Fragment, replaced?: Selection): number {
+  let total = 0;
+  content.descendants((node, position) => {
+    if (node.type.name !== "image") {
+      return;
+    }
+    const removed = replaced?.ranges.some(
+      ({ $from, $to }) => position >= $from.pos && position + node.nodeSize <= $to.pos,
+    );
+    if (!removed) {
+      total += embeddedBytes(String(node.attrs.src));
+    }
+  });
+  return total;
 }
 
 export function imageRefusal(

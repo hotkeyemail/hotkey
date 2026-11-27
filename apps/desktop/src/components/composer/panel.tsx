@@ -116,7 +116,7 @@ function Composer({ composer, answering }: { composer: ComposerSnapshot; answeri
   }
 
   function close() {
-    if (!busy) {
+    if (!busy && !imageReadPending.current) {
       void controls.close();
     }
   }
@@ -173,7 +173,13 @@ function Composer({ composer, answering }: { composer: ComposerSnapshot; answeri
           {draft.inReplyTo === null ? <MailIcon /> : <ReplyIcon />}
           {title}
         </h2>
-        <Button variant="ghost" size="sm" aria-label="Close composer" onClick={close}>
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-label="Close composer"
+          disabled={busy || readingImages}
+          onClick={close}
+        >
           <Kbd>Esc</Kbd>
         </Button>
       </header>

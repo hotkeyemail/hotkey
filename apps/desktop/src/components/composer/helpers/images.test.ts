@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { Schema } from "@tiptap/pm/model";
+import { NodeSelection } from "@tiptap/pm/state";
 import {
   embeddedBytes,
+  embeddedBytesIn,
   imageRefusal,
   isEmbeddedImage,
   maxImageBytes,
@@ -21,6 +24,21 @@ describe("composer images", () => {
     expect(webImageUrl("http://example.test/a.png")).toBeNull();
     expect(webImageUrl("javascript:alert(1)")).toBeNull();
     expect(webImageUrl("not a link")).toBeNull();
+  });
+
+  test("replacement counts only the images that will remain in the document", () => {
+    const schema = new Schema({
+      nodes: {
+        doc: { content: "image+" },
+        image: { attrs: { src: { default: "" } } },
+        text: {},
+      },
+    });
+    const first = schema.node("image", { src: "data:image/png;base64,YQ==" });
+    const second = schema.node("image", { src: "data:image/png;base64,aGVsbG8=" });
+    const document = schema.node("doc", null, [first, second]);
+    expect(embeddedBytesIn(document)).toBe(6);
+    expect(embeddedBytesIn(document, NodeSelection.create(document, 0))).toBe(5);
   });
 
   test("refuses unsupported, oversized and over-total images", () => {
