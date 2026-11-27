@@ -135,7 +135,7 @@ runtime owns the account lifecycle and starts mail storage and synchronization.
 Desktop Rust owns transport, OS integration and preference persistence. Routes compose screens
 and own navigation, loading and the shared router configuration. Components present query
 snapshots and editing buffers, with their hooks in feature `hooks/` folders.
-See the [organization plan and implementation record](code-organization-plan.md) and the
+See the [organization plan and implementation record](archive/code-organization-plan.md) and the
 [current folder structure](#frontend-folder-structure--2026-11-25).
 The composer's text is an unacknowledged React buffer until Rust acknowledges a
 `save_draft`; drafts are then durable engine state (see Drafts below). The Gmail read
@@ -270,7 +270,7 @@ processes need a transport owned by one host to share a live profile.
 
 Earlier native checks covered inbox/reader navigation, filtering, themes,
 text selection, command/composer dialogs, window chrome and shortcut editing.
-The later [organization verification](code-organization-plan.md) records engine
+The later [organization verification](archive/code-organization-plan.md) records engine
 session ownership, generated transport checks, route guards and native checks.
 A [historical baseline](ui-evidence/README.md) is retained for context; obsolete
 screenshots and stale source-hash receipts were removed.
@@ -617,7 +617,7 @@ in memory and downloads into a disposable database. It prints only aggregate
 counts, coverage and timings every 15 seconds, stops when the initial header batch
 finishes (or after ten minutes), shuts down the worker and deletes the temporary
 mail. It does not send mail or queue provider edits. This is a post-change baseline;
-no timed pre-change live baseline was captured. See [Phase 1 evidence](engine-phase1-evidence.md).
+no timed pre-change live baseline was captured. See [Phase 1 evidence](archive/engine-phase1-evidence.md).
 
 
 An adapter-only synthetic benchmark isolates the old state-plus-header sequence
@@ -657,7 +657,7 @@ bounds are printed; message IDs, headers, addresses and tokens are not.
 
 The maintainer’s recorded observation throttled after 304 reads / 6,080 estimated
 units. Use the documented 6,000-unit budget; do not depend on the console’s earlier
-15,000 value. See [Phase 1 evidence](engine-phase1-evidence.md) for the baseline,
+15,000 value. See [Phase 1 evidence](archive/engine-phase1-evidence.md) for the baseline,
 competing-process limitation and the missing pre-change comparison.
 
 ## Engine Phase 2 tests — 2026-11-19

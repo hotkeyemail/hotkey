@@ -6,7 +6,7 @@ Old screenshot collections and stale file-hash receipts have been removed.
 
 Earlier native checks exercised inbox/reader navigation, account switching,
 filtering, themes, command/composer dialogs, text selection, window chrome and
-shortcut editing. See the [organization record](../code-organization-plan.md)
+shortcut editing. See the [organization record](../archive/code-organization-plan.md)
 for the later refactor checks and explicit limits.
 
 Full VoiceOver, real IME, HTML isolation, matched performance/resource measurement,

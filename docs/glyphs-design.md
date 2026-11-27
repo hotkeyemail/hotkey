@@ -3,7 +3,7 @@
 Status: design for review, 2026-11-20. It records the decisions in
 [the decision record](decisions.md#glyphs-the-sender-icon-server--2026-11-20) and
 specifies `apps/glyphs`. The dependencies it uses are in
-[the dependency proposal](glyphs-dependencies.md), approved on 2026-11-21.
+[the dependency proposal](dependency-approvals.md#glyphs-sender-icon-server--2026-11-20), approved on 2026-11-21.
 Nothing here is deployed or hosted; a provider, host and domain are open.
 
 ## Purpose and scope

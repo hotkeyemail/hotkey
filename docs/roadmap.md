@@ -5,14 +5,14 @@ planned, not implemented. Product scope is defined in [the specification](projec
 the engine architecture is defined in the [email engine design](email-engine-design.md).
 Roadmap restructured on 2026-11-18 to follow that design. The remaining engine work
 and a plan to make synchronization fast within Gmail's quota are in the accepted
-[engine completion plan](engine-completion-plan.md). Phase 1 implementation and
-verification are tracked in [the evidence record](engine-phase1-evidence.md).
+[engine completion plan](archive/engine-completion-plan.md). Phase 1 implementation and
+verification are tracked in [the evidence record](archive/engine-phase1-evidence.md).
 
 ## Where things stand
 
 Phase 1 of the engine completion plan is **closed as stable** on 2026-11-19.
 The user accepted the missing pre-change live comparison; no before/after speedup
-is claimed. [Evidence and scope](engine-phase1-evidence.md) keep Phase 2 scheduling
+is claimed. [Evidence and scope](archive/engine-phase1-evidence.md) keep Phase 2 scheduling
 and speed targets separate from this completion.
 
 - **Desktop shell (Tauri):** mail shell, routes, shared UI package, shortcut
@@ -124,7 +124,7 @@ resource/isolation check passed; see the
 Unchecked items retain work: full native reader interaction,
 logo/BIMI sourcing and visual/accessibility/performance acceptance. Opt-in
 notifications and launch at login use the approved
-[native plugins](desktop-integration-dependencies.md); their native evidence is open.
+[native plugins](dependency-approvals.md#desktop-notifications-and-launch-at-login); their native evidence is open.
 
 New dependencies or services for any item still require the repository's explicit
 dependency approval process. Native notification, startup, HTML isolation and
@@ -157,7 +157,7 @@ sets the rules; this is the delivery order. Each step leaves the app working.
   on-device model; attachments, search from sender and Join meeting.
 - [ ] **E. Unsubscribe, Add to calendar and Copy code.**
 - [ ] **F. RSVP** (sends mail; after Add to calendar).
-- [ ] **On-device model bridge:** [dependency proposal](on-device-extraction-dependencies.md)
+- [ ] **On-device model bridge:** [dependency proposal](dependency-approvals.md#on-device-extraction--proposal)
   awaiting approval; Swift package,
   safe wrapper, stub build and platform checks.
 - [ ] **Review later:** the integrations that read message content or contact senders
@@ -166,7 +166,7 @@ sets the rules; this is the delivery order. Each step leaves the app working.
 - [ ] Open: palette usage ranking, an OS-scheduled alert for reminders while the app is
   closed.
 - [ ] Copy code clears the clipboard after 60 seconds if nothing else was copied, and when the
-  app quits ([approved](clipboard-dependencies.md)). Built, with every pasteboard call on the
+  app quits ([approved](dependency-approvals.md#clipboard-guard-for-copied-codes)). Built, with every pasteboard call on the
   main thread, and tested with a fake pasteboard and on private system pasteboards. Checked in
   the running debug app on the real clipboard (copy, clear after 60 seconds, a later copy kept,
   clear at quit); the same run on an installed release `.app`, and the concealed-item marker
@@ -322,12 +322,12 @@ for automated tests. Follows build steps 1–5 of the
   sync behavior tests.
 - [x] Per-account worker with foreground, incremental and history lanes on their own
   schedules and backoff, history in interruptible steps, and the person's own work
-  never waiting for it. See [Phase 2 evidence](engine-phase2-evidence.md).
+  never waiting for it. See [Phase 2 evidence](archive/engine-phase2-evidence.md).
 - [x] Sync measurement: counters for requests, quota units, rate-limit responses and
   backoff in the inspector, plus a recorded fresh-sign-in live baseline. An isolated
   read probe throttled near 6,000 estimated units; retain that budget. Aggregate
   counters precede Phase 2 lane attribution. The missing pre-change timing is an
-  explicit deviation in [Phase 1 evidence](engine-phase1-evidence.md).
+  explicit deviation in [Phase 1 evidence](archive/engine-phase1-evidence.md).
 - [x] First-run phases: the newest 1,000 Inbox messages listed with snippets, the newest
   500 fully downloaded, then the rest of the history fetched once as raw in the
   provider's order (Inbox, Sent, the rest, Spam and Trash last).
@@ -419,7 +419,7 @@ before dogfooding.
 - [x] Actions: archive, move (to Inbox, Archive, Trash, Spam or one of the account's own
   mailboxes), label, read state, star, trash, each a typed command with a receipt and an
   engine-side capability check (audit in
-  [engine-remaining-plan](engine-remaining-plan.md#w6-audit-of-the-core-actions)).
+  [engine-remaining-plan](archive/engine-remaining-plan.md#w6-audit-of-the-core-actions)).
   Permanent delete is deferred: it is not reversible, so it needs its own confirmed
   command path (see decisions).
 - [x] Sending through `messages.send`, undo-send window and uncertain-send
@@ -502,7 +502,7 @@ packaging and signing decision under Release preparation.
 ### Glyphs sender icon server
 
 Design: [glyphs-design.md](glyphs-design.md). Dependencies are proposed in
-[glyphs-dependencies.md](glyphs-dependencies.md) and need explicit approval first.
+[the Glyphs dependency record](dependency-approvals.md#glyphs-sender-icon-server--2026-11-20) and need explicit approval first.
 
 - [x] `apps/glyphs` in Rust: domain validation, mailbox-provider list, DMARC and BIMI
   lookup, SVG Tiny PS validation and rasterization, site-icon discovery, 128×128 PNG

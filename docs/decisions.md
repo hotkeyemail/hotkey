@@ -115,7 +115,7 @@ pull requests”; it replaces the previous commit-only-on-request convention.
 
 ## Account foundation design — 2026-11-17
 
-The user confirmed the [account foundation design](account-foundation-design.md)
+The user confirmed the [account foundation design](account-foundation.md)
 and requested implementation. First prove connect/restart/recover for one Gmail
 development account, with multiple-account identity modeled from the start.
 Rust coordinates durable account metadata, OS credentials and safe typed status
@@ -156,7 +156,7 @@ code without extending it to the full measurement gate. Consequences:
 
 ## Authentication adapters — 2026-11-17
 
-The user approved the [authentication dependency set](authentication-dependencies.md)
+The user approved the [authentication dependency set](account-foundation.md#authentication)
 as proposed and chose identity-only scopes (`openid email`) for the first milestone.
 
 - The OS credential store (macOS Keychain through `keyring`) and the Google OAuth
@@ -443,7 +443,7 @@ Rust owns application data/rules; Router owns navigation; React owns presentatio
 and editing buffers. The independent engine and desktop adapter retain distinct
 responsibilities. These standing principles are recorded in `AGENTS.md`.
 
-The [concrete migration plan](code-organization-plan.md), including the proposed
+The [concrete migration plan](archive/code-organization-plan.md), including the proposed
 Rust-owned temporary star/composer state and typed shortcut settings migration,
 was subsequently approved and implemented as recorded below. Session previews remain temporary;
 this record does not adopt durable storage, dependencies or additional product
@@ -452,7 +452,7 @@ including shortcomings to avoid; it is not adopted wholesale.
 
 ## Organization plan implementation and Vite lifecycle — 2026-11-17
 
-The user approved the [organization plan](code-organization-plan.md), including
+The user approved the [organization plan](archive/code-organization-plan.md), including
 Rust-owned temporary star/composer state. `features/` and the mixed application
 context are removed. Routes own loading/navigation, focused components own
 presentation, and library modules own keyboard/error/transport logic. Generated
@@ -1479,7 +1479,7 @@ Wiring plan items 14 and 18.
 
 ## Engine completion and sync speed — 2026-11-19
 
-Accepted. Plan: [engine-completion-plan.md](engine-completion-plan.md). Nothing is
+Accepted. Plan: [engine-completion-plan.md](archive/engine-completion-plan.md). Nothing is
 implemented yet; the roadmap tracks the items.
 
 - **The problem.** A first sync of a real Gmail account showed under 100 messages after
@@ -1552,13 +1552,13 @@ no before/after elapsed-time speedup is claimed. On 2026-11-19 the user explicit
 accepted closing Phase 1 with this comparison limitation documented. Phase 1 is
 closed as stable within its accepted scope. Five-minute first-run timing,
 quota budgeting and concurrency acceptance remain Phase 2 work. See
-[the evidence record](engine-phase1-evidence.md).
+[the evidence record](archive/engine-phase1-evidence.md).
 
 ## Phase 2: request budget, lanes and scheduling — 2026-11-19
 
 Accepted as the implementation of Phase 2 in the
-[engine completion plan](engine-completion-plan.md); evidence in
-[engine-phase2-evidence.md](engine-phase2-evidence.md). It refines the plan in these
+[engine completion plan](archive/engine-completion-plan.md); evidence in
+[engine-phase2-evidence.md](archive/engine-phase2-evidence.md). It refines the plan in these
 ways:
 
 - **The budget mechanism is in the engine, the costs are in the adapter.**
@@ -1664,7 +1664,7 @@ ways:
 
 ## Storage completion and attachments (W4, W7 engine side) — 2026-11-19
 
-Implements steps 4 of the [remaining engine plan](engine-remaining-plan.md): workstream
+Implements steps 4 of the [remaining engine plan](archive/engine-remaining-plan.md): workstream
 W4 and the engine side of W7, with the desktop transport and a minimal interface. It
 refines the plan in these ways:
 
@@ -1736,7 +1736,7 @@ Not done, recorded as limitations:
 
 ## W3: conflict rules, notification channels and suspension — 2026-11-19
 
-Implements W3 of the [engine completion plan](engine-completion-plan.md). Verified with
+Implements W3 of the [engine completion plan](archive/engine-completion-plan.md). Verified with
 fakes and the paused clock, not against a provider.
 
 - **Conflict rules are pure functions in `crates/engine/src/conflict/`.** `merge` replays
@@ -1950,7 +1950,7 @@ First implementation batch from the next desktop backlog:
   tagline, current Gmail/offline workflow and explicit alpha limits. The version
   remains Rust-owned. Header avatars still use monograms pending source/trust selection.
 - **Notifications and login:** the user approved the
-  [native plugins](desktop-integration-dependencies.md). The engine records alert
+  [native plugins](dependency-approvals.md#desktop-notifications-and-launch-at-login). The engine records alert
   candidates only for mail imported by incremental change pages, never initial sync,
   history or body upgrades, and claims them durably before delivery so a restart
   cannot replay them. Desktop Rust rechecks that mail is unread in the Inbox,
@@ -2211,7 +2211,7 @@ The user chose to build the sender-logo source as a separate open-source server,
 [Sender icons — 2026-11-18](#sender-icons--2026-11-18) and in
 [Structured senders, snippets and the reader](#structured-senders-snippets-and-the-reader--2026-11-19).
 The full design is in [glyphs-design.md](glyphs-design.md); the dependencies it needs are
-a proposal in [glyphs-dependencies.md](glyphs-dependencies.md) and none is approved.
+a proposal in [the Glyphs dependency record](dependency-approvals.md#glyphs-sender-icon-server--2026-11-20), approved on 2026-11-21.
 
 - **Source.** BIMI first, then the domain's own site icon, else nothing (the client
   keeps its monogram). The server fetches from sender domains so the desktop never
@@ -2680,7 +2680,7 @@ this follow-up; keep the PR draft and hand it back after verification and push.
 The user wants conversations near the selection to open already rendered, not only
 ones already visited, because the mail is read from the local database and a half-second
 build-up on first view is noticeable. This resolves the open product question in the
-[reader render note](reader-render-smoothness-research.md): the reader builds the two
+[reader render note](archive/reader-render-smoothness-research.md): the reader builds the two
 conversations on each side of the selection out of sight, through the same frames and
 the same remote-content settings as an opened message. With remote images or styles on,
 that can fire tracking requests for mail the person has not opened, and a neighbour whose
@@ -2870,7 +2870,7 @@ when it began building a conversation only after the selection rests. This refin
 
 ## Clipboard guard for copied codes — 2026-11-24
 
-The user approved the [clipboard proposal](clipboard-dependencies.md): AppKit's pasteboard
+The user approved the [clipboard proposal](dependency-approvals.md#clipboard-guard-for-copied-codes): AppKit's pasteboard
 through the already approved `objc2-app-kit`, no new third-party crate, and a 60-second
 delay. A copied verification code is written by Rust, which records the pasteboard's change
 counter and clears the clipboard after the delay only if the counter is unchanged, so a later
@@ -2899,7 +2899,7 @@ still follows. The plan is in [the IMAP/SMTP adapter plan](imap-adapter-plan.md)
   `EXPUNGE` is never used.
 - **Counts.** The engine computes counts from synced state, so every provider follows one
   rule. This resolves the open IMAP question in the
-  [engine completion plan](engine-completion-plan.md).
+  [engine completion plan](archive/engine-completion-plan.md).
 - **Folders only.** IMAP keywords are not shown as labels in the first release.
 - **Sending.** `APPEND` to Sent unless the server saves it, deduplicated by `Message-ID`,
   with the existing uncertain-send recovery.
