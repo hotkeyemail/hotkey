@@ -136,27 +136,48 @@ export function MessageReader({
             >
               <Reply />
               Reply
-              {shortcuts.label("reply") && <Kbd>{shortcuts.label("reply")}</Kbd>}
+              {shortcuts.label("reply") && (
+                <Kbd
+                  aria-hidden
+                  className="border-0 shrink-0 bg-current/15 whitespace-nowrap text-inherit"
+                >
+                  {shortcuts.label("reply")}
+                </Kbd>
+              )}
             </Button>
             <Button
-              variant="ghost"
+              variant="outline"
               disabled={swapping}
               title={shortcuts.label("replyAll")}
               onClick={() => reply("all")}
             >
               <ReplyAll />
               Reply all
-              {shortcuts.label("replyAll") && <Kbd>{shortcuts.label("replyAll")}</Kbd>}
+              {shortcuts.label("replyAll") && (
+                <Kbd
+                  aria-hidden
+                  className="border-0 shrink-0 bg-current/15 whitespace-nowrap text-inherit"
+                >
+                  {shortcuts.label("replyAll")}
+                </Kbd>
+              )}
             </Button>
             <Button
-              variant="ghost"
+              variant="outline"
               disabled={swapping}
               title={shortcuts.label("forward")}
               onClick={() => reply("forward")}
             >
               <Forward />
               Forward
-              {shortcuts.label("forward") && <Kbd>{shortcuts.label("forward")}</Kbd>}
+              {shortcuts.label("forward") && (
+                <Kbd
+                  aria-hidden
+                  className="border-0 shrink-0 bg-current/15 whitespace-nowrap text-inherit"
+                >
+                  {shortcuts.label("forward")}
+                </Kbd>
+              )}
             </Button>
           </footer>
         </>
