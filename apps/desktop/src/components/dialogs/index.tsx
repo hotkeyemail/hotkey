@@ -101,10 +101,7 @@ export function Dialogs() {
 }
 
 function focusPalettePage(element: HTMLDivElement | null) {
-  const target =
-    element?.querySelector<HTMLElement>("[data-palette-focus]") ??
-    element?.querySelector<HTMLElement>("input, button");
-  target?.focus();
+  element?.querySelector<HTMLInputElement>("input")?.focus();
 }
 
 function paletteFocusFallback(trigger: HTMLElement) {

@@ -1,12 +1,4 @@
-import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-  CommandShortcut,
-} from "@hotkey/ui";
+import { CommandEmpty, CommandGroup, CommandItem, CommandShortcut } from "@hotkey/ui";
 import {
   ArchiveIcon,
   CheckIcon,
@@ -55,6 +47,7 @@ import { useDebugBuild } from "../shell/hooks/use-debug-build";
 import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
 import { folderLook, iconStyle } from "../sidebar/folder-icons";
 import { useFolderResults } from "./hooks/use-folder-results";
+import { PaletteCommand } from "./palette-command";
 
 // Exhaustive so new actions must choose a recognizable icon instead of a fallback.
 const suggestionIcons = { draft: DraftIcon, send: SentIcon, discard: TrashIcon };
@@ -168,111 +161,101 @@ export function CommandMenu() {
       (accountNumberOf(action.id as CommandId) === undefined || action.id in accountTitles),
   });
   return (
-    <Command label="Find a command" loop shouldFilter={false} disablePointerSelection>
-      <div className="palette-search">
-        <SearchIcon size={20} className="size-5" />
-        <CommandInput
-          autoFocus
-          className="h-16 text-base"
-          aria-label="Find a command"
-          placeholder="What would you like to do?"
-          value={query}
-          onValueChange={setQuery}
-        />
-        <kbd>esc</kbd>
-      </div>
-      {shortcuts.notice && (
-        <p className="palette-notice" role="alert">
-          {shortcuts.notice}
-        </p>
-      )}
-      <CommandList>
-        <CommandEmpty>No matching commands.</CommandEmpty>
-        <CommandGroup>
-          {items.map((item) => {
-            if (item.kind === "suggestion") {
-              const { icon } = item.suggestion;
-              const Icon = icon ? suggestionIcons[icon] : KeyIcon;
-              return (
-                <CommandItem
-                  key={item.suggestion.id}
-                  title={item.suggestion.evidence}
-                  value={`suggestion:${item.suggestion.id}`}
-                  onSelect={() => shortcuts.runSuggestion(item.suggestion.id)}
-                >
-                  <Icon />
-                  <span className="command-description">
-                    {item.suggestion.title}
-                    {icon && (
-                      <span className="command-suggestion-subject">
-                        {" "}
-                        · {item.suggestion.evidence}
-                      </span>
-                    )}
-                  </span>
-                </CommandItem>
-              );
-            }
-            const { action } = item;
-            const reason = shortcuts.unavailable(action.id);
-            const Icon = actionIcons[action.id];
+    <PaletteCommand
+      label="Find a command"
+      icon={<SearchIcon size={20} className="size-5" />}
+      input={{ placeholder: "What would you like to do?", value: query, onValueChange: setQuery }}
+      hint="↵ to run · Esc to close"
+      notice={
+        shortcuts.notice && (
+          <p className="palette-notice" role="alert">
+            {shortcuts.notice}
+          </p>
+        )
+      }
+    >
+      <CommandEmpty>No matching commands.</CommandEmpty>
+      <CommandGroup>
+        {items.map((item) => {
+          if (item.kind === "suggestion") {
+            const { icon } = item.suggestion;
+            const Icon = icon ? suggestionIcons[icon] : KeyIcon;
             return (
               <CommandItem
-                key={action.id}
-                disabled={!!reason}
-                title={reason}
-                value={action.id}
-                onSelect={() => shortcuts.execute(action.id)}
+                key={item.suggestion.id}
+                title={item.suggestion.evidence}
+                value={`suggestion:${item.suggestion.id}`}
+                onSelect={() => shortcuts.runSuggestion(item.suggestion.id)}
               >
                 <Icon />
                 <span className="command-description">
-                  {action.title}
-                  {action.matchedAlias && (
-                    <small className="command-alias">({action.matchedAlias})</small>
+                  {item.suggestion.title}
+                  {icon && (
+                    <span className="command-suggestion-subject">
+                      {" "}
+                      · {item.suggestion.evidence}
+                    </span>
                   )}
-                  {reason && <small className="command-reason">{reason}</small>}
                 </span>
-                {shortcuts.hint(action.id) && (
-                  <CommandShortcut>{shortcuts.hint(action.id)}</CommandShortcut>
+              </CommandItem>
+            );
+          }
+          const { action } = item;
+          const reason = shortcuts.unavailable(action.id);
+          const Icon = actionIcons[action.id];
+          return (
+            <CommandItem
+              key={action.id}
+              disabled={!!reason}
+              title={reason}
+              value={action.id}
+              onSelect={() => shortcuts.execute(action.id)}
+            >
+              <Icon />
+              <span className="command-description">
+                {action.title}
+                {action.matchedAlias && (
+                  <small className="command-alias">({action.matchedAlias})</small>
                 )}
+                {reason && <small className="command-reason">{reason}</small>}
+              </span>
+              {shortcuts.hint(action.id) && (
+                <CommandShortcut>{shortcuts.hint(action.id)}</CommandShortcut>
+              )}
+            </CommandItem>
+          );
+        })}
+      </CommandGroup>
+      {folders.length > 0 && (
+        <CommandGroup heading="Go to a folder">
+          {folders.map((folder) => {
+            const { Icon, color } = folder.mailbox
+              ? folderLook(folder.mailbox)
+              : { Icon: FolderIcon, color: undefined };
+            return (
+              <CommandItem
+                key={folder.key}
+                value={`folder:${folder.key}`}
+                onSelect={() => {
+                  setOverlay(null);
+                  void navigate({
+                    to: "/",
+                    search: { account: folder.accountId, ...folder.target },
+                  });
+                }}
+              >
+                <Icon style={iconStyle(color)} />
+                <span className="command-description">
+                  {folder.title}
+                  {folder.accountLabel && (
+                    <small className="command-reason">{folder.accountLabel}</small>
+                  )}
+                </span>
               </CommandItem>
             );
           })}
         </CommandGroup>
-        {folders.length > 0 && (
-          <CommandGroup heading="Go to a folder">
-            {folders.map((folder) => {
-              const { Icon, color } = folder.mailbox
-                ? folderLook(folder.mailbox)
-                : { Icon: FolderIcon, color: undefined };
-              return (
-                <CommandItem
-                  key={folder.key}
-                  value={`folder:${folder.key}`}
-                  onSelect={() => {
-                    setOverlay(null);
-                    void navigate({
-                      to: "/",
-                      search: { account: folder.accountId, ...folder.target },
-                    });
-                  }}
-                >
-                  <Icon style={iconStyle(color)} />
-                  <span className="command-description">
-                    {folder.title}
-                    {folder.accountLabel && (
-                      <small className="command-reason">{folder.accountLabel}</small>
-                    )}
-                  </span>
-                </CommandItem>
-              );
-            })}
-          </CommandGroup>
-        )}
-      </CommandList>
-      <footer className="dialog-foot">
-        ↑ ↓ to navigate <span>↵ to run · Esc to close</span>
-      </footer>
-    </Command>
+      )}
+    </PaletteCommand>
   );
 }

@@ -1,4 +1,4 @@
-import { Button, Command, CommandInput, CommandItem, CommandList } from "@hotkey/ui";
+import { CommandItem } from "@hotkey/ui";
 import { FolderAddIcon, FolderIcon } from "@hotkey/ui/icons";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -9,15 +9,15 @@ import { mailboxesQuery } from "../../lib/mailboxes";
 import type { FolderPalettePage } from "../preferences/context";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 import { FolderNameStep, type FolderTask } from "./folder-name-step";
+import { PaletteCommand } from "./palette-command";
 
 type MoveFolderStepsProps = {
   page: Extract<FolderPalettePage, { kind: "folderMove" | "folderCreateAndMove" }>;
-  back: () => void;
   finish: () => void;
   runTask: FolderTask;
 };
 
-export function MoveFolderSteps({ page, back, finish, runTask }: MoveFolderStepsProps) {
+export function MoveFolderSteps({ page, finish, runTask }: MoveFolderStepsProps) {
   const { openPalettePage } = useUiPreferences();
   const { accountId, isCurrent, onMove, onCreate } = page.request;
   const mailboxes = useQuery(mailboxesQuery(accountId));
@@ -54,26 +54,35 @@ export function MoveFolderSteps({ page, back, finish, runTask }: MoveFolderSteps
 
   if (page.kind === "folderCreateAndMove") {
     return created ? (
-      <div className="identity-form">
-        <header>
-          <h2>Move to {created.name}</h2>
-        </header>
-        {error && <p role="alert">{error}</p>}
-        <div className="identity-actions">
-          <Button variant="ghost" disabled={pending} onClick={back}>
-            Back
-          </Button>
-          <Button ref={focusRetry} aria-disabled={pending} onClick={() => move(created)}>
-            {pending ? "Moving…" : "Retry move"}
-          </Button>
-        </div>
-      </div>
+      <PaletteCommand
+        label="Retry move"
+        icon={<FolderIcon size={20} />}
+        input={{ value: created.name, readOnly: true }}
+        notice={
+          <>
+            {error && (
+              <p className="palette-notice" role="alert">
+                {error}
+              </p>
+            )}
+            {pending && (
+              <p className="palette-notice" role="status">
+                Moving…
+              </p>
+            )}
+          </>
+        }
+      >
+        <CommandItem value="retry-move" disabled={pending} onSelect={() => move(created)}>
+          <FolderIcon />
+          <span className="command-description">Retry move</span>
+        </CommandItem>
+      </PaletteCommand>
     ) : (
       <FolderNameStep
         title="Create folder and move"
         submitLabel="Create and move"
         pendingLabel="Creating and moving…"
-        back={back}
         runTask={runTask}
         onSubmit={async (name) => {
           const result = await onCreate(name);
@@ -93,78 +102,73 @@ export function MoveFolderSteps({ page, back, finish, runTask }: MoveFolderSteps
   }
 
   return (
-    <Command label="Move to folder" loop shouldFilter={false}>
-      <div className="palette-search">
-        <FolderIcon size={20} />
-        <CommandInput
-          className="h-16 text-base"
-          aria-label="Find a folder"
-          placeholder="Move to folder…"
-          value={query}
-          readOnly={pending}
-          onValueChange={setQuery}
-        />
-        <kbd>esc</kbd>
-      </div>
-      {error && (
-        <p className="palette-notice" role="alert">
-          {error}
-        </p>
-      )}
-      {pending && (
-        <p className="palette-notice" role="status">
-          Moving…
-        </p>
-      )}
-      {mailboxes.isPending && (
-        <p className="palette-notice" role="status">
-          Loading folders…
-        </p>
-      )}
-      {mailboxes.isSuccess && folders.length === 0 && (
-        <p className="palette-notice">
-          {query.trim() ? "No matching folders." : "This account has no folders yet."}
-        </p>
-      )}
-      {mailboxes.isError && (
-        <p className="palette-notice" role="alert">
-          Folders could not be loaded.
-        </p>
-      )}
-      <CommandList>
-        {folders.map((folder) => (
-          <CommandItem
-            key={folder.id}
-            value={`folder:${folder.id}`}
-            disabled={pending}
-            onSelect={() => move(folder)}
-          >
-            <FolderIcon />
-            <span className="command-description">{folder.name}</span>
-          </CommandItem>
-        ))}
+    <PaletteCommand
+      label="Move to folder"
+      icon={<FolderIcon size={20} />}
+      input={{
+        placeholder: "Move to folder…",
+        value: query,
+        readOnly: pending,
+        onValueChange: setQuery,
+      }}
+      notice={
+        <>
+          {error && (
+            <p className="palette-notice" role="alert">
+              {error}
+            </p>
+          )}
+          {pending && (
+            <p className="palette-notice" role="status">
+              Moving…
+            </p>
+          )}
+          {mailboxes.isPending && (
+            <p className="palette-notice" role="status">
+              Loading folders…
+            </p>
+          )}
+          {mailboxes.isSuccess && folders.length === 0 && (
+            <p className="palette-notice">
+              {query.trim() ? "No matching folders." : "This account has no folders yet."}
+            </p>
+          )}
+          {mailboxes.isError && (
+            <p className="palette-notice" role="alert">
+              Folders could not be loaded.
+            </p>
+          )}
+        </>
+      }
+    >
+      {folders.map((folder) => (
         <CommandItem
-          value="create-and-move"
+          key={folder.id}
+          value={`folder:${folder.id}`}
           disabled={pending}
-          onSelect={() =>
-            openPalettePage(
-              {
-                kind: "folderCreateAndMove",
-                request: page.request,
-                onCreated: setCreated,
-              },
-              true,
-            )
-          }
+          onSelect={() => move(folder)}
         >
-          <FolderAddIcon />
-          <span className="command-description">Create folder and move…</span>
+          <FolderIcon />
+          <span className="command-description">{folder.name}</span>
         </CommandItem>
-      </CommandList>
-    </Command>
+      ))}
+      <CommandItem
+        value="create-and-move"
+        disabled={pending}
+        onSelect={() =>
+          openPalettePage(
+            {
+              kind: "folderCreateAndMove",
+              request: page.request,
+              onCreated: setCreated,
+            },
+            true,
+          )
+        }
+      >
+        <FolderAddIcon />
+        <span className="command-description">Create folder and move…</span>
+      </CommandItem>
+    </PaletteCommand>
   );
-}
-
-function focusRetry(button: HTMLButtonElement | null) {
-  button?.focus();
 }

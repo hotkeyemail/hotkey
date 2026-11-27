@@ -1,13 +1,5 @@
-import {
-  Button,
-  Command,
-  CommandEmpty,
-  CommandInput,
-  CommandItem,
-  CommandList,
-  CommandShortcut,
-} from "@hotkey/ui";
-import { FolderIcon } from "@hotkey/ui/icons";
+import { CommandEmpty, CommandItem, CommandShortcut } from "@hotkey/ui";
+import { ChevronLeftIcon, FolderIcon, TrashIcon } from "@hotkey/ui/icons";
 import { useState } from "react";
 import { describeError } from "../../lib/error";
 import { deletionOrder, renamedFolders } from "../../lib/folder-actions";
@@ -21,6 +13,7 @@ import { useCreateFolder } from "./hooks/use-create-folder";
 import { useDeleteFolderTree } from "./hooks/use-delete-folder-tree";
 import { useRenameFolderTree } from "./hooks/use-rename-folder-tree";
 import { MoveFolderSteps } from "./move-folder-steps";
+import { PaletteCommand } from "./palette-command";
 
 type FolderPaletteProps = {
   page: FolderPalettePage;
@@ -36,14 +29,12 @@ export function FolderPalette({ page, runTask }: FolderPaletteProps) {
       return <FolderChoices page={page} open={(next) => openPalettePage(next, true)} />;
     case "folderName":
     case "folderRename":
-      return <NameFolder page={page} back={backPalettePage} finish={finish} runTask={runTask} />;
+      return <NameFolder page={page} finish={finish} runTask={runTask} />;
     case "folderDelete":
       return <DeleteFolder page={page} back={backPalettePage} finish={finish} runTask={runTask} />;
     case "folderMove":
     case "folderCreateAndMove":
-      return (
-        <MoveFolderSteps page={page} back={backPalettePage} finish={finish} runTask={runTask} />
-      );
+      return <MoveFolderSteps page={page} finish={finish} runTask={runTask} />;
   }
 }
 
@@ -76,59 +67,53 @@ function FolderChoices({ page, open }: FolderChoicesProps) {
     : accounts;
 
   return (
-    <Command label={title} loop shouldFilter={false}>
-      <div className="palette-search">
-        <FolderIcon size={20} />
-        <CommandInput
-          className="h-16 text-base"
-          aria-label={choosingAccount ? "Choose an account" : "Find a folder"}
-          placeholder={choosingAccount ? "Choose an account…" : "Find a folder…"}
-          value={query}
-          onValueChange={setQuery}
-        />
-        <kbd>esc</kbd>
-      </div>
-      <CommandList>
-        <CommandEmpty>
-          {choosingAccount ? "No matching accounts." : "No matching folders."}
-        </CommandEmpty>
-        {orderedAccounts.map((account) => (
+    <PaletteCommand
+      label={title}
+      icon={<FolderIcon size={20} />}
+      input={{
+        "aria-label": choosingAccount ? "Choose an account" : "Find a folder",
+        placeholder: choosingAccount ? "Choose an account…" : "Find a folder…",
+        value: query,
+        onValueChange: setQuery,
+      }}
+    >
+      <CommandEmpty>
+        {choosingAccount ? "No matching accounts." : "No matching folders."}
+      </CommandEmpty>
+      {orderedAccounts.map((account) => (
+        <CommandItem
+          key={account.id}
+          value={String(account.id)}
+          onSelect={() => open({ kind: "folderName", account, parent: null })}
+        >
+          <AccountMark appearance={account.appearance} providerLabel={account.providerLabel} />
+          <span className="command-description">{account.appearance.name}</span>
+        </CommandItem>
+      ))}
+      {page.kind === "folderTarget" &&
+        destinations.map(({ account, node }) => (
           <CommandItem
-            key={account.id}
-            value={String(account.id)}
-            onSelect={() => open({ kind: "folderName", account, parent: null })}
+            key={`${account.id}:${node.key}`}
+            value={`${account.id}:${node.key}`}
+            onSelect={() => open(folderTargetPage(page.action, { account, node }))}
           >
-            <AccountMark appearance={account.appearance} providerLabel={account.providerLabel} />
-            <span className="command-description">{account.appearance.name}</span>
+            <FolderIcon />
+            <span className="command-description">{node.path}</span>
+            <CommandShortcut>{account.appearance.name}</CommandShortcut>
           </CommandItem>
         ))}
-        {page.kind === "folderTarget" &&
-          destinations.map(({ account, node }) => (
-            <CommandItem
-              key={`${account.id}:${node.key}`}
-              value={`${account.id}:${node.key}`}
-              onSelect={() => open(folderTargetPage(page.action, { account, node }))}
-            >
-              <FolderIcon />
-              <span className="command-description">{node.path}</span>
-              <CommandShortcut>{account.appearance.name}</CommandShortcut>
-            </CommandItem>
-          ))}
-      </CommandList>
-    </Command>
+    </PaletteCommand>
   );
 }
 
 type FolderOperationProps<Kind extends FolderPalettePage["kind"]> = {
   page: Extract<FolderPalettePage, { kind: Kind }>;
-  back: () => void;
   finish: () => void;
   runTask: FolderTask;
 };
 
 function NameFolder({
   page,
-  back,
   finish,
   runTask,
 }: FolderOperationProps<"folderName" | "folderRename">) {
@@ -166,16 +151,20 @@ function NameFolder({
           ? "The folders inside it are renamed with it."
           : undefined
       }
-      submitLabel={renaming ? "Rename" : "Create"}
+      submitLabel={renaming ? "Rename folder" : "Create folder"}
       pendingLabel={renaming ? "Renaming…" : "Creating…"}
       onSubmit={submit}
-      back={back}
       runTask={runTask}
     />
   );
 }
 
-function DeleteFolder({ page, back, finish, runTask }: FolderOperationProps<"folderDelete">) {
+function DeleteFolder({
+  page,
+  back,
+  finish,
+  runTask,
+}: FolderOperationProps<"folderDelete"> & { back: () => void }) {
   const remove = useDeleteFolderTree();
   const mailboxIds = deletionOrder(page.node);
   const subfolders = mailboxIds.length - (page.node.mailbox ? 1 : 0);
@@ -187,23 +176,42 @@ function DeleteFolder({ page, back, finish, runTask }: FolderOperationProps<"fol
     });
   }
 
+  const title = `Delete ${page.node.path}?`;
   return (
-    <div className="identity-form">
-      <header>
-        <h2>Delete {page.node.path}?</h2>
-        <p>{page.account.appearance.name}</p>
-      </header>
-      <p>Messages stay in your mail. Messages in no other folder move to Archive.</p>
-      {subfolders > 0 && <p>Subfolders to be deleted: {subfolders}</p>}
-      {remove.isError && <p role="alert">{describeError(remove.error)}</p>}
-      <div className="identity-actions">
-        <Button data-palette-focus variant="ghost" disabled={remove.isPending} onClick={back}>
-          Back
-        </Button>
-        <Button variant="destructive" aria-disabled={remove.isPending} onClick={submit}>
-          {remove.isPending ? "Deleting…" : "Delete folder"}
-        </Button>
-      </div>
-    </div>
+    <PaletteCommand
+      label={title}
+      icon={<TrashIcon size={20} />}
+      input={{ value: title, readOnly: true }}
+      notice={
+        <>
+          <p className="palette-notice">
+            Messages stay in your mail. Messages in no other folder move to Archive.
+            {subfolders > 0 &&
+              ` This also deletes ${subfolders} nested ${subfolders === 1 ? "folder" : "folders"}.`}
+          </p>
+          {remove.isError && (
+            <p className="palette-notice" role="alert">
+              {describeError(remove.error)}
+            </p>
+          )}
+          {remove.isPending && (
+            <p className="palette-notice" role="status">
+              Deleting…
+            </p>
+          )}
+        </>
+      }
+    >
+      <CommandItem value="back" disabled={remove.isPending} onSelect={back}>
+        <ChevronLeftIcon />
+        <span className="command-description">Back</span>
+      </CommandItem>
+      <CommandItem value="delete-folder" disabled={remove.isPending} onSelect={submit}>
+        <TrashIcon className="remind-remove-icon" />
+        <span className="command-description">
+          Delete folder<small className="command-reason">{page.account.appearance.name}</small>
+        </span>
+      </CommandItem>
+    </PaletteCommand>
   );
 }

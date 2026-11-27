@@ -1,7 +1,9 @@
-import { Button, Input } from "@hotkey/ui";
+import { CommandItem } from "@hotkey/ui";
+import { CheckIcon, FolderIcon } from "@hotkey/ui/icons";
 import { useId, useState } from "react";
 import { describeError } from "../../lib/error";
 import { folderNameProblem, MAX_FOLDER_NAME_LENGTH } from "../../lib/folder-actions";
+import { PaletteCommand } from "./palette-command";
 
 export type FolderTask = (task: () => Promise<void>) => Promise<void>;
 
@@ -13,7 +15,6 @@ type FolderNameStepProps = {
   submitLabel: string;
   pendingLabel: string;
   onSubmit: (name: string) => Promise<string | null>;
-  back: () => void;
   runTask: FolderTask;
 };
 
@@ -25,7 +26,6 @@ export function FolderNameStep({
   submitLabel,
   pendingLabel,
   onSubmit,
-  back,
   runTask,
 }: FolderNameStepProps) {
   const fieldId = useId();
@@ -54,45 +54,48 @@ export function FolderNameStep({
   }
 
   return (
-    <form
-      className="identity-form"
-      onSubmit={(event) => {
-        event.preventDefault();
-        submit();
+    <PaletteCommand
+      label={title}
+      icon={<FolderIcon size={20} />}
+      input={{
+        placeholder: title,
+        value: name,
+        readOnly: pending,
+        maxLength: MAX_FOLDER_NAME_LENGTH,
+        autoComplete: "off",
+        "aria-invalid": problem !== undefined,
+        "aria-describedby": problem ? fieldId : undefined,
+        onFocus: originalName === undefined ? undefined : (event) => event.currentTarget.select(),
+        onValueChange: setName,
       }}
+      notice={
+        <>
+          {details && <p className="palette-notice">{details}</p>}
+          {problem && (
+            <p id={fieldId} className="palette-notice" role="status">
+              {problem}
+            </p>
+          )}
+          {error && (
+            <p className="palette-notice" role="alert">
+              {error}
+            </p>
+          )}
+          {pending && (
+            <p className="palette-notice" role="status">
+              {pendingLabel}
+            </p>
+          )}
+        </>
+      }
     >
-      <header>
-        <h2>{title}</h2>
-        {account && <p>{account}</p>}
-        {details && <p>{details}</p>}
-      </header>
-      <label htmlFor={fieldId}>Name</label>
-      <Input
-        id={fieldId}
-        data-palette-focus
-        value={name}
-        readOnly={pending}
-        maxLength={MAX_FOLDER_NAME_LENGTH}
-        autoComplete="off"
-        aria-invalid={problem !== undefined}
-        aria-describedby={problem ? `${fieldId}-problem` : undefined}
-        onFocus={(event) => event.currentTarget.select()}
-        onChange={(event) => setName(event.target.value)}
-      />
-      {problem && (
-        <p id={`${fieldId}-problem`} className="field-problem" aria-live="polite">
-          {problem}
-        </p>
-      )}
-      {error && <p role="alert">{error}</p>}
-      <div className="identity-actions">
-        <Button type="button" variant="ghost" disabled={pending} onClick={back}>
-          Back
-        </Button>
-        <Button type="submit" disabled={!canSubmit}>
-          {pending ? pendingLabel : submitLabel}
-        </Button>
-      </div>
-    </form>
+      <CommandItem value="save-folder-name" disabled={!canSubmit} onSelect={submit}>
+        <CheckIcon />
+        <span className="command-description">
+          {submitLabel}
+          {account && <small className="command-reason">{account}</small>}
+        </span>
+      </CommandItem>
+    </PaletteCommand>
   );
 }
