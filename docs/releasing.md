@@ -1,6 +1,6 @@
 # Release versioning and procedure
 
-Approved policy, 2026-11-22. This supersedes older release statements in the
+Approved policy, updated 2026-11-26. This supersedes older release statements in the
 server design and decisions. No release, signing, hosting or updater is implemented
 by these scripts. No release-please dependency or service is used.
 
@@ -12,9 +12,10 @@ is implied here.
 
 Plain MAJOR.MINOR.PATCH only, beginning at 0.1.0. Stable and nightly share one
 increasing sequence, and the version on `main` is the version of the next build.
-Every approved PR consumes one version: ordinary changes increment patch, and
-explicitly declared breaking changes increment minor and reset patch. Docs-only PRs
-bump too, so any two commits on `main` that differ carry different versions. 1.0 is
+Every approved PR consumes one version: features increment minor and reset patch;
+fixes and maintenance changes increment patch. Explicitly declared breaking changes
+also increment minor while the major version is zero. Docs-only PRs bump patch too,
+so each merged PR has a distinct version. 1.0 is
 reserved for the public M3 milestone and requires a policy update. Stable promotes an
 exact tested, already signed nightly artifact; it does not rebuild, re-sign or change
 its embedded version/build identity.
@@ -22,8 +23,17 @@ its embedded version/build identity.
 ## Bumping on approval
 
 When a PR is approved, rebase it on the latest `main` and run
-`bun run release:bump`, or `bun run release:bump -- --breaking` when the PR declares a
-breaking change. The script edits the workspace version, every private package version,
+`bun run release:bump`. The script reads non-merge commits in `origin/main..HEAD`:
+`feat(...)` bumps minor; `!` in the Conventional Commit header or a
+`BREAKING CHANGE:` / `BREAKING-CHANGE:` footer marks a breaking change (also minor
+before 1.0); fixes and maintenance bump patch. Mixed changes use the highest bump.
+Release bump commits are ignored. Missing bases, a base that is not an ancestor of
+HEAD, invalid commit subjects, and a range containing no changes stop the bump.
+Fetch and rebase onto the latest base first. For a PR against another branch, use
+`bun run release:bump -- --base origin/<branch>` instead. Change-kind flags are
+unnecessary: commit messages determine the bump.
+
+The script edits the workspace version, every private package version,
 the Bun workspace lock entries and the Cargo.lock entries together, then runs the
 `release:check` contract. The bump also folds pending changelog notes into the new version section and removes
 their files. Commit the result alone as
