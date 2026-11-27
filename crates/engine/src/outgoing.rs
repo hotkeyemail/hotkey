@@ -85,6 +85,7 @@ pub struct Draft {
     pub subject: String,
     /// Plain text.
     pub body: String,
+    pub body_html_v1: Option<String>,
     /// The message this replies to, if any.
     pub in_reply_to: Option<MessageId>,
 }
@@ -97,6 +98,7 @@ impl Draft {
             bcc: stored.bcc,
             subject: stored.subject,
             body: stored.body,
+            body_html_v1: stored.body_html_v1,
             in_reply_to: stored
                 .reply_to_message
                 .and_then(|id| u32::try_from(id).ok())
@@ -291,6 +293,7 @@ impl Engine {
             .map_err(|_| Error::AttachmentStorageUnavailable)?;
         let composed: Vec<mime::ComposedAttachment<'_>> =
             loaded.iter().map(|file| file.composed()).collect();
+        let stored = draft.stored()?;
         let raw = mime::compose_with_attachments(
             &Composition {
                 from,
@@ -299,6 +302,7 @@ impl Engine {
                 bcc: &recipients.bcc,
                 subject: &draft.subject,
                 text: &draft.body,
+                html: stored.body_html_v1.as_deref(),
                 message_id: &rfc_message_id,
                 in_reply_to: origin.threading.in_reply_to_id.as_deref(),
                 references: &references,
@@ -306,7 +310,6 @@ impl Engine {
             },
             &composed,
         );
-        let stored = draft.stored();
         let copy = origin.provider_copy.as_ref();
         let queued = store
             .queue_outgoing(&QueuedMessage {

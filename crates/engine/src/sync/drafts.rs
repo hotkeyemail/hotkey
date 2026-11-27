@@ -252,7 +252,7 @@ impl ParsedDraft {
     fn parse(
         content: RemoteDraftContent,
     ) -> Option<(RemoteDraft, Self, Vec<crate::attachments::LoadedAttachment>)> {
-        let (parsed, files) = mime::parse_draft(&content.raw)?;
+        let (parsed, body_html_v1, files) = mime::parse_draft(&content.raw)?;
         let message_id = parsed
             .message_id
             .clone()
@@ -266,6 +266,7 @@ impl ParsedDraft {
                 bcc: mime::format_address_list(&parsed.bcc),
                 subject: parsed.subject,
                 body: parsed.body,
+                body_html_v1,
                 reply_to_message: None,
             },
             threading: DraftThreading {
@@ -395,6 +396,7 @@ fn compose_draft(
             bcc: &bcc,
             subject: &record.draft.subject,
             text: &record.draft.body,
+            html: record.draft.body_html_v1.as_deref(),
             message_id: &record.rfc_message_id,
             in_reply_to: record.threading.in_reply_to_id.as_deref(),
             references: &references,

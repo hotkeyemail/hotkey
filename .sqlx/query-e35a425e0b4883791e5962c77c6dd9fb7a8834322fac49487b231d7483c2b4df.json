@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO outgoing_messages\n                   (rfc_message_id, raw, to_text, cc_text, bcc_text, subject, body, body_html_v1,\n                    reply_to_message, thread_ref, send_after, created_at, status,\n                    draft_message_id, draft_remote_ref, draft_remote_revision, draft_pushed,\n                    in_reply_to_id, references_text)\n               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'scheduled', ?, ?, ?, ?, ?, ?)\n               RETURNING outgoing_id AS \"outgoing_id!\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "outgoing_id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "outgoing_messages",
+            "name": "outgoing_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 18
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "e35a425e0b4883791e5962c77c6dd9fb7a8834322fac49487b231d7483c2b4df"
+}

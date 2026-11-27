@@ -1,6 +1,6 @@
-//! Writing outgoing messages: one `text/plain` UTF-8 part in quoted-printable,
-//! with RFC 2047 encoded words for non-ASCII headers. With attachments the text part
-//! sits in a `multipart/mixed` message and each file is a base64 part.
+//! Writing outgoing messages with UTF-8 body parts in quoted-printable and
+//! RFC 2047 encoded words for non-ASCII headers. A formatted body uses
+//! `multipart/alternative`. Attachments wrap the body in `multipart/mixed`.
 //!
 //! Composition cannot fail. Every value is cleaned on the way in instead, because a
 //! line break copied from a subject, name, address or identifier into a header
@@ -31,6 +31,7 @@ const MAX_ENCODED_WORD_BYTES: usize =
 /// A plain word longer than this could not fit on a folded header line, so text
 /// holding one is written as encoded words, which can be split anywhere.
 const MAX_PLAIN_WORD: usize = MAX_HEADER_LINE - 1;
+const MAX_BASE64_LINE: usize = 76;
 /// The `Message-ID` domain when the given one has no usable characters.
 const FALLBACK_MESSAGE_ID_DOMAIN: &str = "localhost";
 
@@ -39,7 +40,7 @@ const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
 
-/// Everything needed to write one plain-text message. It borrows message
+/// Everything needed to write one message. It borrows message
 /// content, so it deliberately does not implement `Debug`.
 ///
 /// Addresses are expected to come from [`super::parse_address_list`] or
@@ -57,6 +58,7 @@ pub struct Composition<'a> {
     pub subject: &'a str,
     /// The body. Any line ending style is accepted; the output uses CRLF.
     pub text: &'a str,
+    pub html: Option<&'a str>,
     /// Without angle brackets; see [`new_message_id`]. Omitted if it has no usable
     /// characters, so callers must not pass an empty one.
     pub message_id: &'a str,
@@ -89,8 +91,7 @@ pub struct ComposedAttachment<'a> {
     pub bytes: &'a [u8],
 }
 
-/// Like [`compose`], with `attachments` after the text. Without any, the message is
-/// the same single text part [`compose`] writes.
+/// Like [`compose`], with `attachments` after the body.
 #[must_use]
 pub fn compose_with_attachments(
     message: &Composition<'_>,
@@ -136,10 +137,7 @@ pub fn compose_with_attachments(
 
     output.push_str("MIME-Version: 1.0\r\n");
     if attachments.is_empty() {
-        output.push_str("Content-Type: text/plain; charset=utf-8\r\n");
-        output.push_str("Content-Transfer-Encoding: quoted-printable\r\n");
-        output.push_str("\r\n");
-        write_quoted_printable(&mut output, message.text);
+        write_body(&mut output, message);
         return output.into_bytes();
     }
     let boundary = new_boundary();
@@ -147,9 +145,7 @@ pub fn compose_with_attachments(
         "Content-Type: multipart/mixed; boundary=\"{boundary}\"\r\n\r\n"
     ));
     output.push_str(&format!("--{boundary}\r\n"));
-    output.push_str("Content-Type: text/plain; charset=utf-8\r\n");
-    output.push_str("Content-Transfer-Encoding: quoted-printable\r\n\r\n");
-    write_quoted_printable(&mut output, message.text);
+    write_body(&mut output, message);
     for attachment in attachments {
         output.push_str(&format!("--{boundary}\r\n"));
         write_attachment_headers(&mut output, attachment);
@@ -157,6 +153,66 @@ pub fn compose_with_attachments(
     }
     output.push_str(&format!("--{boundary}--\r\n"));
     output.into_bytes()
+}
+
+fn write_body(output: &mut String, message: &Composition<'_>) {
+    let Some(html) = message.html else {
+        write_text_part(output, "plain", message.text);
+        return;
+    };
+    let boundary = new_boundary();
+    output.push_str(&format!(
+        "Content-Type: multipart/alternative; boundary=\"{boundary}\"\r\n\r\n"
+    ));
+    output.push_str(&format!("--{boundary}\r\n"));
+    write_text_part(output, "plain", message.text);
+    output.push_str(&format!("--{boundary}\r\n"));
+    write_html_part(output, html, &clean_message_id(message.message_id));
+    output.push_str(&format!("--{boundary}--\r\n"));
+}
+
+fn write_html_part(output: &mut String, html: &str, content_id_seed: &str) {
+    let seed = if content_id_seed.is_empty() {
+        FALLBACK_MESSAGE_ID_DOMAIN
+    } else {
+        content_id_seed
+    };
+    let (markup, images) = crate::rich_body::mail_html(html, seed);
+    if images.is_empty() {
+        write_text_part(output, "html", &markup);
+        return;
+    }
+    let boundary = new_boundary();
+    output.push_str(&format!(
+        "Content-Type: multipart/related; type=\"text/html\"; boundary=\"{boundary}\"\r\n\r\n"
+    ));
+    output.push_str(&format!("--{boundary}\r\n"));
+    write_text_part(output, "html", &markup);
+    for image in &images {
+        output.push_str(&format!("--{boundary}\r\n"));
+        write_image_part(output, image);
+    }
+    output.push_str(&format!("--{boundary}--\r\n"));
+}
+
+fn write_image_part(output: &mut String, image: &crate::rich_body::RelatedImage) {
+    output.push_str(&format!("Content-Type: {}\r\n", image.content_type));
+    output.push_str(&format!("Content-ID: <{}>\r\n", image.content_id));
+    output.push_str("Content-Disposition: inline\r\n");
+    output.push_str("Content-Transfer-Encoding: base64\r\n\r\n");
+    let mut rest = image.base64.as_str();
+    while !rest.is_empty() {
+        let (line, remaining) = rest.split_at(rest.len().min(MAX_BASE64_LINE));
+        output.push_str(line);
+        output.push_str("\r\n");
+        rest = remaining;
+    }
+}
+
+fn write_text_part(output: &mut String, subtype: &str, text: &str) {
+    output.push_str(&format!("Content-Type: text/{subtype}; charset=utf-8\r\n"));
+    output.push_str("Content-Transfer-Encoding: quoted-printable\r\n\r\n");
+    write_quoted_printable(output, text);
 }
 
 /// A multipart boundary that cannot occur in the parts: it contains `=_`, which
@@ -728,6 +784,7 @@ mod tests {
             bcc: &[],
             subject: "Plans for Thursday",
             text: "See you at ten.",
+            html: None,
             message_id: "fixed-1@example.test",
             in_reply_to: None,
             references: &[],
@@ -1201,6 +1258,45 @@ mod tests {
                 crate::mime::extract_attachment(&raw, part, 20_000),
                 Some(bytes)
             );
+        }
+
+        #[test]
+        fn body_alternatives_round_trip_with_and_without_attachments() {
+            let from = bare("me@example.test");
+            let to = [bare("you@example.test")];
+            let html = "<p>See you at <strong>ten</strong>.</p>";
+            let message = Composition {
+                html: Some(html),
+                ..composition(&from, &to)
+            };
+            let files = [ComposedAttachment {
+                file_name: "plan.txt",
+                content_type: "text/plain",
+                bytes: b"the plan",
+            }];
+
+            for attachments in [&files[..0], &files[..]] {
+                let raw = compose_with_attachments(&message, attachments);
+                let parsed = mail_parser::MessageParser::default()
+                    .parse(&raw)
+                    .expect("composed MIME parses");
+                assert_eq!(
+                    parsed.body_text(0).as_deref().map(str::trim_end),
+                    Some(message.text)
+                );
+                assert_eq!(
+                    parsed.body_html(0).as_deref().map(str::trim_end),
+                    Some(html)
+                );
+                let parsed = parse(&raw);
+                assert_eq!(parsed.attachments.len(), attachments.len());
+                if let Some(file) = parsed.attachments.first() {
+                    assert_eq!(
+                        crate::mime::extract_attachment(&raw, file.part, 100),
+                        Some(b"the plan".to_vec())
+                    );
+                }
+            }
         }
 
         #[test]

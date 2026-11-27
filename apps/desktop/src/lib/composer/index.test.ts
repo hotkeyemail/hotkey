@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { DraftGoneError } from "../drafts";
 import { DesktopRequestError } from "../error";
+import type { Draft_Serialize } from "../tauri/generated/bindings";
 import {
   type ComposerSnapshot,
   type DiscardDraft,
@@ -13,12 +14,13 @@ import {
   saveStatusLabel,
 } from "./index";
 
-const reply = {
+const reply: Draft_Serialize = {
   to: "someone@example.test",
   cc: "",
   bcc: "",
   subject: "Re: Hello",
   body: "",
+  bodyHtmlV1: null,
   inReplyTo: 7,
 };
 
@@ -55,7 +57,7 @@ function recordingSave() {
 function newSaver(
   options: {
     draftId?: string | null;
-    draft?: typeof reply;
+    draft?: Draft_Serialize;
     save: SaveDraft;
     discard?: DiscardDraft;
   },
@@ -371,4 +373,24 @@ test("a mailto link fills in the recipients, subject and body it carries", () =>
     body: "Hi",
   });
   expect(draftFromMailto("https://example.test/mailto:a@example.test")).toBeNull();
+});
+
+test("a formatting-only edit is saved before being acknowledged", async () => {
+  const saved: Draft_Serialize[] = [];
+  const before = { ...EMPTY_DRAFT, body: "Same text", bodyHtmlV1: "<p>Same text</p>" };
+  const after = { ...before, bodyHtmlV1: "<p><strong>Same text</strong></p>" };
+  const { saver, scheduler } = newSaver({
+    draftId: "11",
+    draft: before,
+    save: async (id, draft) => {
+      saved.push(draft);
+      return id ?? "11";
+    },
+  });
+  saver.edit(after);
+  expect(saver.snapshot().status).toBe("saving");
+  scheduler.fire();
+  await saver.settle();
+  expect(saved).toEqual([after]);
+  expect(saver.snapshot().status).toBe("stored");
 });

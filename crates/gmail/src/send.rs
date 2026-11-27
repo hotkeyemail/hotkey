@@ -5,10 +5,11 @@
 //! an error meaning the outcome is unknown. The engine resolves unknown outcomes
 //! with [`Gmail::find_sent_message`] before deciding whether to send again.
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use hotkey_engine::RemoteLocation;
 use hotkey_engine::provider::{Outgoing, ProviderError, SendOutcome};
 use serde::{Deserialize, Serialize};
 
-use crate::{Gmail, MessageList, http::RequestFailure, is_gmail_id};
+use crate::{Gmail, MessageList, SCOPE, http::RequestFailure, is_gmail_id};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -95,13 +96,17 @@ fn send_outcome(
     match response {
         Ok(sent) => {
             // The ID is stored as a message reference, so it must look like one.
-            let reference = sent
+            let location = sent
                 .and_then(|message| message.id)
-                .filter(|id| is_gmail_id(id));
-            Ok(SendOutcome::Accepted { reference })
+                .filter(|id| is_gmail_id(id))
+                .map(|reference| RemoteLocation {
+                    scope: SCOPE.into(),
+                    reference,
+                });
+            Ok(SendOutcome::Accepted { location })
         }
         // A 2xx was received, so Gmail accepted the message even if its reply is unreadable.
-        Err(RequestFailure::UnreadableSuccess) => Ok(SendOutcome::Accepted { reference: None }),
+        Err(RequestFailure::UnreadableSuccess) => Ok(SendOutcome::Accepted { location: None }),
 
         // Nothing left this process, or Google rejected the credentials before
         // looking at the message. Safe to send again once authorization is fixed.
@@ -171,13 +176,19 @@ mod tests {
         assert_eq!(
             fake.gmail.send_message(reply).await,
             Ok(SendOutcome::Accepted {
-                reference: Some("18c1f".into())
+                location: Some(RemoteLocation {
+                    scope: SCOPE.into(),
+                    reference: "18c1f".into()
+                })
             })
         );
         assert_eq!(
             fake.gmail.send_message(new_conversation).await,
             Ok(SendOutcome::Accepted {
-                reference: Some("18c2a".into())
+                location: Some(RemoteLocation {
+                    scope: SCOPE.into(),
+                    reference: "18c2a".into()
+                })
             })
         );
 
@@ -217,8 +228,8 @@ mod tests {
             thread: None,
         };
         let expected = [
-            Ok(SendOutcome::Accepted { reference: None }),
-            Ok(SendOutcome::Accepted { reference: None }),
+            Ok(SendOutcome::Accepted { location: None }),
+            Ok(SendOutcome::Accepted { location: None }),
             Ok(SendOutcome::Refused),
             Ok(SendOutcome::Refused),
             Ok(SendOutcome::NotSent),

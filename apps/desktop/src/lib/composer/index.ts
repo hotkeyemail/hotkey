@@ -17,6 +17,7 @@ export const EMPTY_DRAFT: Draft_Serialize = {
   bcc: "",
   subject: "",
   body: "",
+  bodyHtmlV1: null,
   inReplyTo: null,
 };
 
@@ -81,6 +82,7 @@ export function sameDraft(first: Draft_Serialize, second: Draft_Serialize): bool
     first.bcc === second.bcc &&
     first.subject === second.subject &&
     first.body === second.body &&
+    first.bodyHtmlV1 === second.bodyHtmlV1 &&
     first.inReplyTo === second.inReplyTo
   );
 }

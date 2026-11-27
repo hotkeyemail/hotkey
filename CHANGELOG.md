@@ -6,6 +6,14 @@ Pending PR notes live in `.changes/` until the approved version bump. Declare br
 `bun run release:bump -- --breaking`; Conventional Commit subjects alone are not
 authoritative.
 
+## 0.2.0
+
+- Compose and reply in a rich-text workspace with formatting shortcuts, inline tables and images, and keyboard selection in Drafts.
+
+## 0.1.29
+
+- Sent messages now appear sooner after sending, even while your inbox is syncing.
+
 ## 0.1.27
 
 - Improve toast action alignment, keyboard hint legibility, long-message sizing and configuration warning colors, with subtler entrance motion and no flashing scrollbar.

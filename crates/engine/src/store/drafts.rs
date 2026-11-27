@@ -78,6 +78,7 @@ struct DraftRow {
     bcc_text: String,
     subject: String,
     body: String,
+    body_html_v1: Option<String>,
     reply_to_message: Option<i64>,
     in_reply_to_id: Option<String>,
     references_text: String,
@@ -100,6 +101,7 @@ impl From<DraftRow> for DraftRecord {
                 bcc: row.bcc_text,
                 subject: row.subject,
                 body: row.body,
+                body_html_v1: row.body_html_v1,
                 reply_to_message: row.reply_to_message,
             },
             threading: DraftThreading {
@@ -129,10 +131,10 @@ impl AccountStore {
         let writer = open_writer(&mut guard)?;
         let id = sqlx::query_scalar!(
             r#"INSERT INTO drafts
-                   (rfc_message_id, to_text, cc_text, bcc_text, subject, body,
+                   (rfc_message_id, to_text, cc_text, bcc_text, subject, body, body_html_v1,
                     reply_to_message, in_reply_to_id, references_text, thread_ref,
                     created_at, updated_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                RETURNING draft_id AS "draft_id!""#,
             rfc_message_id,
             draft.to,
@@ -140,6 +142,7 @@ impl AccountStore {
             draft.bcc,
             draft.subject,
             draft.body,
+            draft.body_html_v1,
             draft.reply_to_message,
             threading.in_reply_to_id,
             threading.references,
@@ -176,7 +179,7 @@ impl AccountStore {
         };
         let updated = sqlx::query!(
             "UPDATE drafts
-             SET to_text = ?, cc_text = ?, bcc_text = ?, subject = ?, body = ?,
+             SET to_text = ?, cc_text = ?, bcc_text = ?, subject = ?, body = ?, body_html_v1 = ?,
                  reply_to_message = ?, updated_at = ?, version = version + 1,
                  in_reply_to_id = CASE WHEN ? THEN ? ELSE in_reply_to_id END,
                  references_text = CASE WHEN ? THEN ? ELSE references_text END,
@@ -187,6 +190,7 @@ impl AccountStore {
             draft.bcc,
             draft.subject,
             draft.body,
+            draft.body_html_v1,
             draft.reply_to_message,
             now,
             replace_threading,
@@ -210,7 +214,7 @@ impl AccountStore {
         let row = sqlx::query_as!(
             DraftRow,
             r#"SELECT draft_id AS "draft_id!", rfc_message_id, to_text, cc_text, bcc_text,
-                      subject, body, reply_to_message, in_reply_to_id, references_text,
+                      subject, body, body_html_v1, reply_to_message, in_reply_to_id, references_text,
                       thread_ref, updated_at, version, pushed_version, remote_ref,
                       remote_revision
                FROM drafts WHERE draft_id = ?"#,
@@ -273,7 +277,7 @@ impl AccountStore {
         let rows = sqlx::query_as!(
             DraftRow,
             r#"SELECT draft_id AS "draft_id!", rfc_message_id, to_text, cc_text, bcc_text,
-                      subject, body, reply_to_message, in_reply_to_id, references_text,
+                      subject, body, body_html_v1, reply_to_message, in_reply_to_id, references_text,
                       thread_ref, updated_at, version, pushed_version, remote_ref,
                       remote_revision
                FROM drafts
@@ -449,7 +453,7 @@ impl AccountStore {
         let mut transaction = open_writer(&mut guard)?.begin().await?;
         let replaced = sqlx::query!(
             "UPDATE drafts
-             SET to_text = ?, cc_text = ?, bcc_text = ?, subject = ?, body = ?,
+             SET to_text = ?, cc_text = ?, bcc_text = ?, subject = ?, body = ?, body_html_v1 = ?,
                  in_reply_to_id = ?, references_text = ?, thread_ref = ?,
                  updated_at = ?, version = version + 1, pushed_version = version + 1,
                  remote_revision = ?
@@ -459,6 +463,7 @@ impl AccountStore {
             imported.draft.bcc,
             imported.draft.subject,
             imported.draft.body,
+            imported.draft.body_html_v1,
             imported.threading.in_reply_to_id,
             imported.threading.references,
             imported.threading.thread_ref,
@@ -578,10 +583,10 @@ async fn insert_imported(
     let threading = imported.threading;
     Ok(sqlx::query_scalar!(
         r#"INSERT INTO drafts
-               (rfc_message_id, to_text, cc_text, bcc_text, subject, body,
+               (rfc_message_id, to_text, cc_text, bcc_text, subject, body, body_html_v1,
                 reply_to_message, in_reply_to_id, references_text, thread_ref,
                 created_at, updated_at, version, pushed_version, remote_ref, remote_revision)
-           VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, 1, 1, ?, ?)
+           VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, 1, 1, ?, ?)
            RETURNING draft_id AS "draft_id!""#,
         imported.rfc_message_id,
         draft.to,
@@ -589,6 +594,7 @@ async fn insert_imported(
         draft.bcc,
         draft.subject,
         draft.body,
+        draft.body_html_v1,
         threading.in_reply_to_id,
         threading.references,
         threading.thread_ref,

@@ -89,6 +89,8 @@ export const commands = {
 	restoreReminder: (request: RestoreReminderRequest_Deserialize, options?: InvokeOptions) => typedError<ReminderUndo_Serialize, CommandError>(__TAURI_INVOKE("restore_reminder", { request }, options)),
 	/**  Every reminder soonest first, with how many exist and how many are due now. */
 	reminders: (options?: InvokeOptions) => typedError<ReminderList_Serialize, CommandError>(__TAURI_INVOKE("reminders", undefined, options)),
+	/**  The people the account has exchanged mail with, best first. */
+	recipientSuggestions: (accountId: number, options?: InvokeOptions) => typedError<RecipientSuggestion_Serialize[], CommandError>(__TAURI_INVOKE("recipient_suggestions", { accountId }, options)),
 	threadSignals: (request: ThreadSignalsRequest, options?: InvokeOptions) => typedError<SignalSummary[], CommandError>(__TAURI_INVOKE("thread_signals", { request }, options)),
 	copySensitiveText: (text: string, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("copy_sensitive_text", { text }, options)),
 	/**  Applies a change to a whole thread. Each message gets its own recorded operation. */
@@ -751,6 +753,7 @@ export type Draft_Deserialize = {
 	bcc: string,
 	subject: string,
 	body: string,
+	bodyHtmlV1?: string | null,
 	/**  The message this one answers; it threads the reply. */
 	inReplyTo?: number | null,
 };
@@ -766,6 +769,7 @@ export type Draft_Serialize = {
 	bcc: string,
 	subject: string,
 	body: string,
+	bodyHtmlV1: string | null,
 	/**  The message this one answers; it threads the reply. */
 	inReplyTo: number | null,
 };
@@ -1280,6 +1284,18 @@ export type Preferences_Serialize = {
  *  calls `finish_quit`. It carries no message content.
  */
 export type QuitRequested = null;
+
+export type RecipientSuggestion = RecipientSuggestion_Serialize | RecipientSuggestion_Deserialize;
+
+export type RecipientSuggestion_Deserialize = {
+	name?: string | null,
+	address: string,
+};
+
+export type RecipientSuggestion_Serialize = {
+	name: string | null,
+	address: string,
+};
 
 export type Reminder = Reminder_Serialize | Reminder_Deserialize;
 

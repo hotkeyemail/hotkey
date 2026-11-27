@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE drafts\n             SET to_text = ?, cc_text = ?, bcc_text = ?, subject = ?, body = ?, body_html_v1 = ?,\n                 reply_to_message = ?, updated_at = ?, version = version + 1,\n                 in_reply_to_id = CASE WHEN ? THEN ? ELSE in_reply_to_id END,\n                 references_text = CASE WHEN ? THEN ? ELSE references_text END,\n                 thread_ref = CASE WHEN ? THEN ? ELSE thread_ref END\n             WHERE draft_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 15
+    },
+    "nullable": []
+  },
+  "hash": "dda5ccee95e3a370b02ffda01135816bcf7a4088da05c691bbb51c7eed54ce42"
+}

@@ -33,12 +33,13 @@ test("registering the same suggestions again keeps the snapshot and tells nobody
   expect(notified()).toBe(0);
 });
 
-test("a changed excerpt, confidence, title or keyword is published", () => {
+test("changed suggestion metadata is published", () => {
   for (const change of [
     { evidence: "Another excerpt" },
     { confidence: 65 },
     { title: "Copy OTP code 111111" },
     { keywords: ["otp"] },
+    { icon: "draft" as const },
   ]) {
     const store = createSuggestionStore();
     store.register([suggestion()]);

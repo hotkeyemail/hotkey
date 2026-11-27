@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT draft_id AS \"draft_id!\", rfc_message_id, to_text, cc_text, bcc_text,\n                      subject, body, reply_to_message, in_reply_to_id, references_text,\n                      thread_ref, updated_at, version, pushed_version, remote_ref,\n                      remote_revision\n               FROM drafts\n               WHERE version <> pushed_version AND updated_at <= ?\n               ORDER BY updated_at, draft_id",
+  "query": "SELECT draft_id AS \"draft_id!\", rfc_message_id, to_text, cc_text, bcc_text,\n                      subject, body, body_html_v1, reply_to_message, in_reply_to_id, references_text,\n                      thread_ref, updated_at, version, pushed_version, remote_ref,\n                      remote_revision\n               FROM drafts\n               WHERE version <> pushed_version AND updated_at <= ?\n               ORDER BY updated_at, draft_id",
   "describe": {
     "columns": [
       {
@@ -81,8 +81,19 @@
         }
       },
       {
-        "name": "reply_to_message",
+        "name": "body_html_v1",
         "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "drafts",
+            "name": "body_html_v1"
+          }
+        }
+      },
+      {
+        "name": "reply_to_message",
+        "ordinal": 8,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -93,7 +104,7 @@
       },
       {
         "name": "in_reply_to_id",
-        "ordinal": 8,
+        "ordinal": 9,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -104,7 +115,7 @@
       },
       {
         "name": "references_text",
-        "ordinal": 9,
+        "ordinal": 10,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -115,7 +126,7 @@
       },
       {
         "name": "thread_ref",
-        "ordinal": 10,
+        "ordinal": 11,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -126,7 +137,7 @@
       },
       {
         "name": "updated_at",
-        "ordinal": 11,
+        "ordinal": 12,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -137,7 +148,7 @@
       },
       {
         "name": "version",
-        "ordinal": 12,
+        "ordinal": 13,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -148,7 +159,7 @@
       },
       {
         "name": "pushed_version",
-        "ordinal": 13,
+        "ordinal": 14,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -159,7 +170,7 @@
       },
       {
         "name": "remote_ref",
-        "ordinal": 14,
+        "ordinal": 15,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -170,7 +181,7 @@
       },
       {
         "name": "remote_revision",
-        "ordinal": 15,
+        "ordinal": 16,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -193,6 +204,7 @@
       false,
       true,
       true,
+      true,
       false,
       true,
       false,
@@ -202,5 +214,5 @@
       true
     ]
   },
-  "hash": "0f1ead2a1e0b723aa79fc82a823aa85133581d316a7fd8dd5eb4e8513660e46f"
+  "hash": "d01059fd4d03a054c7275f8e2b25cbfc0d3a3d9922c02208cc82b68a0f902a2a"
 }

@@ -8,7 +8,7 @@ This index summarizes approved and proposed direct dependencies. The current man
 | Accounts | keyring, ureq, open, zeroize | Approved and adopted |
 | Engine and content | SQLx, sha2, flate2, ammonia, mail-parser | Approved and adopted where listed |
 | Desktop integration | objc2, objc2-app-kit, Tauri notification and autostart plugins | Approved |
-| UI and editing | TanStack Query, CodeMirror 6, shadcn components, clipboard integration | Approved |
+| UI and editing | TanStack Query, CodeMirror 6, shadcn components, clipboard integration, Tiptap 3.35.0 | Approved |
 | Services | axum, reqwest, image, moka, semver | Approved for the relevant service |
 | IMAP/SMTP provider | async-imap, lettre, tokio-native-tls | Approved 2026-11-24; see detailed record |
 | Local IMAP test server | Stalwart 1.2.0 | Approved opt-in tool; not linked into the application |

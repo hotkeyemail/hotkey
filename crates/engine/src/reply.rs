@@ -84,6 +84,7 @@ fn reply_draft(
         bcc: String::new(),
         subject: mime::reply_subject(&original.subject),
         body: String::new(),
+        body_html_v1: None,
         in_reply_to: Some(target.message_id),
     }
 }

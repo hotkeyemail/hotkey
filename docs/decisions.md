@@ -3019,6 +3019,102 @@ Reduced motion and the motion setting turn the animation off.
 - A strip along the top of the reader, and the header while shown, still drag the window.
 - The summary of a multiple selection keeps its header and buttons.
 
+## Rich-text email composer — 2026-11-25
+
+Supersedes the source-and-preview editing model in the
+[Markdown composer decision](#markdown-composer-editor--2026-11-18).
+The existing compose dialog gains one surface for editing formatted bodies in new
+messages, replies and forwards. Support paragraphs, headings, ordered and bulleted
+lists, quotes, bold, italic, strikethrough, inline code and links. Use cut and paste
+to move content. Tables, inline media, task lists and block drag handles are deferred.
+
+- **Keyboard.** Keep native text editing and rebindable compose commands. Markdown
+  typing patterns convert in place and immediate Undo restores the literal input.
+  Enter creates a paragraph or list item, exits an empty list item, or applies the
+  active slash-menu option. Shift+Enter inserts a line break within a block. Tab
+  remains available for focus navigation. A slash at the start of a block opens a
+  filterable block menu. Arrows and Ctrl+J/Ctrl+K move down and up within that menu.
+  Plain letters filter it. Escape dismisses the menu and preserves typed text.
+  Applying an option returns focus to the body. The selection formatting menu is
+  keyboard-accessible and preserves the editing selection as appropriate. Editor
+  Vim modes are deferred to a future opt-in.
+- **Content.** A link click positions the caret. Its controls can edit, remove or
+  open it. Rich paste keeps supported formats and safe links, and plain-text paste
+  is available. Reply and forward originals appear below the response as editable,
+  visibly bounded content. Keep readable text, table reading order, safe links and
+  available image descriptions. Convert incoming content through the supported
+  schema and URL policy before it reaches the editor.
+- **Drafts.** Hotkey owns a small versioned document format and adapts it to the
+  editor. Version one uses an allowlisted semantic HTML fragment alongside its
+  plain-text alternative in drafts and queued messages. This format is independent
+  of Tiptap and is sanitized by the engine for local edits and provider imports.
+  Known Markdown drafts open formatted. Ambiguous legacy bodies open
+  as literal text with a Convert Markdown action. Opening a draft leaves its
+  saved body intact. Keep the original through conversion until the revised draft
+  is durably acknowledged. A Hotkey save and reopen preserves supported structure.
+  Gmail drafts are readable and editable there. Reimport supported content from
+  externally edited drafts using the rich-paste rules and existing conflict policy.
+- **Delivery.** Rust owns MIME construction. Send safe HTML and a readable
+  plain-text alternative automatically. Keep lists legible and include link URLs
+  in plain text. Retain the existing durable save, attachment and send recovery flows.
+- **Editor.** Tiptap is the selected production candidate, contingent on explicit
+  [package approval](archive/dependency-records.md#tiptap-composer-proposal) and native
+  prototype evidence. Test keyboard-only compose and reply, both slash-menu
+  navigation paths, rebinding, menu and dialog focus restoration, IME, undo, paste
+  and screen-reader access in the native desktop webview. Verify draft round trips
+  and exercise large forwards before release. See the [editor comparison](composer-editor-research.md).
+
+## Composer formatting, images and recipient completion — 2026-11-26
+
+Extends the [rich-text composer](#rich-text-email-composer--2026-11-25) and replaces
+its deferral of tables and inline images. Task lists and block drag handles stay
+deferred; the maintainer declined checklists.
+
+- **Formatting.** Add underline, dividers, code blocks, left, center and right
+  alignment, tables, and text and background color from a fixed palette. The selection
+  toolbar names each control and its shortcut in a tooltip. Table controls appear
+  while the caret is in a table, where Tab and Shift+Tab move between cells.
+- **Embedded images.** Paste, drop or pick PNG, JPEG, GIF or WebP files, up to 1 MiB
+  each and 3 MiB per draft. The draft holds them as `data:` URLs, so saving, provider
+  sync and Undo Send need no second store. The engine sends them as related MIME
+  parts and restores them from drafts edited elsewhere.
+- **Web images.** An HTTPS image is added only through Image from link. Neither the
+  composer nor its HTML export requests it; the composer shows its address. Recipients
+  load it from that server. Pasted web content and drafts edited elsewhere lose web
+  images, so a quoted tracker is not carried along.
+- **Outgoing markup.** The engine allows only the composer's elements, plain color
+  values and alignment, and adds its own table, image and code styles when it writes
+  the message.
+- **Recipients.** To, Cc and Bcc complete from the newest 5,000 stored messages of the
+  sending account. People written to rank above people who only wrote in. Spam, Trash,
+  drafts and automated senders never written to are left out. Nothing new is stored
+  and no contacts permission is requested.
+
+## Composer inside the mail workspace — 2026-11-26
+
+Replaces the compose dialog of the
+[rich-text composer](#rich-text-email-composer--2026-11-25). The composer is a pane of
+the workspace, not a modal.
+
+- **Writing.** A new message opens Drafts, with the composer in the preview pane beside
+  the draft list. Reopened drafts and messages taken back from sending open the same way.
+  When Drafts was opened for a message from another screen, closing, sending or
+  discarding in the composer returns there. Choosing a draft from the list ends that.
+  Drafts reuses Inbox navigation and selection gestures. A row's trash button
+  discards that row, and the trash shortcut and command palette can discard a
+  selection. The palette suggests opening first. Send applies to one draft
+  and uses the normal outbox and undo window.
+- **Answering.** Reply, reply-all and forward put the composer in the message list's
+  place, keep the original in the reader and respect the current sidebar visibility.
+  The list keeps its position.
+  Organizing the answered conversation waits until the composer closes, so the message
+  beside the reply cannot change.
+- **Leaving.** Esc dismisses an open menu first, then saves and closes the composer.
+  Navigating elsewhere keeps the message, which Drafts then shows. While the composer
+  is on screen, the editor uses the compose shortcut context and the focused
+  draft list uses the list context. Outside the composer, mail shortcuts work
+  as usual. Compose saves the open message and starts a blank one.
+
 ## Feature and fix version bumps — 2026-11-26
 
 The user chose minor bumps for features and patch bumps for fixes. This supersedes

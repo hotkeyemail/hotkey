@@ -936,6 +936,7 @@ async fn a_push_that_finishes_after_the_draft_is_gone_leaves_its_copy_to_be_dele
         bcc: String::new(),
         subject: "Plans".into(),
         body: "x".into(),
+        body_html_v1: None,
         reply_to_message: None,
     };
     let id = store

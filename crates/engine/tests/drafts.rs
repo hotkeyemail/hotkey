@@ -459,3 +459,77 @@ async fn the_worker_pushes_a_draft_when_it_has_been_left_alone_without_waiting_f
     test.engine.stop_sync(ACCOUNT).await;
     Ok(())
 }
+
+#[tokio::test]
+async fn rich_drafts_survive_restart_provider_sync_and_send_undo() -> TestResult {
+    let (test, provider) = setup().await?;
+    let html = "<h2>Plans</h2><p>Meet at <strong>noon</strong>.</p>";
+    let written = Draft {
+        body_html_v1: Some(html.into()),
+        ..draft("Plans", "Plans\nMeet at noon.")
+    };
+    let id = test.engine.save_draft(ACCOUNT, None, &written).await?;
+    let reopened = Engine::new(test.accounts_directory.clone());
+    reopened
+        .open_account(ACCOUNT, profile("Test", provider.capabilities()))
+        .await?;
+    assert!(reopened.draft(ACCOUNT, id).await? == written);
+
+    pass(&test.engine, &provider).await?;
+    assert_rich_mime(&provider.remote_drafts()[0].1, &written.body, html);
+
+    let queued = test
+        .engine
+        .send_draft(ACCOUNT, id, Duration::from_secs(60))
+        .await?;
+    let restored = test.engine.cancel_send(ACCOUNT, queued.id).await?;
+    assert!(restored.draft == written);
+    assert!(test.engine.draft(ACCOUNT, restored.id).await? == written);
+
+    test.engine
+        .send_draft(ACCOUNT, restored.id, Duration::ZERO)
+        .await?;
+    pass(&test.engine, &provider).await?;
+    assert_rich_mime(&provider.send_attempts()[0], &written.body, html);
+    Ok(())
+}
+
+fn assert_rich_mime(raw: &[u8], text: &str, html: &str) {
+    let parsed = mail_parser::MessageParser::default()
+        .parse(raw)
+        .expect("provider receives parseable MIME");
+    assert_eq!(
+        parsed
+            .body_text(0)
+            .as_deref()
+            .map(|body| body.trim_end().replace("\r\n", "\n")),
+        Some(text.to_owned())
+    );
+    assert_eq!(
+        parsed.body_html(0).as_deref().map(str::trim_end),
+        Some(html)
+    );
+    assert!(String::from_utf8_lossy(raw).contains("multipart/alternative"));
+}
+
+#[tokio::test]
+async fn externally_edited_rich_drafts_import_only_supported_html() -> TestResult {
+    let (test, provider) = setup().await?;
+    let id = test
+        .engine
+        .save_draft(ACCOUNT, None, &draft("Plans", "Original"))
+        .await?;
+    pass(&test.engine, &provider).await?;
+    let reference = &provider.remote_drafts()[0].0;
+    let raw = b"From: me@example.test\r\nTo: ana@example.test\r\nSubject: Plans\r\nMIME-Version: 1.0\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<p style=\"color:red\"><strong>Edited</strong><img src=\"https://example.test/track\"></p>";
+    provider.edit_remote_draft(reference, raw);
+    pass(&test.engine, &provider).await?;
+
+    let imported = test.engine.draft(ACCOUNT, id).await?;
+    assert!(imported.body.contains("Edited"));
+    assert_eq!(
+        imported.body_html_v1.as_deref(),
+        Some("<p><strong>Edited</strong></p>")
+    );
+    Ok(())
+}

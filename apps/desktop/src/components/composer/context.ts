@@ -7,9 +7,20 @@ import type {
   ReplyMode,
 } from "../../lib/tauri/generated/bindings";
 
+export type ReplyTarget = {
+  accountId: number;
+  threadId: number;
+  messageId: number;
+  subject: string;
+};
+
+export type ComposerReply = { view: string; target: ReplyTarget };
+
 export type ComposerState = {
   /** The message being written, or `null` when the composer has nothing open. */
   composer: ComposerSnapshot | null;
+  /** The mail view a reply or forward started from, where it replaces the list. */
+  reply: ComposerReply | null;
 };
 
 /**
@@ -20,11 +31,12 @@ export type ComposerState = {
  * or `null` when the composer is now open.
  */
 export type ComposerControls = {
+  setImageReadPending: (key: number, pending: boolean) => void;
   /** Opens the composer on the message being written, or a blank one for the viewed account. */
   startNewMessage: () => void;
   /** Opens a new message from the viewed account with these fields filled in. */
   startMessage: (fields: Partial<Draft_Serialize>) => Promise<string | null>;
-  startReply: (accountId: number, messageId: number, mode: ReplyMode) => Promise<string | null>;
+  startReply: (target: ReplyTarget, mode: ReplyMode) => Promise<string | null>;
   /** Opens a stored draft in the composer. */
   openDraft: (accountId: number, draftId: string) => Promise<string | null>;
   /** Takes a message back from the outgoing queue and opens its restored draft. */
@@ -48,9 +60,12 @@ export type ComposerControls = {
   /** Closes the composer and forgets the text, which could not be saved. */
   closeWithoutSaving: () => void;
   /** Throws the message away, including its stored draft. Resolves with a failure explanation. */
-  discard: () => Promise<string | null>;
+  discard: (options?: { stay?: boolean }) => Promise<string | null>;
   /** The message was queued: forget its text and follow its delivery. */
-  completeSend: (queued: OutgoingMessage) => void;
+  completeSend: (
+    queued: OutgoingMessage,
+    origin: Pick<ComposerSnapshot, "key" | "accountId">,
+  ) => void;
 };
 
 export const ControlsContext = createContext<ComposerControls | null>(null);
