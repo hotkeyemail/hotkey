@@ -296,3 +296,66 @@ security, privacy or production capacity acceptance.
 
 This document proposes interfaces and tests; it does not claim an implementation,
 live integration, performance measurement, or production approval.
+
+## Shared service foundation — 2026-11-27
+
+Gmail ships first, but the same relay process must accommodate Outlook. Transport,
+connection limits, lifecycle and fan-out are shared; ingress and identity verification
+belong to each provider. Routing keys include the provider, so identical identifiers
+from Google and Microsoft never share sessions. Gmail normalizes verified notification
+addresses; Outlook keys are opaque and case-sensitive. Their eventual tenant/account
+encoding and authenticated webhook registration require a separate design before use.
+A routing key is not proof of authentication: only a verified connection or trusted
+provider ingress may supply one. No Outlook endpoint or authentication is implemented.
+
+The first router increment bounds total and per-account sessions, rejects session IDs
+already in use anywhere in the process, coalesces queued hints and releases capacity
+when sessions are removed or disconnected receivers are observed. Socket ownership
+must remove sessions on disconnect; the router alone cannot detect stalled writers.
+Queue capacity, handshake limits and token validation remain transport responsibilities.
+
+The first desktop test slice will use Pub/Sub pull, desktop-owned `users.watch`,
+and the existing engine notification-channel monitor. The server discards history IDs;
+the desktop reconciles from its own cursor on hints and reconnect. Polling remains the
+fallback. Google ID tokens must be retained/refreshed separately from access tokens:
+the current access-token provider discards refreshed ID tokens. Live validation must
+prove refresh supplies them before enabling the channel. Local fakes precede Google
+project provisioning, which remains separately approved work.
+
+### Dependency proposal (pending approval)
+
+Proposed crates.io additions, pinned exactly:
+
+- `tokio-tungstenite = 0.30.0` (MIT): shared WebSocket implementation for relay and
+  desktop Rust; handshake/connect and native TLS for the client. Maintained by the
+  Tungstenite project; Rust 1.85 minimum. Avoid a second HTTP framework in this slice.
+- `futures-util = 0.3.32` (MIT OR Apache-2.0): `Sink`/`Stream` extensions for those
+  connections, scoped to relay and desktop Rust. Maintained by rust-lang futures;
+  Rust 1.71 minimum. Enable only async/sink features actually used.
+- `jsonwebtoken = 12.0.0` (MIT): relay-only Google ID-token verification using the
+  RustCrypto backend, without PEM parsing. Rust 1.88 minimum. Validate only RS256,
+  fixed Google issuers, configured audience, expiry and verified email. Never take
+  key-fetch URLs from a token. The RustCrypto crypto graph is a material transitive
+  addition and needs inspection before acceptance.
+
+Reuse the repository pins for Tokio 1.54.1 (runtime, networking, synchronization,
+clock, macros and signals), ureq 3.5.2 with native TLS (bounded blocking Pub/Sub REST
+and Google key requests), serde 1.0.229, serde_json 1.0.154 and base64 0.23.1 in the
+relay. Extend existing desktop/runtime scopes only where the channel needs them.
+No Pub/Sub SDK is proposed: bounded REST pull/ack requests avoid its larger graph.
+
+All are open source and locally runnable. There is no library runtime fee, but
+WebSocket buffers/connections consume memory, JWT verification consumes CPU, and
+cryptography increases compile time and the security maintenance surface. Native
+TLS reuses OS TLS on macOS and needs system TLS libraries on Linux. This proposal
+does not approve installing system packages, a host, Google billing or credentials.
+Google Pub/Sub usage and public hosting have separate operational costs.
+
+Alternatives: keep polling (no relay dependency), use the existing Hyper server
+plus a WebSocket adapter (more upgrade plumbing), or use Axum (adds a framework).
+Hand-writing WebSocket or JWT cryptography is rejected. Before committing a resolved
+graph, inspect features/licenses/advisories and native libraries; do not claim a
+security audit from metadata alone. Test signed synthetic tokens and rotation,
+provider isolation, overflow, shutdown, reconnect and polling recovery, then run
+workspace verification. Live tests use a dedicated Google project and record results
+without mail or credentials. No manifests change until explicit approval.
