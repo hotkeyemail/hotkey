@@ -9,12 +9,14 @@ export function parseVersion(version: string): number[] {
   return parts;
 }
 
-export function nextVersion(version: string, breaking: boolean): string {
+export type ReleaseChange = "fix" | "feature" | "breaking";
+
+export function nextVersion(version: string, change: ReleaseChange): string {
   const [major, minor, patch] = parseVersion(version);
   if (major !== 0) {
     throw new Error("1.0 requires the public M3 policy change");
   }
-  return breaking ? `${major}.${minor + 1}.0` : `${major}.${minor}.${patch + 1}`;
+  return change === "fix" ? `${major}.${minor}.${patch + 1}` : `${major}.${minor + 1}.0`;
 }
 
 export interface EligibilityInput {

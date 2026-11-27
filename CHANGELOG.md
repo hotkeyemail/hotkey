@@ -6,6 +6,10 @@ Pending PR notes live in `.changes/` until the approved version bump. Declare br
 `bun run release:bump -- --breaking`; Conventional Commit subjects alone are not
 authoritative.
 
+## 0.1.27
+
+- Improve toast action alignment, keyboard hint legibility, long-message sizing and configuration warning colors, with subtler entrance motion and no flashing scrollbar.
+
 ## 0.1.26
 
 - Right-click conversations, individual messages, and attachments to open native menus for common mail and file actions.

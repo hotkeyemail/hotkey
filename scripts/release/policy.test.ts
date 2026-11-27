@@ -10,18 +10,20 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { bumpVersion } from "./bump";
+import { bumpFromCommits, bumpVersion } from "./bump";
 import { checkVersions } from "./check";
 import { eligible, nextVersion, parseVersion, promote } from "./policy";
 
 const sourceCommit = "a".repeat(40);
-test("patch for ordinary changes, minor for declared breaking, no suffixes or major", () => {
-  expect(nextVersion("0.1.0", false)).toBe("0.1.1");
-  expect(nextVersion("0.1.9", true)).toBe("0.2.0");
+test("patch for fixes, minor for features and breaking changes, no suffixes or major", () => {
+  expect(nextVersion("0.1.0", "fix")).toBe("0.1.1");
+  expect(nextVersion("0.1.26", "feature")).toBe("0.2.0");
+  expect(nextVersion("0.2.0", "fix")).toBe("0.2.1");
+  expect(nextVersion("0.1.9", "breaking")).toBe("0.2.0");
   for (const version of ["01.1.0", "0.1.0-nightly.1", "0.1.0+build", "0.1.9007199254740992"]) {
     expect(() => parseVersion(version)).toThrow();
   }
-  expect(() => nextVersion("1.0.0", false)).toThrow("M3 policy change");
+  expect(() => nextVersion("1.0.0", "fix")).toThrow("M3 policy change");
 });
 test("72 hours since success, failure retries, manual and docs-only", () => {
   const input = {
@@ -99,9 +101,9 @@ test("bump moves every version location together and stays consistent", () => {
       workspace: { package: { version: string } };
     };
     const [major, minor, patch] = parseVersion(current.workspace.package.version);
-    expect(bumpVersion(root, false)).toBe(`${major}.${minor}.${patch + 1}`);
+    expect(bumpVersion(root, "fix")).toBe(`${major}.${minor}.${patch + 1}`);
     checkVersions(root);
-    expect(bumpVersion(root, true)).toBe(`${major}.${minor + 1}.0`);
+    expect(bumpVersion(root, "feature")).toBe(`${major}.${minor + 1}.0`);
     checkVersions(root);
     const tauri = join(root, "apps/desktop/src-tauri/tauri.conf.json");
     writeFileSync(
@@ -111,7 +113,7 @@ test("bump moves every version location together and stays consistent", () => {
         `{\n  "injected": { "nested": { "version": "${major}.${minor + 1}.0" } },\n  "version": "${major}.${minor + 1}.0",`,
       ),
     );
-    expect(bumpVersion(root, false)).toBe(`${major}.${minor + 1}.1`);
+    expect(bumpVersion(root, "fix")).toBe(`${major}.${minor + 1}.1`);
     const bumped = JSON.parse(readFileSync(tauri, "utf8"));
     expect(bumped.version).toBe(`${major}.${minor + 1}.1`);
     expect(bumped.injected.nested.version).toBe(`${major}.${minor + 1}.0`);
@@ -122,7 +124,7 @@ test("bump moves every version location together and stays consistent", () => {
       manifest,
       readFileSync(manifest, "utf8").replace('"private": true', '"private": false'),
     );
-    expect(() => bumpVersion(root, false)).toThrow("version drift");
+    expect(() => bumpVersion(root, "fix")).toThrow("version drift");
     expect(readFileSync(join(root, "Cargo.toml"), "utf8")).toBe(cargoToml);
   } finally {
     rmSync(root, { recursive: true });
@@ -139,11 +141,11 @@ test("bump validates pending notes before changing versions and consumes valid n
     const original = readFileSync(changelog, "utf8");
     const cargo = readFileSync(join(root, "Cargo.toml"), "utf8");
     writeFileSync(note, "\n");
-    expect(() => bumpVersion(root, false)).toThrow("one nonempty line");
+    expect(() => bumpVersion(root, "fix")).toThrow("one nonempty line");
     expect(readFileSync(join(root, "Cargo.toml"), "utf8")).toBe(cargo);
     expect(readFileSync(changelog, "utf8")).toBe(original);
     writeFileSync(note, "Select multiple conversations.\n");
-    const version = bumpVersion(root, false);
+    const version = bumpVersion(root, "fix");
     checkVersions(root);
     expect(readFileSync(changelog, "utf8")).toContain(
       `## ${version}\n\n- Select multiple conversations.`,
@@ -189,4 +191,39 @@ test("stable promotion preserves exact receipt and rejects reuse or missing arti
   expect(() => promote({ ...build, artifact: { ...build.artifact, sha256: "" } }, null)).toThrow(
     "receipt",
   );
+});
+
+test("approval bump derives the feature from Git and updates the workspace", () => {
+  const root = copyWorkspace();
+  const git = (...args: string[]): void => {
+    const result = Bun.spawnSync(
+      ["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", ...args],
+      { cwd: root },
+    );
+    expect(result.exitCode).toBe(0);
+  };
+  try {
+    git("init", "--initial-branch=main");
+    git("add", ".");
+    git("commit", "-m", "chore(repo): initialize workspace");
+    git("update-ref", "refs/remotes/origin/main", "HEAD");
+    git("switch", "-c", "feat/example");
+    const originalCargo = readFileSync(join(root, "Cargo.toml"), "utf8");
+    expect(() => bumpFromCommits(root, [])).toThrow("No changes");
+    expect(() => bumpFromCommits(root, ["--base", "missing"])).toThrow("fetch the base");
+    expect(() => bumpFromCommits(root, ["--feature"])).toThrow("Usage");
+    expect(readFileSync(join(root, "Cargo.toml"), "utf8")).toBe(originalCargo);
+    git("commit", "--allow-empty", "-m", "feat(desktop): add example");
+    const current = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version;
+    for (const message of ["fix(repo): restore check ", "", " fix(repo): restore check", " "]) {
+      git("commit", "--allow-empty", "--allow-empty-message", "--cleanup=verbatim", "-m", message);
+      expect(() => bumpFromCommits(root, [])).toThrow("conventions");
+      expect(readFileSync(join(root, "Cargo.toml"), "utf8")).toBe(originalCargo);
+      git("reset", "--hard", "HEAD^");
+    }
+    expect(bumpFromCommits(root, [])).toBe(nextVersion(current, "feature"));
+    checkVersions(root);
+  } finally {
+    rmSync(root, { recursive: true });
+  }
 });
