@@ -21,6 +21,7 @@ use crate::{RemoteLocation, Role};
 
 /// Messages sent per pass, so a long queue cannot starve the rest of the pass.
 const SENDS_PER_PASS: usize = 10;
+const SENT_COPY_IMPORT_BUDGET: Duration = Duration::from_secs(5);
 /// How long an uncertain message is looked for again. After a day a provider's
 /// search has long caught up; the person decides from then on.
 const RECHECK_WINDOW_MS: i64 = 24 * 60 * 60 * 1000;
@@ -52,7 +53,13 @@ pub(super) async fn deliver_outgoing(
         settings.uncertain_recheck_interval,
     )
     .await;
-    send_due(store, provider, accepted_send).await?;
+    let sent_copies = send_due(store, provider.as_ref(), accepted_send).await?;
+    let imports = async {
+        for copy in sent_copies {
+            let _ = import_sent_copy(store, provider, copy).await;
+        }
+    };
+    let _ = tokio::time::timeout(SENT_COPY_IMPORT_BUDGET, imports).await;
     Ok(store.next_send_after().await?)
 }
 
@@ -107,12 +114,13 @@ async fn recheck_uncertain(store: &AccountStore, provider: &dyn MailProvider, in
 
 async fn send_due(
     store: &AccountStore,
-    provider: &Arc<dyn MailProvider>,
+    provider: &dyn MailProvider,
     accepted_send: &mut bool,
-) -> Result<(), SyncFailure> {
+) -> Result<Vec<RemoteLocation>, SyncFailure> {
+    let mut sent_copies = Vec::new();
     for _ in 0..SENDS_PER_PASS {
         let Some(claimed) = store.claim_due_send(now_ms()).await? else {
-            return Ok(());
+            break;
         };
         let message = Outgoing {
             raw: &claimed.raw,
@@ -121,6 +129,7 @@ async fn send_due(
         let (resolution, sent_copy) = match provider.send(message).await {
             Ok(SendOutcome::Accepted { location }) => {
                 *accepted_send = true;
+                store.clear_provider_counts();
                 let reference = location.as_ref().map(|copy| copy.reference.clone());
                 (SendResolution::Sent { reference }, location)
             }
@@ -140,11 +149,9 @@ async fn send_due(
         store
             .resolve_send(claimed.id, "sending", &resolution)
             .await?;
-        if let Some(copy) = sent_copy {
-            let _ = import_sent_copy(store, provider, copy).await;
-        }
+        sent_copies.extend(sent_copy);
     }
-    Ok(())
+    Ok(sent_copies)
 }
 
 async fn import_sent_copy(

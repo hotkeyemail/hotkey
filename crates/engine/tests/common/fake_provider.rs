@@ -71,6 +71,7 @@ struct State {
     applied: Vec<(String, Vec<RemoteDelta>)>,
     sending_enabled: bool,
     files_sent_mail: bool,
+    blocks_sent_fetches: bool,
     /// How the next sends behave, in order; then `SendBehavior::Accept`.
     send_script: std::collections::VecDeque<SendBehavior>,
     /// Message-IDs the fake has actually delivered, in order.
@@ -320,6 +321,10 @@ impl FakeProvider {
 
     pub fn enable_sending(&self) {
         self.with_state(|state| state.sending_enabled = true);
+    }
+
+    pub fn block_sent_fetches(&self) {
+        self.with_state(|state| state.blocks_sent_fetches = true);
     }
 
     pub fn file_sent_mail(&self) {
@@ -1181,8 +1186,14 @@ impl MailProvider for FakeProvider {
     fn raw<'a>(&'a self, _scope: &'a str, reference: &'a str) -> ProviderFuture<'a, Vec<u8>> {
         Box::pin(async move {
             self.begin_request()?;
-            self.with_state(|state| {
+            let blocked = self.with_state(|state| {
                 state.raw_requests.push(reference.to_owned());
+                state.blocks_sent_fetches && reference.starts_with("sent-")
+            });
+            if blocked {
+                std::future::pending::<()>().await;
+            }
+            self.with_state(|state| {
                 if let Some((target, error)) = &state.failed_raw
                     && target == reference
                 {

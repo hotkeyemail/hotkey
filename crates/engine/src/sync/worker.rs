@@ -525,7 +525,7 @@ fn spawn_worker(
                     _ = stopped.changed() => return,
                     result = work => result,
                 };
-                if accepted_send {
+                if accepted_send && clocks.incremental.failures == 0 {
                     clocks.incremental.due = Instant::now();
                 }
                 let recovering = clocks.foreground.failures > 0;
