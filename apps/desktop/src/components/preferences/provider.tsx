@@ -19,23 +19,37 @@ export function UiPreferencesProvider({ children }: { children: ReactNode }) {
   const { data: stored } = useSuspenseQuery(preferencesQuery);
   const { data: appInfo } = useSuspenseQuery(appInfoQuery);
   const savePreferences = useSavePreferences();
-  const [{ overlay, accountIconTarget, palettePage }, setDialog] = useState<{
+  const [{ overlay, accountIconTarget, palettePages }, setDialog] = useState<{
     overlay: Overlay;
     accountIconTarget: number | null;
-    palettePage: PalettePage | null;
-  }>({ overlay: null, accountIconTarget: null, palettePage: null });
+    palettePages: readonly (PalettePage | null)[];
+  }>({ overlay: null, accountIconTarget: null, palettePages: [] });
   const setOverlay = useCallback((overlay: Overlay) => {
-    setDialog({ overlay, accountIconTarget: null, palettePage: null });
+    setDialog({ overlay, accountIconTarget: null, palettePages: [] });
   }, []);
   const closePalettePage = useCallback((page: PalettePage) => {
     setDialog((current) =>
-      current.palettePage === page
-        ? { overlay: null, accountIconTarget: null, palettePage: null }
+      current.palettePages.at(-1) === page
+        ? { overlay: null, accountIconTarget: null, palettePages: [] }
         : current,
     );
   }, []);
-  const openPalettePage = useCallback((palettePage: PalettePage) => {
-    setDialog({ overlay: "commands", accountIconTarget: null, palettePage });
+  const openPalettePage = useCallback((page: PalettePage, keepPrevious = false) => {
+    setDialog((current) => {
+      if (!keepPrevious || current.overlay !== "commands" || current.accountIconTarget !== null) {
+        return { overlay: "commands", accountIconTarget: null, palettePages: [page] };
+      }
+      const previousPages = current.palettePages.length > 0 ? current.palettePages : [null];
+      return { ...current, palettePages: [...previousPages, page] };
+    });
+  }, []);
+  const backPalettePage = useCallback(() => {
+    setDialog((current) => {
+      if (current.palettePages.length <= 1) {
+        return { overlay: null, accountIconTarget: null, palettePages: [] };
+      }
+      return { ...current, palettePages: current.palettePages.slice(0, -1) };
+    });
   }, []);
   const preferences = stored.values;
 
@@ -62,12 +76,13 @@ export function UiPreferencesProvider({ children }: { children: ReactNode }) {
         setMotion: (animations) => update({ animations }),
         overlay,
         accountIconTarget,
-        palettePage,
+        palettePages,
+        backPalettePage,
         openPalettePage,
         closePalettePage,
         setOverlay,
         openAccountIconPicker: (accountIconTarget) =>
-          setDialog({ overlay: "commands", accountIconTarget, palettePage: null }),
+          setDialog({ overlay: "commands", accountIconTarget, palettePages: [] }),
       }}
     >
       {children}

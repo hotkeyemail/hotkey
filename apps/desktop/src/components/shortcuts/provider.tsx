@@ -85,8 +85,8 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
       appToasts.close(NOTICE_TOAST_ID);
     }
   };
-  const actions = useRef(new Map<CommandId, Action>());
-  const registeredMetadata = useRef(new Map<CommandId, RegisteredMetadata>());
+  const actions = useRef(new Map<ActionId, Action>());
+  const registeredMetadata = useRef(new Map<ActionId, RegisteredMetadata>());
   const [suggestionStore] = useState(createSuggestionStore);
   const [, refreshRegistered] = useReducer((count: number) => count + 1, 0);
   const resolver = useRef(new Resolver());
@@ -155,17 +155,10 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
     if (isNavigationCommand(id)) {
       return navigation.unavailable(id);
     }
-    return (
-      actions.current.get(entry.shortcut ?? missingValue())?.unavailable ??
-      (actions.current.has(entry.shortcut ?? missingValue())
-        ? undefined
-        : "Open an inbox with a message to use this command.")
-    );
+    const action = actions.current.get(id);
+    return action ? action.unavailable : "This command is unavailable in the current view.";
   };
-  const registeredAction = (id: ActionId) => {
-    const shortcut = actionCatalog.find((command) => command.id === id)?.shortcut;
-    return shortcut ? actions.current.get(shortcut) : undefined;
-  };
+  const registeredAction = (id: ActionId) => actions.current.get(id);
   const labelOf = (id: CommandId) =>
     effectiveBindings(config, id)
       .map((binding) => formatBinding(binding, isMac()))
@@ -231,7 +224,8 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
         });
       return;
     }
-    if (ui.overlay === "commands") {
+    const entry = actionCatalog.find((command) => command.id === id);
+    if (ui.overlay === "commands" && !entry?.opensPalettePage) {
       ui.setOverlay(null);
     }
     switch (id) {

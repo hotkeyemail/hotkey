@@ -6,6 +6,10 @@ Pending PR notes live in `.changes/` until the approved version bump. Declare br
 `bun run release:bump -- --breaking`; Conventional Commit subjects alone are not
 authoritative.
 
+## 0.3.0
+
+- Create, rename, delete, and move to folders from the command palette, with keyboard navigation and a retry option if moving into a new folder fails.
+
 ## 0.2.0
 
 - Compose and reply in a rich-text workspace with formatting shortcuts, inline tables and images, and keyboard selection in Drafts.

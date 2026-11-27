@@ -87,68 +87,6 @@
     display: grid;
     gap: 3px;
   }
-  .label-filter {
-    width: calc(100% - 36px);
-    margin: 8px 18px 0;
-  }
-  ul.label-list {
-    list-style: none;
-  }
-  .label-move {
-    width: 100%;
-    min-height: 32px;
-    padding: 0 4px;
-    border: 0;
-    background: none;
-    color: var(--text);
-    font-size: 12px;
-    text-align: left;
-  }
-  .label-move:hover:not(:disabled) {
-    background: var(--hover);
-  }
-  .label-dialog {
-    width: 320px;
-  }
-  .label-list {
-    border: 0;
-    margin: 0;
-    padding: 8px 18px 18px;
-    display: grid;
-    gap: 4px;
-    max-height: 50dvh;
-    overflow-y: auto;
-  }
-  .label-list label {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-height: 32px;
-    font-size: 12px;
-  }
-  .label-empty {
-    padding: 8px 18px 0;
-    font-size: 12px;
-    color: var(--muted-text);
-  }
-  .label-create {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-    padding: 0 18px 18px;
-  }
-  .label-create input {
-    flex: 1;
-  }
-  .label-create p {
-    flex-basis: 100%;
-    margin: 0;
-    font-size: 11px;
-  }
-  .settings-group .label-create {
-    padding: 0 0 18px;
-  }
   .section-label {
     display: flex;
     align-items: center;
@@ -2957,17 +2895,6 @@
   }
   .folder-glyph {
     color: var(--folder-color);
-  }
-  .folder-dialog {
-    width: min(380px, calc(100vw - 32px));
-  }
-  .folder-dialog-account {
-    width: 100%;
-    justify-content: flex-start;
-  }
-  .identity-label {
-    font-size: 11px;
-    color: var(--muted-text);
   }
 }
 @layer components {

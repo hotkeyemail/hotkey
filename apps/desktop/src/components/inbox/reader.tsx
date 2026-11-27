@@ -5,14 +5,14 @@ import {
   ReplyIcon as Reply,
   ReplyAllIcon as ReplyAll,
 } from "@hotkey/ui/icons";
-import { useMemo, useState } from "react";
-import type { FolderChoice, FolderCreation } from "../../lib/folder-actions";
+import { useCallback, useMemo, useRef } from "react";
+import { createAndMoveFolder, type FolderChoice } from "../../lib/folder-actions";
 import { type ReaderTarget, readerTarget } from "../../lib/reader-swap";
-import type { Mailbox_Serialize, Message, ReplyMode } from "../../lib/tauri/generated/bindings";
+import type { Message, ReplyMode } from "../../lib/tauri/generated/bindings";
 import type { ReplyTarget } from "../composer/context";
+import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 import { useShortcutActions } from "../shortcuts/hooks/use-shortcut-actions";
 import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
-import { FolderPicker } from "./folder-picker";
 import { useReaderLayers } from "./hooks/use-reader-layers";
 import { useSubjectScrolledAway } from "./hooks/use-subject-scrolled-away";
 import { ReaderHeader } from "./reader-header";
@@ -30,12 +30,9 @@ type ReaderProps = {
   emptyMessage: string;
   /** Why moving the conversation is disabled, if it is. */
   organizeUnavailable: string | undefined;
-  /** The account's own folders, for the folder picker. */
-  folders: Mailbox_Serialize[];
   /** A change to the selected message is being recorded. */
   organizing: boolean;
-  /** Creates a folder, resolving to an error message or null once it is created and moved to. */
-  createFolder: (name: string) => Promise<FolderCreation>;
+  createFolder: (name: string) => Promise<number>;
   /** Moves the conversation into the folder. */
   moveToFolder: (folder: FolderChoice) => Promise<boolean>;
   reply: (mode: ReplyMode) => void;
@@ -50,7 +47,6 @@ export function MessageReader({
   accountId,
   emptyMessage,
   organizeUnavailable,
-  folders,
   organizing,
   createFolder,
   moveToFolder,
@@ -59,6 +55,7 @@ export function MessageReader({
   stepping,
 }: ReaderProps) {
   const shortcuts = useShortcuts();
+  const { openPalettePage } = useUiPreferences();
   const threadId = pinnedReply?.threadId ?? message?.threadId;
   const subject = pinnedReply?.subject ?? message?.subject;
   const readerAccountId = pinnedReply?.accountId ?? accountId;
@@ -74,24 +71,52 @@ export function MessageReader({
   // The reply buttons act on the selection, so they wait until the conversation they act on is
   // the one on screen.
   const swapping = (layers.committed?.key ?? null) !== (selected?.key ?? null);
-  // The picker belongs to the conversation it was opened on, and closes when another is selected.
-  const selectionKey = selected?.key ?? null;
-  const [pickerFor, setPickerFor] = useState<string | null>(null);
-  const foldersOpen = pickerFor !== null && pickerFor === selectionKey;
-  const setFoldersOpen = (open: boolean) => setPickerFor(open ? selectionKey : null);
+  const selectionKey = message ? selected?.key : undefined;
+  const moveSelection = useRef<symbol | null>(null);
+  const attachReader = useCallback(
+    (reader: HTMLElement | null) => {
+      moveSelection.current = reader && selectionKey ? Symbol(selectionKey) : null;
+    },
+    [selectionKey],
+  );
+
+  function openMovePalette() {
+    const origin = moveSelection.current;
+    if (!origin) {
+      return;
+    }
+    const isCurrent = () => moveSelection.current === origin;
+    openPalettePage(
+      {
+        kind: "folderMove",
+        request: {
+          accountId,
+          isCurrent,
+          onCreate: (name) => createAndMoveFolder(name, createFolder, moveToFolder, isCurrent),
+          onMove: moveToFolder,
+        },
+      },
+      true,
+    );
+  }
+
   useShortcutActions([
     [
       "moveToFolder",
       {
-        run: () => setFoldersOpen(true),
-        unavailable: selected ? organizeUnavailable : "No message is selected.",
+        run: openMovePalette,
+        unavailable: !message
+          ? "No message is selected."
+          : organizing
+            ? "A message change is in progress."
+            : organizeUnavailable,
       },
     ],
   ]);
 
   return (
     // biome-ignore lint/a11y/noNoninteractiveTabindex: The reader is a programmatic keyboard focus destination for the reader shortcut.
-    <section className="reader" aria-label="Message reader" tabIndex={0}>
+    <section ref={attachReader} className="reader" aria-label="Message reader" tabIndex={0}>
       <div className="reader-drag-region" data-tauri-drag-region aria-hidden="true" />
       {layers.committed && (
         <ReaderHeader
@@ -189,15 +214,6 @@ export function MessageReader({
           <h2>No message open</h2>
           <p>{emptyMessage}</p>
         </div>
-      )}
-      {foldersOpen && message && (
-        <FolderPicker
-          folders={folders}
-          busy={organizing}
-          onMove={moveToFolder}
-          onCreate={createFolder}
-          onClose={() => setFoldersOpen(false)}
-        />
       )}
     </section>
   );

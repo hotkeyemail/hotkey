@@ -30,7 +30,7 @@ export type Shortcuts = {
   context: Context;
   notice: string;
   unavailable: (id: ActionId) => string | undefined;
-  register: (id: CommandId, action: Action) => () => void;
+  register: (id: ActionId, action: Action) => () => void;
   suggestionStore: SuggestionStore;
   runSuggestion: (id: string) => void;
 };

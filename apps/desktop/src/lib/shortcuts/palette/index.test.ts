@@ -116,6 +116,23 @@ describe("empty query", () => {
 });
 
 describe("typed query", () => {
+  test("folder workflows are searchable in mail and leave persisted shortcuts unchanged", () => {
+    const commands = [
+      ["new folder", "createFolder"],
+      ["new subfolder", "createSubfolder"],
+      ["rename folder", "renameFolder"],
+      ["delete folder", "deleteFolder"],
+    ] as const;
+    for (const [query, actionId] of commands) {
+      expect(rank("inbox", query)[0]).toBe(actionId);
+      expect(rank("settings", query)).not.toContain(actionId);
+      expect(actionCatalog.find((action) => action.id === actionId)).toMatchObject({
+        opensPalettePage: true,
+      });
+      expect(actionCatalog.find((action) => action.id === actionId)?.shortcut).toBeUndefined();
+    }
+  });
+
   test("account appearance is edited from Settings instead of command search", () => {
     for (const context of ["inbox", "list", "reader", "settings"] as const) {
       expect(rank(context, "change account icon")).toEqual([]);

@@ -251,14 +251,55 @@ export const catalog: Command[] = [
   composerFormatting("outdentListItem", "Outdent list item"),
 ];
 /** Desktop actions may be discoverable without entering the persisted shortcut schema. */
-export type ActionId = CommandId | "openDeveloperTools" | "checkForUpdates";
+export type FolderAction = "createSubfolder" | "renameFolder" | "deleteFolder";
+export type ActionId =
+  | CommandId
+  | FolderAction
+  | "createFolder"
+  | "openDeveloperTools"
+  | "checkForUpdates";
 export type PaletteAction = Omit<Command, "id"> & {
   id: ActionId;
   shortcut?: CommandId;
+  opensPalettePage?: boolean;
 };
 export const actionCatalog: PaletteAction[] = [
   { id: "checkForUpdates", title: "Check for updates", contexts: ["global"], repeat: false },
-  ...catalog.map((command) => ({ ...command, shortcut: command.id })),
+  ...catalog.map((command) => ({
+    ...command,
+    shortcut: command.id,
+    opensPalettePage: command.id === "moveToFolder",
+  })),
+  {
+    id: "createFolder",
+    title: "New folder",
+    aliases: ["create folder"],
+    contexts: ["inbox"],
+    repeat: false,
+    opensPalettePage: true,
+  },
+  {
+    id: "createSubfolder",
+    title: "New subfolder",
+    aliases: ["create subfolder"],
+    contexts: ["inbox"],
+    repeat: false,
+    opensPalettePage: true,
+  },
+  {
+    id: "renameFolder",
+    title: "Rename folder",
+    contexts: ["inbox"],
+    repeat: false,
+    opensPalettePage: true,
+  },
+  {
+    id: "deleteFolder",
+    title: "Delete folder",
+    contexts: ["inbox"],
+    repeat: false,
+    opensPalettePage: true,
+  },
   {
     id: "openDeveloperTools",
     title: "Open developer tools",
