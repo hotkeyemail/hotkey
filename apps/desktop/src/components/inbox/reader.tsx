@@ -1,4 +1,4 @@
-import { Button } from "@hotkey/ui";
+import { Button, Kbd } from "@hotkey/ui";
 import {
   ForwardIcon as Forward,
   InboxIcon,
@@ -133,6 +133,7 @@ export function MessageReader({
             >
               <Reply />
               Reply
+              {shortcuts.label("reply") && <Kbd>{shortcuts.label("reply")}</Kbd>}
             </Button>
             <Button
               variant="ghost"
@@ -142,6 +143,7 @@ export function MessageReader({
             >
               <ReplyAll />
               Reply all
+              {shortcuts.label("replyAll") && <Kbd>{shortcuts.label("replyAll")}</Kbd>}
             </Button>
             <Button
               variant="ghost"
@@ -151,6 +153,7 @@ export function MessageReader({
             >
               <Forward />
               Forward
+              {shortcuts.label("forward") && <Kbd>{shortcuts.label("forward")}</Kbd>}
             </Button>
           </footer>
         </>
