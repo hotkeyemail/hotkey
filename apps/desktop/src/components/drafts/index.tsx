@@ -1,8 +1,8 @@
 import { Button } from "@hotkey/ui";
-import { DraftIcon } from "@hotkey/ui/icons";
+import { DraftIcon, TrashIcon } from "@hotkey/ui/icons";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
-import { useRef, useState } from "react";
+import { type MouseEvent, useRef, useState } from "react";
 import { draftRecipients, draftsQuery, draftTitle } from "../../lib/drafts";
 import { describeError } from "../../lib/error";
 import { describeOutgoingError } from "../../lib/outgoing";
@@ -16,7 +16,6 @@ import { ComposerPanel } from "../composer/panel";
 import { messageTime } from "../inbox/presentation";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
-import { draftPaletteTarget } from "./helpers/palette-target";
 import { useDiscardDraft } from "./hooks/use-discard-draft";
 import { useDraftListNavigation } from "./hooks/use-draft-list-navigation";
 
@@ -50,12 +49,19 @@ function Drafts({ accountId }: { accountId: number }) {
   const discardDraft = useDiscardDraft();
   const sendDraft = useSendDraft();
   const shortcuts = useShortcuts();
-  const [focusedDraftId, setFocusedDraftId] = useState<string | null>(null);
   const pending = useRef(false);
-  const target = draftPaletteTarget(drafts, focusedDraftId, writingHere);
   const [error, setError] = useState("");
   const account = accounts.find((item) => item.id === accountId);
-  useDraftListNavigation();
+  const navigation = useDraftListNavigation(
+    drafts.map(({ id }) => id),
+    writingHere,
+    (ids) => {
+      void discardSelected(ids);
+    },
+  );
+  const bulk = navigation.selecting && navigation.selected.size > 1;
+  const actionId = navigation.selecting && !bulk ? [...navigation.selected][0] : navigation.cursor;
+  const target = drafts.find(({ id }) => id === actionId);
 
   async function open(draft: DraftSummary): Promise<string> {
     setError("");
@@ -101,21 +107,59 @@ function Drafts({ accountId }: { accountId: number }) {
     }
   }
 
+  async function discardSelected(ids: readonly string[]): Promise<string> {
+    if (pending.current) {
+      return "";
+    }
+    let failure = "";
+    for (const id of ids) {
+      const draft = drafts.find((entry) => entry.id === id);
+      if (draft) {
+        failure = await changeDraft(draft, "discard");
+        if (failure) {
+          break;
+        }
+      }
+    }
+    if (!failure) {
+      navigation.clear();
+    }
+    return failure;
+  }
+
   function registerDraftSuggestions(element: HTMLElement | null) {
     if (!element || !target) {
       return;
     }
     const evidence = draftTitle(target);
-    return shortcuts.suggestionStore.register([
-      {
-        id: `draft-open-${target.id}`,
-        title: "Open draft",
-        icon: "draft",
-        evidence,
-        confidence: 90,
-        keywords: ["edit draft", evidence],
-        run: () => open(target),
+    const openSuggestion = {
+      id: `draft-open-${target.id}`,
+      title: "Open draft",
+      icon: "draft" as const,
+      evidence,
+      confidence: 90,
+      keywords: ["edit draft", evidence],
+      run: () => {
+        navigation.clear();
+        return open(target);
       },
+    };
+    if (bulk) {
+      return shortcuts.suggestionStore.register([
+        openSuggestion,
+        {
+          id: "discard-selected-drafts",
+          title: "Discard selected drafts",
+          icon: "discard",
+          evidence: `${navigation.selected.size} drafts`,
+          confidence: 70,
+          keywords: ["delete drafts", "trash drafts"],
+          run: () => discardSelected([...navigation.selected]),
+        },
+      ]);
+    }
+    return shortcuts.suggestionStore.register([
+      openSuggestion,
       {
         id: `draft-send-${target.id}`,
         title: "Send draft",
@@ -140,13 +184,27 @@ function Drafts({ accountId }: { accountId: number }) {
   return (
     <main
       ref={registerDraftSuggestions}
+      onKeyDown={(event) => {
+        if (
+          event.key === "Escape" &&
+          !event.defaultPrevented &&
+          navigation.selecting &&
+          event.target instanceof HTMLElement &&
+          event.target.closest(".inbox-list")
+        ) {
+          event.preventDefault();
+          navigation.clear();
+        }
+      }}
       className={writing ? "workspace drafts-page drafts-writing" : "workspace drafts-page"}
     >
       <section className="mailbox" aria-label="Drafts">
         <header className="mailbox-heading" data-tauri-drag-region="deep">
           <div>
             <h1>Drafts</h1>
-            <span className="mailbox-count">{drafts.length}</span>
+            <span className="mailbox-count" aria-live="polite">
+              {navigation.selecting ? `${navigation.selected.size} selected` : drafts.length}
+            </span>
           </div>
           <p className="sr-only">{account?.label ?? "Your workspace"}</p>
         </header>
@@ -158,14 +216,24 @@ function Drafts({ accountId }: { accountId: number }) {
             <p>Messages you start writing and leave are kept here.</p>
           </div>
         ) : (
-          <ul className="inbox-list" aria-label="Drafts">
+          <ul ref={navigation.listRef} className="inbox-list" aria-label="Drafts">
             {drafts.map((draft) => (
               <DraftRow
                 key={draft.id}
                 draft={draft}
                 current={draft.id === writingHere}
-                focus={() => setFocusedDraftId(draft.id)}
-                open={() => void open(draft)}
+                cursor={draft.id === navigation.cursor}
+                selected={navigation.selecting ? navigation.selected.has(draft.id) : undefined}
+                focus={() => navigation.focus(draft.id)}
+                open={(event) => {
+                  if (navigation.choose(draft.id, event)) {
+                    void open(draft);
+                  } else {
+                    event.currentTarget.focus({ preventScroll: true });
+                  }
+                }}
+                discard={() => void changeDraft(draft, "discard")}
+                busy={discardDraft.isPending || sendDraft.isPending}
               />
             ))}
           </ul>
@@ -187,11 +255,15 @@ function Drafts({ accountId }: { accountId: number }) {
 type DraftRowProps = {
   draft: DraftSummary;
   current: boolean;
+  cursor: boolean;
+  selected: boolean | undefined;
   focus: () => void;
-  open: () => void;
+  open: (event: MouseEvent<HTMLButtonElement>) => void;
+  discard: () => void;
+  busy: boolean;
 };
 
-function DraftRow({ draft, current, focus, open }: DraftRowProps) {
+function DraftRow({ draft, current, cursor, selected, focus, open, discard, busy }: DraftRowProps) {
   const title = draftTitle(draft);
   const time = messageTime(draft.updatedAt, "short");
   return (
@@ -200,6 +272,15 @@ function DraftRow({ draft, current, focus, open }: DraftRowProps) {
         type="button"
         className="message-row"
         aria-current={current ? "true" : undefined}
+        aria-pressed={selected}
+        data-draft-id={draft.id}
+        data-cursor={cursor}
+        tabIndex={cursor ? 0 : -1}
+        onMouseDown={(event) => {
+          if (event.shiftKey || event.metaKey || event.ctrlKey) {
+            event.preventDefault();
+          }
+        }}
         onFocus={focus}
         onClick={open}
       >
@@ -211,6 +292,18 @@ function DraftRow({ draft, current, focus, open }: DraftRowProps) {
         {/* Rust reports whether the provider holds the draft; until it does, only this device does. */}
         <p>{draft.onProvider ? "Saved" : "Saved on this device"}</p>
       </button>
+      <Button
+        className="draft-discard"
+        variant="ghost"
+        size="icon-sm"
+        disabled={busy}
+        aria-label={`Discard draft: ${title}`}
+        title="Discard draft"
+        onClick={discard}
+        onFocus={focus}
+      >
+        <TrashIcon />
+      </Button>
     </li>
   );
 }

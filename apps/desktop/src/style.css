@@ -782,6 +782,21 @@
   .draft-row .message-row {
     width: 100%;
     border: 0;
+    padding-inline-end: 44px;
+  }
+  .draft-row .message-row[aria-pressed="true"] {
+    background: var(--muted);
+    box-shadow: inset 2px 0 var(--ring);
+  }
+  .draft-discard {
+    position: absolute;
+    inset-inline-end: 9px;
+    inset-block-end: 7px;
+    color: var(--muted-text);
+  }
+  .draft-discard:is(:hover, :focus-visible) {
+    background: color-mix(in oklch, var(--destructive) 12%, transparent);
+    color: var(--destructive);
   }
   .reader {
     position: relative;

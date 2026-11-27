@@ -131,7 +131,9 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
   }
   const unavailable = (id: ActionId) => {
     const entry = actionCatalog.find((command) => command.id === id) ?? missingValue();
-    const executionContext = composing ? "compose" : context;
+    const draftListAction =
+      location.pathname === "/drafts" && context === "list" && applicable(entry, "list");
+    const executionContext = composing && !draftListAction ? "compose" : context;
     if (
       !applicable(entry, executionContext) ||
       (id === "commands" && composing && location.pathname !== "/drafts")
@@ -460,6 +462,9 @@ function keyboardContext(
 ): Context {
   if (overlay || target?.closest("dialog[open]")) {
     return "modal";
+  }
+  if (pathname === "/drafts" && target?.closest(".inbox-list")) {
+    return "list";
   }
   if (composing) {
     return "compose";

@@ -158,7 +158,8 @@ export function CommandMenu() {
     unavailable: shortcuts.unavailable,
     offered: (action) =>
       (debugBuild || action.id !== "openDeveloperTools") &&
-      (action.id !== "send" || !suggestions.some(({ icon }) => icon === "send")) &&
+      (action.id !== "send" || !suggestions.some(({ icon }) => icon === "draft")) &&
+      (action.id !== "trash" || !suggestions.some(({ icon }) => icon === "discard")) &&
       (accountNumberOf(action.id as CommandId) === undefined || action.id in accountTitles),
   });
   return (

@@ -3095,10 +3095,10 @@ the workspace, not a modal.
   the draft list. Reopened drafts and messages taken back from sending open the same way.
   When Drafts was opened for a message from another screen, closing, sending or
   discarding in the composer returns there. Choosing a draft from the list ends that.
-  On Drafts, the command palette
-  offers open, send and discard for the focused draft, then the open draft or the
-  first row as a fallback. Opening is the default suggestion. Sending uses the
-  normal outbox and undo window.
+  Drafts reuses Inbox navigation and selection gestures. A row's trash button
+  discards that row, and the trash shortcut and command palette can discard a
+  selection. The palette suggests opening first. Send applies to one draft
+  and uses the normal outbox and undo window.
 - **Answering.** Reply, reply-all and forward put the composer in the message list's
   place, keep the original in the reader and respect the current sidebar visibility.
   The list keeps its position.
@@ -3106,5 +3106,6 @@ the workspace, not a modal.
   beside the reply cannot change.
 - **Leaving.** Esc dismisses an open menu first, then saves and closes the composer.
   Navigating elsewhere keeps the message, which Drafts then shows. While the composer
-  is on screen, shortcuts resolve in the compose context; while it is not, mail
-  shortcuts work as usual. Compose saves the open message and starts a blank one.
+  is on screen, the editor uses the compose shortcut context and the focused
+  draft list uses the list context. Outside the composer, mail shortcuts work
+  as usual. Compose saves the open message and starts a blank one.
