@@ -2,7 +2,7 @@ import { Button, Command, CommandInput, CommandItem, CommandList } from "@hotkey
 import { FolderAddIcon, FolderIcon } from "@hotkey/ui/icons";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import type { FolderChoice } from "../../lib/folder-actions";
+import { type FolderChoice, MOVE_SELECTION_CHANGED } from "../../lib/folder-actions";
 import { pickerFolders } from "../../lib/folders";
 import { searchBy } from "../../lib/fuzzy";
 import { mailboxesQuery } from "../../lib/mailboxes";
@@ -19,7 +19,7 @@ type MoveFolderStepsProps = {
 
 export function MoveFolderSteps({ page, back, finish, runTask }: MoveFolderStepsProps) {
   const { openPalettePage } = useUiPreferences();
-  const { accountId, onMove, onCreate } = page.request;
+  const { accountId, isCurrent, onMove, onCreate } = page.request;
   const mailboxes = useQuery(mailboxesQuery(accountId));
   const [query, setQuery] = useState("");
   const [pending, setPending] = useState(false);
@@ -33,6 +33,10 @@ export function MoveFolderSteps({ page, back, finish, runTask }: MoveFolderSteps
   const folders = searchBy(visibleFolders, query, (folder) => folder.name);
 
   function move(folder: FolderChoice) {
+    if (!isCurrent()) {
+      setError(MOVE_SELECTION_CHANGED);
+      return;
+    }
     void runTask(async () => {
       setPending(true);
       setError(null);
@@ -78,7 +82,7 @@ export function MoveFolderSteps({ page, back, finish, runTask }: MoveFolderSteps
           } else if (result.folder) {
             setCreated(result.folder);
             page.onCreated(result.folder);
-            setError("The folder was created. The conversation could not be moved.");
+            setError(result.error);
           } else {
             return result.error;
           }

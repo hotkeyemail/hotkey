@@ -5,8 +5,8 @@ import {
   ReplyIcon as Reply,
   ReplyAllIcon as ReplyAll,
 } from "@hotkey/ui/icons";
-import { useMemo } from "react";
-import type { FolderChoice, FolderCreation } from "../../lib/folder-actions";
+import { useCallback, useMemo, useRef } from "react";
+import { createAndMoveFolder, type FolderChoice } from "../../lib/folder-actions";
 import { type ReaderTarget, readerTarget } from "../../lib/reader-swap";
 import type { Message, ReplyMode } from "../../lib/tauri/generated/bindings";
 import type { ReplyTarget } from "../composer/context";
@@ -32,8 +32,7 @@ type ReaderProps = {
   organizeUnavailable: string | undefined;
   /** A change to the selected message is being recorded. */
   organizing: boolean;
-  /** Creates a folder, resolving to an error message or null once it is created and moved to. */
-  createFolder: (name: string) => Promise<FolderCreation>;
+  createFolder: (name: string) => Promise<number>;
   /** Moves the conversation into the folder. */
   moveToFolder: (folder: FolderChoice) => Promise<boolean>;
   reply: (mode: ReplyMode) => void;
@@ -72,18 +71,40 @@ export function MessageReader({
   // The reply buttons act on the selection, so they wait until the conversation they act on is
   // the one on screen.
   const swapping = (layers.committed?.key ?? null) !== (selected?.key ?? null);
+  const selectionKey = selected?.key;
+  const activeSelection = useRef<{ key: string } | null>(null);
+  const attachReader = useCallback(
+    (reader: HTMLElement | null) => {
+      activeSelection.current = reader && selectionKey ? { key: selectionKey } : null;
+    },
+    [selectionKey],
+  );
+
+  function openMovePalette() {
+    const origin = activeSelection.current;
+    if (!origin) {
+      return;
+    }
+    const isCurrent = () => activeSelection.current === origin;
+    openPalettePage(
+      {
+        kind: "folderMove",
+        request: {
+          accountId,
+          isCurrent,
+          onCreate: (name) => createAndMoveFolder(name, createFolder, moveToFolder, isCurrent),
+          onMove: moveToFolder,
+        },
+      },
+      true,
+    );
+  }
+
   useShortcutActions([
     [
       "moveToFolder",
       {
-        run: () =>
-          openPalettePage(
-            {
-              kind: "folderMove",
-              request: { accountId, onCreate: createFolder, onMove: moveToFolder },
-            },
-            true,
-          ),
+        run: openMovePalette,
         unavailable: !message
           ? "No message is selected."
           : organizing
@@ -95,7 +116,7 @@ export function MessageReader({
 
   return (
     // biome-ignore lint/a11y/noNoninteractiveTabindex: The reader is a programmatic keyboard focus destination for the reader shortcut.
-    <section className="reader" aria-label="Message reader" tabIndex={0}>
+    <section ref={attachReader} className="reader" aria-label="Message reader" tabIndex={0}>
       <div className="reader-drag-region" data-tauri-drag-region aria-hidden="true" />
       {layers.committed && (
         <ReaderHeader

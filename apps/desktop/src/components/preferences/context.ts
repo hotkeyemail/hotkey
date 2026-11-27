@@ -13,6 +13,7 @@ export type Overlay = "commands" | "shortcuts" | "connect" | null;
 export type FolderDestination = { account: Account; node: FolderNode };
 type MoveRequest = {
   accountId: number;
+  isCurrent: () => boolean;
   onMove: (folder: FolderChoice) => Promise<boolean>;
   onCreate: (name: string) => Promise<FolderCreation>;
 };

@@ -200,6 +200,7 @@ test("creating a folder waits for the move and retains its ID after a refused mo
     " Receipts ",
     async () => 42,
     async () => move,
+    () => true,
   ).then((result) => {
     settled = true;
     return result;
@@ -218,4 +219,24 @@ test("a bracketed part, which the sidebar would hide, is refused before creating
   expect(folderNameProblem(" [Archive] ")).toBeDefined();
   expect(folderNameProblem("Clients/2026")).toBeUndefined();
   expect(folderNameProblem("Notes [draft")).toBeUndefined();
+});
+
+test("selection changes during creation keep the new folder without moving the old conversation", async () => {
+  const { createAndMoveFolder, MOVE_SELECTION_CHANGED } = await import("./index");
+  let current = true;
+  const move = mock(async () => true);
+  const result = await createAndMoveFolder(
+    "Receipts",
+    async () => {
+      current = false;
+      return 42;
+    },
+    move,
+    () => current,
+  );
+  expect(move).not.toHaveBeenCalled();
+  expect(result).toEqual({
+    folder: { id: 42, name: "Receipts" },
+    error: `Created Receipts. ${MOVE_SELECTION_CHANGED}`,
+  });
 });

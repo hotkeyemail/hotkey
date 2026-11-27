@@ -141,17 +141,26 @@ export function deleteFolderTreeMutation(
 export type FolderChoice = { id: number; name: string };
 export type FolderCreation = { folder: FolderChoice | null; error: string | null };
 
+export const MOVE_SELECTION_CHANGED = "The conversation selection changed. Reopen Move to folder.";
+
 /** Retains a created folder for retry if the subsequent conversation move is refused. */
 export async function createAndMoveFolder(
   name: string,
   create: (name: string) => Promise<number>,
   move: (folder: FolderChoice) => Promise<boolean>,
+  isCurrent: () => boolean,
 ): Promise<FolderCreation> {
+  if (!isCurrent()) {
+    return { folder: null, error: MOVE_SELECTION_CHANGED };
+  }
   let folder: FolderChoice;
   try {
     folder = { id: await create(name), name: name.trim() };
   } catch (error) {
     return { folder: null, error: describeError(error) };
+  }
+  if (!isCurrent()) {
+    return { folder, error: `Created ${folder.name}. ${MOVE_SELECTION_CHANGED}` };
   }
   try {
     if (await move(folder)) {
@@ -162,6 +171,6 @@ export async function createAndMoveFolder(
   }
   return {
     folder,
-    error: `Created ${folder.name}, but the conversation could not be moved. Select the folder to try again.`,
+    error: `Created ${folder.name}, but the conversation could not be moved. Retry the move.`,
   };
 }

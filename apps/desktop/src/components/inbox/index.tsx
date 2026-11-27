@@ -25,7 +25,6 @@ import {
   unifiedScope,
 } from "../../lib/conversations";
 import { describeCommandError, describeError } from "../../lib/error";
-import { createAndMoveFolder } from "../../lib/folder-actions";
 import { categoryTitles, type FolderCategory, starColorOf, starColors } from "../../lib/folders";
 import {
   afterFocus,
@@ -922,15 +921,8 @@ function Inbox({
       starred ? "Starred" : "Removed the star",
     );
   };
-  // Creates a folder in the open message's account and moves the message into it, so the
-  // person's intent ("a new folder for this one") takes one step. A refused move keeps
-  // the created folder available in the picker for another attempt.
   const createFolderFor = (name: string) =>
-    createAndMoveFolder(
-      name,
-      (folderName) => createFolder.mutateAsync({ accountId: selectedAccountId, name: folderName }),
-      moveToFolder,
-    );
+    createFolder.mutateAsync({ accountId: selectedAccountId, name });
   function moveToFolder(folder: Pick<Mailbox_Serialize, "id" | "name">): Promise<boolean> {
     return organizeSelected(
       { kind: "moveToMailbox", mailboxId: folder.id },
