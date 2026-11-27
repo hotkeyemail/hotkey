@@ -24,6 +24,7 @@ import {
   ControlsContext,
   StateContext,
 } from "./context";
+import { ComposerImageRead } from "./helpers/image-read";
 import { viewSignature } from "./helpers/placement";
 import { useTakeBack } from "./hooks/use-take-back";
 
@@ -77,6 +78,18 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
 
   // The saver is the buffer's owner; `composer` is what React renders of it.
   const saverRef = useRef<DraftSaver | null>(null);
+  const [imageRead] = useState(() => new ComposerImageRead());
+  const flushDraft = useMemo(
+    () => async () => {
+      const saver = saverRef.current;
+      const saved = await imageRead.flush(
+        saver?.snapshot().key,
+        async () => (await saver?.flush()) ?? true,
+      );
+      return saved && saverRef.current === saver;
+    },
+    [imageRead],
+  );
   // The controls are created once; this keeps them reading the latest viewed account.
   const latestViewedAccount = useRef(viewedAccountId);
   latestViewedAccount.current = viewedAccountId;
@@ -90,11 +103,11 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
         if (!(await waitForMutations(queryClient))) {
           return false;
         }
-        return (await saverRef.current?.flush()) ?? true;
+        return flushDraft();
       }),
-    [queryClient],
+    [queryClient, flushDraft],
   );
-  useEffect(() => observeQuitRequests(async () => (await saverRef.current?.flush()) ?? true), []);
+  useEffect(() => observeQuitRequests(flushDraft), [flushDraft]);
 
   const { setOverlay } = ui;
   const { mutateAsync: takeBack } = takeBackMessage;
@@ -167,7 +180,10 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
 
     /** Saves the message on screen. Resolves with an explanation if it could not be saved. */
     async function saveCurrent(): Promise<string | null> {
-      const settled = (await saverRef.current?.flush()) ?? true;
+      const settled = await flushDraft();
+      if (imageRead.pending(saverRef.current?.snapshot().key)) {
+        return "Wait for the images to finish loading.";
+      }
       return settled ? null : COMPOSER_UNSAVED_MESSAGE;
     }
 
@@ -200,7 +216,16 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
     }
 
     return {
+      setImageReadPending(key, pending) {
+        if (saverRef.current?.snapshot().key === key) {
+          imageRead.set(key, pending);
+        }
+      },
+
       startNewMessage() {
+        if (imageRead.pending(saverRef.current?.snapshot().key)) {
+          return;
+        }
         const accountId = latestViewedAccount.current;
         if (accountId === null) {
           // Nothing can be sent without an account.
@@ -214,6 +239,9 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
           return;
         }
         void saveCurrent().then((unsaved) => {
+          if (saverRef.current !== open || imageRead.pending(open.snapshot().key)) {
+            return;
+          }
           if (unsaved === null) {
             install(blank);
           } else {
@@ -342,7 +370,16 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
         });
       },
     };
-  }, [queryClient, navigate, router, setOverlay, takeBack, discardDraftById]);
+  }, [
+    queryClient,
+    navigate,
+    router,
+    setOverlay,
+    takeBack,
+    discardDraftById,
+    imageRead,
+    flushDraft,
+  ]);
 
   const state = useMemo(() => ({ composer, reply }), [composer, reply]);
   return (

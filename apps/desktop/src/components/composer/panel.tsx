@@ -49,6 +49,7 @@ function Composer({ composer, answering }: { composer: ComposerSnapshot; answeri
   function setImageReadPending(pending: boolean) {
     imageReadPending.current = pending;
     setReadingImages(pending);
+    controls.setImageReadPending(composer.key, pending);
   }
   const [discarding, setDiscarding] = useState(false);
   const [changingSender, setChangingSender] = useState(false);
@@ -183,6 +184,11 @@ function Composer({ composer, answering }: { composer: ComposerSnapshot; answeri
           <Kbd>Esc</Kbd>
         </Button>
       </header>
+      {readingImages && (
+        <p role="status" className="sr-only">
+          Images are loading.
+        </p>
+      )}
       <fieldset
         className="compose-fields"
         onBlur={() => {

@@ -31,6 +31,7 @@ export type ComposerState = {
  * or `null` when the composer is now open.
  */
 export type ComposerControls = {
+  setImageReadPending: (key: number, pending: boolean) => void;
   /** Opens the composer on the message being written, or a blank one for the viewed account. */
   startNewMessage: () => void;
   /** Opens a new message from the viewed account with these fields filled in. */
