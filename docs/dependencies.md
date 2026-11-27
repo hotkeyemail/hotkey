@@ -1,0 +1,19 @@
+# Dependencies
+
+This index summarizes approved and proposed direct dependencies. The current manifests and lockfiles show the installed graph. Approval covers only the stated version, features and component; upgrades or scope changes need explicit approval. The decision record and owning design document hold rationale and implementation status.
+
+| Category | Dependencies | Status |
+| --- | --- | --- |
+| Desktop foundation | Tauri 2, React 19, Base UI, TanStack Router, Tailwind, Specta | Approved and adopted |
+| Accounts | keyring, ureq, open, zeroize | Approved and adopted |
+| Engine and content | SQLx, sha2, flate2, ammonia, mail-parser | Approved and adopted where listed |
+| Desktop integration | objc2, objc2-app-kit, Tauri notification and autostart plugins | Approved |
+| UI and editing | TanStack Query, CodeMirror 6, shadcn components, clipboard integration | Approved |
+| Services | axum, reqwest, image, moka, semver | Approved for the relevant service |
+| IMAP/SMTP provider | async-imap, lettre, tokio-native-tls | Proposed; approval status is recorded in the decision record |
+| Local IMAP test server | Stalwart 1.2.0 | Approved opt-in tool; not linked into the application |
+| On-device extraction | model runtime and tokenizer candidates | Proposal only |
+
+Review the owning design before changing a dependency. Record new approvals here and in
+the decision record, including exact versions, source, license, maintenance, security,
+setup and runtime costs, transitive risks, alternatives and verification.

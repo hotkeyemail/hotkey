@@ -118,7 +118,7 @@ backup/recovery, signing continuity and native update behavior before distributi
 The approved endpoint is
 `https://update.hotkey.email/v1/{channel}/{target}/{arch}/{current_version}`:
 204 or Tauri `{version, notes, pub_date, url, signature}`. **Contract mismatch:**
-current `docs/update-server.md` and `apps/updater/README.md` still specify
+current `docs/services/updater.md` and `apps/updater/README.md` still specify
 `updates.hotkey.email`, nightly suffixes, paid notarization, separate channel keys
 and stable rebuilds. Server ownership must reconcile these before integration.
 This thread does not modify server implementation or promise private asset access.

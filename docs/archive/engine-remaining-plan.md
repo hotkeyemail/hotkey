@@ -19,7 +19,7 @@ Implemented after the storage merge:
   deduplication stays with IMAP.
 - Unified conversation pages for any role in the engine. The desktop still exposes
   unified Inbox and single-account search.
-- [Provider contract and synthetic recovery evidence](../provider-adapter-contract.md),
+- [Provider contract and synthetic recovery evidence](../engine/provider-contract.md),
   including repeated restart/late Sent visibility and revoked-credential plus
   expired-history recovery. Daily use is not established by automated tests.
 
@@ -48,7 +48,7 @@ storage gate was not re-run after the Phase 2 and conversation changes.
 | Step | Work | Gate before it starts |
 | --- | --- | --- |
 | 1. Live proof | Run the opt-in Gmail tests; one timed first sync on the maintainer's account; record the enforced per-user quota; re-run the 100,000-message gate with conversations and search; tune the budget from the result | A Gmail test account and your time. No code needed first. |
-| 2. Approvals | Decide `sha2` and `flate2` ([storage proposal](../dependency-approvals.md#engine-storage-and-html-sanitization-proposals)), `ammonia` ([sanitizer proposal](../dependency-approvals.md#engine-storage-and-html-sanitization-proposals)), and acknowledge tokio `test-util` | Your decision. Steps 4 to 6 wait on these. |
+| 2. Approvals | Decide `sha2` and `flate2` ([storage proposal](../dependencies.md#engine-storage-and-html-sanitization-proposals)), `ammonia` ([sanitizer proposal](../dependencies.md#engine-storage-and-html-sanitization-proposals)), and acknowledge tokio `test-util` | Your decision. Steps 4 to 6 wait on these. |
 | 3. Lifecycle and conflicts (W3) | **Done 2026-11-19** (fakes only; see [decisions](../decisions.md#w3-conflict-rules-notification-channels-and-suspension--2026-11-19)): pure conflict rules with table-driven tests; suspend and resume workers; notification-channel health monitor with polling fallback | Step 1 may adjust the scheduler first. |
 | 4. Storage and attachments (W4, W7) | Compressed raw MIME and `raw_partial`; attachment metadata migration; content-addressed file store (temp, fsync, rename, orphan sweep, pinning, LRU eviction); on-demand and offline fetch; draft attachments; index-rebuild progress and failed-migration events | Step 2 approvals. Extend the killed-process and full-disk gate tests to cover attachments. **Done 2026-11-19** for the engine, the desktop transport and a minimal interface; see [the decision](../decisions.md#storage-completion-and-attachments-w4-w7-engine-side--2026-11-19). Left: re-run the 100,000-message gate with raw copies, live Gmail checks, and an interface for the rebuild and for a failed migration. |
 | 5. Reading and search (W5) | HTML sanitization with remote content blocked by default; search filters (sender, recipient, date, mailbox, attachment) with paging; engine threading from `References`/`In-Reply-To`; remove a label locally when deleted elsewhere; persisted last-viewed account | Sanitizer approval; attachments for the attachment filter. |

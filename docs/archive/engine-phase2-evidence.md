@@ -85,7 +85,7 @@ What the acceptance tests establish:
   for this change.
 - **No IMAP cost model** exists; the budget is reusable but only Gmail uses it.
 - **The tokio `test-util` feature is enabled in two dev-dependencies**; no new package.
-  It is recorded in [dependency-approvals.md](../dependency-approvals.md) for acknowledgement.
+  It is recorded in [dependencies.md](../dependencies.md) for acknowledgement.
 - Native keyboard, VoiceOver, IME and HTML isolation were not checked by any of this.
 
 ## Boundaries

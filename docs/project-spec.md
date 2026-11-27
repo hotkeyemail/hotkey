@@ -54,10 +54,10 @@ Deferred: calendars, shared inboxes, send-later, public extensions, plugin marke
 These are responsibilities, not a fixed crate layout or finalized API.
 
 1. Rust engine: accounts, messages, threads, mailbox operations, and capability-aware application commands. No dependency on the UI framework.
-2. Persistence and search: durable local state, attachment cache, index, migrations, and pending operations. Per-account SQLite databases and FTS5 are in use. See the [storage gate results](storage.md#storage-gate-results--2026-11-18) for measured limits. Attachment storage remains planned.
+2. Persistence and search: durable local state, attachment cache, index, migrations, and pending operations. Per-account SQLite databases and FTS5 are in use. See the [storage gate results](engine/storage.md#storage-gate-results--2026-11-18) for measured limits. Attachment storage remains planned.
 3. Synchronization: incremental fetching, progressive backfill, retry policy, reconciliation, and observable progress.
 4. Provider adapters: provider-specific authentication, identifiers, mailbox semantics, and capabilities. Order: Gmail, generic IMAP/SMTP, Outlook. Do not force every provider into identical semantics.
-5. Desktop interface: keyboard workflow, rendering, composing, accessibility, and platform integration. Tauri is selected for production under the [approved scaffold scope](dependency-approvals.md#production-scaffold-proposal). Production interaction, isolation, accessibility and performance acceptance remain open.
+5. Desktop interface: keyboard workflow, rendering, composing, accessibility, and platform integration. Tauri is selected for production under the [approved scaffold scope](dependencies.md#production-scaffold-proposal). Production interaction, isolation, accessibility and performance acceptance remain open.
 
 Use the second adapter to validate the shared engine rather than designing speculative abstractions for every protocol up front.
 
@@ -65,7 +65,7 @@ The engine is command-driven: keyboard shortcuts, menus and other UI controls
 invoke the same typed application commands, applied locally and queued durably for
 the provider. Synchronization uses opaque per-scope cursors; change notifications
 are hints with fallback to polling, including an optional open-source Gmail relay.
-See the [email engine design](email-engine.md).
+See the [email engine design](engine/README.md).
 
 ## Privacy and security defaults
 

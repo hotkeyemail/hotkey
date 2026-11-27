@@ -45,7 +45,7 @@ This is not production acceptance. The [roadmap](../roadmap.md) remains the stat
 - Opt-in synthetic metadata benchmark: passed; Gmail Clippy passed.
 - 100,050-message / 33,351-thread query, coverage, database and FTS integrity checks:
   passed using the preserved synthetic gate database. The query-plan fix and final
-  timings are in [storage design](../storage.md#phase-1-conversation-query-measurement--2026-11-19).
+  timings are in [storage design](../engine/storage.md#phase-1-conversation-query-measurement--2026-11-19).
   The initial measurement assertion confused messages with threads; that harness
   assertion is fixed. A 62-message smoke run passed. The subsequent full import
   completed, but slow query sampling was stopped to fix its plan and re-measure

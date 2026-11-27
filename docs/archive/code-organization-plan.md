@@ -181,7 +181,7 @@ Do not duplicate the entire browser resolver in Rust.
 
 **Dependency checkpoint (resolved):** at audit time desktop Rust had no direct
 `serde_json` dependency. The user subsequently approved exact serde_json 1.0.154
-and Tailwind Vite 4.3.5 through the [concrete proposal](../dependency-approvals.md#refactor-dependency-proposal).
+and Tailwind Vite 4.3.5 through the [concrete proposal](../dependencies.md#refactor-dependency-proposal).
 Both are now adopted. Future dependency changes retain the approval policy;
 framework reexports must not be used to evade it.
 
@@ -243,7 +243,7 @@ work or add dependencies, speculative crates, providers or generalized interface
 
 The user approved the layout, state ownership and implementation sequence,
 including Rust-owned temporary stars/composer state. The user separately approved
-the exact dependencies in [the dependency proposal](../dependency-approvals.md#refactor-dependency-proposal).
+the exact dependencies in [the dependency proposal](../dependencies.md#refactor-dependency-proposal).
 Production persistence remains a separate design and dependency gate.
 
 ## Checks performed for this planning change

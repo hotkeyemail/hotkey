@@ -1,9 +1,9 @@
 # Glyphs design
 
 Status: design for review, 2026-11-20. It records the decisions in
-[the decision record](decisions.md#glyphs-the-sender-icon-server--2026-11-20) and
+[the decision record](../decisions.md#glyphs-the-sender-icon-server--2026-11-20) and
 specifies `apps/glyphs`. The dependencies it uses are in
-[the dependency proposal](dependency-approvals.md#glyphs-sender-icon-server--2026-11-20), approved on 2026-11-21.
+[the dependency proposal](../dependencies.md#glyphs-sender-icon-server--2026-11-20), approved on 2026-11-21.
 Nothing here is deployed or hosted; a provider, host and domain are open.
 
 ## Purpose and scope
@@ -12,13 +12,13 @@ Glyphs is a small, public, open-source server that turns a sender's domain into 
 128×128 PNG logo for the message list and reader, so the desktop can replace the
 monogram avatar without contacting any sender and without telling a third party
 anything but a domain. It follows the removal of the Google favicon lookup (see
-[2026-11-18](decisions.md#sender-icons--2026-11-18) and the
-[2026-11-19 removal](decisions.md#structured-senders-snippets-and-the-reader--2026-11-19)).
+[2026-11-18](../decisions.md#sender-icons--2026-11-18) and the
+[2026-11-19 removal](../decisions.md#structured-senders-snippets-and-the-reader--2026-11-19)).
 
 This design covers the **server** only. The desktop client (a Rust fetcher, a cache,
 the Privacy toggle, the avatar UI and the CSP or IPC path) are separate work that
 needs its own decisions. A server that is useless without a hosted account would
-break the [local-ownership principle](project-spec.md#principles), so Glyphs is
+break the [local-ownership principle](../project-spec.md#principles), so Glyphs is
 runnable locally with no credentials and the client's base URL is configurable.
 
 ## Decisions
@@ -190,7 +190,7 @@ check on a specific message. v1 does neither:
   logo. This design first made the client responsible for showing an icon only for a message
   that passed authentication; the user dropped that on 2026-11-22 because the DMARC
   enforcement requirement above already limits it (see
-  [the decision](decisions.md#sender-logos-in-the-desktop-client--2026-11-21)).
+  [the decision](../decisions.md#sender-logos-in-the-desktop-client--2026-11-21)).
 - A VMC/CMC check is a later upgrade and does not change the API.
 
 ## Caching and failure
@@ -266,7 +266,7 @@ The server speaks plain HTTP and expects TLS at the proxy.
   onboarding disclosure that says a sender's domain is sent to a Hotkey-operated service.
   The user chose convenience over the strictest default; remote message images are
   already on by default under the
-  [2026-11-19 decision](decisions.md#next-desktop-features-and-remote-content-defaults--2026-11-19).
+  [2026-11-19 decision](../decisions.md#next-desktop-features-and-remote-content-defaults--2026-11-19).
   That toggle belongs to the client work.
 - The client is asked to send no `Referer`, and requests carry no cookies or identity.
 
@@ -339,7 +339,7 @@ secret in the repository:
 | Fetch and DNS timeouts | 3 s connect, 5 s total, 3 s DNS |
 
 Every setting is a `GLYPHS_*` environment variable with a matching `--flag`; see the
-[app README](../apps/glyphs/README.md).
+[app README](../../apps/glyphs/README.md).
 
 ## Modules and seams
 
@@ -405,10 +405,10 @@ Root `bun run verify` and `bun run test` cover the crate once it is in the works
   `glyphs.hotkey.email`) need their own approval, like the relay's.
 - ~~The desktop client, its Privacy toggle and onboarding disclosure, and where the
   client fetches from.~~ Decided and built on 2026-11-21; see
-  [the decision](decisions.md#sender-logos-in-the-desktop-client--2026-11-21).
+  [the decision](../decisions.md#sender-logos-in-the-desktop-client--2026-11-21).
 - VMC/CMC verification, SVG site icons and a persisted cache, if measurement shows a
   need.
 - Gravatar: it hashes the **full address**, so a third party would learn a per-person
   identifier and not only a company domain. That breaks the domain-only privacy story
   above and needs its own decision, its own setting and probably a different path from
-  this server. Parked in the [roadmap](roadmap.md).
+  this server. Parked in the [roadmap](../roadmap.md).

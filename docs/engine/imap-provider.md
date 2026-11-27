@@ -1,9 +1,9 @@
 # IMAP/SMTP adapter plan
 
 Status: **planned 2026-11-24.** Nothing is implemented. The decision and its rationale
-are in the [decision record](decisions.md#imapsmtp-ships-in-the-first-release--2026-11-24);
-dependencies wait on [their proposals](dependency-approvals.md#imapsmtp-adapter--2026-11-24). The behavioral authority
-stays [the provider contract](provider-adapter-contract.md), to be revised from this
+are in the [decision record](../decisions.md#imapsmtp-ships-in-the-first-release--2026-11-24);
+dependencies wait on [their proposals](../dependencies.md#imapsmtp-adapter--2026-11-24). The behavioral authority
+stays [the provider contract](provider-contract.md), to be revised from this
 adapter, not before.
 
 ## Shape

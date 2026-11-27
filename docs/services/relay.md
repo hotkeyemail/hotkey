@@ -2,8 +2,8 @@
 
 Status: implementation design for review, 2026-11-18, with the cost and operation
 research from the same date consolidated here. The accepted baseline is
-[the email engine design](email-engine.md#change-notifications-and-the-gmail-relay)
-and the M3 milestone in [the roadmap](roadmap.md#m3--reliability-the-relay-and-the-first-release).
+[the email engine design](../engine/README.md#change-notifications-and-the-gmail-relay)
+and the M3 milestone in [the roadmap](../roadmap.md#m3--reliability-the-relay-and-the-first-release).
 A small VPS or similar host is the intended deployment direction; no provider,
 dependency, Google Cloud billing account, or change from pull to push is approved
 by this document.
@@ -406,7 +406,7 @@ adds that quota increases will require billing to be enabled. No prices had been
 published as of 2026-11-18.
 
 Rough per-user daily usage, computed from the
-[design's](email-engine.md#channel-selection-and-fallback) polling defaults:
+[design's](../engine/README.md#channel-selection-and-fallback) polling defaults:
 
 | Pattern | Units per user per day | Users before the 80M threshold |
 | --- | --- | --- |
@@ -587,7 +587,7 @@ region, and StreamingPull allows 24k–72k open streams per region
 - **Principles.** The runtime (`workerd`, Apache-2.0) and Wrangler are open
   source and run locally. The production platform, however, is a proprietary
   service that self-hosters could only reproduce with `workerd`. The relay is
-  optional, so the "required service" rule in the [specification](project-spec.md)
+  optional, so the "required service" rule in the [specification](../project-spec.md)
   is not strictly triggered. Even so, this conflicts with the design's
   `apps/relay` (Rust, runnable locally) as normally understood. It would be a
   new service and need approval.

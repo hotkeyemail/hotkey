@@ -1,58 +1,34 @@
 # Documentation
 
-Start with the specification and the roadmap. Decisions are recorded once in the
-decision record, and the roadmap is the status index: when an older plan disagrees
-with it, the roadmap and the latest decision win.
+Start with the specification and roadmap. The decision record is authoritative for
+accepted direction; the roadmap tracks current status. Historical plans live in the archive.
 
 ## Product and delivery
 
-- [Project specification](project-spec.md) — product scope, principles, architecture
-  boundaries, privacy defaults and performance targets.
-- [Milestones and backlog](roadmap.md) — the status index, from M0 acceptance to the
-  deferred work.
-- [Decision record](decisions.md) — every accepted and provisional decision, with
-  its rationale and date.
-- [Development](development.md) — toolchain, commands, verification, generated files
-  and the native checks performed.
-- [Releasing](releasing.md) — version bumps, changelog, preview and publication.
+- [Project specification](project-spec.md) — scope, principles and architecture boundaries.
+- [Roadmap](roadmap.md) — milestones and current work status.
+- [Decisions](decisions.md) — accepted choices and open questions.
+- [Development](development.md) — setup, checks and generated files.
+- [Releasing](releasing.md) — versioning and publication.
+- [Dependencies](dependencies.md) — concise dependency index and approval guidance.
 
-## Architecture and design
+## Engine and providers
 
-- [Email engine design](email-engine.md) — the framework-independent engine:
-  domain model, commands, synchronization, sending, drafts, storage and signals.
-- [Provider adapter contract](provider-adapter-contract.md) — the behavioral
-  obligations every provider adapter implements, and its automated evidence.
-- [Storage design](storage.md) — the local SQLite direction, the measurement
-  gate and its results.
-- [Account foundation](account-foundation.md) — account lifecycle, authentication,
-  status and the approved storage and credential dependencies.
-- [Shortcut system](shortcut-system.md) — shortcut resolution, editing, presets and
-  the desktop settings contract.
-- [Glyphs design](glyphs.md) — the sender icon server: eligibility, BIMI,
-  caching, privacy and operations.
-- [Gmail relay](gmail-relay.md) — the optional push-hint relay, its cost and
-  operation research, and the decisions still open.
-- [IMAP/SMTP adapter plan](imap-adapter-plan.md) — the second provider's shape,
-  rules and delivery order.
-- [Updater service](update-server.md) — the release catalog and updater
-  contract.
+- [Engine](engine/README.md) — shared mail model, commands, synchronization and runtime.
+- [Storage](engine/storage.md) — SQLite direction, measurement gate and results.
+- [Provider contract](engine/provider-contract.md) — behavioral requirements and test evidence.
+- [Gmail provider](engine/gmail-provider.md) — Gmail API mapping, synchronization and quota.
+- [IMAP provider](engine/imap-provider.md) — IMAP/SMTP plan, protocol rules and delivery order.
+- [Account foundation](account-foundation.md) — account lifecycle, authentication and status.
+- [Shortcut system](shortcut-system.md) — shortcut resolution and settings contract.
 
-## Dependencies and security
+## Services
 
-- [Dependency approvals](dependency-approvals.md) — the exact approved versions,
-  scope, provenance, alternatives and adoption evidence for every dependency.
-- [Agent working rules](../AGENTS.md) — the dependency approval process and the
-  repository's safety rules.
+- [Relay](services/relay.md) — optional Gmail change-notification relay.
+- [Glyphs](services/glyphs.md) — sender icon service, privacy and caching.
+- [Updater](services/updater.md) — release catalog and update contract.
 
 ## Evidence and history
 
-- [Native UI evidence](ui-evidence/README.md) — the retained baseline and the open
-  native checks.
-- [Archive](archive/) — superseded plans, phase evidence and research kept for
-  provenance. These are historical records, not current instructions:
-  - [Code organization plan](archive/code-organization-plan.md)
-  - [Engine completion plan](archive/engine-completion-plan.md)
-  - [Engine Phase 1 evidence](archive/engine-phase1-evidence.md)
-  - [Engine Phase 2 evidence](archive/engine-phase2-evidence.md)
-  - [Engine remaining plan](archive/engine-remaining-plan.md)
-  - [Reader render smoothness research](archive/reader-render-smoothness-research.md)
+- [Native UI evidence](ui-evidence/README.md) — retained baseline and open native checks.
+- [Archive](archive/) — superseded plans, phase evidence and research kept for provenance.
