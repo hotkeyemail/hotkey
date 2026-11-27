@@ -44,7 +44,7 @@ impl Engine {
         let open = self.find_account(account)?;
         let store = open.store_or_unavailable()?;
         draft.check_size(MAX_HEADER_BYTES, MAX_BODY_BYTES)?;
-        let stored = draft.stored();
+        let stored = draft.stored()?;
         let now = crate::sync::now_ms();
 
         let saved = match id {
@@ -171,8 +171,8 @@ impl Draft {
         Ok(())
     }
 
-    pub(crate) fn stored(&self) -> StoredDraft {
-        StoredDraft {
+    pub(crate) fn stored(&self) -> Result<StoredDraft, Error> {
+        Ok(StoredDraft {
             to: self.to.clone(),
             cc: self.cc.clone(),
             bcc: self.bcc.clone(),
@@ -181,8 +181,10 @@ impl Draft {
             body_html_v1: self
                 .body_html_v1
                 .as_deref()
-                .and_then(crate::rich_body::draft_html),
+                .map(crate::rich_body::draft_html)
+                .transpose()?
+                .flatten(),
             reply_to_message: self.in_reply_to.map(|id| i64::from(id.0)),
-        }
+        })
     }
 }

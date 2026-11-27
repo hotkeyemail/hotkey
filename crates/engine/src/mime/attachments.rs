@@ -58,14 +58,21 @@ fn content_id_of(part: &MessagePart<'_>) -> Option<String> {
 }
 
 /// The `data:` URL of a part a draft body can show.
-fn image_url_of(part: &MessagePart<'_>) -> Option<String> {
+fn image_url_of(part: &MessagePart<'_>) -> Option<(String, usize)> {
     if part.decoded_len() > crate::rich_body::MAX_IMAGE_BYTES {
         return None;
     }
-    Some(format!(
-        "data:{};base64,{}",
-        content_type_of(part),
-        super::base64(&part.decoded())
+    let content_type = content_type_of(part);
+    if !crate::rich_body::IMAGE_TYPES.contains(&content_type.as_str()) {
+        return None;
+    }
+    let payload = part.decoded();
+    if payload.is_empty() || payload.len() > crate::rich_body::MAX_IMAGE_BYTES {
+        return None;
+    }
+    Some((
+        format!("data:{content_type};base64,{}", super::base64(&payload)),
+        payload.len(),
     ))
 }
 
@@ -189,25 +196,36 @@ pub(crate) fn parse_draft(
         .html_body()
         .find(|part| matches!(part.kind(), mail_parser::PartKind::Html))
         .and_then(|part| part.text());
-    let images: HashMap<String, String> = message
+    let images: HashMap<_, _> = message
         .attachments()
         .filter_map(|part| Some((content_id_of(&part)?, image_url_of(&part)?)))
         .collect();
     let images = Arc::new(images);
-    let shown = Arc::new(Mutex::new(HashSet::new()));
+    let shown = Arc::new(Mutex::new((
+        crate::rich_body::MAX_IMAGES_BYTES,
+        HashSet::new(),
+    )));
     let html = source.as_deref().and_then(|html| {
         let (images, shown) = (Arc::clone(&images), Arc::clone(&shown));
         crate::rich_body::imported_draft_html(html, move |id| {
-            let url = images.get(id)?;
-            shown
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .insert(id.to_owned());
+            let (url, bytes) = images.get(id)?;
+            let mut budget = shown.lock().unwrap_or_else(PoisonError::into_inner);
+            budget.0 = budget.0.checked_sub(*bytes)?;
+            budget.1.insert(id.to_owned());
             Some(url.clone())
         })
     });
     let shown = match html {
-        Some(_) => std::mem::take(&mut *shown.lock().unwrap_or_else(PoisonError::into_inner)),
+        Some(ref clean) => {
+            let mut retained =
+                std::mem::take(&mut shown.lock().unwrap_or_else(PoisonError::into_inner).1);
+            retained.retain(|id| {
+                images
+                    .get(id)
+                    .is_some_and(|(url, _)| clean.contains(&format!(" src=\"{url}\"")))
+            });
+            retained
+        }
         None => HashSet::new(),
     };
     let mut files = Vec::new();
@@ -286,6 +304,34 @@ SGVsbG8gd29ybGQ=\r\n\
         assert!(body_html.expect("the fixture is valid").contains(&image));
         let names: Vec<&str> = files.iter().map(|file| file.file_name.as_str()).collect();
         assert_eq!(names, ["notes.txt"]);
+    }
+
+    #[test]
+    fn repeated_inline_references_stop_at_the_decoded_budget() {
+        let bytes = vec![0; crate::rich_body::MAX_IMAGE_BYTES];
+        let encoded = super::super::base64(&bytes);
+        let html = r#"<img src="cid:pixel">"#.repeat(8);
+        let raw = format!(
+            "Content-Type: multipart/related; boundary=B\r\n\r\n--B\r\nContent-Type: text/html\r\n\r\n{html}\r\n--B\r\nContent-Type: image/png\r\nContent-ID: <pixel>\r\nContent-Transfer-Encoding: base64\r\n\r\n{encoded}\r\n--B--\r\n"
+        );
+        let (_, html, _) = parse_draft(raw.as_bytes()).expect("valid message");
+        let html = html.expect("images within budget are retained");
+        assert_eq!(html.matches("data:image/png;").count(), 3);
+    }
+
+    #[test]
+    fn a_non_image_cid_reference_does_not_consume_its_attachment() {
+        let raw = concat!(
+            "Content-Type: multipart/related; boundary=B\r\n\r\n",
+            "--B\r\nContent-Type: text/html\r\n\r\n<p>See file</p><img src=\"cid:report\">\r\n",
+            "--B\r\nContent-Type: application/pdf\r\nContent-ID: <report>\r\n",
+            "Content-Disposition: attachment; filename=report.pdf\r\n\r\nfile\r\n",
+            "--B--\r\n",
+        );
+        let (_, html, files) = parse_draft(raw.as_bytes()).expect("valid message");
+        assert_eq!(html.as_deref().map(str::trim), Some("<p>See file</p>"));
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].file_name, "report.pdf");
     }
 
     #[test]

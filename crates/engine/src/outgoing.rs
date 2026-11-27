@@ -293,7 +293,7 @@ impl Engine {
             .map_err(|_| Error::AttachmentStorageUnavailable)?;
         let composed: Vec<mime::ComposedAttachment<'_>> =
             loaded.iter().map(|file| file.composed()).collect();
-        let stored = draft.stored();
+        let stored = draft.stored()?;
         let raw = mime::compose_with_attachments(
             &Composition {
                 from,

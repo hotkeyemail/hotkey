@@ -16,9 +16,12 @@ pub(crate) const MAX_MARKUP_BYTES: usize = 1024 * 1024;
 pub(crate) const MAX_IMAGE_BYTES: usize = 1024 * 1024;
 /// The most embedded image data in one draft, decoded.
 pub(crate) const MAX_IMAGES_BYTES: usize = 3 * 1024 * 1024;
-const MAX_HTML_BYTES: usize = MAX_MARKUP_BYTES + MAX_IMAGES_BYTES.div_ceil(3) * 4;
+const MAX_IMAGE_TAGS: usize = MAX_MARKUP_BYTES / "<img src=\"\">".len();
+const IMAGE_URL_OVERHEAD: usize = "data:image/jpeg;base64,".len() + 4;
+const MAX_HTML_BYTES: usize =
+    MAX_MARKUP_BYTES + MAX_IMAGES_BYTES.div_ceil(3) * 4 + MAX_IMAGE_TAGS * IMAGE_URL_OVERHEAD;
 const MAX_SPAN: u16 = 100;
-const IMAGE_TYPES: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+pub(crate) const IMAGE_TYPES: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 
 const CELL_STYLE: &str = "border:1px solid #d4d4d4;padding:6px 10px;vertical-align:top";
 
@@ -34,10 +37,14 @@ pub(crate) struct RelatedImage {
 fn embedded_image(url: &str) -> Option<(&'static str, &str)> {
     let (media, payload) = url.strip_prefix("data:")?.split_once(";base64,")?;
     let media = IMAGE_TYPES.into_iter().find(|allowed| *allowed == media)?;
-    let clean = !payload.is_empty()
-        && payload
+    let data = payload.trim_end_matches('=');
+    let padding = payload.len() - data.len();
+    let clean = !data.is_empty()
+        && data.len() % 4 != 1
+        && (padding == 0 || (padding <= 2 && payload.len().is_multiple_of(4)))
+        && data
             .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/' | b'='));
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/'));
     clean.then_some((media, payload))
 }
 
@@ -119,7 +126,14 @@ fn draft_attribute<'value>(
         ("img", "src") => {
             (value.starts_with("https://") || embedded_image(value).is_some()).then(|| value.into())
         }
-        ("a", "href") => (!value.starts_with("data:")).then(|| value.into()),
+        ("a", "href") => {
+            let url = value.trim_matches(|character: char| character <= ' ');
+            let (scheme, _) = url.split_once(':')?;
+            ["https", "http", "mailto"]
+                .iter()
+                .any(|allowed| scheme.eq_ignore_ascii_case(allowed))
+                .then(|| url.into())
+        }
         ("td" | "th", "colspan" | "rowspan") => value
             .parse::<u16>()
             .ok()
@@ -187,16 +201,19 @@ fn draft_builder<'rules>() -> Builder<'rules> {
 }
 
 /// The markup a draft keeps: the composer's own formatting and nothing active.
-pub(crate) fn draft_html(html: &str) -> Option<String> {
+pub(crate) fn draft_html(html: &str) -> Result<Option<String>, crate::Error> {
     if html.len() > MAX_HTML_BYTES {
-        return None;
+        return Err(crate::Error::MessageTooLarge);
     }
     let clean = draft_builder()
         .attribute_filter(draft_attribute)
         .clean(html)
         .to_string();
     let clean = without_empty_images(&clean);
-    (!clean.trim().is_empty() && within_limits(&clean)).then_some(clean)
+    if !within_limits(&clean) {
+        return Err(crate::Error::MessageTooLarge);
+    }
+    Ok((!clean.trim().is_empty()).then_some(clean))
 }
 
 /// Removes images whose source was refused. Reads serialized markup, where every
@@ -254,7 +271,7 @@ pub(crate) fn imported_draft_html(
             },
         ));
     let resolved = builder.clean(html).to_string();
-    draft_html(&resolved)
+    draft_html(&resolved).ok().flatten()
 }
 
 /// The markup as a message carries it: images become related parts, and tables and
@@ -313,13 +330,48 @@ mod tests {
         let clean = draft_html(
             r##"<p style="text-align: center; position: fixed"><u>Hi</u> <span style="color: #dc2626; background-color: rgb(254, 226, 226); background-image: url(https://tracker.test)">there</span></p><pre><code>x</code></pre><hr>"##,
         )
-        .expect("the fixture is valid");
+        .expect("the fixture is valid")
+        .expect("the fixture retains markup");
         assert!(clean.contains(r#"<p style="text-align: center">"#));
         assert!(clean.contains(r#"style="color: #dc2626; background-color: rgb(254, 226, 226)""#));
         assert!(clean.contains("<u>Hi</u>"));
         assert!(clean.contains("<pre><code>x</code></pre><hr>"));
         assert!(!clean.contains("tracker"));
         assert!(!clean.contains("position"));
+    }
+
+    #[test]
+    fn rejects_markup_that_expands_past_the_draft_limit() {
+        let text = "x".repeat(MAX_MARKUP_BYTES - "<p><strong>&</strong></p>".len());
+        let html = format!("<p><strong>{text}&</strong></p>");
+        assert!(within_limits(&html));
+        assert!(matches!(
+            draft_html(&html),
+            Err(crate::Error::MessageTooLarge)
+        ));
+    }
+
+    #[test]
+    fn the_raw_cap_includes_each_image_prefix_and_base64_padding() {
+        let payload = format!("{}==", "A".repeat(MAX_IMAGE_BYTES.div_ceil(3) * 4 - 2));
+        let image = format!(r#"<img src="data:image/png;base64,{payload}">"#);
+        let body = format!(
+            "{}{}",
+            "x".repeat(MAX_MARKUP_BYTES - 3 * r#"<img src="">"#.len()),
+            image.repeat(3)
+        );
+        assert!(within_limits(&body));
+    }
+
+    #[test]
+    fn anchor_schemes_are_checked_case_insensitively_and_separately_from_images() {
+        let clean = draft_html(
+            r#"<a href="DATA:text/plain,hello">Bad</a><a href="HTTPS://example.test/">Safe</a>"#,
+        )
+        .expect("within budget")
+        .expect("contains links");
+        assert!(clean.contains("<a>Bad</a>"));
+        assert!(clean.contains(r#"<a href="HTTPS://example.test/">Safe</a>"#));
     }
 
     #[test]
@@ -340,7 +392,8 @@ mod tests {
         let clean = draft_html(
             r#"<table onclick="x()"><colgroup><col></colgroup><tbody><tr><th colspan="2" rowspan="9999">A</th></tr></tbody></table>"#,
         )
-        .expect("the fixture is valid");
+        .expect("the fixture is valid")
+        .expect("the fixture retains markup");
         assert_eq!(
             clean,
             r#"<table><tbody><tr><th colspan="2">A</th></tr></tbody></table>"#
@@ -352,7 +405,8 @@ mod tests {
         let clean = draft_html(&format!(
             r#"<img src="{PIXEL}" alt="a"><img src="https://example.test/a.png"><img src="http://example.test/b.png"><img src="data:image/svg+xml;base64,aGVsbG8="><a href="{PIXEL}">x</a>"#
         ))
-        .expect("the fixture is valid");
+        .expect("the fixture is valid")
+        .expect("the fixture retains markup");
         assert!(clean.contains(PIXEL));
         assert!(clean.contains("https://example.test/a.png"));
         assert!(!clean.contains("http://example.test"));
