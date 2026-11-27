@@ -284,7 +284,7 @@ from the accepted design, the departure is labelled **proposal** and listed unde
 
 ## Recommendation
 
-**Run one small Rust relay process on a cheap VPS, fed by one Pub/Sub topic with
+**Proposal: run one small Rust relay process on a cheap VPS, fed by one Pub/Sub topic with
 a push subscription authenticated by OIDC. Desktops hold one long-lived stream
 for all their accounts.** Expected cost at small scale is the VPS price, about
 €6–12 a month. Google-side cost stays in single dollars until roughly 10k watched
