@@ -187,9 +187,9 @@ describe("editor configuration", () => {
 });
 
 describe("shortcut catalog agreement", () => {
-  test("every compose command except send is implemented by the editor", () => {
+  test("every compose formatting command is implemented by the editor", () => {
     const composerCommands = catalog
-      .filter((command) => command.contexts.includes("compose") && command.id !== "send")
+      .filter((command) => command.contexts.includes("compose") && command.hideFromPalette)
       .map((command) => command.id)
       .sort();
     expect(Object.keys(formattingCommands).sort()).toEqual(composerCommands);

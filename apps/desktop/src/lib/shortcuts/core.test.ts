@@ -375,8 +375,8 @@ describe("composer formatting commands", () => {
     }
   });
 
-  test("Mod+K stays inert in the composer so the command palette keeps the key", () => {
-    expect(new Resolver().handle("Mod+k", composing, config())).toEqual({ consumed: false });
+  test("Mod+K keeps the command palette binding in the composer", () => {
+    expect(new Resolver().handle("Mod+k", composing, config()).command).toBe("commands");
   });
 
   test("formatting never resolves outside the composer", () => {

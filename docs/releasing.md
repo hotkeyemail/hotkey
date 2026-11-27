@@ -43,6 +43,13 @@ merges first, drop the bump commit, rebase and bump again. Build jobs compile th
 version in the source; never relabel an already compiled artifact, and reject a build
 whose version has already been built.
 
+Account database migrations can prevent an older build from opening the upgraded
+account. Before switching back, close Hotkey and retain a separate copy of the
+entire upgraded account directory, including the database and attachment files.
+Restoring a pre-migration snapshot leaves out local drafts and queued mail created
+after the snapshot. Keep the upgraded copy so that work can still be opened in
+the newer build.
+
 ## Changelog and release preview
 
 For a user-facing PR, add a file such as `.changes/multi-select.md` with one line

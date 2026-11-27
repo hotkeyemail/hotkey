@@ -45,6 +45,7 @@
     "allow-clear-reminder",
     "allow-restore-reminder",
     "allow-reminders",
+    "allow-recipient-suggestions",
     "allow-thread-signals",
     "allow-copy-sensitive-text",
     "allow-organize-thread",

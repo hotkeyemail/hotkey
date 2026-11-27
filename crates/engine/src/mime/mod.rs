@@ -13,6 +13,7 @@
 //! content do not implement `Debug`, or implement it without the content.
 
 mod address;
+pub(crate) use address::is_valid_address;
 mod attachments;
 mod compose;
 mod parse;

@@ -78,6 +78,9 @@ import type {
 } from "../../lib/tauri/generated/bindings";
 import { useAccounts } from "../accounts/hooks/use-accounts";
 import { useComposerControls } from "../composer/hooks/use-composer-controls";
+import { useComposerPlacement } from "../composer/hooks/use-composer-placement";
+import { useComposerState } from "../composer/hooks/use-composer-state";
+import { ComposerPanel } from "../composer/panel";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 import { ResizeHandle } from "../shell/resize-handle";
 import { useShortcutActions } from "../shortcuts/hooks/use-shortcut-actions";
@@ -309,6 +312,10 @@ function Inbox({
     return () => observer.disconnect();
   }, [workspace, clampToWorkspace]);
   const shortcuts = useShortcuts();
+  const replying = useComposerPlacement() === "reply";
+  const preparingReply = useRef(false);
+  const { reply: activeReply } = useComposerState();
+  const pinnedReply = replying ? activeReply?.target : undefined;
   const navigate = Route.useNavigate();
   // A failed refresh keeps the last page visible and explains why it is not newer.
   const refreshError = inbox.isError && loadedListing ? describeError(inbox.error) : "";
@@ -516,7 +523,7 @@ function Inbox({
   // would hand the selection to the next one, which would be read and vanish in turn.
   const { keepUnread } = useMarkReadOnOpen(
     selected,
-    Boolean(account?.canOrganize) && !unreadOnly && !selecting,
+    Boolean(account?.canOrganize) && !unreadOnly && !selecting && !replying,
   );
   // Only the latest recorded change can be undone, and undoing it is not itself undoable.
   // Held in the query cache, not here, so it survives switching mailbox or account.
@@ -530,7 +537,9 @@ function Inbox({
         : `There are no messages to read in ${title}.`;
   }
   let organizeUnavailable: string | undefined;
-  if (multiple) {
+  if (replying) {
+    organizeUnavailable = "Close the message you are writing first.";
+  } else if (multiple) {
     if (targets.some((entry) => !accountOf(entry.accountId)?.canOrganize)) {
       organizeUnavailable = "An account of the selected conversations cannot be organized.";
     }
@@ -936,13 +945,26 @@ function Inbox({
     );
   }
   const reply = async (mode: ReplyMode) => {
-    if (!message) {
+    const original =
+      pinnedReply ??
+      (message && {
+        accountId: selectedAccountId,
+        threadId: message.threadId,
+        messageId: message.id,
+        subject: message.subject,
+      });
+    if (!original || preparingReply.current) {
       return;
     }
+    preparingReply.current = true;
     setActionError("");
-    const failure = await composer.startReply(selectedAccountId, message.id, mode);
-    if (failure) {
-      setActionError(failure);
+    try {
+      const failure = await composer.startReply(original, mode);
+      if (failure) {
+        setActionError(failure);
+      }
+    } finally {
+      preparingReply.current = false;
     }
   };
   function openRowMenu(entry: ListEntry, anchor?: HTMLElement) {
@@ -1156,13 +1178,15 @@ function Inbox({
             onRemind: remindSelected,
             onClear: subject && dueFor?.(subject) ? clearSelectedReminder : undefined,
           }),
-        unavailable: multiple
-          ? "Remind me works on one conversation at a time."
-          : !subject
-            ? "No conversation is selected."
-            : subjectInInbox
-              ? undefined
-              : "Only Inbox conversations can be reminded.",
+        unavailable: replying
+          ? organizeUnavailable
+          : multiple
+            ? "Remind me works on one conversation at a time."
+            : !subject
+              ? "No conversation is selected."
+              : subjectInInbox
+                ? undefined
+                : "Only Inbox conversations can be reminded.",
       },
     ],
     [
@@ -1176,7 +1200,7 @@ function Inbox({
   return (
     <main
       ref={setWorkspace}
-      className="workspace"
+      className={replying ? "workspace workspace-replying" : "workspace"}
       style={{ "--list-width": `${listWidth}px` } as CSSProperties}
       onKeyDown={(event) => {
         const editing =
@@ -1199,48 +1223,53 @@ function Inbox({
           )}
         </p>
       )}
-      <Mailbox
-        resizeHandle={
-          <ResizeHandle
-            label="Resize message list"
-            width={listWidth}
-            min={MIN_LIST_WIDTH}
-            max={MAX_LIST_WIDTH}
-            defaultWidth={DEFAULT_LIST_WIDTH}
-            clamp={clampToWorkspace}
-            preview={(width) => workspace?.style.setProperty("--list-width", `${width}px`)}
-            onResize={setListWidth}
+      <div className="list-slot">
+        <div className="list-slot-mail" inert={replying}>
+          <Mailbox
+            resizeHandle={
+              <ResizeHandle
+                label="Resize message list"
+                width={listWidth}
+                min={MIN_LIST_WIDTH}
+                max={MAX_LIST_WIDTH}
+                defaultWidth={DEFAULT_LIST_WIDTH}
+                clamp={clampToWorkspace}
+                preview={(width) => workspace?.style.setProperty("--list-width", `${width}px`)}
+                onResize={setListWidth}
+              />
+            }
+            page={page}
+            title={title}
+            accounts={accounts}
+            scope={merged ? accountScope : { kind: "account", accountId }}
+            account={merged ? { label: "All accounts" } : account}
+            entries={entries}
+            selected={selected}
+            selectedKeys={chosenKeySet}
+            selecting={selecting}
+            accountLabelFor={accountLabelFor}
+            accountAppearanceFor={accountAppearanceFor}
+            starColorFor={starColorFor}
+            dueFor={dueFor}
+            remindedCount={remindedEntries.length}
+            searchText={searchText}
+            searchFor={searchFor}
+            searching={searching && inbox.isFetching}
+            loading={inbox.isPending}
+            loadError={loadError}
+            retry={() => void inbox.refetch()}
+            unreadOnly={unreadOnly}
+            loadOlder={loadOlder}
+            showMoreResults={() => setSearchPages({ key: searchKey, pages: shownSearchPages + 1 })}
+            focusRow={focusRow}
+            chooseRow={chooseRow}
+            openRowMenu={openRowMenu}
+            searchRef={searchRef}
           />
-        }
-        page={page}
-        title={title}
-        accounts={accounts}
-        scope={merged ? accountScope : { kind: "account", accountId }}
-        account={merged ? { label: "All accounts" } : account}
-        entries={entries}
-        selected={selected}
-        selectedKeys={chosenKeySet}
-        selecting={selecting}
-        accountLabelFor={accountLabelFor}
-        accountAppearanceFor={accountAppearanceFor}
-        starColorFor={starColorFor}
-        dueFor={dueFor}
-        remindedCount={remindedEntries.length}
-        searchText={searchText}
-        searchFor={searchFor}
-        searching={searching && inbox.isFetching}
-        loading={inbox.isPending}
-        loadError={loadError}
-        retry={() => void inbox.refetch()}
-        unreadOnly={unreadOnly}
-        loadOlder={loadOlder}
-        showMoreResults={() => setSearchPages({ key: searchKey, pages: shownSearchPages + 1 })}
-        focusRow={focusRow}
-        chooseRow={chooseRow}
-        openRowMenu={openRowMenu}
-        searchRef={searchRef}
-      />
-      {multiple ? (
+        </div>
+        {replying && <ComposerPanel />}
+      </div>
+      {multiple && !pinnedReply ? (
         <SelectionSummary
           count={targets.length}
           organizeUnavailable={organizeUnavailable}
@@ -1256,9 +1285,10 @@ function Inbox({
         />
       ) : (
         <MessageReader
-          message={message}
-          neighbours={neighbours}
-          stepping={arrival.kind === "stepped"}
+          message={pinnedReply ? undefined : message}
+          pinnedReply={pinnedReply}
+          neighbours={pinnedReply ? [] : neighbours}
+          stepping={!pinnedReply && arrival.kind === "stepped"}
           accountId={selectedAccountId}
           emptyMessage={readerEmptyMessage}
           organizeUnavailable={organizeUnavailable}

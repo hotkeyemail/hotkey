@@ -34,6 +34,7 @@ import { appToasts } from "../../lib/toasts";
 import { useAccounts } from "../accounts/hooks/use-accounts";
 import { useViewedAccount } from "../accounts/hooks/use-viewed-account";
 import { useComposerControls } from "../composer/hooks/use-composer-controls";
+import { useComposerPlacement } from "../composer/hooks/use-composer-placement";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 import { type Action, ShortcutContext, type Shortcuts } from "./context";
 import { isNavigationCommand } from "./helpers/navigation";
@@ -106,6 +107,7 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
       }
     };
   }, []);
+  const composing = useComposerPlacement() !== null;
   const [paletteContext, setPaletteContext] = useState<Context>("inbox");
   const developerToolsReason = useDeveloperToolsUnavailableReason();
   useEffect(() => {
@@ -114,7 +116,7 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
       if (target?.closest("dialog")) {
         return;
       }
-      const nextContext = keyboardContext(target, null, location.pathname);
+      const nextContext = keyboardContext(target, null, location.pathname, false);
       // Toolbar/sidebar focus must not erase the mail surface the palette acts on.
       if (nextContext === "list" || nextContext === "reader") {
         setPaletteContext(nextContext);
@@ -129,8 +131,13 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
   }
   const unavailable = (id: ActionId) => {
     const entry = actionCatalog.find((command) => command.id === id) ?? missingValue();
-    const executionContext = ui.overlay === "compose" ? "compose" : context;
-    if (!applicable(entry, executionContext)) {
+    const draftListAction =
+      location.pathname === "/drafts" && context === "list" && applicable(entry, "list");
+    const executionContext = composing && !draftListAction ? "compose" : context;
+    if (
+      !applicable(entry, executionContext) ||
+      (id === "commands" && composing && location.pathname !== "/drafts")
+    ) {
       return "This command is not available in the current context.";
     }
     if (id === "checkForUpdates") {
@@ -284,8 +291,15 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
     execute,
     overlay: ui.overlay,
     pathname: location.pathname,
+    composing,
   });
-  current.current = { config, execute, overlay: ui.overlay, pathname: location.pathname };
+  current.current = {
+    config,
+    execute,
+    overlay: ui.overlay,
+    pathname: location.pathname,
+    composing,
+  };
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const reset = () => {
@@ -318,7 +332,12 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
       const editing = !!target?.closest(
         'input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"]',
       );
-      const context = keyboardContext(target, current.current.overlay, current.current.pathname);
+      const context = keyboardContext(
+        target,
+        current.current.overlay,
+        current.current.pathname,
+        current.current.composing,
+      );
       if (
         event.key === "Enter" &&
         !event.metaKey &&
@@ -437,14 +456,18 @@ function showPendingSequence(pending: string[]): void {
 
 function keyboardContext(
   target: HTMLElement | null,
-  overlay: "compose" | "commands" | "shortcuts" | "connect" | null,
+  overlay: "commands" | "shortcuts" | "connect" | null,
   pathname: string,
+  composing: boolean,
 ): Context {
-  if (overlay === "compose") {
-    return "compose";
-  }
   if (overlay || target?.closest("dialog[open]")) {
     return "modal";
+  }
+  if (pathname === "/drafts" && target?.closest(".inbox-list")) {
+    return "list";
+  }
+  if (composing) {
+    return "compose";
   }
   if (pathname === "/settings") {
     return "settings";

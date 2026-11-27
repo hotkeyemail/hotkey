@@ -746,3 +746,61 @@ Conventions workflow reuses the actions, pins, runner and Bun version listed und
 action. It costs one short hosted job per PR push or title and description edit,
 and checks out without persisting the token. The same checks run locally with Bun
 and Git.
+
+## Tiptap composer proposal
+
+2026-11-25. **Approved by the user on 2026-11-26.** For the desktop rich-text
+composer, use the following exact pins from the public npm registry, all MIT and sourced
+from the [Tiptap v3.35.0 release](https://github.com/ueberdosis/tiptap/releases/tag/v3.35.0).
+Scope covers the native prototype and production adoption if the prototype meets
+the [composer decision](decisions.md#rich-text-email-composer--2026-11-25).
+
+| Desktop dependency | Pin | Purpose |
+| --- | --- | --- |
+| `@tiptap/core` | `3.35.0` | Editor API and extension commands |
+| `@tiptap/react` | `3.35.0` | Bind the editor to the React composer |
+| `@tiptap/pm` | `3.35.0` | Matching ProseMirror peer and editing primitives |
+| `@tiptap/starter-kit` | `3.35.0` | Configure the agreed blocks, marks, input rules and history |
+| `@tiptap/suggestion` | `3.35.0` | Slash trigger and active suggestion lifecycle |
+| `@tiptap/extension-bubble-menu` | `3.35.0` | Anchor selection formatting controls |
+
+Tiptap is maintained upstream and uses ProseMirror for editing. Lexical would
+also need Hotkey-owned menus and shortcut integration. Direct ProseMirror
+would give more control over defaults and require assembling more editor
+behavior. CodeMirror remains suitable for the existing Markdown source editor.
+See the [editor comparison](composer-editor-research.md).
+
+The packages run locally in the desktop webview through the existing Bun and
+Vite pipeline. The proposal covers open-source editor packages. Hosted services,
+paid extensions and the beta Markdown extension are outside this scope. Expect
+a larger editor dependency graph, conversion code for Hotkey's draft format and
+native regression checks when upgrading. Measure production chunk size and
+first-open, typing and paste latency against the existing editor.
+
+Registry metadata shows matching Tiptap peers, the ProseMirror module set, Floating
+UI for suggestions and menu positioning, and React helpers including
+`use-sync-external-store` and `fast-equals`. StarterKit pulls in some extensions
+even when disabled, so inspect the resolved lockfile and shipped bundle separately.
+Before adoption review the resolved licenses, advisories and lifecycle scripts,
+retain required upstream notices and verify clean setup. Allowlist the enabled
+document schema and URL schemes, and exercise pasted HTML and message excerpts
+with remote resources in synthetic native fixtures. Run workspace verification
+and the native keyboard, IME, clipboard and accessibility checks before shipping.
+
+## Composer tables, images and color
+
+2026-11-26. **Approved by the user on 2026-11-26** for the desktop composer, from the
+public npm registry, MIT, from the
+[Tiptap v3.35.0 release](https://github.com/ueberdosis/tiptap/releases/tag/v3.35.0).
+
+| Desktop dependency | Pin | Purpose |
+| --- | --- | --- |
+| `@tiptap/extension-text-style` | `3.35.0` | Text and background color |
+| `@tiptap/extension-table` | `3.35.0` | Table schema and editing commands |
+| `@tiptap/extension-image` | `3.35.0` | Image node |
+| `@tiptap/extension-text-align` | `3.35.0` | Paragraph and heading alignment |
+
+Each depends only on Tiptap peers already present, adds no service or setup, and no
+lockfile entry beyond itself. `bun audit` reports no advisory for them. With them and
+the new controls the lazily loaded editor chunk grew from 453 kB to 515 kB (142 kB to
+160 kB gzipped), which crosses Vite's 500 kB size warning.

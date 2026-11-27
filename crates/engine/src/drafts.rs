@@ -44,7 +44,7 @@ impl Engine {
         let open = self.find_account(account)?;
         let store = open.store_or_unavailable()?;
         draft.check_size(MAX_HEADER_BYTES, MAX_BODY_BYTES)?;
-        let stored = draft.stored();
+        let stored = draft.stored()?;
         let now = crate::sync::now_ms();
 
         let saved = match id {
@@ -159,20 +159,32 @@ impl Engine {
 impl Draft {
     pub(crate) fn check_size(&self, max_header: usize, max_body: usize) -> Result<(), Error> {
         let headers = [&self.to, &self.cc, &self.bcc, &self.subject];
-        if headers.iter().any(|header| header.len() > max_header) || self.body.len() > max_body {
+        if headers.iter().any(|header| header.len() > max_header)
+            || self.body.len() > max_body
+            || self
+                .body_html_v1
+                .as_ref()
+                .is_some_and(|html| !crate::rich_body::within_limits(html))
+        {
             return Err(Error::MessageTooLarge);
         }
         Ok(())
     }
 
-    pub(crate) fn stored(&self) -> StoredDraft {
-        StoredDraft {
+    pub(crate) fn stored(&self) -> Result<StoredDraft, Error> {
+        Ok(StoredDraft {
             to: self.to.clone(),
             cc: self.cc.clone(),
             bcc: self.bcc.clone(),
             subject: self.subject.clone(),
             body: self.body.clone(),
+            body_html_v1: self
+                .body_html_v1
+                .as_deref()
+                .map(crate::rich_body::draft_html)
+                .transpose()?
+                .flatten(),
             reply_to_message: self.in_reply_to.map(|id| i64::from(id.0)),
-        }
+        })
     }
 }

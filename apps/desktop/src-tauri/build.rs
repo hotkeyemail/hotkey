@@ -53,6 +53,7 @@ fn main() {
             "clear_reminder",
             "restore_reminder",
             "reminders",
+            "recipient_suggestions",
             "thread_signals",
             "copy_sensitive_text",
             "organize_thread",

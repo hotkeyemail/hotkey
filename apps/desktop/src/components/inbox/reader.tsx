@@ -1,4 +1,4 @@
-import { Button } from "@hotkey/ui";
+import { Button, Kbd } from "@hotkey/ui";
 import {
   ForwardIcon as Forward,
   InboxIcon,
@@ -9,6 +9,7 @@ import { useMemo, useState } from "react";
 import type { FolderChoice, FolderCreation } from "../../lib/folder-actions";
 import { type ReaderTarget, readerTarget } from "../../lib/reader-swap";
 import type { Mailbox_Serialize, Message, ReplyMode } from "../../lib/tauri/generated/bindings";
+import type { ReplyTarget } from "../composer/context";
 import { useShortcutActions } from "../shortcuts/hooks/use-shortcut-actions";
 import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
 import { FolderPicker } from "./folder-picker";
@@ -22,6 +23,7 @@ import { ReaderPreview } from "./reader-preview";
 type ReaderProps = {
   /** The conversation's newest message in the list. The reader shows the whole thread. */
   message: Message | undefined;
+  pinnedReply: ReplyTarget | undefined;
   /** The account the conversation belongs to. */
   accountId: number;
   /** What the reader says when no message is open. */
@@ -44,6 +46,7 @@ type ReaderProps = {
 };
 export function MessageReader({
   message,
+  pinnedReply,
   accountId,
   emptyMessage,
   organizeUnavailable,
@@ -56,14 +59,15 @@ export function MessageReader({
   stepping,
 }: ReaderProps) {
   const shortcuts = useShortcuts();
-  const threadId = message?.threadId;
-  const subject = message?.subject;
+  const threadId = pinnedReply?.threadId ?? message?.threadId;
+  const subject = pinnedReply?.subject ?? message?.subject;
+  const readerAccountId = pinnedReply?.accountId ?? accountId;
   const selected = useMemo(
     () =>
       threadId === undefined || subject === undefined
         ? null
-        : readerTarget(accountId, threadId, subject),
-    [accountId, threadId, subject],
+        : readerTarget(readerAccountId, threadId, subject),
+    [readerAccountId, threadId, subject],
   );
   const { layers, held, ready, previewing } = useReaderLayers(selected, neighbours, stepping);
   const [scrollRef, subjectHidden] = useSubjectScrolledAway(layers.committed?.key ?? null);
@@ -80,7 +84,7 @@ export function MessageReader({
       "moveToFolder",
       {
         run: () => setFoldersOpen(true),
-        unavailable: message ? organizeUnavailable : "No message is selected.",
+        unavailable: selected ? organizeUnavailable : "No message is selected.",
       },
     ],
   ]);
@@ -126,31 +130,54 @@ export function MessageReader({
           </div>
           <footer className="reader-footer">
             <Button
-              variant="outline"
               disabled={swapping}
               title={shortcuts.label("reply")}
               onClick={() => reply("reply")}
             >
               <Reply />
               Reply
+              {shortcuts.label("reply") && (
+                <Kbd
+                  aria-hidden
+                  className="border-0 shrink-0 bg-current/15 whitespace-nowrap text-inherit"
+                >
+                  {shortcuts.label("reply")}
+                </Kbd>
+              )}
             </Button>
             <Button
-              variant="ghost"
+              variant="outline"
               disabled={swapping}
               title={shortcuts.label("replyAll")}
               onClick={() => reply("all")}
             >
               <ReplyAll />
               Reply all
+              {shortcuts.label("replyAll") && (
+                <Kbd
+                  aria-hidden
+                  className="border-0 shrink-0 bg-current/15 whitespace-nowrap text-inherit"
+                >
+                  {shortcuts.label("replyAll")}
+                </Kbd>
+              )}
             </Button>
             <Button
-              variant="ghost"
+              variant="outline"
               disabled={swapping}
               title={shortcuts.label("forward")}
               onClick={() => reply("forward")}
             >
               <Forward />
               Forward
+              {shortcuts.label("forward") && (
+                <Kbd
+                  aria-hidden
+                  className="border-0 shrink-0 bg-current/15 whitespace-nowrap text-inherit"
+                >
+                  {shortcuts.label("forward")}
+                </Kbd>
+              )}
             </Button>
           </footer>
         </>

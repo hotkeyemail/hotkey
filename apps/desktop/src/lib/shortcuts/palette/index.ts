@@ -110,6 +110,7 @@ export type PaletteSuggestion = {
   id: string;
   title: string;
   evidence: string;
+  icon?: "draft" | "send" | "discard";
   confidence: number;
   keywords: readonly string[];
 };

@@ -2,7 +2,7 @@ import { createContext } from "react";
 import type { Preferences, Theme } from "../../lib/preferences";
 import type { PreferencesState_Serialize as PreferencesState } from "../../lib/tauri/generated/bindings";
 
-export type Overlay = "compose" | "commands" | "shortcuts" | "connect" | null;
+export type Overlay = "commands" | "shortcuts" | "connect" | null;
 
 export type PalettePage = {
   kind: "remind";

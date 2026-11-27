@@ -56,7 +56,8 @@ export function AppShell() {
     window.addEventListener("resize", resize);
     return () => window.removeEventListener("resize", resize);
   }, []);
-  const toggleSidebar = () => setSidebarHidden((hidden) => !hidden);
+  const hidden = sidebarHidden;
+  const toggleSidebar = () => setSidebarHidden((previous) => !previous);
   const { developerMetrics, stored } = useUiPreferences();
   const appInfo = useQuery(appInfoQuery);
   const composer = useComposerControls();
@@ -139,13 +140,13 @@ export function AppShell() {
   return (
     <div
       ref={shellRef}
-      className={`shell ${sidebarHidden ? "sidebar-hidden" : ""}`}
+      className={`shell ${hidden ? "sidebar-hidden" : ""}`}
       style={{ "--sidebar-width": `${sidebarWidth}px` } as CSSProperties}
     >
       <div className="window-sidebar-toggle">
-        <SidebarToggle hidden={sidebarHidden} onToggle={toggleSidebar} />
+        <SidebarToggle hidden={hidden} onToggle={toggleSidebar} />
       </div>
-      <div className="sidebar-slot" inert={sidebarHidden} aria-hidden={sidebarHidden}>
+      <div className="sidebar-slot" inert={hidden} aria-hidden={hidden}>
         <TooltipProvider delay={300}>
           <Sidebar id="main-sidebar" style={{ width: "var(--sidebar-width)" }}>
             <ResizeHandle

@@ -56,6 +56,7 @@ pub(crate) struct StoredDraft {
     pub bcc: String,
     pub subject: String,
     pub body: String,
+    pub body_html_v1: Option<String>,
     pub reply_to_message: Option<i64>,
 }
 
@@ -125,11 +126,11 @@ impl AccountStore {
         let draft_pushed = i64::from(restore.pushed);
         let id = sqlx::query_scalar!(
             r#"INSERT INTO outgoing_messages
-                   (rfc_message_id, raw, to_text, cc_text, bcc_text, subject, body,
+                   (rfc_message_id, raw, to_text, cc_text, bcc_text, subject, body, body_html_v1,
                     reply_to_message, thread_ref, send_after, created_at, status,
                     draft_message_id, draft_remote_ref, draft_remote_revision, draft_pushed,
                     in_reply_to_id, references_text)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'scheduled', ?, ?, ?, ?, ?, ?)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'scheduled', ?, ?, ?, ?, ?, ?)
                RETURNING outgoing_id AS "outgoing_id!""#,
             message.rfc_message_id,
             message.raw,
@@ -138,6 +139,7 @@ impl AccountStore {
             draft.bcc,
             draft.subject,
             draft.body,
+            draft.body_html_v1,
             draft.reply_to_message,
             message.thread_ref,
             message.send_after,
@@ -225,7 +227,7 @@ impl AccountStore {
         let removed = sqlx::query!(
             r#"DELETE FROM outgoing_messages
                WHERE outgoing_id = ? AND status IN (?, ?)
-               RETURNING to_text, cc_text, bcc_text, subject, body, reply_to_message,
+               RETURNING to_text, cc_text, bcc_text, subject, body, body_html_v1, reply_to_message,
                          thread_ref, draft_message_id, draft_remote_ref,
                          draft_remote_revision, draft_pushed, in_reply_to_id, references_text"#,
             id,
@@ -239,11 +241,11 @@ impl AccountStore {
         };
         let draft_id = sqlx::query_scalar!(
             r#"INSERT INTO drafts
-                   (rfc_message_id, to_text, cc_text, bcc_text, subject, body,
+                   (rfc_message_id, to_text, cc_text, bcc_text, subject, body, body_html_v1,
                     reply_to_message, in_reply_to_id, references_text, thread_ref,
                     created_at, updated_at, version, pushed_version, remote_ref,
                     remote_revision)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
                RETURNING draft_id AS "draft_id!""#,
             removed.draft_message_id,
             removed.to_text,
@@ -251,6 +253,7 @@ impl AccountStore {
             removed.bcc_text,
             removed.subject,
             removed.body,
+            removed.body_html_v1,
             removed.reply_to_message,
             removed.in_reply_to_id,
             removed.references_text,
@@ -285,6 +288,7 @@ impl AccountStore {
                 bcc: removed.bcc_text,
                 subject: removed.subject,
                 body: removed.body,
+                body_html_v1: removed.body_html_v1,
                 reply_to_message: removed.reply_to_message,
             },
         }))

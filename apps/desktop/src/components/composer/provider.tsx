@@ -1,5 +1,5 @@
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
-import { getRouteApi } from "@tanstack/react-router";
+import { getRouteApi, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { resolveScope, resolveViewAccount } from "../../lib/account-scope";
 import {
@@ -18,10 +18,23 @@ import { readViewedAccount } from "../../lib/viewed-account";
 import { useAccounts } from "../accounts/hooks/use-accounts";
 import { useDiscardDraft } from "../drafts/hooks/use-discard-draft";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
-import { type ComposerControls, ControlsContext, StateContext } from "./context";
+import {
+  type ComposerControls,
+  type ComposerReply,
+  ControlsContext,
+  StateContext,
+} from "./context";
+import { ComposerImageRead } from "./helpers/image-read";
+import { viewSignature } from "./helpers/placement";
 import { useTakeBack } from "./hooks/use-take-back";
 
 const appRoute = getRouteApi("/_app");
+
+declare module "@tanstack/history" {
+  interface HistoryState {
+    returnsOnClose?: boolean;
+  }
+}
 
 /** A message the composer can open: a new one, a reply, or a stored draft. */
 type Start = { accountId: number; draftId: string | null; draft: Draft_Serialize };
@@ -55,10 +68,28 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
       readViewedAccount(queryClient),
     ) ?? null;
   const [composer, setComposer] = useState<ComposerSnapshot | null>(null);
+  const [reply, setReply] = useState<ComposerReply | null>(null);
   const sendToastRef = useRef<string | null>(null);
+  const navigate = useNavigate();
+  const router = useRouter();
+  const location = useLocation();
+  const latestLocation = useRef(location);
+  latestLocation.current = location;
 
   // The saver is the buffer's owner; `composer` is what React renders of it.
   const saverRef = useRef<DraftSaver | null>(null);
+  const [imageRead] = useState(() => new ComposerImageRead());
+  const flushDraft = useMemo(
+    () => async () => {
+      const saver = saverRef.current;
+      const saved = await imageRead.flush(
+        saver?.snapshot().key,
+        async () => (await saver?.flush()) ?? true,
+      );
+      return saved && saverRef.current === saver;
+    },
+    [imageRead],
+  );
   // The controls are created once; this keeps them reading the latest viewed account.
   const latestViewedAccount = useRef(viewedAccountId);
   latestViewedAccount.current = viewedAccountId;
@@ -72,11 +103,11 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
         if (!(await waitForMutations(queryClient))) {
           return false;
         }
-        return (await saverRef.current?.flush()) ?? true;
+        return flushDraft();
       }),
-    [queryClient],
+    [queryClient, flushDraft],
   );
-  useEffect(() => observeQuitRequests(async () => (await saverRef.current?.flush()) ?? true), []);
+  useEffect(() => observeQuitRequests(flushDraft), [flushDraft]);
 
   const { setOverlay } = ui;
   const { mutateAsync: takeBack } = takeBackMessage;
@@ -89,8 +120,31 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
       }
     }
 
-    /** Opens `start`, replacing the message on screen; the replaced saver stops saving. */
-    function install(start: Start) {
+    function showInDrafts(accountId: number, keepsReturn = false) {
+      setOverlay(null);
+      const { pathname, state } = latestLocation.current;
+      const within = pathname === "/drafts";
+      const returnsOnClose = within ? keepsReturn && state.returnsOnClose === true : true;
+      void navigate({
+        to: "/drafts",
+        search: { account: accountId },
+        replace: within,
+        state: { returnsOnClose },
+      });
+    }
+
+    function leaveDrafts() {
+      const { pathname, state } = latestLocation.current;
+      if (pathname === "/drafts" && state.returnsOnClose) {
+        router.history.back();
+      }
+    }
+
+    /**
+     * Opens `start`, replacing the message on screen; the replaced saver stops saving.
+     * A reply names the view it started from; anything else is written in Drafts.
+     */
+    function install(start: Start, reply: ComposerReply | null = null) {
       const saver = new DraftSaver({
         accountId: start.accountId,
         draftId: start.draftId,
@@ -109,19 +163,27 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
       saverRef.current?.dispose();
       saverRef.current = saver;
       setComposer(saver.snapshot());
-      setOverlay("compose");
+      setReply(reply);
+      if (reply === null) {
+        showInDrafts(start.accountId, start.draftId === null);
+      } else {
+        setOverlay(null);
+      }
     }
 
     function forget() {
       saverRef.current?.dispose();
       saverRef.current = null;
       setComposer(null);
-      setOverlay(null);
+      setReply(null);
     }
 
     /** Saves the message on screen. Resolves with an explanation if it could not be saved. */
     async function saveCurrent(): Promise<string | null> {
-      const settled = (await saverRef.current?.flush()) ?? true;
+      const settled = await flushDraft();
+      if (imageRead.pending(saverRef.current?.snapshot().key)) {
+        return "Wait for the images to finish loading.";
+      }
       return settled ? null : COMPOSER_UNSAVED_MESSAGE;
     }
 
@@ -132,6 +194,7 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
     async function startFrom(
       prepare: () => Promise<Start>,
       describeFailure: (error: unknown) => string,
+      reply: ComposerReply | null = null,
     ): Promise<string | null> {
       const unsaved = await saveCurrent();
       if (unsaved !== null) {
@@ -148,14 +211,19 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
       if (unsavedNow !== null) {
         return unsavedNow;
       }
-      install(start);
+      install(start, reply);
       return null;
     }
 
     return {
+      setImageReadPending(key, pending) {
+        if (saverRef.current?.snapshot().key === key) {
+          imageRead.set(key, pending);
+        }
+      },
+
       startNewMessage() {
-        if (saverRef.current !== null) {
-          setOverlay("compose");
+        if (imageRead.pending(saverRef.current?.snapshot().key)) {
           return;
         }
         const accountId = latestViewedAccount.current;
@@ -164,7 +232,22 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
           setOverlay("connect");
           return;
         }
-        install({ accountId, draftId: null, draft: EMPTY_DRAFT });
+        const blank = { accountId, draftId: null, draft: EMPTY_DRAFT };
+        const open = saverRef.current;
+        if (open === null) {
+          install(blank);
+          return;
+        }
+        void saveCurrent().then((unsaved) => {
+          if (saverRef.current !== open || imageRead.pending(open.snapshot().key)) {
+            return;
+          }
+          if (unsaved === null) {
+            install(blank);
+          } else {
+            showInDrafts(open.snapshot().accountId, true);
+          }
+        });
       },
 
       startMessage(fields) {
@@ -179,7 +262,10 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
         );
       },
 
-      startReply(accountId, messageId, mode) {
+      startReply(target, mode) {
+        const { accountId, messageId } = target;
+        const { current } = latestLocation;
+        const reply = current.pathname === "/" ? { view: viewSignature(current), target } : null;
         return startFrom(
           async () => ({
             accountId,
@@ -187,13 +273,14 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
             draft: await draftReply(accountId, messageId, mode),
           }),
           describeOutgoingError,
+          reply,
         );
       },
 
       async openDraft(accountId, draftId) {
         const open = saverRef.current?.snapshot();
         if (open?.accountId === accountId && open.draftId === draftId) {
-          setOverlay("compose");
+          showInDrafts(accountId);
           return null;
         }
         return startFrom(
@@ -238,15 +325,20 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
       },
 
       async close() {
+        const saver = saverRef.current;
         const unsaved = await saveCurrent();
-        if (unsaved === null) {
+        if (unsaved === null && saverRef.current === saver) {
           forget();
+          leaveDrafts();
         }
       },
 
-      closeWithoutSaving: forget,
+      closeWithoutSaving() {
+        forget();
+        leaveDrafts();
+      },
 
-      async discard() {
+      async discard({ stay = false } = {}) {
         const saver = saverRef.current;
         const draftId = (await saver?.settle()) ?? null;
         if (saver && draftId !== null) {
@@ -256,29 +348,40 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
             return describeError(error);
           }
         }
-        forget();
+        if (saverRef.current === saver) {
+          forget();
+          if (!stay) {
+            leaveDrafts();
+          }
+        }
         return null;
       },
 
-      completeSend(queued) {
-        const accountId = saverRef.current?.snapshot().accountId;
-        saverRef.current?.dispose();
-        saverRef.current = null;
-        setComposer(null);
-        if (accountId !== undefined) {
-          closeSendToast();
-          sendToastRef.current = appToasts.add({
-            id: `send-${accountId}-${queued.id}`,
-            timeout: 0,
-            data: { send: { accountId, queued } },
-          });
+      completeSend(queued, origin) {
+        if (saverRef.current?.snapshot().key === origin.key) {
+          forget();
+          leaveDrafts();
         }
-        setOverlay(null);
+        closeSendToast();
+        sendToastRef.current = appToasts.add({
+          id: `send-${origin.accountId}-${queued.id}`,
+          timeout: 0,
+          data: { send: { accountId: origin.accountId, queued } },
+        });
       },
     };
-  }, [queryClient, setOverlay, takeBack, discardDraftById]);
+  }, [
+    queryClient,
+    navigate,
+    router,
+    setOverlay,
+    takeBack,
+    discardDraftById,
+    imageRead,
+    flushDraft,
+  ]);
 
-  const state = useMemo(() => ({ composer }), [composer]);
+  const state = useMemo(() => ({ composer, reply }), [composer, reply]);
   return (
     <ControlsContext.Provider value={controls}>
       <StateContext.Provider value={state}>{children}</StateContext.Provider>
