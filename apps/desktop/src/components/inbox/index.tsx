@@ -50,9 +50,11 @@ import {
 } from "../../lib/list-selection";
 import { mailboxesQuery, unifiedTitle, viewTitle } from "../../lib/mailboxes";
 import { motionAllowed } from "../../lib/motion";
+import { type NativeMenuItem, popUpMenu } from "../../lib/native-menu";
 import {
   announceUndone,
   beginLastChangeUndo,
+  hasPendingUndo,
   organizeIcon,
   settleUndo,
 } from "../../lib/organize-undo";
@@ -687,20 +689,28 @@ function Inbox({
     if (!subject) {
       return false;
     }
+    return organizeEntry(subject, change, summary);
+  }
+
+  async function organizeEntry(
+    entry: ListEntry,
+    change: Change,
+    summary: string,
+  ): Promise<boolean> {
     // A conversation that leaves the inbox hands the selection to its neighbor
     // instead of letting it jump back to the top of the list.
-    const index = entries.findIndex((entry) => entry.key === subject.key);
+    const index = entries.findIndex((candidate) => candidate.key === entry.key);
     const neighbor = entries[index + 1] ?? entries[index - 1];
     const snapshot = selection;
     const outcome = await sendThreadChange({
-      accountId: subject.accountId,
-      threadId: subject.message.threadId,
+      accountId: entry.accountId,
+      threadId: entry.message.threadId,
       change,
     });
     if (outcome === null) {
       return false;
     }
-    for (const key of keysKeptUnread(change, [subject.key])) {
+    for (const key of keysKeptUnread(change, [entry.key])) {
       keepUnread(key);
     }
     if (outcome.kind === "recorded") {
@@ -708,12 +718,16 @@ function Inbox({
         summary,
         icon: organizeIcon(change),
         undo: outcome.undo,
-        threadKey: subject.key,
+        threadKey: entry.key,
       });
     }
-    const landing = outcome.kind === "recorded" && leavesView(change) ? neighbor?.key : undefined;
-    if (outcome.kind === "recorded" && leavesView(change)) {
-      setOpenedEntry(null);
+    if (entry.key !== selected?.key) {
+      return true;
+    }
+    const removed = outcome.kind === "recorded" && leavesView(change);
+    const landing = removed ? neighbor?.key : undefined;
+    if (removed) {
+      setOpenedEntry((opened) => (opened?.key === entry.key ? null : opened));
       if (unified === "reminders" && landing === undefined) {
         leaveReminders();
       }
@@ -726,7 +740,7 @@ function Inbox({
         return { key: landing, arrival: chosen, list: collapsed(landing), view: viewKey };
       }
       return isSelecting(previous.list)
-        ? { ...previous, key: subject.key, list: collapsed(subject.key) }
+        ? { ...previous, key: entry.key, list: collapsed(entry.key) }
         : previous;
     });
     return true;
@@ -936,6 +950,61 @@ function Inbox({
       setActionError(failure);
     }
   };
+  function openRowMenu(entry: ListEntry, anchor?: HTMLElement) {
+    const useSelection = multiple && chosenKeySet.has(entry.key);
+    const menuTargets = useSelection ? targets : [entry];
+    const canOrganize =
+      !hasPendingUndo() &&
+      !organizeThread.isPending &&
+      !organizeThreads.isPending &&
+      menuTargets.every((target) => accountOf(target.accountId)?.canOrganize);
+    const unread = menuTargets.some((target) => target.unreadCount > 0);
+    const starred = menuTargets.every(isStarred);
+    const inSpam = menuTargets.every(isInSpam);
+
+    function item(text: string, change: Change, summary: string, enabled = true): NativeMenuItem {
+      return {
+        kind: "item",
+        text,
+        enabled: canOrganize && enabled,
+        action: () => {
+          if (hasPendingUndo()) {
+            return;
+          }
+          if (useSelection) {
+            void organizeSelection(change, summary);
+          } else {
+            void organizeEntry(entry, change, summary);
+          }
+        },
+      };
+    }
+
+    const items: NativeMenuItem[] = [
+      item(
+        unread ? "Mark as read" : "Mark as unread",
+        { kind: "setUnread", unread: !unread },
+        unread ? "Marked as read" : "Marked as unread",
+      ),
+      item(
+        starred ? "Unstar" : "Star",
+        { kind: "setStarred", starred: !starred },
+        starred ? "Removed the star" : "Starred",
+        menuTargets.every((target) => accountOf(target.accountId)?.supportsStars),
+      ),
+      { kind: "separator" },
+      item("Archive", { kind: "move", folder: "archive" }, "Archived"),
+      item(
+        inSpam ? "Not spam" : "Report spam",
+        { kind: "move", folder: inSpam ? "inbox" : "spam" },
+        inSpam ? "Marked as not spam" : "Reported as spam",
+        menuTargets.every(hasSpamMailbox),
+      ),
+      item("Move to trash", { kind: "move", folder: "trash" }, "Moved to trash"),
+    ];
+    void popUpMenu(items, anchor).catch(() => undefined);
+  }
+
   const focusRow = (key: string) => {
     setSelection((previous) => {
       const list = afterFocus(previous.list, key);
@@ -1177,6 +1246,7 @@ function Inbox({
             showMoreResults={() => setSearchPages({ key: searchKey, pages: shownSearchPages + 1 })}
             focusRow={focusRow}
             chooseRow={chooseRow}
+            openRowMenu={openRowMenu}
             searchRef={searchRef}
           />
         </div>

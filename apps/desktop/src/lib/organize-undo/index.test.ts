@@ -6,6 +6,7 @@ import { appToasts } from "../toasts";
 import {
   announceUndone,
   beginLastChangeUndo,
+  hasPendingUndo,
   type LastChange,
   organizeIcon,
   type RecordedChange,
@@ -159,10 +160,14 @@ test("one record is reversed by one undo at a time", () => {
   const attempted = readLastChange(queryClient) as LastChange;
 
   const finish = beginLastChangeUndo(attempted);
+  expect(hasPendingUndo()).toBe(true);
   expect(beginLastChangeUndo(attempted)).toBeUndefined();
   finish?.();
 
-  expect(beginLastChangeUndo(attempted)).toBeDefined();
+  expect(hasPendingUndo()).toBe(false);
+  const retry = beginLastChangeUndo(attempted);
+  expect(retry).toBeDefined();
+  retry?.();
 });
 
 test("each organizing action gets the icon that matches it", () => {

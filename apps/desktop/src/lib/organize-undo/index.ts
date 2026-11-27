@@ -86,6 +86,10 @@ export function rememberLastChange(
 const pendingUndos = new Set<number>();
 
 /** Claims a record for one reversal at a time. Returns the release, or nothing if claimed. */
+export function hasPendingUndo(): boolean {
+  return pendingUndos.size > 0;
+}
+
 export function beginLastChangeUndo({ id }: LastChange): (() => void) | undefined {
   if (pendingUndos.has(id)) {
     return undefined;

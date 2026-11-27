@@ -29,9 +29,9 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self' 'sha256-zRdfQc4YPaZ9mUUWUXQ90UzSzUAeRKho4XAjCWJMcBE='; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https:; font-src 'self' data: https:; connect-src 'self' ipc: http://ipc.localhost; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'",
+      "csp": "default-src 'self'; script-src 'self' 'sha256-DNiOhwfx0AKQm7CSxT7tmSj9bCDotsNXK+LMC4UtZJs='; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https:; font-src 'self' data: https:; connect-src 'self' ipc: http://ipc.localhost; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'",
       "capabilities": ["trusted-main"],
-      "devCsp": "default-src 'self'; script-src 'self' 'sha256-zRdfQc4YPaZ9mUUWUXQ90UzSzUAeRKho4XAjCWJMcBE='; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https:; font-src 'self' data: https:; connect-src 'self' ipc: http://ipc.localhost ws://localhost:1420; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'"
+      "devCsp": "default-src 'self'; script-src 'self' 'sha256-DNiOhwfx0AKQm7CSxT7tmSj9bCDotsNXK+LMC4UtZJs='; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https:; font-src 'self' data: https:; connect-src 'self' ipc: http://ipc.localhost ws://localhost:1420; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'"
     },
     "macOSPrivateApi": true
   },

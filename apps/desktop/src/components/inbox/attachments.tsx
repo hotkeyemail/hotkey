@@ -1,6 +1,7 @@
 import { Button } from "@hotkey/ui";
 import { attachmentStateLabel, formatBytes } from "../../lib/attachments";
 import { describeError } from "../../lib/error";
+import { isContextMenuKey, type NativeMenuItem, popUpMenu } from "../../lib/native-menu";
 import type { AttachmentSummary } from "../../lib/tauri/generated/bindings";
 import { useAttachmentActions } from "./hooks/use-attachment-actions";
 import { useMessageAttachments } from "./hooks/use-message-attachments";
@@ -59,8 +60,35 @@ type AttachmentRowProps = {
 };
 
 function AttachmentRow({ attachment, busy, open, download, keepOffline }: AttachmentRowProps) {
+  const offlineLabel = attachment.keepOffline ? "Remove offline copy" : "Keep offline";
+  const toggleOffline = () => keepOffline(!attachment.keepOffline);
+  function openMenu(anchor?: HTMLElement) {
+    const items: NativeMenuItem[] = [
+      { kind: "item", text: "Open", action: open, enabled: !busy },
+      ...(!attachment.downloaded
+        ? [{ kind: "item" as const, text: "Download", action: download, enabled: !busy }]
+        : []),
+      { kind: "item", text: offlineLabel, action: toggleOffline, enabled: !busy },
+    ];
+    void popUpMenu(items, anchor).catch(() => undefined);
+  }
+
+  function openMenuFromKeyboard(event: React.KeyboardEvent<HTMLButtonElement>) {
+    if (isContextMenuKey(event)) {
+      event.preventDefault();
+      openMenu(event.currentTarget);
+    }
+  }
+
   return (
-    <li className="attachment" data-downloaded={attachment.downloaded}>
+    <li
+      className="attachment"
+      data-downloaded={attachment.downloaded}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        openMenu();
+      }}
+    >
       <span className="attachment-details">
         <strong className="attachment-name" data-selectable>
           {attachment.fileName}
@@ -71,11 +99,23 @@ function AttachmentRow({ attachment, busy, open, download, keepOffline }: Attach
         </span>
       </span>
       <span className="attachment-actions">
-        <Button variant="outline" size="sm" disabled={busy} onClick={open}>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={busy}
+          onClick={open}
+          onKeyDown={openMenuFromKeyboard}
+        >
           Open
         </Button>
         {!attachment.downloaded && (
-          <Button variant="ghost" size="sm" disabled={busy} onClick={download}>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={busy}
+            onClick={download}
+            onKeyDown={openMenuFromKeyboard}
+          >
             Download
           </Button>
         )}
@@ -85,9 +125,10 @@ function AttachmentRow({ attachment, busy, open, download, keepOffline }: Attach
           disabled={busy}
           aria-pressed={attachment.keepOffline}
           title="Keep a copy on this device so it is never removed to free space"
-          onClick={() => keepOffline(!attachment.keepOffline)}
+          onClick={toggleOffline}
+          onKeyDown={openMenuFromKeyboard}
         >
-          {attachment.keepOffline ? "Remove offline copy" : "Keep offline"}
+          {offlineLabel}
         </Button>
       </span>
     </li>

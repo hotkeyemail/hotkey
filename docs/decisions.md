@@ -2965,6 +2965,11 @@ them. This extends the single-conversation undo of
   synced. The retention rule predates batches. Retaining receipts for the whole undo window is
   future work with the batch receipt above.
 
+Native context menus keep the most recent Tauri menu resource alive until
+another popup replaces it. The platform popup can return before Tauri delivers
+the queued item callback to the webview. Keeping one resource alive lets that
+callback reach the app and bounds resource use when a menu is dismissed.
+
 ## Strict frontend folder structure — 2026-11-25
 
 The user replaced the earlier rule that put all reusable logic in named `lib/`
