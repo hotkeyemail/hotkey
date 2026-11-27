@@ -312,6 +312,12 @@ function Inbox({
   }, [workspace, clampToWorkspace]);
   const shortcuts = useShortcuts();
   const replying = useComposerPlacement() === "reply";
+  const preparingReply = useRef(false);
+  const [replyTarget, setReplyTarget] = useState<{
+    message: ListEntry["message"];
+    accountId: number;
+  } | null>(null);
+  const pinnedReply = replying ? replyTarget : null;
   const navigate = Route.useNavigate();
   // A failed refresh keeps the last page visible and explains why it is not newer.
   const refreshError = inbox.isError && loadedListing ? describeError(inbox.error) : "";
@@ -941,13 +947,20 @@ function Inbox({
     );
   }
   const reply = async (mode: ReplyMode) => {
-    if (!message) {
+    const original = pinnedReply ?? { message, accountId: selectedAccountId };
+    if (!original.message || preparingReply.current) {
       return;
     }
+    preparingReply.current = true;
+    setReplyTarget({ message: original.message, accountId: original.accountId });
     setActionError("");
-    const failure = await composer.startReply(selectedAccountId, message.id, mode);
-    if (failure) {
-      setActionError(failure);
+    try {
+      const failure = await composer.startReply(original.accountId, original.message.id, mode);
+      if (failure) {
+        setActionError(failure);
+      }
+    } finally {
+      preparingReply.current = false;
     }
   };
   function openRowMenu(entry: ListEntry, anchor?: HTMLElement) {
@@ -1252,7 +1265,7 @@ function Inbox({
         </div>
         {replying && <ComposerPanel />}
       </div>
-      {multiple ? (
+      {multiple && !pinnedReply ? (
         <SelectionSummary
           count={targets.length}
           organizeUnavailable={organizeUnavailable}
@@ -1268,10 +1281,10 @@ function Inbox({
         />
       ) : (
         <MessageReader
-          message={message}
-          neighbours={neighbours}
-          stepping={arrival.kind === "stepped"}
-          accountId={selectedAccountId}
+          message={pinnedReply?.message ?? message}
+          neighbours={pinnedReply ? [] : neighbours}
+          stepping={!pinnedReply && arrival.kind === "stepped"}
+          accountId={pinnedReply?.accountId ?? selectedAccountId}
           emptyMessage={readerEmptyMessage}
           organizeUnavailable={organizeUnavailable}
           folders={folders}
