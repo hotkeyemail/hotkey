@@ -126,7 +126,6 @@ export function MessageReader({
           </div>
           <footer className="reader-footer">
             <Button
-              variant="outline"
               disabled={swapping}
               title={shortcuts.label("reply")}
               onClick={() => reply("reply")}
