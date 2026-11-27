@@ -73,11 +73,13 @@ async fn live_gmail_sends_finds_and_organizes() -> TestResult {
         })
         .await?;
     let SendOutcome::Accepted {
-        reference: Some(reference),
+        location: Some(sent),
     } = outcome
     else {
         return Err(format!("unexpected send outcome {outcome:?}").into());
     };
+    assert_eq!(sent.scope, SCOPE);
+    let reference = sent.reference;
     println!("sent message accepted");
 
     // Search indexing can lag delivery by a few seconds.

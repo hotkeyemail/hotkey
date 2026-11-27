@@ -12,13 +12,13 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
-use common::fake_provider::{FakeProvider, Shape};
+use common::fake_provider::{FakeProvider, SendBehavior, Shape};
 use common::{TestEngine, TestResult, profile};
 use hotkey_engine::notification::{ChannelFuture, ChannelSignal, NotificationChannel};
 use hotkey_engine::provider::MailProvider;
 use hotkey_engine::{
-    AccountId, Change, ChannelMode, Command, Folder, MessageTarget, OperationState, Outcome,
-    PageRequest, SyncEvent, SyncSettings,
+    AccountId, Change, ChannelMode, Command, ConversationScope, Draft, Folder, MessageTarget,
+    OperationState, Outcome, PageRequest, Role, SyncActivity, SyncEvent, SyncSettings,
 };
 use tokio::sync::mpsc;
 use tokio::time::Instant;
@@ -135,6 +135,208 @@ async fn inbox_count(test: &TestEngine) -> Result<usize, Box<dyn Error>> {
         .await?
         .messages
         .len())
+}
+
+async fn sent_count(test: &TestEngine) -> Result<usize, Box<dyn Error>> {
+    let sent = test
+        .engine
+        .mailboxes(ACCOUNT)
+        .await?
+        .into_iter()
+        .find(|mailbox| mailbox.role == Some(Role::Sent))
+        .ok_or("no Sent mailbox")?;
+    Ok(test
+        .engine
+        .mailbox_page(ACCOUNT, sent.id, PageRequest::newest(10)?)
+        .await?
+        .messages
+        .len())
+}
+
+fn sending_provider() -> Arc<FakeProvider> {
+    let provider = pushing_provider();
+    provider.enable_sending();
+    provider.file_sent_mail();
+    provider
+}
+
+fn draft() -> Draft {
+    Draft {
+        to: "ana@example.test".into(),
+        subject: "Plans".into(),
+        body: "See you at noon.".into(),
+        ..Draft::default()
+    }
+}
+
+fn distant_poll() -> SyncSettings {
+    SyncSettings {
+        poll_interval: Duration::from_secs(300),
+        ..SyncSettings::default()
+    }
+}
+
+#[tokio::test]
+async fn a_sent_message_reaches_sent_while_the_mailbox_check_is_stalled() -> TestResult {
+    let provider = sending_provider();
+    let mut running = start(Arc::clone(&provider), distant_poll()).await?;
+    first_synchronization(&mut running.events).await?;
+    provider.block_requests();
+    running.test.engine.sync_now(ACCOUNT).await;
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while let Some(event) = running.events.recv().await {
+            if event == SyncEvent::Activity(SyncActivity::CheckingMailboxes) {
+                return Ok(());
+            }
+        }
+        Err("the sync worker stopped before checking mailboxes")
+    })
+    .await??;
+
+    running
+        .test
+        .engine
+        .send(ACCOUNT, &draft(), Duration::from_millis(200))
+        .await?;
+
+    let filed = eventually(Duration::from_secs(5), || async {
+        Ok(sent_count(&running.test).await? == 1)
+    })
+    .await?;
+    assert!(filed, "the sent copy waited for the mailbox check");
+    running.test.engine.stop_sync(ACCOUNT).await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_send_without_a_copy_reference_brings_the_next_check_forward() -> TestResult {
+    let provider = sending_provider();
+    provider.script_sends(&[SendBehavior::AcceptWithoutReference]);
+    let mut running = start(Arc::clone(&provider), distant_poll()).await?;
+    first_synchronization(&mut running.events).await?;
+
+    running
+        .test
+        .engine
+        .send(ACCOUNT, &draft(), Duration::from_millis(500))
+        .await?;
+
+    let filed = eventually(Duration::from_secs(5), || async {
+        Ok(sent_count(&running.test).await? == 1)
+    })
+    .await?;
+    assert!(filed, "the sent copy waited for the next poll");
+    running.test.engine.stop_sync(ACCOUNT).await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_send_invalidates_stale_provider_counts_for_sent() -> TestResult {
+    let provider = sending_provider();
+    provider.report_counts(100, 0);
+    let test = TestEngine::new();
+    let engine = &test.engine;
+    engine
+        .open_account(ACCOUNT, profile("Test", provider.capabilities()))
+        .await?;
+    let settings = SyncSettings {
+        recent_messages: 0,
+        backfill_pages_per_pass: 0,
+        ..distant_poll()
+    };
+    engine
+        .synchronize_once(ACCOUNT, &provider, settings)
+        .await?;
+    let sent = engine
+        .mailboxes(ACCOUNT)
+        .await?
+        .into_iter()
+        .find(|mailbox| mailbox.role == Some(Role::Sent))
+        .ok_or("no Sent mailbox")?;
+    let scope = ConversationScope::Mailbox {
+        account: ACCOUNT,
+        mailbox: Some(sent.id),
+    };
+    assert_eq!(
+        engine
+            .conversation_page(scope, PageRequest::newest(10)?)
+            .await?
+            .total,
+        100
+    );
+
+    provider.block_requests();
+    engine.send(ACCOUNT, &draft(), Duration::ZERO).await?;
+    tokio::select! {
+        result = engine.synchronize_once(ACCOUNT, &provider, settings) => {
+            result?;
+            return Err("the mailbox check did not stall".into());
+        }
+        updated = eventually(Duration::from_secs(5), || async {
+            Ok(engine.conversation_page(scope, PageRequest::newest(10)?).await?.total == 1)
+        }) => {
+            assert!(updated?, "Sent kept its stale provider count");
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn due_messages_are_sent_before_fetching_their_sent_copies() -> TestResult {
+    let provider = sending_provider();
+    let test = TestEngine::new();
+    let engine = &test.engine;
+    engine
+        .open_account(ACCOUNT, profile("Test", provider.capabilities()))
+        .await?;
+    engine
+        .synchronize_once(ACCOUNT, &provider, distant_poll())
+        .await?;
+    provider.block_sent_fetches();
+    engine.send(ACCOUNT, &draft(), Duration::ZERO).await?;
+    engine.send(ACCOUNT, &draft(), Duration::ZERO).await?;
+
+    tokio::select! {
+        result = engine.synchronize_once(ACCOUNT, &provider, distant_poll()) => {
+            result?;
+            return Err("the Sent copy fetch did not stall".into());
+        }
+        fetching = eventually(Duration::from_secs(5), || async {
+            Ok(provider.fetched_parts().1.iter().any(|reference| reference.starts_with("sent-")))
+        }) => {
+            assert!(fetching?, "the Sent copy fetch did not start");
+            assert_eq!(provider.delivered().len(), 2);
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_later_send_failure_keeps_the_earlier_sent_copy() -> TestResult {
+    let provider = sending_provider();
+    let test = TestEngine::new();
+    let engine = &test.engine;
+    engine
+        .open_account(ACCOUNT, profile("Test", provider.capabilities()))
+        .await?;
+    engine
+        .synchronize_once(ACCOUNT, &provider, distant_poll())
+        .await?;
+    provider.script_sends(&[SendBehavior::Accept, SendBehavior::NotSent]);
+    engine.send(ACCOUNT, &draft(), Duration::ZERO).await?;
+    engine.send(ACCOUNT, &draft(), Duration::ZERO).await?;
+
+    assert!(matches!(
+        engine
+            .synchronize_once(ACCOUNT, &provider, distant_poll())
+            .await,
+        Err(hotkey_engine::SyncFailure::Provider(
+            hotkey_engine::provider::ProviderError::Temporary
+        ))
+    ));
+    assert_eq!(provider.delivered().len(), 1);
+    assert_eq!(sent_count(&test).await?, 1);
+    Ok(())
 }
 
 async fn archive_newest(test: &TestEngine) -> Result<(), Box<dyn Error>> {

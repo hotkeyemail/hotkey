@@ -36,7 +36,7 @@ pub(super) async fn synchronize(
     // A single pass may run for an account at a time, including explicit passes.
     let _synchronization = store.synchronization.lock().await;
     let lanes = Lanes::new(provider);
-    foreground(store, &lanes, settings).await?;
+    foreground(store, &lanes, settings, &mut false).await?;
     incremental(store, &lanes, settings, report).await?;
     for scope in lanes.incremental.scopes().await? {
         let backfill = Backfill {
@@ -87,10 +87,12 @@ pub(super) async fn foreground(
     store: &AccountStore,
     lanes: &Lanes,
     settings: SyncSettings,
+    accepted_send: &mut bool,
 ) -> Result<ForegroundResult, SyncFailure> {
     let provider = lanes.foreground.as_ref();
     let push = crate::outbox::push_outbox(store, provider).await?;
-    let next_send = super::sending::deliver_outgoing(store, provider, settings).await?;
+    let next_send =
+        super::sending::deliver_outgoing(store, &lanes.foreground, settings, accepted_send).await?;
     let next_draft_push = super::drafts::synchronize_drafts(store, provider, settings).await?;
     download_requested_bodies(store, lanes, settings).await?;
     Ok(ForegroundResult {
