@@ -3,7 +3,7 @@
 //! Derived on demand from stored mail; nothing is kept and no provider is asked.
 //! Someone the person wrote to ranks above someone who only wrote in, then frequency
 //! and recency decide. Spam, Trash and drafts never contribute.
-use crate::mime::{Address, parse_address_list};
+use crate::mime::{Address, is_valid_address, parse_address_list};
 use crate::{AccountId, Engine, Error};
 use std::cmp::Reverse;
 use std::collections::HashMap;
@@ -88,7 +88,7 @@ fn ranked(exchanges: Vec<Exchange>, own: Option<&str>) -> Vec<Address> {
                     );
                 }
             }
-        } else if exchange.sender_address.contains('@') {
+        } else if is_valid_address(&exchange.sender_address) {
             note(
                 &exchange.sender_address,
                 Some(&exchange.sender_name),
@@ -176,6 +176,18 @@ mod tests {
             ["ana@example.test", "news@example.test"]
         );
         assert_eq!(people[0].name.as_deref(), Some("Ana"));
+    }
+
+    #[test]
+    fn invalid_incoming_addresses_are_not_suggested() {
+        let people = ranked(
+            vec![
+                received("a@@example.test", "Invalid", 2),
+                received("bo@example.test", "Bo", 1),
+            ],
+            None,
+        );
+        assert_eq!(addresses(&people), ["bo@example.test"]);
     }
 
     #[test]

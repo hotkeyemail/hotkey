@@ -115,7 +115,7 @@ fn format_address(address: &Address) -> String {
 /// (it accepts internationalised addresses and leaves deliverability to the
 /// provider) but strict about everything that could break the header it is
 /// written into.
-pub(super) fn is_valid_address(address: &str) -> bool {
+pub(crate) fn is_valid_address(address: &str) -> bool {
     if address.chars().any(is_forbidden_in_address) {
         return false;
     }
