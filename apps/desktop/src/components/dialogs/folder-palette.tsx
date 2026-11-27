@@ -4,6 +4,7 @@ import { useState } from "react";
 import { describeError } from "../../lib/error";
 import { deletionOrder, renamedFolders } from "../../lib/folder-actions";
 import { searchBy } from "../../lib/fuzzy";
+import { useAccounts } from "../accounts/hooks/use-accounts";
 import type { FolderPalettePage } from "../preferences/context";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 import { AccountMark } from "../shell/account-mark";
@@ -166,9 +167,14 @@ function DeleteFolder({
   runTask,
 }: FolderOperationProps<"folderDelete"> & { back: () => void }) {
   const remove = useDeleteFolderTree();
+  const { accounts } = useAccounts();
+  const accountAvailable = accounts.some((account) => account.id === page.account.id);
   const mailboxIds = deletionOrder(page.node);
   const subfolders = mailboxIds.length - (page.node.mailbox ? 1 : 0);
   function submit() {
+    if (!accountAvailable) {
+      return;
+    }
     void runTask(async () => {
       await remove
         .mutateAsync({ accountId: page.account.id, mailboxIds })
@@ -189,6 +195,11 @@ function DeleteFolder({
             {subfolders > 0 &&
               ` This also deletes ${subfolders} nested ${subfolders === 1 ? "folder" : "folders"}.`}
           </p>
+          {!accountAvailable && (
+            <p className="palette-notice" role="status">
+              This account is no longer available.
+            </p>
+          )}
           {remove.isError && (
             <p className="palette-notice" role="alert">
               {describeError(remove.error)}
@@ -206,7 +217,11 @@ function DeleteFolder({
         <ChevronLeftIcon />
         <span className="command-description">Back</span>
       </CommandItem>
-      <CommandItem value="delete-folder" disabled={remove.isPending} onSelect={submit}>
+      <CommandItem
+        value="delete-folder"
+        disabled={!accountAvailable || remove.isPending}
+        onSelect={submit}
+      >
         <TrashIcon className="remind-remove-icon" />
         <span className="command-description">
           Delete folder<small className="command-reason">{page.account.appearance.name}</small>
