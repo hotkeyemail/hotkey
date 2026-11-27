@@ -493,11 +493,6 @@
   }
 }
 
-.ui-toast-layout > [data-slot="button"] {
-  justify-self: end;
-}
-.ui-toast-card[data-tone="warning"] {
-  border-color: var(--warning);
-  background: color-mix(in oklch, var(--background), var(--warning) 12%);
-  color: var(--warning-foreground);
+.ui-toast-card[data-tone="warning"] [data-slot="toast-icon"] {
+  color: var(--warning);
 }

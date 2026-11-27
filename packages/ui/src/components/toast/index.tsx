@@ -24,12 +24,12 @@ export function ToastKey({ children }: { children?: string }) {
 
 const surface =
   "pointer-events-auto shrink-0 rounded-none border border-background/20 bg-foreground text-sm text-background shadow-xl";
-const layout = "ui-toast-layout grid grid-cols-[1fr_auto] items-center gap-3 p-4";
+const layout = "flex items-center gap-3 p-4";
 
 /** The icon and text of a toast; actions follow it as siblings. */
 export function ToastBody({ icon, children }: { icon?: ReactNode; children: ReactNode }) {
   return (
-    <div className="col-span-2 flex min-w-0 items-start gap-3">
+    <div className="flex min-w-0 flex-1 items-center gap-3">
       {icon && (
         <span
           data-slot="toast-icon"
@@ -65,15 +65,15 @@ export function ToastCard({
     <div
       data-slot="toast-card"
       data-tone={tone}
-      className={cn("ui-toast-card w-full", surface, className)}
+      className={cn("ui-toast-card w-max max-w-full", surface, className)}
       {...props}
     >
-      <div className={layout}>
+      <div className="flex flex-col gap-3 p-4">
         <ToastBody icon={icon}>
           <p className="font-semibold">{title}</p>
           <div className="space-y-1 opacity-80">{children}</div>
         </ToastBody>
-        {actions && <div className="col-span-2 flex flex-wrap justify-end gap-2">{actions}</div>}
+        {actions && <div className="flex flex-wrap justify-end gap-2">{actions}</div>}
       </div>
     </div>
   );
@@ -127,7 +127,7 @@ export function Toaster<Data extends object>({
     <ToastPrimitive.Portal>
       <ToastPrimitive.Viewport
         data-slot="toast-viewport"
-        className="pointer-events-none fixed right-0 bottom-0 z-60 flex max-h-screen w-160 max-w-screen flex-col-reverse items-end gap-2 overflow-x-hidden overflow-y-auto p-6 [scrollbar-width:none] outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset"
+        className="pointer-events-none fixed right-0 bottom-0 z-60 flex max-h-screen w-256 max-w-screen flex-col-reverse items-end gap-2 overflow-x-hidden overflow-y-auto p-6 [scrollbar-width:none] outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset"
       >
         {shown.map((toast) => (
           <ToastPrimitive.Root
@@ -135,9 +135,8 @@ export function Toaster<Data extends object>({
             toast={toast}
             data-slot="toast"
             className={cn(
-              "ui-toast w-108 max-w-full touch-none outline-none focus-visible:ring-1 focus-visible:ring-ring data-limited:hidden",
+              "ui-toast w-max max-w-full touch-none outline-none focus-visible:ring-1 focus-visible:ring-ring data-limited:hidden",
               surface,
-              toast.description && "w-full",
             )}
           >
             <ToastPrimitive.Content className={layout}>
@@ -157,7 +156,7 @@ export function Toaster<Data extends object>({
                 render={
                   <Button
                     variant="ghost"
-                    className="col-start-2 text-inherit hover:bg-background/15 hover:text-background dark:hover:bg-background/15"
+                    className="text-inherit hover:bg-background/15 hover:text-background dark:hover:bg-background/15"
                   />
                 }
               >
