@@ -146,7 +146,6 @@ struct Delivery {
 #[serde(rename_all = "camelCase")]
 struct Change {
     email_address: String,
-    history_id: String,
 }
 
 fn route(message: &serde_json::Value) -> Option<RoutingKey> {
@@ -156,10 +155,6 @@ fn route(message: &serde_json::Value) -> Option<RoutingKey> {
     }
     let bytes = STANDARD.decode(data).ok()?;
     let change: Change = serde_json::from_slice(&bytes).ok()?;
-    if change.history_id.is_empty() || !change.history_id.bytes().all(|byte| byte.is_ascii_digit())
-    {
-        return None;
-    }
     Some(RoutingKey::gmail(Mailbox::parse(&change.email_address)?))
 }
 
@@ -299,9 +294,12 @@ mod tests {
         );
         assert!(
             route(&encode(
-                r#"{"emailAddress":"a@example.test","historyId":"bad"}"#
+                r#"{"emailAddress":"a@example.test","historyId":12345}"#
             ))
-            .is_none()
+            .is_some()
+        );
+        assert!(
+            route(&encode(r#"{"emailAddress":"a@example.test"}"#)).is_some()
         );
         assert!(route(&serde_json::json!({"data":"%%%"})).is_none());
     }
