@@ -51,7 +51,7 @@
 - PR titles use the same format as commit subjects. CI enforces these rules on PR branches, commits, titles and descriptions. See [convention checks](docs/development.md#convention-checks).
 - Before opening a PR or pushing updates to one, read and apply the [repository-local PR skill](.agents/skills/pr/SKILL.md). Keep the PR description in its required format.
 - Push completed commits to the thread's remote branch and open a PR against its base. Keep one PR per coherent task, using a draft while work or required checks remain incomplete. Keep the title, description and verification evidence current as the scope changes.
-- Once a PR is approved, rebase it on the latest base, run `bun run release:bump` (add `-- --feature` for a feature or `-- --breaking` for a declared breaking change), commit the result alone as `chore(release): bump version to X.Y.Z` and push it. Do not bump during review. See [releasing](docs/releasing.md#bumping-on-approval).
+- Once a PR is approved, rebase it on the latest base, run `bun run release:bump` (detects the bump from PR commits; use `-- --base <base-ref>` for a different PR base), commit the result alone as `chore(release): bump version to X.Y.Z` and push it. Do not bump during review. See [releasing](docs/releasing.md#bumping-on-approval).
 - Apply review fixes and refactors as further small commits on the same branch and push them to the existing PR. Complete the CodeRabbit loop below before handing off as ready for review. If checks, pushing, PR creation or review are blocked, report the blocker and remaining work with the PR link.
 
 ### CodeRabbit review loop

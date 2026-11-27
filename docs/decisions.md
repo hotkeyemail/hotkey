@@ -3026,6 +3026,8 @@ ordinary-change patch bumps in the shared release sequence and per-approved-PR
 policy. Maintenance and docs still bump patch; declared breaking changes still
 bump minor while below 1.0. Public M3 remains the gate for 1.0.
 
-The approval-time bump uses `--feature` for feature PRs, no flag for fixes or
-maintenance, and `--breaking` for breaking changes. Mixed PRs use the highest
-applicable bump. See [release procedure](releasing.md#bumping-on-approval).
+The approval-time bump automatically classifies the PR's commits against
+`origin/main` (or an explicit `--base`). Features bump minor; fixes and maintenance
+bump patch; breaking headers or footers bump minor before 1.0. Mixed PRs use the
+highest applicable bump. Merge and release bump commits do not affect selection.
+See [release procedure](releasing.md#bumping-on-approval).

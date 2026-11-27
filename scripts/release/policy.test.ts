@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { bumpVersion, parseReleaseChange } from "./bump";
+import { bumpFromCommits, bumpVersion } from "./bump";
 import { checkVersions } from "./check";
 import { eligible, nextVersion, parseVersion, promote } from "./policy";
 
@@ -25,15 +25,6 @@ test("patch for fixes, minor for features and breaking changes, no suffixes or m
   }
   expect(() => nextVersion("1.0.0", "fix")).toThrow("M3 policy change");
 });
-test("release flags select feature, fix or breaking and reject invalid arguments", () => {
-  expect(parseReleaseChange([])).toBe("fix");
-  expect(parseReleaseChange(["--feature"])).toBe("feature");
-  expect(parseReleaseChange(["--", "--feature"])).toBe("feature");
-  expect(parseReleaseChange(["--breaking"])).toBe("breaking");
-  expect(() => parseReleaseChange(["--feature", "--breaking"])).toThrow("Choose either");
-  expect(() => parseReleaseChange(["--featuer"])).toThrow("Usage");
-});
-
 test("72 hours since success, failure retries, manual and docs-only", () => {
   const input = {
     now: "2026-11-22T00:00:00Z",
@@ -200,4 +191,33 @@ test("stable promotion preserves exact receipt and rejects reuse or missing arti
   expect(() => promote({ ...build, artifact: { ...build.artifact, sha256: "" } }, null)).toThrow(
     "receipt",
   );
+});
+
+test("approval bump derives the feature from Git and updates the workspace", () => {
+  const root = copyWorkspace();
+  const git = (...args: string[]): void => {
+    const result = Bun.spawnSync(
+      ["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", ...args],
+      { cwd: root },
+    );
+    expect(result.exitCode).toBe(0);
+  };
+  try {
+    git("init", "--initial-branch=main");
+    git("add", ".");
+    git("commit", "-m", "chore(repo): initialize workspace");
+    git("update-ref", "refs/remotes/origin/main", "HEAD");
+    git("switch", "-c", "feat/example");
+    const originalCargo = readFileSync(join(root, "Cargo.toml"), "utf8");
+    expect(() => bumpFromCommits(root, [])).toThrow("No changes");
+    expect(() => bumpFromCommits(root, ["--base", "missing"])).toThrow("fetch the base");
+    expect(() => bumpFromCommits(root, ["--feature"])).toThrow("Usage");
+    expect(readFileSync(join(root, "Cargo.toml"), "utf8")).toBe(originalCargo);
+    git("commit", "--allow-empty", "-m", "feat(desktop): add example");
+    const current = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version;
+    expect(bumpFromCommits(root, [])).toBe(nextVersion(current, "feature"));
+    checkVersions(root);
+  } finally {
+    rmSync(root, { recursive: true });
+  }
 });

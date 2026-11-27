@@ -1,5 +1,6 @@
 import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { detectReleaseChange, releaseBase } from "./change";
 import { addChangelogVersion, validateNote } from "./changelog";
 import { checkVersions } from "./check";
 import { nextVersion, type ReleaseChange } from "./policy";
@@ -88,21 +89,13 @@ export function bumpVersion(root: string, change: ReleaseChange): string {
   return next;
 }
 
-export function parseReleaseChange(args: string[]): ReleaseChange {
-  const flags = args.filter((arg) => arg !== "--");
-  if (flags.some((arg) => arg !== "--feature" && arg !== "--breaking")) {
-    throw new Error("Usage: release:bump [--feature | --breaking]");
-  }
-  if (flags.includes("--feature") && flags.includes("--breaking")) {
-    throw new Error("Choose either --feature or --breaking");
-  }
-  if (flags.includes("--breaking")) {
-    return "breaking";
-  }
-  return flags.includes("--feature") ? "feature" : "fix";
+export function bumpFromCommits(root: string, args: string[]): string {
+  const change = detectReleaseChange(root, releaseBase(args));
+  return bumpVersion(root, change);
 }
 
 if (import.meta.main) {
-  const change = parseReleaseChange(Bun.argv.slice(2));
-  process.stdout.write(`${bumpVersion(resolve(import.meta.dir, "../.."), change)}\n`);
+  process.stdout.write(
+    `${bumpFromCommits(resolve(import.meta.dir, "../.."), Bun.argv.slice(2))}\n`,
+  );
 }
