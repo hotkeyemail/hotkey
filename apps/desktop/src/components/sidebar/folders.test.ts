@@ -7,6 +7,7 @@ const view: SidebarView = {
   accountId: 1,
   inInbox: true,
   inDrafts: false,
+  inOutbox: false,
   mailboxId: 2,
   folder: undefined,
   unified: undefined,

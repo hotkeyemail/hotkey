@@ -132,6 +132,7 @@ export function AppShell() {
     accountId,
     inInbox,
     inDrafts,
+    inOutbox: pathname === "/outbox",
     mailboxId: search.mailbox,
     folder,
     unified,

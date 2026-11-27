@@ -17,6 +17,7 @@ mock.module("@tauri-apps/api/core", () => ({
 }));
 const { DesktopTransportError } = await import("../error");
 const { draftsQuery } = await import("../drafts");
+const { mailKeys } = await import("../mail");
 const { createQueryClient } = await import("../query");
 const {
   describeOutgoingError,
@@ -24,6 +25,7 @@ const {
   outgoingQuery,
   outgoingStatusExplanations,
   outgoingStatusLabels,
+  pendingDeliveryQuery,
   secondsUntilSend,
   sendDraftMutation,
   settleMutation,
@@ -278,4 +280,28 @@ test("resolving a persisted uncertain message refreshes the attention count", as
   expect(client.getQueryData(attentionQuery.queryKey)?.[0]?.uncertainMessages).toBe(0);
   unsubscribe();
   client.clear();
+});
+
+test("Outbox keeps unresolved delivery visible and clears after the account snapshot reports sent", async () => {
+  const sending = { ...queued, id: "6", state: "sending" };
+  const failed = { ...queued, id: "7", state: "failed" };
+  const uncertain = { ...queued, id: "8", state: "uncertain" };
+  const sent = { ...queued, id: "9", state: "sent" };
+  handle = async () => [queued, sending, failed, uncertain, sent];
+  const queryClient = createQueryClient();
+  const queue = new QueryObserver(queryClient, pendingDeliveryQuery(1));
+  const unsubscribe = queue.subscribe(() => {});
+
+  try {
+    await queue.refetch();
+    expect(queue.getCurrentResult().data).toEqual([queued, sending, failed, uncertain]);
+    expect(queryClient.getQueryData(outgoingQuery(1).queryKey)).toContainEqual(sent);
+
+    handle = async () => [sent, { ...queued, state: "sent" }];
+    await queryClient.invalidateQueries({ queryKey: mailKeys.account(1) });
+    expect(queue.getCurrentResult().data).toEqual([]);
+  } finally {
+    unsubscribe();
+    queryClient.clear();
+  }
 });

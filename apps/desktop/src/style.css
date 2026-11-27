@@ -596,7 +596,7 @@
   .row-sender time.row-due {
     font-weight: 600;
   }
-  .reminders-row {
+  .conditional-nav-row {
     max-height: 0;
     margin-top: -3px;
     overflow: hidden;
@@ -606,16 +606,16 @@
       margin-top 200ms ease,
       opacity 200ms ease;
   }
-  .reminders-row[data-shown="true"] {
+  .conditional-nav-row[data-shown="true"] {
     max-height: 48px;
     margin-top: 0;
     opacity: 1;
   }
-  :root[data-motion="off"] .reminders-row {
+  :root[data-motion="off"] .conditional-nav-row {
     transition: none;
   }
   @media (prefers-reduced-motion: reduce) {
-    .reminders-row {
+    .conditional-nav-row {
       transition: none;
     }
   }

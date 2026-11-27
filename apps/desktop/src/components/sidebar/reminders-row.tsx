@@ -11,7 +11,7 @@ export function SidebarRemindersRow({ view }: { view: SidebarView }) {
   const viewing = view.inInbox && view.unified === "reminders";
   const shown = viewing || (list?.total ?? 0) > 0;
   return (
-    <SidebarMenuItem className="reminders-row" data-shown={shown} inert={!shown}>
+    <SidebarMenuItem className="conditional-nav-row" data-shown={shown} inert={!shown}>
       <SidebarMenuButton
         render={<Link to="/" search={{ unified: "reminders" }} />}
         isActive={viewing}
