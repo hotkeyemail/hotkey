@@ -71,8 +71,16 @@ export function useDraftListNavigation(
     return true;
   }
 
+  function moveToTop() {
+    move("first");
+    if (listRef.current) {
+      listRef.current.scrollTop = 0;
+    }
+  }
+
   const unavailable = order.length === 0 ? "There are no drafts." : undefined;
   useShortcutActions([
+    ["listTop", { run: moveToTop, unavailable }],
     ["next", { run: () => move("next"), unavailable }],
     ["previous", { run: () => move("previous"), unavailable }],
     ["first", { run: () => move("first"), unavailable }],
