@@ -1,5 +1,6 @@
 import type { Arrival } from "../../lib/reader-swap";
 import type { EmailAddress } from "../../lib/tauri/generated/bindings";
+import type { ListMove } from "../list-navigation/helpers/row-after-move";
 
 /** Shown for a message whose sender has neither a name nor an address. */
 const UNKNOWN_SENDER = "Unknown sender";
@@ -72,8 +73,6 @@ export function bodyPreview(body: string): string {
   return `${characters.slice(0, PREVIEW_LENGTH).join("").trimEnd()}…`;
 }
 
-export type ListMove = "first" | "last" | "next" | "previous";
-
 const arrivals: Record<ListMove, Arrival> = {
   next: { kind: "stepped", direction: "forward" },
   previous: { kind: "stepped", direction: "backward" },
@@ -83,31 +82,4 @@ const arrivals: Record<ListMove, Arrival> = {
 
 export function arrivalAfter(move: ListMove): Arrival {
   return arrivals[move];
-}
-
-/**
- * The row a list-navigation command selects. With nothing selected (an alert's conversation
- * was not listed) `next` and `first` choose the first row and `previous` and `last` the
- * last, so the keyboard can always enter the list. Undefined when there are no rows.
- */
-export function rowAfterMove(
-  keys: readonly string[],
-  selectedKey: string | undefined,
-  move: ListMove,
-): string | undefined {
-  if (keys.length === 0) {
-    return undefined;
-  }
-  const last = keys.length - 1;
-  const current = selectedKey === undefined ? -1 : keys.indexOf(selectedKey);
-  if (current === -1) {
-    return keys[move === "previous" || move === "last" ? last : 0];
-  }
-  if (move === "first") {
-    return keys[0];
-  }
-  if (move === "last") {
-    return keys[last];
-  }
-  return keys[Math.max(0, Math.min(last, current + (move === "next" ? 1 : -1)))];
 }

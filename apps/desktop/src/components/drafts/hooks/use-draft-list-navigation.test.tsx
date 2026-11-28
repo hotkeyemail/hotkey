@@ -5,14 +5,14 @@ import type { Action } from "../../shortcuts/context";
 import * as shortcutActions from "../../shortcuts/hooks/use-shortcut-actions";
 import { useDraftListNavigation } from "./use-draft-list-navigation";
 
-type HarnessProps = { order: readonly string[]; list: HTMLUListElement };
+type HarnessProps = { order: readonly string[] };
 
-function Harness({ order, list }: HarnessProps) {
-  useDraftListNavigation(order, null, () => {}).listRef.current = list;
+function Harness({ order }: HarnessProps) {
+  useDraftListNavigation(order, null, () => {});
   return null;
 }
 
-function renderNavigation(order: readonly string[], list: HTMLUListElement) {
+function renderNavigation(order: readonly string[]) {
   const actions = new Map<ActionId, Action>();
   const registration = spyOn(shortcutActions, "useShortcutActions").mockImplementation(
     (entries) => {
@@ -22,7 +22,7 @@ function renderNavigation(order: readonly string[], list: HTMLUListElement) {
     },
   );
   try {
-    renderToStaticMarkup(<Harness order={order} list={list} />);
+    renderToStaticMarkup(<Harness order={order} />);
   } finally {
     registration.mockRestore();
   }
@@ -30,29 +30,63 @@ function renderNavigation(order: readonly string[], list: HTMLUListElement) {
 }
 
 test("going to the top of Drafts focuses the first draft and scrolls the list up", () => {
-  const originalCss = globalThis.CSS;
-  globalThis.CSS = { escape: (value: string) => value } as typeof CSS;
-  const focused: string[] = [];
+  const originals = { css: globalThis.CSS, document: globalThis.document };
+  const originalWindow = globalThis.window;
+  const queried: string[] = [];
+  let focused = 0;
   const list = {
     scrollTop: 240,
-    querySelector: (selector: string) => ({ focus: () => focused.push(selector) }),
-  } as unknown as HTMLUListElement;
+    clientHeight: 300,
+    getBoundingClientRect: () => ({ top: 0 }),
+  };
+  const row = {
+    closest: () => list,
+    focus: () => {
+      focused += 1;
+    },
+    getBoundingClientRect: () => ({ top: 100, height: 30 }),
+  };
+  globalThis.CSS = { escape: (value: string) => value } as typeof CSS;
+  globalThis.document = {
+    documentElement: { dataset: { motion: "off" } },
+    querySelector: (selector: string) => {
+      queried.push(selector);
+      return selector === ".inbox-list" ? list : row;
+    },
+  } as unknown as Document;
+  globalThis.window = { matchMedia: () => ({ matches: true }) } as unknown as typeof window;
 
   try {
-    const listTop = renderNavigation(["first", "second"], list).get("listTop");
+    const listTop = renderNavigation(["first", "second"]).get("listTop");
     expect(listTop?.unavailable).toBeUndefined();
 
     listTop?.run();
 
-    expect(focused).toEqual(['[data-draft-id="first"]']);
+    expect(queried[0]).toBe('[data-draft-id="first"]');
+    expect(focused).toBe(1);
     expect(list.scrollTop).toBe(0);
   } finally {
-    globalThis.CSS = originalCss;
+    globalThis.CSS = originals.css;
+    globalThis.document = originals.document;
+    globalThis.window = originalWindow;
   }
 });
 
-test("an empty Drafts list explains why it has no top to go to", () => {
-  const actions = renderNavigation([], {} as HTMLUListElement);
+test("Drafts offers every list command and explains why an empty list cannot move", () => {
+  const actions = renderNavigation([]);
 
-  expect(actions.get("listTop")?.unavailable).toBe("There are no drafts.");
+  for (const id of [
+    "listTop",
+    "next",
+    "previous",
+    "first",
+    "last",
+    "extendNext",
+    "extendPrevious",
+    "toggleSelect",
+    "selectAll",
+  ] as const) {
+    expect(actions.get(id)?.unavailable).toBe("There are no drafts.");
+  }
+  expect(actions.get("selectAll")?.title).toBe("Select all drafts");
 });

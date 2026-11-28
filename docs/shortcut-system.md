@@ -45,8 +45,8 @@ Superhuman and Gmail, context inbox; it replaced `openLabels`) opens the Move to
 picker for the open message. `remind` (`H` in Superhuman, from its keyboard reference v8; unbound
 in Gmail and Outlook, context inbox) opens the palette on its Remind me page (presets and typed times) for the selected conversation.
 `goReminders` (`G` then `H` in Superhuman, unbound elsewhere) opens the Remind Me list, which merges every account's reminders, soonest first.
-In the Drafts list the next/previous/first/last and `listTop` commands move focus
-between draft rows, and Enter opens the focused draft.
+The Drafts list shares its navigation and selection commands with the mail list, so
+they behave the same in both. Enter opens the focused draft.
 
 ## Resolution and protection
 
