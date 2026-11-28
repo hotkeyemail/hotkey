@@ -63,7 +63,13 @@ import {
 } from "../../lib/reminders";
 import { searchQuery, unifiedSearchQuery } from "../../lib/search";
 import type { CommandId } from "../../lib/shortcuts";
-import { codeSuggestions, copyCode, threadSignalsQuery } from "../../lib/signals";
+import {
+  codeSuggestions,
+  copyCode,
+  joinMeeting,
+  meetingSuggestions,
+  threadSignalsQuery,
+} from "../../lib/signals";
 import type {
   Change,
   Folder,
@@ -450,6 +456,7 @@ function Inbox({
     enabled: selected !== undefined,
   });
   const codes = useMemo(() => codeSuggestions(selectedSignals.data), [selectedSignals.data]);
+  const meetings = useMemo(() => meetingSuggestions(selectedSignals.data), [selectedSignals.data]);
   const { suggestionStore } = shortcuts;
   const oneSelected = selected !== undefined && !multiple && (!selecting || targets.length === 1);
   const unsubscribeOffer = useQuery({
@@ -1086,6 +1093,7 @@ function Inbox({
     () =>
       suggestionStore.register([
         ...codes.map((code) => ({ ...code, run: () => copyCode(code.value) })),
+        ...meetings.map((meeting) => ({ ...meeting, run: () => joinMeeting(meeting.url) })),
         ...(unsubscribeRow && selected
           ? [
               {
@@ -1118,6 +1126,7 @@ function Inbox({
       ]),
     [
       codes,
+      meetings,
       suggestionStore,
       unsubscribeRow,
       inviteRow,

@@ -2,6 +2,7 @@ import { CommandEmpty, CommandGroup, CommandItem, CommandShortcut } from "@hotke
 import {
   ArchiveIcon,
   CalendarIcon,
+  CameraIcon,
   CheckIcon,
   ChevronDownIcon,
   ChevronLeftIcon,
@@ -58,6 +59,7 @@ const suggestionIcons = {
   unsubscribe: UserUnfollowIcon,
   calendar: CalendarIcon,
   search: SearchIcon,
+  meeting: CameraIcon,
 };
 
 const actionIcons: Record<ActionId, ComponentType<IconProps>> = {

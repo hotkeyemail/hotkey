@@ -14,9 +14,14 @@ mock.module("@tauri-apps/api/core", () => ({
 }));
 const { createQueryClient } = await import("../query");
 const { mailKeys } = await import("../mail");
-const { codeSuggestions, copyCode, signalsOfCategory, threadSignalsQuery } = await import(
-  "./index"
-);
+const {
+  codeSuggestions,
+  copyCode,
+  joinMeeting,
+  meetingSuggestions,
+  signalsOfCategory,
+  threadSignalsQuery,
+} = await import("./index");
 
 beforeEach(() => {
   requests = [];
@@ -102,4 +107,44 @@ test("a copy Rust could not make fails instead of reporting success", async () =
   };
 
   await expect(copyCode("482913")).rejects.toThrow();
+});
+
+const meeting = {
+  kind: "meetingLink",
+  value: "https://us02web.zoom.us/j/81234567890?pwd=abc",
+  evidence: "Zoom · us02web.zoom.us",
+  confidence: 90,
+} as const;
+
+test("a meeting link becomes one join suggestion that carries its address", () => {
+  const other = { ...meeting, value: "https://meet.google.com/abc-defg-hij" };
+  const suggestions = meetingSuggestions([code, meeting, other]);
+
+  expect(suggestions).toHaveLength(1);
+  expect(suggestions[0]).toMatchObject({
+    title: "Join meeting",
+    evidence: "Zoom · us02web.zoom.us",
+    icon: "meeting",
+    url: meeting.value,
+  });
+  expect(meetingSuggestions(undefined)).toEqual([]);
+  expect(meetingSuggestions([code])).toEqual([]);
+});
+
+test("joining opens the address in the browser through Rust", async () => {
+  handle = async () => null;
+
+  const notice = await joinMeeting(meeting.value);
+
+  expect(requests[0]?.command).toBe("open_link");
+  expect(requests[0]?.args).toEqual({ url: meeting.value });
+  expect(notice).toBe("Opened the meeting in your browser");
+});
+
+test("a link the browser could not open fails instead of reporting success", async () => {
+  handle = async () => {
+    throw "linkNotOpenable";
+  };
+
+  await expect(joinMeeting(meeting.value)).rejects.toBeDefined();
 });

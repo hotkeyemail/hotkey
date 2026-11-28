@@ -1,5 +1,5 @@
 import { queryOptions } from "@tanstack/react-query";
-import { describeCommandError } from "../error";
+import { describeCommandError, describeIntegrationError } from "../error";
 import { mailKeys, pageCachePolicy } from "../mail";
 import type { PaletteSuggestion } from "../shortcuts/palette";
 import { commands, type SignalCategory, type SignalSummary } from "../tauri/generated/bindings";
@@ -43,4 +43,27 @@ export function codeSuggestions(signals: readonly SignalSummary[] | undefined): 
 export async function copyCode(value: string): Promise<string> {
   await readCommand(commands.copySensitiveText(value), describeCommandError);
   return "Copied the OTP code";
+}
+
+export type MeetingSuggestion = PaletteSuggestion & { url: string };
+
+export function meetingSuggestions(
+  signals: readonly SignalSummary[] | undefined,
+): MeetingSuggestion[] {
+  return signalsOfCategory(signals, "meetingLink")
+    .slice(0, 1)
+    .map((signal) => ({
+      id: `meeting-link:${signal.value}`,
+      title: "Join meeting",
+      evidence: signal.evidence,
+      icon: "meeting",
+      confidence: signal.confidence,
+      keywords: ["join", "meeting", "call", "video", "zoom", "meet", "teams", "webex"],
+      url: signal.value,
+    }));
+}
+
+export async function joinMeeting(url: string): Promise<string> {
+  await readCommand(commands.openLink(url), describeIntegrationError);
+  return "Opened the meeting in your browser";
 }
