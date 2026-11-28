@@ -63,11 +63,11 @@ export function useListNavigation({
   }
 
   function moveToTop() {
-    move("first");
     const list = document.querySelector<HTMLElement>(".inbox-list");
     if (list) {
       list.scrollTop = 0;
     }
+    move("first");
   }
 
   function changeSelection(list: ListSelection) {

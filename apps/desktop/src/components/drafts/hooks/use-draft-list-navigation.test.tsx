@@ -32,6 +32,11 @@ function renderNavigation(order: readonly string[]) {
 test("going to the top of Drafts focuses the first draft and scrolls the list up", () => {
   const originals = { css: globalThis.CSS, document: globalThis.document };
   const originalWindow = globalThis.window;
+  const originalRequest = globalThis.requestAnimationFrame;
+  const originalCancel = globalThis.cancelAnimationFrame;
+  const frames: FrameRequestCallback[] = [];
+  globalThis.requestAnimationFrame = (frame) => frames.push(frame);
+  globalThis.cancelAnimationFrame = () => {};
   const queried: string[] = [];
   let focused = 0;
   const list = {
@@ -44,17 +49,17 @@ test("going to the top of Drafts focuses the first draft and scrolls the list up
     focus: () => {
       focused += 1;
     },
-    getBoundingClientRect: () => ({ top: 100, height: 30 }),
+    getBoundingClientRect: () => ({ top: -list.scrollTop, height: 30 }),
   };
   globalThis.CSS = { escape: (value: string) => value } as typeof CSS;
   globalThis.document = {
-    documentElement: { dataset: { motion: "off" } },
+    documentElement: { dataset: {} },
     querySelector: (selector: string) => {
       queried.push(selector);
       return selector === ".inbox-list" ? list : row;
     },
   } as unknown as Document;
-  globalThis.window = { matchMedia: () => ({ matches: true }) } as unknown as typeof window;
+  globalThis.window = { matchMedia: () => ({ matches: false }) } as unknown as typeof window;
 
   try {
     const listTop = renderNavigation(["first", "second"]).get("listTop");
@@ -62,13 +67,21 @@ test("going to the top of Drafts focuses the first draft and scrolls the list up
 
     listTop?.run();
 
-    expect(queried[0]).toBe('[data-draft-id="first"]');
+    expect(queried).toContain('[data-draft-id="first"]');
     expect(focused).toBe(1);
     expect(list.scrollTop).toBe(0);
+    const positions: number[] = [];
+    for (let frame = frames.shift(); frame; frame = frames.shift()) {
+      frame(performance.now() + 50);
+      positions.push(list.scrollTop);
+    }
+    expect(positions.every((position) => position <= 0)).toBe(true);
   } finally {
     globalThis.CSS = originals.css;
     globalThis.document = originals.document;
     globalThis.window = originalWindow;
+    globalThis.requestAnimationFrame = originalRequest;
+    globalThis.cancelAnimationFrame = originalCancel;
   }
 });
 
