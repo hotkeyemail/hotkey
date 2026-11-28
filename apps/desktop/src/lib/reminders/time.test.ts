@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import {
   describeReminderTime,
+  detectedDateReminder,
   formatReminderTime,
   parseReminderText,
   reminderPresets,
@@ -137,4 +138,37 @@ describe("a clock time that has passed today", () => {
   it("moves to tomorrow and keeps its minutes", () => {
     expect(parseReminderText("3:30pm", at(2026, 11, 25, 16))).toEqual(at(2026, 11, 26, 15, 30));
   });
+});
+
+it("a detected date with a year is a reminder at nine that morning, never in the past", () => {
+  const received = new Date(2026, 10, 20, 15);
+  const now = new Date(2026, 10, 28, 10);
+
+  expect(detectedDateReminder("2026-12-03", received, now)).toEqual(new Date(2026, 11, 3, 9));
+  expect(detectedDateReminder("2026-11-28", received, now)).toBeNull();
+  expect(detectedDateReminder("2026-11-29", received, now)).toEqual(new Date(2026, 10, 29, 9));
+  expect(detectedDateReminder("2025-12-03", received, now)).toBeNull();
+});
+
+it("a detected date without a year is the first such day on or after the message", () => {
+  const now = new Date(2026, 10, 28, 10);
+
+  expect(detectedDateReminder("--12-03", new Date(2026, 10, 20), now)).toEqual(
+    new Date(2026, 11, 3, 9),
+  );
+  expect(detectedDateReminder("--11-20", new Date(2026, 10, 20, 18), now)).toBeNull();
+  expect(detectedDateReminder("--01-05", new Date(2026, 10, 20), now)).toEqual(
+    new Date(2027, 0, 5, 9),
+  );
+  expect(detectedDateReminder("--12-03", new Date(2025, 11, 20), now)).toBeNull();
+});
+
+it("a detected date that does not exist or is not a date is refused", () => {
+  const now = new Date(2026, 10, 28, 10);
+
+  expect(detectedDateReminder("--02-29", new Date(2026, 0, 5), now)).toBeNull();
+  expect(detectedDateReminder("--02-29", new Date(2027, 9, 5), new Date(2027, 9, 6))).toEqual(
+    new Date(2028, 1, 29, 9),
+  );
+  expect(detectedDateReminder("soon", new Date(2026, 10, 20), now)).toBeNull();
 });

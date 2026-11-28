@@ -1,6 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 import { describeCommandError, describeIntegrationError } from "../error";
 import { mailKeys, pageCachePolicy } from "../mail";
+import { detectedDateReminder } from "../reminders";
 import type { PaletteSuggestion } from "../shortcuts/palette";
 import { commands, type SignalCategory, type SignalSummary } from "../tauri/generated/bindings";
 import { readCommand } from "../tauri/result";
@@ -66,4 +67,37 @@ export function meetingSuggestions(
 export async function joinMeeting(url: string): Promise<string> {
   await readCommand(commands.openLink(url), describeIntegrationError);
   return "Opened the meeting in your browser";
+}
+
+const MAX_DATE_SUGGESTIONS = 2;
+
+export type DateSuggestion = PaletteSuggestion & { at: Date };
+
+export function dateSuggestions(
+  signals: readonly SignalSummary[] | undefined,
+  receivedAt: Date,
+  now: Date,
+): DateSuggestion[] {
+  const sameYear = (at: Date) => at.getFullYear() === now.getFullYear();
+  return signalsOfCategory(signals, "date")
+    .flatMap((signal) => {
+      const at = detectedDateReminder(signal.value, receivedAt, now);
+      return at ? [{ signal, at }] : [];
+    })
+    .sort((first, second) => first.at.getTime() - second.at.getTime())
+    .slice(0, MAX_DATE_SUGGESTIONS)
+    .map(({ signal, at }) => ({
+      id: `date:${signal.value}`,
+      title: `Remind me on ${new Intl.DateTimeFormat(undefined, {
+        weekday: "short",
+        month: "short",
+        day: "numeric",
+        ...(sameYear(at) ? {} : { year: "numeric" }),
+      }).format(at)}`,
+      evidence: signal.evidence,
+      icon: "reminder",
+      confidence: signal.confidence,
+      keywords: ["remind", "reminder", "date", "snooze", signal.evidence],
+      at,
+    }));
 }

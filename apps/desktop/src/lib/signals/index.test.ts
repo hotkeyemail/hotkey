@@ -17,6 +17,7 @@ const { mailKeys } = await import("../mail");
 const {
   codeSuggestions,
   copyCode,
+  dateSuggestions,
   joinMeeting,
   meetingSuggestions,
   signalsOfCategory,
@@ -147,4 +148,33 @@ test("a link the browser could not open fails instead of reporting success", asy
   };
 
   await expect(joinMeeting(meeting.value)).rejects.toBeDefined();
+});
+
+const dated = (value: string, evidence: string) =>
+  ({ kind: "date", value, evidence, confidence: 40 }) as const;
+
+test("detected dates become reminder suggestions, soonest first, never in the past and at most two", () => {
+  const received = new Date(2026, 10, 20);
+  const now = new Date(2026, 10, 28, 10);
+  const suggestions = dateSuggestions(
+    [
+      dated("--12-20", "by Dec 20"),
+      dated("2026-11-21", "on 2026-11-21"),
+      dated("--12-03", "on Dec 3"),
+      dated("2026-12-30", "until Dec 30, 2026"),
+    ],
+    received,
+    now,
+  );
+
+  expect(suggestions.map((suggestion) => suggestion.id)).toEqual(["date:--12-03", "date:--12-20"]);
+  expect(suggestions[0]).toMatchObject({
+    evidence: "on Dec 3",
+    icon: "reminder",
+    confidence: 40,
+    at: new Date(2026, 11, 3, 9),
+  });
+  expect(suggestions[0]?.title.startsWith("Remind me on ")).toBe(true);
+  expect(dateSuggestions(undefined, received, now)).toEqual([]);
+  expect(dateSuggestions([code], received, now)).toEqual([]);
 });

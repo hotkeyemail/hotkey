@@ -345,6 +345,9 @@ as a notice. Hotkey states what happened and no more: a sender that accepts the 
 and a refusal or failure says so. It is hidden while several conversations are selected.
 "Join meeting" is one, with a camera icon and the provider
 and host beside it; it opens the link in the browser through the same command as links in a message.
+A detected date becomes "Remind me on <day>", at most two, soonest first, only while Remind me
+is available for the conversation; choosing it sets the reminder for 09:00 that day with undo. A date
+in the past, or one without a year that falls more than 180 days after the message, is not offered.
 The registered suggestions live in a small
 store that only the open palette subscribes to, so replacing them on every screen render
 changes nothing unless a title, excerpt, confidence or keyword changed, and a screen that
