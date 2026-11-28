@@ -103,3 +103,33 @@ test("Drafts offers every list command and explains why an empty list cannot mov
   }
   expect(actions.get("selectAll")?.title).toBe("Select all drafts");
 });
+
+type PendingDiscardProbe = {
+  cursors: (string | undefined)[];
+  clearRequestedBeforeMoving: () => void;
+};
+
+function PendingDiscard({ probe }: { probe: PendingDiscardProbe }) {
+  const navigation = useDraftListNavigation(["first", "second"], null, () => {});
+  const step = probe.cursors.push(navigation.cursor);
+  if (step === 1) {
+    probe.clearRequestedBeforeMoving = navigation.clear;
+    navigation.focus("second");
+  } else if (step === 2) {
+    probe.clearRequestedBeforeMoving();
+  }
+  return null;
+}
+
+test("a discard that finishes after the cursor moved leaves the cursor on the new draft", () => {
+  const probe: PendingDiscardProbe = { cursors: [], clearRequestedBeforeMoving: () => {} };
+  const registration = spyOn(shortcutActions, "useShortcutActions").mockImplementation(() => {});
+
+  try {
+    renderToStaticMarkup(<PendingDiscard probe={probe} />);
+  } finally {
+    registration.mockRestore();
+  }
+
+  expect(probe.cursors).toEqual(["first", "second", "second"]);
+});
