@@ -6,6 +6,7 @@ import {
   useListNavigation,
 } from "../../list-navigation/hooks/use-list-navigation";
 import { useShortcutActions } from "../../shortcuts/hooks/use-shortcut-actions";
+import { clearSelection } from "../helpers/clear-selection";
 import { draftListCursor } from "../helpers/list-cursor";
 
 export function useDraftListNavigation(
@@ -52,6 +53,6 @@ export function useDraftListNavigation(
     selecting,
     focus: list.focusRow,
     choose,
-    clear: () => setPosition({ key: cursor ?? null, list: collapsed(cursor ?? null) }),
+    clear: () => setPosition(clearSelection),
   };
 }
