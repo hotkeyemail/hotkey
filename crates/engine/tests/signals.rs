@@ -157,3 +157,24 @@ async fn a_meeting_link_is_recorded_with_the_body_and_ranked_with_the_other_sign
     assert_eq!(found[1].value, "https://zoom.us/j/81234567890?pwd=abc");
     Ok(())
 }
+
+#[tokio::test]
+async fn a_date_is_recorded_with_the_body_and_survives_reading_it_back() -> TestResult {
+    let test = TestEngine::new().with_account(1, "Signals", 0).await?;
+    let ids = test
+        .engine
+        .add_messages(
+            ACCOUNT,
+            &[message(1, "dated", 10, "Please reply by December 3, 2026.")],
+        )
+        .await?;
+    let found = test
+        .engine
+        .thread_signals(ACCOUNT, thread_of(&test.engine, ids[0]).await?)
+        .await?;
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].kind, SignalKind::Date);
+    assert_eq!(found[0].value, "2026-12-03");
+    assert_eq!(found[0].evidence, "by December 3, 2026");
+    Ok(())
+}

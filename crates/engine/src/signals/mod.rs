@@ -1,5 +1,6 @@
 mod backfill;
 mod code;
+mod date;
 mod meeting;
 #[cfg(test)]
 mod tests;
@@ -11,7 +12,7 @@ pub(crate) use backfill::BackfillTask;
 
 use crate::{AccountId, Engine, Error, ThreadId};
 
-pub(crate) const EXTRACTOR_VERSION: u32 = 3;
+pub(crate) const EXTRACTOR_VERSION: u32 = 4;
 pub(crate) const BACKFILL_BATCH: u32 = 32;
 pub(crate) const BACKFILL_WINDOW: i64 = 1024;
 const MAX_TEXT_BYTES: usize = 64 * 1024;
@@ -21,6 +22,7 @@ const MAX_SIGNALS: usize = 8;
 pub enum SignalKind {
     VerificationCode,
     MeetingLink,
+    Date,
 }
 
 impl SignalKind {
@@ -28,6 +30,7 @@ impl SignalKind {
         match self {
             Self::VerificationCode => "verification_code",
             Self::MeetingLink => "meeting_link",
+            Self::Date => "date",
         }
     }
 
@@ -35,6 +38,7 @@ impl SignalKind {
         match column {
             "verification_code" => Some(Self::VerificationCode),
             "meeting_link" => Some(Self::MeetingLink),
+            "date" => Some(Self::Date),
             _ => None,
         }
     }
@@ -62,6 +66,7 @@ pub(crate) fn extract(subject: &str, body: &str) -> Vec<Signal> {
     let text = bounded_text(subject, body);
     let mut signals = code::verification_codes(&text);
     signals.extend(meeting::meeting_links(&text));
+    signals.extend(date::dates(&text));
     signals.sort_by_key(|signal| Reverse(signal.confidence));
     signals.truncate(MAX_SIGNALS);
     signals
