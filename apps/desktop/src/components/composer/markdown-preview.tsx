@@ -32,8 +32,6 @@ const markupNodes = new Set([
  * from the parser tree instead of turning user-authored Markdown into HTML.
  */
 export function MarkdownPreview({ source }: { source: string }) {
-  // Keeping preview parsing out of the editor's urgent update path protects typing
-  // when a user pastes a large session-only draft.
   const deferredSource = useDeferredValue(source);
   const previewSource = source.length === 0 ? source : deferredSource;
   const document = useMemo(() => parseMarkdown(previewSource), [previewSource]);
@@ -110,7 +108,6 @@ function renderBlock(source: string, node: MarkdownNode): ReactNode {
     case "HorizontalRule":
       return <hr key={key} />;
     default:
-      // Unsupported block syntax remains readable rather than disappearing.
       return <p key={key}>{renderInline(source, node)}</p>;
   }
 }
@@ -174,7 +171,6 @@ function renderInlineNode(source: string, node: MarkdownNode): ReactNode | null 
     case "Autolink":
       return renderLink(source, node);
     case "Image":
-      // Images are outside the compose dialect, so leave their source visible.
       return source.slice(node.from, node.to);
     case "Escape":
       return source.slice(node.from + 1, node.to);

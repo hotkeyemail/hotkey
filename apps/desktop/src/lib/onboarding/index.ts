@@ -166,7 +166,6 @@ export function isCurrentAttempt(state: SignInState, attempt: number): boolean {
 export function signInReducer(state: SignInState, event: SignInEvent): SignInState {
   switch (event.type) {
     case "select": {
-      // Choosing again after a failure is how the user retries.
       if (state.phase !== "choosing" && state.phase !== "failed") {
         return state;
       }
@@ -193,7 +192,6 @@ export function signInReducer(state: SignInState, event: SignInEvent): SignInSta
       };
     }
     case "cancel": {
-      // A finished connection is not cancellable; a late result cannot undo it.
       if (state.phase === "connected" || state.phase === "choosing") {
         return state;
       }

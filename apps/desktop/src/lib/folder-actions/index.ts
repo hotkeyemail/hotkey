@@ -26,7 +26,6 @@ export function folderNameProblem(name: string): string | undefined {
 }
 
 export function refreshAccount(queryClient: QueryClient, accountId: number) {
-  // After a failure too: the transport may have failed after Rust finished.
   return queryClient.invalidateQueries({ queryKey: mailKeys.account(accountId) });
 }
 
@@ -166,9 +165,7 @@ export async function createAndMoveFolder(
     if (await move(folder)) {
       return { folder, error: null };
     }
-  } catch {
-    // The folder was acknowledged even if the move's transport result is unavailable.
-  }
+  } catch {}
   return {
     folder,
     error: `Created ${folder.name}, but the conversation could not be moved. Retry the move.`,

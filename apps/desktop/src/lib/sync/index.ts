@@ -24,7 +24,6 @@ export function syncSnapshotQuery(accountId: number) {
   return queryOptions({
     queryKey: [...mailKeys.account(accountId), SYNC_KEY_SEGMENT],
     queryFn: () => readCommand(commands.syncSnapshot(accountId), describeCommandError),
-    // Mail changes and account status updates invalidate it; staleness alone never refetches.
     staleTime: Number.POSITIVE_INFINITY,
   });
 }

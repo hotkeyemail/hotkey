@@ -53,8 +53,6 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
   const { accounts } = useAccounts();
   const takeBackMessage = useTakeBack();
   const discardStoredDraft = useDiscardDraft();
-  // A new message goes out from the account named in the address, else the one the sidebar is
-  // filtered to, else the one viewed last, else the first. The composer's From field changes it.
   const accountIds = accounts.map((account) => account.id);
   const accountScope = resolveScope(accountIds, ui.stored.values.lastViewedAccountId);
   const namedAccountId = appRoute.useSearch().account;
@@ -76,7 +74,6 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
   const latestLocation = useRef(location);
   latestLocation.current = location;
 
-  // The saver is the buffer's owner; `composer` is what React renders of it.
   const saverRef = useRef<DraftSaver | null>(null);
   const [imageRead] = useState(() => new ComposerImageRead());
   const flushDraft = useMemo(
@@ -90,16 +87,12 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
     },
     [imageRead],
   );
-  // The controls are created once; this keeps them reading the latest viewed account.
   const latestViewedAccount = useRef(viewedAccountId);
   latestViewedAccount.current = viewedAccountId;
 
-  // Closing the window or quitting saves the text still waiting for its pause in typing.
   useEffect(
     () =>
       observeUpdateRestart(async () => {
-        // The modal has stopped new input. Let already submitted edits settle before
-        // acknowledging persistence; an uncertain/long-running edit blocks restart.
         if (!(await waitForMutations(queryClient))) {
           return false;
         }
@@ -151,7 +144,6 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
         draft: start.draft,
         save: async (draftId, draft, accountId) => {
           const savedId = await saveDraft(accountId, draftId, draft);
-          // The list reports whether the provider has the draft; it changed with this save.
           void reloadDrafts(queryClient, accountId);
           return savedId;
         },
@@ -206,7 +198,6 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
       } catch (error) {
         return describeFailure(error);
       }
-      // The person may have kept typing while Rust prepared the message.
       const unsavedNow = await saveCurrent();
       if (unsavedNow !== null) {
         return unsavedNow;
@@ -228,7 +219,6 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
         }
         const accountId = latestViewedAccount.current;
         if (accountId === null) {
-          // Nothing can be sent without an account.
           setOverlay("connect");
           return;
         }
@@ -293,7 +283,6 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
         return startFrom(async () => {
           const restored = await takeBack({ accountId, outgoingId, action });
           closeSendToast();
-          // Rust put the message back among the drafts; the composer reopens that draft.
           return { accountId, draftId: restored.id, draft: restored.draft };
         }, describeOutgoingError);
       },

@@ -69,7 +69,6 @@ export function AsciiBackground({
       atlasContext.font = `500 ${FONT_SIZE}px CommitMono, Menlo, monospace`;
       atlasContext.textAlign = "center";
       atlasContext.textBaseline = "middle";
-      // The canvas inherits `color` from the theme, so glyphs follow light/dark.
       atlasContext.fillStyle = getComputedStyle(canvas).color;
       [...ASCII_RAMP].forEach((glyph, index) => {
         atlasContext.fillText(glyph, index * CELL_WIDTH + CELL_WIDTH / 2, CELL_HEIGHT / 2 + 1);

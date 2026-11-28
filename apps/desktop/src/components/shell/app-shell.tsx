@@ -63,14 +63,12 @@ export function AppShell() {
   const composer = useComposerControls();
   const { accounts } = useAccounts();
   const search = Route.useSearch();
-  // The account named in the address, else the one viewed last, else the first.
   const viewedAccountId = useViewedAccount();
   const namedAccountId = accounts.some((item) => item.id === search.account)
     ? search.account
     : undefined;
   const accountIds = accounts.map((item) => item.id);
   const scope = resolveScope(accountIds, stored.values.lastViewedAccountId);
-  // Without an account in the address, a single-account scope shows that account.
   const shownAccountId = resolveViewAccount(accountIds, scope, namedAccountId, viewedAccountId);
   const account = accounts.find((item) => item.id === shownAccountId);
   const accountId = account?.id ?? null;
@@ -120,8 +118,6 @@ export function AppShell() {
   const pathname = useLocation().pathname;
   const inInbox = pathname === "/";
   const inDrafts = pathname === "/drafts";
-  // A role or category merged across accounts has no mailbox of its own, so a mailbox or folder in
-  // the address wins. Under All Accounts the Inbox itself lists every account.
   const named = search.mailbox !== undefined || search.folder !== undefined;
   const mergedInbox = inInbox && showsMergedInbox(scope, search);
   const unified =

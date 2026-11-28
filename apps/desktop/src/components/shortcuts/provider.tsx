@@ -60,7 +60,6 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const navigation = useMailNavigation(accountId, scope);
   const location = useLocation();
-  // The active configuration is what Rust has acknowledged; editors keep their own buffer.
   const config: Config = storedShortcuts.data?.config ?? defaults;
   const [saveIssues, setSaveIssues] = useState<string[] | null>(null);
   const issues =
@@ -117,7 +116,6 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
         return;
       }
       const nextContext = keyboardContext(target, null, location.pathname, false);
-      // Toolbar/sidebar focus must not erase the mail surface the palette acts on.
       if (nextContext === "list" || nextContext === "reader") {
         setPaletteContext(nextContext);
       }
@@ -318,7 +316,6 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
         return;
       }
       const target = event.target instanceof HTMLElement ? event.target : null;
-      // Select owns typeahead, arrows and dismissal while its trigger/popup has focus.
       if (target?.closest("[data-slot=select-trigger],[data-slot=select-content]")) {
         reset();
         return;
@@ -396,7 +393,6 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
     }
     saving.current = true;
     try {
-      // Rust may merge outside edits; return the acknowledged configuration to editors.
       const state = await saveShortcuts.mutateAsync({ config: next, baseline, removals });
       setSaveIssues(null);
       return state.config;

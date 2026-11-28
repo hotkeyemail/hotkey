@@ -29,7 +29,6 @@ export type ShortcutSave = {
 export const shortcutConfigQuery = queryOptions({
   queryKey: ["shortcuts"],
   queryFn: () => commands.loadShortcuts(),
-  // Only a save changes it, and a successful save replaces the cached value.
   staleTime: Number.POSITIVE_INFINITY,
 });
 
@@ -40,7 +39,6 @@ export function saveShortcutsMutation(
     mutationFn: ({ config, baseline, removals }) =>
       readCommand(commands.saveShortcuts(config, baseline, removals), describeShortcutError),
     onSuccess: (state) => {
-      // Rust may have merged outside edits; publish its acknowledged state.
       queryClient.setQueryData(shortcutConfigQuery.queryKey, structuredClone(state));
     },
   };

@@ -7,7 +7,6 @@ import { accountsQuery } from "../lib/mail";
 export const Route = createFileRoute("/_app/drafts")({
   loaderDeps: ({ search }) => ({ account: search.account }),
   loader: async ({ deps, context: { queryClient } }) => {
-    // Shares the layout's in-flight accounts read; a failure carries its own message.
     const accountId = deps.account ?? (await queryClient.ensureQueryData(accountsQuery))[0]?.id;
     if (accountId === undefined) {
       return null;

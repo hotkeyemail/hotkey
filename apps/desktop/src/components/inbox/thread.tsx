@@ -148,7 +148,6 @@ function ThreadMessage({
   const received = messageTime(message.receivedAt, "full");
   const address = senderAddress(message.sender);
   const preview = bodyPreview(message.body);
-  // A message open from the start appears at once; one the person opens later fades in.
   const openFromStart = useRef(expanded);
   if (!expanded) {
     openFromStart.current = false;

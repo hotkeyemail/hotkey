@@ -29,7 +29,6 @@ export function messageAttachmentsQuery(accountId: number, messageId: number) {
     queryKey: [...attachmentsKey(accountId), "message", messageId],
     queryFn: () =>
       readCommand(commands.messageAttachments(accountId, messageId), describeCommandError),
-    // Rust's change events invalidate everything under the account's mail key.
     staleTime: 30_000,
   });
 }

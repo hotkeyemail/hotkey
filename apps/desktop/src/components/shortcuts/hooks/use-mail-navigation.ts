@@ -44,7 +44,6 @@ export function useMailNavigation(
   const { accounts } = useAccounts();
 
   function unavailable(id: CommandId): string | undefined {
-    // The Inbox is the place with nothing to read yet, so it opens with no account too.
     if (id === "inbox") {
       return undefined;
     }
@@ -82,7 +81,6 @@ export function useMailNavigation(
       return "No account is connected.";
     }
     setAccountScope(queryClient, next.id);
-    // Staying in Drafts shows the next account's drafts; anywhere else opens its Inbox.
     if (pathname === "/drafts") {
       await navigate({ to: "/drafts", search: { account: next.id } });
     } else {
@@ -107,7 +105,6 @@ export function useMailNavigation(
       return account ? showScope(account.id) : `There is no account ${number}.`;
     }
     if (id === "inbox") {
-      // Without an account in the address the Inbox follows the sidebar's scope.
       await navigate({ to: "/", search: {} });
       return null;
     }
@@ -129,7 +126,6 @@ export function useMailNavigation(
     if (role === undefined) {
       return null;
     }
-    // Under All Accounts a role lists that role from every account.
     if (scope.kind === "all" && accounts.length > 1) {
       await navigate({ to: "/", search: { unified: role } });
       return null;

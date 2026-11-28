@@ -39,7 +39,6 @@ export function ComposerAttachments({ composer, busy, before, after }: ComposerA
       return;
     }
     const chosen = Array.from(selected);
-    // The same file can be chosen again straight after.
     if (input.current) {
       input.current.value = "";
     }

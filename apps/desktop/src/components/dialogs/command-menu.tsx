@@ -49,7 +49,6 @@ import { folderLook, iconStyle } from "../sidebar/folder-icons";
 import { useFolderResults } from "./hooks/use-folder-results";
 import { PaletteCommand } from "./palette-command";
 
-// Exhaustive so new actions must choose a recognizable icon instead of a fallback.
 const suggestionIcons = { draft: DraftIcon, send: SentIcon, discard: TrashIcon };
 
 const actionIcons: Record<ActionId, ComponentType<IconProps>> = {
@@ -110,8 +109,6 @@ const actionIcons: Record<ActionId, ComponentType<IconProps>> = {
   syncNow: RefreshCwIcon,
   toggleDownloads: CloudOffIcon,
   openDeveloperTools: TerminalIcon,
-  // Composer formatting commands are hidden from the palette (`hideFromPalette`), so
-  // these icons are never rendered; they only satisfy the exhaustive record.
   toggleBold: PencilIcon,
   toggleItalic: PencilIcon,
   insertLink: PencilIcon,
@@ -130,7 +127,6 @@ export function CommandMenu() {
   const navigate = useNavigate();
   const { setOverlay } = useUiPreferences();
   const debugBuild = useDebugBuild();
-  // Developer tools exist only in debug builds, so release builds do not offer them.
   const { accounts } = useAccounts();
   const accountTitles = Object.fromEntries(
     accountCommandIds.flatMap((id, index) => {

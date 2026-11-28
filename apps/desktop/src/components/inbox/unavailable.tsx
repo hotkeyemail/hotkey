@@ -19,7 +19,6 @@ export function MailboxUnavailable({ accountId }: { accountId: number }) {
     setRetrying(true);
     setRetryError(null);
     try {
-      // Wait for the reload: a background refresh would end "Trying again…" early.
       await router.invalidate({ sync: true });
     } catch {
       setRetryError(describeTransportError());

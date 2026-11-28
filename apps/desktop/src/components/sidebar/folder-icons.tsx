@@ -14,8 +14,6 @@ import type { Mailbox_Serialize } from "../../lib/tauri/generated/bindings";
 
 type FolderLook = { Icon: ComponentType<IconProps>; color: string | undefined };
 
-// Exhaustive so a new category must choose its icon and color. The colors are theme tokens
-// (`--folder-*` in style.css) so they hold up in light and dark.
 const categoryLooks: Record<FolderCategory, FolderLook> = {
   social: { Icon: UsersIcon, color: "var(--folder-social)" },
   promotions: { Icon: TagIcon, color: "var(--folder-promotions)" },
@@ -40,7 +38,6 @@ export function folderLook(mailbox: Mailbox_Serialize): FolderLook {
     case "chat":
       return { Icon: MessageIcon, color: undefined };
     default:
-      // The provider's own color for the label, read-only.
       return { Icon: FolderIcon, color: mailbox.color ?? undefined };
   }
 }

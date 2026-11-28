@@ -27,8 +27,6 @@ function writeThrough(
   queryClient: QueryClient,
   update: (values: NonNullable<ReturnType<typeof stored>>["values"]) => object,
 ): void {
-  // A refetch still running (after an earlier failed change) would otherwise land after this
-  // write and bring back the state from before it.
   void queryClient.cancelQueries({ queryKey: preferencesQuery.queryKey });
   queryClient.setQueryData(preferencesQuery.queryKey, (state) =>
     state ? { ...state, values: { ...state.values, ...update(state.values) } } : state,

@@ -12,8 +12,6 @@ export function useAccounts(): { accounts: Account[]; error: string | null } {
   const query = useQuery(accountsQuery);
   const status = useQuery(accountStatusQuery);
   const statuses = status.data?.accounts;
-  // The list is read once; the pushed status carries each account's current appearance and the
-  // person's order, so the two are merged here.
   const accounts = useMemo(
     () => (query.data ? orderedAccounts(query.data, statuses) : noAccounts),
     [query.data, statuses],

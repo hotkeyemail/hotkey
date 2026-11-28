@@ -137,7 +137,6 @@ export async function reloadConfig(queryClient: QueryClient): Promise<string | n
   const preferencesVersion = queryClient.getQueryState(preferencesQuery.queryKey)?.dataUpdateCount;
   const shortcutsVersion = queryClient.getQueryState(shortcutConfigQuery.queryKey)?.dataUpdateCount;
   const result = await readCommand(commands.reloadConfig(), describeConfigFileError);
-  // A save or a newer read published while IPC was pending takes precedence.
   if (
     queryClient.getQueryState(preferencesQuery.queryKey)?.dataUpdateCount !== preferencesVersion
   ) {

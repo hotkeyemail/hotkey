@@ -31,8 +31,6 @@ export function SendToast({
   const [undoing, setUndoing] = useState(false);
   const close = useCallback(() => appToasts.close(toastId), [toastId]);
 
-  // While the queue is being read, a cached list may predate this message, so the answer
-  // Rust gave to the send is the best state until a fresh list says otherwise.
   const listed = queue.data?.find((item) => item.id === queued.id);
   const listMayBeOutdated = queue.data === undefined || queue.isFetching;
   const entry = listed ?? (listMayBeOutdated ? queued : undefined);

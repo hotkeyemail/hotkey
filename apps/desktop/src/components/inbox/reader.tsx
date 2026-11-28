@@ -68,8 +68,6 @@ export function MessageReader({
   );
   const { layers, held, ready, previewing } = useReaderLayers(selected, neighbours, stepping);
   const [scrollRef, subjectHidden] = useSubjectScrolledAway(layers.committed?.key ?? null);
-  // The reply buttons act on the selection, so they wait until the conversation they act on is
-  // the one on screen.
   const swapping = (layers.committed?.key ?? null) !== (selected?.key ?? null);
   const selectionKey = message ? selected?.key : undefined;
   const moveSelection = useRef<symbol | null>(null);

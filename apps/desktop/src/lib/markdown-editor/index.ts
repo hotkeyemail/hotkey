@@ -80,15 +80,12 @@ export function markdownEditorExtensions(options: MarkdownEditorOptions): Extens
       completeHTMLTags: false,
       addKeymap: false,
     }),
-    // Outside quotes and lists these commands decline, so the standard Enter and
-    // Backspace bindings below still apply.
     Prec.high(
       keymap.of([
         { key: "Enter", run: continueMarkupOnEnter },
         { key: "Backspace", run: deleteMarkupBackward },
       ]),
     ),
-    // None of these keys overlap the formatting shortcuts or Mod+Enter (send).
     keymap.of([...standardKeymap, ...historyKeymap]),
     syntaxHighlighting(markdownHighlighter),
     markdownEditorTheme,

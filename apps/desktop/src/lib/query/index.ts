@@ -17,15 +17,12 @@ export function createQueryClient(): QueryClient {
       queries: {
         networkMode: "always",
         retry: false,
-        // A failed snapshot stays failed until a route retry or reload asks again.
         retryOnMount: false,
         refetchOnWindowFocus: false,
         refetchOnReconnect: false,
       },
       mutations: {
         networkMode: "always",
-        // Repeating a command can apply it twice (a second send queues a second copy),
-        // and a transport failure may arrive after Rust already committed.
         retry: false,
       },
     },

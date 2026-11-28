@@ -37,7 +37,6 @@ export function AccountActionDialog({ account, action, onClose }: Props) {
   const unsentWork = useQuery({
     queryKey: ["unsent-work", account.id],
     queryFn: () => readUnsentWork(account.id),
-    // The counts must describe now, not an earlier visit to this dialog.
     gcTime: 0,
     staleTime: 0,
   });
@@ -46,7 +45,6 @@ export function AccountActionDialog({ account, action, onClose }: Props) {
     enabled: removing,
     staleTime: 0,
     refetchOnMount: "always",
-    // Polls only while a send is still being settled; nothing else here changes on its own.
     refetchInterval: (query) =>
       query.state.data?.some((entry) => entry.state === "sending" || entry.state === "uncertain")
         ? 1000
@@ -80,7 +78,6 @@ export function AccountActionDialog({ account, action, onClose }: Props) {
     !finished;
 
   function close() {
-    // The dialog can report closing more than once; a running action must not be abandoned.
     if (!operation.isPending && !resolving) {
       onClose(finished);
     }

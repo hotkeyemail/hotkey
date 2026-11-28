@@ -17,7 +17,6 @@ export function AttentionIndicator() {
   const entries = attention.data ?? [];
   const accountId = firstAccountNeedingAttention(entries);
   const description = describeAttention(entries);
-  // The live region is always present, so a notice appearing later is announced.
   return (
     <div role="status" className="attention-slot">
       {accountId !== null && (

@@ -1,4 +1,3 @@
-// Compile-only assertions: this module is not imported by the application.
 import { commands } from "./generated/bindings";
 export function verifyCommandContract() {
   // @ts-expect-error Missing required accountId must be rejected.

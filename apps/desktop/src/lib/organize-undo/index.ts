@@ -32,7 +32,6 @@ let lastChangeId = 0;
 
 export const lastChangeQuery = queryOptions<LastChange | null>({
   queryKey: ["organize-undo"],
-  // Never fetched: it only holds what a recorded change left behind.
   queryFn: () => null,
   enabled: false,
   initialData: null,

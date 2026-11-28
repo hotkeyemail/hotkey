@@ -16,7 +16,6 @@ export function ConnectAccount() {
   const queryClient = useQueryClient();
   const connect = useConnectAccount();
   const { accounts } = useAccounts();
-  // The account just connected, until the person has chosen how it looks.
   const [naming, setNaming] = useState<number | null>(null);
 
   function signIn() {
@@ -24,7 +23,6 @@ export function ConnectAccount() {
     connect.mutate(null, {
       onSuccess: (accountId) => {
         if (known.has(accountId)) {
-          // Signing in again as an account that was already connected only refreshes it.
           finish(accountId);
           return;
         }
@@ -51,7 +49,6 @@ export function ConnectAccount() {
       <AccountIdentityDialog
         account={named}
         onClose={() => {
-          // Showing the new account's mail is the natural next step; the scope follows.
           setAccountScope(queryClient, named.id);
           finish(named.id);
         }}

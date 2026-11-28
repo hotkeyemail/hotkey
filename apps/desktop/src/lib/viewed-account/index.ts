@@ -12,7 +12,6 @@ import { preferencesQuery } from "../preferences";
  */
 const viewedAccountQuery = queryOptions<number | null>({
   queryKey: ["viewed-account"],
-  // Never fetched: it only holds the last account a view resolved to.
   queryFn: () => null,
   enabled: false,
   initialData: null,

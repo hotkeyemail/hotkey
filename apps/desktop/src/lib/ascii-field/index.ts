@@ -21,7 +21,6 @@ export function sampleField(x: number, y: number, seconds: number): number {
   const diagonalWave = Math.sin((warpedX + warpedY) * 0.008 + seconds * 0.22);
 
   const normalized = (horizontalWave + verticalWave + diagonalWave) / 6 + 0.5;
-  // Half-strength smoothing keeps mid-tones; full smoothing leaves flat empty patches.
   const value = clamp01(normalized);
   return (value + smoothstep(0, 1, value)) / 2;
 }

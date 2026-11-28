@@ -20,7 +20,6 @@ export type Theme = Preferences["theme"];
 export const preferencesQuery = queryOptions({
   queryKey: ["preferences"],
   queryFn: () => commands.loadPreferences(),
-  // Only a save changes them, and a save updates the cache.
   staleTime: Number.POSITIVE_INFINITY,
 });
 
@@ -28,7 +27,6 @@ export const preferencesQuery = queryOptions({
 export const appInfoQuery = queryOptions({
   queryKey: ["app-info"],
   queryFn: () => commands.appInfo(),
-  // A property of the installed build; it cannot change while the app runs.
   staleTime: Number.POSITIVE_INFINITY,
 });
 
@@ -40,7 +38,6 @@ const savePreferencesKey = ["save-preferences"] as const;
  * replace the newer optimistic value in the cache.
  */
 function refreshWhenIdle(queryClient: QueryClient) {
-  // The finishing save counts itself, so more than one means another is waiting.
   if (queryClient.isMutating({ mutationKey: savePreferencesKey }) > 1) {
     return undefined;
   }
@@ -58,21 +55,17 @@ export function savePreferencesMutation(
 ): MutationOptions<void, Error, PreferenceSave> {
   return {
     mutationKey: savePreferencesKey,
-    // Saves reach Rust in the order they were made, so an older edit never lands after a newer one.
     scope: { id: "preferences" },
     mutationFn: async ({ preferences, baseline }) => {
       await readCommand(commands.savePreferences(preferences, baseline), describePreferencesError);
     },
     onMutate: async ({ preferences }) => {
       await queryClient.cancelQueries({ queryKey: preferencesQuery.queryKey });
-      // Show the choice immediately; Rust confirms or the error handler restores its value.
       queryClient.setQueryData(preferencesQuery.queryKey, (state?: PreferencesState) =>
         state ? { ...state, values: preferences } : state,
       );
     },
-    // Rust can merge an outside edit into the saved value; publish that state too.
     onSuccess: () => refreshWhenIdle(queryClient),
-    // Re-read even with no component watching, so the cache returns to what Rust stored.
     onError: () => refreshWhenIdle(queryClient),
   };
 }
@@ -90,9 +83,6 @@ export function updatePreferences(
   const current = queryClient.getQueryData(preferencesQuery.queryKey);
   if (current) {
     const preferences = { ...current.values, ...change };
-    // Show the choice in the cache now, not when the save starts: an edit made in the same
-    // task must build on it, or restoring a value would look unchanged against an older
-    // baseline and Rust would keep the first edit.
     queryClient.setQueryData(preferencesQuery.queryKey, { ...current, values: preferences });
     save({ preferences, baseline: current.values });
   }

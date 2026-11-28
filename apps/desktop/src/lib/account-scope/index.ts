@@ -74,7 +74,6 @@ export function setAccountScope(
       onRestored?.();
     }
   };
-  // Rust refuses with a typed error result; a transport failure rejects. Both restore.
   scopeWrites = scopeWrites
     .then(() => settleCommand(commands.setLastViewedAccount(accountId)))
     .then((result) => {
@@ -135,13 +134,11 @@ export async function navigateAccountScope(
     await router.invalidate();
   };
   setAccountScope(queryClient, accountId, () => {
-    // The address may still name the refused account; nothing more can be done if this fails.
     showStoredScope().catch(() => undefined);
   });
   try {
     await router.navigate({ to: "/", search: accountId === null ? {} : { account: accountId } });
   } catch (error) {
-    // Only the newest navigation rolls back; an older one failing late must not undo a newer.
     if (navigation === latestScopeNavigation) {
       setAccountScope(queryClient, previous);
     }

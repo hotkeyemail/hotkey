@@ -1,7 +1,6 @@
 import { Status } from "@hotkey/ui";
 import type { AccountStanding, Standing } from "../../lib/account-standing";
 
-// Exhaustive so a new standing must choose how it looks.
 const variants: Record<Standing, "success" | "info" | "warning" | "destructive" | "default"> = {
   synced: "success",
   syncing: "info",

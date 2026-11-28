@@ -21,7 +21,6 @@ export function createAppRouter(history: RouterHistory, queryClient: QueryClient
     defaultNotFoundComponent: NotFoundBoundary,
     defaultPendingMs: 200,
     defaultPendingMinMs: 200,
-    // Always run loaders on preload; the query cache decides whether data is fresh.
     defaultPreloadStaleTime: 0,
   });
 }

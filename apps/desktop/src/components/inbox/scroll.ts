@@ -1,15 +1,7 @@
-// Space kept between the selected row and the list edge, so scrolling starts before the
-// selection touches the border.
 const EDGE_PADDING_PX = 38;
 
-// Browser smooth scrolling takes several hundred milliseconds, which feels floaty when J/K is
-// held. A short ease-out keeps single steps soft without trailing behind a held key.
 const SCROLL_DURATION_MS = 500;
 
-// A held key can press faster than the animation finishes, so the list would fall further
-// behind with every press until the selected row left the screen. When a press retargets a
-// running animation, the list is first moved to within this distance of the new target. It is
-// below the edge padding so the selected row always stays visible.
 const MAX_LAG_PX = EDGE_PADDING_PX / 2;
 
 let activeFrame: number | null = null;

@@ -221,10 +221,8 @@ export function EmailHtml({
   onReadyChange?: (ready: boolean) => void;
 } & EmailResourcePolicy) {
   const document = useMemo(() => {
-    // Images embedded in the message arrive as data: URLs and are never remote requests.
     const images = remoteImages ? "data: https:" : "data:";
     const styles = remoteStyles ? "'unsafe-inline' https:" : "'unsafe-inline'";
-    // Remote fonts come with remote styles; fonts embedded in the message are always allowed.
     const fonts = remoteStyles ? "data: https:" : "data:";
     return `<!doctype html><html><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src '${FRAME_SCRIPT_HASH}'; connect-src 'none'; img-src ${images}; media-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; font-src ${fonts}; style-src ${styles}">
@@ -234,7 +232,6 @@ export function EmailHtml({
 </head><body>${html}<script>${FRAME_SCRIPT}</script></body></html>`;
   }, [html, remoteImages, remoteStyles]);
   const frame = useRef<HTMLIFrameElement>(null);
-  // A placeholder height until the frame reports its real one.
   const [height, setHeight] = useState<number | null>(null);
   const openLink = useRef(onOpenLink);
   openLink.current = onOpenLink;
@@ -253,7 +250,6 @@ export function EmailHtml({
       if (typeof link === "string" && link.length <= MAX_LINK_LENGTH) {
         openLink.current(link);
       }
-      // Replayed on the frame element, so the app's shortcuts see a key press in the reader.
       const keyDown = reportedKeyDown(event.data?.hotkeyKeyDown);
       if (keyDown) {
         frame.current?.dispatchEvent(keyDown);

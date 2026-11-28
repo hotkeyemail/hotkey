@@ -21,8 +21,6 @@ export function mailboxesQuery(accountId: number) {
   return queryOptions({
     queryKey: [...mailKeys.account(accountId), "mailboxes"],
     queryFn: () => readCommand(commands.mailboxes(accountId), describeCommandError),
-    // Mailboxes change with synchronization; the account's change event
-    // invalidates them with everything else cached for the account.
     staleTime: 30_000,
   });
 }

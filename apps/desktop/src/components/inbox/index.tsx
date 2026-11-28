@@ -113,8 +113,6 @@ export function InboxRoute() {
   if (page.mailUnavailable) {
     return <MailboxUnavailable accountId={page.accountId} />;
   }
-  // Switching account or mailbox starts a fresh list; searching and the unread filter stay
-  // within one.
   return (
     <Inbox
       key={
@@ -183,7 +181,6 @@ function viewedMoveFolder(
     }
     return unified === "inbox" || unified === "spam" ? unified : false;
   }
-  // An inbox category lists the Inbox mail that carries it, so leaving the Inbox leaves it.
   if (inCategory) {
     return "inbox";
   }
@@ -233,7 +230,6 @@ function Inbox({
   const composer = useComposerControls();
   const { accounts } = useAccounts();
   const mailboxes = useQuery(mailboxesQuery(accountId)).data ?? noMailboxes;
-  // Several accounts' mail in one list: a merged role or a merged inbox category.
   const merged = unified !== undefined || category !== undefined;
   const searching = searchText !== undefined;
   let title = "Search";
@@ -260,11 +256,8 @@ function Inbox({
     scope = { kind: "folder", accountId, path: folder };
   }
   const conversationList = useConversationList(scope, unreadOnly, !searching);
-  // Typing changes the search many times a second; the previous results stay visible
-  // until the next ones arrive instead of flashing an empty list.
   const [searchPages, setSearchPages] = useState({ key: "", pages: 1 });
   const searchKey = `${merged ? "all" : accountId}/${searchText ?? ""}/${unreadOnly}`;
-  // Every new search starts with its first page; "Show more" adds one.
   const shownSearchPages = searchPages.key === searchKey ? searchPages.pages : 1;
   const accountSearch = useQuery({
     ...searchQuery(accountId, searchText ?? "", unreadOnly, shownSearchPages),
@@ -289,9 +282,7 @@ function Inbox({
   usePrefetchSenderLogos(page.entries);
   const [actionError, setActionError] = useState("");
   const [listWidth, setListWidth] = useState(DEFAULT_LIST_WIDTH);
-  // A state ref, so the observer attaches whenever the workspace mounts.
   const [workspace, setWorkspace] = useState<HTMLElement | null>(null);
-  // The workspace is what the sidebar leaves, so the list is clamped against it, not the window.
   const clampToWorkspace = useCallback(
     (width: number) => clampListWidth(width, workspace?.clientWidth ?? window.innerWidth),
     [workspace],
@@ -310,12 +301,8 @@ function Inbox({
   const { reply: activeReply } = useComposerState();
   const pinnedReply = replying ? activeReply?.target : undefined;
   const navigate = Route.useNavigate();
-  // A failed refresh keeps the last page visible and explains why it is not newer.
   const refreshError = inbox.isError && loadedListing ? describeError(inbox.error) : "";
-  // With nothing to keep showing, the failure is explained where the list would be.
   const loadError = inbox.isError && !loadedListing ? describeError(inbox.error) : "";
-  // Conversations are selected by thread and account, which stay the same while a newer
-  // message moves a conversation's row.
   const viewKey = `${searchText ?? ""}/${unreadOnly}`;
   const [selection, setSelection] = useState<{
     key: string | null;
@@ -351,8 +338,6 @@ function Inbox({
     setActionError(found ? "" : "That conversation is no longer in the Inbox list.");
   }
   const searchRef = useRef<HTMLInputElement>(null);
-  // Typing in the search box updates the address, so the view survives
-  // a reload and back/forward. Typing replaces the entry instead of adding one per pause.
   const searchFor = useCallback(
     (text: string) => {
       void navigate({
@@ -430,9 +415,6 @@ function Inbox({
   const multiple = targets.length > 1;
   const surviving = selecting && targets.length === 1 ? targets[0] : undefined;
   const selected = surviving ?? cursorEntry;
-  // Older conversations load as the list is read toward its end, by the selection (keys move
-  // faster than scrolling) and by the scroll position inside the list. A failed load waits
-  // for a retry instead of repeating.
   const { fetchNextPage, hasNextPage, isFetching, isFetchNextPageError } = conversationList.query;
   const canLoadOlder = !searching && hasNextPage && !isFetching && !isFetchNextPageError;
   const loadOlder = useMemo(
@@ -453,19 +435,13 @@ function Inbox({
       loadOlder();
     }
   }, [loadOlder, selectedIndex, entries.length]);
-  // The newest message of the selected conversation, which replies answer and the reader's
-  // header describes.
   const message = selected?.message;
   const selectedSignals = useQuery({
     ...threadSignalsQuery(selected?.accountId ?? 0, selected?.message.threadId ?? 0),
     enabled: selected !== undefined,
   });
   const codes = codeSuggestions(selectedSignals.data);
-  // Each conversation acts on its own account, which differs from the view's in the unified
-  // Inbox.
   const selectedAccountId = selected?.accountId ?? accountId;
-  // Rows and the reader name their account when a merged list mixes several. With one account
-  // the name would only repeat what the sidebar says.
   const accountLabelFor =
     merged && accounts.length > 1
       ? (id: number) => accounts.find((item) => item.id === id)?.appearance.name
@@ -476,7 +452,6 @@ function Inbox({
       : undefined;
   const account = accounts.find((item) => item.id === selectedAccountId);
   const selectedMailboxes = useQuery(mailboxesQuery(selectedAccountId)).data ?? noMailboxes;
-  // The color of each row's star comes from the colored-star labels of the row's own account.
   const rowAccounts = [...new Set(entries.map((entry) => entry.accountId))];
   const accountMailboxes = useQueries({
     queries: rowAccounts.map((id) => mailboxesQuery(id)),
@@ -511,16 +486,11 @@ function Inbox({
   const organizeThread = useOrganizeThread();
   const organizeThreads = useOrganizeThreads();
   const createFolder = useCreateFolder();
-  // Not while only unread mail is listed: a conversation that left the list when it was read
-  // would hand the selection to the next one, which would be read and vanish in turn.
   const { keepUnread } = useMarkReadOnOpen(
     selected,
     Boolean(account?.canOrganize) && !unreadOnly && !selecting && !replying,
   );
-  // Only the latest recorded change can be undone, and undoing it is not itself undoable.
-  // Held in the query cache, not here, so it survives switching mailbox or account.
   const { lastChange, setLastChange } = useLastChange();
-  // What the reader says when nothing is open, from the state of the list and the sync.
   let readerEmptyMessage = "Choose a conversation from the list to read it.";
   if (entries.length === 0) {
     readerEmptyMessage =
@@ -542,7 +512,6 @@ function Inbox({
   } else if (!accountOf(subject.accountId)?.canOrganize) {
     organizeUnavailable = "This account does not support organizing messages.";
   }
-  // Stars are memberships of labelled mailboxes; folder accounts have no such thing yet.
   let starUnavailable = organizeUnavailable;
   if (
     starUnavailable === undefined &&
@@ -553,7 +522,6 @@ function Inbox({
     starUnavailable = "Stars are not available for this account yet.";
   }
 
-  // Spam is a mailbox the provider lists; without one a message cannot be reported.
   const spamMailboxId = selectedMailboxes.find((mailbox) => mailbox.role === "spam")?.id;
   const inboxMailboxId = selectedMailboxes.find((mailbox) => mailbox.role === "inbox")?.id;
   const subjectInInbox =
@@ -582,8 +550,6 @@ function Inbox({
     }
   }
 
-  // Changes apply to the whole conversation. Rust records one operation per message it
-  // touches, and the single Undo below sends all of their undos.
   function leavesView(change: Change): boolean {
     const viewedFolder = viewedMoveFolder(
       unified,
@@ -693,8 +659,6 @@ function Inbox({
     change: Change,
     summary: string,
   ): Promise<boolean> {
-    // A conversation that leaves the inbox hands the selection to its neighbor
-    // instead of letting it jump back to the top of the list.
     const index = entries.findIndex((candidate) => candidate.key === entry.key);
     const neighbor = entries[index + 1] ?? entries[index - 1];
     const snapshot = selection;
@@ -881,7 +845,6 @@ function Inbox({
       return;
     }
     if (settlement === "retry") {
-      // What was not undone can still be tried again.
       setLastChange({ ...lastChange, undo: remaining });
       return;
     }
@@ -1039,8 +1002,6 @@ function Inbox({
       openEntry(key);
     }
   };
-  // Focusing a row would scroll it into view with an instant jump, so focus without scrolling
-  // and animate the scroll ourselves.
   const revealMessageRow = (rowKey: string) => {
     const row = document.querySelector<HTMLElement>(`[data-message="${rowKey}"]`);
     const list = row?.closest<HTMLElement>(".inbox-list");
@@ -1065,7 +1026,6 @@ function Inbox({
   };
   const changeSelection = (list: ListSelection) =>
     setSelection({ ...selection, key: selected?.key ?? selection.key, list, view: viewKey });
-  // Moving through the list needs rows, not a selection; replying needs a message.
   const listUnavailable = (id: CommandId): string | undefined => {
     if (id === "search") {
       return undefined;
@@ -1201,7 +1161,6 @@ function Inbox({
         <p role="alert">
           {refreshError}
           {isFetchNextPageError && !searching && (
-            // The failed older load stays off until asked again; the rows already loaded remain.
             <Button variant="outline" size="sm" onClick={() => void fetchNextPage()}>
               Try again
             </Button>

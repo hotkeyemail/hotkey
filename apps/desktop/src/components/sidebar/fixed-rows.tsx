@@ -43,7 +43,6 @@ export function SidebarFixedRows({ accounts, scope, view }: FixedRowsProps) {
   const single = scope.kind === "account" ? listed[0] : undefined;
   const singleMailboxes = single ? mailboxes[0]?.data : undefined;
   const singleCounts = single ? counts[0]?.data : undefined;
-  // Drafts are kept per account, so under All Accounts they open the account last viewed.
   const draftsAccount = single?.id ?? view.accountId ?? accounts[0]?.id;
 
   return (

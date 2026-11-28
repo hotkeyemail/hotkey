@@ -25,9 +25,7 @@ export function MarkdownEditor({ initialSource, disabled, onChange }: MarkdownEd
   const host = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<EditorView | null>(null);
   const [editability] = useState(() => new Compartment());
-  // Snapshot so a changed prop can never rebuild the editor and discard what was typed.
   const [startingSource] = useState(initialSource);
-  // The editor is created once; this keeps it calling the latest handler.
   const latestOnChange = useRef(onChange);
   latestOnChange.current = onChange;
 

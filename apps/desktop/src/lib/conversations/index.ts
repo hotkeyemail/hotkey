@@ -329,10 +329,7 @@ export function organizeThreadMutation(
 ): MutationOptions<OrganizeThreadOutcome, Error, OrganizeThreadRequest> {
   return {
     mutationFn: (request) => readCommand(commands.organizeThread(request), describeCommandError),
-    // Shares the single-message scope, so changes reach Rust in the order they were made.
     scope: organizeMutationScope,
-    // Re-read rather than predict; also after a failure, because part of the change may have
-    // been recorded before it.
     onSettled: (_outcome, _error, request) =>
       Promise.all([
         queryClient.invalidateQueries({ queryKey: mailKeys.account(request.accountId) }),

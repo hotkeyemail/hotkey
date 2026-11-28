@@ -24,8 +24,6 @@ export const Route = createFileRoute("/_app")({
     category?: FolderCategory;
     unified?: UnifiedRole;
   } => ({
-    // One role of every account together, the Inbox by default. A mailbox named beside it wins,
-    // and an account named beside it only anchors the view.
     unified: unifiedFromParam(search.unified),
     account:
       typeof search.account === "number" &&
@@ -33,35 +31,25 @@ export const Route = createFileRoute("/_app")({
       search.account > 0
         ? search.account
         : undefined,
-    // A mailbox belongs to one account; Rust rejects an ID the account does not have.
     mailbox: mailboxIdFromSearch(search.mailbox),
-    // A folder with no label of its own, named by path: the labels below it make it up. It
-    // belongs to one account, like a mailbox, and a mailbox named beside it wins.
     folder: folderPathFromParam(search.folder),
-    // One inbox category of every account that has it. Named beside a mailbox or folder, those win.
     category: categoryFromParam(search.category),
   }),
   beforeLoad: async ({ context: { queryClient } }) => {
     if (isOnboardingComplete()) {
       return;
     }
-    // A saved account admits the user even when offline or disconnected.
-    // An unreadable account list belongs in the app's error recovery.
     const accounts = await queryClient.fetchQuery(accountsQuery).catch(() => undefined);
     if (accounts?.length === 0) {
       throw redirect({ to: "/onboarding" });
     }
   },
   loader: async ({ context: { queryClient } }) => {
-    // Prefetching never throws: a failed snapshot keeps the shell and settings
-    // usable, and each consumer shows that snapshot's own error.
     await Promise.all([
       queryClient.prefetchQuery(accountsQuery),
       queryClient.prefetchQuery(shortcutConfigQuery),
     ]);
   },
-  // Snapshots stay cached; route recovery (router.invalidate) reruns this loader,
-  // which refetches only the snapshots that failed.
   staleTime: Number.POSITIVE_INFINITY,
   component: AppLayout,
 });
@@ -81,7 +69,6 @@ function AppLayout() {
     () => observeAccountStatus(queryClient, () => void invalidateSyncSnapshots(queryClient)),
     [queryClient],
   );
-  // Idempotent: also covers reaching the app without going through setup.
   useEffect(() => {
     void enterAppWindow();
   }, []);

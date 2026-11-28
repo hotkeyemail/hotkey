@@ -149,10 +149,8 @@ export function Mailbox({
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === "Enter") {
-              // Searches right away instead of waiting for the typing pause.
               searchNow(draft);
             } else if (event.key === "Escape") {
-              // Leaves the search and returns keys to the list.
               searchNow("");
               event.currentTarget.blur();
             }

@@ -25,7 +25,6 @@ export function launchAtLoginMutation(
     onSuccess: (settings) => {
       client.setQueryData(desktopSettingsQuery.queryKey, settings);
     },
-    // Reconcile even after a transport/storage failure: the OS may have changed.
     onError: () =>
       client.invalidateQueries({ queryKey: desktopSettingsQuery.queryKey, refetchType: "all" }),
   };
@@ -56,8 +55,6 @@ export function observeNotificationOpened(open: (target: OpenTarget) => void): (
       open(payload.target);
     }
   });
-  // A failed registration leaves clicks unobserved but must not escape as an unhandled
-  // rejection while the layout stays mounted.
   subscription.catch(() => undefined);
   return () => {
     active = false;

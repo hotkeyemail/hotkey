@@ -27,7 +27,6 @@ export function draftsQuery(accountId: number) {
   return queryOptions({
     queryKey: draftsKey(accountId),
     queryFn: () => readCommand(commands.listDrafts(accountId), describeCommandError),
-    // Rust's change events invalidate the account's snapshots, drafts included.
     staleTime: 30_000,
   });
 }
@@ -84,7 +83,6 @@ export function discardDraftMutation(
 ): MutationOptions<void, Error, DiscardDraftRequest> {
   return {
     mutationFn: discardDraft,
-    // Also after a failure: the transport may have failed after Rust discarded it.
     onSettled: (_result, _error, { accountId }) => reloadDrafts(queryClient, accountId),
   };
 }
@@ -110,7 +108,6 @@ export function observeQuitRequests(saveUnsavedText: () => Promise<boolean>): ()
     }
     await commands.finishQuit(saved).catch(() => undefined);
   });
-  // Rust waits for the page only once it is certain to be listening.
   void subscription
     .then(() => {
       if (active) {

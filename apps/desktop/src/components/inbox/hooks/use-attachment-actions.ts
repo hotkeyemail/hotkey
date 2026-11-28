@@ -12,7 +12,6 @@ export function useAttachmentActions() {
   const download = useMutation({
     mutationFn: ({ accountId, attachmentId }: AttachmentRequest) =>
       readCommand(commands.downloadAttachment(accountId, attachmentId), describeCommandError),
-    // Also after a failure: the file may have been stored before the transport failed.
     onSettled: settled,
   });
   const open = useMutation({
