@@ -128,3 +128,32 @@ async fn a_body_downloaded_by_sync_is_analyzed_and_survives_a_restart() -> TestR
     assert_eq!(reopened.thread_signals(ACCOUNT, thread).await?, found);
     Ok(())
 }
+
+#[tokio::test]
+async fn a_meeting_link_is_recorded_with_the_body_and_ranked_with_the_other_signals() -> TestResult
+{
+    let test = TestEngine::new().with_account(1, "Signals", 0).await?;
+    let ids = test
+        .engine
+        .add_messages(
+            ACCOUNT,
+            &[message(
+                1,
+                "meeting",
+                10,
+                "Join https://zoom.us/j/81234567890?pwd=abc. Your code is 482913.",
+            )],
+        )
+        .await?;
+    let found = test
+        .engine
+        .thread_signals(ACCOUNT, thread_of(&test.engine, ids[0]).await?)
+        .await?;
+    let kinds: Vec<SignalKind> = found.iter().map(|signal| signal.kind).collect();
+    assert_eq!(
+        kinds,
+        [SignalKind::VerificationCode, SignalKind::MeetingLink]
+    );
+    assert_eq!(found[1].value, "https://zoom.us/j/81234567890?pwd=abc");
+    Ok(())
+}

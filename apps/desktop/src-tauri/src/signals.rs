@@ -18,12 +18,14 @@ pub struct ThreadSignalsRequest {
 #[serde(rename_all = "camelCase")]
 pub enum SignalCategory {
     VerificationCode,
+    MeetingLink,
 }
 
 impl From<SignalKind> for SignalCategory {
     fn from(kind: SignalKind) -> Self {
         match kind {
             SignalKind::VerificationCode => Self::VerificationCode,
+            SignalKind::MeetingLink => Self::MeetingLink,
         }
     }
 }

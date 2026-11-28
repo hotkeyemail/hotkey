@@ -539,6 +539,13 @@ change once, so a conversation already open refetches its signals. The cursor li
 task, so a restart rescans once. New mail needs no backfill because its signals commit with
 its body.
 
+Meeting links are `https` links to a join page of Zoom, Google Meet, Microsoft Teams or Webex.
+The host must be the provider's domain or a subdomain of it, with no user information or port,
+and the path must have the shape of a join page, so a pricing page, a lookalike host or a link
+nested in another address is not a meeting. The value is the link as written, with its query,
+since a Zoom passcode lives there; the evidence is only the provider and host. Adding a provider
+means adding its domain, its join path and a test.
+
 Verification codes are recognized by a word for "code" near the digits, in English, Spanish,
 Catalan, Italian, French and German, with a linking verb accepted after the digits in the same
 languages. A qualifier next to that word, such as postal, ZIP, promo, discount or tracking,

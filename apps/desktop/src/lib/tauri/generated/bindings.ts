@@ -1635,7 +1635,7 @@ export type ShortcutsState_Serialize = {
 	file: ConfigFileStatus_Serialize,
 };
 
-export type SignalCategory = "verificationCode";
+export type SignalCategory = "verificationCode" | "meetingLink";
 
 export type SignalSummary = {
 	kind: SignalCategory,

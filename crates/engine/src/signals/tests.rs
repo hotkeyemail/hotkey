@@ -256,3 +256,80 @@ fn a_qualifier_in_a_separate_clause_does_not_rule_out_an_explicit_otp() {
     assert!(codes("", "Código de descuento 123456").is_empty());
     assert!(codes("", "Discount code for your order 12345678").is_empty());
 }
+
+fn meetings(body: &str) -> Vec<String> {
+    extract("", body)
+        .into_iter()
+        .filter(|signal| signal.kind == SignalKind::MeetingLink)
+        .map(|signal| signal.value)
+        .collect()
+}
+
+#[test]
+fn join_links_of_the_four_hosts_are_meeting_links() {
+    for link in [
+        "https://us02web.zoom.us/j/81234567890?pwd=abc123",
+        "https://zoom.us/my/ana.silva",
+        "https://meet.google.com/abc-defg-hij",
+        "https://teams.microsoft.com/l/meetup-join/19%3ameeting_abc%40thread.v2/0",
+        "https://teams.live.com/meet/9876543210",
+        "https://acme.webex.com/meet/ana",
+        "https://acme.webex.com/acme/j.php?MTID=m123",
+    ] {
+        assert_eq!(
+            meetings(&format!("Join here: {link} see you")),
+            [link.to_owned()],
+            "{link}"
+        );
+    }
+}
+
+#[test]
+fn a_meeting_link_keeps_its_query_and_loses_trailing_punctuation_and_brackets() {
+    assert_eq!(
+        meetings("Join (https://zoom.us/j/81234567890?pwd=abc)."),
+        ["https://zoom.us/j/81234567890?pwd=abc"]
+    );
+    assert_eq!(
+        meetings("<https://meet.google.com/abc-defg-hij>,"),
+        ["https://meet.google.com/abc-defg-hij"]
+    );
+    assert_eq!(
+        meetings("HTTPS://Zoom.us/j/81234567890"),
+        ["HTTPS://Zoom.us/j/81234567890"]
+    );
+}
+
+#[test]
+fn lookalike_hosts_and_non_join_pages_are_not_meeting_links() {
+    for link in [
+        "https://zoom.us.evil.test/j/81234567890",
+        "https://evilzoom.us/j/81234567890",
+        "https://zoom.us@evil.test/j/81234567890",
+        "https://evil.test/?u=https://zoom.us/j/81234567890",
+        "https://zoom.us:8443/j/81234567890",
+        "http://zoom.us/j/81234567890",
+        "https://zoom.us/",
+        "https://zoom.us/pricing",
+        "https://zoom.us/j/123",
+        "https://meet.google.com/",
+        "https://meet.google.com/landing",
+        "https://meet.google.com/abc-defg-hij/extra",
+        "https://teams.microsoft.com/",
+        "https://www.webex.com/",
+        "https://webex.com.evil.test/meet/ana",
+    ] {
+        assert!(meetings(link).is_empty(), "{link}");
+    }
+}
+
+#[test]
+fn a_repeated_meeting_link_is_listed_once_and_evidence_names_only_the_host() {
+    let found = extract(
+        "",
+        "https://zoom.us/j/81234567890?pwd=secret and again https://zoom.us/j/81234567890?pwd=secret",
+    );
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].evidence, "Zoom · zoom.us");
+    assert_eq!(found[0].confidence, 90);
+}
