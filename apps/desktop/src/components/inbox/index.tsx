@@ -1,5 +1,5 @@
 import { Button } from "@hotkey/ui";
-import { keepPreviousData, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, useLocation } from "@tanstack/react-router";
 import {
   type CSSProperties,
@@ -262,12 +262,10 @@ function Inbox({
   const accountSearch = useQuery({
     ...searchQuery(accountId, searchText ?? "", unreadOnly, shownSearchPages),
     enabled: searching && !merged,
-    placeholderData: keepPreviousData,
   });
   const unifiedSearch = useQuery({
     ...unifiedSearchQuery(searchText ?? "", unreadOnly, shownSearchPages),
     enabled: searching && merged,
-    placeholderData: keepPreviousData,
   });
   const searchListing = useMemo(() => {
     if (merged) {
@@ -440,7 +438,8 @@ function Inbox({
     ...threadSignalsQuery(selected?.accountId ?? 0, selected?.message.threadId ?? 0),
     enabled: selected !== undefined,
   });
-  const codes = codeSuggestions(selectedSignals.data);
+  const codes = useMemo(() => codeSuggestions(selectedSignals.data), [selectedSignals.data]);
+  const { suggestionStore } = shortcuts;
   const selectedAccountId = selected?.accountId ?? accountId;
   const accountLabelFor =
     merged && accounts.length > 1
@@ -1079,10 +1078,10 @@ function Inbox({
   };
   const spamEntries: [CommandId, () => void][] = [["spam", () => void reportSpam()]];
   const starEntries: [CommandId, () => void][] = [["star", () => void toggleStar()]];
-  useEffect(() =>
-    shortcuts.suggestionStore.register(
-      codes.map((code) => ({ ...code, run: () => copyCode(code.value) })),
-    ),
+  useEffect(
+    () =>
+      suggestionStore.register(codes.map((code) => ({ ...code, run: () => copyCode(code.value) }))),
+    [codes, suggestionStore],
   );
   useShortcutActions([
     ...listEntries.map(

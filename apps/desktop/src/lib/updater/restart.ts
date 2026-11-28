@@ -8,7 +8,12 @@ export function monitorRestart(
   },
 ): () => void {
   let active = true;
+  let reading = false;
   const cancel = schedule(async () => {
+    if (!active || reading) {
+      return;
+    }
+    reading = true;
     try {
       const snapshot = await readSnapshot();
       if (active && snapshot.kind !== "preparingRestart") {
@@ -16,7 +21,10 @@ export function monitorRestart(
         cancel();
         finished();
       }
-    } catch {}
+    } catch {
+    } finally {
+      reading = false;
+    }
   });
   return () => {
     active = false;

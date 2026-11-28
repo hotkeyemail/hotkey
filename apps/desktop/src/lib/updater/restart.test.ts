@@ -53,3 +53,24 @@ test("a late poll from a disposed attempt cannot dismiss a later dialog", async 
   await running;
   expect(closed).toBe(false);
 });
+
+test("restart polling waits for the current snapshot before reading again", async () => {
+  let poll = async (): Promise<void> => {};
+  let reads = 0;
+  const stop = monitorRestart(
+    async () => {
+      reads++;
+      return { kind: "preparingRestart" };
+    },
+    () => {},
+    (next) => {
+      poll = next;
+      return () => {};
+    },
+  );
+  await Promise.all([poll(), poll()]);
+  expect(reads).toBe(1);
+  await poll();
+  expect(reads).toBe(2);
+  stop();
+});
