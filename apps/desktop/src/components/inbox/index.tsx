@@ -89,6 +89,7 @@ import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 import { ResizeHandle } from "../shell/resize-handle";
 import { useShortcutActions } from "../shortcuts/hooks/use-shortcut-actions";
 import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
+import { senderSearchSuggestion } from "./helpers/sender-search";
 import { useConversationList } from "./hooks/use-conversation-list";
 import { useLastChange } from "./hooks/use-last-change";
 import { useMarkReadOnOpen } from "./hooks/use-mark-read-on-open";
@@ -1077,6 +1078,10 @@ function Inbox({
     },
     [composer],
   );
+  const senderSearch = useMemo(
+    () => (message ? senderSearchSuggestion(message.sender) : undefined),
+    [message],
+  );
   useEffect(
     () =>
       suggestionStore.register([
@@ -1099,8 +1104,29 @@ function Inbox({
                 answerInvitation(selected.accountId, selected.message.threadId, row.answer),
             }))
           : []),
+        ...(senderSearch
+          ? [
+              {
+                ...senderSearch,
+                run: async () => {
+                  searchFor(senderSearch.query);
+                  return "";
+                },
+              },
+            ]
+          : []),
       ]),
-    [codes, suggestionStore, unsubscribeRow, inviteRow, rsvpRows, selected, answerInvitation],
+    [
+      codes,
+      suggestionStore,
+      unsubscribeRow,
+      inviteRow,
+      rsvpRows,
+      selected,
+      answerInvitation,
+      senderSearch,
+      searchFor,
+    ],
   );
   useShortcutActions([
     ...listEntries.map(
