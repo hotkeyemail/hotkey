@@ -49,13 +49,14 @@ function targetScrollTop(list: HTMLElement, row: HTMLElement): number | null {
 }
 
 export function scrollRowIntoView(list: HTMLElement, row: HTMLElement, animate: boolean): void {
+  const isRetargeting = activeFrame !== null;
+  cancelActiveScroll();
+
   const target = targetScrollTop(list, row);
   if (target === null) {
     return;
   }
 
-  const isRetargeting = activeFrame !== null;
-  cancelActiveScroll();
   if (!animate) {
     list.scrollTop = target;
     return;
