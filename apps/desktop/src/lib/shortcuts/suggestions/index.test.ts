@@ -102,3 +102,20 @@ test("a listener stops hearing after it unsubscribes", () => {
 
   expect(heard).toBe(0);
 });
+
+test("action boosts and boosted rows are published, change the snapshot and clear with the registration", () => {
+  const store = createSuggestionStore();
+  const notified = counting(store);
+  const release = store.register([suggestion({ boost: 300 })], { remind: 14 });
+  expect(store.snapshot()[0]?.boost).toBe(300);
+  expect(store.actionBoosts()).toEqual({ remind: 14 });
+  store.register([suggestion({ boost: 300 })], { remind: 14 });
+  expect(notified()).toBe(1);
+  store.register([suggestion({ boost: 300 })], { forward: 30 });
+  expect(notified()).toBe(2);
+  release();
+  expect(store.actionBoosts()).toEqual({ forward: 30 });
+  const second = store.register([suggestion()], { forward: 30 });
+  second();
+  expect(store.actionBoosts()).toEqual({});
+});

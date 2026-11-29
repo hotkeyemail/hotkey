@@ -7,6 +7,7 @@ import {
   type RankInput,
   rankActions,
   rankItems,
+  settleModelRows,
 } from "./index";
 import { actionWeights } from "./weights";
 
@@ -290,5 +291,54 @@ describe("suggestions", () => {
       confidence: 65,
     };
     expect(labels("", [weaker, code]).slice(0, 2)).toEqual([code.id, weaker.id]);
+  });
+});
+
+describe("model boosts", () => {
+  const suggestion = (extra: Partial<PaletteSuggestion> = {}): PaletteSuggestion => ({
+    id: "verification-code:123456",
+    title: "Copy OTP code 123456",
+    evidence: "code is 123456",
+    confidence: 90,
+    keywords: ["code"],
+    ...extra,
+  });
+  const first = (suggestions: PaletteSuggestion[], extra: Partial<RankInput> = {}) => {
+    const [top] = rankItems({
+      context: "list",
+      query: "",
+      unavailable: available,
+      suggestions,
+      ...extra,
+    });
+    return top;
+  };
+
+  test("a payload boost puts the row first", () => {
+    const boosted = suggestion({ boost: 300 });
+    expect(first([boosted])).toEqual({ kind: "suggestion", suggestion: boosted });
+  });
+
+  test("an action boost raises that command only", () => {
+    expect(rank("list", "")[0]).not.toBe("forward");
+    const boosted = rank("list", "", { actionBoosts: { forward: 200 } });
+    expect(boosted[0]).toBe("forward");
+    expect(boosted.slice(1)).toEqual(
+      rank("list", "")
+        .filter((id) => id !== "forward")
+        .slice(0, 5),
+    );
+  });
+
+  test("settling keeps boosts and model rows from the open palette only", () => {
+    const opened = [suggestion({ boost: 300 })];
+    const late = suggestion({ id: "intent-link:https://a.example", fromModel: true, boost: 300 });
+    const live = [suggestion({ boost: 300 }), late];
+    expect(settleModelRows(live, opened).map((row) => row.id)).toEqual([
+      "verification-code:123456",
+    ]);
+    const unboostedAtOpen = settleModelRows([suggestion({ boost: 300 })], []);
+    expect(unboostedAtOpen[0]?.boost).toBeUndefined();
+    expect(settleModelRows([late], [late])).toEqual([late]);
   });
 });
