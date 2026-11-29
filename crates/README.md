@@ -28,3 +28,7 @@ crate. See the [AI design](../docs/ai/README.md).
 `ai-openai-compat/` (package `hotkey-ai-openai-compat`) is the first `hotkey-ai` backend: a
 loopback-only OpenAI-compatible chat endpoint (Ollama, LM Studio, llama.cpp server) over
 `ureq`, with no redirects or proxies. See the [provider notes](../docs/ai/openai-compat.md).
+
+`ai-apple/` (package `hotkey-ai-apple`) is the Apple Foundation Models backend: a small Swift
+bridge built by `build.rs`, with its single audited unsafe module. It is a stub off macOS.
+See [Apple provider](../docs/ai/apple.md).
