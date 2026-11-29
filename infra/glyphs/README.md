@@ -158,6 +158,12 @@ Traefik change:
    service stopped, to force a proxy error. Search Traefik's container log, any access
    log file and the host's log collectors for the canary and for your address.
 
+5. Start the `glyphs` service again. Confirm the container is healthy and that
+   `curl -sS -o /dev/null -w '%{http_code}\n' -A "Hotkey Email/1.0"
+   https://glyphs.hotkey.email/v1/gmail.com` prints `404`. Do not finish while it is
+   stopped. Stopping it interrupts the service, so after public traffic opens, announce or
+   schedule this check.
+
 These steps have not been verified on the live server, and Traefik's documentation does
 not say whether its error messages include request paths or client addresses. Only the
 canary check can show that. If an error line holds either, do not open public traffic.

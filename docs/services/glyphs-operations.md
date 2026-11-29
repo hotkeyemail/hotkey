@@ -38,7 +38,13 @@ Use this when a deployment causes the fault.
 2. Make the deployed branch contain the good state, preferably by reverting the bad commit
    through a reviewed pull request, then redeploy the Compose service. If `GLYPHS_COMMIT`
    is set as a build variable, change or clear it.
-3. Confirm `--version` names the new commit, then repeat the health check and the `curl`
+3. Confirm `--version` names the new commit. A build from before version identification
+   has no `--version`, no `version=` startup line and no `build` field in `/metrics`. For
+   one of those, confirm all three are gone, check `git rev-parse HEAD` in the checkout
+   that was built, and check that `docker inspect --format '{{.Created}} {{.Image}}'
+   <container>` shows a container created by this redeployment with a different image
+   from the faulty one. Note that image ID before redeploying. This shows which checkout
+   was deployed, not that the running binary proves its commit. Then repeat the health check and the `curl`
    above, and one BIMI and one site-icon lookup.
 
 A rollback past the [hostile input fixes](glyphs.md#hostile-input-review) restores inputs
