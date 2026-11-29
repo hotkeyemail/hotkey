@@ -88,7 +88,7 @@ behind Dokploy's Traefik, with DNS pointing straight at the server.
 1. Point an `A` record for the domain at the server. Add an `AAAA` record only if Traefik
    receives real IPv6 client addresses; otherwise IPv6 clients can share one rate limit.
 2. Create a Docker Compose service from this repository with the Compose Path
-   `./apps/glyphs/compose.yaml`. The build context is the repository root, because the crate
+   `./infra/glyphs/compose.yaml`. The build context is the repository root, because the crate
    inherits the workspace manifest.
 3. Set `GLYPHS_OPS_TOKEN` in the service's environment, for example from
    `openssl rand -hex 32`. Deployment fails without it. `GLYPHS_CONTACT_URL`,

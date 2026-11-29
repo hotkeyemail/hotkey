@@ -36,7 +36,7 @@ Initial dependency downloads require network access.
 | `bun run test:frontend` | Run desktop frontend behavior tests |
 | `bun run verify` | Formatting, lint, Rust/frontend tests and type checks |
 
-Bun discovers `apps/*` and `packages/*`. Turbo follows package dependencies for
+Bun discovers `apps/*`, `infra/*` and `packages/*`. Turbo follows package dependencies for
 checks; the desktop package owns root-workspace Cargo tasks. Task-result caching
 is disabled; Cargo keeps its incremental cache. No remote caching is required.
 See [desktop commands](../apps/desktop/README.md) for binding generation and
@@ -755,9 +755,9 @@ persisted toggles reset on quit has been corrected.
 
 ## Updater service checks — 2026-11-21
 
-`apps/updater` (`hotkey-updater`) is a standalone HTTP service. Local commands,
+`infra/updater` (`hotkey-updater`) is a standalone HTTP service. Local commands,
 configuration, proxy requirements and the synthetic manifest are in its
-[runbook](../apps/updater/README.md); the desktop client contract and release
+[runbook](../infra/updater/README.md); the desktop client contract and release
 checklist are in [the design](services/updater.md).
 
 Passed in the existing update-server thread worktree on macOS arm64:
@@ -790,7 +790,7 @@ acceptance is claimed by this server change.
 
 ## Glyphs sender icon server — 2026-11-21
 
-`apps/glyphs` is a workspace member, so the root Cargo checks cover it, and `bun run test`
+`infra/glyphs` is a workspace member, so the root Cargo checks cover it, and `bun run test`
 runs its tests (about 100 unit tests and two integration suites over loopback sockets). It
 needs no account and no network for ordinary checks:
 
@@ -799,7 +799,7 @@ cargo test -p hotkey-glyphs
 cargo clippy -p hotkey-glyphs --all-targets --locked -- -D warnings
 ```
 
-See the [app README](../apps/glyphs/README.md) for running and configuring it, and the
+See the [app README](../infra/glyphs/README.md) for running and configuring it, and the
 [design](services/glyphs.md) for what is verified. Live checks against real sites are manual:
 run the binary and request a few well-known domains. The fakes cannot reveal a TLS provider
 or a system DNS problem, and a live run did exactly that on 2026-11-21 (see the

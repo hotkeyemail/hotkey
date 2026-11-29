@@ -15,6 +15,7 @@
 ## Architecture
 
 - The framework-independent Rust engine owns mail state and rules. Keep provider identifiers and protocol behavior in adapters. Desktop Rust owns IPC, OS integration and the mapping from settings to the engine. The `dotfiles` crate owns the user-editable config files: schemas, validation, persistence and path rules, with no Tauri or async runtime. Add shared crates only for concrete boundaries.
+- `apps/` holds client applications and `infra/` holds server-side applications that run apart from the desktop.
 - Desktop `routes/` owns validated navigation, loaders, screen composition and the shared router configuration in `routes/router.ts`, including TanStack Router's shared loading, error and not-found defaults. Retry reloads failed data and resets render errors.
 - Desktop `components/` owns presentation. A feature folder holds its components, a `hooks/` folder with one React hook per `use-<name>.ts` file, a `helpers/` folder for pure single-feature logic, and colocated tests. No hook is exported from a provider or component file. `index.tsx` is the feature's screen or section entry. App-level pieces live in `shell/`; cross-cutting preferences live in `preferences/`.
 - `lib/` holds only React-free logic shared by two or more features: one folder per module with an `index.ts` entry and colocated tests, imported by folder. `lib/` imports no React and no TanStack Query hooks, and Biome enforces the boundary.

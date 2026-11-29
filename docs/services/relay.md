@@ -14,7 +14,7 @@ by this document.
 Deliver timely Gmail change hints to connected desktops without making a hosted
 Hotkey account or relay necessary for mail. The desktop owns Gmail credentials,
 watch registration and synchronization. The relay never fetches mail or holds
-Gmail tokens. It is an open-source Rust application in `apps/relay`, runnable
+Gmail tokens. It is an open-source Rust application in `infra/relay`, runnable
 locally. One instance with in-memory routing is the initial deployment target;
 there is no database or cross-instance routing in this design.
 
@@ -127,7 +127,7 @@ Evaluate maintained, open-source candidates against the repository dependency
 policy before changing manifests. No new generic shared crate is justified yet.
 
 ```text
-apps/relay/
+infra/relay/
   Cargo.toml               # workspace member, workspace lints
   src/
     main.rs                # config, process exit, signal wiring
@@ -589,7 +589,7 @@ region, and StreamingPull allows 24k–72k open streams per region
   service that self-hosters could only reproduce with `workerd`. The relay is
   optional, so the "required service" rule in the [specification](../project-spec.md)
   is not strictly triggered. Even so, this conflicts with the design's
-  `apps/relay` (Rust, runnable locally) as normally understood. It would be a
+  `infra/relay` (Rust, runnable locally) as normally understood. It would be a
   new service and need approval.
 - **Verdict.** The lowest operational burden, and the cheapest option below about
   1k mailboxes. Beyond that it costs more than a VPS, and it ties the official

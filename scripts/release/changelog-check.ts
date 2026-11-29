@@ -26,7 +26,7 @@ const modifiedManifests = new Set(
   ),
 );
 const relevant = changedPaths.some((path) => {
-  if (!/^(apps|crates|packages)\//.test(path) || /(?:^|\/)docs\/|\.md$/i.test(path)) {
+  if (!/^(apps|crates|infra|packages)\//.test(path) || /(?:^|\/)docs\/|\.md$/i.test(path)) {
     return false;
   }
   if (modifiedManifests.has(path) && /\/(?:package|tauri\.conf)\.json$/.test(path)) {

@@ -49,7 +49,7 @@ and speed targets separate from this completion.
   Unified roles/search are engine APIs, and the desktop searches every account from its
   merged views. Native HTML isolation, configurable remote loading, live recovery and
   daily-use acceptance remain open.
-- **Later:** permanent delete, the relay (`apps/relay` has in-memory routing only)
+- **Later:** permanent delete, the relay (`infra/relay` has in-memory routing only)
   and Outlook. IMAP/SMTP is planned for the first release.
 
 ## Next desktop work — requested 2026-11-19
@@ -470,7 +470,7 @@ polling. Record remaining limitations before inviting testers.
 
 ### Gmail relay (build step 8)
 
-- [ ] `apps/relay` in Rust: Pub/Sub pull, Google ID token client authentication,
+- [ ] `infra/relay` in Rust: Pub/Sub pull, Google ID token client authentication,
   WebSocket hints with heartbeats, at-most-once delivery, no persistence and no
   logging of addresses or history IDs (dependencies need approval).
 - [ ] Desktop relay channel: daily `users.watch` renewal, health monitor and
@@ -491,7 +491,7 @@ Design: [services/updater.md](services/updater.md). It depends on the
 packaging and signing decision under Release preparation.
 
 - [x] Design the update protocol, offer rules and release metadata.
-- [x] `apps/updater` catalog model: semver, channels, platforms, required intermediates
+- [x] `infra/updater` catalog model: semver, channels, platforms, required intermediates
   and offer rules.
 - [x] Bounded manifest decoding and Tauri wire response.
 - [x] HTTP serving, sequential HTTPS polling, stale-catalog handling and request limits.
@@ -506,7 +506,7 @@ packaging and signing decision under Release preparation.
 Design: [services/glyphs.md](services/glyphs.md). Dependencies are proposed in
 [the Glyphs dependency record](archive/dependency-records.md#glyphs-sender-icon-server--2026-11-20) and need explicit approval first.
 
-- [x] `apps/glyphs` in Rust: domain validation, mailbox-provider list, DMARC and BIMI
+- [x] `infra/glyphs` in Rust: domain validation, mailbox-provider list, DMARC and BIMI
   lookup, SVG Tiny PS validation and rasterization, site-icon discovery, 128×128 PNG
   normalization, bounded in-memory cache, outbound SSRF limits, the `Hotkey Email/`
   User-Agent wall and rate limiting, tested with fake DNS, fetcher and clock. Implemented
@@ -514,7 +514,7 @@ Design: [services/glyphs.md](services/glyphs.md). Dependencies are proposed in
 - [x] Ops listener: health, anonymous aggregate metrics and the dashboard, loopback by
   default and token-protected otherwise.
 - [x] Document the privacy cost, configuration and local run instructions
-  ([app README](../apps/glyphs/README.md)).
+  ([app README](../infra/glyphs/README.md)).
 - [x] Desktop client: a Rust fetcher and in-memory cache, an opt-out Privacy toggle with an
   onboarding disclosure, and the avatar UI, implemented on 2026-11-21 with synthetic fixtures.
 - [ ] Verify sender logos natively in dark mode, with VoiceOver, and the Settings and

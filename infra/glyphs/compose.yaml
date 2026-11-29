@@ -2,7 +2,7 @@ services:
   glyphs:
     build:
       context: ../..
-      dockerfile: apps/glyphs/Dockerfile
+      dockerfile: infra/glyphs/Dockerfile
     restart: unless-stopped
     environment:
       GLYPHS_BIND: 0.0.0.0:8080

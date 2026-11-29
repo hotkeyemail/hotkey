@@ -1,7 +1,7 @@
 # Updater service
 
 Status: agreed and implemented server contract, 2026-11-21. Source:
-`apps/updater` (`hotkey-updater`). Desktop integration and public release CI are
+`infra/updater` (`hotkey-updater`). Desktop integration and public release CI are
 separate work; no live artifact or production updater is claimed here.
 
 ## Ownership and trust
@@ -60,7 +60,7 @@ Returning to stable waits for a newer compatible stable; never downgrade.
 
 ## Manifest and selection
 
-See [the synthetic example](../../apps/updater/manifest.example.json). The JSON has
+See [the synthetic example](../../infra/updater/manifest.example.json). The JSON has
 `releases`, each with `channel`, `version`, optional `requires`, `notes`, `pub_date`,
 optional `yanked` (false), and an `artifacts` map keyed by `darwin-aarch64` or
 `darwin-x86_64`. Artifacts have `url` and `signature`. Unknown fields, invalid
@@ -120,7 +120,7 @@ signatures, IP addresses or transport error chains. Health checks expose no cata
 
 ## Operations and release pipeline
 
-[Runbook](../../apps/updater/README.md) contains configuration and local commands.
+[Runbook](../../infra/updater/README.md) contains configuration and local commands.
 No deployment or public release is performed by this change. Until paid Apple
 membership exists, use synthetic manifests; do not enable a production updater or
 publish real release artifacts.
