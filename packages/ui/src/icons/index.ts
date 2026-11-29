@@ -54,6 +54,7 @@ export * from "./moon";
 export * from "./more-horizontal";
 export * from "./music";
 export * from "./palette";
+export * from "./paperclip";
 export * from "./pencil";
 export * from "./plane";
 export * from "./refresh-cw";
