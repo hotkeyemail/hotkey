@@ -95,6 +95,9 @@ fn varint(data: &mut &[u8]) -> Option<u64> {
     for shift in (0..64).step_by(7) {
         let (&byte, rest) = data.split_first()?;
         *data = rest;
+        if shift == 63 && byte > 1 {
+            return None;
+        }
         value |= u64::from(byte & 0x7f) << shift;
         if byte < 0x80 {
             return Some(value);
@@ -374,7 +377,8 @@ mod tests {
     #[test]
     fn rejected_points_and_warnings_are_not_full_success() {
         for reply in [
-            &b"\x0a\x02\x08\x03"[..],
+            &b"\x0a\x0b\x08\x80\x80\x80\x80\x80\x80\x80\x80\x80\x01"[..],
+            b"\x0a\x02\x08\x03",
             b"\x0a\x03\x08\x80\x01",
             b"\x0a\x03\x12\x01w",
             b"\x0a\x02\x08\x03\x0a\x00",
@@ -394,6 +398,7 @@ mod tests {
             b"\x02\x00",
             b"\x0a\x02\x00\x00",
             b"\x08\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\x01",
+            b"\x0a\x0b\x08\x80\x80\x80\x80\x80\x80\x80\x80\x80\x02",
             b"<html>",
         ] {
             assert_eq!(accepts_everything(reply), None, "{reply:?}");
