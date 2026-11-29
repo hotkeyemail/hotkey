@@ -542,12 +542,12 @@ Automated checks:
 
 - [x] CI runs formatting, Clippy and the Glyphs tests. Evidence:
   [glyphs.yml](../.github/workflows/glyphs.yml); the
-  [run for `de9d24a3`](https://github.com/hotkeyemail/hotkey/actions/runs/46262476985) passed on `ubuntu-24.04` with the pinned Rust 1.100.0.
-  It runs only when Glyphs, the workflow, the workspace manifests or the toolchain
-  change, and is not a required check.
+  [run for `3df21e34`](https://github.com/hotkeyemail/hotkey/actions/runs/46264478337) passed on `ubuntu-24.04` with the pinned Rust 1.100.0.
+  It runs only when Glyphs, the workflow, the metrics contract, the workspace manifests
+  or the toolchain change, and is not a required check.
 - [x] CI builds the image and smoke-tests the Compose container. Evidence: the same
-  [run](https://github.com/hotkeyemail/hotkey/actions/runs/46262476985); every assertion in [smoke.sh](../infra/glyphs/smoke.sh) passed on its
-  pull request merge commit `03d30509`. It makes no lookup that leaves the runner, so it
+  [run](https://github.com/hotkeyemail/hotkey/actions/runs/46264478337); every assertion in [smoke.sh](../infra/glyphs/smoke.sh) passed on its
+  pull request merge commit `c7b1a03a`. It makes no lookup that leaves the runner, so it
   does not test BIMI or site icons, TLS or Traefik. Same triggers as above.
 - [ ] Dependencies are scanned for known vulnerabilities.
 
@@ -606,7 +606,7 @@ Release and recovery:
   setup, over loopback sockets with fake providers. The `200` and `404` lifetimes after
   partial expiry are covered by the lookup tests. Not checked through Traefik.
 - [x] The running version or commit can be identified. Evidence: in the
-  [CI run for `de9d24a3`](https://github.com/hotkeyemail/hotkey/actions/runs/46262476985), `/metrics` and `glyphs --version` in the Compose
+  [CI run for `3df21e34`](https://github.com/hotkeyemail/hotkey/actions/runs/46264478337), `/metrics` and `glyphs --version` in the Compose
   container named the built commit. Not yet confirmed on the live deployment, where it
   depends on Dokploy keeping `.git` in its build checkout; otherwise it reads `unknown`
   unless `GLYPHS_COMMIT` is set.
