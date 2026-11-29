@@ -1,4 +1,5 @@
 import {
+  Button,
   Input,
   Select,
   SelectContent,
@@ -9,10 +10,16 @@ import {
 } from "@hotkey/ui";
 import { ShieldCheckIcon as ShieldCheck } from "@hotkey/ui/icons";
 import { useQuery } from "@tanstack/react-query";
-import { aiBudgetPresets, aiStatusQuery, aiStatusText } from "../../lib/intelligence";
+import {
+  aiBudgetPresets,
+  aiStatusQuery,
+  aiStatusText,
+  describeModelCheck,
+} from "../../lib/intelligence";
 import { secondsOptions } from "../../lib/preferences";
 import type { AiBackend } from "../../lib/tauri/generated/bindings";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
+import { useCheckAiModel } from "./hooks/use-check-ai-model";
 import { SecondsSelect } from "./seconds-select";
 
 const backends: { value: AiBackend; label: string }[] = [
@@ -25,6 +32,7 @@ export function IntelligenceSettings() {
   const { values, limits } = app.stored;
   const status = useQuery(aiStatusQuery(values));
   const local = values.aiBackend === "openAiCompatible";
+  const check = useCheckAiModel();
   return (
     <>
       <div className="settings-callout">
@@ -110,6 +118,25 @@ export function IntelligenceSettings() {
                   }
                 }}
               />
+            </div>
+            <div className="setting-row">
+              <div>
+                <strong>Test this model</strong>
+                <p role="status">
+                  {check.data
+                    ? describeModelCheck(check.data)
+                    : "Reads a few sample messages, including one that tries to give it orders."}
+                </p>
+                {check.isError && <p role="alert">The test could not be saved. Try again.</p>}
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={check.isPending || status.data === "endpointInvalid"}
+                onClick={() => check.mutate()}
+              >
+                {check.isPending ? "Testing…" : "Test model"}
+              </Button>
             </div>
             <div className="setting-row">
               <div>

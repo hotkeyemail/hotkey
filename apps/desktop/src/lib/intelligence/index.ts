@@ -41,6 +41,7 @@ export const aiStatusText = {
   notReady: "The system model is still downloading or preparing.",
   unreachable: "The local server did not answer. Start it and try again.",
   endpointInvalid: "Enter a local address such as http://127.0.0.1:11434 and a model name.",
+  notChecked: "Not tested yet. Test this model before Hotkey uses it.",
 } as const;
 
 export function threadIntentQuery(accountId: number, threadId: number, messageId: number) {
@@ -68,4 +69,18 @@ export function analyzeThreadQuery(accountId: number, threadId: number, messageI
 export async function openIntentLink(url: string): Promise<string> {
   await readCommand(commands.openLink(url), describeIntegrationError);
   return "Opened the link in your browser";
+}
+
+export function describeModelCheck(result: {
+  passed: number;
+  total: number;
+  accepted: boolean;
+}): string {
+  if (result.total === 0) {
+    return "There is no local model to test.";
+  }
+  const score = `${result.passed} of ${result.total} sample messages read correctly.`;
+  return result.accepted
+    ? `${score} This model will be used.`
+    : `${score} This model is not used: it must read most samples correctly and never follow instructions written inside a message.`;
 }
