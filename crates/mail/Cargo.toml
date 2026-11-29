@@ -25,4 +25,4 @@ ureq = { version = "=3.5.2", default-features = false, features = ["native-tls"]
 zeroize = "=1.9.2"
 sha2 = "=0.11.1"
 getrandom = "=0.4.3"
-url = "=2.5.8"
+url = "=2.5.9"
