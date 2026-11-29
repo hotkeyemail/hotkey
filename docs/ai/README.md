@@ -8,9 +8,10 @@ Provider notes live beside it, one file per backend, written with that backend's
 
 ## Status
 
-Foundation only: the contract, validation, budgets, cancellation, a conformance runner and a
-scripted fake backend. No real model, engine integration, settings, IPC or palette boost yet;
-those follow once the engine work in flight lands.
+The contract, validation, budgets, cancellation, a conformance runner and a scripted fake
+backend, plus the [loopback provider](openai-compat.md). The Apple provider, engine
+integration, settings, IPC and palette boost are not built yet; the engine parts follow
+once the engine work in flight lands.
 
 ## Boundary
 
@@ -19,7 +20,8 @@ those follow once the engine work in flight lands.
   belong to the engine and depend on `ai`, never the reverse.
 - `ai` forbids unsafe code and imports no Tauri and no HTTP client. Each backend is its own
   crate so its dependencies, build script and unsafe code stay out of the core:
-  `ai-apple` (Swift bridge, the only unsafe) and `ai-openai-compat` (loopback endpoint).
+  `ai-apple` (Swift bridge, the only unsafe) and [`ai-openai-compat`](openai-compat.md)
+  (loopback endpoint).
 - The desktop app chooses which backends to link per platform and maps settings to the
   `ai` configuration. `dotfiles` stores plain values only.
 
@@ -80,10 +82,11 @@ those follow once the engine work in flight lands.
 
 ## Dependencies
 
-This crate adds none beyond approved scopes: `serde` and `serde_json` at the versions the
-workspace already uses, and `tokio` with only `sync` and `time`. The backends' needs
-(`ureq` reuse for loopback HTTP, the Swift bridge) are proposed in their provider documents
-before any code.
+The core adds none beyond approved scopes: `serde` and `serde_json` at the versions the
+workspace already uses, and `tokio` with only `sync` and `time`. Each backend records its
+own needs in its provider document before any code: the loopback provider reuses `ureq`
+3.5.2 ([details](openai-compat.md#dependency-scope)); the Swift bridge is proposed with the
+Apple provider.
 
 ## Deferred
 
