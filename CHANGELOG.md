@@ -6,6 +6,10 @@ Pending PR notes live in `.changes/` until the approved version bump. Declare br
 `bun run release:bump -- --breaking`; Conventional Commit subjects alone are not
 authoritative.
 
+## 0.17.1
+
+- Updated two internal libraries that had reported security issues.
+
 ## 0.17.0
 
 - Open or download a message's attachments from the command palette.

@@ -1,39 +1,17 @@
 # Glyphs stable release proposals
 
-Written 2026-11-29. Nothing here is approved or installed. Each needs the user's approval
-under [the dependency rule](../../AGENTS.md#safety-and-dependencies). Versions and
+Written 2026-11-29. Except where a section says otherwise, nothing here is approved or
+installed, and each needs the user's approval under
+[the dependency rule](../../AGENTS.md#safety-and-dependencies). Versions and
 licenses come from crates.io and the projects' release and documentation pages on that
 date. Transitive dependencies, advisories and maintenance health have not been audited,
 and each approval should require that first.
 
 ## Dependency vulnerability scanning
 
-Need: the release checklist requires dependencies to be scanned for known
-vulnerabilities. Nothing scans them today.
-
-**Recommended: cargo-audit 0.23.0** (Apache-2.0 or MIT, from the `rustsec/rustsec`
-project), installed only in CI with
-`cargo install cargo-audit --version 0.23.0 --locked`.
-
-- Scope: checks the workspace `Cargo.lock` against the RustSec advisory database. This
-  covers every workspace crate, so desktop findings would fail the job too. Run on
-  lockfile changes and on a daily schedule, because advisories arrive without commits.
-- Cost: building the tool adds CI minutes; no runtime cost. Each run downloads the
-  advisory database from GitHub.
-- Transitive risk: the tool brings its own crate tree into CI. Run it with
-  `contents: read` and no secrets. Its default `binary-scanning` feature can be left out
-  if the audit confirms the lockfile scan does not need it.
-- Not covered: the Debian packages in the container image, such as `libssl3`, the base
-  images, and JavaScript packages (Glyphs ships none).
-- Alternatives: cargo-deny 0.22.2 (MIT or Apache-2.0) adds license, source and duplicate
-  checks that need a policy first. osv-scanner 2.7.1 (Apache-2.0) covers more lockfile
-  types; by default it appears to query the osv.dev API, which was not confirmed.
-  GitHub Dependabot alerts need no code but are a hosted repository setting.
-- Verification: the job passes or lists advisories on the current lockfile, and fails on
-  a temporary branch that pins a version with a known advisory.
-
-To cover the checklist fully, also decide whether the image's operating-system packages
-count. That needs a separate image scanner proposal.
+Approved and added: see the [decision](../decisions.md#rust-dependency-scanning--2026-11-29).
+Whether the image's operating-system packages count toward the release checklist is
+undecided and needs a separate image scanner proposal.
 
 ## Metrics export
 
