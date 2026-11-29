@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::future::Future;
 use std::process::ExitCode;
 
 use glyphs::build_info::BUILD;
@@ -70,24 +71,32 @@ fn flags(args: impl Iterator<Item = String>) -> Result<HashMap<String, String>, 
     Ok(settings)
 }
 
-async fn shutdown_signal() {
+fn shutdown_signal() -> impl Future<Output = ()> {
     #[cfg(unix)]
     {
-        use tokio::signal::unix::{SignalKind, signal};
-        let terminate = signal(SignalKind::terminate());
-        tokio::select! {
-            _ = tokio::signal::ctrl_c() => {}
-            () = async {
-                match terminate {
-                    Ok(mut stream) => { stream.recv().await; }
-                    Err(_) => std::future::pending::<()>().await,
+        use tokio::signal::unix::{Signal, SignalKind, signal};
+        async fn received(stream: std::io::Result<Signal>) {
+            match stream {
+                Ok(mut stream) => {
+                    stream.recv().await;
                 }
-            } => {}
+                Err(_) => std::future::pending::<()>().await,
+            }
+        }
+        let interrupt = signal(SignalKind::interrupt());
+        let terminate = signal(SignalKind::terminate());
+        async move {
+            tokio::select! {
+                () = received(interrupt) => {}
+                () = received(terminate) => {}
+            }
         }
     }
     #[cfg(not(unix))]
     {
-        let _ = tokio::signal::ctrl_c().await;
+        async {
+            let _ = tokio::signal::ctrl_c().await;
+        }
     }
 }
 
