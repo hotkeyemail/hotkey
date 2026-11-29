@@ -61,6 +61,7 @@ export function UiPreferencesProvider({ children }: { children: ReactNode }) {
     <Context.Provider
       value={{
         stored,
+        saving: savePreferences.isPending,
         saveError: savePreferences.isError ? describeError(savePreferences.error) : null,
         update,
         theme: preferences.theme,

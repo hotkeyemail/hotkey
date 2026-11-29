@@ -76,6 +76,14 @@ fn service(
     }
 }
 
+/// A structured key, so no endpoint and model pair can be confused with another.
+fn openai_fingerprint(endpoint: &str, model: &str) -> String {
+    format!(
+        "openai/1:{}",
+        serde_json::json!([endpoint.trim(), model.trim()])
+    )
+}
+
 pub fn select(preferences: &Preferences) -> Selection {
     if !preferences.ai_enabled {
         return Selection::unavailable(AiStatus::Off);
@@ -103,11 +111,7 @@ pub fn select(preferences: &Preferences) -> Selection {
             service(
                 Arc::new(OpenAiCompatBackend::new(config)),
                 budget,
-                format!(
-                    "openai:{}:{}",
-                    preferences.ai_endpoint.trim(),
-                    preferences.ai_model.trim()
-                ),
+                openai_fingerprint(&preferences.ai_endpoint, &preferences.ai_model),
                 true,
             )
         }
@@ -131,7 +135,15 @@ pub fn gated(preferences: &Preferences, verified: Option<&str>) -> Selection {
 /// Gives the engine the selected model, or turns it off. Turning it off reports a failure
 /// to delete cached readings; asking again retries.
 pub async fn apply(store: &PreferencesStore, engine: &Engine) -> Result<(), hotkey_engine::Error> {
-    let selection = gated(&store.current(), store.ai_verified_model().as_deref());
+    apply_verified(store, engine, store.ai_verified_model()).await
+}
+
+async fn apply_verified(
+    store: &PreferencesStore,
+    engine: &Engine,
+    verified: Option<String>,
+) -> Result<(), hotkey_engine::Error> {
+    let selection = gated(&store.current(), verified.as_deref());
     engine.set_intelligence(selection.intelligence).await
 }
 
@@ -170,20 +182,32 @@ pub async fn check_ai_model(
         });
     };
     let check = intelligence.check().await;
-    let remembered = check.accepted().then_some(fingerprint);
-    let preferences = Arc::clone(store.inner());
-    let saved = remembered.clone();
-    tauri::async_runtime::spawn_blocking(move || preferences.set_ai_verified_model(saved))
-        .await
-        .map_err(|_| crate::preference_storage::PreferencesError::CommitUncertain)?
-        .map_err(crate::preference_storage::PreferencesError::from)?;
-    apply(&store, mail.engine())
+    let still_selected = select(&store.current()).fingerprint.as_deref() == Some(&fingerprint);
+    let accepted = check.accepted() && still_selected;
+    let remembered = accepted.then(|| fingerprint.clone());
+    let write = if still_selected {
+        let preferences = Arc::clone(store.inner());
+        let saved = remembered.clone();
+        tauri::async_runtime::spawn_blocking(move || preferences.set_ai_verified_model(saved))
+            .await
+            .map_err(|_| crate::preference_storage::PreferencesError::CommitUncertain)?
+            .map_err(crate::preference_storage::PreferencesError::from)
+    } else {
+        Ok(())
+    };
+    let verified = if write.is_ok() {
+        remembered.or_else(|| store.ai_verified_model())
+    } else {
+        None
+    };
+    apply_verified(&store, mail.engine(), verified)
         .await
         .map_err(|_| crate::preference_storage::PreferencesError::Unavailable)?;
+    write?;
     Ok(ModelCheckResult {
         passed: check.passed,
         total: check.total,
-        accepted: remembered.is_some(),
+        accepted,
     })
 }
 
@@ -285,6 +309,18 @@ mod tests {
             ai_model: "deepseek-r1".into(),
             ..Preferences::default()
         }
+    }
+
+    #[test]
+    fn an_address_and_model_pair_has_exactly_one_fingerprint() {
+        assert_ne!(
+            openai_fingerprint("http://127.0.0.1:1", "2:m"),
+            openai_fingerprint("http://127.0.0.1:1:2", "m")
+        );
+        assert_eq!(
+            openai_fingerprint(" http://127.0.0.1:1 ", " m "),
+            openai_fingerprint("http://127.0.0.1:1", "m")
+        );
     }
 
     #[test]

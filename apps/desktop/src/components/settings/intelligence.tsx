@@ -137,7 +137,7 @@ export function IntelligenceSettings() {
               <Button
                 variant="outline"
                 size="sm"
-                disabled={check.isPending || status.data === "endpointInvalid"}
+                disabled={check.isPending || app.saving || status.data === "endpointInvalid"}
                 onClick={() => check.mutate(configuration)}
               >
                 {check.isPending ? "Testing…" : "Test model"}
