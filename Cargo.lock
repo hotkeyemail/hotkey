@@ -2095,7 +2095,7 @@ dependencies = [
 
 [[package]]
 name = "hotkey-ai"
-version = "0.17.0"
+version = "0.18.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2104,7 +2104,7 @@ dependencies = [
 
 [[package]]
 name = "hotkey-ai-apple"
-version = "0.17.0"
+version = "0.18.0"
 dependencies = [
  "hotkey-ai",
  "serde",
@@ -2114,7 +2114,7 @@ dependencies = [
 
 [[package]]
 name = "hotkey-ai-openai-compat"
-version = "0.17.0"
+version = "0.18.0"
 dependencies = [
  "hotkey-ai",
  "serde",
