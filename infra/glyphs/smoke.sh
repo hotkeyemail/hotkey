@@ -10,6 +10,8 @@ export GLYPHS_OPS_TOKEN="smoke-first-$(openssl rand -hex 16)"
 export GLYPHS_COMMIT=""
 export GLYPHS_CONTACT_URL=""
 export GLYPHS_DNS_SERVERS=""
+export GLYPHS_RATE_PER_MINUTE="90"
+export GLYPHS_MAX_CONCURRENT_LOOKUPS="16"
 ops=""
 
 compose() {
@@ -78,6 +80,11 @@ expect "invalid domain" "$(status --user-agent "$agent" "$public/v1/127.0.0.1")"
 expect "other methods" \
   "$(status --user-agent "$agent" --request POST "$public/v1/gmail.com")" 405
 expect "no ops route on the public port" "$(status --user-agent "$agent" "$public/metrics")" 400
+
+expect "rate limit setting reaches the server" \
+  "$(compose exec -T glyphs printenv GLYPHS_RATE_PER_MINUTE)" "90"
+expect "lookup budget setting reaches the server" \
+  "$(compose exec -T glyphs printenv GLYPHS_MAX_CONCURRENT_LOOKUPS)" "16"
 
 expect "published ports" \
   "$(inspect '{{range $port, $bindings := .NetworkSettings.Ports}}{{range $bindings}}{{$port}}={{.HostIp}} {{end}}{{end}}')" \
