@@ -1,0 +1,224 @@
+use std::fmt;
+
+use super::is_valid_address;
+
+const MAX_HEADER_BYTES: usize = 8 * 1024;
+const MAX_ENTRIES: usize = 8;
+const MAX_URL_BYTES: usize = 2048;
+const MAX_SUBJECT_BYTES: usize = 200;
+const ONE_CLICK: &str = "List-Unsubscribe=One-Click";
+
+/// How a message offers to end a subscription, chosen from its `List-Unsubscribe` headers
+/// (RFC 2369, RFC 8058). Message content: `Debug` names the method only.
+#[derive(Clone, PartialEq, Eq)]
+pub enum Unsubscribe {
+    /// An `https` address that accepts the one-click `POST` of RFC 8058.
+    OneClick { url: String },
+    /// An address to send a message to, with the subject the sender asked for.
+    Mailto {
+        address: String,
+        subject: Option<String>,
+    },
+    /// An `https` page to open in a browser.
+    Link { url: String },
+}
+
+impl fmt::Debug for Unsubscribe {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let method = match self {
+            Self::OneClick { .. } => "OneClick",
+            Self::Mailto { .. } => "Mailto",
+            Self::Link { .. } => "Link",
+        };
+        formatter
+            .debug_struct("Unsubscribe")
+            .field("method", &method)
+            .finish_non_exhaustive()
+    }
+}
+
+pub(super) fn from_headers(list: &[u8], post: Option<&[u8]>) -> Option<Unsubscribe> {
+    let text = String::from_utf8_lossy(list);
+    let text = &text[..text.floor_char_boundary(MAX_HEADER_BYTES)];
+    let one_click = post
+        .map(String::from_utf8_lossy)
+        .is_some_and(|value| value.trim().eq_ignore_ascii_case(ONE_CLICK));
+    let mut https = None;
+    let mut mailto = None;
+    for entry in entries(text) {
+        if let Some(url) = https_url(&entry) {
+            https.get_or_insert(url);
+        } else if let Some(target) = mailto_target(&entry) {
+            mailto.get_or_insert(target);
+        }
+    }
+    match (https, mailto) {
+        (Some(url), _) if one_click => Some(Unsubscribe::OneClick { url }),
+        (_, Some((address, subject))) => Some(Unsubscribe::Mailto { address, subject }),
+        (Some(url), None) => Some(Unsubscribe::Link { url }),
+        (None, None) => None,
+    }
+}
+
+fn entries(text: &str) -> impl Iterator<Item = String> + '_ {
+    text.split('<')
+        .skip(1)
+        .filter_map(|part| part.split_once('>'))
+        .take(MAX_ENTRIES)
+        .map(|(entry, _)| entry.split_whitespace().collect())
+}
+
+fn has_prefix(entry: &str, prefix: &str) -> bool {
+    entry
+        .get(..prefix.len())
+        .is_some_and(|start| start.eq_ignore_ascii_case(prefix))
+}
+
+fn https_url(entry: &str) -> Option<String> {
+    const SCHEME: &str = "https://";
+    if !has_prefix(entry, SCHEME) || entry.len() > MAX_URL_BYTES {
+        return None;
+    }
+    let rest = &entry[SCHEME.len()..];
+    let authority = &rest[..rest.find(['/', '?', '#']).unwrap_or(rest.len())];
+    let host_starts_well = authority
+        .chars()
+        .next()
+        .is_some_and(|first| first.is_ascii_alphanumeric() || first == '[');
+    (host_starts_well && !authority.contains('@') && !entry.chars().any(char::is_control))
+        .then(|| entry.to_owned())
+}
+
+fn mailto_target(entry: &str) -> Option<(String, Option<String>)> {
+    const SCHEME: &str = "mailto:";
+    if !has_prefix(entry, SCHEME) {
+        return None;
+    }
+    let rest = &entry[SCHEME.len()..];
+    let (address, query) = rest.split_once('?').unwrap_or((rest, ""));
+    let address = percent_decode(address)?;
+    if !is_valid_address(&address) {
+        return None;
+    }
+    let subject = query
+        .split('&')
+        .filter_map(|pair| pair.split_once('='))
+        .find(|(key, _)| key.eq_ignore_ascii_case("subject"))
+        .and_then(|(_, value)| percent_decode(value))
+        .filter(|subject| {
+            subject.len() <= MAX_SUBJECT_BYTES && !subject.chars().any(char::is_control)
+        });
+    Some((address, subject))
+}
+
+fn percent_decode(text: &str) -> Option<String> {
+    let bytes = text.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' {
+            let pair = text.get(index + 1..index + 3)?;
+            decoded.push(u8::from_str_radix(pair, 16).ok()?);
+            index += 3;
+        } else {
+            decoded.push(bytes[index]);
+            index += 1;
+        }
+    }
+    String::from_utf8(decoded).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Unsubscribe, from_headers};
+
+    const POST: &[u8] = b"List-Unsubscribe=One-Click";
+
+    fn one_click(url: &str) -> Option<Unsubscribe> {
+        Some(Unsubscribe::OneClick { url: url.into() })
+    }
+
+    #[test]
+    fn an_https_address_with_the_post_header_is_one_click() {
+        assert_eq!(
+            from_headers(b"<https://lists.example.test/u/abc?x=1>", Some(POST)),
+            one_click("https://lists.example.test/u/abc?x=1")
+        );
+        assert_eq!(
+            from_headers(
+                b"<mailto:off@example.test>, <https://l.example.test/u>",
+                Some(b" list-unsubscribe=one-click ")
+            ),
+            one_click("https://l.example.test/u")
+        );
+    }
+
+    #[test]
+    fn without_the_post_header_an_https_address_is_only_a_link() {
+        assert_eq!(
+            from_headers(b"<https://l.example.test/u>", None),
+            Some(Unsubscribe::Link {
+                url: "https://l.example.test/u".into()
+            })
+        );
+        assert_eq!(
+            from_headers(b"<https://l.example.test/u>", Some(b"something-else")),
+            Some(Unsubscribe::Link {
+                url: "https://l.example.test/u".into()
+            })
+        );
+    }
+
+    #[test]
+    fn a_mailto_address_wins_over_a_plain_link_and_keeps_its_subject() {
+        assert_eq!(
+            from_headers(
+                b"<https://l.example.test/u>,\r\n <mailto:off@example.test?subject=Unsubscribe%20me&body=x>",
+                None
+            ),
+            Some(Unsubscribe::Mailto {
+                address: "off@example.test".into(),
+                subject: Some("Unsubscribe me".into())
+            })
+        );
+        assert_eq!(
+            from_headers(b"<mailto:off@example.test>", None),
+            Some(Unsubscribe::Mailto {
+                address: "off@example.test".into(),
+                subject: None
+            })
+        );
+    }
+
+    #[test]
+    fn other_schemes_and_unusable_addresses_offer_nothing() {
+        for header in [
+            &b"<http://l.example.test/u>"[..],
+            b"<ftp://l.example.test/u>",
+            b"<javascript:alert(1)>",
+            b"<https://user@l.example.test/u>",
+            b"<https:///u>",
+            b"<https://-bad/u>",
+            b"<mailto:not an address>",
+            b"<mailto:%zz@example.test>",
+            b"https://l.example.test/u",
+            b"",
+        ] {
+            assert_eq!(from_headers(header, Some(POST)), None, "{header:?}");
+        }
+    }
+
+    #[test]
+    fn the_header_is_bounded_and_a_long_address_is_refused() {
+        let long = format!("<https://l.example.test/{}>", "a".repeat(3000));
+        assert_eq!(from_headers(long.as_bytes(), Some(POST)), None);
+        let many = "<http://x>".repeat(10_000);
+        assert_eq!(from_headers(many.as_bytes(), Some(POST)), None);
+    }
+
+    #[test]
+    fn debug_never_shows_the_address() {
+        let shown = format!("{:?}", one_click("https://secret.example.test/u"));
+        assert!(!shown.contains("secret"));
+    }
+}

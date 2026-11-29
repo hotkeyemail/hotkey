@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE messages\n             SET sender = ?, sender_name = ?, sender_address = ?, subject = ?, body = ?,\n                 snippet = ?, rfc_message_id = ?, body_complete = 1, body_requested = 0,\n                 reply_to = ?, reply_recipients = ?, thread_references = ?,\n                 to_recipients = ?, cc_recipients = ?, unsubscribe_kind = ?,\n                 unsubscribe_target = ?, unsubscribe_subject = ?\n             WHERE message_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 16
+    },
+    "nullable": []
+  },
+  "hash": "0abe4679dd312115556f16863bce56f27ea50470ecec926a07de655b25edf442"
+}

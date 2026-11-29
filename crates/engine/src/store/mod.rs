@@ -27,6 +27,7 @@ mod search;
 mod signals;
 mod snippet;
 mod sync_state;
+mod unsubscribe;
 
 pub(crate) use conversations::{
     ConversationRecord, ConversationWalk, ListedMailbox, MailboxUnread,

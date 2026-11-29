@@ -463,6 +463,22 @@ Local only: word-based FTS5 with sender, recipient, date, mailbox and
 attachment filters, showing coverage while backfill runs. Provider-side search
 for not-yet-downloaded history is deferred and not designed.
 
+## Unsubscribe headers
+
+A message that carries `List-Unsubscribe` headers (RFC 2369, RFC 8058) records how it offers to end
+a subscription, read when its body is stored. `thread_unsubscribe` returns the method of a
+conversation's newest message, or none.
+
+- **One-click:** an `https` address and `List-Unsubscribe-Post: List-Unsubscribe=One-Click`.
+- **Mailto:** an address to send to, with the subject the sender asked for. It wins over a plain link.
+- **Link:** an `https` page.
+
+Any other scheme, an address with user information, a malformed host, an address over 2,048 bytes or
+a header beyond its first 8 KiB and eight entries is ignored. The engine does not contact the address:
+that, and its private-network checks, belong to the desktop layer. Mail stored before the headers were
+read offers none until its body is downloaded again. The values are message content: `Debug` names
+only the method.
+
 ## Message signals
 
 Facts found in a message's text, such as a verification code, that the interface can

@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT unsubscribe_kind, unsubscribe_target, unsubscribe_subject FROM messages\n             WHERE thread_id = ? ORDER BY received_at DESC, message_id DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "unsubscribe_kind",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "unsubscribe_kind"
+          }
+        }
+      },
+      {
+        "name": "unsubscribe_target",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "unsubscribe_target"
+          }
+        }
+      },
+      {
+        "name": "unsubscribe_subject",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "unsubscribe_subject"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "b7d86ee3d95be00a5946e2e08a99a2364b4a0c3e1fd4eaec0fddfe51005308dd"
+}

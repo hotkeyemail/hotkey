@@ -316,7 +316,8 @@ impl AccountStore {
              SET sender = ?, sender_name = ?, sender_address = ?, subject = ?, body = ?,
                  snippet = ?, rfc_message_id = ?, body_complete = 1, body_requested = 0,
                  reply_to = ?, reply_recipients = ?, thread_references = ?,
-                 to_recipients = ?, cc_recipients = ?
+                 to_recipients = ?, cc_recipients = ?, unsubscribe_kind = ?,
+                 unsubscribe_target = ?, unsubscribe_subject = ?
              WHERE message_id = ?",
             search_line,
             sender_name,
@@ -330,6 +331,9 @@ impl AccountStore {
             reply.references,
             reply.to,
             reply.cc,
+            reply.unsubscribe.kind,
+            reply.unsubscribe.target,
+            reply.unsubscribe.subject,
             message_id
         )
         .execute(&mut *transaction)
@@ -391,6 +395,7 @@ pub(crate) struct ReplyContext {
 
 /// Reply headers in their column form (see migration 0010).
 struct StoredReplyHeaders {
+    unsubscribe: super::unsubscribe::StoredUnsubscribe,
     reply_to: String,
     recipients: String,
     references: String,
@@ -401,6 +406,7 @@ struct StoredReplyHeaders {
 impl StoredReplyHeaders {
     fn of(headers: &crate::ReplyHeaders) -> Self {
         Self {
+            unsubscribe: super::unsubscribe::StoredUnsubscribe::of(headers.unsubscribe.as_ref()),
             reply_to: crate::mime::format_address_list(&headers.reply_to),
             recipients: crate::mime::format_address_list(&headers.recipients),
             // Parsed identifiers never contain whitespace, so a space separates them.
@@ -481,8 +487,9 @@ pub(super) async fn add_message(
         r#"INSERT INTO messages
                (thread_id, received_at, sender, sender_name, sender_address, subject, body,
                 snippet, unread, rfc_message_id, body_complete, reply_to, reply_recipients,
-                thread_references, to_recipients, cc_recipients)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                thread_references, to_recipients, cc_recipients, unsubscribe_kind,
+                unsubscribe_target, unsubscribe_subject)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            RETURNING message_id AS "message_id!""#,
         thread_id,
         message.received_at,
@@ -499,7 +506,10 @@ pub(super) async fn add_message(
         reply.recipients,
         reply.references,
         reply.to,
-        reply.cc
+        reply.cc,
+        reply.unsubscribe.kind,
+        reply.unsubscribe.target,
+        reply.unsubscribe.subject
     )
     .fetch_one(&mut **transaction)
     .await?;

@@ -785,6 +785,7 @@ async fn a_body_downloaded_later_becomes_searchable_and_the_old_text_is_forgotte
         bcc: Vec::new(),
         references: Vec::new(),
         attachments: Vec::new(),
+        unsubscribe: None,
     };
     store
         .complete_body(

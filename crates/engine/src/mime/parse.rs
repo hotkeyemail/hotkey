@@ -43,6 +43,8 @@ pub struct ParsedMessage {
     /// The attachments, in document order. Metadata only: the bytes are cut out of
     /// the raw message when wanted ([`super::extract_attachment`]).
     pub attachments: Vec<super::AttachmentInfo>,
+    /// How the message offers to end a subscription (`List-Unsubscribe`).
+    pub unsubscribe: Option<super::Unsubscribe>,
 }
 
 impl ParsedMessage {
@@ -63,6 +65,7 @@ impl ParsedMessage {
             bcc: Vec::new(),
             references: Vec::new(),
             attachments: Vec::new(),
+            unsubscribe: None,
         }
     }
 }
@@ -108,7 +111,18 @@ pub(super) fn parse_message(message: &mail_parser::Message<'_>) -> ParsedMessage
         bcc: unique_addresses(&message.bcc().into_iter().collect::<Vec<_>>()),
         references: unique_identifiers(&thread_identifiers),
         attachments: super::attachments::attachments_of(message),
+        unsubscribe: unsubscribe_of(message),
     }
+}
+
+fn unsubscribe_of(message: &mail_parser::Message<'_>) -> Option<super::Unsubscribe> {
+    let headers = message.headers();
+    let list = headers.get(mail_parser::HeaderName::ListUnsubscribe)?;
+    let post = headers.get(mail_parser::HeaderName::ListUnsubscribePost);
+    super::unsubscribe::from_headers(
+        list.raw_value(),
+        post.as_ref().map(|header| header.raw_value()),
+    )
 }
 
 /// Whether the list has at least one address worth replying to, so that an

@@ -17,6 +17,7 @@ pub(crate) use address::is_valid_address;
 mod attachments;
 mod compose;
 mod parse;
+mod unsubscribe;
 
 pub use address::{Address, AddressError, MAX_RECIPIENTS, format_address_list, parse_address_list};
 pub use attachments::{
@@ -29,5 +30,6 @@ pub use compose::{
     new_message_id, reply_subject,
 };
 pub use parse::{ParsedMessage, parse};
+pub use unsubscribe::Unsubscribe;
 
 pub(crate) use attachments::parse_draft;
