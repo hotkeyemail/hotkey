@@ -1,6 +1,7 @@
 use std::io::ErrorKind;
 use std::num::NonZeroUsize;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use hotkey_ai::{
@@ -19,13 +20,31 @@ const MAX_RESPONSE_BYTES: u64 = 1024 * 1024;
 #[derive(Clone)]
 pub struct OpenAiCompatBackend {
     config: Arc<Config>,
+    busy: Arc<AtomicBool>,
 }
 
 impl OpenAiCompatBackend {
     pub fn new(config: Config) -> Self {
         Self {
             config: Arc::new(config),
+            busy: Arc::new(AtomicBool::new(false)),
         }
+    }
+}
+
+struct InFlight(Arc<AtomicBool>);
+
+impl InFlight {
+    fn begin(busy: &Arc<AtomicBool>) -> Option<Self> {
+        busy.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+            .then(|| Self(Arc::clone(busy)))
+    }
+}
+
+impl Drop for InFlight {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
     }
 }
 
@@ -47,19 +66,41 @@ impl Backend for OpenAiCompatBackend {
     ) -> BoxFuture<'a, Result<RawOutput, BackendFailure>> {
         let config = Arc::clone(&self.config);
         let body = request_body(&config, request);
+        let busy = Arc::clone(&self.busy);
         Box::pin(async move {
-            tokio::task::spawn_blocking(move || post(&config, &body))
-                .await
-                .map_err(|_| BackendFailure::Transport)?
+            let in_flight = InFlight::begin(&busy).ok_or(BackendFailure::Transport)?;
+            tokio::task::spawn_blocking(move || {
+                let _held = in_flight;
+                post(&config, &body)
+            })
+            .await
+            .map_err(|_| BackendFailure::Transport)?
         })
     }
 }
 
 fn post(config: &Config, body: &str) -> Result<RawOutput, BackendFailure> {
-    let address = config.endpoint.resolve().map_err(|failure| match failure {
+    let addresses = config.endpoint.resolve().map_err(|failure| match failure {
         ResolveFailure::Unresolved => BackendFailure::Unavailable(UnavailableReason::Unreachable),
         ResolveFailure::NotLoopback => BackendFailure::Refused,
     })?;
+    let mut last = BackendFailure::Unavailable(UnavailableReason::Unreachable);
+    for address in addresses {
+        match post_to(config, body, address) {
+            Err(failure @ BackendFailure::Unavailable(UnavailableReason::Unreachable)) => {
+                last = failure;
+            }
+            result => return result,
+        }
+    }
+    Err(last)
+}
+
+fn post_to(
+    config: &Config,
+    body: &str,
+    address: std::net::SocketAddr,
+) -> Result<RawOutput, BackendFailure> {
     let agent: Agent = agent_config(config.budget).into();
     let mut request = agent
         .post(config.endpoint.chat_url(address))

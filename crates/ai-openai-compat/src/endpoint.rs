@@ -56,7 +56,7 @@ impl Endpoint {
         })
     }
 
-    pub(crate) fn resolve(&self) -> Result<SocketAddr, ResolveFailure> {
+    pub(crate) fn resolve(&self) -> Result<Vec<SocketAddr>, ResolveFailure> {
         let addresses: Vec<SocketAddr> = match &self.host {
             Host::Address(address) => vec![SocketAddr::new(*address, self.port)],
             Host::Localhost => ("localhost", self.port)
@@ -67,10 +67,10 @@ impl Endpoint {
         if addresses.iter().any(|address| !address.ip().is_loopback()) {
             return Err(ResolveFailure::NotLoopback);
         }
-        addresses
-            .into_iter()
-            .next()
-            .ok_or(ResolveFailure::Unresolved)
+        if addresses.is_empty() {
+            return Err(ResolveFailure::Unresolved);
+        }
+        Ok(addresses)
     }
 
     pub(crate) fn chat_url(&self, address: SocketAddr) -> String {
@@ -105,7 +105,13 @@ fn strip_prefix<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
 fn split_authority(authority: &str) -> Result<(Host, u16), EndpointError> {
     let (host_text, port_text) = if let Some(inner) = authority.strip_prefix('[') {
         let (address, after) = inner.split_once(']').ok_or(EndpointError::Malformed)?;
-        (address, after.strip_prefix(':'))
+        match after {
+            "" => (address, None),
+            _ => (
+                address,
+                Some(after.strip_prefix(':').ok_or(EndpointError::Malformed)?),
+            ),
+        }
     } else {
         match authority.rsplit_once(':') {
             Some((host, port)) => (host, Some(port)),
@@ -200,7 +206,7 @@ mod tests {
     #[test]
     fn builds_the_chat_url_from_the_resolved_address() {
         let endpoint = parsed("http://127.0.0.1:1234/v1/");
-        let address = endpoint.resolve().unwrap();
+        let address = endpoint.resolve().unwrap()[0];
 
         assert_eq!(
             endpoint.chat_url(address),
@@ -211,7 +217,7 @@ mod tests {
     #[test]
     fn brackets_ipv6_addresses_in_the_url() {
         let endpoint = parsed("http://[::1]:8080");
-        let address = endpoint.resolve().unwrap();
+        let address = endpoint.resolve().unwrap()[0];
 
         assert_eq!(
             endpoint.chat_url(address),
@@ -220,9 +226,19 @@ mod tests {
     }
 
     #[test]
+    fn a_bracketed_address_takes_only_an_optional_port() {
+        assert!(Endpoint::parse("http://[::1]").is_ok());
+        assert!(Endpoint::parse("http://[::1]:8080/v1").is_ok());
+        assert_eq!(
+            Endpoint::parse("http://[::1]junk:8080/v1"),
+            Err(EndpointError::Malformed)
+        );
+    }
+
+    #[test]
     fn defaults_to_port_80() {
         let endpoint = parsed("http://127.0.0.1/v1");
 
-        assert_eq!(endpoint.resolve().unwrap().port(), 80);
+        assert_eq!(endpoint.resolve().unwrap()[0].port(), 80);
     }
 }
