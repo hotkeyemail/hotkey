@@ -527,6 +527,78 @@ Design: [services/glyphs.md](services/glyphs.md). Dependencies are proposed in
   It needs its own privacy decision and setting, and probably a different path from
   Glyphs.
 
+#### Glyphs stable release
+
+Every item is required before Glyphs is called stable. Check an item only after linking its
+evidence: the commit or deployment tested, the setup, the result and any limitation. After a
+fix, repeat the checks it affects. A new tool or dependency needs approval first.
+
+Proxy privacy, before the first public traffic:
+
+- [ ] Traefik access, error and debug logs record no sender domain or client address for
+  Glyphs, and the deployment guide says how to keep it so.
+
+Automated checks:
+
+- [ ] CI runs formatting, Clippy and the Glyphs tests.
+- [ ] CI builds the image and smoke-tests the Compose container.
+- [ ] Dependencies are scanned for known vulnerabilities.
+
+Production, on the live deployment:
+
+- [ ] HTTPS and its certificate, health, a BIMI lookup, a site-icon lookup and automatic
+  restart work.
+- [ ] A forged `X-Forwarded-For` cannot bypass the rate limit, and separate clients have
+  separate limits.
+- [ ] Ports 8080 and 8081 are unreachable from the internet, and the container restrictions
+  are active.
+- [ ] Lookups for sender domains reachable over IPv6, including IPv6 only, are tested and
+  any limitation is recorded.
+
+Hostile input:
+
+- [ ] Review protection against requests to internal networks, including redirects and DNS
+  rebinding.
+- [ ] Test oversized and malformed images, SVG and HTML, and very slow sites. Fix serious
+  findings.
+
+Load and endurance, with the traffic level and test setup agreed first:
+
+- [ ] Load test cached traffic, many new domains, many clients and slow sites, including a
+  full rate-limiter table and a cold cache after a restart.
+- [ ] Run for 72 hours with no crash, memory-limit kill, unexplained restart or stuck work,
+  and with memory levelling off.
+- [ ] Meet the agreed targets. Proposed: 95% of cached answers within 50 ms at the server;
+  95% of new lookups within 5 s against controlled test sites; unexpected server errors
+  below 0.1%, counting upstream failures and intentional overload separately; peak memory
+  below 75% of the 1 GB limit.
+
+Observability:
+
+- [ ] Document the metrics contract: an allowlist of names, units, attributes and values.
+- [ ] Optional OTLP export, off without an endpoint, with tests for privacy, an unavailable
+  receiver and shutdown, verified against a compatible receiver.
+- [ ] Production metrics are stored somewhere chosen for that purpose.
+- [ ] Alerts cover downtime, error rate, latency, resource pressure and restarts, including
+  an uptime check from outside the VPS.
+
+Release and recovery:
+
+- [ ] Document `/v1/{domain}` status codes, headers and image format as a compatibility
+  promise.
+- [ ] The running version or commit can be identified.
+- [ ] Write and rehearse rollback, token rotation, outage and abuse procedures.
+- [ ] Update the design and this roadmap with the results.
+
+Desktop experience:
+
+- [ ] Sender logos and the Settings and onboarding toggles are verified natively in dark
+  mode and with VoiceOver.
+
+Known limitation: internationalized sender domains are not looked up. The console, live
+settings, release flags, a persisted or shared cache, VMC/CMC verification, SVG site icons,
+Gravatar and relay integration are not required for this release.
+
 ### Release preparation
 
 - [ ] Complete keyboard and accessibility checks.
