@@ -3,8 +3,10 @@
 use std::io::Cursor;
 
 use glyphs::raster::{RasterError, decode_bitmap, encode_png, normalize_bitmap};
+use glyphs::site;
 use image::codecs::ico::{IcoEncoder, IcoFrame};
 use image::{ExtendedColorType, ImageFormat, Rgba, RgbaImage};
+use url::Url;
 
 fn sample(side: u32) -> RgbaImage {
     RgbaImage::from_pixel(side, side, Rgba([20, 80, 160, 255]))
@@ -135,5 +137,48 @@ fn truncated_and_corrupted_bitmaps_never_panic() {
         for bytes in damaged(source) {
             let _ = normalize_bitmap(&bytes);
         }
+    }
+}
+
+fn page() -> Url {
+    Url::parse("https://www.example.com/start/").expect("synthetic url")
+}
+
+#[test]
+fn a_huge_base_href_is_not_copied_into_every_candidate() {
+    let mut html = format!(
+        r#"<base href="https://cdn.example.net/{}/">"#,
+        "a".repeat(128 * 1024)
+    );
+    for index in 0..4_000 {
+        html.push_str(&format!("<link rel=icon href={index}>"));
+    }
+    let candidates = site::candidates(html.as_bytes(), &page());
+    assert_eq!(candidates[0].as_str(), "https://www.example.com/start/0");
+    assert!(candidates.iter().all(|url| url.as_str().len() <= 2_048));
+}
+
+#[test]
+fn overlong_links_are_skipped_in_favor_of_usable_ones() {
+    let long = "a".repeat(4_096);
+    let html = format!(r#"<link rel=icon sizes=512x512 href=/{long}><link rel=icon href=/ok.png>"#);
+    let candidates = site::candidates(html.as_bytes(), &page());
+    assert_eq!(candidates[0].path(), "/ok.png");
+}
+
+#[test]
+fn malformed_and_oversized_html_never_panics_and_stays_bounded() {
+    let mut attributes = String::from("<link");
+    for index in 0..40_000 {
+        attributes.push_str(&format!(" a{index}"));
+    }
+    for html in [
+        attributes.into_bytes(),
+        vec![b'<'; 256 * 1024],
+        "<!--".repeat(60_000).into_bytes(),
+        "<link rel=icon href='".repeat(10_000).into_bytes(),
+        (0..=255_u8).cycle().take(256 * 1024).collect(),
+    ] {
+        assert!(site::candidates(&html, &page()).len() <= site::MAX_CANDIDATES);
     }
 }

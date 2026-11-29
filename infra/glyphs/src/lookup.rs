@@ -597,11 +597,19 @@ impl<D: TxtResolver, F: Fetcher, C: Clock> Service<D, F, C> {
                 }
             }
         };
-        let (html, page_url) = match &page {
-            Some(page) => (page.body.as_slice(), page.url.clone()),
-            None => (&[][..], secure),
+        let (html, page_url) = match page {
+            Some(page) => (page.body, page.url),
+            None => (Vec::new(), secure),
         };
-        for candidate in site::candidates(html, &page_url) {
+        let Some(candidates) = blocking(&self.render_permits, move || {
+            site::candidates(&html, &page_url)
+        })
+        .await
+        else {
+            self.fail(Failure::Decode);
+            return Step::Nothing;
+        };
+        for candidate in candidates {
             let body = match self
                 .fetcher
                 .get(&candidate, BodyLimit::Reject(self.config.image_max_bytes))

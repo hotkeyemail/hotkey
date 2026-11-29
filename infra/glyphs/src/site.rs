@@ -10,6 +10,7 @@ use url::Url;
 
 /// How many candidate URLs one lookup may try.
 pub const MAX_CANDIDATES: usize = 4;
+const MAX_URL_BYTES: usize = 2_048;
 /// `apple-touch-icon` without `sizes` is conventionally 180 px.
 const APPLE_DEFAULT_SIZE: u32 = 180;
 
@@ -116,7 +117,14 @@ impl TokenSink for Collector {
 }
 
 fn is_fetchable(url: &Url) -> bool {
-    matches!(url.scheme(), "http" | "https")
+    matches!(url.scheme(), "http" | "https") && url.as_str().len() <= MAX_URL_BYTES
+}
+
+fn resolve(base: &Url, href: &str) -> Option<Url> {
+    if href.len() > MAX_URL_BYTES {
+        return None;
+    }
+    base.join(href).ok().filter(is_fetchable)
 }
 
 /// Icon URLs to try for a page, best first, at most [`MAX_CANDIDATES`].
@@ -138,29 +146,24 @@ pub fn candidates(html: &[u8], page: &Url) -> Vec<Url> {
         .base
         .borrow()
         .as_deref()
-        .and_then(|href| page.join(href).ok())
-        .filter(is_fetchable)
+        .and_then(|href| resolve(page, href))
         .unwrap_or_else(|| page.clone());
     let mut links = collector.links.into_inner();
     links.sort_by_key(|link| std::cmp::Reverse(link.declared));
 
+    let linked = links.iter().filter_map(|link| resolve(&base, &link.href));
+    let conventional = ["/apple-touch-icon.png", "/favicon.ico"]
+        .into_iter()
+        .filter_map(|path| resolve(page, path));
     let mut urls: Vec<Url> = Vec::new();
-    let mut push = |url: Url| {
-        if is_fetchable(&url) && !urls.contains(&url) {
+    for url in linked.chain(conventional) {
+        if !urls.contains(&url) {
             urls.push(url);
-        }
-    };
-    for link in links {
-        if let Ok(url) = base.join(&link.href) {
-            push(url);
+            if urls.len() == MAX_CANDIDATES {
+                break;
+            }
         }
     }
-    for conventional in ["/apple-touch-icon.png", "/favicon.ico"] {
-        if let Ok(url) = page.join(conventional) {
-            push(url);
-        }
-    }
-    urls.truncate(MAX_CANDIDATES);
     urls
 }
 
