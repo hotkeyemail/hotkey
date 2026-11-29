@@ -4,15 +4,16 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 agent="Hotkey Email/1.0 (smoke)"
 commit=$(git -C "$root" rev-parse HEAD)
-export GLYPHS_OPS_HOST_PORT="${GLYPHS_OPS_HOST_PORT:-18081}"
+project="glyphs-smoke-$$"
+export GLYPHS_OPS_HOST_PORT="${GLYPHS_OPS_HOST_PORT:-0}"
 export GLYPHS_OPS_TOKEN="smoke-first-$(openssl rand -hex 16)"
 export GLYPHS_COMMIT=""
 export GLYPHS_CONTACT_URL=""
 export GLYPHS_DNS_SERVERS=""
-ops="http://127.0.0.1:$GLYPHS_OPS_HOST_PORT"
+ops=""
 
 compose() {
-  docker compose --project-name glyphs-smoke --file "$root/infra/glyphs/compose.yaml" "$@"
+  docker compose --project-name "$project" --file "$root/infra/glyphs/compose.yaml" "$@"
 }
 
 cleanup() {
@@ -20,7 +21,10 @@ cleanup() {
   if [[ $status -ne 0 ]]; then
     compose logs --no-color || true
   fi
-  compose down --volumes --timeout 10 || true
+  if ! compose down --volumes --rmi local --timeout 10; then
+    echo "smoke: cleanup failed; remove the Compose project $project" >&2
+    status=1
+  fi
   exit "$status"
 }
 trap cleanup EXIT
@@ -45,6 +49,7 @@ metrics_status() {
 
 start() {
   compose up --detach --wait --wait-timeout 120 "$@"
+  ops="http://$(compose port glyphs 8081)"
 }
 
 inspect() {

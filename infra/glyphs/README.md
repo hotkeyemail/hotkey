@@ -84,7 +84,9 @@ GitHub Actions runs formatting, Clippy and these tests, then
 [smoke.sh](smoke.sh) against the Compose container, when Glyphs, the workspace manifests
 or the toolchain change. The script needs Linux, Docker Compose, `curl`, `openssl` and `sudo`:
 it kills the container process to check the restart. It sends no lookup that leaves the
-machine, although building the image downloads dependencies.
+machine, although building the image downloads dependencies. Each run uses its own
+Compose project, named `glyphs-smoke-<process id>`, and an ephemeral ops port, then
+removes the project. After a killed run, find leftovers with `docker compose ls --all`.
 
 ```sh
 infra/glyphs/smoke.sh
