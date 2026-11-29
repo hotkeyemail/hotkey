@@ -6,6 +6,10 @@ Pending PR notes live in `.changes/` until the approved version bump. Declare br
 `bun run release:bump -- --breaking`; Conventional Commit subjects alone are not
 authoritative.
 
+## 0.5.0
+
+- Sender logos: the logo server now reports which version and commit it is running.
+
 ## 0.4.7
 
 - Sender logos: the logo server now bounds the memory and CPU that a hostile image, logo or web page can use.
