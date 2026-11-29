@@ -183,6 +183,31 @@ impl PreferencesStore {
                 &baseline.mail_notifications,
             );
             apply(
+                &mut merged.ai_enabled,
+                &preferences.ai_enabled,
+                &baseline.ai_enabled,
+            );
+            apply(
+                &mut merged.ai_backend,
+                &preferences.ai_backend,
+                &baseline.ai_backend,
+            );
+            apply(
+                &mut merged.ai_endpoint,
+                &preferences.ai_endpoint,
+                &baseline.ai_endpoint,
+            );
+            apply(
+                &mut merged.ai_model,
+                &preferences.ai_model,
+                &baseline.ai_model,
+            );
+            apply(
+                &mut merged.ai_budget_seconds,
+                &preferences.ai_budget_seconds,
+                &baseline.ai_budget_seconds,
+            );
+            apply(
                 &mut merged.undo_window_seconds,
                 &preferences.undo_window_seconds,
                 &baseline.undo_window_seconds,
@@ -270,6 +295,7 @@ mod tests {
     use std::fs;
 
     use super::*;
+    use crate::preferences::AiBackend;
     use crate::{
         config::{ConfigProblem, ConfigSchema},
         preferences::Theme,
@@ -399,6 +425,34 @@ mod tests {
             .expect("save");
         assert!(!open(&dir).current().sender_logos);
         assert!(config_text(&dir).contains("senderLogos = false"));
+    }
+
+    #[test]
+    fn ai_settings_default_on_and_a_local_endpoint_survives_a_restart() {
+        let dir = TestDirectory::new();
+        let store = open(&dir);
+        store.create_missing();
+        assert!(store.current().ai_enabled);
+        assert_eq!(store.current().ai_backend, AiBackend::Auto);
+        store
+            .replace(
+                Preferences {
+                    ai_backend: AiBackend::OpenAiCompatible,
+                    ai_endpoint: "http://127.0.0.1:11434".into(),
+                    ai_model: "deepseek-r1".into(),
+                    ai_budget_seconds: 20,
+                    ..Preferences::default()
+                },
+                &Preferences::default(),
+            )
+            .expect("save");
+        let reopened = open(&dir).current();
+        assert_eq!(reopened.ai_backend, AiBackend::OpenAiCompatible);
+        assert_eq!(reopened.ai_endpoint, "http://127.0.0.1:11434");
+        assert_eq!(reopened.ai_model, "deepseek-r1");
+        assert_eq!(reopened.ai_budget_seconds, 20);
+        let text = config_text(&dir);
+        assert!(text.contains("aiBackend = \"openAiCompatible\""));
     }
 
     #[test]

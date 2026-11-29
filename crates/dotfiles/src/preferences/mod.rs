@@ -51,6 +51,29 @@ impl UpdateChannel {
     }
 }
 
+/// Which on-device model backend runs, when the feature is on.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub enum AiBackend {
+    /// The operating system's own model where it has one.
+    #[default]
+    Auto,
+    Apple,
+    /// A model served on this computer through an OpenAI-compatible endpoint.
+    OpenAiCompatible,
+}
+
+/// The longest endpoint, in bytes.
+pub const MAX_AI_ENDPOINT_BYTES: usize = 256;
+/// The longest model name, in bytes.
+pub const MAX_AI_MODEL_BYTES: usize = 128;
+pub const DEFAULT_AI_BUDGET_SECONDS: u32 = 8;
+
+fn is_plain_text(text: &str, limit: usize) -> bool {
+    text.len() <= limit && !text.chars().any(char::is_control)
+}
+
 /// The most remembered open folders kept.
 pub const MAX_EXPANDED_FOLDERS: usize = 512;
 /// The longest remembered folder path, in bytes.
@@ -95,6 +118,7 @@ pub struct PreferenceLimits {
     pub poll_interval: SecondsRange,
     pub uncertain_recheck_interval: SecondsRange,
     pub draft_push_delay: SecondsRange,
+    pub ai_budget: SecondsRange,
 }
 
 impl PreferenceLimits {
@@ -108,6 +132,7 @@ impl PreferenceLimits {
             poll_interval: SecondsRange { min: 15, max: 3600 },
             uncertain_recheck_interval: SecondsRange { min: 15, max: 3600 },
             draft_push_delay: SecondsRange { min: 1, max: 300 },
+            ai_budget: SecondsRange { min: 1, max: 60 },
         }
     }
 }
@@ -138,6 +163,17 @@ pub struct Preferences {
     pub sender_logos: bool,
     /// Opt-in generic incoming-mail alerts while the app is running.
     pub mail_notifications: bool,
+    /// Let an on-device model read the selected conversation's newest message to suggest
+    /// the next action. Nothing leaves the computer.
+    pub ai_enabled: bool,
+    pub ai_backend: AiBackend,
+    /// Where a local OpenAI-compatible server listens. Only used by that backend and
+    /// only loopback addresses are ever contacted.
+    pub ai_endpoint: String,
+    pub ai_model: String,
+    /// How long a request to the local endpoint may take. The operating system's model
+    /// has its own fixed budget.
+    pub ai_budget_seconds: u32,
     /// Download verified official updates silently; installation always requires consent.
     pub automatic_update_downloads: bool,
     pub undo_window_seconds: u32,
@@ -212,6 +248,26 @@ const KEYS: &[Entry] = &[
         kind: Kind::Value,
     },
     Entry {
+        key: "aiEnabled",
+        kind: Kind::Value,
+    },
+    Entry {
+        key: "aiBackend",
+        kind: Kind::Value,
+    },
+    Entry {
+        key: "aiEndpoint",
+        kind: Kind::Value,
+    },
+    Entry {
+        key: "aiModel",
+        kind: Kind::Value,
+    },
+    Entry {
+        key: "aiBudgetSeconds",
+        kind: Kind::Value,
+    },
+    Entry {
         key: "undoWindowSeconds",
         kind: Kind::Value,
     },
@@ -251,6 +307,11 @@ impl Default for Preferences {
             remote_styles: true,
             sender_logos: true,
             mail_notifications: false,
+            ai_enabled: true,
+            ai_backend: AiBackend::Auto,
+            ai_endpoint: String::new(),
+            ai_model: String::new(),
+            ai_budget_seconds: DEFAULT_AI_BUDGET_SECONDS,
             automatic_update_downloads: true,
             undo_window_seconds: DEFAULT_UNDO_WINDOW_SECONDS,
             poll_interval_seconds: DEFAULT_POLL_INTERVAL_SECONDS,
@@ -296,6 +357,15 @@ impl Preferences {
                     .draft_push_delay
                     .contains(self.draft_push_delay_seconds),
             ),
+            (
+                "aiBudgetSeconds",
+                limits.ai_budget.contains(self.ai_budget_seconds),
+            ),
+            (
+                "aiEndpoint",
+                is_plain_text(&self.ai_endpoint, MAX_AI_ENDPOINT_BYTES),
+            ),
+            ("aiModel", is_plain_text(&self.ai_model, MAX_AI_MODEL_BYTES)),
             (
                 "expandedFolders",
                 self.expanded_folders.len() <= MAX_EXPANDED_FOLDERS
@@ -353,7 +423,7 @@ mod tests {
     #[test]
     fn settings_outside_their_limits_are_rejected_by_key() {
         let limits = PreferenceLimits::current();
-        let invalid_edits: [InvalidEdit; 8] = [
+        let invalid_edits: [InvalidEdit; 12] = [
             ("undoWindowSeconds", |p, l| {
                 p.undo_window_seconds = l.undo_window.max + 1;
             }),
@@ -374,6 +444,16 @@ mod tests {
             }),
             ("pollIntervalSeconds", |p, _| p.poll_interval_seconds = 0),
             ("version", |p, _| p.version = 2),
+            ("aiBudgetSeconds", |p, _| p.ai_budget_seconds = 0),
+            ("aiBudgetSeconds", |p, l| {
+                p.ai_budget_seconds = l.ai_budget.max + 1;
+            }),
+            ("aiEndpoint", |p, _| {
+                p.ai_endpoint = "http://127.0.0.1\n".into()
+            }),
+            ("aiModel", |p, _| {
+                p.ai_model = "m".repeat(MAX_AI_MODEL_BYTES + 1)
+            }),
         ];
         for (key, edit) in invalid_edits {
             let mut preferences = Preferences::default();
