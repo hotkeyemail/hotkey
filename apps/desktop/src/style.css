@@ -710,6 +710,20 @@
   .drafts-page.drafts-writing {
     grid-template-columns: minmax(220px, var(--list-width, 330px)) minmax(0, 1fr);
   }
+  .outbox-page {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    background: var(--bg);
+  }
+  .outbox-page .mailbox {
+    flex: 1;
+    border-right: 0;
+  }
+  .outbox-page .message-row:hover {
+    background: none;
+  }
   .draft-row:has([aria-current="true"]) {
     background: var(--muted);
   }
