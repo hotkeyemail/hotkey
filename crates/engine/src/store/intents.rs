@@ -96,6 +96,13 @@ impl AccountStore {
         Ok(())
     }
 
+    pub(crate) async fn has_readings(&self) -> Result<bool, StoreError> {
+        let found = sqlx::query_scalar!("SELECT message_id FROM message_intents LIMIT 1")
+            .fetch_optional(&self.readers)
+            .await?;
+        Ok(found.is_some())
+    }
+
     pub(crate) async fn purge_readings(&self) -> Result<(), StoreError> {
         let mut guard = self.writer.lock().await;
         let mut transaction = open_writer(&mut guard)?.begin().await?;

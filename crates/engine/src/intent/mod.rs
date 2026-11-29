@@ -125,22 +125,11 @@ impl Failures {
     }
 }
 
+#[derive(Default)]
 pub(crate) struct IntentState {
     configured: Option<Intelligence>,
     running: Option<JoinHandle<()>>,
     failures: Arc<Failures>,
-    purge_pending: bool,
-}
-
-impl Default for IntentState {
-    fn default() -> Self {
-        Self {
-            configured: None,
-            running: None,
-            failures: Arc::default(),
-            purge_pending: true,
-        }
-    }
 }
 
 impl IntentState {
@@ -158,8 +147,9 @@ fn model_input(subject: &str, body: &str) -> String {
 impl Engine {
     /// Turns the on-device model on with the given service, or off with `None`. Turning
     /// it off or replacing it cancels the running request; turning it off also deletes
-    /// every cached reading, trying every account even after a failure and again on the next
-    /// call until it succeeds. Giving the
+    /// every cached reading in every readable account, trying them all even after a failure.
+    /// Asking again deletes what is left, whenever an account has readings; the check is a
+    /// read, so repeating it costs nothing when nothing remains. Giving the
     /// service that is already running changes nothing, so a saved setting that does not
     /// touch the model never cancels a read. Turning it off again retries a deletion.
     ///
@@ -176,27 +166,23 @@ impl Engine {
             }
             state.cancel();
             state.failures.forget_all();
-            let was_on = state.configured.is_some();
             state.configured = intelligence;
-            if disabled {
-                state.purge_pending |= was_on;
-                if !state.purge_pending {
-                    return Ok(());
-                }
-            }
         }
         if disabled {
             let mut result = Ok(());
             for (_, store) in self.readable_stores() {
+                match store.has_readings().await {
+                    Ok(false) => continue,
+                    Ok(true) => {}
+                    Err(error) => {
+                        result = Err(Error::from(error));
+                        continue;
+                    }
+                }
                 if let Err(error) = store.purge_readings().await {
                     result = Err(Error::from(error));
                 }
                 store.announce_readings();
-            }
-            if result.is_ok()
-                && let Ok(mut state) = self.intent_state()
-            {
-                state.purge_pending = false;
             }
             return result;
         }
