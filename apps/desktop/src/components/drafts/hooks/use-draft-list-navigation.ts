@@ -1,16 +1,12 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
+import { collapsed, isSelecting, selectedKeys, unselected } from "../../../lib/list-selection";
 import {
-  afterFocus,
-  collapsed,
-  extendTo,
-  isSelecting,
-  selectAll,
-  selectedKeys,
-  toggleKey,
-  toggleMode,
-  unselected,
-} from "../../../lib/list-selection";
+  type ListPosition,
+  type RowModifiers,
+  useListNavigation,
+} from "../../list-navigation/hooks/use-list-navigation";
 import { useShortcutActions } from "../../shortcuts/hooks/use-shortcut-actions";
+import { clearSelection } from "../helpers/clear-selection";
 import { draftListCursor } from "../helpers/list-cursor";
 
 export function useDraftListNavigation(
@@ -18,83 +14,29 @@ export function useDraftListNavigation(
   openId: string | null,
   discard: (ids: readonly string[]) => void,
 ) {
-  const listRef = useRef<HTMLUListElement>(null);
-  const [focused, setFocused] = useState<string | null>(null);
-  const [savedSelection, setSelection] = useState(unselected);
-  const cursor = draftListCursor(order, focused, openId);
-  const picked = selectedKeys(savedSelection, order, cursor);
+  const [position, setPosition] = useState<ListPosition>({ key: null, list: unselected });
+  const cursor = draftListCursor(order, position.key, openId);
+  const picked = selectedKeys(position.list, order, cursor);
   const selection =
-    isSelecting(savedSelection) && picked.length === 0 ? collapsed(cursor ?? null) : savedSelection;
+    isSelecting(position.list) && picked.length === 0 ? collapsed(cursor ?? null) : position.list;
   const selected = new Set(selectedKeys(selection, order, cursor));
   const selecting = isSelecting(selection) && selected.size > 0;
+  const list = useListNavigation({
+    keys: order,
+    cursor,
+    selection,
+    update: setPosition,
+    rowSelector: (id) => `[data-draft-id="${CSS.escape(id)}"]`,
+    emptyReason: "There are no drafts.",
+    titles: { toggleSelect: "Select drafts", selectAll: "Select all drafts" },
+  });
 
-  function focus(id: string) {
-    setFocused(id);
-    setSelection((previous) => afterFocus(previous, id));
+  function choose(id: string, modifiers: RowModifiers) {
+    list.chooseRow(id, modifiers);
+    return !modifiers.extend && !modifiers.toggle;
   }
 
-  function move(direction: "next" | "previous" | "first" | "last", extend = false) {
-    const current = order.indexOf(cursor ?? "");
-    const index =
-      direction === "first"
-        ? 0
-        : direction === "last"
-          ? order.length - 1
-          : Math.min(order.length - 1, Math.max(0, current + (direction === "next" ? 1 : -1)));
-    const target = order[index];
-    if (!target) {
-      return;
-    }
-    const list = extend ? extendTo(selection, order, cursor, target) : selection;
-    listRef.current
-      ?.querySelector<HTMLButtonElement>(`[data-draft-id="${CSS.escape(target)}"]`)
-      ?.focus();
-    setSelection(afterFocus(list, target));
-    setFocused(target);
-  }
-
-  function choose(
-    id: string,
-    modifiers: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean },
-  ) {
-    setFocused(id);
-    if (modifiers.shiftKey) {
-      setSelection(extendTo(selection, order, cursor, id));
-      return false;
-    }
-    if (modifiers.metaKey || modifiers.ctrlKey) {
-      const toggled = toggleKey(selection, order, isSelecting(selection) ? cursor : undefined, id);
-      setSelection(toggled);
-      return false;
-    }
-    setSelection(collapsed(id));
-    return true;
-  }
-
-  const unavailable = order.length === 0 ? "There are no drafts." : undefined;
   useShortcutActions([
-    ["next", { run: () => move("next"), unavailable }],
-    ["previous", { run: () => move("previous"), unavailable }],
-    ["first", { run: () => move("first"), unavailable }],
-    ["last", { run: () => move("last"), unavailable }],
-    ["extendNext", { run: () => move("next", true), unavailable }],
-    ["extendPrevious", { run: () => move("previous", true), unavailable }],
-    [
-      "toggleSelect",
-      {
-        run: () => setSelection(toggleMode(selection, cursor)),
-        title: "Select drafts",
-        unavailable,
-      },
-    ],
-    [
-      "selectAll",
-      {
-        run: () => setSelection(selectAll(selection, order, cursor)),
-        title: "Select all drafts",
-        unavailable,
-      },
-    ],
     [
       "trash",
       {
@@ -106,12 +48,11 @@ export function useDraftListNavigation(
   ]);
 
   return {
-    listRef,
     cursor,
     selected,
     selecting,
-    focus,
+    focus: list.focusRow,
     choose,
-    clear: () => setSelection(collapsed(cursor ?? null)),
+    clear: () => setPosition(clearSelection),
   };
 }

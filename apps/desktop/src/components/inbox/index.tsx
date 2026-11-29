@@ -27,22 +27,16 @@ import {
 import { describeCommandError, describeError } from "../../lib/error";
 import { categoryTitles, type FolderCategory, starColorOf, starColors } from "../../lib/folders";
 import {
-  afterFocus,
   allHave,
   collapsed,
-  extendTo,
   isSelecting,
   keysKeptUnread,
   type ListSelection,
   landingAfterRemoval,
-  selectAll,
   selectedKeys as selectedKeysOf,
-  toggleKey,
-  toggleMode,
   unselected,
 } from "../../lib/list-selection";
 import { mailboxesQuery, unifiedTitle, viewTitle } from "../../lib/mailboxes";
-import { motionAllowed } from "../../lib/motion";
 import { type NativeMenuItem, popUpMenu } from "../../lib/native-menu";
 import {
   announceUndone,
@@ -75,6 +69,12 @@ import { useComposerPlacement } from "../composer/hooks/use-composer-placement";
 import { useComposerState } from "../composer/hooks/use-composer-state";
 import { ComposerPanel } from "../composer/panel";
 import { useCreateFolder } from "../dialogs/hooks/use-create-folder";
+import type { ListMove } from "../list-navigation/helpers/row-after-move";
+import {
+  type ListPosition,
+  type RowModifiers,
+  useListNavigation,
+} from "../list-navigation/hooks/use-list-navigation";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 import { ResizeHandle } from "../shell/resize-handle";
 import { useShortcutActions } from "../shortcuts/hooks/use-shortcut-actions";
@@ -87,10 +87,9 @@ import { useOrganizeThread } from "./hooks/use-organize-thread";
 import { useOrganizeThreads } from "./hooks/use-organize-threads";
 import { usePrefetchSenderLogos } from "./hooks/use-prefetch-sender-logos";
 import { clampListWidth, DEFAULT_LIST_WIDTH, MAX_LIST_WIDTH, MIN_LIST_WIDTH } from "./list-width";
-import { Mailbox, type RowModifiers } from "./mailbox";
-import { arrivalAfter, type ListMove, rowAfterMove } from "./presentation";
+import { Mailbox } from "./mailbox";
+import { arrivalAfter } from "./presentation";
 import { MessageReader } from "./reader";
-import { scrollRowIntoView } from "./scroll";
 import { SelectionSummary } from "./selection-summary";
 import { MailboxUnavailable } from "./unavailable";
 
@@ -195,18 +194,6 @@ const reminderTime = new Intl.DateTimeFormat(undefined, {
   hour: "numeric",
   minute: "2-digit",
 });
-
-const listMoves: ReadonlySet<CommandId> = new Set([
-  "listTop",
-  "next",
-  "previous",
-  "first",
-  "last",
-  "toggleSelect",
-  "extendNext",
-  "extendPrevious",
-  "selectAll",
-]);
 
 /** A selection that matches no row, for when a requested conversation is not listed. */
 const NO_CONVERSATION = "none";
@@ -981,68 +968,35 @@ function Inbox({
     void popUpMenu(items, anchor).catch(() => undefined);
   }
 
-  const focusRow = (key: string) => {
+  const updatePosition = (apply: (previous: ListPosition) => ListPosition, move?: ListMove) => {
     setSelection((previous) => {
-      const list = afterFocus(previous.list, key);
-      if (list === previous.list) {
-        return previous.key === key ? previous : { ...previous, key };
+      const next = apply(previous);
+      if (next === previous) {
+        return previous;
       }
-      return { key, arrival: chosen, list, view: viewKey };
+      if (next.list === previous.list) {
+        return { ...previous, key: next.key };
+      }
+      return { ...next, arrival: move ? arrivalAfter(move) : chosen, view: viewKey };
     });
   };
+  const listNavigation = useListNavigation({
+    keys: entryKeys,
+    cursor: selected?.key,
+    selection: listSelection,
+    update: updatePosition,
+    rowSelector: (key) => `[data-message="${key}"]`,
+    emptyReason: "There are no conversations.",
+  });
   const chooseRow = (key: string, modifiers: RowModifiers) => {
-    if (modifiers.extend) {
-      setSelection({
-        key,
-        arrival: chosen,
-        list: extendTo(listSelection, entryKeys, selected?.key, key),
-        view: viewKey,
-      });
-    } else if (modifiers.toggle) {
-      const list = toggleKey(listSelection, entryKeys, selected?.key, key);
-      const remaining = selectedKeysOf(list, entryKeys, key);
-      const cursor = remaining.includes(key) ? key : (remaining[0] ?? key);
-      setSelection({
-        key: cursor,
-        arrival: chosen,
-        list: isSelecting(list) ? list : collapsed(cursor),
-        view: viewKey,
-      });
-    } else {
-      setSelectedKey(key);
+    listNavigation.chooseRow(key, modifiers);
+    if (!modifiers.extend && !modifiers.toggle) {
       openEntry(key);
     }
   };
-  const revealMessageRow = (rowKey: string) => {
-    const row = document.querySelector<HTMLElement>(`[data-message="${rowKey}"]`);
-    const list = row?.closest<HTMLElement>(".inbox-list");
-    if (!row || !list) {
-      return;
-    }
-    row.focus({ preventScroll: true });
-    scrollRowIntoView(list, row, motionAllowed());
-  };
-  const move = (id: ListMove, extend = selecting) => {
-    const target = rowAfterMove(entryKeys, selected?.key, id);
-    if (target === undefined) {
-      return;
-    }
-    setSelection({
-      key: target,
-      arrival: arrivalAfter(id),
-      list: extend ? extendTo(listSelection, entryKeys, selected?.key, target) : collapsed(target),
-      view: viewKey,
-    });
-    revealMessageRow(target);
-  };
-  const changeSelection = (list: ListSelection) =>
-    setSelection({ ...selection, key: selected?.key ?? selection.key, list, view: viewKey });
   const listUnavailable = (id: CommandId): string | undefined => {
     if (id === "search") {
       return undefined;
-    }
-    if (listMoves.has(id)) {
-      return entries.length === 0 ? "There are no conversations." : undefined;
     }
     if (multiple && (id === "reply" || id === "replyAll" || id === "forward")) {
       return "Several conversations are selected.";
@@ -1050,25 +1004,7 @@ function Inbox({
     return message ? undefined : "No message is selected.";
   };
   const listEntries: [CommandId, () => void][] = [
-    [
-      "listTop",
-      () => {
-        move("first");
-        const list = document.querySelector<HTMLElement>(".inbox-list");
-        if (list) {
-          list.scrollTop = 0;
-        }
-      },
-    ],
     ["search", () => searchRef.current?.focus()],
-    ["next", () => move("next")],
-    ["previous", () => move("previous")],
-    ["first", () => move("first")],
-    ["last", () => move("last")],
-    ["toggleSelect", () => changeSelection(toggleMode(listSelection, selected?.key))],
-    ["extendNext", () => move("next", true)],
-    ["extendPrevious", () => move("previous", true)],
-    ["selectAll", () => changeSelection(selectAll(listSelection, entryKeys, selected?.key))],
     ["reply", () => reply("reply")],
     ["replyAll", () => reply("all")],
     ["forward", () => reply("forward")],
@@ -1216,7 +1152,7 @@ function Inbox({
             unreadOnly={unreadOnly}
             loadOlder={loadOlder}
             showMoreResults={() => setSearchPages({ key: searchKey, pages: shownSearchPages + 1 })}
-            focusRow={focusRow}
+            focusRow={listNavigation.focusRow}
             chooseRow={chooseRow}
             openRowMenu={openRowMenu}
             searchRef={searchRef}

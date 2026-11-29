@@ -95,6 +95,12 @@ describe("list selection", () => {
     expect(afterFocus(started, "c")).toBe(started);
   });
 
+  test("focusing the row already selected leaves the selection untouched", () => {
+    const current = collapsed("d");
+
+    expect(afterFocus(current, "d")).toBe(current);
+  });
+
   test("focusing a row outside select mode makes it the only selected row", () => {
     const focused = afterFocus(collapsed("a"), "d");
     expect(isSelecting(focused)).toBe(false);

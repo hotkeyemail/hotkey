@@ -258,7 +258,7 @@ function Drafts({ accountId }: { accountId: number }) {
             <p>Messages you start writing and leave are kept here.</p>
           </div>
         ) : (
-          <ul ref={navigation.listRef} className="inbox-list" aria-label="Drafts">
+          <ul className="inbox-list" aria-label="Drafts">
             {drafts.map((draft) => (
               <DraftRow
                 key={draft.id}
@@ -268,7 +268,11 @@ function Drafts({ accountId }: { accountId: number }) {
                 selected={navigation.selecting ? navigation.selected.has(draft.id) : undefined}
                 focus={() => navigation.focus(draft.id)}
                 open={(event) => {
-                  if (navigation.choose(draft.id, event)) {
+                  const modifiers = {
+                    extend: event.shiftKey,
+                    toggle: event.metaKey || event.ctrlKey,
+                  };
+                  if (navigation.choose(draft.id, modifiers)) {
                     void open(draft);
                   } else {
                     event.currentTarget.focus({ preventScroll: true });

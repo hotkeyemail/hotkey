@@ -44,7 +44,7 @@ export function toggleMode(selection: ListSelection, cursor: string | undefined)
 }
 
 export function afterFocus(selection: ListSelection, key: string): ListSelection {
-  return isSelecting(selection) ? selection : collapsed(key);
+  return isSelecting(selection) || selection.anchor === key ? selection : collapsed(key);
 }
 
 export function extendTo(

@@ -16,6 +16,7 @@ import type {
   AccountAppearance,
   MailboxStarColor,
 } from "../../lib/tauri/generated/bindings";
+import type { RowModifiers } from "../list-navigation/hooks/use-list-navigation";
 import { AccountDot } from "../shell/account-mark";
 import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
 import { MailboxHeading } from "./heading";
@@ -72,7 +73,6 @@ type MailboxProps = {
   /** The drag edge that resizes the list. */
   resizeHandle: React.ReactNode;
 };
-export type RowModifiers = { extend: boolean; toggle: boolean };
 const plainChoice: RowModifiers = { extend: false, toggle: false };
 
 export function Mailbox({
