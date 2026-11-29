@@ -1,4 +1,5 @@
 import {
+  BoltIcon as Bolt,
   InfoIcon as Info,
   KeyboardIcon as Keyboard,
   PaletteIcon as Palette,
@@ -14,6 +15,7 @@ export type Section =
   | "appearance"
   | "shortcuts"
   | "privacy"
+  | "intelligence"
   | "labs"
   | "about";
 export const sections = [
@@ -46,6 +48,12 @@ export const sections = [
     name: "Privacy & security",
     icon: ShieldCheck,
     description: "What stays on this device and what leaves it.",
+  },
+  {
+    id: "intelligence",
+    name: "Intelligence",
+    icon: Bolt,
+    description: "Suggestions from a model that runs on this computer.",
   },
   {
     id: "labs",
