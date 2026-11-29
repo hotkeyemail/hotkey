@@ -157,6 +157,7 @@ sets the rules; this is the delivery order. Each step leaves the app working.
   on-device model; attachments, search from sender and Join meeting.
 - [ ] **E. Unsubscribe, Add to calendar and Copy code.**
   - [x] Calendar invitations: the engine records a message's first event and its attachment.
+  - [x] Add to calendar: the palette opens the invitation file in the default calendar application.
   - [x] Unsubscribe headers: the engine records each message's method (one-click, mailto or link).
   - [x] Unsubscribe request: the desktop runs the one-click `POST` behind a public-address-only resolver.
   - [x] Unsubscribe row in the palette: one-click, mailto through the send path with undo, or the page.

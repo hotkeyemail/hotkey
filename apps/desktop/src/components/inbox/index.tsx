@@ -11,6 +11,7 @@ import {
   useState,
 } from "react";
 import { resolveScope } from "../../lib/account-scope";
+import { calendarSuggestion, openInvite, threadInviteQuery } from "../../lib/calendar";
 import {
   categoryScope,
   type ListEntry,
@@ -449,6 +450,14 @@ function Inbox({
   const unsubscribeRow = useMemo(
     () => (oneSelected ? unsubscribeSuggestion(unsubscribeOffer.data) : undefined),
     [oneSelected, unsubscribeOffer.data],
+  );
+  const selectedInvite = useQuery({
+    ...threadInviteQuery(selected?.accountId ?? 0, selected?.message.threadId ?? 0),
+    enabled: oneSelected,
+  });
+  const inviteRow = useMemo(
+    () => (oneSelected ? calendarSuggestion(selectedInvite.data) : undefined),
+    [oneSelected, selectedInvite.data],
   );
   const selectedAccountId = selected?.accountId ?? accountId;
   const accountLabelFor =
@@ -1049,8 +1058,11 @@ function Inbox({
               },
             ]
           : []),
+        ...(inviteRow && selected
+          ? [{ ...inviteRow, run: () => openInvite(selected.accountId, inviteRow.attachmentId) }]
+          : []),
       ]),
-    [codes, suggestionStore, unsubscribeRow, selected],
+    [codes, suggestionStore, unsubscribeRow, inviteRow, selected],
   );
   useShortcutActions([
     ...listEntries.map(
