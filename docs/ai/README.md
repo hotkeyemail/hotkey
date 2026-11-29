@@ -12,7 +12,7 @@ The contract, validation, budgets, cancellation, a conformance runner and a scri
 backend, plus two providers: [Apple Foundation Models](apple.md) and a [loopback OpenAI-compatible endpoint](openai-compat.md). The engine
 reads a conversation's newest message: a cleaned text, the intent task, a deterministic link
 extractor, a per-message cache and cancelable analysis (`Engine::set_intelligence`,
-`analyze_thread`, `thread_intent`). The desktop app has no settings, IPC or palette boost yet.
+`analyze_thread`, `thread_intent`). The desktop app maps the `ai*` settings to a backend (`intelligence.rs`), exposes `ai_status`, `analyze_thread` and `thread_intent` over IPC and shows an Intelligence section in Settings. It has no palette boost yet, and no API key field: loopback servers are used without one.
 
 ## Boundary
 

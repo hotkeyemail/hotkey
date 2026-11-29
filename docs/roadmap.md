@@ -171,7 +171,8 @@ sets the rules; this is the delivery order. Each step leaves the app working.
 - [ ] **On-device AI:** [design](ai/README.md), [decision](decisions.md#backend-neutral-on-device-ai--2026-11-29).
   - [x] `ai` contract, `ai-openai-compat` loopback backend and `ai-apple` Swift bridge.
   - [x] Engine: cleaned newest message, intent task, deterministic link extractor, per-message cache and cancelable analysis.
-  - [ ] Desktop: settings group and Settings section, IPC, backend selection per platform, palette boost, working indicator.
+  - [x] Desktop: settings group, Intelligence section, IPC and backend selection.
+  - [ ] Desktop: palette boost, working indicator, API key in the credential store.
   - [ ] Mail conformance fixtures for custom models; writing helper (deferred).
 - [ ] **Review later:** the integrations that read message content or contact senders
   (meeting-host allowlist, unsubscribe, calendar parsing, code detection, date detection)
