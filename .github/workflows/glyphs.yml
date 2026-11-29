@@ -56,3 +56,16 @@ jobs:
           persist-credentials: false
       - name: Build and smoke-test the container
         run: infra/glyphs/smoke.sh
+
+  collector:
+    name: Glyphs OpenTelemetry Collector test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+      - name: Export to the pinned Collector
+        run: infra/glyphs/collector.sh
