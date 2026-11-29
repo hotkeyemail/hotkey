@@ -348,6 +348,11 @@ and host beside it; it opens the link in the browser through the same command as
 A detected date becomes "Remind me on <day>", at most two, soonest first, only while Remind me
 is available for the conversation; choosing it sets the reminder for 09:00 that day with undo. A date
 in the past, or one without a year that falls more than 180 days after the message, is not offered.
+The attachments of the selected conversation's newest message are suggestions too: "Open <file>" for each
+file and "Download <file>" while its bytes are not on the device, with its size and state as the excerpt.
+Embedded images are left out and at most four files are listed. They have confidence 10, so they stay
+below the actions until the person types, and they are hidden while several conversations are selected.
+Open and Download run the same commands as the reader's attachment list.
 The registered suggestions live in a small
 store that only the open palette subscribes to, so replacing them on every screen render
 changes nothing unless a title, excerpt, confidence or keyword changed, and a screen that
