@@ -1,10 +1,10 @@
 # Glyphs design
 
-Status: design for review, 2026-11-20. It records the decisions in
-[the decision record](../decisions.md#glyphs-the-sender-icon-server--2026-11-20) and
-specifies `apps/glyphs`. The dependencies it uses are in
+Status: implemented in `apps/glyphs`; production deployment at `glyphs.hotkey.email` is
+configured but not yet verified. This design records the decisions in
+[the decision record](../decisions.md#glyphs-the-sender-icon-server--2026-11-20). The dependencies it uses are in
 [the dependency proposal](../archive/dependency-records.md#glyphs-sender-icon-server--2026-11-20), approved on 2026-11-21.
-Nothing here is deployed or hosted; a provider, host and domain are open.
+Hosting is described in [Operations](#deployment).
 
 ## Purpose and scope
 
@@ -287,6 +287,15 @@ protects `/metrics`, the only path that returns data. `/healthz` and the static
 dashboard page are open, so a browser can load the page and then ask for the token,
 which it keeps only in memory.
 
+### Deployment
+
+Decided on 2026-11-29. The official instance runs from
+[compose.yaml](../../apps/glyphs/compose.yaml) on a self-managed VPS with Dokploy. Traefik
+terminates TLS for `glyphs.hotkey.email` with no CDN or other proxy in front, and the server
+takes the client address from `X-Forwarded-For`. The ops listener is reachable only through
+the server's loopback interface. Steps are in the
+[app README](../../apps/glyphs/README.md#deploy-with-dokploy).
+
 ### Anonymous metrics
 
 Metrics are a closed set of types: there are no free-form string labels, so a domain,
@@ -401,8 +410,8 @@ Root `bun run verify` and `bun run test` cover the crate once it is in the works
 
 ## Not decided here
 
-- Deployment: host, TLS proxy, CDN and the public domain (for example
-  `glyphs.hotkey.email`) need their own approval, like the relay's.
+- A CDN in front of the official instance, which would change the trusted client-address
+  header.
 - ~~The desktop client, its Privacy toggle and onboarding disclosure, and where the
   client fetches from.~~ Decided and built on 2026-11-21; see
   [the decision](../decisions.md#sender-logos-in-the-desktop-client--2026-11-21).

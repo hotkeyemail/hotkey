@@ -20,4 +20,5 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends libssl3 \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=builder /app/target/release/glyphs /usr/local/bin/glyphs
+USER 65532:65532
 ENTRYPOINT ["/usr/local/bin/glyphs"]

@@ -80,22 +80,37 @@ none touches the internet. The production transport is covered against a local s
 the HTTP front end over real sockets. A live check against real sites is manual and opt-in:
 run the server as above and request a few well-known domains.
 
-## Deploy to Fly.io
+## Deploy with Dokploy
 
-Deploy from the repository root. The first `fly deploy` argument is the Docker build context;
-the workspace root must be included because this crate inherits its Cargo manifest settings.
+The official instance is `https://glyphs.hotkey.email`. [compose.yaml](compose.yaml) runs it
+behind Dokploy's Traefik, with DNS pointing straight at the server.
+
+1. Point an `A` record for the domain at the server. Add an `AAAA` record only if Traefik
+   receives real IPv6 client addresses; otherwise IPv6 clients can share one rate limit.
+2. Create a Docker Compose service from this repository with the Compose Path
+   `./apps/glyphs/compose.yaml`. The build context is the repository root, because the crate
+   inherits the workspace manifest.
+3. Set `GLYPHS_OPS_TOKEN` in the service's environment, for example from
+   `openssl rand -hex 32`. Deployment fails without it. `GLYPHS_CONTACT_URL`,
+   `GLYPHS_DNS_SERVERS` and `GLYPHS_OPS_HOST_PORT` (default 8081) are optional.
+4. Enable Isolated Deployments, so other applications on the server cannot reach the public
+   listener directly and spoof the client address.
+5. Add the domain to the `glyphs` service with container port `8080`, HTTPS and a Let's
+   Encrypt certificate, then deploy. Redeploy after any later domain change.
+
+Check the deployment:
 
 ```sh
-flyctl deploy . \
-  --config apps/glyphs/fly.toml \
-  --push \
-  -a glyphs \
-  --image-label deployment-<label>
+curl -A "Hotkey Email/1.0" -o github.png https://glyphs.hotkey.email/v1/github.com
 ```
 
-Do not deploy from `apps/glyphs`: that sends only the crate directory as the build context and
-Cargo cannot resolve the workspace root.
+The server trusts the last `X-Forwarded-For` value, which Traefik sets to the connecting
+address. Do not publish port 8080 on the host. If a CDN or another proxy is added in front of
+Traefik, that value becomes the proxy's address, so revisit the trusted header first.
 
-The Fly HTTP handler supplies `Fly-Client-IP`, which the deployment trusts for per-client rate
-limiting. Keep the public listener behind the `http_service` proxy; do not expose it through a
-direct TCP service that could bypass that header.
+The ops listener is published only on the server's loopback interface. Reach the dashboard
+through an SSH tunnel, open `http://127.0.0.1:8081/` and enter the token:
+
+```sh
+ssh -L 8081:127.0.0.1:8081 user@server
+```
