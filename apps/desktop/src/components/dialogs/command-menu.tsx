@@ -57,6 +57,7 @@ const suggestionIcons = {
   discard: TrashIcon,
   unsubscribe: UserUnfollowIcon,
   calendar: CalendarIcon,
+  search: SearchIcon,
 };
 
 const actionIcons: Record<ActionId, ComponentType<IconProps>> = {

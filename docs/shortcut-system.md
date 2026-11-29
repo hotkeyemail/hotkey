@@ -358,6 +358,10 @@ When the account's own address is among those invited and the organizer can be a
 to the organizer through the outbox, so the send toast offers the same undo as any message; an undo puts a plain note
 to the organizer among the drafts.
 
+"Search mail from <sender>" is a suggestion built from the selected message's sender rather
+than from engine facts. It has confidence 0, so it sits among the actions instead of leading
+them, and choosing it puts `from:<address>` in the search box of the current view.
+
 The palette uses the underlying route and last focused list/reader, not its modal
 keyboard context. Keyboard interception still isolates dialogs and composer input.
 Both discovery and execution check the shared `applicable` policy. Settings-only
