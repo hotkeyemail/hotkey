@@ -117,7 +117,7 @@ pub async fn send_draft(
     .await
 }
 
-async fn queue_draft(
+pub(crate) async fn queue_draft(
     engine: &Engine,
     account_id: u32,
     draft_id: &str,
