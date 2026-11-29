@@ -20,15 +20,6 @@ pub const INTERVAL: Duration = Duration::from_secs(60);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(3);
 const RESPONSE_LIMIT: u64 = 64 * 1024;
-const ACCEPTED_BODIES: [&[u8]; 6] = [
-    &[],
-    &[0x0a, 0x00],
-    &[0x0a, 0x02, 0x08, 0x00],
-    &[0x0a, 0x02, 0x12, 0x00],
-    &[0x0a, 0x04, 0x08, 0x00, 0x12, 0x00],
-    &[0x0a, 0x04, 0x12, 0x00, 0x08, 0x00],
-];
-
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum Delivery {
     Accepted,
@@ -46,7 +37,8 @@ impl Delivery {
         match self {
             Self::Accepted => "metrics export recovered".to_owned(),
             Self::Incomplete => {
-                "metrics export incomplete: the receiver rejected data or sent a warning".to_owned()
+                "metrics export incomplete: the receiver rejected data, warned or sent an unreadable reply"
+                    .to_owned()
             }
             Self::Status(code) => format!("metrics export failing: status {code}"),
             Self::NoResponse => "metrics export failing: no response from the receiver".to_owned(),
@@ -91,6 +83,62 @@ const GAUGES: [(&str, &str, GaugeReader); 4] = [
         gauges.clients_tracked
     }),
 ];
+
+enum Value<'a> {
+    Varint(u64),
+    Bytes(&'a [u8]),
+    Fixed,
+}
+
+fn varint(data: &mut &[u8]) -> Option<u64> {
+    let mut value = 0;
+    for shift in (0..64).step_by(7) {
+        let (&byte, rest) = data.split_first()?;
+        *data = rest;
+        value |= u64::from(byte & 0x7f) << shift;
+        if byte < 0x80 {
+            return Some(value);
+        }
+    }
+    None
+}
+
+fn take<'a>(data: &mut &'a [u8], length: usize) -> Option<&'a [u8]> {
+    let (head, rest) = data.split_at_checked(length)?;
+    *data = rest;
+    Some(head)
+}
+
+fn field<'a>(data: &mut &'a [u8]) -> Option<(u64, Value<'a>)> {
+    let key = varint(data)?;
+    let value = match key & 7 {
+        0 => Value::Varint(varint(data)?),
+        1 => take(data, 8).map(|_| Value::Fixed)?,
+        2 => {
+            let length = usize::try_from(varint(data)?).ok()?;
+            Value::Bytes(take(data, length)?)
+        }
+        5 => take(data, 4).map(|_| Value::Fixed)?,
+        _ => return None,
+    };
+    Some((key >> 3, value))
+}
+
+fn accepts_everything(mut reply: &[u8]) -> Option<bool> {
+    let (mut rejected, mut warned) = (0, false);
+    while !reply.is_empty() {
+        if let (1, Value::Bytes(mut partial_success)) = field(&mut reply)? {
+            while !partial_success.is_empty() {
+                match field(&mut partial_success)? {
+                    (1, Value::Varint(count)) => rejected = count,
+                    (2, Value::Bytes(message)) => warned = !message.is_empty(),
+                    _ => {}
+                }
+            }
+        }
+    }
+    Some(rejected == 0 && !warned)
+}
 
 #[derive(Clone)]
 pub struct ExportSettings {
@@ -163,7 +211,7 @@ impl Transport {
             .limit(RESPONSE_LIMIT)
             .read_to_vec()
         {
-            Ok(reply) if ACCEPTED_BODIES.contains(&reply.as_slice()) => {
+            Ok(reply) if accepts_everything(&reply) == Some(true) => {
                 (Delivery::Accepted, Some(code))
             }
             Ok(_) => (Delivery::Incomplete, Some(code)),
@@ -294,6 +342,55 @@ impl Exporter {
             );
         if !flushed {
             log("final metrics export did not complete");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::accepts_everything;
+
+    #[test]
+    fn replies_that_report_nothing_are_full_success() {
+        for reply in [
+            &b""[..],
+            b"\x0a\x00",
+            b"\x0a\x02\x08\x00",
+            b"\x0a\x02\x12\x00",
+            b"\x0a\x04\x12\x00\x08\x00",
+            b"\x0a\x00\x0a\x00",
+            b"\x0a\x02\x18\x07",
+            b"\x10\x01",
+            b"\x19\x00\x00\x00\x00\x00\x00\x00\x00",
+            b"\x25\x00\x00\x00\x00",
+        ] {
+            assert_eq!(accepts_everything(reply), Some(true), "{reply:?}");
+        }
+    }
+
+    #[test]
+    fn rejected_points_and_warnings_are_not_full_success() {
+        for reply in [
+            &b"\x0a\x02\x08\x03"[..],
+            b"\x0a\x03\x08\x80\x01",
+            b"\x0a\x03\x12\x01w",
+            b"\x0a\x02\x08\x03\x0a\x00",
+        ] {
+            assert_eq!(accepts_everything(reply), Some(false), "{reply:?}");
+        }
+    }
+
+    #[test]
+    fn malformed_replies_are_unreadable() {
+        for reply in [
+            &b"\x0a"[..],
+            b"\x0a\x05\x08",
+            b"\x0a\x02\x08\x80",
+            b"\x0b",
+            b"\x08\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\x01",
+            b"<html>",
+        ] {
+            assert_eq!(accepts_everything(reply), None, "{reply:?}");
         }
     }
 }

@@ -623,7 +623,9 @@ Observability:
   instruments and resource attributes, and its test compares neither units nor values;
   export.rs compares units against fake receivers. Both use plain HTTP on one machine.
   **HTTPS delivery is not tested**, a private certificate authority does not work, and
-  export is not enabled on any deployment.
+  export is not enabled on any deployment. That run predates a change to how the exporter
+  reads the receiver's reply, which the same jobs check on
+  [pull request 88](https://github.com/hotkeyemail/hotkey/pull/88).
 - [ ] Production metrics are stored somewhere chosen for that purpose. Not chosen. A store
   shared by Hotkey services, off the Glyphs server, was recommended.
 - [ ] Alerts cover downtime, error rate, latency, resource pressure and restarts, including
