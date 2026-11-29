@@ -156,6 +156,7 @@ sets the rules; this is the delivery order. Each step leaves the app working.
 - [ ] **D. Detected dates and quick wins:** plain-code date detection first, then the
   on-device model; attachments, search from sender and Join meeting.
   - [x] Join meeting: meeting-link extractor for the four allowlisted hosts and a palette suggestion.
+  - [x] Plain-code date detection (English and Spanish, cue-gated) offered as "Remind me on <day>".
 - [ ] **E. Unsubscribe, Add to calendar and Copy code.**
   - [x] Calendar invitations: the engine records a message's first event and its attachment.
   - [x] Add to calendar: the palette opens the invitation file in the default calendar application.

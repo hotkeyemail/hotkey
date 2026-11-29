@@ -60,6 +60,7 @@ const suggestionIcons = {
   calendar: CalendarIcon,
   search: SearchIcon,
   meeting: CameraIcon,
+  reminder: ClockIcon,
 };
 
 const actionIcons: Record<ActionId, ComponentType<IconProps>> = {

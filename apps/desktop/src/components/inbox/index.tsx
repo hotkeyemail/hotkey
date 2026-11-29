@@ -66,6 +66,7 @@ import type { CommandId } from "../../lib/shortcuts";
 import {
   codeSuggestions,
   copyCode,
+  dateSuggestions,
   joinMeeting,
   meetingSuggestions,
   threadSignalsQuery,
@@ -457,6 +458,10 @@ function Inbox({
   });
   const codes = useMemo(() => codeSuggestions(selectedSignals.data), [selectedSignals.data]);
   const meetings = useMemo(() => meetingSuggestions(selectedSignals.data), [selectedSignals.data]);
+  const detectedDates =
+    message === undefined
+      ? []
+      : dateSuggestions(selectedSignals.data, new Date(Number(message.receivedAt)), new Date());
   const { suggestionStore } = shortcuts;
   const oneSelected = selected !== undefined && !multiple && (!selecting || targets.length === 1);
   const unsubscribeOffer = useQuery({
@@ -1064,6 +1069,15 @@ function Inbox({
     star: starredSelected ? "Unstar" : "Star",
     spam: inSpamSelected ? "Not spam" : "Report spam",
   };
+  const remindUnavailable = replying
+    ? organizeUnavailable
+    : multiple
+      ? "Remind me works on one conversation at a time."
+      : !subject
+        ? "No conversation is selected."
+        : subjectInInbox
+          ? undefined
+          : "Only Inbox conversations can be reminded.";
   const spamEntries: [CommandId, () => void][] = [["spam", () => void reportSpam()]];
   const starEntries: [CommandId, () => void][] = [["star", () => void toggleStar()]];
   const answerInvitation = useCallback(
@@ -1085,6 +1099,10 @@ function Inbox({
     },
     [composer],
   );
+  const remindSelectedRef = useRef({ key: subject?.key, remind: remindSelected });
+  useLayoutEffect(() => {
+    remindSelectedRef.current = { key: subject?.key, remind: remindSelected };
+  });
   const senderSearch = useMemo(
     () => (message ? senderSearchSuggestion(message.sender) : undefined),
     [message],
@@ -1112,6 +1130,21 @@ function Inbox({
                 answerInvitation(selected.accountId, selected.message.threadId, row.answer),
             }))
           : []),
+        ...(remindUnavailable === undefined
+          ? detectedDates.map((detected) => ({
+              ...detected,
+              run: async () => {
+                if (detected.at.getTime() <= Date.now()) {
+                  return "That time has already passed";
+                }
+                if (remindSelectedRef.current.key !== subject?.key) {
+                  return "Select the conversation again to set that reminder";
+                }
+                await remindSelectedRef.current.remind(detected.at);
+                return "";
+              },
+            }))
+          : []),
         ...(senderSearch
           ? [
               {
@@ -1135,6 +1168,9 @@ function Inbox({
       answerInvitation,
       senderSearch,
       searchFor,
+      detectedDates,
+      remindUnavailable,
+      subject,
     ],
   );
   useShortcutActions([
@@ -1176,15 +1212,7 @@ function Inbox({
             onRemind: remindSelected,
             onClear: subject && dueFor?.(subject) ? clearSelectedReminder : undefined,
           }),
-        unavailable: replying
-          ? organizeUnavailable
-          : multiple
-            ? "Remind me works on one conversation at a time."
-            : !subject
-              ? "No conversation is selected."
-              : subjectInInbox
-                ? undefined
-                : "Only Inbox conversations can be reminded.",
+        unavailable: remindUnavailable,
       },
     ],
     [

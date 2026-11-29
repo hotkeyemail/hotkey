@@ -546,6 +546,14 @@ nested in another address is not a meeting. The value is the link as written, wi
 since a Zoom passcode lives there; the evidence is only the provider and host. Adding a provider
 means adding its domain, its join path and a test.
 
+Dates are found only when a cue word such as "on", "by", "until", "due", "el" or "hasta" stands
+within three words before them, so a date in a signature or a past-tense sentence is left alone.
+The written forms are `YYYY-MM-DD`, "December 3, 2026", "3 December", "3rd of Dec" and "3 de
+diciembre de 2026", in English and Spanish. A numeric day/month form such as "12/3" is never
+read, because it can mean two dates. The value is `YYYY-MM-DD`, or `--MM-DD` when the text gives
+no year; the interface resolves a missing year from the message's arrival date. The evidence is
+the cue and the date only. Adding a language means adding its months and cue words and a test.
+
 Verification codes are recognized by a word for "code" near the digits, in English, Spanish,
 Catalan, Italian, French and German, with a linking verb accepted after the digits in the same
 languages. A qualifier next to that word, such as postal, ZIP, promo, discount or tracking,

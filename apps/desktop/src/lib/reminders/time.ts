@@ -274,3 +274,27 @@ export function reminderUrgency(at: Date, now: Date): ReminderUrgency {
   }
   return daysBetween(now, at) === 0 ? "today" : "later";
 }
+
+const DETECTED_DATE_WINDOW_DAYS = 180;
+const DETECTED_DATE = /^(?:(\d{4})|-)-(\d{2})-(\d{2})$/;
+
+export function detectedDateReminder(value: string, receivedAt: Date, now: Date): Date | null {
+  const parts = DETECTED_DATE.exec(value);
+  if (!parts) {
+    return null;
+  }
+  const month = Number(parts[2]) - 1;
+  const day = Number(parts[3]);
+  const resolve = (year: number) => new Date(year, month, day, DEFAULT_HOUR);
+  const year = parts[1] === undefined ? undefined : Number(parts[1]);
+  let date = resolve(year ?? receivedAt.getFullYear());
+  if (year === undefined && date < atHour(receivedAt, 0)) {
+    date = resolve(receivedAt.getFullYear() + 1);
+  }
+  const withinWindow =
+    year !== undefined ||
+    date.getTime() - receivedAt.getTime() <= DETECTED_DATE_WINDOW_DAYS * MS_PER_DAY;
+  return date.getMonth() === month && date.getDate() === day && date > now && withinWindow
+    ? date
+    : null;
+}

@@ -265,6 +265,14 @@ fn meetings(body: &str) -> Vec<String> {
         .collect()
 }
 
+fn dates(body: &str) -> Vec<String> {
+    extract("", body)
+        .into_iter()
+        .filter(|signal| signal.kind == SignalKind::Date)
+        .map(|signal| signal.value)
+        .collect()
+}
+
 #[test]
 fn join_links_of_the_four_hosts_are_meeting_links() {
     for link in [
@@ -369,4 +377,66 @@ fn a_link_after_an_opening_bracket_or_quote_is_still_a_meeting_link() {
 fn many_candidates_without_whitespace_are_not_meeting_links_and_cost_little() {
     let body = "xhttps://zoom.us/j/81234567890)".repeat(2_000);
     assert!(meetings(&body).is_empty());
+}
+
+#[test]
+fn a_date_after_a_cue_word_is_found_in_its_written_forms() {
+    for (text, value) in [
+        ("The deadline is 2026-12-03.", "2026-12-03"),
+        ("Please reply by December 3, 2026.", "2026-12-03"),
+        ("Please reply by Dec 3rd.", "--12-03"),
+        ("Meeting on 3 December 2026", "2026-12-03"),
+        ("due on the 3rd of December", "--12-03"),
+        ("Nos vemos el 3 de diciembre de 2026", "2026-12-03"),
+        ("antes del 3 de diciembre", "--12-03"),
+        ("Valid until Sept 30", "--09-30"),
+        ("expires Feb 29", "--02-29"),
+    ] {
+        assert_eq!(dates(text), [value], "{text}");
+    }
+}
+
+#[test]
+fn a_date_without_a_cue_or_with_an_ambiguous_or_impossible_form_is_not_found() {
+    for text in [
+        "Dec 3 was a good day",
+        "Order placed Dec 3",
+        "Meeting on 12/3",
+        "Meeting on 3/12/2026",
+        "Meeting on 03-12-2026",
+        "Meeting on 2026-13-01",
+        "Meeting on Feb 30",
+        "Meeting on Feb 29 2027",
+        "Meeting on December 32",
+        "Meeting at 10:30 Dec 12:00",
+        "on the 3rd",
+        "Reply by December 3, 1999",
+        "Reply by 3 de diciembre de 2100",
+        "by 2026",
+    ] {
+        assert!(dates(text).is_empty(), "{text}");
+    }
+}
+
+#[test]
+fn a_clock_time_before_a_month_is_not_read_as_its_day() {
+    assert!(dates("Call on 10:30 Dec").is_empty());
+    assert_eq!(dates("Call on Dec 3 at 10:30"), ["--12-03"]);
+}
+
+#[test]
+fn several_dates_are_listed_once_each_and_evidence_is_the_phrase() {
+    let found = extract(
+        "",
+        "Starts on Dec 3. Ends on Dec 10, 2026. Reminder: Dec 3 again.",
+    );
+    let dates: Vec<_> = found
+        .iter()
+        .filter(|signal| signal.kind == SignalKind::Date)
+        .collect();
+    assert_eq!(dates.len(), 2);
+    assert_eq!(dates[0].value, "--12-03");
+    assert_eq!(dates[0].evidence, "on Dec 3");
+    assert_eq!(dates[1].value, "2026-12-10");
+    assert_eq!(dates[1].evidence, "on Dec 10, 2026");
 }

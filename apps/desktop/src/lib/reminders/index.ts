@@ -12,6 +12,7 @@ import { readCommand } from "../tauri/result";
 export { inboxRows } from "./rows";
 export {
   describeReminderTime,
+  detectedDateReminder,
   formatReminderTime,
   parseReminderText,
   type ReminderPreset,

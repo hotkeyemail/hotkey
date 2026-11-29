@@ -19,6 +19,7 @@ pub struct ThreadSignalsRequest {
 pub enum SignalCategory {
     VerificationCode,
     MeetingLink,
+    Date,
 }
 
 impl From<SignalKind> for SignalCategory {
@@ -26,6 +27,7 @@ impl From<SignalKind> for SignalCategory {
         match kind {
             SignalKind::VerificationCode => Self::VerificationCode,
             SignalKind::MeetingLink => Self::MeetingLink,
+            SignalKind::Date => Self::Date,
         }
     }
 }
