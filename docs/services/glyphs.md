@@ -58,20 +58,43 @@ GET /v1/{domain}
 
 ## API
 
-`GET /v1/{domain}` is unauthenticated and takes no query. All responses carry
-`X-Content-Type-Options: nosniff`; none carries a cookie or a CORS header.
+### `/v1` compatibility promise
 
-| Status | When | Caching headers |
-| --- | --- | --- |
-| `200` | An icon was found. The body is the PNG; `Content-Location: /v1/<resolved domain>` names the domain it came from (the registrable domain when the exact one has no icon). | `public, max-age=604800` |
-| `404` | No icon (nothing found, a provider domain, NXDOMAIN, a bitmap under the size floor, a decode failure). The client uses the monogram. | `public, max-age=86400` |
-| `400` | Not a valid public DNS name. | `no-store` |
-| `403` | Missing or wrong client User-Agent. | `no-store` |
-| `429` | Client rate limit. | `no-store` |
-| `503` | A transient upstream failure (timeout, 5xx, connection refused) or server overload. | `no-store` |
+`GET /v1/{domain}` is unauthenticated. A query string is ignored. Clients must send the
+[client User-Agent](#client-wall-and-rate-limit). An instance may require a different
+product prefix.
 
-Errors carry no body detail. A fronting CDN must not cache `403` or `429`; the wall
-and limiter act on requests that reach the origin.
+| Status | When | `Cache-Control` | Body |
+| --- | --- | --- | --- |
+| `200` | An icon was found. | `public, max-age=N`, N at most 604800 | PNG |
+| `404` | No icon: nothing usable, a mailbox provider or NXDOMAIN. | `public, max-age=N`, N at most 86400 | empty |
+| `400` | `GET` for a name that is not a public DNS name, or any other path. | `no-store` | empty |
+| `403` | Missing or wrong client User-Agent. | `no-store` | empty |
+| `405` | A method other than `GET`, including `HEAD`. Sends `Allow: GET`. | `no-store` | empty |
+| `429` | Client rate limit. No `Retry-After`. | `no-store` | empty |
+| `503` | A transient upstream failure or overload. No `Retry-After`. | `no-store` | empty |
+
+The checks run in the order User-Agent, rate limit, method and name, so `403` and `429`
+can answer any request.
+
+- Every reply above sends `X-Content-Type-Options: nosniff`. None sends a cookie or a
+  CORS header.
+- `200` also sends `Content-Type: image/png` and `Content-Location: /v1/<domain>`, where
+  the lowercase ASCII domain is the one the icon came from: the requested name or its
+  registrable domain.
+- The image is a 128×128, 8-bit RGBA, non-interlaced PNG with every pixel opaque and
+  only `IHDR`, `IDAT` and `IEND` chunks.
+- `N` can be much lower than its maximum, for example for a stale icon. Honor it.
+- Treat any other status, such as a proxy's `502` or `504` or the HTTP library's reply to
+  a malformed request, as temporary. A connection over the limit is closed unanswered.
+
+Within `/v1`, these statuses, headers, cache rules and the image format keep their
+meaning. Changing or removing one needs a new path version. New response headers may be
+added. Which domains have an icon, the pixels of a logo, lookup rules, rate limits and
+timeouts are not part of the promise. [server.rs](../../infra/glyphs/tests/server.rs)
+tests the promised statuses, headers and image format. Errors carry no body detail. A
+fronting CDN must not cache `403` or `429`; the wall and limiter act on requests that
+reach the origin.
 
 ### Domain validation
 
@@ -345,6 +368,8 @@ the server's loopback interface. Steps are in the
 
 ### Anonymous metrics
 
+The exact names, units and values are the [metrics contract](glyphs-metrics.md).
+
 Metrics are a closed set of types: there are no free-form string labels, so a domain,
 address or header value cannot be recorded even by mistake. The only dimensions are:
 
@@ -360,6 +385,11 @@ address or header value cannot be recorded even by mistake. The only dimensions 
 There are no top-N lists, no per-domain or per-client series and no per-request
 timestamps. History is a ring of 5-minute aggregate buckets over 7 days in memory,
 reset on restart; a scraper may read the same JSON for longer retention.
+
+### Recovery
+
+Rollback, token rotation, outage and abuse steps are in
+[Glyphs operations](glyphs-operations.md).
 
 ### Dashboard
 
