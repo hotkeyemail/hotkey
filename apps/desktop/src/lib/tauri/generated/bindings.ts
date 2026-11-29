@@ -92,6 +92,9 @@ export const commands = {
 	/**  The people the account has exchanged mail with, best first. */
 	recipientSuggestions: (accountId: number, options?: InvokeOptions) => typedError<RecipientSuggestion_Serialize[], CommandError>(__TAURI_INVOKE("recipient_suggestions", { accountId }, options)),
 	threadSignals: (request: ThreadSignalsRequest, options?: InvokeOptions) => typedError<SignalSummary[], CommandError>(__TAURI_INVOKE("thread_signals", { request }, options)),
+	aiStatus: (options?: InvokeOptions) => __TAURI_INVOKE<AiStatus>("ai_status", undefined, options),
+	analyzeThread: (request: ThreadIntentRequest, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("analyze_thread", { request }, options)),
+	threadIntent: (request: ThreadIntentRequest, options?: InvokeOptions) => typedError<IntentSummary_Serialize | null, CommandError>(__TAURI_INVOKE("thread_intent", { request }, options)),
 	threadUnsubscribe: (request: UnsubscribeRequest, options?: InvokeOptions) => typedError<UnsubscribeKind | null, CommandError>(__TAURI_INVOKE("thread_unsubscribe", { request }, options)),
 	unsubscribe: (request: UnsubscribeRequest, options?: InvokeOptions) => typedError<UnsubscribeOutcome, CommandError>(__TAURI_INVOKE("unsubscribe", { request }, options)),
 	threadInvite: (request: ThreadInviteRequest, options?: InvokeOptions) => typedError<InviteSummary | null, CommandError>(__TAURI_INVOKE("thread_invite", { request }, options)),
@@ -407,6 +410,15 @@ export type AddDraftAttachmentRequest = {
 	/**  The file's bytes, base64 (standard alphabet). */
 	data: string,
 };
+
+/**  Which on-device model backend runs, when the feature is on. */
+export type AiBackend = 
+/**  The operating system's own model where it has one. */
+"auto" | "apple" | 
+/**  A model served on this computer through an OpenAI-compatible endpoint. */
+"openAiCompatible";
+
+export type AiStatus = "off" | "ready" | "notSupported" | "notEnabled" | "notReady" | "unreachable" | "endpointInvalid";
 
 export type AppInfo = {
 	/**  From the Cargo package version, the single source of the app version. */
@@ -832,6 +844,22 @@ export type IntegrationError = { kind: "installedAppRequired" } | { kind: "start
 /**  The address is not a web link, so it is not handed to the system. */
 { kind: "linkNotOpenable" } | { kind: "browserUnavailable" };
 
+export type IntentCategory = "remindToReply" | "forward" | "openLink" | "copyCode";
+
+export type IntentSummary = IntentSummary_Serialize | IntentSummary_Deserialize;
+
+export type IntentSummary_Deserialize = {
+	kind: IntentCategory,
+	value?: string | null,
+	evidence: string,
+};
+
+export type IntentSummary_Serialize = {
+	kind: IntentCategory,
+	value: string | null,
+	evidence: string,
+};
+
 /**  A calendar invitation in a conversation. Message content: no `Debug`. */
 export type InviteSummary = {
 	/**  The attachment holding the invitation file; send it to `open_attachment`. */
@@ -1179,6 +1207,7 @@ export type PreferenceLimits = {
 	pollInterval: SecondsRange,
 	uncertainRecheckInterval: SecondsRange,
 	draftPushDelay: SecondsRange,
+	aiBudget: SecondsRange,
 };
 
 /**
@@ -1250,6 +1279,23 @@ export type Preferences_Deserialize = {
 	senderLogos?: boolean,
 	/**  Opt-in generic incoming-mail alerts while the app is running. */
 	mailNotifications?: boolean,
+	/**
+	 *  Let an on-device model read the selected conversation's newest message to suggest
+	 *  the next action. Nothing leaves the computer.
+	 */
+	aiEnabled?: boolean,
+	aiBackend?: AiBackend,
+	/**
+	 *  Where a local OpenAI-compatible server listens. Only used by that backend and
+	 *  only loopback addresses are ever contacted.
+	 */
+	aiEndpoint?: string,
+	aiModel?: string,
+	/**
+	 *  How long a request to the local endpoint may take. The operating system's model
+	 *  has its own fixed budget.
+	 */
+	aiBudgetSeconds?: number,
 	/**  Download verified official updates silently; installation always requires consent. */
 	automaticUpdateDownloads?: boolean,
 	undoWindowSeconds?: number,
@@ -1293,6 +1339,23 @@ export type Preferences_Serialize = {
 	senderLogos: boolean,
 	/**  Opt-in generic incoming-mail alerts while the app is running. */
 	mailNotifications: boolean,
+	/**
+	 *  Let an on-device model read the selected conversation's newest message to suggest
+	 *  the next action. Nothing leaves the computer.
+	 */
+	aiEnabled: boolean,
+	aiBackend: AiBackend,
+	/**
+	 *  Where a local OpenAI-compatible server listens. Only used by that backend and
+	 *  only loopback addresses are ever contacted.
+	 */
+	aiEndpoint: string,
+	aiModel: string,
+	/**
+	 *  How long a request to the local endpoint may take. The operating system's model
+	 *  has its own fixed budget.
+	 */
+	aiBudgetSeconds: number,
 	/**  Download verified official updates silently; installation always requires consent. */
 	automaticUpdateDownloads: boolean,
 	undoWindowSeconds: number,
@@ -1706,6 +1769,11 @@ export type ThreadFailure = {
 	accountId: number,
 	threadId: number,
 	error: CommandError,
+};
+
+export type ThreadIntentRequest = {
+	accountId: number,
+	threadId: number,
 };
 
 export type ThreadInviteRequest = {
