@@ -262,10 +262,22 @@ function Inbox({
   const accountSearch = useQuery({
     ...searchQuery(accountId, searchText ?? "", unreadOnly, shownSearchPages),
     enabled: searching && !merged,
+    placeholderData: () =>
+      shownSearchPages > 1
+        ? queryClient.getQueryData(
+            searchQuery(accountId, searchText ?? "", unreadOnly, shownSearchPages - 1).queryKey,
+          )
+        : undefined,
   });
   const unifiedSearch = useQuery({
     ...unifiedSearchQuery(searchText ?? "", unreadOnly, shownSearchPages),
     enabled: searching && merged,
+    placeholderData: () =>
+      shownSearchPages > 1
+        ? queryClient.getQueryData(
+            unifiedSearchQuery(searchText ?? "", unreadOnly, shownSearchPages - 1).queryKey,
+          )
+        : undefined,
   });
   const searchListing = useMemo(() => {
     if (merged) {
