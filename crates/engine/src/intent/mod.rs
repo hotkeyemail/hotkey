@@ -1,3 +1,4 @@
+mod check;
 mod clean;
 mod links;
 mod task;
@@ -9,6 +10,7 @@ use std::time::Duration;
 use hotkey_ai::{Ai, Task as _};
 use tokio::task::JoinHandle;
 
+pub use check::ModelCheck;
 pub(crate) use task::{Intent, Reading};
 
 use crate::signals::SignalKind;
