@@ -19,6 +19,7 @@ import {
   InboxIcon,
   KeyboardIcon,
   KeyIcon,
+  PaperclipIcon,
   PencilIcon,
   RefreshCwIcon,
   ReplyAllIcon,
@@ -61,6 +62,7 @@ const suggestionIcons = {
   search: SearchIcon,
   meeting: CameraIcon,
   reminder: ClockIcon,
+  attachment: PaperclipIcon,
 };
 
 const actionIcons: Record<ActionId, ComponentType<IconProps>> = {
