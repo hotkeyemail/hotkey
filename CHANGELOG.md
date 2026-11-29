@@ -6,6 +6,10 @@ Pending PR notes live in `.changes/` until the approved version bump. Declare br
 `bun run release:bump -- --breaking`; Conventional Commit subjects alone are not
 authoritative.
 
+## 0.13.0
+
+- Added Accept, Tentatively accept and Decline invitation to the command palette; the reply goes to the organizer with the usual undo.
+
 ## 0.10.0
 
 - Added an Add to calendar palette row that opens an email's calendar invitation in the default calendar app.
