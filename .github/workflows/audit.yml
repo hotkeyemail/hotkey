@@ -1,0 +1,39 @@
+name: Dependency scan
+
+on:
+  pull_request:
+    paths:
+      - .cargo/audit.toml
+      - .github/workflows/audit.yml
+      - Cargo.lock
+  push:
+    branches: [main]
+    paths:
+      - .cargo/audit.toml
+      - .github/workflows/audit.yml
+      - Cargo.lock
+  schedule:
+    - cron: "23 5 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: audit-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    name: Rust dependency advisories
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --version 0.23.0 --locked
+      - name: Scan the workspace lockfile
+        run: cargo audit

@@ -560,7 +560,10 @@ Automated checks:
   [run](https://github.com/hotkeyemail/hotkey/actions/runs/46264478337); every assertion in [smoke.sh](../infra/glyphs/smoke.sh) passed on its
   pull request merge commit `c7b1a03a`. It makes no lookup that leaves the runner, so it
   does not test BIMI or site icons, TLS or Traefik. Same triggers as above.
-- [ ] Dependencies are scanned for known vulnerabilities.
+- [ ] Dependencies are scanned for known vulnerabilities. The
+  [scan workflow](../.github/workflows/audit.yml) covers the Rust lockfile, with one
+  [ignored advisory](decisions.md#rust-dependency-scanning--2026-11-29). The image's Debian
+  packages are not scanned, and whether they count is undecided.
 
 Production, on the live deployment:
 
