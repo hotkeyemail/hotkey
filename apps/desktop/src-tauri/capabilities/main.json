@@ -49,6 +49,7 @@
     "allow-thread-signals",
     "allow-ai-status",
     "allow-analyze-thread",
+    "allow-check-ai-model",
     "allow-thread-intent",
     "allow-thread-unsubscribe",
     "allow-unsubscribe",

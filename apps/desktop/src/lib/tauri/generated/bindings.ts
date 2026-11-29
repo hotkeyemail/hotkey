@@ -94,6 +94,11 @@ export const commands = {
 	threadSignals: (request: ThreadSignalsRequest, options?: InvokeOptions) => typedError<SignalSummary[], CommandError>(__TAURI_INVOKE("thread_signals", { request }, options)),
 	aiStatus: (options?: InvokeOptions) => __TAURI_INVOKE<AiStatus>("ai_status", undefined, options),
 	analyzeThread: (request: ThreadIntentRequest, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("analyze_thread", { request }, options)),
+	/**
+	 *  Runs the mail fixtures through the configured local model. A model that passes is
+	 *  remembered and used from then on; one that fails is forgotten.
+	 */
+	checkAiModel: (options?: InvokeOptions) => typedError<ModelCheckResult, PreferencesError>(__TAURI_INVOKE("check_ai_model", undefined, options)),
 	threadIntent: (request: ThreadIntentRequest, options?: InvokeOptions) => typedError<IntentResult_Serialize, CommandError>(__TAURI_INVOKE("thread_intent", { request }, options)),
 	threadUnsubscribe: (request: UnsubscribeRequest, options?: InvokeOptions) => typedError<UnsubscribeKind | null, CommandError>(__TAURI_INVOKE("thread_unsubscribe", { request }, options)),
 	unsubscribe: (request: UnsubscribeRequest, options?: InvokeOptions) => typedError<UnsubscribeOutcome, CommandError>(__TAURI_INVOKE("unsubscribe", { request }, options)),
@@ -418,7 +423,9 @@ export type AiBackend =
 /**  A model served on this computer through an OpenAI-compatible endpoint. */
 "openAiCompatible";
 
-export type AiStatus = "off" | "ready" | "notSupported" | "notEnabled" | "notReady" | "unreachable" | "endpointInvalid";
+export type AiStatus = "off" | "ready" | "notSupported" | "notEnabled" | "notReady" | "unreachable" | "endpointInvalid" | 
+/**  A local model that has not passed the mail check yet. */
+"notChecked";
 
 export type AppInfo = {
 	/**  From the Cargo package version, the single source of the app version. */
@@ -1060,6 +1067,12 @@ export type Message_Serialize = {
 	starred: boolean,
 	/**  Every mailbox the message is in, including its folder, Starred and labels. */
 	mailboxIds: number[],
+};
+
+export type ModelCheckResult = {
+	passed: number,
+	total: number,
+	accepted: boolean,
 };
 
 /**

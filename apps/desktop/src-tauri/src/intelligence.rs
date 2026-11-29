@@ -25,11 +25,15 @@ pub enum AiStatus {
     NotReady,
     Unreachable,
     EndpointInvalid,
+    /// A local model that has not passed the mail check yet.
+    NotChecked,
 }
 
 pub struct Selection {
     pub status: AiStatus,
     pub intelligence: Option<Intelligence>,
+    pub fingerprint: Option<String>,
+    pub needs_check: bool,
 }
 
 impl Selection {
@@ -37,6 +41,8 @@ impl Selection {
         Self {
             status,
             intelligence: None,
+            fingerprint: None,
+            needs_check: false,
         }
     }
 }
@@ -50,11 +56,21 @@ fn status_of(reason: UnavailableReason) -> AiStatus {
     }
 }
 
-fn service(backend: Arc<dyn Backend>, budget: Duration, fingerprint: String) -> Selection {
+fn service(
+    backend: Arc<dyn Backend>,
+    budget: Duration,
+    fingerprint: String,
+    needs_check: bool,
+) -> Selection {
     match backend.availability() {
         Availability::Available => Selection {
             status: AiStatus::Ready,
-            intelligence: Some(Intelligence::new(Ai::new(backend, budget), fingerprint)),
+            intelligence: Some(Intelligence::new(
+                Ai::new(backend, budget),
+                fingerprint.clone(),
+            )),
+            fingerprint: Some(fingerprint),
+            needs_check,
         },
         Availability::Unavailable(reason) => Selection::unavailable(status_of(reason)),
     }
@@ -68,7 +84,12 @@ pub fn select(preferences: &Preferences) -> Selection {
         AiBackend::Auto | AiBackend::Apple => {
             let backend = AppleBackend::new();
             backend.prewarm();
-            service(Arc::new(backend), APPLE_BUDGET, "apple:system".to_owned())
+            service(
+                Arc::new(backend),
+                APPLE_BUDGET,
+                "apple:system".to_owned(),
+                false,
+            )
         }
         AiBackend::OpenAiCompatible => {
             let Ok(endpoint) = Endpoint::parse(&preferences.ai_endpoint) else {
@@ -87,20 +108,79 @@ pub fn select(preferences: &Preferences) -> Selection {
                     preferences.ai_endpoint.trim(),
                     preferences.ai_model.trim()
                 ),
+                true,
             )
         }
     }
 }
 
+/// The selection with the mail check applied: a local model is used only after the
+/// check passed for exactly this address and model.
+pub fn gated(preferences: &Preferences, verified: Option<&str>) -> Selection {
+    let selection = select(preferences);
+    if selection.needs_check && selection.fingerprint.as_deref() != verified {
+        return Selection {
+            status: AiStatus::NotChecked,
+            intelligence: None,
+            ..selection
+        };
+    }
+    selection
+}
+
 pub async fn apply(store: &PreferencesStore, engine: &Engine) {
-    let selection = select(&store.current());
+    let selection = gated(&store.current(), store.ai_verified_model().as_deref());
     let _ = engine.set_intelligence(selection.intelligence).await;
 }
 
 #[tauri::command]
 #[specta::specta]
 pub fn ai_status(store: tauri::State<'_, Arc<PreferencesStore>>) -> AiStatus {
-    select(&store.current()).status
+    gated(&store.current(), store.ai_verified_model().as_deref()).status
+}
+
+#[derive(Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelCheckResult {
+    passed: u32,
+    total: u32,
+    accepted: bool,
+}
+
+/// Runs the mail fixtures through the configured local model. A model that passes is
+/// remembered and used from then on; one that fails is forgotten.
+#[tauri::command]
+#[specta::specta]
+pub async fn check_ai_model(
+    store: tauri::State<'_, Arc<PreferencesStore>>,
+    mail: tauri::State<'_, Arc<MailRuntime>>,
+) -> Result<ModelCheckResult, crate::preference_storage::PreferencesError> {
+    let selection = select(&store.current());
+    let (Some(intelligence), true, Some(fingerprint)) = (
+        selection.intelligence,
+        selection.needs_check,
+        selection.fingerprint,
+    ) else {
+        return Ok(ModelCheckResult {
+            passed: 0,
+            total: 0,
+            accepted: false,
+        });
+    };
+    let check = intelligence.check().await;
+    let remembered = check.accepted().then_some(fingerprint);
+    let preferences = Arc::clone(store.inner());
+    let saved = remembered.clone();
+    tauri::async_runtime::spawn_blocking(move || preferences.set_ai_verified_model(saved))
+        .await
+        .map_err(|_| crate::preference_storage::PreferencesError::CommitUncertain)?
+        .map_err(crate::preference_storage::PreferencesError::from)?;
+    apply(&store, mail.engine()).await;
+    Ok(ModelCheckResult {
+        passed: check.passed,
+        total: check.total,
+        accepted: remembered.is_some(),
+    })
 }
 
 #[derive(Deserialize, Type)]
@@ -192,6 +272,35 @@ mod tests {
         let mut preferences = Preferences::default();
         edit(&mut preferences);
         select(&preferences).status
+    }
+
+    fn local() -> Preferences {
+        Preferences {
+            ai_backend: AiBackend::OpenAiCompatible,
+            ai_endpoint: "http://127.0.0.1:11434".into(),
+            ai_model: "deepseek-r1".into(),
+            ..Preferences::default()
+        }
+    }
+
+    #[test]
+    fn a_local_model_waits_for_the_mail_check() {
+        let preferences = local();
+        let fingerprint = select(&preferences).fingerprint.expect("ready");
+        assert_eq!(gated(&preferences, None).status, AiStatus::NotChecked);
+        assert!(gated(&preferences, None).intelligence.is_none());
+        assert_eq!(
+            gated(&preferences, Some("openai:http://other:1:m")).status,
+            AiStatus::NotChecked
+        );
+        let passed = gated(&preferences, Some(&fingerprint));
+        assert_eq!(passed.status, AiStatus::Ready);
+        assert!(passed.intelligence.is_some());
+    }
+
+    #[test]
+    fn the_system_model_needs_no_check() {
+        assert!(!gated(&Preferences::default(), None).needs_check);
     }
 
     #[test]

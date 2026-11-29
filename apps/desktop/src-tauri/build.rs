@@ -57,6 +57,7 @@ fn main() {
             "thread_signals",
             "ai_status",
             "analyze_thread",
+            "check_ai_model",
             "thread_intent",
             "thread_unsubscribe",
             "unsubscribe",
