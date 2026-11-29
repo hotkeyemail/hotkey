@@ -19,3 +19,8 @@ See the [decision](../docs/decisions.md#user-editable-config-files--2026-11-20).
 `window-chrome/` is a small platform adapter, not part of the engine: it is the
 workspace's only unsafe code (three AppKit calls: hiding the macOS window buttons, resizing a window around its center in one step, and setting its opacity)
 behind safe functions, and depends on Tauri.
+
+`ai/` (package `hotkey-ai`) is the backend-neutral on-device model contract: typed tasks
+with validated output, time budgets, cancellation by drop and a scripted fake backend. It
+knows nothing about mail or any one model and forbids unsafe code; each backend is a separate
+crate. See the [AI design](../docs/ai/README.md).
