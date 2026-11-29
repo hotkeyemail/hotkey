@@ -16,7 +16,7 @@ Prefer the environment for GLYPHS_OPS_TOKEN: flags are visible to other users.
   --max-connections, --fetch-connect-secs, --fetch-total-secs, --dns-timeout-secs,
   --dns-servers
 
-See docs/glyphs-design.md for the meaning and defaults of each setting.
+See docs/services/glyphs.md for the meaning and defaults of each setting.
 ";
 
 /// Maps `--some-flag value` and `--some-flag=value` to `GLYPHS_SOME_FLAG`.
