@@ -355,6 +355,7 @@ fn a_link_after_an_opening_bracket_or_quote_is_still_a_meeting_link() {
         "(https://meet.google.com/abc-defg-hij)",
         "<https://meet.google.com/abc-defg-hij>",
         "\"https://meet.google.com/abc-defg-hij\"",
+        "'https://meet.google.com/abc-defg-hij'",
     ] {
         assert_eq!(
             meetings(text),
@@ -362,4 +363,10 @@ fn a_link_after_an_opening_bracket_or_quote_is_still_a_meeting_link() {
             "{text}"
         );
     }
+}
+
+#[test]
+fn many_candidates_without_whitespace_are_not_meeting_links_and_cost_little() {
+    let body = "xhttps://zoom.us/j/81234567890)".repeat(2_000);
+    assert!(meetings(&body).is_empty());
 }

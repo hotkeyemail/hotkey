@@ -4,7 +4,7 @@ const MAX_LINK_BYTES: usize = 2048;
 const CONFIDENCE: u8 = 90;
 const SCHEME: &str = "https://";
 const LINK_END: [char; 8] = ['<', '>', '"', '\'', ')', ']', '}', '\\'];
-const LEADING_PUNCTUATION: [char; 5] = ['(', '<', '[', '{', '"'];
+const LEADING_PUNCTUATION: [char; 6] = ['(', '<', '[', '{', '"', '\''];
 const TRAILING_PUNCTUATION: [char; 6] = ['.', ',', ';', ':', '!', '?'];
 
 #[derive(Clone, Copy)]
@@ -58,12 +58,11 @@ pub(super) fn meeting_links(text: &str) -> Vec<Signal> {
 }
 
 fn starts_its_word(text: &str, start: usize) -> bool {
-    let before = &text[..start];
-    let word = before.rfind(char::is_whitespace).map_or(before, |gap| {
-        &before[gap + before[gap..].chars().next().map_or(1, char::len_utf8)..]
-    });
-    word.chars()
-        .all(|character| LEADING_PUNCTUATION.contains(&character))
+    text[..start]
+        .chars()
+        .rev()
+        .find(|character| !LEADING_PUNCTUATION.contains(character))
+        .is_none_or(char::is_whitespace)
 }
 
 fn link_end(text: &str, start: usize) -> usize {
