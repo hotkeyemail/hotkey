@@ -1,6 +1,7 @@
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import { describeCommandError } from "../error";
 import { mailKeys } from "../mail";
+import type { PaletteSuggestion } from "../shortcuts/palette";
 import { type AttachmentSummary, commands } from "../tauri/generated/bindings";
 import { readCommand } from "../tauri/result";
 
@@ -99,4 +100,39 @@ export function attachmentStateLabel(attachment: AttachmentSummary): string {
     return "Downloaded";
   }
   return attachment.availableOffline ? "Available offline" : "Not downloaded";
+}
+
+const MAX_ATTACHMENT_SUGGESTIONS = 4;
+const ATTACHMENT_SUGGESTION_CONFIDENCE = 10;
+
+export type AttachmentSuggestion = PaletteSuggestion & {
+  attachmentId: string;
+  fileName: string;
+  action: "open" | "download";
+};
+
+export function attachmentSuggestions(
+  attachments: readonly AttachmentSummary[] | undefined,
+): AttachmentSuggestion[] {
+  return (attachments ?? [])
+    .filter((attachment) => !attachment.inline)
+    .slice(0, MAX_ATTACHMENT_SUGGESTIONS)
+    .flatMap((attachment) => {
+      const evidence = `${formatBytes(attachment.size)} · ${attachmentStateLabel(attachment)}`;
+      const keywords = ["attachment", "file", attachment.fileName, attachment.contentType];
+      const row = (action: "open" | "download", verb: string): AttachmentSuggestion => ({
+        id: `attachment-${action}:${attachment.id}`,
+        title: `${verb} ${attachment.fileName}`,
+        evidence,
+        icon: "attachment",
+        confidence: ATTACHMENT_SUGGESTION_CONFIDENCE,
+        keywords: [...keywords, verb.toLowerCase()],
+        attachmentId: attachment.id,
+        fileName: attachment.fileName,
+        action,
+      });
+      return attachment.downloaded
+        ? [row("open", "Open")]
+        : [row("open", "Open"), row("download", "Download")];
+    });
 }

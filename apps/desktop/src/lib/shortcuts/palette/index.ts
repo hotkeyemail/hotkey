@@ -118,7 +118,8 @@ export type PaletteSuggestion = {
     | "calendar"
     | "search"
     | "meeting"
-    | "reminder";
+    | "reminder"
+    | "attachment";
   confidence: number;
   keywords: readonly string[];
 };

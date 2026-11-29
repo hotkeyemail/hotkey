@@ -11,6 +11,7 @@ import {
   useState,
 } from "react";
 import { resolveScope } from "../../lib/account-scope";
+import { type AttachmentSuggestion, attachmentSuggestions } from "../../lib/attachments";
 import {
   calendarSuggestion,
   openInvite,
@@ -97,9 +98,11 @@ import { ResizeHandle } from "../shell/resize-handle";
 import { useShortcutActions } from "../shortcuts/hooks/use-shortcut-actions";
 import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
 import { senderSearchSuggestion } from "./helpers/sender-search";
+import { useAttachmentActions } from "./hooks/use-attachment-actions";
 import { useConversationList } from "./hooks/use-conversation-list";
 import { useLastChange } from "./hooks/use-last-change";
 import { useMarkReadOnOpen } from "./hooks/use-mark-read-on-open";
+import { useMessageAttachments } from "./hooks/use-message-attachments";
 import { useOrganizeMessage } from "./hooks/use-organize-message";
 import { useOrganizeThread } from "./hooks/use-organize-thread";
 import { useOrganizeThreads } from "./hooks/use-organize-threads";
@@ -463,6 +466,16 @@ function Inbox({
       ? []
       : dateSuggestions(selectedSignals.data, new Date(Number(message.receivedAt)), new Date());
   const { suggestionStore } = shortcuts;
+  const selectedAttachments = useMessageAttachments(
+    selected?.accountId ?? 0,
+    selected?.message.id ?? 0,
+    selected?.message.bodyComplete === true && !multiple,
+  );
+  const attachmentActions = useAttachmentActions();
+  const attachmentActionsRef = useRef(attachmentActions);
+  useLayoutEffect(() => {
+    attachmentActionsRef.current = attachmentActions;
+  });
   const oneSelected = selected !== undefined && !multiple && (!selecting || targets.length === 1);
   const unsubscribeOffer = useQuery({
     ...threadUnsubscribeQuery(selected?.accountId ?? 0, selected?.message.threadId ?? 0),
@@ -479,6 +492,10 @@ function Inbox({
   const inviteRow = useMemo(
     () => (oneSelected ? calendarSuggestion(selectedInvite.data) : undefined),
     [oneSelected, selectedInvite.data],
+  );
+  const attachmentRows = useMemo(
+    () => (oneSelected ? attachmentSuggestions(selectedAttachments.data) : []),
+    [oneSelected, selectedAttachments.data],
   );
   const rsvpRows = useMemo(
     () => (oneSelected ? rsvpSuggestions(selectedInvite.data) : []),
@@ -1145,6 +1162,12 @@ function Inbox({
               },
             }))
           : []),
+        ...(selected
+          ? attachmentRows.map((row) => ({
+              ...row,
+              run: () => runAttachment(attachmentActionsRef.current, selected.accountId, row),
+            }))
+          : []),
         ...(senderSearch
           ? [
               {
@@ -1168,6 +1191,7 @@ function Inbox({
       answerInvitation,
       senderSearch,
       searchFor,
+      attachmentRows,
       detectedDates,
       remindUnavailable,
       subject,
@@ -1338,6 +1362,24 @@ async function runUnsubscribe(accountId: number, threadId: number): Promise<stri
       });
     }
     return result.notice;
+  } catch (error) {
+    return describeError(error);
+  }
+}
+
+async function runAttachment(
+  actions: ReturnType<typeof useAttachmentActions>,
+  accountId: number,
+  row: AttachmentSuggestion,
+): Promise<string> {
+  const request = { accountId, attachmentId: row.attachmentId };
+  try {
+    if (row.action === "open") {
+      await actions.open.mutateAsync(request);
+      return "";
+    }
+    await actions.download.mutateAsync(request);
+    return `Downloaded ${row.fileName}`;
   } catch (error) {
     return describeError(error);
   }

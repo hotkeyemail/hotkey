@@ -15,6 +15,7 @@ mock.module("@tauri-apps/api/core", () => ({
 }));
 const {
   attachmentStateLabel,
+  attachmentSuggestions,
   draftAttachmentsQuery,
   FileTooLargeError,
   formatBytes,
@@ -90,4 +91,36 @@ test("a draft that is not stored has no attachments and asks Rust nothing", asyn
   const queryClient = new QueryClient();
   expect(await queryClient.fetchQuery(draftAttachmentsQuery(3, null))).toEqual([]);
   expect(calls).toEqual([]);
+});
+
+test("an attachment not yet on this device is offered to open or download", () => {
+  const suggestions = attachmentSuggestions([attachment]);
+
+  expect(suggestions.map((suggestion) => suggestion.title)).toEqual([
+    "Open plan.pdf",
+    "Download plan.pdf",
+  ]);
+  expect(suggestions[0]).toMatchObject({
+    id: "attachment-open:7",
+    evidence: "1.2 KB · Not downloaded",
+    icon: "attachment",
+    attachmentId: "7",
+    action: "open",
+  });
+  expect(suggestions[1]?.action).toBe("download");
+});
+
+test("a downloaded attachment is offered only to open", () => {
+  const suggestions = attachmentSuggestions([{ ...attachment, downloaded: true }]);
+
+  expect(suggestions.map((suggestion) => suggestion.action)).toEqual(["open"]);
+});
+
+test("embedded images are not offered and at most four attachments are", () => {
+  const files = ["a", "b", "c", "d", "e"].map((id) => ({ ...attachment, id, downloaded: true }));
+  const embedded = { ...attachment, id: "logo", inline: true };
+
+  expect(attachmentSuggestions([embedded, ...files])).toHaveLength(4);
+  expect(attachmentSuggestions([embedded])).toEqual([]);
+  expect(attachmentSuggestions(undefined)).toEqual([]);
 });
