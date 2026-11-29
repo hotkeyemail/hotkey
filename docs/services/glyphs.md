@@ -129,6 +129,10 @@ mistake cannot load a font, a file or a URL; the output size is fixed so renderi
 cost is bounded. Rasterization runs on a blocking thread under the global
 outbound-work limit.
 
+*Revised 2026-11-29.* Any `stroke-dasharray` other than `none` rejects the file. Each
+finely dashed long line costs about 0.3 s to render, hundreds fit under the size cap and
+a render cannot be cancelled. The domain falls through to the site icon.
+
 ### Site icon
 
 *Revised 2026-11-22.* The step runs only when the requested domain publishes an enforcing
@@ -144,7 +148,7 @@ On the registrable domain:
    fails. Read the first 256 KiB (a longer page is cut, not refused) and tokenize it for `<link rel>` values containing
    `icon` (`icon`, `shortcut icon`, `apple-touch-icon`, `apple-touch-icon-precomposed`)
    and a `<base href>`. Resolve each `href` against the final page URL.
-2. Order candidates by declared `sizes` (largest first; `apple-touch-icon` assumed
+2. Skip any link or base longer than 2,048 bytes. Order candidates by declared `sizes` (largest first; `apple-touch-icon` assumed
    180), then add `/apple-touch-icon.png` and `/favicon.ico` when the page did not.
    Try at most four candidates, each through the same safe fetcher with a 1 MiB cap.
 3. Decode with the image codec (PNG, ICO, JPEG, WebP). **SVG site icons are
@@ -217,12 +221,14 @@ The server fetches from attacker-chosen domains. Every fetch, including BIMI log
 page loads, icon candidates and each redirect, passes the same policy:
 
 - Only `http` and `https` on ports 80 and 443; hosts must be DNS names, never IP
-  literals; no userinfo.
+  literals; no userinfo. Names are queried as fully qualified, so a resolver search
+  suffix never applies.
 - The server resolves the name itself and rejects every address in a non-global
   range (loopback, private, link-local, CGNAT, multicast, documentation, benchmarking,
   IPv4-mapped and 6to4 forms of these, and the cloud metadata addresses) before
-  connecting, then connects to the validated address. A hostname that resolves to a
-  mix is rejected if any address is not global.
+  connecting, then connects to the validated address. Native IPv6 must also be global
+  unicast (`2000::/3`). A hostname that resolves to a mix is rejected if any address is
+  not global.
 - At most three redirects. Each is followed manually and re-validated from scratch,
   with no downgrade to other schemes. The client does not honor proxy environment
   variables.
@@ -232,11 +238,51 @@ page loads, icon candidates and each redirect, passes the same policy:
   `native-tls`, selected explicitly.
 - Decoded images are capped by pixel count before allocation; output is always
   re-encoded.
-- Global and per-domain concurrency limits on outbound work and rasterization. Excess
-  work is refused with `503`, not queued without bound.
+- At most 32 upstream lookups run at once, and at most 8 for one registrable domain.
+  Excess lookups are refused with `503`. Image decoding, SVG rendering and HTML parsing
+  run off the async threads, two at a time; only admitted lookups wait for them.
 - No cookies; an identifying User-Agent such as `HotkeyGlyphs/<version> (+<contact URL>)`
   with the operator's configurable contact URL; no `robots.txt` check, which matches
   how favicon and logo fetchers behave and costs a domain at most one lookup a week.
+
+### Hostile input review
+
+Reviewed on 2026-11-29 from the source of this crate, `ureq`, `image` and
+`hickory-resolver`, with probes on Linux x86_64 and Rust 1.100.0 in a release build.
+
+**Internal networks.** Every hop passes the same URL and address checks. The name is
+resolved once per hop, one non-global answer rejects the hop, and `ureq` connects only to
+the validated addresses, with no proxy, redirect following or connection reuse. A name
+that answers differently on a later hop is checked again, so rebinding cannot swap in a
+private address.
+
+| Serious finding at `9a6c4b7c` | Measured | After the fix |
+| --- | --- | --- |
+| A color profile in a PNG inside an icon skipped the decode limit | a 612 KB file reached 623 MB | the limit applies |
+| A long `<base href>` was copied into every candidate, on an async thread | one 230 KB page: 60 s, 537 MB | 5 ms |
+| Dashed strokes in a BIMI logo | 100 paths in 6 KB: 30 s | refused |
+| 32 decodes could run at once, about 200 MB each | over the 1 GB limit by calculation | 2 at once: 397 MB with two 16-bit 4000×4000 images |
+| No per-domain lookup limit | by review: one slow domain could hold all 32 | at most 8 |
+
+Smaller fixes: IPv6 outside `2000::/3` (such as `5f00::/16`) is refused, DNS names are
+fully qualified, and a second proxy header line can no longer be overridden by the
+client's first one. Slow headers and bodies end at the total timeout. Oversized, truncated
+and corrupted inputs are covered by [hostile.rs](../../infra/glyphs/tests/hostile.rs),
+[decode_memory.rs](../../infra/glyphs/tests/decode_memory.rs),
+[transport.rs](../../infra/glyphs/tests/transport.rs) and the module tests. Of the other
+shapes tried, the slowest SVG took 0.4 s and a page with 39,000 attributes took 0.75 s.
+
+**Limitations.**
+
+- The corrupted inputs are a fixed set, not fuzzing. A fuzzer needs approval.
+- A public address is allowed even when it is this server's own or belongs to a host that
+  trusts it. Firewall rules must not treat the server's address as trusted.
+- A NAT64 gateway with a network-specific prefix would not be recognized.
+- Four slow registrable domains can still fill all 32 lookups. Cached answers keep working.
+- The public listener has no per-client connection limit; the proxy must provide one.
+- Two caches of up to 256 MiB each plus two worst-case renders come close to the 1 GB
+  limit. The load and endurance tests must measure this.
+- The fully qualified DNS names are tested as a function, not against a real resolver.
 
 ## Client wall and rate limit
 
