@@ -111,6 +111,9 @@ fn take<'a>(data: &mut &'a [u8], length: usize) -> Option<&'a [u8]> {
 
 fn field<'a>(data: &mut &'a [u8]) -> Option<(u64, Value<'a>)> {
     let key = varint(data)?;
+    if key >> 3 == 0 {
+        return None;
+    }
     let value = match key & 7 {
         0 => Value::Varint(varint(data)?),
         1 => take(data, 8).map(|_| Value::Fixed)?,
@@ -387,6 +390,9 @@ mod tests {
             b"\x0a\x05\x08",
             b"\x0a\x02\x08\x80",
             b"\x0b",
+            b"\x00\x00",
+            b"\x02\x00",
+            b"\x0a\x02\x00\x00",
             b"\x08\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\x01",
             b"<html>",
         ] {
