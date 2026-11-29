@@ -25,6 +25,7 @@ docker inspect --format '{{.RestartCount}} {{.State.OOMKilled}} {{.State.Health.
 docker logs --tail 50 <container>
 ```
 
+If `GLYPHS_OPS_HOST_PORT` is set, replace the second `8081` in the tunnel with its value.
 The first command expects `404`, which needs no outbound lookup. Run `curl` against port
 8081 from a second terminal while the tunnel is open. Read `build.commit` and
 `uptime_seconds` in the metrics before changing anything, because a restart erases them.

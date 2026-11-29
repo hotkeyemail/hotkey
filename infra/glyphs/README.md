@@ -119,7 +119,8 @@ behind Dokploy's Traefik, with DNS pointing straight at the server.
    inherits the workspace manifest.
 3. Set `GLYPHS_OPS_TOKEN` in the service's environment, for example from
    `openssl rand -hex 32`. Deployment fails without it. `GLYPHS_CONTACT_URL`,
-   `GLYPHS_DNS_SERVERS` and `GLYPHS_OPS_HOST_PORT` (default 8081) are optional.
+   `GLYPHS_DNS_SERVERS`, `GLYPHS_RATE_PER_MINUTE`, `GLYPHS_MAX_CONCURRENT_LOOKUPS` and
+   `GLYPHS_OPS_HOST_PORT` (default 8081) are optional. Compose forwards no other setting.
 4. Enable Isolated Deployments, so other applications on the server cannot reach the public
    listener directly and spoof the client address.
 5. Add the domain to the `glyphs` service with container port `8080`, HTTPS and a Let's
@@ -169,7 +170,8 @@ not say whether its error messages include request paths or client addresses. On
 canary check can show that. If an error line holds either, do not open public traffic.
 
 The ops listener is published only on the server's loopback interface. Reach the dashboard
-through an SSH tunnel, open `http://127.0.0.1:8081/` and enter the token:
+through an SSH tunnel, open `http://127.0.0.1:8081/` and enter the token. If
+`GLYPHS_OPS_HOST_PORT` is set, replace the second `8081` with its value:
 
 ```sh
 ssh -L 8081:127.0.0.1:8081 user@server
