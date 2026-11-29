@@ -559,7 +559,7 @@ Hostile input:
 
 - [x] Review protection against requests to internal networks, including redirects and DNS
   rebinding. Evidence: the [review and its limitations](services/glyphs.md#hostile-input-review)
-  and the tests in [fetch.rs](../infra/glyphs/src/fetch.rs) at `f74d4e18`;
+  and the tests in [fetch.rs](../infra/glyphs/src/fetch.rs) at `fb32e727`;
   `cargo test -p hotkey-glyphs --locked` passed on Linux x86_64 with Rust 1.100.0. Not
   checked on the live deployment.
 - [x] Test oversized and malformed images, SVG and HTML, and very slow sites. Fix serious
