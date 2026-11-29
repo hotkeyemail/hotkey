@@ -24,3 +24,7 @@ behind safe functions, and depends on Tauri.
 with validated output, time budgets, cancellation by drop and a scripted fake backend. It
 knows nothing about mail or any one model and forbids unsafe code; each backend is a separate
 crate. See the [AI design](../docs/ai/README.md).
+
+`ai-openai-compat/` (package `hotkey-ai-openai-compat`) is the first `hotkey-ai` backend: a
+loopback-only OpenAI-compatible chat endpoint (Ollama, LM Studio, llama.cpp server) over
+`ureq`, with no redirects or proxies. See the [provider notes](../docs/ai/openai-compat.md).
