@@ -97,6 +97,21 @@ pub fn compose_with_attachments(
     message: &Composition<'_>,
     attachments: &[ComposedAttachment<'_>],
 ) -> Vec<u8> {
+    compose_parts(message, attachments, None)
+}
+
+/// Like [`compose`], with the text body and `calendar` (an iCalendar reply, RFC 6047) as
+/// alternatives, so a calendar application answers it and a mail reader shows the text.
+#[must_use]
+pub fn compose_calendar_reply(message: &Composition<'_>, calendar: &str) -> Vec<u8> {
+    compose_parts(message, &[], Some(calendar))
+}
+
+fn compose_parts(
+    message: &Composition<'_>,
+    attachments: &[ComposedAttachment<'_>],
+    calendar: Option<&str>,
+) -> Vec<u8> {
     let mut output = String::with_capacity(1024 + message.text.len() * 3 / 2);
     write_header(&mut output, "Date", &[format_date(message.date)]);
     write_header(
@@ -136,6 +151,10 @@ pub fn compose_with_attachments(
     }
 
     output.push_str("MIME-Version: 1.0\r\n");
+    if let Some(calendar) = calendar {
+        write_calendar_body(&mut output, message, calendar);
+        return output.into_bytes();
+    }
     if attachments.is_empty() {
         write_body(&mut output, message);
         return output.into_bytes();
@@ -153,6 +172,18 @@ pub fn compose_with_attachments(
     }
     output.push_str(&format!("--{boundary}--\r\n"));
     output.into_bytes()
+}
+
+fn write_calendar_body(output: &mut String, message: &Composition<'_>, calendar: &str) {
+    let boundary = new_boundary();
+    output.push_str(&format!(
+        "Content-Type: multipart/alternative; boundary=\"{boundary}\"\r\n\r\n"
+    ));
+    output.push_str(&format!("--{boundary}\r\n"));
+    write_text_part(output, "plain", message.text);
+    output.push_str(&format!("--{boundary}\r\n"));
+    write_text_part(output, "calendar; method=REPLY", calendar);
+    output.push_str(&format!("--{boundary}--\r\n"));
 }
 
 fn write_body(output: &mut String, message: &Composition<'_>) {
@@ -571,6 +602,19 @@ fn format_date(milliseconds_since_epoch: i64) -> String {
     let minute = second_of_day % 3600 / 60;
     let second = second_of_day % 60;
     format!("{weekday}, {day:02} {month_name} {year:04} {hour:02}:{minute:02}:{second:02} +0000")
+}
+
+/// A UTC instant as an iCalendar date-time (`20261203T150000Z`).
+pub(crate) fn ical_utc(milliseconds_since_epoch: i64) -> String {
+    let seconds_since_epoch = milliseconds_since_epoch.div_euclid(1000);
+    let (year, month, day) = civil_from_days(seconds_since_epoch.div_euclid(86_400));
+    let second_of_day = seconds_since_epoch.rem_euclid(86_400);
+    format!(
+        "{year:04}{month:02}{day:02}T{:02}{:02}{:02}Z",
+        second_of_day / 3600,
+        second_of_day % 3600 / 60,
+        second_of_day % 60
+    )
 }
 
 /// The proleptic Gregorian (year, month 1..=12, day 1..=31) of a day count since
@@ -1351,5 +1395,11 @@ mod tests {
             // Base64 hides the literal bytes, so they never collide with the boundary.
             assert!(!String::from_utf8_lossy(&first).contains("in the content"));
         }
+    }
+
+    #[test]
+    fn an_instant_is_written_as_an_icalendar_utc_time() {
+        assert_eq!(super::ical_utc(1_796_310_000_000), "20261203T150000Z");
+        assert_eq!(super::ical_utc(0), "19700101T000000Z");
     }
 }

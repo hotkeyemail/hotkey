@@ -163,6 +163,7 @@ sets the rules; this is the delivery order. Each step leaves the app working.
   - [x] Unsubscribe row in the palette: one-click, mailto through the send path with undo, or the page.
 - [ ] **F. RSVP** (sends mail; after Add to calendar).
   - [x] Reply facts: the engine records the organizer, UID, sequence and invited addresses, and `can_reply`.
+  - [x] Engine `rsvp`: queues the calendar reply through the outbox.
 - [ ] **On-device model bridge:** [dependency proposal](archive/dependency-records.md#on-device-extraction--proposal)
   awaiting approval; Swift package,
   safe wrapper, stub build and platform checks.

@@ -164,6 +164,8 @@ struct Origin {
     threading: DraftThreading,
     /// The stored draft this was made from, which leaves the drafts as it is queued.
     source: Option<DraftVersion>,
+    /// An iCalendar reply sent beside the text.
+    calendar: Option<String>,
 }
 
 struct ProviderCopy {
@@ -207,6 +209,16 @@ impl Engine {
         draft: &Draft,
         undo_window: Duration,
     ) -> Result<OutgoingEntry, Error> {
+        self.send_with(account, draft, None, undo_window).await
+    }
+
+    pub(crate) async fn send_with(
+        &self,
+        account: AccountId,
+        draft: &Draft,
+        calendar: Option<&str>,
+        undo_window: Duration,
+    ) -> Result<OutgoingEntry, Error> {
         let open = self.find_account(account)?;
         let store = open.store_or_unavailable()?;
         let from = sender_address(open.account.address.as_deref())?;
@@ -216,6 +228,7 @@ impl Engine {
             provider_copy: None,
             threading: self.threading_for(&store, draft.in_reply_to).await?,
             source: None,
+            calendar: calendar.map(str::to_owned),
         };
         self.queue_message(account, &store, &from, draft, origin, undo_window)
             .await
@@ -254,6 +267,7 @@ impl Engine {
                 draft_id: record.draft_id,
                 version: record.version,
             }),
+            calendar: None,
         };
         let draft = Draft::from_stored(record.draft);
         self.queue_message(account, &store, &from, &draft, origin, undo_window)
@@ -294,22 +308,23 @@ impl Engine {
         let composed: Vec<mime::ComposedAttachment<'_>> =
             loaded.iter().map(|file| file.composed()).collect();
         let stored = draft.stored()?;
-        let raw = mime::compose_with_attachments(
-            &Composition {
-                from,
-                to: &recipients.to,
-                cc: &recipients.cc,
-                bcc: &recipients.bcc,
-                subject: &draft.subject,
-                text: &draft.body,
-                html: stored.body_html_v1.as_deref(),
-                message_id: &rfc_message_id,
-                in_reply_to: origin.threading.in_reply_to_id.as_deref(),
-                references: &references,
-                date: now,
-            },
-            &composed,
-        );
+        let composition = Composition {
+            from,
+            to: &recipients.to,
+            cc: &recipients.cc,
+            bcc: &recipients.bcc,
+            subject: &draft.subject,
+            text: &draft.body,
+            html: stored.body_html_v1.as_deref(),
+            message_id: &rfc_message_id,
+            in_reply_to: origin.threading.in_reply_to_id.as_deref(),
+            references: &references,
+            date: now,
+        };
+        let raw = match origin.calendar.as_deref() {
+            Some(calendar) => mime::compose_calendar_reply(&composition, calendar),
+            None => mime::compose_with_attachments(&composition, &composed),
+        };
         let copy = origin.provider_copy.as_ref();
         let queued = store
             .queue_outgoing(&QueuedMessage {

@@ -45,7 +45,7 @@ pub use attachments::{
     DraftAttachmentId, EvictionReport, MAX_ATTACHMENT_BYTES, MAX_DRAFT_ATTACHMENT_BYTES,
     MAX_DRAFT_ATTACHMENT_COUNT, MAX_DRAFT_ATTACHMENTS_TOTAL_BYTES, SweepSummary,
 };
-pub use calendar::ThreadInvite;
+pub use calendar::{RsvpResponse, ThreadInvite};
 pub use conversations::{Conversation, ConversationPage, ConversationScope, MailboxUnreadCount};
 pub use drafts::{DraftEntry, DraftId};
 pub use incoming_alerts::{IncomingAlert, IncomingAlerts};

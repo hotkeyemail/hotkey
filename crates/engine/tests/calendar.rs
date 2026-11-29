@@ -1,12 +1,13 @@
 mod common;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use common::fake_provider::{FakeProvider, Shape};
 use common::{TestEngine, TestResult, profile};
 use hotkey_engine::mime::InviteTime;
 use hotkey_engine::provider::MailProvider;
-use hotkey_engine::{AccountId, Engine, PageRequest, SyncSettings, ThreadId};
+use hotkey_engine::{AccountId, Engine, Error, PageRequest, RsvpResponse, SyncSettings, ThreadId};
 
 const ACCOUNT: AccountId = AccountId(1);
 
@@ -25,9 +26,12 @@ fn mail(method: &str, attendee: &str) -> Vec<u8> {
     .into_bytes()
 }
 
-async fn synced(raw: Vec<u8>) -> Result<(TestEngine, ThreadId), Box<dyn std::error::Error>> {
+async fn synced(
+    raw: Vec<u8>,
+) -> Result<(TestEngine, ThreadId, Arc<FakeProvider>), Box<dyn std::error::Error>> {
     let test = TestEngine::new();
     let provider = Arc::new(FakeProvider::new(Shape::Labels));
+    provider.enable_sending();
     provider.deliver("invite", "Invitation: Team sync", 10);
     provider.set_raw("invite", raw);
     test.engine
@@ -43,12 +47,12 @@ async fn synced(raw: Vec<u8>) -> Result<(TestEngine, ThreadId), Box<dyn std::err
         .messages[0]
         .id;
     let thread = test.engine.message(ACCOUNT, id).await?.thread_id;
-    Ok((test, thread))
+    Ok((test, thread, provider))
 }
 
 #[tokio::test]
 async fn an_invitation_part_is_recorded_with_the_attachment_that_opens_it() -> TestResult {
-    let (test, thread) = synced(mail("REQUEST", "ATTENDEE:mailto:Me@Example.test\r\n")).await?;
+    let (test, thread, _) = synced(mail("REQUEST", "ATTENDEE:mailto:Me@Example.test\r\n")).await?;
     let invite = test
         .engine
         .thread_invite(ACCOUNT, thread)
@@ -92,10 +96,10 @@ async fn an_invitation_part_is_recorded_with_the_attachment_that_opens_it() -> T
 
 #[tokio::test]
 async fn a_cancellation_and_a_message_without_an_invitation_offer_none() -> TestResult {
-    let (test, thread) = synced(mail("CANCEL", "")).await?;
+    let (test, thread, _) = synced(mail("CANCEL", "")).await?;
     assert_eq!(test.engine.thread_invite(ACCOUNT, thread).await?, None);
 
-    let (test, thread) =
+    let (test, thread, _) =
         synced(b"From: a@example.test\r\nSubject: Hello\r\n\r\nNo invitation here.\r\n".to_vec())
             .await?;
     assert_eq!(test.engine.thread_invite(ACCOUNT, thread).await?, None);
@@ -108,7 +112,8 @@ async fn a_cancellation_and_a_message_without_an_invitation_offer_none() -> Test
 
 #[tokio::test]
 async fn a_reply_is_offered_only_to_an_invited_address() -> TestResult {
-    let (test, thread) = synced(mail("REQUEST", "ATTENDEE:mailto:other@example.test\r\n")).await?;
+    let (test, thread, _) =
+        synced(mail("REQUEST", "ATTENDEE:mailto:other@example.test\r\n")).await?;
     let invite = test
         .engine
         .thread_invite(ACCOUNT, thread)
@@ -116,12 +121,51 @@ async fn a_reply_is_offered_only_to_an_invited_address() -> TestResult {
         .expect("an invitation");
     assert!(!invite.can_reply);
 
-    let (test, thread) = synced(mail("PUBLISH", "ATTENDEE:mailto:me@example.test\r\n")).await?;
+    let (test, thread, _) = synced(mail("PUBLISH", "ATTENDEE:mailto:me@example.test\r\n")).await?;
     let invite = test
         .engine
         .thread_invite(ACCOUNT, thread)
         .await?
         .expect("an invitation");
     assert!(!invite.can_reply);
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_answer_is_queued_to_the_organizer_as_a_calendar_reply() -> TestResult {
+    let (test, thread, provider) =
+        synced(mail("REQUEST", "ATTENDEE:mailto:me@example.test\r\n")).await?;
+    let queued = test
+        .engine
+        .rsvp(ACCOUNT, thread, RsvpResponse::Accept, Duration::ZERO)
+        .await?;
+    assert_eq!(queued.subject, "Accepted: Team sync");
+    assert_eq!(queued.recipients, "host@example.test");
+
+    test.engine
+        .synchronize_once(ACCOUNT, &provider, SyncSettings::default())
+        .await?;
+    let sent = provider.send_attempts();
+    assert_eq!(sent.len(), 1);
+    let raw = String::from_utf8_lossy(&sent[0]);
+    assert!(raw.contains("multipart/alternative"));
+    assert!(raw.contains("text/calendar; method=REPLY"));
+    assert!(raw.contains("UID:u-1@example.test"));
+    assert!(raw.contains("PARTSTAT=3DACCEPTED:mailto:me@example.test"));
+    assert!(raw.contains("ORGANIZER:mailto:host@example.test"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_invitation_that_cannot_be_answered_queues_nothing() -> TestResult {
+    let (test, thread, provider) =
+        synced(mail("REQUEST", "ATTENDEE:mailto:other@example.test\r\n")).await?;
+    let refused = test
+        .engine
+        .rsvp(ACCOUNT, thread, RsvpResponse::Decline, Duration::ZERO)
+        .await;
+    assert!(matches!(refused, Err(Error::OperationUnavailable)));
+    assert!(test.engine.outgoing(ACCOUNT).await?.is_empty());
+    assert!(provider.send_attempts().is_empty());
     Ok(())
 }
