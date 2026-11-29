@@ -6,6 +6,10 @@ Pending PR notes live in `.changes/` until the approved version bump. Declare br
 `bun run release:bump -- --breaking`; Conventional Commit subjects alone are not
 authoritative.
 
+## 0.14.0
+
+- Search all mail from the sender of the selected message from the command palette.
+
 ## 0.13.0
 
 - Added Accept, Tentatively accept and Decline invitation to the command palette; the reply goes to the organizer with the usual undo.
