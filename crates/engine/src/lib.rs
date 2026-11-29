@@ -17,6 +17,7 @@ mod file_store;
 mod folders;
 mod html;
 mod incoming_alerts;
+mod intent;
 mod mailbox;
 pub mod mime;
 pub mod notification;
@@ -49,6 +50,7 @@ pub use calendar::{RsvpResponse, ThreadInvite};
 pub use conversations::{Conversation, ConversationPage, ConversationScope, MailboxUnreadCount};
 pub use drafts::{DraftEntry, DraftId};
 pub use incoming_alerts::{IncomingAlert, IncomingAlerts};
+pub use intent::{Intelligence, IntentAction, ThreadIntent};
 pub use mailbox::{Category, Mailbox, MailboxId, MailboxKind, NewMailbox, Role, StarColor};
 pub use notification::ChannelMode;
 pub use organize::{Change, Command, Folder, MessageState, Outcome};
@@ -317,6 +319,8 @@ pub struct Engine {
     workers: tokio::sync::Mutex<BTreeMap<AccountId, sync::Worker>>,
     /// Each open account's stored-mail analysis, which needs no provider.
     signal_tasks: tokio::sync::Mutex<BTreeMap<AccountId, signals::BackfillTask>>,
+    /// The on-device model, when configured, and its one running request.
+    intent: std::sync::Mutex<intent::IntentState>,
     /// The settings last given to [`Engine::update_sync_settings`]; workers started
     /// afterwards use them instead of the ones their caller read at launch.
     updated_sync_settings: std::sync::Mutex<Option<SyncSettings>>,
@@ -337,6 +341,7 @@ impl Engine {
             membership: tokio::sync::Mutex::default(),
             workers: tokio::sync::Mutex::default(),
             signal_tasks: tokio::sync::Mutex::default(),
+            intent: std::sync::Mutex::default(),
             updated_sync_settings: std::sync::Mutex::default(),
             mail_revisions,
             attachment_cache_limit: std::sync::atomic::AtomicU64::new(

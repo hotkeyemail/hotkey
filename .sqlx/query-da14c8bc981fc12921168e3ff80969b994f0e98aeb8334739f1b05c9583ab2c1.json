@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT intent, phrase FROM message_intents\n             WHERE message_id = ? AND task_version = ? AND fingerprint = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "intent",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "message_intents",
+            "name": "intent"
+          }
+        }
+      },
+      {
+        "name": "phrase",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "message_intents",
+            "name": "phrase"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "da14c8bc981fc12921168e3ff80969b994f0e98aeb8334739f1b05c9583ab2c1"
+}
