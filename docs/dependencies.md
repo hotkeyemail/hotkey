@@ -12,7 +12,8 @@ This index summarizes approved and proposed direct dependencies. The current man
 | Services | axum, reqwest, image, moka, semver | Approved for the relevant service |
 | IMAP/SMTP provider | async-imap, lettre, tokio-native-tls | Approved 2026-11-24; see detailed record |
 | Local IMAP test server | Stalwart 1.2.0 | Approved opt-in tool; not linked into the application |
-| On-device extraction | model runtime and tokenizer candidates | Proposal only |
+| On-device AI | `hotkey-ai` crates; engine adds serde 1.0.229 and serde_json 1.0.154; `ureq` 3.5.2 (no TLS) for the loopback backend; Swift bridge built by `build.rs`, no third-party crate | Approved 2026-11-29; see [on-device AI](ai/README.md) |
+| Model runtimes and tokenizers | embedded runtime or managed downloads | Proposal only; not planned |
 
 Review the owning design before changing a dependency. Record new approvals here and in
 the decision record, including exact versions, source, license, maintenance, security,
