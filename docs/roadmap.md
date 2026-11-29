@@ -540,8 +540,15 @@ Proxy privacy, before the first public traffic:
 
 Automated checks:
 
-- [ ] CI runs formatting, Clippy and the Glyphs tests.
-- [ ] CI builds the image and smoke-tests the Compose container.
+- [x] CI runs formatting, Clippy and the Glyphs tests. Evidence:
+  [glyphs.yml](../.github/workflows/glyphs.yml); the
+  [run for `de9d24a3`](https://github.com/hotkeyemail/hotkey/actions/runs/46262476985) passed on `ubuntu-24.04` with the pinned Rust 1.100.0.
+  It runs only when Glyphs, the workflow, the workspace manifests or the toolchain
+  change, and is not a required check.
+- [x] CI builds the image and smoke-tests the Compose container. Evidence: the same
+  [run](https://github.com/hotkeyemail/hotkey/actions/runs/46262476985); every assertion in [smoke.sh](../infra/glyphs/smoke.sh) passed on its
+  pull request merge commit `03d30509`. It makes no lookup that leaves the runner, so it
+  does not test BIMI or site icons, TLS or Traefik. Same triggers as above.
 - [ ] Dependencies are scanned for known vulnerabilities.
 
 Production, on the live deployment:
@@ -579,7 +586,12 @@ Load and endurance, with the traffic level and test setup agreed first:
 
 Observability:
 
-- [ ] Document the metrics contract: an allowlist of names, units, attributes and values.
+- [x] Document the metrics contract: an allowlist of names, units, attributes and values.
+  Evidence: the [contract](services/glyphs-metrics.md) and
+  [metrics_contract.rs](../infra/glyphs/tests/metrics_contract.rs) at `5336d212`, passing in
+  `cargo test -p hotkey-glyphs --locked` on Linux x86_64. The test compares names and
+  attribute values; units are documented only. It covers the JSON metrics; OTLP
+  instrument names are decided with the exporter.
 - [ ] Optional OTLP export, off without an endpoint, with tests for privacy, an unavailable
   receiver and shutdown, verified against a compatible receiver.
 - [ ] Production metrics are stored somewhere chosen for that purpose.
@@ -588,9 +600,16 @@ Observability:
 
 Release and recovery:
 
-- [ ] Document `/v1/{domain}` status codes, headers and image format as a compatibility
-  promise.
-- [ ] The running version or commit can be identified.
+- [x] Document `/v1/{domain}` status codes, headers and image format as a compatibility
+  promise. Evidence: the [promise](services/glyphs.md#v1-compatibility-promise) and the
+  `v1_` tests in [server.rs](../infra/glyphs/tests/server.rs) at `5336d212`, same command and
+  setup, over loopback sockets with fake providers. The `200` and `404` lifetimes after
+  partial expiry are covered by the lookup tests. Not checked through Traefik.
+- [x] The running version or commit can be identified. Evidence: in the
+  [CI run for `de9d24a3`](https://github.com/hotkeyemail/hotkey/actions/runs/46262476985), `/metrics` and `glyphs --version` in the Compose
+  container named the built commit. Not yet confirmed on the live deployment, where it
+  depends on Dokploy keeping `.git` in its build checkout; otherwise it reads `unknown`
+  unless `GLYPHS_COMMIT` is set.
 - [ ] Write and rehearse rollback, token rotation, outage and abuse procedures.
 - [ ] Update the design and this roadmap with the results.
 
