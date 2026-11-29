@@ -2095,7 +2095,7 @@ dependencies = [
 
 [[package]]
 name = "hotkey-ai"
-version = "0.4.3"
+version = "0.17.0"
 dependencies = [
  "serde",
  "serde_json",
