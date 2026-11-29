@@ -40,8 +40,6 @@ export function useListNavigation({
 }: ListNavigationOptions) {
   const selecting = isSelecting(selection);
 
-  // Focusing a row would scroll it into view with an instant jump, so focus without scrolling
-  // and animate the scroll ourselves.
   function reveal(key: string) {
     const row = document.querySelector<HTMLElement>(rowSelector(key));
     const list = row?.closest<HTMLElement>(".inbox-list");
