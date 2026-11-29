@@ -479,6 +479,24 @@ that, and its private-network checks, belong to the desktop layer. Mail stored b
 read offers none until its body is downloaded again. The values are message content: `Debug` names
 only the method.
 
+## Calendar invitations
+
+A message with a `text/calendar` (or `application/ics`, or `.ics`) part records its first event when
+its body is stored: summary, place, start, optional end and the number of the part that holds it.
+Only parts of 64 KiB or less, once decoded, are read. A larger part is skipped, so a message whose only
+calendar part is larger records no event, and `thread_invite` returns `None` when it is the newest in its
+thread. Only the event's own properties are read, not those of a nested alarm.
+`thread_invite` returns the newest message's event with the attachment that opens it, so the desktop
+can hand the file to the system calendar. The invitation part is listed as an attachment named
+`invite.ics` when the sender gave no name, so the system recognizes it.
+
+The reader is plain code with no time-zone database, so only a UTC time is an absolute instant. A time
+with a zone name or none is kept as written (`wall`) and a date with no time is `all_day`; both are
+counted as UTC and shown as written. A cancellation, reply, counter-proposal or refresh offers nothing,
+and an event without a readable start offers nothing. Fields are bounded and one-line. Mail stored
+before this was read offers nothing until its body is downloaded again. The event is message content:
+`Debug` shows nothing of it.
+
 ## Message signals
 
 Facts found in a message's text, such as a verification code, that the interface can

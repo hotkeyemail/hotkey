@@ -368,6 +368,7 @@ impl AccountStore {
             &super::raw::Download {
                 raw,
                 attachments: &parsed.attachments,
+                invite: parsed.invite.as_ref(),
             },
         )
         .await?;

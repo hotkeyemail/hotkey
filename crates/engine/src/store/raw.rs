@@ -11,6 +11,7 @@ use crate::{Error, MessageId, NewMessage};
 pub(crate) struct Download<'a> {
     pub raw: &'a RawCopy,
     pub attachments: &'a [AttachmentInfo],
+    pub invite: Option<&'a crate::mime::CalendarInvite>,
 }
 
 /// A stored attachment's row.
@@ -49,6 +50,7 @@ pub(super) async fn save_download(
     download: &Download<'_>,
 ) -> Result<(), StoreError> {
     save_raw(transaction, message_id, download.raw).await?;
+    super::invites::record(transaction, message_id, download.invite).await?;
     for attachment in download.attachments {
         let part = i64::from(attachment.part);
         let size = i64::try_from(attachment.size).map_err(|_| StoreError::Corrupt)?;

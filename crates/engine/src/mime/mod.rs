@@ -16,6 +16,7 @@ mod address;
 pub(crate) use address::is_valid_address;
 mod attachments;
 mod compose;
+mod invite;
 mod parse;
 mod unsubscribe;
 
@@ -29,6 +30,7 @@ pub use compose::{
     ComposedAttachment, Composition, compose, compose_with_attachments, forward_subject,
     new_message_id, reply_subject,
 };
+pub use invite::{CalendarInvite, InviteTime};
 pub use parse::{ParsedMessage, parse};
 pub use unsubscribe::Unsubscribe;
 

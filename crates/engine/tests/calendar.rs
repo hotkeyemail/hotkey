@@ -1,0 +1,105 @@
+mod common;
+
+use std::sync::Arc;
+
+use common::fake_provider::{FakeProvider, Shape};
+use common::{TestEngine, TestResult, profile};
+use hotkey_engine::mime::InviteTime;
+use hotkey_engine::provider::MailProvider;
+use hotkey_engine::{AccountId, Engine, PageRequest, SyncSettings, ThreadId};
+
+const ACCOUNT: AccountId = AccountId(1);
+
+fn mail(method: &str, calendar_headers: &str) -> Vec<u8> {
+    format!(
+        "From: host@example.test\r\nSubject: Invitation: Team sync\r\nMIME-Version: 1.0\r\n\
+         Content-Type: multipart/alternative; boundary=\"b\"\r\n\r\n\
+         --b\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nYou are invited.\r\n\
+         --b\r\nContent-Type: text/calendar; charset=utf-8; method={method}\r\n{calendar_headers}\r\n\
+         BEGIN:VCALENDAR\r\nVERSION:2.0\r\nMETHOD:{method}\r\nBEGIN:VEVENT\r\n\
+         SUMMARY:Team sync\r\nLOCATION:Room 4\r\nDTSTART:20261203T150000Z\r\n\
+         DTEND:20261203T153000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n\
+         --b--\r\n"
+    )
+    .into_bytes()
+}
+
+async fn synced(raw: Vec<u8>) -> Result<(TestEngine, ThreadId), Box<dyn std::error::Error>> {
+    let test = TestEngine::new();
+    let provider = Arc::new(FakeProvider::new(Shape::Labels));
+    provider.deliver("invite", "Invitation: Team sync", 10);
+    provider.set_raw("invite", raw);
+    test.engine
+        .open_account(ACCOUNT, profile("Calendar", provider.capabilities()))
+        .await?;
+    test.engine
+        .synchronize_once(ACCOUNT, &provider, SyncSettings::default())
+        .await?;
+    let id = test
+        .engine
+        .inbox(ACCOUNT, PageRequest::newest(10)?)
+        .await?
+        .messages[0]
+        .id;
+    let thread = test.engine.message(ACCOUNT, id).await?.thread_id;
+    Ok((test, thread))
+}
+
+#[tokio::test]
+async fn an_invitation_part_is_recorded_with_the_attachment_that_opens_it() -> TestResult {
+    let (test, thread) = synced(mail("REQUEST", "")).await?;
+    let invite = test
+        .engine
+        .thread_invite(ACCOUNT, thread)
+        .await?
+        .expect("an invitation");
+
+    assert_eq!(invite.summary, "Team sync");
+    assert_eq!(invite.location, "Room 4");
+    assert_eq!(invite.time, InviteTime::Utc);
+    assert_eq!(invite.starts_at, 1_796_310_000_000);
+    assert_eq!(invite.ends_at, Some(1_796_311_800_000));
+
+    let id = test
+        .engine
+        .inbox(ACCOUNT, PageRequest::newest(10)?)
+        .await?
+        .messages[0]
+        .id;
+    let attachments = test.engine.attachments(ACCOUNT, id).await?;
+    let held = attachments
+        .iter()
+        .find(|attachment| attachment.id == invite.attachment)
+        .expect("the invitation's attachment");
+    assert_eq!(held.file_name, "invite.ics");
+    assert_eq!(held.content_type, "text/calendar");
+
+    let reopened = Engine::new(test.accounts_directory.clone());
+    reopened
+        .open_account(
+            ACCOUNT,
+            profile(
+                "Calendar",
+                Arc::new(FakeProvider::new(Shape::Labels)).capabilities(),
+            ),
+        )
+        .await?;
+    assert_eq!(reopened.thread_invite(ACCOUNT, thread).await?, Some(invite));
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_cancellation_and_a_message_without_an_invitation_offer_none() -> TestResult {
+    let (test, thread) = synced(mail("CANCEL", "")).await?;
+    assert_eq!(test.engine.thread_invite(ACCOUNT, thread).await?, None);
+
+    let (test, thread) =
+        synced(b"From: a@example.test\r\nSubject: Hello\r\n\r\nNo invitation here.\r\n".to_vec())
+            .await?;
+    assert_eq!(test.engine.thread_invite(ACCOUNT, thread).await?, None);
+    assert_eq!(
+        test.engine.thread_invite(ACCOUNT, ThreadId(9_999)).await?,
+        None
+    );
+    Ok(())
+}

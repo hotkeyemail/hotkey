@@ -1,0 +1,86 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT newest.invite_summary AS \"summary!\", newest.invite_location AS \"location!\",\n                      newest.invite_time_kind AS \"kind!\", newest.invite_starts_at AS starts_at,\n                      newest.invite_ends_at AS ends_at,\n                      message_attachments.attachment_id AS \"attachment_id!\"\n               FROM (SELECT message_id, invite_part, invite_summary, invite_location,\n                            invite_time_kind, invite_starts_at, invite_ends_at\n                     FROM messages WHERE thread_id = ?\n                     ORDER BY received_at DESC, message_id DESC LIMIT 1) AS newest\n               JOIN message_attachments\n                 ON message_attachments.message_id = newest.message_id\n                AND message_attachments.part = newest.invite_part",
+  "describe": {
+    "columns": [
+      {
+        "name": "summary!",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "invite_summary"
+          }
+        }
+      },
+      {
+        "name": "location!",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "invite_location"
+          }
+        }
+      },
+      {
+        "name": "kind!",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "invite_time_kind"
+          }
+        }
+      },
+      {
+        "name": "starts_at",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "invite_starts_at"
+          }
+        }
+      },
+      {
+        "name": "ends_at",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "invite_ends_at"
+          }
+        }
+      },
+      {
+        "name": "attachment_id!",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "message_attachments",
+            "name": "attachment_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      null
+    ]
+  },
+  "hash": "bfda8fb89bccb056d89ec1cd53fa0dd63e864524e830fdec3dd1ea728a79f2b9"
+}

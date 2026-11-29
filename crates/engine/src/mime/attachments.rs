@@ -40,15 +40,37 @@ pub struct AttachmentInfo {
 pub(super) fn attachments_of(message: &mail_parser::Message<'_>) -> Vec<AttachmentInfo> {
     message
         .attachments()
-        .map(|part| AttachmentInfo {
-            part: part.id(),
-            file_name: clean_file_name(part.attachment_name().unwrap_or_default()),
-            content_type: content_type_of(&part),
-            size: size_of(&part),
-            content_id: content_id_of(&part),
-            inline: part.is_inline(),
+        .map(|part| {
+            let content_type = content_type_of(&part);
+            AttachmentInfo {
+                part: part.id(),
+                file_name: file_name_of(&part, &content_type),
+                content_type,
+                size: size_of(&part),
+                content_id: content_id_of(&part),
+                inline: part.is_inline(),
+            }
         })
         .collect()
+}
+
+/// The cleaned file name, with `.ics` ensured on a calendar invitation so that the system
+/// opens it in a calendar.
+fn file_name_of(part: &MessagePart<'_>, content_type: &str) -> String {
+    let name = clean_file_name(part.attachment_name().unwrap_or_default());
+    let is_calendar = matches!(content_type, "text/calendar" | "application/ics");
+    if !is_calendar || name.to_ascii_lowercase().ends_with(".ics") {
+        return name;
+    }
+    if name == FALLBACK_FILE_NAME {
+        "invite.ics".to_owned()
+    } else {
+        let mut end = name.len().min(MAX_FILE_NAME_BYTES - ".ics".len());
+        while !name.is_char_boundary(end) {
+            end -= 1;
+        }
+        clean_file_name(&format!("{}.ics", &name[..end]))
+    }
 }
 
 fn content_id_of(part: &MessagePart<'_>) -> Option<String> {
@@ -343,6 +365,19 @@ SGVsbG8gd29ybGQ=\r\n\
         assert_eq!(attachment.content_type, "application/pdf");
         assert_eq!(attachment.size, 11);
         assert!(!attachment.inline);
+    }
+
+    #[test]
+    fn a_calendar_attachment_keeps_its_extension_whatever_the_name_length() {
+        let long = "a".repeat(MAX_FILE_NAME_BYTES);
+        let raw = format!(
+            "From: a@example.test\r\nMIME-Version: 1.0\r\nContent-Type: text/calendar; name=\"{long}\"\r\n\r\nBEGIN:VCALENDAR\r\n"
+        );
+        let parsed = crate::mime::parse(raw.as_bytes());
+        let name = &parsed.attachments[0].file_name;
+
+        assert!(name.ends_with(".ics"));
+        assert!(name.len() <= MAX_FILE_NAME_BYTES);
     }
 
     #[test]
