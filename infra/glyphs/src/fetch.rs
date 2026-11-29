@@ -155,12 +155,8 @@ fn v6_is_global(ip: Ipv6Addr) -> bool {
     if s0 == 0x2002 {
         return v4_is_global(embedded_v4(s1, s2));
     }
-    !((s0 & 0xfe00) == 0xfc00 // unique local fc00::/7
-        || (s0 & 0xffc0) == 0xfe80 // link-local fe80::/10
-        || (s0 & 0xffc0) == 0xfec0 // deprecated site-local fec0::/10
-        || (s0 & 0xff00) == 0xff00 // multicast
-        || (s0 == 0x0100 && s1 == 0 && s2 == 0 && s3 == 0) // discard-only 100::/64
-        || (s0 == 0x2001 && s1 < 0x0200) // IETF protocol assignments 2001::/23 (includes Teredo)
+    (s0 & 0xe000) == 0x2000 // only global unicast 2000::/3
+        && !((s0 == 0x2001 && s1 < 0x0200) // IETF protocol assignments 2001::/23 (includes Teredo)
         || (s0 == 0x2001 && s1 == 0x0db8) // documentation
         || s0 == 0x3fff) // documentation 3fff::/20
 }
@@ -491,6 +487,10 @@ mod tests {
             "2001::1",
             "2001:db8::1",
             "3fff::1",
+            "100:0:0:1::1",
+            "4000::1",
+            "5f00::1",
+            "e000::1",
         ] {
             assert!(!is_global(ip(blocked)), "{blocked} must be blocked");
         }
@@ -699,6 +699,56 @@ mod tests {
                 "{location}"
             );
         }
+    }
+
+    struct Rebinding(Mutex<Vec<IpAddr>>);
+
+    impl HostResolver for Rebinding {
+        async fn ips(&self, _host: &str) -> Result<Vec<IpAddr>, DnsError> {
+            Ok(vec![self.0.lock().expect("test lock").remove(0)])
+        }
+    }
+
+    #[tokio::test]
+    async fn a_name_that_rebinds_to_a_private_address_is_refused_on_the_next_hop() {
+        for private in ["127.0.0.1", "169.254.169.254", "10.0.0.5", "fd00:ec2::254"] {
+            let transport =
+                FakeTransport::new(&[("https://example.com/", Hop::Redirect("/next".into()))]);
+            let resolver = Rebinding(Mutex::new(vec![ip("93.184.216.34"), ip(private)]));
+            let result = SafeFetcher::new(resolver, &transport, 3)
+                .get(&url("https://example.com/"), BodyLimit::Reject(1024))
+                .await;
+            assert_eq!(result, Err(FetchError::Blocked), "{private}");
+            let connected = transport.connected.lock().expect("test lock");
+            assert_eq!(
+                connected.as_slice(),
+                [(
+                    "https://example.com/".to_owned(),
+                    vec![SocketAddr::new(ip("93.184.216.34"), 443)]
+                )]
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn address_literals_in_other_notations_are_refused() {
+        let transport = FakeTransport::new(&[]);
+        for target in [
+            "http://2130706433/",
+            "http://0x7f000001/",
+            "http://0177.0.0.1/",
+            "http://127.1/",
+            "http://[::ffff:127.0.0.1]/",
+            "http://localhost./",
+            "http://metadata.google.internal/",
+        ] {
+            assert_eq!(
+                fetch(&transport, target).await,
+                Err(FetchError::Blocked),
+                "{target}"
+            );
+        }
+        assert!(transport.connected.lock().expect("test lock").is_empty());
     }
 
     #[tokio::test]
