@@ -2762,6 +2762,14 @@ and are not claimed to match Superhuman.
   window applies; a plain link opens in the browser. Non-`https`, loopback and
   private-network targets are refused, the result always shows in a toast and no address is
   logged. It makes no mailbox change of its own.
+  - **Network rules as built:** the desktop reads the method from the engine, never from the
+    interface. A one-click request goes only to an `https` address without user information on port
+    443, and sends `List-Unsubscribe=One-Click` as a form `POST` with no proxy and no redirects (a
+    redirect counts as rejected). Name resolution is checked when the connection is made: if any
+    resolved address is loopback, private, link-local, shared (100.64/10), multicast, reserved or
+    documentation space, or an IPv4-mapped form of those, nothing is sent. The request has a 5 second
+    connect and 10 second total limit. It cannot prove the message was DKIM-signed, as RFC 8058
+    expects; the sender's authenticity is the user's to judge before choosing the row.
 
 **On-device model** (resolves part of the AI deferral in the specification).
 - Apple's on-device model is an optional layer on the deterministic extractors, never the

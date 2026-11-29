@@ -55,6 +55,8 @@ fn main() {
             "reminders",
             "recipient_suggestions",
             "thread_signals",
+            "thread_unsubscribe",
+            "unsubscribe",
             "copy_sensitive_text",
             "organize_thread",
             "organize_threads",

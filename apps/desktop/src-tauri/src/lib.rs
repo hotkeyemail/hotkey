@@ -30,6 +30,7 @@ mod storage_events;
 mod sync_control;
 #[cfg(test)]
 mod test_mail;
+mod unsubscribe;
 mod update_restart;
 mod update_schedule;
 mod updater;
@@ -81,6 +82,8 @@ pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             reminders::reminders,
             recipients::recipient_suggestions,
             signals::thread_signals,
+            unsubscribe::thread_unsubscribe,
+            unsubscribe::unsubscribe,
             clipboard::copy_sensitive_text,
             conversations::organize_thread,
             conversations::organize_threads,
