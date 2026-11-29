@@ -190,22 +190,39 @@ fn reply_of(method: Option<&Property<'_>>, event: &[&String]) -> Option<InviteRe
 
 fn mailto(value: &str) -> Option<String> {
     let value = value.trim();
-    let address = value
+    let encoded = value
         .get(..7)
         .filter(|scheme| scheme.eq_ignore_ascii_case("mailto:"))
-        .map(|_| &value[7..])?
-        .to_ascii_lowercase();
+        .map(|_| &value[7..])?;
+    let address = percent_decoded(encoded)?.to_ascii_lowercase();
     let (local, domain) = address.split_once('@')?;
     let plain = |part: &str| {
         !part.is_empty()
             && !part.chars().any(|character| {
                 character.is_control()
                     || character.is_whitespace()
-                    || "<>,;:\"@()[]".contains(character)
+                    || "<>,;:\\\"@()[]".contains(character)
             })
     };
     (address.chars().count() <= MAX_ADDRESS_CHARS && plain(local) && plain(domain))
         .then_some(address)
+}
+
+fn percent_decoded(text: &str) -> Option<String> {
+    let bytes = text.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' {
+            let pair = text.get(index + 1..index + 3)?;
+            decoded.push(u8::from_str_radix(pair, 16).ok()?);
+            index += 3;
+        } else {
+            decoded.push(bytes[index]);
+            index += 1;
+        }
+    }
+    String::from_utf8(decoded).ok()
 }
 
 struct Property<'a> {
@@ -456,6 +473,23 @@ mod tests {
         assert_eq!(reply.sequence, 2);
         assert_eq!(reply.organizer, "ana@example.com");
         assert_eq!(reply.attendees, ["me@example.com", "bob@example.com"]);
+    }
+
+    #[test]
+    fn an_encoded_address_matches_and_an_alarm_recipient_is_not_an_attendee() {
+        let event = invite(
+            "UID:u1\r\nORGANIZER:mailto:ana@example.com\r\nATTENDEE:mailto:me%2Bcalendar@Example.com\r\nBEGIN:VALARM\r\nATTENDEE:mailto:alarm@example.com\r\nEND:VALARM\r\nDTSTART:20261203T150000Z\r\n",
+        )
+        .expect("an event");
+
+        assert_eq!(
+            event.reply.expect("a reply").attendees,
+            ["me+calendar@example.com"]
+        );
+        for bad in ["a%0Ab@example.com", "a%zz@example.com", "a%2@example.com"] {
+            let body = format!("UID:u1\r\nORGANIZER:mailto:{bad}\r\nDTSTART:20261203T150000Z\r\n");
+            assert!(invite(&body).expect("an event").reply.is_none(), "{bad}");
+        }
     }
 
     #[test]

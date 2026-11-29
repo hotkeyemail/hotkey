@@ -499,8 +499,8 @@ before this was read offers nothing until its body is downloaded again. The even
 
 An invitation that asks for an answer (`METHOD:REQUEST` with a `UID`, a `mailto:` organizer and no
 `RECURRENCE-ID`) also records what a reply needs: UID, sequence, organizer and the invited addresses
-(at most 100). `thread_invite` sets `can_reply` when the account's own address is invited. Series
-and single-instance changes are not answered, a request without those fields offers no reply, and an
+(at most 100). `thread_invite` sets `can_reply` when the account's own address is invited. A request for a whole
+series is answered for the series; one for a single instance (`RECURRENCE-ID`) is not, a request without those fields offers no reply, and an
 alias that is not the account's address does not match.
 
 ## Message signals
