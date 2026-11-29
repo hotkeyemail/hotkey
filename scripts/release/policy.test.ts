@@ -45,7 +45,7 @@ test("72 hours since success, failure retries, manual and docs-only", () => {
 function copyWorkspace(): string {
   const root = mkdtempSync(join(tmpdir(), "hotkey-version-"));
   cpSync(join(import.meta.dir, "../../Cargo.lock"), join(root, "Cargo.lock"));
-  for (const path of ["crates", "apps", "packages"]) {
+  for (const path of ["crates", "apps", "infra", "packages"]) {
     cpSync(join(import.meta.dir, "../..", path), join(root, path), {
       recursive: true,
       filter: (source) =>

@@ -1,6 +1,6 @@
 # Glyphs design
 
-Status: implemented in `apps/glyphs`; production deployment at `glyphs.hotkey.email` is
+Status: implemented in `infra/glyphs`; production deployment at `glyphs.hotkey.email` is
 configured but not yet verified. This design records the decisions in
 [the decision record](../decisions.md#glyphs-the-sender-icon-server--2026-11-20). The dependencies it uses are in
 [the dependency proposal](../archive/dependency-records.md#glyphs-sender-icon-server--2026-11-20), approved on 2026-11-21.
@@ -25,7 +25,7 @@ runnable locally with no credentials and the client's base URL is configurable.
 
 | Topic | Decision |
 | --- | --- |
-| Name and place | `apps/glyphs`, one crate (library and thin binary) like `apps/relay`; no shared crate until something outside it needs the code. Separate from the relay: the relay holds verified mailbox sessions and must not also be an outbound fetcher exposed to arbitrary hosts. |
+| Name and place | `infra/glyphs`, one crate (library and thin binary) like `infra/relay`; no shared crate until something outside it needs the code. Separate from the relay: the relay holds verified mailbox sessions and must not also be an outbound fetcher exposed to arbitrary hosts. |
 | Source | BIMI first, then the domain's own site icon, else nothing (the client keeps the monogram). The server fetches from sender domains so the desktop never does. |
 | BIMI trust | The domain must publish DMARC `quarantine` or `reject` and the logo must pass strict SVG validation. No certificate (VMC/CMC) check in v1. See [Trust and limits](#trust-and-limits). |
 | Site-icon trust | Revised 2026-11-22: the same enforcing DMARC policy is required before the site-icon step, so no logo of any kind is returned for a domain that does not block spoofed mail. |
@@ -290,11 +290,11 @@ which it keeps only in memory.
 ### Deployment
 
 Decided on 2026-11-29. The official instance runs from
-[compose.yaml](../../apps/glyphs/compose.yaml) on a self-managed VPS with Dokploy. Traefik
+[compose.yaml](../../infra/glyphs/compose.yaml) on a self-managed VPS with Dokploy. Traefik
 terminates TLS for `glyphs.hotkey.email` with no CDN or other proxy in front, and the server
 takes the client address from `X-Forwarded-For`. The ops listener is reachable only through
 the server's loopback interface. Steps are in the
-[app README](../../apps/glyphs/README.md#deploy-with-dokploy).
+[app README](../../infra/glyphs/README.md#deploy-with-dokploy).
 
 ### Anonymous metrics
 
@@ -348,12 +348,12 @@ secret in the repository:
 | Fetch and DNS timeouts | 3 s connect, 5 s total, 3 s DNS |
 
 Every setting is a `GLYPHS_*` environment variable with a matching `--flag`; see the
-[app README](../../apps/glyphs/README.md).
+[app README](../../infra/glyphs/README.md).
 
 ## Modules and seams
 
 ```text
-apps/glyphs/
+infra/glyphs/
   Cargo.toml
   src/
     main.rs        # config, signal wiring, exit

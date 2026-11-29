@@ -45,7 +45,7 @@ start so the shared design is not Gmail-shaped.
 | `crates/mail` | Shared runtime for profile startup, account recovery, `app.sqlite` account metadata, credential adapters and Google sign-in. Includes the headless CLI. |
 | `apps/desktop` (Rust) | Tauri, IPC and generated bindings, preferences, OS network/focus signals, notifications and build configuration. |
 | `apps/desktop` (frontend) | Presentation, keyboard workflow, query snapshots and unacknowledged editing buffers. Never an authoritative mail store. |
-| `apps/relay` | Optional Gmail change-notification relay (see [below](#change-notifications-and-the-gmail-relay)). Built after Gmail works with polling. |
+| `infra/relay` | Optional Gmail change-notification relay (see [below](#change-notifications-and-the-gmail-relay)). Built after Gmail works with polling. |
 
 The engine takes Tokio and SQLx as dependencies. Both are already approved for
 desktop Rust; moving them into the engine is a recorded scope change, not a new
@@ -281,7 +281,7 @@ and occasional delayed or dropped notifications, so polling remains necessary
 - **Statelessness and privacy:** in-memory routing only, no persistence, no logging
   of addresses or history IDs. The operator can still observe which accounts
   receive mail and when; this is documented, not hidden.
-- Open source in this repository (`apps/relay`, Rust) and runnable locally.
+- Open source in this repository (`infra/relay`, Rust) and runnable locally.
 
 ### Build configurations
 
@@ -580,7 +580,7 @@ Revised 2026-11-18 so development starts with real providers
 5. Storage gate as automated tests.
 6. Gmail actions, sending and uncertain-send recovery; begin dogfooding.
 7. Draft synchronization.
-8. Relay (`apps/relay`) and the Gmail relay channel.
+8. Relay (`infra/relay`) and the Gmail relay channel.
 9. IMAP/SMTP adapter (M4), validating the shared contract.
 
 ## Accounts integration

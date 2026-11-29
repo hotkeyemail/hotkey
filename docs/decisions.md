@@ -2261,7 +2261,7 @@ a proposal in [the Glyphs dependency record](archive/dependency-records.md#glyph
 
 ### Glyphs implementation notes — 2026-11-21
 
-The server is implemented in `apps/glyphs` (see the [app README](../apps/glyphs/README.md)).
+The server is implemented in `apps/glyphs` (see the [app README](../infra/glyphs/README.md)).
 Decisions made while building it:
 
 - **Dashboard access.** The dashboard page is static and holds no data, so it and `/healthz`
@@ -3158,3 +3158,11 @@ Dokploy, replacing the `glyphs.fly.dev` prototype. The Fly.io configuration is r
 
 This is configuration, not production acceptance. The deployment, the live domain and the
 image build remain to be verified.
+
+## Server-side apps live under infra — 2026-11-29
+
+The user chose a top-level `infra/` folder, listed in the root Bun workspaces, for
+server-side applications. Glyphs, the relay and the updater moved there from `apps/`,
+which keeps the desktop client. The planned console will live there too. There is still
+one lockfile per package manager and one root verification command. Earlier entries name
+the old paths. Dokploy's Compose Path for Glyphs is now `./infra/glyphs/compose.yaml`.
