@@ -895,7 +895,7 @@ JSON interfaces and publication gates.
 
 ## Sender logos in the desktop app — 2026-11-21
 
-The desktop asks `https://glyphs.fly.dev` for a sender's logo while the `senderLogos` setting
+The desktop asks `https://glyphs.hotkey.email` for a sender's logo while the `senderLogos` setting
 is on; the server decides whether the domain qualifies (it requires an enforcing DMARC
 policy). To try it against a local server, run `cargo run -p hotkey-glyphs` and start the
 app with `HOTKEY_GLYPHS_URL=http://127.0.0.1:8080`; only `https`, or `http` to this machine,

@@ -1,0 +1,43 @@
+services:
+  glyphs:
+    build:
+      context: ../..
+      dockerfile: apps/glyphs/Dockerfile
+    restart: unless-stopped
+    environment:
+      GLYPHS_BIND: 0.0.0.0:8080
+      GLYPHS_OPS_BIND: 0.0.0.0:8081
+      GLYPHS_OPS_TOKEN: ${GLYPHS_OPS_TOKEN:?set GLYPHS_OPS_TOKEN to at least 16 characters}
+      GLYPHS_TRUSTED_PROXY_HEADER: X-Forwarded-For
+      GLYPHS_CONTACT_URL: ${GLYPHS_CONTACT_URL:-}
+      GLYPHS_DNS_SERVERS: ${GLYPHS_DNS_SERVERS:-}
+    expose:
+      - "8080"
+    ports:
+      - "127.0.0.1:${GLYPHS_OPS_HOST_PORT:-8081}:8081"
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/8081 &&
+          printf 'GET /healthz HTTP/1.0\r\n\r\n' >&3 &&
+          grep -q '^HTTP/1.[01] 200' <&3
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    mem_limit: 1g
+    cpus: 1
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"

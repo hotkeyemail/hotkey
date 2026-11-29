@@ -1,7 +1,7 @@
 //! Sender logos for the reader's message header.
 //!
 //! The Glyphs service turns a sender's domain into a small PNG (see
-//! `docs/glyphs-design.md`). Rust owns every rule about asking it, so the webview
+//! `docs/services/glyphs.md`). Rust owns every rule about asking it, so the webview
 //! cannot be made to look up a domain it was not shown:
 //!
 //! - the setting is checked here, on every request;

@@ -6,6 +6,10 @@ Pending PR notes live in `.changes/` until the approved version bump. Declare br
 `bun run release:bump -- --breaking`; Conventional Commit subjects alone are not
 authoritative.
 
+## 0.4.4
+
+- Sender logos now come from `glyphs.hotkey.email`.
+
 ## 0.4.3
 
 - Keyboard navigation and selection in Drafts now work like in your mail lists, including G then G to jump to the top.

@@ -3,9 +3,9 @@
 //! the request carries no cookie, referrer or account.
 use std::time::Duration;
 
-/// The prototype service. `HOTKEY_GLYPHS_URL` replaces it, for a self-hosted server or
+/// The official service. `HOTKEY_GLYPHS_URL` replaces it, for a self-hosted server or
 /// the local one (`cargo run -p hotkey-glyphs`).
-pub const DEFAULT_GLYPHS_URL: &str = "https://glyphs.fly.dev";
+pub const DEFAULT_GLYPHS_URL: &str = "https://glyphs.hotkey.email";
 const URL_VARIABLE: &str = "HOTKEY_GLYPHS_URL";
 
 /// A logo is a 128 by 128 PNG of a few kilobytes; anything near this is not one.
