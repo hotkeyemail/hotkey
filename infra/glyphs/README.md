@@ -160,9 +160,10 @@ Traefik change:
    log file and the host's log collectors for the canary and for your address.
 
 5. Start the `glyphs` service again. Confirm the container is healthy and that
-   `curl -sS -o /dev/null -w '%{http_code}\n' -A "Hotkey Email/1.0"
-   https://glyphs.hotkey.email/v1/gmail.com` prints `404`. Do not finish while it is
-   stopped. Stopping it interrupts the service, so after public traffic opens, announce or
+   `curl -sS -D - -o /dev/null -A "Hotkey Email/1.0"
+   https://glyphs.hotkey.email/v1/gmail.com` shows status `404` with a `cache-control`
+   header that starts `public, max-age=`. Without that header, the `404` did not come from
+   Glyphs. Do not finish while it is stopped. Stopping it interrupts the service, so after public traffic opens, announce or
    schedule this check.
 
 These steps have not been verified on the live server, and Traefik's documentation does

@@ -16,7 +16,7 @@ chooses its own project name, so find the container with `docker ps` and use
 ## Look first
 
 ```sh
-curl -sS -o /dev/null -w '%{http_code}\n' -A "Hotkey Email/1.0" \
+curl -sS -D - -o /dev/null -A "Hotkey Email/1.0" \
   https://glyphs.hotkey.email/v1/gmail.com
 ssh -L 8081:127.0.0.1:8081 user@server
 curl -sS http://127.0.0.1:8081/healthz
@@ -26,7 +26,9 @@ docker logs --tail 50 <container>
 ```
 
 If `GLYPHS_OPS_HOST_PORT` is set, replace the second `8081` in the tunnel with its value.
-The first command expects `404`, which needs no outbound lookup. Run `curl` against port
+The first command expects status `404` with a `cache-control` header that starts
+`public, max-age=`, and needs no outbound lookup. A `404` without that header did not come
+from Glyphs; Traefik also answers `404` when no route matches. Run `curl` against port
 8081 from a second terminal while the tunnel is open. Read `build.commit` and
 `uptime_seconds` in the metrics before changing anything, because a restart erases them.
 
