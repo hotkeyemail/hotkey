@@ -3,6 +3,8 @@ services:
     build:
       context: ../..
       dockerfile: infra/glyphs/Dockerfile
+      args:
+        GLYPHS_COMMIT: ${GLYPHS_COMMIT:-}
     restart: unless-stopped
     environment:
       GLYPHS_BIND: 0.0.0.0:8080

@@ -9,6 +9,7 @@ use tokio::net::TcpListener;
 use tokio::sync::watch;
 use tokio::task::JoinSet;
 
+use crate::build_info::BUILD;
 use crate::clock::{Clock, MonotonicClock};
 use crate::config::Config;
 use crate::dns::{SystemDns, TxtResolver};
@@ -172,6 +173,10 @@ pub async fn run(config: Config, shutdown: impl Future<Output = ()>) -> Result<(
         },
     };
     let server = Server::start(service, settings, public, ops)?;
+    log(&format!(
+        "version={} commit={}",
+        BUILD.version, BUILD.commit
+    ));
     log(&format!(
         "listening public={} ops={}",
         server.public_addr(),
