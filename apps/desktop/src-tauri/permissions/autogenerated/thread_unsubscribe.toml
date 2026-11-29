@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-thread-unsubscribe"
+description = "Enables the thread_unsubscribe command without any pre-configured scope."
+commands.allow = ["thread_unsubscribe"]
+
+[[permission]]
+identifier = "deny-thread-unsubscribe"
+description = "Denies the thread_unsubscribe command without any pre-configured scope."
+commands.deny = ["thread_unsubscribe"]

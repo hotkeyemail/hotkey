@@ -92,6 +92,8 @@ export const commands = {
 	/**  The people the account has exchanged mail with, best first. */
 	recipientSuggestions: (accountId: number, options?: InvokeOptions) => typedError<RecipientSuggestion_Serialize[], CommandError>(__TAURI_INVOKE("recipient_suggestions", { accountId }, options)),
 	threadSignals: (request: ThreadSignalsRequest, options?: InvokeOptions) => typedError<SignalSummary[], CommandError>(__TAURI_INVOKE("thread_signals", { request }, options)),
+	threadUnsubscribe: (request: UnsubscribeRequest, options?: InvokeOptions) => typedError<UnsubscribeKind | null, CommandError>(__TAURI_INVOKE("thread_unsubscribe", { request }, options)),
+	unsubscribe: (request: UnsubscribeRequest, options?: InvokeOptions) => typedError<UnsubscribeOutcome_Serialize, CommandError>(__TAURI_INVOKE("unsubscribe", { request }, options)),
 	copySensitiveText: (text: string, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("copy_sensitive_text", { text }, options)),
 	/**  Applies a change to a whole thread. Each message gets its own recorded operation. */
 	organizeThread: (request: OrganizeThreadRequest, options?: InvokeOptions) => typedError<OrganizeThreadOutcome, CommandError>(__TAURI_INVOKE("organize_thread", { request }, options)),
@@ -1734,6 +1736,31 @@ export type UnsentWork = {
 	unsentMessages: number,
 	/**  Drafts the provider does not hold as last written. */
 	unsyncedDrafts: number,
+};
+
+export type UnsubscribeKind = "oneClick" | "mailto" | "link";
+
+/**
+ *  What running a conversation's unsubscribe method did. Carries no address except
+ *  where the interface must act on it itself.
+ */
+export type UnsubscribeOutcome = UnsubscribeOutcome_Serialize | UnsubscribeOutcome_Deserialize;
+
+/**
+ *  What running a conversation's unsubscribe method did. Carries no address except
+ *  where the interface must act on it itself.
+ */
+export type UnsubscribeOutcome_Deserialize = { kind: "notOffered" } | { kind: "unsubscribed" } | { kind: "rejected" } | { kind: "refused" } | { kind: "unreachable" } | { kind: "openLink"; url: string } | { kind: "mailto"; address: string; subject?: string | null };
+
+/**
+ *  What running a conversation's unsubscribe method did. Carries no address except
+ *  where the interface must act on it itself.
+ */
+export type UnsubscribeOutcome_Serialize = { kind: "notOffered" } | { kind: "unsubscribed" } | { kind: "rejected" } | { kind: "refused" } | { kind: "unreachable" } | { kind: "openLink"; url: string } | { kind: "mailto"; address: string; subject: string | null };
+
+export type UnsubscribeRequest = {
+	accountId: number,
+	threadId: number,
 };
 
 /**  Installation-owned update track, kept in state.json across artifact promotion. */

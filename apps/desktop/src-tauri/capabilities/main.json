@@ -47,6 +47,8 @@
     "allow-reminders",
     "allow-recipient-suggestions",
     "allow-thread-signals",
+    "allow-thread-unsubscribe",
+    "allow-unsubscribe",
     "allow-copy-sensitive-text",
     "allow-organize-thread",
     "allow-organize-threads",
