@@ -343,6 +343,8 @@ that method at once with no confirmation: a one-click request to the sender, a r
 the usual undo window and its send toast, or the sender's page opened in the browser. The result shows
 as a notice. Hotkey states what happened and no more: a sender that accepts the request is reported as accepting it, not as having removed the address,
 and a refusal or failure says so. It is hidden while several conversations are selected.
+"Join meeting" is one, with a camera icon and the provider
+and host beside it; it opens the link in the browser through the same command as links in a message.
 The registered suggestions live in a small
 store that only the open palette subscribes to, so replacing them on every screen render
 changes nothing unless a title, excerpt, confidence or keyword changed, and a screen that
