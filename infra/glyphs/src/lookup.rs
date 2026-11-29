@@ -19,6 +19,7 @@ use crate::raster::{self, RasterError};
 use crate::{site, svg};
 
 const MAX_CONCURRENT_RENDERS: usize = 2;
+const MAX_LOOKUPS_PER_REGISTRABLE_DOMAIN: usize = 8;
 
 /// Limits on one lookup's upstream work.
 #[derive(Clone, Copy, Debug)]
@@ -129,6 +130,37 @@ impl<T> Drop for FlightGuard<'_, T> {
     }
 }
 
+type ActiveLookups = Mutex<HashMap<Domain, usize>>;
+
+struct DomainSlot<'a> {
+    active: &'a ActiveLookups,
+    org: Domain,
+}
+
+impl<'a> DomainSlot<'a> {
+    fn claim(active: &'a ActiveLookups, org: Domain) -> Option<Self> {
+        let mut counts = active.lock().unwrap_or_else(PoisonError::into_inner);
+        let count = counts.entry(org.clone()).or_default();
+        if *count >= MAX_LOOKUPS_PER_REGISTRABLE_DOMAIN {
+            return None;
+        }
+        *count += 1;
+        Some(Self { active, org })
+    }
+}
+
+impl Drop for DomainSlot<'_> {
+    fn drop(&mut self) {
+        let mut counts = self.active.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(count) = counts.get_mut(&self.org) {
+            *count -= 1;
+            if *count == 0 {
+                counts.remove(&self.org);
+            }
+        }
+    }
+}
+
 /// Turns domains into icons over the DNS, fetch and clock seams.
 pub struct Service<D, F, C> {
     dns: D,
@@ -141,6 +173,7 @@ pub struct Service<D, F, C> {
     site_flights: Flights<SiteResult>,
     render_permits: Arc<Semaphore>,
     permits: Arc<Semaphore>,
+    active_lookups: ActiveLookups,
     metrics: Arc<Metrics>,
     config: LookupConfig,
 }
@@ -178,6 +211,7 @@ impl<D: TxtResolver, F: Fetcher, C: Clock> Service<D, F, C> {
             site_flights: Mutex::new(HashMap::new()),
             render_permits: Arc::new(Semaphore::new(MAX_CONCURRENT_RENDERS)),
             permits: Arc::new(Semaphore::new(config.max_concurrent.max(1))),
+            active_lookups: Mutex::new(HashMap::new()),
             metrics,
             config,
         }
@@ -359,9 +393,12 @@ impl<D: TxtResolver, F: Fetcher, C: Clock> Service<D, F, C> {
     }
 
     async fn resolve(&self, domain: &Domain) -> Resolution {
+        let Some(_slot) = DomainSlot::claim(&self.active_lookups, domain.registrable()) else {
+            self.fail(Failure::Overload);
+            return Resolution::Overloaded;
+        };
         let Ok(_permit) = Arc::clone(&self.permits).try_acquire_owned() else {
-            self.metrics
-                .record_failure(self.clock.now(), Failure::Overload);
+            self.fail(Failure::Overload);
             return Resolution::Overloaded;
         };
         if let Ok(resolution) =
@@ -1161,6 +1198,49 @@ mod tests {
         );
         gate.notify_waiters();
         first.abort();
+    }
+
+    #[tokio::test]
+    async fn one_registrable_domain_cannot_take_the_whole_lookup_budget() {
+        let gate = Arc::new(Notify::new());
+        let rig = Arc::new(rig(
+            site_dns(),
+            FakeFetcher::new().with_gate(Arc::clone(&gate)),
+        ));
+        let start = |name: String| {
+            let rig = Arc::clone(&rig);
+            tokio::spawn(async move { rig.service.lookup(&domain(&name)).await })
+        };
+        let held: Vec<_> = (0..super::MAX_LOOKUPS_PER_REGISTRABLE_DOMAIN)
+            .map(|index| start(format!("s{index}.brand.com")))
+            .collect();
+        while rig.service.gauges(0).lookups_in_flight < held.len() || rig.fetcher.calls().is_empty()
+        {
+            tokio::task::yield_now().await;
+        }
+        let refused = rig.service.lookup(&domain("extra.brand.com")).await;
+        assert_eq!(refused.kind, AnswerKind::Unavailable);
+        let other = start("one.com".to_owned());
+        while !rig
+            .fetcher
+            .calls()
+            .iter()
+            .any(|call| call.contains("one.com"))
+        {
+            tokio::task::yield_now().await;
+        }
+        for task in held.into_iter().chain([other]) {
+            task.abort();
+            let _ = task.await;
+        }
+        assert!(
+            rig.service
+                .active_lookups
+                .lock()
+                .expect("test lock")
+                .is_empty(),
+            "cancelled lookups release their domain slot"
+        );
     }
 
     #[tokio::test(start_paused = true)]
