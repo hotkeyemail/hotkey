@@ -54,7 +54,7 @@ export async function unsubscribe(accountId: number, threadId: number): Promise<
   );
   switch (outcome.kind) {
     case "unsubscribed":
-      return { notice: "Unsubscribed. The sender accepted the request." };
+      return { notice: "The sender accepted the unsubscribe request." };
     case "rejected":
       return { notice: "The sender did not accept the request." };
     case "refused":

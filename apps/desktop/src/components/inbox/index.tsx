@@ -441,13 +441,14 @@ function Inbox({
   });
   const codes = useMemo(() => codeSuggestions(selectedSignals.data), [selectedSignals.data]);
   const { suggestionStore } = shortcuts;
+  const oneSelected = selected !== undefined && !multiple && (!selecting || targets.length === 1);
   const unsubscribeOffer = useQuery({
     ...threadUnsubscribeQuery(selected?.accountId ?? 0, selected?.message.threadId ?? 0),
-    enabled: selected !== undefined && !multiple,
+    enabled: oneSelected,
   });
   const unsubscribeRow = useMemo(
-    () => (multiple ? undefined : unsubscribeSuggestion(unsubscribeOffer.data)),
-    [multiple, unsubscribeOffer.data],
+    () => (oneSelected ? unsubscribeSuggestion(unsubscribeOffer.data) : undefined),
+    [oneSelected, unsubscribeOffer.data],
   );
   const selectedAccountId = selected?.accountId ?? accountId;
   const accountLabelFor =

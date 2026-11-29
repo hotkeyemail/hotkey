@@ -66,7 +66,7 @@ test("running it sends only the conversation, never an address", async () => {
 
   expect(requests[0]?.command).toBe("unsubscribe");
   expect(requests[0]?.args).toEqual({ request: { accountId: 1, threadId: 7 } });
-  expect(result.notice).toBe("Unsubscribed. The sender accepted the request.");
+  expect(result.notice).toBe("The sender accepted the unsubscribe request.");
 });
 
 test("every outcome has a notice that does not claim more than happened", async () => {
