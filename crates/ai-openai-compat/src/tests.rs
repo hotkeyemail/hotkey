@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use crate::{ApiKey, Config, Constraint, Endpoint, OpenAiCompatBackend};
 
 struct Canned {
-    delay: Duration,
+    gate: Option<std::sync::mpsc::Receiver<()>>,
     status: u16,
     location: Option<String>,
     body: String,
@@ -24,7 +24,7 @@ impl Canned {
     fn ok(content: &str) -> Self {
         let body = json!({"choices": [{"message": {"role": "assistant", "content": content}}]});
         Self {
-            delay: Duration::ZERO,
+            gate: None,
             status: 200,
             location: None,
             body: body.to_string(),
@@ -33,7 +33,7 @@ impl Canned {
 
     fn status(status: u16) -> Self {
         Self {
-            delay: Duration::ZERO,
+            gate: None,
             status,
             location: None,
             body: "{}".to_owned(),
@@ -67,7 +67,9 @@ fn serve(responses: Vec<Canned>) -> Server {
                 return;
             };
             seen.lock().unwrap().push(read_request(&mut stream));
-            thread::sleep(canned.delay);
+            if let Some(gate) = &canned.gate {
+                let _ = gate.recv();
+            }
             let location = canned
                 .location
                 .map(|target| format!("Location: {target}\r\n"))
@@ -241,7 +243,7 @@ async fn a_closed_port_is_unreachable() {
 async fn redirects_are_never_followed() {
     let target = serve(vec![Canned::ok("{}")]);
     let redirect = Canned {
-        delay: Duration::ZERO,
+        gate: None,
         status: 307,
         location: Some(format!("http://{}/v1/chat/completions", target.address)),
         body: "{}".to_owned(),
@@ -257,7 +259,7 @@ async fn redirects_are_never_followed() {
 #[tokio::test]
 async fn a_malformed_answer_is_a_protocol_failure() {
     let server = serve(vec![Canned {
-        delay: Duration::ZERO,
+        gate: None,
         status: 200,
         location: None,
         body: "<html>not json</html>".to_owned(),
@@ -348,11 +350,27 @@ async fn an_unreachable_endpoint_surfaces_as_unavailable() {
     assert_eq!(error, AiError::Unavailable(UnavailableReason::Unreachable));
 }
 
+async fn until<T>(mut ready: impl FnMut() -> Option<T>) -> T {
+    for _ in 0..200 {
+        if let Some(value) = ready() {
+            return value;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!("the condition was never met");
+}
+
+fn held_response() -> (Canned, std::sync::mpsc::Sender<()>) {
+    let (release, gate) = std::sync::mpsc::channel();
+    let mut held = Canned::ok(r#"{"intent":"none"}"#);
+    held.gate = Some(gate);
+    (held, release)
+}
+
 #[tokio::test]
 async fn a_second_request_is_refused_while_the_first_still_runs() {
-    let mut slow = Canned::ok(r#"{"intent":"none"}"#);
-    slow.delay = Duration::from_millis(500);
-    let server = serve(vec![slow]);
+    let (held, release) = held_response();
+    let server = serve(vec![held]);
     let backend = Arc::new(backend(&server));
     let request = request();
 
@@ -361,8 +379,9 @@ async fn a_second_request_is_refused_while_the_first_still_runs() {
         let request = request.clone();
         tokio::spawn(async move { backend.generate(&request).await })
     };
-    tokio::time::sleep(Duration::from_millis(150)).await;
+    until(|| (server.requests().len() == 1).then_some(())).await;
     let second = backend.generate(&request).await;
+    release.send(()).unwrap();
 
     assert_eq!(second, Err(BackendFailure::Transport));
     assert!(running.await.unwrap().is_ok());
@@ -370,20 +389,29 @@ async fn a_second_request_is_refused_while_the_first_still_runs() {
 
 #[tokio::test]
 async fn the_slot_stays_taken_after_the_caller_gives_up_and_frees_when_the_request_ends() {
-    let mut slow = Canned::ok(r#"{"intent":"none"}"#);
-    slow.delay = Duration::from_millis(500);
-    let server = serve(vec![slow, Canned::ok(r#"{"intent":"none"}"#)]);
+    let (held, release) = held_response();
+    let server = serve(vec![held, Canned::ok(r#"{"intent":"none"}"#)]);
     let backend = backend(&server);
     let request = request();
 
-    let abandoned =
-        tokio::time::timeout(Duration::from_millis(100), backend.generate(&request)).await;
+    let abandoned = tokio::time::timeout(Duration::from_millis(100), async {
+        let running = backend.generate(&request);
+        running.await
+    })
+    .await;
     assert!(abandoned.is_err());
+    until(|| (server.requests().len() == 1).then_some(())).await;
     assert_eq!(
         backend.generate(&request).await,
         Err(BackendFailure::Transport)
     );
 
-    tokio::time::sleep(Duration::from_millis(600)).await;
-    assert!(backend.generate(&request).await.is_ok());
+    release.send(()).unwrap();
+    for _ in 0..200 {
+        if backend.generate(&request).await.is_ok() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!("the slot was never freed");
 }
