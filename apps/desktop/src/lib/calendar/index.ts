@@ -2,10 +2,15 @@ import { queryOptions } from "@tanstack/react-query";
 import { describeCommandError } from "../error";
 import { mailKeys, pageCachePolicy } from "../mail";
 import type { PaletteSuggestion } from "../shortcuts/palette";
-import { commands, type InviteSummary } from "../tauri/generated/bindings";
+import {
+  commands,
+  type InviteSummary,
+  type OutgoingMessage,
+  type RsvpAnswer,
+} from "../tauri/generated/bindings";
 import { readCommand } from "../tauri/result";
 
-export type { InviteSummary };
+export type { InviteSummary, RsvpAnswer };
 
 const CALENDAR_SUGGESTION_CONFIDENCE = 40;
 
@@ -29,6 +34,43 @@ export function inviteTimeLabel(invite: InviteSummary, locale?: string): string 
   }
   const time = new Intl.DateTimeFormat(locale, { timeStyle: "short", timeZone }).format(startsAt);
   return `${date}, ${time}`;
+}
+
+const RSVP_SUGGESTION_CONFIDENCE = 30;
+
+const rsvpTitles: Record<RsvpAnswer, string> = {
+  accept: "Accept invitation",
+  tentative: "Tentatively accept invitation",
+  decline: "Decline invitation",
+};
+
+export type RsvpSuggestion = PaletteSuggestion & { answer: RsvpAnswer };
+
+export function rsvpSuggestions(
+  invite: InviteSummary | null | undefined,
+  locale?: string,
+): RsvpSuggestion[] {
+  if (!invite?.canReply) {
+    return [];
+  }
+  const evidence = [invite.summary, inviteTimeLabel(invite, locale)].filter(Boolean).join(", ");
+  return (Object.keys(rsvpTitles) as RsvpAnswer[]).map((answer) => ({
+    id: `rsvp-${answer}:${invite.attachmentId}`,
+    title: rsvpTitles[answer],
+    evidence,
+    icon: "calendar",
+    confidence: RSVP_SUGGESTION_CONFIDENCE,
+    keywords: ["rsvp", "invite", "invitation", "reply", "respond", answer, invite.summary],
+    answer,
+  }));
+}
+
+export function sendRsvp(
+  accountId: number,
+  threadId: number,
+  answer: RsvpAnswer,
+): Promise<OutgoingMessage> {
+  return readCommand(commands.rsvp({ accountId, threadId, answer }), describeCommandError);
 }
 
 export function calendarSuggestion(

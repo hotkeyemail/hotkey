@@ -95,6 +95,11 @@ export const commands = {
 	threadUnsubscribe: (request: UnsubscribeRequest, options?: InvokeOptions) => typedError<UnsubscribeKind | null, CommandError>(__TAURI_INVOKE("thread_unsubscribe", { request }, options)),
 	unsubscribe: (request: UnsubscribeRequest, options?: InvokeOptions) => typedError<UnsubscribeOutcome, CommandError>(__TAURI_INVOKE("unsubscribe", { request }, options)),
 	threadInvite: (request: ThreadInviteRequest, options?: InvokeOptions) => typedError<InviteSummary | null, CommandError>(__TAURI_INVOKE("thread_invite", { request }, options)),
+	/**
+	 *  Answers the invitation in a conversation by queueing a calendar reply to its organizer
+	 *  behind the undo window, like any send.
+	 */
+	rsvp: (request: RsvpRequest, options?: InvokeOptions) => typedError<OutgoingMessage, CommandError>(__TAURI_INVOKE("rsvp", { request }, options)),
 	copySensitiveText: (text: string, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("copy_sensitive_text", { text }, options)),
 	/**  Applies a change to a whole thread. Each message gets its own recorded operation. */
 	organizeThread: (request: OrganizeThreadRequest, options?: InvokeOptions) => typedError<OrganizeThreadOutcome, CommandError>(__TAURI_INVOKE("organize_thread", { request }, options)),
@@ -836,6 +841,8 @@ export type InviteSummary = {
 	/**  Milliseconds since the epoch; for `Wall` and `AllDay` the written time read as UTC. */
 	startsAt: string,
 	time: InviteTimeKind,
+	/**  The account is invited and the organizer can be answered. */
+	canReply: boolean,
 };
 
 /**  How the start of an invitation is to be read. */
@@ -1423,6 +1430,14 @@ export type RestoredDraft_Serialize = {
 	/**  Opaque; send it back to name this draft. */
 	id: string,
 	draft: Draft_Serialize,
+};
+
+export type RsvpAnswer = "accept" | "tentative" | "decline";
+
+export type RsvpRequest = {
+	accountId: number,
+	threadId: number,
+	answer: RsvpAnswer,
 };
 
 export type SearchRequest = SearchRequest_Serialize | SearchRequest_Deserialize;

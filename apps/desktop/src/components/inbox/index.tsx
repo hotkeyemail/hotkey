@@ -11,7 +11,14 @@ import {
   useState,
 } from "react";
 import { resolveScope } from "../../lib/account-scope";
-import { calendarSuggestion, openInvite, threadInviteQuery } from "../../lib/calendar";
+import {
+  calendarSuggestion,
+  openInvite,
+  type RsvpAnswer,
+  rsvpSuggestions,
+  sendRsvp,
+  threadInviteQuery,
+} from "../../lib/calendar";
 import {
   categoryScope,
   type ListEntry,
@@ -298,6 +305,7 @@ function Inbox({
   const shortcuts = useShortcuts();
   const replying = useComposerPlacement() === "reply";
   const preparingReply = useRef(false);
+  const answeringInvitations = useRef(new Set<string>());
   const { reply: activeReply } = useComposerState();
   const pinnedReply = replying ? activeReply?.target : undefined;
   const navigate = Route.useNavigate();
@@ -457,6 +465,10 @@ function Inbox({
   });
   const inviteRow = useMemo(
     () => (oneSelected ? calendarSuggestion(selectedInvite.data) : undefined),
+    [oneSelected, selectedInvite.data],
+  );
+  const rsvpRows = useMemo(
+    () => (oneSelected ? rsvpSuggestions(selectedInvite.data) : []),
     [oneSelected, selectedInvite.data],
   );
   const selectedAccountId = selected?.accountId ?? accountId;
@@ -1046,6 +1058,25 @@ function Inbox({
   };
   const spamEntries: [CommandId, () => void][] = [["spam", () => void reportSpam()]];
   const starEntries: [CommandId, () => void][] = [["star", () => void toggleStar()]];
+  const answerInvitation = useCallback(
+    async (accountId: number, threadId: number, answer: RsvpAnswer): Promise<string> => {
+      const conversation = `${accountId}:${threadId}`;
+      if (answeringInvitations.current.has(conversation)) {
+        return "";
+      }
+      answeringInvitations.current.add(conversation);
+      try {
+        const queued = await sendRsvp(accountId, threadId, answer);
+        composer.completeSend(queued, { key: -1, accountId });
+        return "";
+      } catch (error) {
+        return describeError(error);
+      } finally {
+        answeringInvitations.current.delete(conversation);
+      }
+    },
+    [composer],
+  );
   useEffect(
     () =>
       suggestionStore.register([
@@ -1061,8 +1092,15 @@ function Inbox({
         ...(inviteRow && selected
           ? [{ ...inviteRow, run: () => openInvite(selected.accountId, inviteRow.attachmentId) }]
           : []),
+        ...(selected
+          ? rsvpRows.map((row) => ({
+              ...row,
+              run: () =>
+                answerInvitation(selected.accountId, selected.message.threadId, row.answer),
+            }))
+          : []),
       ]),
-    [codes, suggestionStore, unsubscribeRow, inviteRow, selected],
+    [codes, suggestionStore, unsubscribeRow, inviteRow, rsvpRows, selected, answerInvitation],
   );
   useShortcutActions([
     ...listEntries.map(

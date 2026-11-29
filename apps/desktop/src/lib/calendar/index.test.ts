@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { calendarSuggestion, type InviteSummary, inviteTimeLabel } from "./index";
+import { calendarSuggestion, type InviteSummary, inviteTimeLabel, rsvpSuggestions } from "./index";
 
 const invite: InviteSummary = {
   attachmentId: "9",
@@ -7,6 +7,7 @@ const invite: InviteSummary = {
   location: "Room 4",
   startsAt: String(Date.UTC(2026, 11, 3, 14, 30)),
   time: "wall",
+  canReply: true,
 };
 
 test("a written time is shown as written, whatever the viewer's zone", () => {
@@ -35,4 +36,25 @@ test("an invitation becomes an add-to-calendar row that names its file", () => {
 test("no invitation offers no row", () => {
   expect(calendarSuggestion(null)).toBeUndefined();
   expect(calendarSuggestion(undefined)).toBeUndefined();
+});
+
+test("an invitation the account is invited to offers three answers", () => {
+  const rows = rsvpSuggestions(invite, "en-US");
+
+  expect(rows.map((row) => row.answer)).toEqual(["accept", "tentative", "decline"]);
+  expect(rows.map((row) => row.id)).toEqual([
+    "rsvp-accept:9",
+    "rsvp-tentative:9",
+    "rsvp-decline:9",
+  ]);
+  expect(rows[0]).toMatchObject({
+    title: "Accept invitation",
+    evidence: "Design review, Dec 3, 2026, 2:30 PM",
+    icon: "calendar",
+  });
+});
+
+test("no answer is offered when the invitation cannot be replied to", () => {
+  expect(rsvpSuggestions({ ...invite, canReply: false })).toEqual([]);
+  expect(rsvpSuggestions(null)).toEqual([]);
 });
