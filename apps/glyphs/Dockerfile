@@ -1,4 +1,4 @@
-FROM lukemathwalker/cargo-chef:latest-rust-1 AS chef
+FROM lukemathwalker/cargo-chef:latest-rust-1.100.0-bookworm AS chef
 WORKDIR /app
 
 FROM chef AS planner
