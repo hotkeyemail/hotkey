@@ -1,5 +1,6 @@
 //! Decode untrusted bitmaps and normalize every icon to a 128x128 PNG tile.
 
+use std::borrow::Cow;
 use std::fmt;
 use std::io::Cursor;
 
@@ -30,6 +31,10 @@ pub const MIN_BITMAP_SIDE: u32 = 64;
 const MAX_PIXELS: u64 = 16_000_000;
 const MAX_SIDE: u32 = 8_192;
 const MAX_ALLOC_BYTES: u64 = 128 * 1024 * 1024;
+const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
+const ICO_SIGNATURE: &[u8] = &[0, 0, 1, 0];
+const ICO_HEADER_BYTES: usize = 6;
+const ICO_ENTRY_BYTES: usize = 16;
 
 /// Why a source image cannot become an icon.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -60,6 +65,38 @@ impl fmt::Display for RasterError {
 
 impl std::error::Error for RasterError {}
 
+fn largest_ico_entry(bytes: &[u8]) -> Option<Cow<'_, [u8]>> {
+    let count = u16::from_le_bytes(bytes.get(4..ICO_HEADER_BYTES)?.try_into().ok()?);
+    let directory =
+        bytes.get(ICO_HEADER_BYTES..ICO_HEADER_BYTES + usize::from(count) * ICO_ENTRY_BYTES)?;
+    let side = |value: u8| if value == 0 { 256 } else { u32::from(value) };
+    let (entries, _) = directory.as_chunks::<ICO_ENTRY_BYTES>();
+    let entry = entries.iter().max_by_key(|entry| {
+        (
+            u16::from_le_bytes([entry[6], entry[7]]),
+            side(entry[0]) * side(entry[1]),
+        )
+    })?;
+    let offset = u32::from_le_bytes(entry[12..].try_into().ok()?);
+    let image = bytes.get(usize::try_from(offset).ok()?..)?;
+    if image.starts_with(PNG_SIGNATURE) {
+        return Some(Cow::Borrowed(image));
+    }
+    let single_offset = u32::try_from(ICO_HEADER_BYTES + ICO_ENTRY_BYTES).ok()?;
+    let mut single = [ICO_SIGNATURE, &1_u16.to_le_bytes(), &entry[..12]].concat();
+    single.extend_from_slice(&single_offset.to_le_bytes());
+    single.extend_from_slice(image);
+    Some(Cow::Owned(single))
+}
+
+fn bounded_source(bytes: &[u8]) -> Result<Cow<'_, [u8]>, RasterError> {
+    if bytes.starts_with(ICO_SIGNATURE) {
+        largest_ico_entry(bytes).ok_or(RasterError::Undecodable)
+    } else {
+        Ok(Cow::Borrowed(bytes))
+    }
+}
+
 fn reader(bytes: &[u8]) -> Result<ImageReader<Cursor<&[u8]>>, RasterError> {
     let mut reader = ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
@@ -83,15 +120,16 @@ fn reader(bytes: &[u8]) -> Result<ImageReader<Cursor<&[u8]>>, RasterError> {
 /// # Errors
 /// Returns a [`RasterError`] when the bytes are not an acceptable bitmap.
 pub fn decode_bitmap(bytes: &[u8]) -> Result<RgbaImage, RasterError> {
-    let (width, height) = reader(bytes)?
+    let source = bounded_source(bytes)?;
+    let (width, height) = reader(&source)?
         .into_dimensions()
         .map_err(|_| RasterError::Undecodable)?;
     if u64::from(width) * u64::from(height) > MAX_PIXELS {
         return Err(RasterError::TooLarge);
     }
-    reader(bytes)?
+    reader(&source)?
         .decode()
-        .map(|decoded| decoded.to_rgba8())
+        .map(image::DynamicImage::into_rgba8)
         .map_err(|_| RasterError::Undecodable)
 }
 

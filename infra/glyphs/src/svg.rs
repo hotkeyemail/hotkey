@@ -137,6 +137,9 @@ fn check_node(node: roxmltree::Node<'_, '_>, depth: usize) -> Result<(), SvgErro
                 if attribute.namespace().is_some() || !ATTRIBUTES.contains(&attribute.name()) {
                     return Err(SvgError::Rejected("attribute outside the allowlist"));
                 }
+                if attribute.name() == "stroke-dasharray" && attribute.value().trim() != "none" {
+                    return Err(SvgError::Rejected("dashed stroke"));
+                }
                 if !value_is_safe(attribute.value()) {
                     return Err(SvgError::Rejected("external or scripted reference"));
                 }

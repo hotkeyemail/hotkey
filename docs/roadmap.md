@@ -557,10 +557,14 @@ Production, on the live deployment:
 
 Hostile input:
 
-- [ ] Review protection against requests to internal networks, including redirects and DNS
-  rebinding.
-- [ ] Test oversized and malformed images, SVG and HTML, and very slow sites. Fix serious
-  findings.
+- [x] Review protection against requests to internal networks, including redirects and DNS
+  rebinding. Evidence: the [review and its limitations](services/glyphs.md#hostile-input-review)
+  and the tests in [fetch.rs](../infra/glyphs/src/fetch.rs) at `fb32e727`;
+  `cargo test -p hotkey-glyphs --locked` passed on Linux x86_64 with Rust 1.100.0. Not
+  checked on the live deployment.
+- [x] Test oversized and malformed images, SVG and HTML, and very slow sites. Fix serious
+  findings. Evidence: the same [review](services/glyphs.md#hostile-input-review), commit,
+  command and setup. Synthetic inputs only, with no fuzzing or live sites.
 
 Load and endurance, with the traffic level and test setup agreed first:
 

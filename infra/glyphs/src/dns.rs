@@ -86,6 +86,10 @@ impl SystemDns {
     }
 }
 
+fn rooted(name: &str) -> String {
+    format!("{}.", name.trim_end_matches('.'))
+}
+
 fn classify(error: &hickory_resolver::net::NetError) -> DnsError {
     if error.is_nx_domain() || error.is_no_records_found() {
         DnsError::NotFound
@@ -96,7 +100,7 @@ fn classify(error: &hickory_resolver::net::NetError) -> DnsError {
 
 impl TxtResolver for SystemDns {
     async fn txt(&self, name: &str) -> Result<Vec<String>, DnsError> {
-        let lookup = tokio::time::timeout(self.timeout * 2, self.resolver.txt_lookup(name))
+        let lookup = tokio::time::timeout(self.timeout * 2, self.resolver.txt_lookup(rooted(name)))
             .await
             .map_err(|_| DnsError::Transient)?
             .map_err(|error| classify(&error))?;
@@ -125,7 +129,7 @@ impl TxtResolver for SystemDns {
 
 impl HostResolver for SystemDns {
     async fn ips(&self, host: &str) -> Result<Vec<IpAddr>, DnsError> {
-        let lookup = tokio::time::timeout(self.timeout * 2, self.resolver.lookup_ip(host))
+        let lookup = tokio::time::timeout(self.timeout * 2, self.resolver.lookup_ip(rooted(host)))
             .await
             .map_err(|_| DnsError::Transient)?
             .map_err(|error| classify(&error))?;
@@ -135,5 +139,16 @@ impl HostResolver for SystemDns {
         } else {
             Ok(ips)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::rooted;
+
+    #[test]
+    fn names_are_queried_as_fully_qualified_so_search_suffixes_never_apply() {
+        assert_eq!(rooted("_dmarc.brand.com"), "_dmarc.brand.com.");
+        assert_eq!(rooted("brand.com."), "brand.com.");
     }
 }

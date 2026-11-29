@@ -85,7 +85,7 @@ impl<D: TxtResolver, F: Fetcher, C: Clock> PublicApp<D, F, C> {
         self.config
             .trusted_proxy_header
             .as_deref()
-            .and_then(|name| request.headers.get(name))
+            .and_then(|name| request.headers.get_all(name).iter().next_back())
             .and_then(|value| value.to_str().ok())
             .and_then(|value| value.rsplit(',').next())
             .and_then(|last| last.trim().parse().ok())
@@ -405,6 +405,30 @@ mod tests {
         );
         // A malformed header falls back to the peer address.
         assert_eq!(app.respond(&request("not-an-ip"), peer()).await.status, 200);
+    }
+
+    #[tokio::test]
+    async fn a_client_supplied_header_line_cannot_replace_the_proxy_line() {
+        let (app, _, _) = app(1, Some("x-forwarded-for"));
+        let request = |spoofed: &'static str| {
+            parts(
+                "GET",
+                "/v1/brand.com",
+                &[
+                    ("user-agent", AGENT),
+                    ("x-forwarded-for", spoofed),
+                    ("x-forwarded-for", "203.0.113.9"),
+                ],
+            )
+        };
+        assert_eq!(
+            app.respond(&request("203.0.113.1"), peer()).await.status,
+            200
+        );
+        assert_eq!(
+            app.respond(&request("203.0.113.2"), peer()).await.status,
+            429
+        );
     }
 
     #[tokio::test]
