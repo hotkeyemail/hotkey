@@ -8,8 +8,11 @@ export type SuggestionStore = {
   register: (
     suggestions: readonly RegisteredSuggestion[],
     actionBoosts?: ActionBoosts,
+    working?: boolean,
   ) => () => void;
   actionBoosts: () => ActionBoosts;
+  /** Whether the on-device model is still reading the selected message. */
+  working: () => boolean;
   run: (id: string) => Promise<string> | undefined;
 };
 
@@ -29,23 +32,33 @@ function describe(suggestion: RegisteredSuggestion): PaletteSuggestion {
   };
 }
 
-function signature(suggestions: readonly PaletteSuggestion[], boosts: ActionBoosts): string {
-  return JSON.stringify([suggestions, boosts]);
+function signature(
+  suggestions: readonly PaletteSuggestion[],
+  boosts: ActionBoosts,
+  working: boolean,
+): string {
+  return JSON.stringify([suggestions, boosts, working]);
 }
 
 export function createSuggestionStore(): SuggestionStore {
   let runnable: readonly RegisteredSuggestion[] = [];
   let published = none;
   let boosts: ActionBoosts = {};
-  let publishedSignature = signature(none, boosts);
+  let busy = false;
+  let publishedSignature = signature(none, boosts, busy);
   const listeners = new Set<() => void>();
 
-  const publish = (next: readonly PaletteSuggestion[], nextBoosts: ActionBoosts) => {
-    const nextSignature = signature(next, nextBoosts);
+  const publish = (
+    next: readonly PaletteSuggestion[],
+    nextBoosts: ActionBoosts,
+    nextBusy: boolean,
+  ) => {
+    const nextSignature = signature(next, nextBoosts, nextBusy);
     if (nextSignature === publishedSignature) {
       return;
     }
     boosts = nextBoosts;
+    busy = nextBusy;
     published = next.length === 0 ? none : next;
     publishedSignature = nextSignature;
     for (const listener of listeners) {
@@ -62,13 +75,14 @@ export function createSuggestionStore(): SuggestionStore {
       };
     },
     actionBoosts: () => boosts,
-    register: (suggestions, actionBoosts = {}) => {
+    working: () => busy,
+    register: (suggestions, actionBoosts = {}, working = false) => {
       runnable = suggestions;
-      publish(suggestions.map(describe), actionBoosts);
+      publish(suggestions.map(describe), actionBoosts, working);
       return () => {
         if (runnable === suggestions) {
           runnable = [];
-          publish(none, {});
+          publish(none, {}, false);
         }
       };
     },

@@ -161,6 +161,10 @@ export function CommandMenu() {
     shortcuts.suggestionStore.subscribe,
     shortcuts.suggestionStore.snapshot,
   );
+  const reading = useSyncExternalStore(
+    shortcuts.suggestionStore.subscribe,
+    shortcuts.suggestionStore.working,
+  );
   const [opened] = useState(() => ({
     suggestions: shortcuts.suggestionStore.snapshot(),
     actionBoosts: shortcuts.suggestionStore.actionBoosts(),
@@ -186,10 +190,16 @@ export function CommandMenu() {
       input={{ placeholder: "What would you like to do?", value: query, onValueChange: setQuery }}
       hint="↵ to run · Esc to close"
       notice={
-        shortcuts.notice && (
+        shortcuts.notice ? (
           <p className="palette-notice" role="alert">
             {shortcuts.notice}
           </p>
+        ) : (
+          reading && (
+            <p className="palette-notice" role="status">
+              Reading this message on your device…
+            </p>
+          )
         )
       }
     >

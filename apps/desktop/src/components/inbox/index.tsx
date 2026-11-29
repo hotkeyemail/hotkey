@@ -494,9 +494,10 @@ function Inbox({
   ] as const;
   useQuery({ ...analyzeThreadQuery(...intentKey), enabled: oneSelected });
   const selectedIntent = useQuery({ ...threadIntentQuery(...intentKey), enabled: oneSelected });
+  const readingMessage = oneSelected && selectedIntent.data?.pending === true;
   const fromModel = useMemo(
-    () => modelRows(oneSelected ? selectedIntent.data : undefined),
-    [oneSelected, selectedIntent.data],
+    () => modelRows(oneSelected ? selectedIntent.data?.intent : undefined),
+    [oneSelected, selectedIntent.data?.intent],
   );
   const selectedInvite = useQuery({
     ...threadInviteQuery(selected?.accountId ?? 0, selected?.message.threadId ?? 0),
@@ -1204,8 +1205,10 @@ function Inbox({
             : []),
         ],
         fromModel.actionBoosts,
+        readingMessage,
       ),
     [
+      readingMessage,
       fromModel,
       codes,
       meetings,
