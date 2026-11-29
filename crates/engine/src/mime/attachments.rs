@@ -40,15 +40,33 @@ pub struct AttachmentInfo {
 pub(super) fn attachments_of(message: &mail_parser::Message<'_>) -> Vec<AttachmentInfo> {
     message
         .attachments()
-        .map(|part| AttachmentInfo {
-            part: part.id(),
-            file_name: clean_file_name(part.attachment_name().unwrap_or_default()),
-            content_type: content_type_of(&part),
-            size: size_of(&part),
-            content_id: content_id_of(&part),
-            inline: part.is_inline(),
+        .map(|part| {
+            let content_type = content_type_of(&part);
+            AttachmentInfo {
+                part: part.id(),
+                file_name: file_name_of(&part, &content_type),
+                content_type,
+                size: size_of(&part),
+                content_id: content_id_of(&part),
+                inline: part.is_inline(),
+            }
         })
         .collect()
+}
+
+/// The cleaned file name, with `.ics` ensured on a calendar invitation so that the system
+/// opens it in a calendar.
+fn file_name_of(part: &MessagePart<'_>, content_type: &str) -> String {
+    let name = clean_file_name(part.attachment_name().unwrap_or_default());
+    let is_calendar = matches!(content_type, "text/calendar" | "application/ics");
+    if !is_calendar || name.to_ascii_lowercase().ends_with(".ics") {
+        return name;
+    }
+    if name == FALLBACK_FILE_NAME {
+        "invite.ics".to_owned()
+    } else {
+        clean_file_name(&format!("{name}.ics"))
+    }
 }
 
 fn content_id_of(part: &MessagePart<'_>) -> Option<String> {

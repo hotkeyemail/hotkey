@@ -702,6 +702,7 @@ async fn a_full_disk_refuses_a_download_with_its_raw_copy_and_attachments_whole(
     let download = super::Download {
         raw: &raw,
         attachments: &attachments,
+        invite: None,
     };
 
     let refused = store
@@ -786,6 +787,7 @@ async fn a_body_downloaded_later_becomes_searchable_and_the_old_text_is_forgotte
         references: Vec::new(),
         attachments: Vec::new(),
         unsubscribe: None,
+        invite: None,
     };
     store
         .complete_body(

@@ -220,6 +220,7 @@ impl Importer<'_> {
             let snippet = downloaded.snippet;
             let raw = downloaded.raw;
             let attachments = downloaded.parsed.attachments.clone();
+            let invite = downloaded.parsed.invite.clone();
             let message = new_message(
                 self.scope,
                 downloaded.state,
@@ -230,6 +231,7 @@ impl Importer<'_> {
                 let download = Download {
                     raw: &raw,
                     attachments: &attachments,
+                    invite: invite.as_ref(),
                 };
                 if incoming {
                     self.store.add_incoming(&message, &download).await?;

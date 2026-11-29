@@ -45,6 +45,8 @@ pub struct ParsedMessage {
     pub attachments: Vec<super::AttachmentInfo>,
     /// How the message offers to end a subscription (`List-Unsubscribe`).
     pub unsubscribe: Option<super::Unsubscribe>,
+    /// The event of a calendar invitation the message carries.
+    pub invite: Option<super::CalendarInvite>,
 }
 
 impl ParsedMessage {
@@ -66,6 +68,7 @@ impl ParsedMessage {
             references: Vec::new(),
             attachments: Vec::new(),
             unsubscribe: None,
+            invite: None,
         }
     }
 }
@@ -112,6 +115,7 @@ pub(super) fn parse_message(message: &mail_parser::Message<'_>) -> ParsedMessage
         references: unique_identifiers(&thread_identifiers),
         attachments: super::attachments::attachments_of(message),
         unsubscribe: unsubscribe_of(message),
+        invite: super::invite::invite_of(message),
     }
 }
 
