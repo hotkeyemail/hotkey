@@ -22,16 +22,13 @@ export function threadInviteQuery(accountId: number, threadId: number) {
 
 export function inviteTimeLabel(invite: InviteSummary, locale?: string): string {
   const startsAt = new Date(Number(invite.startsAt));
-  if (invite.time === "utc") {
-    return new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(
-      startsAt,
-    );
+  const timeZone = invite.time === "utc" ? undefined : "UTC";
+  const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone }).format(startsAt);
+  if (invite.time === "allDay") {
+    return date;
   }
-  return new Intl.DateTimeFormat(locale, {
-    dateStyle: "medium",
-    ...(invite.time === "wall" ? { timeStyle: "short" } : {}),
-    timeZone: "UTC",
-  }).format(startsAt);
+  const time = new Intl.DateTimeFormat(locale, { timeStyle: "short", timeZone }).format(startsAt);
+  return `${date}, ${time}`;
 }
 
 export function calendarSuggestion(
