@@ -7,6 +7,7 @@ import { AboutSettings } from "./about";
 import { AccountsSettings } from "./accounts";
 import { AppearanceSettings } from "./appearance";
 import { GeneralSettings } from "./general";
+import { IntelligenceSettings } from "./intelligence";
 import { LabsSettings } from "./labs";
 import { PrivacySettings } from "./privacy";
 import { debugOnlySections, type Section, sections } from "./sections";
@@ -61,6 +62,7 @@ export function Settings() {
           {section === "shortcuts" && <ShortcutEditor />}
           {section === "labs" && debugBuild && <LabsSettings />}
           {section === "privacy" && <PrivacySettings />}
+          {section === "intelligence" && <IntelligenceSettings />}
           {section === "about" && <AboutSettings />}
         </section>
       </div>
