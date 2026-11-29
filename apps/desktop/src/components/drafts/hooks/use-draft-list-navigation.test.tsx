@@ -5,14 +5,22 @@ import type { Action } from "../../shortcuts/context";
 import * as shortcutActions from "../../shortcuts/hooks/use-shortcut-actions";
 import { useDraftListNavigation } from "./use-draft-list-navigation";
 
-type HarnessProps = { order: readonly string[] };
+type DraftNavigation = ReturnType<typeof useDraftListNavigation>;
 
-function Harness({ order }: HarnessProps) {
-  useDraftListNavigation(order, null, () => {});
+type HarnessProps = {
+  order: readonly string[];
+  onNavigation: (navigation: DraftNavigation) => void;
+};
+
+function Harness({ order, onNavigation }: HarnessProps) {
+  onNavigation(useDraftListNavigation(order, null, () => {}));
   return null;
 }
 
-function renderNavigation(order: readonly string[]) {
+function renderNavigation(
+  order: readonly string[],
+  onNavigation: (navigation: DraftNavigation) => void = () => {},
+) {
   const actions = new Map<ActionId, Action>();
   const registration = spyOn(shortcutActions, "useShortcutActions").mockImplementation(
     (entries) => {
@@ -22,7 +30,7 @@ function renderNavigation(order: readonly string[]) {
     },
   );
   try {
-    renderToStaticMarkup(<Harness order={order} />);
+    renderToStaticMarkup(<Harness order={order} onNavigation={onNavigation} />);
   } finally {
     registration.mockRestore();
   }
@@ -79,6 +87,54 @@ test("going to the top of Drafts focuses the first draft and scrolls the list up
   } finally {
     globalThis.CSS = originals.css;
     globalThis.document = originals.document;
+    globalThis.window = originalWindow;
+    globalThis.requestAnimationFrame = originalRequest;
+    globalThis.cancelAnimationFrame = originalCancel;
+  }
+});
+
+test("choosing a draft with the pointer stops a keyboard scroll in progress", () => {
+  const originalDocument = globalThis.document;
+  const originalCss = globalThis.CSS;
+  const originalWindow = globalThis.window;
+  const originalRequest = globalThis.requestAnimationFrame;
+  const originalCancel = globalThis.cancelAnimationFrame;
+  const frames = new Map<number, FrameRequestCallback>();
+  let nextFrame = 0;
+  globalThis.requestAnimationFrame = (callback) => {
+    frames.set(++nextFrame, callback);
+    return nextFrame;
+  };
+  globalThis.cancelAnimationFrame = (frame) => {
+    frames.delete(frame);
+  };
+  const list = { scrollTop: 0, clientHeight: 300, getBoundingClientRect: () => ({ top: 0 }) };
+  const row = {
+    closest: () => list,
+    focus: () => {},
+    getBoundingClientRect: () => ({ top: 330, height: 30 }),
+  };
+  globalThis.CSS = { escape: (value: string) => value } as typeof CSS;
+  globalThis.document = {
+    documentElement: { dataset: {} },
+    querySelector: () => row,
+  } as unknown as Document;
+  globalThis.window = { matchMedia: () => ({ matches: false }) } as unknown as typeof window;
+
+  try {
+    const rendered: DraftNavigation[] = [];
+    const actions = renderNavigation(["first", "second"], (navigation) => {
+      rendered.push(navigation);
+    });
+    actions.get("next")?.run();
+    expect(frames.size).toBe(1);
+
+    rendered.at(-1)?.choose("first", { extend: false, toggle: false });
+
+    expect(frames.size).toBe(0);
+  } finally {
+    globalThis.CSS = originalCss;
+    globalThis.document = originalDocument;
     globalThis.window = originalWindow;
     globalThis.requestAnimationFrame = originalRequest;
     globalThis.cancelAnimationFrame = originalCancel;

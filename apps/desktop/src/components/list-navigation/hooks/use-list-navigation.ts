@@ -13,7 +13,7 @@ import { motionAllowed } from "../../../lib/motion";
 import type { CommandId } from "../../../lib/shortcuts";
 import { useShortcutActions } from "../../shortcuts/hooks/use-shortcut-actions";
 import { type ListMove, rowAfterMove } from "../helpers/row-after-move";
-import { scrollRowIntoView } from "../helpers/scroll";
+import { cancelActiveScroll, scrollRowIntoView } from "../helpers/scroll";
 
 export type ListPosition = { key: string | null; list: ListSelection };
 
@@ -80,6 +80,7 @@ export function useListNavigation({
   }
 
   function chooseRow(key: string, modifiers: RowModifiers) {
+    cancelActiveScroll();
     if (modifiers.extend) {
       const list = extendTo(selection, keys, cursor, key);
       update(() => ({ key, list }));

@@ -6,7 +6,7 @@ const MAX_LAG_PX = EDGE_PADDING_PX / 2;
 
 let activeFrame: number | null = null;
 
-function cancelActiveScroll(): void {
+export function cancelActiveScroll(): void {
   if (activeFrame !== null) {
     cancelAnimationFrame(activeFrame);
     activeFrame = null;
