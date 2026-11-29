@@ -6,6 +6,10 @@ Pending PR notes live in `.changes/` until the approved version bump. Declare br
 `bun run release:bump -- --breaking`; Conventional Commit subjects alone are not
 authoritative.
 
+## 0.19.0
+
+- Suggestions from a model that runs on your computer, such as opening a sign-in link, in the command palette (Settings → Intelligence).
+
 ## 0.17.1
 
 - Updated two internal libraries that had reported security issues.
