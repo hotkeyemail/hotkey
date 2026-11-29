@@ -9,9 +9,10 @@ Provider notes live beside it, one file per backend, written with that backend's
 ## Status
 
 The contract, validation, budgets, cancellation, a conformance runner and a scripted fake
-backend, plus two providers: [Apple Foundation Models](apple.md) and a
-[loopback OpenAI-compatible endpoint](openai-compat.md). No engine integration, settings,
-IPC or palette boost yet; those follow once the engine work in flight lands.
+backend, plus two providers: [Apple Foundation Models](apple.md) and a [loopback OpenAI-compatible endpoint](openai-compat.md). The engine
+reads a conversation's newest message: a cleaned text, the intent task, a deterministic link
+extractor, a per-message cache and cancelable analysis (`Engine::set_intelligence`,
+`analyze_thread`, `thread_intent`). The desktop app has no settings, IPC or palette boost yet.
 
 ## Boundary
 
@@ -58,7 +59,7 @@ IPC or palette boost yet; those follow once the engine work in flight lands.
   subset checker (type, properties, required, enum, items, `additionalProperties: false`)
   so each task can assert that its schema and its serde type agree.
 
-## Planned behavior in the engine
+## Behavior in the engine
 
 - Privacy: analysis stays on the device; endpoints are loopback only, checked on the
   resolved address, with no redirects; an API key goes in the OS credential store; message

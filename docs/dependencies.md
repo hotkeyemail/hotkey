@@ -15,7 +15,8 @@ This index summarizes approved and proposed direct dependencies. The current man
 | CI dependency scan | cargo-audit 0.23.0 | Approved 2026-11-29; CI only; see [decision](decisions.md#rust-dependency-scanning--2026-11-29) |
 | Glyphs metrics export | opentelemetry, opentelemetry_sdk, opentelemetry-otlp and opentelemetry-http 0.33.1 | Approved 2026-11-29; see [decision](decisions.md#glyphs-metrics-export--2026-11-29) |
 | Collector test receiver | OpenTelemetry Collector 0.166.0 image | Approved 2026-11-29 for tests only; not linked or deployed |
-| On-device extraction | model runtime and tokenizer candidates | Proposal only |
+| On-device AI | `hotkey-ai` crates; engine adds serde 1.0.229 and serde_json 1.0.154; `ureq` 3.5.2 (no TLS) for the loopback backend; Swift bridge built by `build.rs`, no third-party crate | Approved 2026-11-29; see [on-device AI](ai/README.md) |
+| Model runtimes and tokenizers | embedded runtime or managed downloads | Proposal only; not planned |
 
 Review the owning design before changing a dependency. Record new approvals here and in
 the decision record, including exact versions, source, license, maintenance, security,
