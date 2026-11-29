@@ -85,6 +85,10 @@ export function dateSuggestions(
       return at ? [{ signal, at }] : [];
     })
     .sort((first, second) => first.at.getTime() - second.at.getTime())
+    .filter(
+      (resolved, index, all) =>
+        all.findIndex((other) => other.at.getTime() === resolved.at.getTime()) === index,
+    )
     .slice(0, MAX_DATE_SUGGESTIONS)
     .map(({ signal, at }) => ({
       id: `date:${signal.value}`,

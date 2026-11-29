@@ -178,3 +178,22 @@ test("detected dates become reminder suggestions, soonest first, never in the pa
   expect(dateSuggestions(undefined, received, now)).toEqual([]);
   expect(dateSuggestions([code], received, now)).toEqual([]);
 });
+
+test("the same day written two ways is one suggestion and does not take a second slot", () => {
+  const received = new Date(2026, 10, 20);
+  const now = new Date(2026, 10, 28, 10);
+  const suggestions = dateSuggestions(
+    [
+      dated("--12-03", "on Dec 3"),
+      dated("2026-12-03", "by December 3, 2026"),
+      dated("2026-12-10", "until December 10, 2026"),
+    ],
+    received,
+    now,
+  );
+
+  expect(suggestions.map((suggestion) => suggestion.at)).toEqual([
+    new Date(2026, 11, 3, 9),
+    new Date(2026, 11, 10, 9),
+  ]);
+});
