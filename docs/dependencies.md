@@ -13,6 +13,8 @@ This index summarizes approved and proposed direct dependencies. The current man
 | IMAP/SMTP provider | async-imap, lettre, tokio-native-tls | Approved 2026-11-24; see detailed record |
 | Local IMAP test server | Stalwart 1.2.0 | Approved opt-in tool; not linked into the application |
 | CI dependency scan | cargo-audit 0.23.0 | Approved 2026-11-29; CI only; see [decision](decisions.md#rust-dependency-scanning--2026-11-29) |
+| Glyphs metrics export | opentelemetry, opentelemetry_sdk, opentelemetry-otlp and opentelemetry-http 0.33.1 | Approved 2026-11-29; see [decision](decisions.md#glyphs-metrics-export--2026-11-29) |
+| Collector test receiver | OpenTelemetry Collector 0.166.0 image | Approved 2026-11-29 for tests only; not linked or deployed |
 | On-device extraction | model runtime and tokenizer candidates | Proposal only |
 
 Review the owning design before changing a dependency. Record new approvals here and in

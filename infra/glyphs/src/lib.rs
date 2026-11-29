@@ -12,6 +12,7 @@ pub mod config;
 pub mod dmarc;
 pub mod dns;
 pub mod domain;
+pub mod export;
 pub mod fetch;
 pub mod http;
 pub mod limits;

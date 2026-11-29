@@ -15,29 +15,8 @@ undecided and needs a separate image scanner proposal.
 
 ## Metrics export
 
-Need: optional OTLP over HTTPS export of only the
-[metrics contract](glyphs-metrics.md), off without an endpoint, with its own credential,
-and no effect on serving.
-
-| | Own OTLP/JSON exporter | Official Rust SDK |
-| --- | --- | --- |
-| New dependencies | none: `ureq`, `serde_json` and native TLS are already approved for Glyphs, though this is a new use of `ureq` | `opentelemetry`, `opentelemetry_sdk` and `opentelemetry-otlp` 0.33.1 (Apache-2.0, MSRV 1.75), plus their trees |
-| Allowlist | the exporter can only encode the closed types | needs views and tests to keep resource attributes and SDK defaults out |
-| Maintenance | Hotkey owns encoding, retry, timeout and shutdown, and follows the specification | upstream owns them; pre-1.0 versions can break on upgrade. Upstream marks metrics API, SDK and OTLP exporter stable |
-
-**Recommended: own exporter.** The data is a small fixed set of cumulative counters,
-gauges and one histogram, and OTLP/HTTP with JSON is part of the stable specification.
-It must use `/v1/metrics`, retry only `429`, `502`, `503` and `504` with bounded backoff,
-drop data rather than queue without bound, and stop within the shutdown grace. Reconsider
-the SDK if traces or logs are ever wanted.
-
-Verification needs a real receiver. **Proposed for tests only: OpenTelemetry Collector
-0.166.0** (Apache-2.0, `open-telemetry/opentelemetry-collector-releases`), as a container
-pinned by digest, run locally and in CI, with a debug or file exporter. It listens on the
-test network only and ships nothing to production. It adds an image download to CI.
-Fake-receiver tests cover privacy, an unavailable receiver and shutdown without it.
-
-Before implementing, decide the OTLP instrument names and units, and the export interval.
+Approved and added with the official SDK, with the Collector for tests only: see the
+[decision](../decisions.md#glyphs-metrics-export--2026-11-29).
 
 ## Storage, alerting and uptime
 

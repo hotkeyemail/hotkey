@@ -329,7 +329,7 @@ The server speaks plain HTTP and expects TLS at the proxy.
 - The operator can observe which domains a client asks about and the client's IP at the
   network layer. Glyphs **never logs domains or client addresses**, never records them in
   metrics, and holds no account or mailbox. Tests assert that neither appears in log
-  output or in serialized metrics.
+  output, in serialized metrics or in an exported payload.
 - Responses are cacheable by domain, so a CDN or the client's own cache absorbs repeats
   and the server sees each domain rarely.
 - The desktop feature is **opt-out**: on by default, with a Privacy toggle and an
@@ -386,6 +386,37 @@ There are no top-N lists, no per-domain or per-client series and no per-request
 timestamps. History is a ring of 5-minute aggregate buckets over 7 days in memory,
 reset on restart; a scraper may read the same JSON for longer retention.
 
+### Metrics export
+
+Export is off unless `GLYPHS_OTLP_ENDPOINT` is set. It uses the official OpenTelemetry
+Rust SDK and sends only what the [metrics contract](glyphs-metrics.md#otlp-export) lists,
+over OTLP/HTTP with protobuf, every 60 seconds and once at shutdown.
+
+- **Settings.** `GLYPHS_OTLP_ENDPOINT` is a base URL; Glyphs appends `/v1/metrics`. It
+  must be `https`, except `http` to `localhost` or a loopback address, with no
+  credentials, query or fragment. `GLYPHS_OTLP_TOKEN` is required with it, is sent as a
+  bearer token, has at least 16 printable characters without spaces and must differ from
+  the ops token. Invalid settings stop startup. A token without an endpoint does nothing.
+- **Certificates.** HTTPS is checked against the Mozilla roots built into the binary, so a
+  receiver with a private or self-signed certificate authority does not work.
+- **Environment.** Request headers come from Glyphs alone, and the address, interval,
+  temporality, retry policy and resource are set in code, so `OTEL_*` and proxy variables
+  do not change them. This is tested for the variables in
+  [export.rs](../../infra/glyphs/tests/export.rs), not for every one the SDK reads.
+- **Failures.** Export runs on the SDK's own thread and never in a request. Each attempt
+  is limited to 5 seconds, redirects are not followed and nothing is retried or queued.
+  Counters and the histogram are cumulative, so the next export carries what a failed one
+  missed. Gauge samples in between are lost, as is everything since the last accepted
+  export if the process stops while the receiver is unavailable. The receiver sees one
+  summed value per interval.
+- **Shutdown.** After the listeners drain (up to 5 seconds), the last export gets up to
+  3 seconds, within the Compose 10-second stop window.
+- **Logs.** One line when exporting starts to fail, with the HTTP status if there is one,
+  and one when it recovers. Neither names the endpoint or token.
+
+Where metrics are stored, and alerts on them, are not chosen. Export is not enabled on the
+official instance.
+
 ### Recovery
 
 Rollback, token rotation, outage and abuse steps are in
@@ -403,8 +434,8 @@ lookup problems and client versions. Each panel has a table view, text is built 
 
 ### Logging
 
-Only startup, shutdown and fatal-error lines are written, each from a closed set of
-messages with no request-derived text. The first startup line names the release version
+Only startup, shutdown, fatal-error and [metrics export](#metrics-export) status lines are
+written, each from a closed set of messages with no request-derived text. The first startup line names the release version
 and source commit.
 
 ## Configuration
@@ -424,6 +455,7 @@ secret in the repository:
 | Rate limit | 120 requests per client per minute, 100,000 clients tracked |
 | Lookups and connections | 32 concurrent upstream lookups, 1,024 connections per listener |
 | Fetch and DNS timeouts | 3 s connect, 5 s total, 3 s DNS |
+| Metrics export endpoint and token | none (export is off) |
 
 Every setting is a `GLYPHS_*` environment variable with a matching `--flag`; see the
 [app README](../../infra/glyphs/README.md).
@@ -454,6 +486,7 @@ infra/glyphs/
     testing.rs     # fake DNS and fetch providers
     ops.rs         # ops listener, token check and dashboard
     metrics.rs     # closed metric types and bucket history
+    export.rs      # optional OTLP export and its HTTP transport
     clock.rs       # time seam
   assets/dashboard.html
   tests/
@@ -482,7 +515,10 @@ Each risky rule has a regression test using fakes:
 - cache expiry, single-flight, stale-on-error and bounded eviction;
 - the wall, the rate limiter, ops-listener refusal to start unsafe and constant-time
   token comparison;
-- that no domain, address or request header appears in logs or serialized metrics.
+- that no domain, address or request header appears in logs or serialized metrics;
+- that an exported payload holds only the documented names, attributes and values, and
+  that an unreachable, hanging, refusing or redirecting receiver neither affects serving
+  nor outlasts the stop window.
 
 Root `bun run verify` and `bun run test` cover the crate once it is in the workspace.
 

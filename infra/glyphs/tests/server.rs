@@ -100,6 +100,7 @@ async fn start(limits: ServerLimits, rate_per_minute: u32, token: Option<&str>) 
         rate_per_minute,
         rate_tracked_clients: 100,
         ops_token: token.map(str::to_owned),
+        export: None,
         limits,
     };
     let public = TcpListener::bind("127.0.0.1:0").await.expect("bind public");
