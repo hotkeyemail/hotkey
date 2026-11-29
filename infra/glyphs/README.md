@@ -154,31 +154,31 @@ Traefik change:
    investigation, while Glyphs takes public traffic.
 3. Do not add request tracing, or a log shipper that captures request paths, in front of
    Glyphs. Check firewall and host logging for client addresses too.
-4. Check with a canary. From a known address, request a unique name such as
-   `canary-<random>.com` through `https://glyphs.hotkey.email`. Repeat with the `glyphs`
-   service stopped, to force a proxy error. Search Traefik's container log, any access
-   log file and the host's log collectors for the canary and for your address.
-
-5. If step 4 found the canary or your address after public traffic opened, first close the
-   public route: remove the `glyphs.hotkey.email` domain from the Compose service in
-   Dokploy and redeploy. Confirm that the `curl` command in step 6 no longer gets a
-   response from Glyphs. Clients fall back to monograms. Keep the route closed until the
-   logging is fixed. The canary needs the route, so then start `glyphs`, restore the route,
-   repeat step 4 at once and close the route again if either value still appears. Real
-   requests can arrive during that check. Restrict access to the logs that already hold
-   these values.
-6. Start the `glyphs` service if it is stopped and the route is either closed or has passed
-   step 4. With the route open, confirm that the container is healthy and that
+4. Check with a canary. Note the start time. From a known address, request a name that no
+   earlier run used, such as `canary-<random>.com`, through `https://glyphs.hotkey.email`.
+   Stop the `glyphs` service, request another new name to force a proxy error, then start
+   the service again. In Traefik's container log, any access log file and the host's log
+   collectors, search the entries written since the start time for both names and your
+   address. The check passes only if none appears.
+5. If the check fails, restrict access to the logs that hold these values, fix the logging
+   and repeat step 4 with a new start time and new names.
+   - Before public traffic opens, do not open it until step 4 passes.
+   - After it opens, first close the public route: remove the `glyphs.hotkey.email` domain
+     from the Compose service in Dokploy and redeploy. Confirm that the `curl` command in
+     step 6 no longer gets a response from Glyphs. Clients fall back to monograms. The
+     canary needs the route, so restore it only once the logging is fixed, repeat step 4 at
+     once and close the route again if the check fails. Real requests can arrive during
+     that check.
+6. After step 4 passes, confirm that the container is healthy and that
    `curl -sS -D - -o /dev/null -A "Hotkey Email/1.0"
    https://glyphs.hotkey.email/v1/gmail.com` shows status `404` with a `cache-control`
    header that starts `public, max-age=`. Without that header, the `404` did not come from
-   Glyphs. Do not finish a passing check while the service is stopped. Stopping it
-   interrupts the service, so after public traffic opens, announce or schedule this check.
+   Glyphs. Stopping the service interrupts it, so after public traffic opens, announce or
+   schedule this check.
 
 These steps have not been verified on the live server, including closing the route in
 Dokploy, and Traefik's documentation does not say whether its error messages include
-request paths or client addresses. Only the canary check can show that. If an error line
-holds either before launch, do not open public traffic.
+request paths or client addresses. Only the canary check can show that.
 
 The ops listener is published only on the server's loopback interface. Reach the dashboard
 through an SSH tunnel, open `http://127.0.0.1:8081/` and enter the token. If
