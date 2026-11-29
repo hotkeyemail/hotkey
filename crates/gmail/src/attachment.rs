@@ -85,28 +85,27 @@ fn collect<'a>(payload: &'a Payload, found: &mut Vec<Candidate<'a>>) {
     }
 }
 
-/// The part whose cleaned file name is the one the engine stored, preferring one of
-/// the declared size when several share a name. `None` when no part matches, which
-/// sends the caller to the raw message.
 fn choose<'a>(
     candidates: &[Candidate<'a>],
     request: &AttachmentRequest<'_>,
 ) -> Option<&'a Payload> {
-    let named: Vec<&Candidate<'a>> = candidates
+    let named: Vec<&Payload> = candidates
         .iter()
-        .filter(|candidate| clean_file_name(&candidate.payload.filename) == request.file_name)
+        .map(|candidate| candidate.payload)
+        .filter(|payload| clean_file_name(&payload.filename) == request.file_name)
         .collect();
-    let same_size = named.iter().find(|candidate| {
-        candidate
-            .payload
-            .body
+    if let [part] = named.as_slice() {
+        return Some(part);
+    }
+
+    let mut possible = named.into_iter().filter(|part| {
+        part.body
             .as_ref()
             .and_then(|body| body.size)
-            .is_some_and(|size| size == request.size)
+            .is_none_or(|size| size == request.size)
     });
-    same_size
-        .or(named.first())
-        .map(|candidate| candidate.payload)
+    let part = possible.next()?;
+    possible.next().is_none().then_some(part)
 }
 
 /// Attachment IDs are opaque URL-safe tokens. Checking before putting one in a path
@@ -226,6 +225,52 @@ mod tests {
             .expect("attachment");
 
         assert_eq!(bytes, b"Hello world");
+        let requests = fake.finish();
+        assert_eq!(requests.len(), 2);
+        assert_eq!(requests[1].query, [("format".to_owned(), "raw".to_owned())]);
+    }
+
+    #[tokio::test]
+    async fn same_name_and_size_attachments_are_selected_by_mime_part() {
+        let raw = concat!(
+            "From: a@example.test\r\nMIME-Version: 1.0\r\n",
+            "Content-Type: multipart/mixed; boundary=B\r\n\r\n",
+            "--B\r\nContent-Type: application/pdf\r\n",
+            "Content-Disposition: attachment; filename=\"plan.pdf\"\r\n",
+            "Content-Transfer-Encoding: base64\r\n\r\nZmlyc3Q=\r\n",
+            "--B\r\nContent-Type: application/pdf\r\n",
+            "Content-Disposition: attachment; filename=\"plan.pdf\"\r\n",
+            "Content-Transfer-Encoding: base64\r\n\r\ncmlnaHQ=\r\n",
+            "--B--\r\n",
+        );
+        let parsed = hotkey_engine::mime::parse(raw.as_bytes());
+        let part = parsed.attachments[1].part;
+        let encoded = URL_SAFE_NO_PAD.encode(raw);
+        let raw_reply = Box::leak(
+            format!(r#"{{"id":"aa","internalDate":"1","raw":"{encoded}"}}"#).into_boxed_str(),
+        );
+        let fake = FakeGmail::start(vec![
+            (
+                "200 OK",
+                r#"{"id":"aa","internalDate":"1","payload":{"parts":[{"filename":"plan.pdf","body":{"size":5,"data":"Zmlyc3Q"}},{"filename":"plan.pdf","body":{"size":5,"data":"cmlnaHQ"}}]}}"#,
+            ),
+            ("200 OK", raw_reply),
+        ]);
+
+        let bytes = fake
+            .gmail
+            .attachment(
+                SCOPE,
+                "aa",
+                AttachmentRequest {
+                    part,
+                    ..request("plan.pdf", 5, 1024)
+                },
+            )
+            .await
+            .expect("second attachment");
+
+        assert_eq!(bytes, b"right");
         let requests = fake.finish();
         assert_eq!(requests.len(), 2);
         assert_eq!(requests[1].query, [("format".to_owned(), "raw".to_owned())]);
