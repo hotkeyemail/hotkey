@@ -10,7 +10,7 @@
     },
     "apps/desktop": {
       "name": "@hotkey/desktop",
-      "version": "0.4.6",
+      "version": "0.4.7",
       "dependencies": {
         "@codemirror/commands": "6.11.1",
         "@codemirror/lang-markdown": "6.5.2",
@@ -50,7 +50,7 @@
     },
     "packages/ui": {
       "name": "@hotkey/ui",
-      "version": "0.4.6",
+      "version": "0.4.7",
       "dependencies": {
         "@ark-ui/react": "5.40.1",
         "@base-ui/react": "1.9.0",
