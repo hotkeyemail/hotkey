@@ -96,21 +96,15 @@ impl AccountStore {
         Ok(())
     }
 
-    pub(crate) async fn has_readings(&self) -> Result<bool, StoreError> {
-        let found = sqlx::query_scalar!("SELECT message_id FROM message_intents LIMIT 1")
-            .fetch_optional(&self.readers)
-            .await?;
-        Ok(found.is_some())
-    }
-
-    pub(crate) async fn purge_readings(&self) -> Result<(), StoreError> {
+    pub(crate) async fn purge_readings(&self) -> Result<u64, StoreError> {
         let mut guard = self.writer.lock().await;
         let mut transaction = open_writer(&mut guard)?.begin().await?;
-        sqlx::query!("DELETE FROM message_intents")
+        let removed = sqlx::query!("DELETE FROM message_intents")
             .execute(&mut *transaction)
-            .await?;
+            .await?
+            .rows_affected();
         transaction.commit().await?;
-        Ok(())
+        Ok(removed)
     }
 
     pub(crate) fn announce_readings(&self) {

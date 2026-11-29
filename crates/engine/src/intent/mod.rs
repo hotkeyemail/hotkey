@@ -148,8 +148,8 @@ impl Engine {
     /// Turns the on-device model on with the given service, or off with `None`. Turning
     /// it off or replacing it cancels the running request; turning it off also deletes
     /// every cached reading in every readable account, trying them all even after a failure.
-    /// Asking again deletes what is left, whenever an account has readings; the check is a
-    /// read, so repeating it costs nothing when nothing remains. Giving the
+    /// Asking again deletes what is left; the deletion runs on the writer, so it also
+    /// catches a reading that finished while the model was being turned off. Giving the
     /// service that is already running changes nothing, so a saved setting that does not
     /// touch the model never cancels a read. Turning it off again retries a deletion.
     ///
@@ -171,18 +171,14 @@ impl Engine {
         if disabled {
             let mut result = Ok(());
             for (_, store) in self.readable_stores() {
-                match store.has_readings().await {
-                    Ok(false) => continue,
-                    Ok(true) => {}
+                match store.purge_readings().await {
+                    Ok(0) => {}
+                    Ok(_) => store.announce_readings(),
                     Err(error) => {
                         result = Err(Error::from(error));
-                        continue;
+                        store.announce_readings();
                     }
                 }
-                if let Err(error) = store.purge_readings().await {
-                    result = Err(Error::from(error));
-                }
-                store.announce_readings();
             }
             return result;
         }
