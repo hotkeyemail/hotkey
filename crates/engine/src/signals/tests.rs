@@ -307,6 +307,11 @@ fn lookalike_hosts_and_non_join_pages_are_not_meeting_links() {
         "https://evilzoom.us/j/81234567890",
         "https://zoom.us@evil.test/j/81234567890",
         "https://evil.test/?u=https://zoom.us/j/81234567890",
+        "http://evil.test/?u=https://zoom.us/j/81234567890",
+        "see:ftp://x/https://zoom.us/j/81234567890",
+        "https://zoom.us/my/%2e%2e?x=1",
+        "https://zoom.us/my/..",
+        "https://zoom.us/j/../81234567890",
         "https://zoom.us:8443/j/81234567890",
         "http://zoom.us/j/81234567890",
         "https://zoom.us/",
@@ -332,4 +337,29 @@ fn a_repeated_meeting_link_is_listed_once_and_evidence_names_only_the_host() {
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].evidence, "Zoom · zoom.us");
     assert_eq!(found[0].confidence, 90);
+}
+
+#[test]
+fn only_the_first_signals_worth_of_distinct_meeting_links_is_kept() {
+    let body: String = (0..2_000)
+        .map(|index| format!("https://zoom.us/j/{:011} ", 80_000_000_000_u64 + index))
+        .collect();
+    let found = meetings(&body);
+    assert_eq!(found.len(), MAX_SIGNALS);
+    assert_eq!(found[0], "https://zoom.us/j/80000000000");
+}
+
+#[test]
+fn a_link_after_an_opening_bracket_or_quote_is_still_a_meeting_link() {
+    for text in [
+        "(https://meet.google.com/abc-defg-hij)",
+        "<https://meet.google.com/abc-defg-hij>",
+        "\"https://meet.google.com/abc-defg-hij\"",
+    ] {
+        assert_eq!(
+            meetings(text),
+            ["https://meet.google.com/abc-defg-hij"],
+            "{text}"
+        );
+    }
 }

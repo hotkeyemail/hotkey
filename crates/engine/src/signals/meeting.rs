@@ -1,9 +1,10 @@
-use super::{Signal, SignalKind};
+use super::{MAX_SIGNALS, Signal, SignalKind};
 
 const MAX_LINK_BYTES: usize = 2048;
 const CONFIDENCE: u8 = 90;
 const SCHEME: &str = "https://";
 const LINK_END: [char; 8] = ['<', '>', '"', '\'', ')', ']', '}', '\\'];
+const LEADING_PUNCTUATION: [char; 5] = ['(', '<', '[', '{', '"'];
 const TRAILING_PUNCTUATION: [char; 6] = ['.', ',', ';', ':', '!', '?'];
 
 #[derive(Clone, Copy)]
@@ -33,6 +34,9 @@ pub(super) fn meeting_links(text: &str) -> Vec<Signal> {
         let start = from + offset;
         let end = link_end(text, start);
         from = end.max(start + SCHEME.len());
+        if !starts_its_word(text, start) {
+            continue;
+        }
         let link = text[start..end].trim_end_matches(TRAILING_PUNCTUATION);
         let Some((provider, host)) = recognize(link) else {
             continue;
@@ -46,8 +50,20 @@ pub(super) fn meeting_links(text: &str) -> Vec<Signal> {
             evidence: format!("{} · {host}", provider.name()),
             confidence: CONFIDENCE,
         });
+        if found.len() == MAX_SIGNALS {
+            break;
+        }
     }
     found
+}
+
+fn starts_its_word(text: &str, start: usize) -> bool {
+    let before = &text[..start];
+    let word = before.rfind(char::is_whitespace).map_or(before, |gap| {
+        &before[gap + before[gap..].chars().next().map_or(1, char::len_utf8)..]
+    });
+    word.chars()
+        .all(|character| LEADING_PUNCTUATION.contains(&character))
 }
 
 fn link_end(text: &str, start: usize) -> usize {
@@ -73,6 +89,9 @@ fn recognize(link: &str) -> Option<(Provider, String)> {
         .split(['?', '#'])
         .next()
         .filter(|path| !path.is_empty())?;
+    if path.split('/').any(is_dot_segment) {
+        return None;
+    }
     let provider = provider_of(&host, path)?;
     Some((provider, host))
 }
@@ -138,4 +157,11 @@ fn webex_path(path: &str) -> bool {
     has_content_after(path, "/meet/").is_some()
         || has_content_after(path, "/join/").is_some()
         || path.ends_with("/j.php")
+}
+
+fn is_dot_segment(segment: &str) -> bool {
+    matches!(
+        segment.to_ascii_lowercase().as_str(),
+        "." | ".." | "%2e" | "%2e%2e" | ".%2e" | "%2e."
+    )
 }
