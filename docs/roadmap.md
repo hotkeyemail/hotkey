@@ -175,7 +175,8 @@ sets the rules; this is the delivery order. Each step leaves the app working.
   - [x] Desktop: palette boost (payload rows, capped judgment boosts, order fixed while open).
   - [x] Desktop: working indicator in the palette (reader indicator still open).
   - [ ] API key in the credential store.
-  - [ ] Mail conformance fixtures for custom models; writing helper (deferred).
+  - [x] Mail conformance check for custom models, required before a local model is used.
+  - [ ] Writing helper (deferred).
 - [ ] **Review later:** the integrations that read message content or contact senders
   (meeting-host allowlist, unsubscribe, calendar parsing, code detection, date detection)
   are reviewed once they have run on real mail, to make them stronger and more reliable.

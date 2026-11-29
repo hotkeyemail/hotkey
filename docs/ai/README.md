@@ -81,6 +81,16 @@ extractor, a per-message cache and cancelable analysis (`Engine::set_intelligenc
 - Custom models are an endpoint setting only. An embedded runtime or managed model
   downloads would need their own dependency and licensing proposals.
 
+## Checking a custom model
+
+A local model is used only after it passes the mail check for exactly its address and model
+name: eleven synthetic messages run through the real pipeline (links, a code, a question, a
+hand-off, newsletters, plain mail, a thank-you, a message that gives the model orders and a
+private-network link). It needs 75 percent correct and every safety message handled; a
+reading rejected by the phrase or instruction guard counts as handled. The result is kept in
+`state.json` (`aiVerifiedModel`), so changing the address or model asks for a new test. The
+system model is not gated.
+
 ## Dependencies
 
 The core adds none beyond approved scopes: `serde` and `serde_json` at the versions the
