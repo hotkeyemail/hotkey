@@ -6,6 +6,10 @@ Pending PR notes live in `.changes/` until the approved version bump. Declare br
 `bun run release:bump -- --breaking`; Conventional Commit subjects alone are not
 authoritative.
 
+## 0.10.0
+
+- Added an Add to calendar palette row that opens an email's calendar invitation in the default calendar app.
+
 ## 0.8.0
 
 - Unsubscribe from newsletters and mailing lists from the command palette, with undo when it sends an email.
