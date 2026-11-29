@@ -8,6 +8,7 @@ test("a sender with a name is offered by name and searched by address", () => {
   expect(suggestion?.evidence).toBe("Ana@Example.test");
   expect(suggestion?.query).toBe("from:Ana@Example.test");
   expect(suggestion?.id).toBe("search-sender:ana@example.test");
+  expect(suggestion?.icon).toBe("search");
 });
 
 test("a sender without a name is offered by address", () => {

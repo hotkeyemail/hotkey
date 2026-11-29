@@ -15,6 +15,7 @@ export function senderSearchSuggestion(sender: EmailAddress): SenderSearchSugges
     id: `search-sender:${address.toLowerCase()}`,
     title: `Search mail from ${senderName(sender)}`,
     evidence: address,
+    icon: "search",
     confidence: SENDER_SEARCH_CONFIDENCE,
     keywords: ["search", "from", "sender", "find", "mail", address],
     query: `from:${address}`,
