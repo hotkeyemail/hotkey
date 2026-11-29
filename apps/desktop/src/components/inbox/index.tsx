@@ -63,6 +63,8 @@ import type {
   OrganizeThreadOutcome,
   ReplyMode,
 } from "../../lib/tauri/generated/bindings";
+import { appToasts } from "../../lib/toasts";
+import { threadUnsubscribeQuery, unsubscribe, unsubscribeSuggestion } from "../../lib/unsubscribe";
 import { useAccounts } from "../accounts/hooks/use-accounts";
 import { useComposerControls } from "../composer/hooks/use-composer-controls";
 import { useComposerPlacement } from "../composer/hooks/use-composer-placement";
@@ -439,6 +441,14 @@ function Inbox({
   });
   const codes = useMemo(() => codeSuggestions(selectedSignals.data), [selectedSignals.data]);
   const { suggestionStore } = shortcuts;
+  const unsubscribeOffer = useQuery({
+    ...threadUnsubscribeQuery(selected?.accountId ?? 0, selected?.message.threadId ?? 0),
+    enabled: selected !== undefined && !multiple,
+  });
+  const unsubscribeRow = useMemo(
+    () => (multiple ? undefined : unsubscribeSuggestion(unsubscribeOffer.data)),
+    [multiple, unsubscribeOffer.data],
+  );
   const selectedAccountId = selected?.accountId ?? accountId;
   const accountLabelFor =
     merged && accounts.length > 1
@@ -1028,8 +1038,18 @@ function Inbox({
   const starEntries: [CommandId, () => void][] = [["star", () => void toggleStar()]];
   useEffect(
     () =>
-      suggestionStore.register(codes.map((code) => ({ ...code, run: () => copyCode(code.value) }))),
-    [codes, suggestionStore],
+      suggestionStore.register([
+        ...codes.map((code) => ({ ...code, run: () => copyCode(code.value) })),
+        ...(unsubscribeRow && selected
+          ? [
+              {
+                ...unsubscribeRow,
+                run: () => runUnsubscribe(selected.accountId, selected.message.threadId),
+              },
+            ]
+          : []),
+      ]),
+    [codes, suggestionStore, unsubscribeRow, selected],
   );
   useShortcutActions([
     ...listEntries.map(
@@ -1191,4 +1211,20 @@ function Inbox({
       )}
     </main>
   );
+}
+
+async function runUnsubscribe(accountId: number, threadId: number): Promise<string> {
+  try {
+    const result = await unsubscribe(accountId, threadId);
+    if (result.queued) {
+      appToasts.add({
+        id: `send-${accountId}-${result.queued.id}`,
+        timeout: 0,
+        data: { send: { accountId, queued: result.queued } },
+      });
+    }
+    return result.notice;
+  } catch (error) {
+    return describeError(error);
+  }
 }

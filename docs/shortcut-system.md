@@ -338,7 +338,12 @@ code therefore leads the empty palette as one line, a key icon and "Copy OTP cod
 came from in a hover tooltip. A code
 scores at least 125 and Undo 110, so with both present the code comes first and Undo is
 the first action after it. Choosing one closes the palette, runs it and shows its result as a
-notice. A suggestion never acts until chosen. The registered suggestions live in a small
+notice. A suggestion never acts until chosen. "Unsubscribe" is a suggestion for a conversation whose newest message offers a method. Choosing it runs
+that method at once with no confirmation: a one-click request to the sender, a removal email queued with
+the usual undo window and its send toast, or the sender's page opened in the browser. The result shows
+as a notice. Hotkey states what happened and no more: a sender that accepts the request is "Unsubscribed",
+a refusal or failure says so. It is hidden while several conversations are selected.
+The registered suggestions live in a small
 store that only the open palette subscribes to, so replacing them on every screen render
 changes nothing unless a title, excerpt, confidence or keyword changed, and a screen that
 unmounts empties the list.

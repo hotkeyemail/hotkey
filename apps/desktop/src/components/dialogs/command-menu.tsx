@@ -30,6 +30,7 @@ import {
   TerminalIcon,
   TrashIcon,
   UserRoundIcon,
+  UserUnfollowIcon,
 } from "@hotkey/ui/icons";
 import { useNavigate } from "@tanstack/react-router";
 import { type ComponentType, useState, useSyncExternalStore } from "react";
@@ -49,7 +50,12 @@ import { folderLook, iconStyle } from "../sidebar/folder-icons";
 import { useFolderResults } from "./hooks/use-folder-results";
 import { PaletteCommand } from "./palette-command";
 
-const suggestionIcons = { draft: DraftIcon, send: SentIcon, discard: TrashIcon };
+const suggestionIcons = {
+  draft: DraftIcon,
+  send: SentIcon,
+  discard: TrashIcon,
+  unsubscribe: UserUnfollowIcon,
+};
 
 const actionIcons: Record<ActionId, ComponentType<IconProps>> = {
   checkForUpdates: RefreshCwIcon,
