@@ -97,7 +97,15 @@ fn public_host(host: &str) -> bool {
         && !lowered.ends_with(".local")
         && !lowered.ends_with(".internal")
         && !lowered.ends_with(".lan")
-        && !lowered.chars().all(|c| c.is_ascii_digit() || c == '.')
+        && !ends_in_a_number(&lowered)
+}
+
+fn ends_in_a_number(host: &str) -> bool {
+    let last = host.trim_end_matches('.').rsplit('.').next().unwrap_or("");
+    let hexadecimal = last.strip_prefix("0x");
+    !last.is_empty()
+        && (last.chars().all(|c| c.is_ascii_digit())
+            || hexadecimal.is_some_and(|digits| digits.chars().all(|c| c.is_ascii_hexdigit())))
 }
 
 fn public_v4(address: Ipv4Addr) -> bool {
@@ -177,6 +185,10 @@ mod tests {
             "https://intranet/a",
             "https://printer.local/a",
             "https://2130706433/a",
+            "https://0x7f.0.0.1/a",
+            "https://0x7f000001/a",
+            "https://127.1/a",
+            "https://example.0x1/a",
         ] {
             assert_eq!(link_near(&format!("go {url}"), "go"), None, "{url}");
         }

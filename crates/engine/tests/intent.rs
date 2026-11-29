@@ -286,3 +286,23 @@ async fn a_message_is_pending_until_the_model_settles_and_a_failure_settles_it_e
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn giving_the_same_model_again_keeps_the_running_read() -> TestResult {
+    let test = TestEngine::new().with_account(1, "Intent", 0).await?;
+    let thread = thread_with(&test.engine, 1, "Can you review this today?").await?;
+    let backend = FakeBackend::new();
+    backend.push_output(r#"{"intent":"remind_to_reply","phrase":"review this today"}"#);
+    test.engine
+        .set_intelligence(Some(intelligence(&backend, "fake:model")))
+        .await?;
+    test.engine.analyze_thread(ACCOUNT, thread)?;
+
+    test.engine
+        .set_intelligence(Some(intelligence(&backend, "fake:model")))
+        .await?;
+
+    intent_of(&test.engine, thread).await?.expect("an intent");
+    assert_eq!(backend.cancelled(), 0);
+    Ok(())
+}

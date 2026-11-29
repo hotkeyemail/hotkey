@@ -28,6 +28,10 @@ pub struct Intelligence {
 }
 
 impl Intelligence {
+    fn same_service(&self, other: &Self) -> bool {
+        self.fingerprint == other.fingerprint && self.ai.budget() == other.ai.budget()
+    }
+
     pub fn new(ai: Ai, fingerprint: impl Into<String>) -> Self {
         Self {
             ai: Arc::new(ai),
@@ -143,23 +147,34 @@ fn model_input(subject: &str, body: &str) -> String {
 impl Engine {
     /// Turns the on-device model on with the given service, or off with `None`. Turning
     /// it off or replacing it cancels the running request; turning it off also deletes
-    /// every cached reading.
+    /// every cached reading, trying every account even after a failure. Giving the
+    /// service that is already running changes nothing, so a saved setting that does not
+    /// touch the model never cancels a read. Turning it off again retries a deletion.
     ///
     /// # Errors
-    /// Returns `SourceUnavailable` if a cached reading could not be deleted.
+    /// Returns an error if a cached reading could not be deleted; the model is off anyway.
     pub async fn set_intelligence(&self, intelligence: Option<Intelligence>) -> Result<(), Error> {
         let disabled = intelligence.is_none();
         {
             let mut state = self.intent_state()?;
+            if let (Some(new), Some(current)) = (&intelligence, &state.configured)
+                && new.same_service(current)
+            {
+                return Ok(());
+            }
             state.cancel();
             state.failures.forget_all();
             state.configured = intelligence;
         }
         if disabled {
+            let mut result = Ok(());
             for (_, store) in self.readable_stores() {
-                store.purge_readings().await?;
+                if let Err(error) = store.purge_readings().await {
+                    result = Err(Error::from(error));
+                }
                 store.announce_readings();
             }
+            return result;
         }
         Ok(())
     }
@@ -227,7 +242,7 @@ impl Engine {
             });
         };
         let input = model_input(&newest.subject, &newest.body);
-        let signals = store.thread_signals(thread).await?;
+        let signals = store.message_signals(newest.message).await?;
         Ok(IntentReading::Settled(resolve(&stored, &input, &signals)))
     }
 
@@ -265,16 +280,19 @@ async fn read_newest(
         store.announce_readings();
         return Ok(());
     };
-    store
+    let recorded = store
         .record_reading(
             newest.message,
             task::ReadIntent::VERSION,
             &intelligence.fingerprint,
             &reading,
         )
-        .await?;
+        .await;
+    if recorded.is_err() {
+        failures.remember(account, newest.message);
+    }
     store.announce_readings();
-    Ok(())
+    Ok(recorded?)
 }
 
 fn resolve(

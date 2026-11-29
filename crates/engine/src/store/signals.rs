@@ -46,6 +46,33 @@ pub(super) async fn record(
 }
 
 impl AccountStore {
+    pub(crate) async fn message_signals(&self, message: i64) -> Result<Vec<Signal>, StoreError> {
+        let version = i64::from(EXTRACTOR_VERSION);
+        let rows = sqlx::query!(
+            "SELECT kind, value, evidence, confidence FROM message_signals
+             WHERE message_id = ?
+               AND EXISTS (SELECT 1 FROM message_signal_runs
+                           WHERE message_signal_runs.message_id = message_signals.message_id
+                             AND extractor_version = ?)
+             ORDER BY confidence DESC, ordinal",
+            message,
+            version
+        )
+        .fetch_all(&self.readers)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|row| {
+                Some(Signal {
+                    kind: SignalKind::from_column(&row.kind)?,
+                    value: row.value,
+                    evidence: row.evidence,
+                    confidence: u8::try_from(row.confidence).ok()?,
+                })
+            })
+            .collect())
+    }
+
     pub(crate) async fn thread_signals(&self, thread: ThreadId) -> Result<Vec<Signal>, StoreError> {
         let thread_id = i64::from(thread.0);
         let version = i64::from(EXTRACTOR_VERSION);
