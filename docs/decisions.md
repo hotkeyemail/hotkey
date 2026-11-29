@@ -3191,3 +3191,12 @@ exhaust the server's memory or CPU. These fixes change behavior:
 - **Concurrency.** Two decode, render or parse jobs run at once, and one registrable domain
   can hold 8 of the 32 lookups. A burst of many subdomains of one sender can get `503`.
 - **Links.** Icon and base URLs over 2,048 bytes are ignored.
+
+## Glyphs API and metrics contracts — 2026-11-29
+
+`/v1` now has a written [compatibility promise](services/glyphs.md#v1-compatibility-promise)
+and metrics have a closed [contract](services/glyphs-metrics.md). Both describe existing
+behavior and are held by tests. The promise binds later releases, so the user should
+confirm its scope when reviewing it. [Operations](services/glyphs-operations.md) holds
+the recovery procedures. The [tool proposals](services/glyphs-release-proposals.md) are
+not approved.

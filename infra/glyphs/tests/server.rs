@@ -7,6 +7,7 @@ use std::time::Duration;
 use glyphs::app::{Server, ServerSettings};
 use glyphs::cache::CachePolicy;
 use glyphs::clock::MonotonicClock;
+use glyphs::fetch::FetchError;
 use glyphs::http::PublicConfig;
 use glyphs::lookup::{LookupConfig, Service};
 use glyphs::metrics::Metrics;
@@ -36,8 +37,13 @@ impl Response {
 }
 
 async fn request(addr: SocketAddr, path: &str, extra: &[(&str, &str)]) -> Response {
+    send(addr, "GET", path, extra).await
+}
+
+async fn send(addr: SocketAddr, method: &str, path: &str, extra: &[(&str, &str)]) -> Response {
     let mut stream = TcpStream::connect(addr).await.expect("connect");
-    let mut head = format!("GET {path} HTTP/1.1\r\nHost: glyphs.test\r\nConnection: close\r\n");
+    let mut head =
+        format!("{method} {path} HTTP/1.1\r\nHost: glyphs.test\r\nConnection: close\r\n");
     for (name, value) in extra {
         head.push_str(&format!("{name}: {value}\r\n"));
     }
@@ -75,9 +81,11 @@ async fn start(limits: ServerLimits, rate_per_minute: u32, token: Option<&str>) 
             "https://brand.com/",
             br#"<link rel="icon" href="/i.png" sizes="128x128">"#,
         )
-        .with_body("https://brand.com/i.png", &png);
+        .with_body("https://brand.com/i.png", &png)
+        .with_error("https://flaky.com/", FetchError::Transient)
+        .with_error("http://flaky.com/", FetchError::Transient);
     let service = Arc::new(Service::new(
-        Arc::new(FakeDns::new().with_enforcing_dmarc(&["brand.com"])),
+        Arc::new(FakeDns::new().with_enforcing_dmarc(&["brand.com", "flaky.com"])),
         Arc::new(fetcher),
         MonotonicClock::new(),
         CachePolicy::default(),
@@ -293,4 +301,114 @@ async fn stops_promptly_even_with_idle_connections_open() {
         .await
         .expect("stop returns");
     assert!(started.elapsed() < Duration::from_secs(8));
+}
+
+fn contract_headers(response: &Response) -> Vec<(String, String)> {
+    let mut headers: Vec<(String, String)> = response
+        .headers
+        .iter()
+        .map(|(name, value)| (name.to_ascii_lowercase(), value.clone()))
+        .filter(|(name, _)| !matches!(name.as_str(), "date" | "connection" | "content-length"))
+        .collect();
+    headers.sort();
+    headers
+}
+
+fn owned(headers: &[(&str, &str)]) -> Vec<(String, String)> {
+    headers
+        .iter()
+        .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+        .collect()
+}
+
+#[tokio::test]
+async fn v1_answers_carry_exactly_the_promised_headers() {
+    let server = start(ServerLimits::default(), 6, None).await;
+    let addr = server.public_addr();
+    let agent = [("User-Agent", AGENT)];
+    let uncached = [
+        ("cache-control", "no-store"),
+        ("x-content-type-options", "nosniff"),
+    ];
+
+    let miss = request(addr, "/v1/gmail.com", &agent).await;
+    assert_eq!(miss.status, 404);
+    assert_eq!(
+        contract_headers(&miss),
+        owned(&[
+            ("cache-control", "public, max-age=86400"),
+            ("x-content-type-options", "nosniff"),
+        ])
+    );
+    assert!(miss.body.is_empty());
+
+    let refused = request(addr, "/v1/brand.com", &[]).await;
+    let invalid = request(addr, "/v1/not%20a%20domain", &agent).await;
+    let unavailable = request(addr, "/v1/flaky.com", &agent).await;
+    for (response, status) in [(&refused, 403), (&invalid, 400), (&unavailable, 503)] {
+        assert_eq!(response.status, status);
+        assert_eq!(contract_headers(response), owned(&uncached), "{status}");
+        assert!(response.body.is_empty(), "{status}");
+    }
+
+    let post = send(addr, "POST", "/v1/brand.com", &agent).await;
+    assert_eq!(post.status, 405);
+    assert_eq!(
+        contract_headers(&post),
+        owned(&[("allow", "GET"), uncached[0], uncached[1]])
+    );
+
+    let query = request(addr, "/v1/gmail.com?ignored=1", &agent).await;
+    assert_eq!(query.status, 404);
+    request(addr, "/v1/gmail.com", &agent).await;
+    let limited = request(addr, "/v1/gmail.com", &agent).await;
+    assert_eq!(limited.status, 429);
+    assert_eq!(contract_headers(&limited), owned(&uncached));
+    assert!(limited.body.is_empty());
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn v1_icons_are_plain_opaque_128_pixel_pngs() {
+    let server = start(ServerLimits::default(), 10, None).await;
+    let icon = request(
+        server.public_addr(),
+        "/v1/mail.brand.com",
+        &[("User-Agent", AGENT)],
+    )
+    .await;
+    assert_eq!(icon.status, 200);
+    let names: Vec<String> = contract_headers(&icon)
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "cache-control",
+            "content-location",
+            "content-type",
+            "x-content-type-options"
+        ]
+    );
+    assert_eq!(icon.header("content-location"), Some("/v1/brand.com"));
+
+    assert_eq!(&icon.body[..8], b"\x89PNG\r\n\x1a\n");
+    assert_eq!(
+        &icon.body[16..29],
+        [0, 0, 0, 128, 0, 0, 0, 128, 8, 6, 0, 0, 0],
+        "128x128, 8-bit RGBA, not interlaced"
+    );
+    let mut chunks = Vec::new();
+    let mut offset = 8;
+    while offset < icon.body.len() {
+        let length = u32::from_be_bytes(icon.body[offset..offset + 4].try_into().expect("length"));
+        chunks.push(String::from_utf8_lossy(&icon.body[offset + 4..offset + 8]).into_owned());
+        offset += 12 + length as usize;
+    }
+    chunks.dedup();
+    assert_eq!(chunks, ["IHDR", "IDAT", "IEND"]);
+    let decoded = glyphs::raster::decode_bitmap(&icon.body).expect("png");
+    assert!(decoded.pixels().all(|pixel| pixel[3] == 255));
+    server.stop().await;
 }
