@@ -41,6 +41,8 @@ export type UiPreferences = {
   /** The preferences Rust has stored, and the limits it enforces on them. */
   stored: PreferencesState;
   saveError: string | null;
+  /** Whether a change is still being stored; what Rust holds may differ until it ends. */
+  saving: boolean;
   /** Saves a change; the interface shows it at once and Rust confirms or rolls it back. */
   update: (change: Partial<Preferences>) => void;
   theme: Theme;

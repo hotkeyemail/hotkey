@@ -13,6 +13,7 @@ mod desktop_integration;
 mod developer;
 mod drafts;
 mod folder_management;
+mod intelligence;
 mod mailboxes;
 mod message;
 mod organize;
@@ -83,6 +84,10 @@ pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             reminders::reminders,
             recipients::recipient_suggestions,
             signals::thread_signals,
+            intelligence::ai_status,
+            intelligence::analyze_thread,
+            intelligence::check_ai_model,
+            intelligence::thread_intent,
             unsubscribe::thread_unsubscribe,
             unsubscribe::unsubscribe,
             calendar::thread_invite,
@@ -344,6 +349,8 @@ pub fn run() -> Result<(), &'static str> {
                 // saved; these are the settings they start with.
                 preference_storage::sync_settings(&preferences.current()),
             ))?;
+            let _ =
+                tauri::async_runtime::block_on(intelligence::apply(&preferences, mail.engine()));
             forward_mail_changes(app.handle().clone(), mail.engine());
             storage_events::forward_storage_events(app.handle().clone(), mail.engine());
             let integration = std::sync::Arc::new(desktop_integration::DesktopIntegration::new());

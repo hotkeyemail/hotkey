@@ -102,6 +102,9 @@ pub async fn save_preferences(
     })
     .await?;
     apply_sync_settings(&store, engine).await;
+    crate::intelligence::apply(&store, engine)
+        .await
+        .map_err(|_| PreferencesError::Unavailable)?;
     Ok(())
 }
 

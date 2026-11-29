@@ -21,6 +21,13 @@ senderLogos = true          # show a sender's logo; the domain (only) is sent to
 # Notifications
 mailNotifications = false   # alerts naming the sender and subject of new mail while Hotkey is running
 
+# On-device suggestions; message text never leaves this computer
+aiEnabled = true            # let a local model suggest the next action for the selected conversation
+aiBackend = "auto"          # "auto" (the system's model), "apple", or "openAiCompatible" (a server on this computer)
+aiEndpoint = ""             # for openAiCompatible: http://127.0.0.1:PORT; only loopback addresses are used
+aiModel = ""                # for openAiCompatible: the model name the server expects
+aiBudgetSeconds = 8         # 1-60; how long a request to the local endpoint may take
+
 # Sending and syncing, in whole seconds
 undoWindowSeconds = 10          # 0-60; how long a sent message waits so you can undo it, 0 turns it off
 pollIntervalSeconds = 60        # 15-3600; how often your provider is checked for new mail

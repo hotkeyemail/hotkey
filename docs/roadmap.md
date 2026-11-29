@@ -168,9 +168,15 @@ sets the rules; this is the delivery order. Each step leaves the app working.
   - [x] Reply facts: the engine records the organizer, UID, sequence and invited addresses, and `can_reply`.
   - [x] Engine `rsvp`: queues the calendar reply through the outbox.
   - [x] Palette: Accept, Tentatively accept and Decline rows with the send toast and undo.
-- [ ] **On-device model bridge:** [dependency proposal](archive/dependency-records.md#on-device-extraction--proposal)
-  awaiting approval; Swift package,
-  safe wrapper, stub build and platform checks.
+- [ ] **On-device AI:** [design](ai/README.md), [decision](decisions.md#backend-neutral-on-device-ai--2026-11-29).
+  - [x] `ai` contract, `ai-openai-compat` loopback backend and `ai-apple` Swift bridge.
+  - [x] Engine: cleaned newest message, intent task, deterministic link extractor, per-message cache and cancelable analysis.
+  - [x] Desktop: settings group, Intelligence section, IPC and backend selection.
+  - [x] Desktop: palette boost (payload rows, capped judgment boosts, order fixed while open).
+  - [x] Desktop: working indicator in the palette (reader indicator still open).
+  - [ ] API key in the credential store.
+  - [x] Mail conformance check for custom models, required before a local model is used.
+  - [ ] Writing helper (deferred).
 - [ ] **Review later:** the integrations that read message content or contact senders
   (meeting-host allowlist, unsubscribe, calendar parsing, code detection, date detection)
   are reviewed once they have run on real mail, to make them stronger and more reliable.

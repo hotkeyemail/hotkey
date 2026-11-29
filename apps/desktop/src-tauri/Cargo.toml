@@ -12,6 +12,9 @@ workspace = true
 [dependencies]
 # Approved desktop updater: Rust owns all operations; no guest permissions.
 tauri-plugin-updater = { version = "=2.14.1", default-features = false, features = ["native-tls"] }
+hotkey-ai = { path = "../../../crates/ai" }
+hotkey-ai-apple = { path = "../../../crates/ai-apple" }
+hotkey-ai-openai-compat = { path = "../../../crates/ai-openai-compat" }
 hotkey-clipboard = { path = "../../../crates/clipboard" }
 hotkey-dotfiles = { path = "../../../crates/dotfiles", features = ["specta"] }
 hotkey-engine = { path = "../../../crates/engine" }

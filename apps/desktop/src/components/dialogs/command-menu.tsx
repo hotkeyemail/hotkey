@@ -15,6 +15,7 @@ import {
   FolderAddIcon,
   FolderIcon,
   ForwardIcon,
+  GlobeIcon,
   type IconProps,
   InboxIcon,
   KeyboardIcon,
@@ -44,6 +45,7 @@ import {
   actionCatalog,
   type CommandId,
   rankItems,
+  settleModelRows,
 } from "../../lib/shortcuts";
 import { useAccounts } from "../accounts/hooks/use-accounts";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
@@ -61,6 +63,7 @@ const suggestionIcons = {
   calendar: CalendarIcon,
   search: SearchIcon,
   meeting: CameraIcon,
+  link: GlobeIcon,
   reminder: ClockIcon,
   attachment: PaperclipIcon,
 };
@@ -154,11 +157,21 @@ export function CommandMenu() {
       return title ? [[action.id, title]] : [];
     }),
   );
-  const suggestions = useSyncExternalStore(
+  const live = useSyncExternalStore(
     shortcuts.suggestionStore.subscribe,
     shortcuts.suggestionStore.snapshot,
   );
+  const reading = useSyncExternalStore(
+    shortcuts.suggestionStore.subscribe,
+    shortcuts.suggestionStore.working,
+  );
+  const [opened] = useState(() => ({
+    suggestions: shortcuts.suggestionStore.snapshot(),
+    actionBoosts: shortcuts.suggestionStore.actionBoosts(),
+  }));
+  const suggestions = settleModelRows(live, opened.suggestions);
   const items = rankItems({
+    actionBoosts: opened.actionBoosts,
     suggestions,
     context: shortcuts.context,
     query,
@@ -177,10 +190,16 @@ export function CommandMenu() {
       input={{ placeholder: "What would you like to do?", value: query, onValueChange: setQuery }}
       hint="↵ to run · Esc to close"
       notice={
-        shortcuts.notice && (
+        shortcuts.notice ? (
           <p className="palette-notice" role="alert">
             {shortcuts.notice}
           </p>
+        ) : (
+          reading && (
+            <p className="palette-notice" role="status">
+              Reading this message on your device…
+            </p>
+          )
         )
       }
     >

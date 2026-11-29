@@ -14,6 +14,7 @@ accepted direction; the roadmap tracks current status. Historical plans live in 
 
 ## Engine and providers
 
+- [On-device AI](ai/README.md) — backend-neutral model contract and its Apple and loopback providers.
 - [Engine](engine/README.md) — shared mail model, commands, synchronization and runtime.
 - [Storage](engine/storage.md) — SQLite direction, measurement gate and results.
 - [Provider contract](engine/provider-contract.md) — behavioral requirements and test evidence.

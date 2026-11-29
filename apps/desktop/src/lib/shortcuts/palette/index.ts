@@ -22,7 +22,14 @@ export type RankInput = {
   unavailable: (id: ActionId) => string | undefined;
   titles?: Partial<Record<ActionId, string>>;
   offered?: (action: PaletteAction) => boolean;
+  actionBoosts?: ActionBoosts;
 };
+
+export type ActionBoosts = Partial<Record<ActionId, number>>;
+
+function weightOf(id: ActionId, boosts: ActionBoosts | undefined): number {
+  return actionWeights[id] + (boosts?.[id] ?? 0);
+}
 
 export function eligibleActions(context: Context): PaletteAction[] {
   return actionCatalog.filter(
@@ -56,6 +63,7 @@ function typedMatch(
   words: string[],
   search: string,
   customTitle: string | undefined,
+  boosts: ActionBoosts | undefined,
 ): TypedMatch | null {
   const matches = words.map((word) => wordMatch(word, action, customTitle));
   if (matches.some((match) => match.score < 0)) {
@@ -64,7 +72,7 @@ function typedMatch(
   const total = matches.reduce((sum, match) => sum + match.score, 0) / matches.length;
   const exact = (customTitle ?? action.title).toLowerCase() === search ? EXACT_TITLE_BONUS : 0;
   return {
-    score: total + exact + actionWeights[action.id],
+    score: total + exact + weightOf(action.id, boosts),
     matchedAlias: matches.find((match) => match.alias !== undefined)?.alias,
   };
 }
@@ -72,7 +80,7 @@ function typedMatch(
 type ScoredAction = { action: RankedAction; score: number };
 
 function scoreActions(input: RankInput): ScoredAction[] {
-  const { context, query, unavailable, titles = {}, offered = () => true } = input;
+  const { context, query, unavailable, titles = {}, offered = () => true, actionBoosts } = input;
   const search = query.trim().toLowerCase();
   const candidates = eligibleActions(context).filter(offered);
   const named = (action: PaletteAction, matchedAlias?: string): RankedAction => ({
@@ -83,11 +91,11 @@ function scoreActions(input: RankInput): ScoredAction[] {
   if (search === "") {
     return candidates
       .filter((action) => actionWeights[action.id] > 0 && !unavailable(action.id))
-      .map((action) => ({ action: named(action), score: actionWeights[action.id] }));
+      .map((action) => ({ action: named(action), score: weightOf(action.id, actionBoosts) }));
   }
   const words = search.split(/\s+/);
   return candidates.flatMap((action) => {
-    const match = typedMatch(action, words, search, titles[action.id]);
+    const match = typedMatch(action, words, search, titles[action.id], actionBoosts);
     if (match === null) {
       return [];
     }
@@ -119,8 +127,13 @@ export type PaletteSuggestion = {
     | "search"
     | "meeting"
     | "reminder"
-    | "attachment";
+    | "attachment"
+    | "link";
   confidence: number;
+  /** Added to the score when the on-device model chose this row's intent. */
+  boost?: number;
+  /** A row that exists only because the model suggested it. */
+  fromModel?: boolean;
   keywords: readonly string[];
 };
 
@@ -144,7 +157,7 @@ function suggestionScore(
   }
   const total = scores.reduce((sum, score) => sum + score, 0) / scores.length;
   const exact = suggestion.title.toLowerCase() === search ? EXACT_TITLE_BONUS : 0;
-  return total + exact + suggestion.confidence;
+  return total + exact + suggestion.confidence + (suggestion.boost ?? 0);
 }
 
 export function rankItems(
@@ -155,7 +168,7 @@ export function rankItems(
   const suggested = input.suggestions.flatMap((suggestion) => {
     const score =
       search === ""
-        ? SUGGESTION_BASE_WEIGHT + suggestion.confidence
+        ? SUGGESTION_BASE_WEIGHT + suggestion.confidence + (suggestion.boost ?? 0)
         : suggestionScore(suggestion, words, search);
     return score === null
       ? []
@@ -170,4 +183,22 @@ export function rankItems(
   ].sort(byScore);
   const shown = search === "" ? ranked.slice(0, EMPTY_QUERY_ROWS) : ranked;
   return shown.map((entry) => entry.item);
+}
+
+/**
+ * The model's choices are fixed when the palette opens, so a result that arrives while it
+ * is open never moves a row; it applies the next time the palette opens.
+ */
+export function settleModelRows(
+  live: readonly PaletteSuggestion[],
+  opened: readonly PaletteSuggestion[],
+): PaletteSuggestion[] {
+  const known = new Map(opened.map((suggestion) => [suggestion.id, suggestion]));
+  return live.flatMap((suggestion) => {
+    if (suggestion.fromModel) {
+      return known.has(suggestion.id) ? [suggestion] : [];
+    }
+    const boost = known.get(suggestion.id)?.boost;
+    return [{ ...suggestion, boost }];
+  });
 }

@@ -18,6 +18,8 @@ pub struct State {
     /// The account the sidebar is filtered to; `None` is All Accounts.
     pub last_viewed_account_id: Option<u32>,
     pub expanded_folders: Vec<ExpandedFolder>,
+    /// The local model the person's computer last passed the mail check with.
+    pub ai_verified_model: Option<String>,
 }
 
 /// `state.json`, replaced atomically, with the saved value kept in memory.
@@ -61,6 +63,29 @@ impl StateStore {
         self.write(
             State {
                 update_channel,
+                ..current
+            },
+            &mut reconcile,
+            file::write,
+        )
+    }
+
+    pub fn set_ai_verified_model(&self, model: Option<String>) -> Result<(), PreferencesError> {
+        if model
+            .as_deref()
+            .is_some_and(|name| name.len() > super::MAX_AI_VERIFIED_BYTES)
+        {
+            return Err(PreferencesError::Invalid);
+        }
+        let mut reconcile = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
+        self.reconcile(*reconcile)?;
+        let current = self.current();
+        if current.ai_verified_model == model && !*reconcile {
+            return Ok(());
+        }
+        self.write(
+            State {
+                ai_verified_model: model,
                 ..current
             },
             &mut reconcile,

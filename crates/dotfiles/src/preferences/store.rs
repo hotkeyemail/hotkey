@@ -183,6 +183,31 @@ impl PreferencesStore {
                 &baseline.mail_notifications,
             );
             apply(
+                &mut merged.ai_enabled,
+                &preferences.ai_enabled,
+                &baseline.ai_enabled,
+            );
+            apply(
+                &mut merged.ai_backend,
+                &preferences.ai_backend,
+                &baseline.ai_backend,
+            );
+            apply(
+                &mut merged.ai_endpoint,
+                &preferences.ai_endpoint,
+                &baseline.ai_endpoint,
+            );
+            apply(
+                &mut merged.ai_model,
+                &preferences.ai_model,
+                &baseline.ai_model,
+            );
+            apply(
+                &mut merged.ai_budget_seconds,
+                &preferences.ai_budget_seconds,
+                &baseline.ai_budget_seconds,
+            );
+            apply(
                 &mut merged.undo_window_seconds,
                 &preferences.undo_window_seconds,
                 &baseline.undo_window_seconds,
@@ -237,6 +262,20 @@ impl PreferencesStore {
         self.state.set_update_channel(channel)
     }
 
+    /// The fingerprint of the local model that passed the mail check, if any.
+    pub fn ai_verified_model(&self) -> Option<String> {
+        self.state.current().ai_verified_model
+    }
+
+    /// Remembers which local model passed the mail check; `None` forgets it.
+    ///
+    /// # Errors
+    ///
+    /// The failures of the file write.
+    pub fn set_ai_verified_model(&self, model: Option<String>) -> Result<(), PreferencesError> {
+        self.state.set_ai_verified_model(model)
+    }
+
     /// Remembers the account to open next time. Nothing else changes.
     ///
     /// # Errors
@@ -270,6 +309,7 @@ mod tests {
     use std::fs;
 
     use super::*;
+    use crate::preferences::AiBackend;
     use crate::{
         config::{ConfigProblem, ConfigSchema},
         preferences::Theme,
@@ -399,6 +439,51 @@ mod tests {
             .expect("save");
         assert!(!open(&dir).current().sender_logos);
         assert!(config_text(&dir).contains("senderLogos = false"));
+    }
+
+    #[test]
+    fn ai_settings_default_on_and_a_local_endpoint_survives_a_restart() {
+        let dir = TestDirectory::new();
+        let store = open(&dir);
+        store.create_missing();
+        assert!(store.current().ai_enabled);
+        assert_eq!(store.current().ai_backend, AiBackend::Auto);
+        store
+            .replace(
+                Preferences {
+                    ai_backend: AiBackend::OpenAiCompatible,
+                    ai_endpoint: "http://127.0.0.1:11434".into(),
+                    ai_model: "deepseek-r1".into(),
+                    ai_budget_seconds: 20,
+                    ..Preferences::default()
+                },
+                &Preferences::default(),
+            )
+            .expect("save");
+        let reopened = open(&dir).current();
+        assert_eq!(reopened.ai_backend, AiBackend::OpenAiCompatible);
+        assert_eq!(reopened.ai_endpoint, "http://127.0.0.1:11434");
+        assert_eq!(reopened.ai_model, "deepseek-r1");
+        assert_eq!(reopened.ai_budget_seconds, 20);
+        let text = config_text(&dir);
+        assert!(text.contains("aiBackend = \"openAiCompatible\""));
+    }
+
+    #[test]
+    fn the_verified_model_survives_a_restart_and_can_be_forgotten() {
+        let dir = TestDirectory::new();
+        let store = open(&dir);
+        assert_eq!(store.ai_verified_model(), None);
+        store
+            .set_ai_verified_model(Some("openai:http://127.0.0.1:1:m".into()))
+            .expect("save");
+        assert_eq!(
+            open(&dir).ai_verified_model().as_deref(),
+            Some("openai:http://127.0.0.1:1:m")
+        );
+        store.set_ai_verified_model(None).expect("forget");
+        assert_eq!(open(&dir).ai_verified_model(), None);
+        assert!(store.set_ai_verified_model(Some("m".repeat(513))).is_err());
     }
 
     #[test]

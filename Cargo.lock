@@ -2094,8 +2094,38 @@ dependencies = [
 ]
 
 [[package]]
+name = "hotkey-ai"
+version = "0.19.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "hotkey-ai-apple"
+version = "0.19.0"
+dependencies = [
+ "hotkey-ai",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "hotkey-ai-openai-compat"
+version = "0.19.0"
+dependencies = [
+ "hotkey-ai",
+ "serde",
+ "serde_json",
+ "tokio",
+ "ureq",
+]
+
+[[package]]
 name = "hotkey-clipboard"
-version = "0.18.0"
+version = "0.19.0"
 dependencies = [
  "objc2",
  "objc2-app-kit",
@@ -2105,9 +2135,12 @@ dependencies = [
 
 [[package]]
 name = "hotkey-desktop"
-version = "0.18.0"
+version = "0.19.0"
 dependencies = [
  "base64 0.23.1",
+ "hotkey-ai",
+ "hotkey-ai-apple",
+ "hotkey-ai-openai-compat",
  "hotkey-clipboard",
  "hotkey-dotfiles",
  "hotkey-engine",
@@ -2130,7 +2163,7 @@ dependencies = [
 
 [[package]]
 name = "hotkey-dotfiles"
-version = "0.18.0"
+version = "0.19.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2140,11 +2173,15 @@ dependencies = [
 
 [[package]]
 name = "hotkey-engine"
-version = "0.18.0"
+version = "0.19.0"
 dependencies = [
  "ammonia",
  "flate2",
+ "hotkey-ai",
+ "hotkey-ai-apple",
  "mail-parser",
+ "serde",
+ "serde_json",
  "sha2 0.11.1",
  "sqlx",
  "tokio",
@@ -2152,7 +2189,7 @@ dependencies = [
 
 [[package]]
 name = "hotkey-glyphs"
-version = "0.18.0"
+version = "0.19.0"
 dependencies = [
  "hickory-resolver",
  "html5ever 0.40.1",
@@ -2178,7 +2215,7 @@ dependencies = [
 
 [[package]]
 name = "hotkey-gmail"
-version = "0.18.0"
+version = "0.19.0"
 dependencies = [
  "base64 0.23.1",
  "hotkey-engine",
@@ -2190,7 +2227,7 @@ dependencies = [
 
 [[package]]
 name = "hotkey-imap"
-version = "0.18.0"
+version = "0.19.0"
 dependencies = [
  "async-imap",
  "futures-util",
@@ -2201,7 +2238,7 @@ dependencies = [
 
 [[package]]
 name = "hotkey-mail"
-version = "0.18.0"
+version = "0.19.0"
 dependencies = [
  "base64 0.23.1",
  "getrandom 0.4.3",
@@ -2222,11 +2259,11 @@ dependencies = [
 
 [[package]]
 name = "hotkey-relay"
-version = "0.18.0"
+version = "0.19.0"
 
 [[package]]
 name = "hotkey-updater"
-version = "0.18.0"
+version = "0.19.0"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -2240,7 +2277,7 @@ dependencies = [
 
 [[package]]
 name = "hotkey-window-chrome"
-version = "0.18.0"
+version = "0.19.0"
 dependencies = [
  "objc2",
  "objc2-app-kit",
