@@ -94,7 +94,7 @@ export const commands = {
 	threadSignals: (request: ThreadSignalsRequest, options?: InvokeOptions) => typedError<SignalSummary[], CommandError>(__TAURI_INVOKE("thread_signals", { request }, options)),
 	aiStatus: (options?: InvokeOptions) => __TAURI_INVOKE<AiStatus>("ai_status", undefined, options),
 	analyzeThread: (request: ThreadIntentRequest, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("analyze_thread", { request }, options)),
-	threadIntent: (request: ThreadIntentRequest, options?: InvokeOptions) => typedError<IntentSummary_Serialize | null, CommandError>(__TAURI_INVOKE("thread_intent", { request }, options)),
+	threadIntent: (request: ThreadIntentRequest, options?: InvokeOptions) => typedError<IntentResult_Serialize, CommandError>(__TAURI_INVOKE("thread_intent", { request }, options)),
 	threadUnsubscribe: (request: UnsubscribeRequest, options?: InvokeOptions) => typedError<UnsubscribeKind | null, CommandError>(__TAURI_INVOKE("thread_unsubscribe", { request }, options)),
 	unsubscribe: (request: UnsubscribeRequest, options?: InvokeOptions) => typedError<UnsubscribeOutcome, CommandError>(__TAURI_INVOKE("unsubscribe", { request }, options)),
 	threadInvite: (request: ThreadInviteRequest, options?: InvokeOptions) => typedError<InviteSummary | null, CommandError>(__TAURI_INVOKE("thread_invite", { request }, options)),
@@ -845,6 +845,18 @@ export type IntegrationError = { kind: "installedAppRequired" } | { kind: "start
 { kind: "linkNotOpenable" } | { kind: "browserUnavailable" };
 
 export type IntentCategory = "remindToReply" | "forward" | "openLink" | "copyCode";
+
+export type IntentResult = IntentResult_Serialize | IntentResult_Deserialize;
+
+export type IntentResult_Deserialize = {
+	pending: boolean,
+	intent?: IntentSummary_Deserialize | null,
+};
+
+export type IntentResult_Serialize = {
+	pending: boolean,
+	intent: IntentSummary_Serialize | null,
+};
 
 export type IntentSummary = IntentSummary_Serialize | IntentSummary_Deserialize;
 
