@@ -195,6 +195,26 @@ fn a_huge_base_href_is_not_copied_into_every_candidate() {
 }
 
 #[test]
+fn an_overlong_page_url_is_shortened_before_links_are_joined_to_it() {
+    let long = "a".repeat(16_000);
+    for (address, expected) in [
+        (
+            format!("https://brand.com/dir/page?{long}"),
+            "https://brand.com/dir/icon.png",
+        ),
+        (
+            format!("https://brand.com/{long}/page"),
+            "https://brand.com/icon.png",
+        ),
+    ] {
+        let address = Url::parse(&address).expect("synthetic url");
+        let candidates = site::candidates(b"<link rel=icon href=icon.png>", &address);
+        assert_eq!(candidates[0].as_str(), expected);
+        assert!(candidates.iter().all(|url| url.as_str().len() <= 2_048));
+    }
+}
+
+#[test]
 fn overlong_links_are_skipped_in_favor_of_usable_ones() {
     let long = "a".repeat(4_096);
     let html = format!(r#"<link rel=icon sizes=512x512 href=/{long}><link rel=icon href=/ok.png>"#);

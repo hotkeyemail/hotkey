@@ -120,6 +120,16 @@ fn is_fetchable(url: &Url) -> bool {
     matches!(url.scheme(), "http" | "https") && url.as_str().len() <= MAX_URL_BYTES
 }
 
+fn bounded_base(page: &Url) -> Url {
+    let mut base = page.clone();
+    base.set_query(None);
+    base.set_fragment(None);
+    if base.as_str().len() > MAX_URL_BYTES {
+        base.set_path("/");
+    }
+    base
+}
+
 fn resolve(base: &Url, href: &str) -> Option<Url> {
     if href.len() > MAX_URL_BYTES {
         return None;
@@ -142,11 +152,12 @@ pub fn candidates(html: &[u8], page: &Url) -> Vec<Url> {
     tokenizer.end();
     let collector = tokenizer.sink;
 
+    let page = bounded_base(page);
     let base = collector
         .base
         .borrow()
         .as_deref()
-        .and_then(|href| resolve(page, href))
+        .and_then(|href| resolve(&page, href))
         .unwrap_or_else(|| page.clone());
     let mut links = collector.links.into_inner();
     links.sort_by_key(|link| std::cmp::Reverse(link.declared));
@@ -154,7 +165,7 @@ pub fn candidates(html: &[u8], page: &Url) -> Vec<Url> {
     let linked = links.iter().filter_map(|link| resolve(&base, &link.href));
     let conventional = ["/apple-touch-icon.png", "/favicon.ico"]
         .into_iter()
-        .filter_map(|path| resolve(page, path));
+        .filter_map(|path| resolve(&page, path));
     let mut urls: Vec<Url> = Vec::new();
     for url in linked.chain(conventional) {
         if !urls.contains(&url) {
