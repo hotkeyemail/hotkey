@@ -22,7 +22,9 @@ Approved and added with the official SDK, with the Collector for tests only: see
 
 Need: store production metrics somewhere chosen for that purpose, alert on downtime,
 error rate, latency, resource pressure and restarts, and check uptime from outside the
-VPS. No choice is recommended yet, because it depends on whether the user will run a
+VPS. A store shared by Hotkey services is
+[recommended](../decisions.md#glyphs-metrics-export--2026-11-29). No product is
+recommended yet, because it depends on whether the user will run a
 second host or accept a hosted service, which would also need an exception to the
 open-source and locally runnable rule.
 
