@@ -724,7 +724,14 @@ mod binary {
 
     #[test]
     fn a_fully_accepted_export_logs_nothing() {
-        for reply in [&b""[..], b"\x0a\x00"] {
+        for reply in [
+            &b""[..],
+            b"\x0a\x00",
+            b"\x0a\x02\x08\x00",
+            b"\x0a\x02\x12\x00",
+            b"\x0a\x04\x08\x00\x12\x00",
+            b"\x0a\x04\x12\x00\x08\x00",
+        ] {
             let receiver = Receiver::start(Behavior::Accept(reply));
             let log = launch(receiver.addr, &[]).terminate();
             assert_eq!(receiver.requests().len(), 1);

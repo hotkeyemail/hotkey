@@ -20,7 +20,14 @@ pub const INTERVAL: Duration = Duration::from_secs(60);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(3);
 const RESPONSE_LIMIT: u64 = 64 * 1024;
-const ACCEPTED_BODIES: [&[u8]; 2] = [&[], &[0x0a, 0x00]];
+const ACCEPTED_BODIES: [&[u8]; 6] = [
+    &[],
+    &[0x0a, 0x00],
+    &[0x0a, 0x02, 0x08, 0x00],
+    &[0x0a, 0x02, 0x12, 0x00],
+    &[0x0a, 0x04, 0x08, 0x00, 0x12, 0x00],
+    &[0x0a, 0x04, 0x12, 0x00, 0x08, 0x00],
+];
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum Delivery {
