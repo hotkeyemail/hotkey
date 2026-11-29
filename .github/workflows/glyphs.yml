@@ -5,6 +5,7 @@ on:
     paths:
       - .dockerignore
       - .github/workflows/glyphs.yml
+      - docs/services/glyphs-metrics.md
       - Cargo.lock
       - Cargo.toml
       - infra/glyphs/**
@@ -14,6 +15,7 @@ on:
     paths:
       - .dockerignore
       - .github/workflows/glyphs.yml
+      - docs/services/glyphs-metrics.md
       - Cargo.lock
       - Cargo.toml
       - infra/glyphs/**
