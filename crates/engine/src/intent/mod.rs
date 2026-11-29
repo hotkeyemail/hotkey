@@ -1,0 +1,237 @@
+mod clean;
+mod links;
+mod task;
+
+use std::fmt;
+use std::sync::Arc;
+use std::time::Duration;
+
+use hotkey_ai::{Ai, Task as _};
+use tokio::task::JoinHandle;
+
+pub(crate) use task::{Intent, Reading};
+
+use crate::signals::SignalKind;
+use crate::store::AccountStore;
+use crate::{AccountId, Engine, Error, ThreadId};
+
+const SETTLE: Duration = Duration::from_millis(400);
+
+/// A configured on-device model: the service that runs tasks and a fingerprint of the
+/// backend and model, which keys cached results so changing either recomputes them.
+#[derive(Clone)]
+pub struct Intelligence {
+    ai: Arc<Ai>,
+    fingerprint: Arc<str>,
+}
+
+impl Intelligence {
+    pub fn new(ai: Ai, fingerprint: impl Into<String>) -> Self {
+        Self {
+            ai: Arc::new(ai),
+            fingerprint: fingerprint.into().into(),
+        }
+    }
+}
+
+/// What the model suggests doing with a conversation's newest message. Payloads come
+/// from deterministic code; the model only names the intent and the words behind it.
+#[derive(Clone, PartialEq, Eq)]
+pub enum IntentAction {
+    RemindToReply,
+    Forward,
+    OpenLink(String),
+    CopyCode(String),
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct ThreadIntent {
+    pub action: IntentAction,
+    pub evidence: String,
+}
+
+impl fmt::Debug for IntentAction {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
+            Self::RemindToReply => "RemindToReply",
+            Self::Forward => "Forward",
+            Self::OpenLink(_) => "OpenLink",
+            Self::CopyCode(_) => "CopyCode",
+        })
+    }
+}
+
+impl fmt::Debug for ThreadIntent {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("ThreadIntent")
+            .field("action", &self.action)
+            .finish_non_exhaustive()
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct IntentState {
+    configured: Option<Intelligence>,
+    running: Option<JoinHandle<()>>,
+}
+
+impl IntentState {
+    fn cancel(&mut self) {
+        if let Some(job) = self.running.take() {
+            job.abort();
+        }
+    }
+}
+
+fn model_input(subject: &str, body: &str) -> String {
+    format!("{}\n\n{}", subject.trim(), clean::clean(body))
+}
+
+impl Engine {
+    /// Turns the on-device model on with the given service, or off with `None`. Turning
+    /// it off or replacing it cancels the running request; turning it off also deletes
+    /// every cached reading.
+    ///
+    /// # Errors
+    /// Returns `SourceUnavailable` if a cached reading could not be deleted.
+    pub async fn set_intelligence(&self, intelligence: Option<Intelligence>) -> Result<(), Error> {
+        let disabled = intelligence.is_none();
+        {
+            let mut state = self.intent_state()?;
+            state.cancel();
+            state.configured = intelligence;
+        }
+        if disabled {
+            for (_, store) in self.readable_stores() {
+                store.purge_readings().await?;
+                store.announce_readings();
+            }
+        }
+        Ok(())
+    }
+
+    /// Asks the model to read the conversation's newest message after the selection has
+    /// rested briefly. A newer request, or turning the model off, cancels this one. The
+    /// result is cached and announced as a mail change; a failed or invalid answer
+    /// produces nothing.
+    ///
+    /// # Errors
+    /// Returns `UnknownAccount`, `ReadUnavailable` or `SourceUnavailable`.
+    pub fn analyze_thread(&self, account: AccountId, thread: ThreadId) -> Result<(), Error> {
+        let store = self.readable(account)?;
+        let mut state = self.intent_state()?;
+        state.cancel();
+        let Some(intelligence) = state.configured.clone() else {
+            return Ok(());
+        };
+        state.running = Some(tokio::spawn(async move {
+            tokio::time::sleep(SETTLE).await;
+            let _ = read_newest(&store, &intelligence, thread).await;
+        }));
+        Ok(())
+    }
+
+    /// The cached suggestion for the conversation's newest message, with its payload
+    /// resolved. `None` while unread by the model, when the model chose nothing, or when
+    /// the payload cannot be found deterministically.
+    ///
+    /// # Errors
+    /// Returns `UnknownAccount`, `ReadUnavailable` or `SourceUnavailable`.
+    pub async fn thread_intent(
+        &self,
+        account: AccountId,
+        thread: ThreadId,
+    ) -> Result<Option<ThreadIntent>, Error> {
+        let store = self.readable(account)?;
+        let Some(intelligence) = self.configured_intelligence()? else {
+            return Ok(None);
+        };
+        let Some(newest) = store.newest_complete_message(thread).await? else {
+            return Ok(None);
+        };
+        let Some(stored) = store
+            .stored_reading(
+                newest.message,
+                task::ReadIntent::VERSION,
+                &intelligence.fingerprint,
+            )
+            .await?
+        else {
+            return Ok(None);
+        };
+        let input = model_input(&newest.subject, &newest.body);
+        let signals = store.thread_signals(thread).await?;
+        Ok(resolve(&stored, &input, &signals))
+    }
+
+    fn intent_state(&self) -> Result<std::sync::MutexGuard<'_, IntentState>, Error> {
+        self.intent.lock().map_err(|_| Error::SourceUnavailable)
+    }
+
+    fn configured_intelligence(&self) -> Result<Option<Intelligence>, Error> {
+        Ok(self.intent_state()?.configured.clone())
+    }
+}
+
+async fn read_newest(
+    store: &AccountStore,
+    intelligence: &Intelligence,
+    thread: ThreadId,
+) -> Result<(), Error> {
+    let Some(newest) = store.newest_complete_message(thread).await? else {
+        return Ok(());
+    };
+    if !newest.complete {
+        return Ok(());
+    }
+    let cached = store
+        .stored_reading(
+            newest.message,
+            task::ReadIntent::VERSION,
+            &intelligence.fingerprint,
+        )
+        .await?;
+    if cached.is_some() {
+        return Ok(());
+    }
+    let input = model_input(&newest.subject, &newest.body);
+    let Ok(reading) = intelligence.ai.run::<task::ReadIntent>(&input).await else {
+        return Ok(());
+    };
+    store
+        .record_reading(
+            newest.message,
+            task::ReadIntent::VERSION,
+            &intelligence.fingerprint,
+            &reading,
+        )
+        .await?;
+    store.announce_readings();
+    Ok(())
+}
+
+fn resolve(
+    reading: &Reading,
+    input: &str,
+    signals: &[crate::signals::Signal],
+) -> Option<ThreadIntent> {
+    let phrase = reading.phrase.as_deref()?.trim();
+    let action = match reading.intent {
+        Intent::None => return None,
+        Intent::RemindToReply => IntentAction::RemindToReply,
+        Intent::Forward => IntentAction::Forward,
+        Intent::OpenLink => IntentAction::OpenLink(links::link_near(input, phrase)?),
+        Intent::CopyCode => IntentAction::CopyCode(
+            signals
+                .iter()
+                .find(|signal| signal.kind == SignalKind::VerificationCode)?
+                .value
+                .clone(),
+        ),
+    };
+    Some(ThreadIntent {
+        action,
+        evidence: phrase.to_owned(),
+    })
+}

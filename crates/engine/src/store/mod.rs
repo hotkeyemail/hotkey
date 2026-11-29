@@ -13,6 +13,7 @@ mod files;
 mod header_threads;
 mod incoming_alerts;
 mod initial_inbox;
+mod intents;
 mod invites;
 mod locations;
 mod mailboxes;

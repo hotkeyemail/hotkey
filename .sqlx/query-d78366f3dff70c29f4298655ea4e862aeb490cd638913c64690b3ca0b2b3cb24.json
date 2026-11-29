@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO message_intents (message_id, task_version, fingerprint, intent, phrase)\n                 VALUES (?, ?, ?, ?, ?)\n                 ON CONFLICT (message_id) DO UPDATE SET\n                     task_version = excluded.task_version,\n                     fingerprint = excluded.fingerprint,\n                     intent = excluded.intent,\n                     phrase = excluded.phrase",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "d78366f3dff70c29f4298655ea4e862aeb490cd638913c64690b3ca0b2b3cb24"
+}

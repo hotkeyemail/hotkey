@@ -2174,7 +2174,10 @@ version = "0.17.0"
 dependencies = [
  "ammonia",
  "flate2",
+ "hotkey-ai",
  "mail-parser",
+ "serde",
+ "serde_json",
  "sha2 0.11.1",
  "sqlx",
  "tokio",
