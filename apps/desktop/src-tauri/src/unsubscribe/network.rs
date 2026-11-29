@@ -25,6 +25,10 @@ fn is_public_v4(address: Ipv4Addr) -> bool {
         || (first == 100 && (64..128).contains(&second))
         || (first == 192 && second == 0 && third == 0)
         || (first == 198 && (18..20).contains(&second))
+        || (first == 192 && second == 88 && third == 99)
+        || (first == 192 && second == 31 && third == 196)
+        || (first == 192 && second == 52 && third == 193)
+        || (first == 192 && second == 175 && third == 48)
         || first >= 240)
 }
 
@@ -118,6 +122,11 @@ mod tests {
             "100.127.255.255",
             "192.0.0.1",
             "198.18.0.1",
+            "192.88.99.2",
+            "192.31.196.1",
+            "192.52.193.1",
+            "192.175.48.1",
+            "::ffff:192.88.99.2",
             "224.0.0.1",
             "240.0.0.1",
             "255.255.255.255",
