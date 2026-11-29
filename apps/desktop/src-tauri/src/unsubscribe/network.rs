@@ -32,15 +32,23 @@ fn is_public_v6(address: Ipv6Addr) -> bool {
     if let Some(mapped) = address.to_ipv4_mapped() {
         return is_public_v4(mapped);
     }
-    let first = address.segments()[0];
+    let segments = address.segments();
+    let first = segments[0];
+    let second = segments[1];
     !(address.is_unspecified()
         || address.is_loopback()
         || address.is_multicast()
+        || segments[..6].iter().all(|&segment| segment == 0)
         || (first & 0xfe00) == 0xfc00
         || (first & 0xffc0) == 0xfe80
         || (first & 0xffc0) == 0xfec0
-        || (first == 0x2001 && address.segments()[1] == 0x0db8)
-        || (first == 0x0064 && address.segments()[1] == 0xff9b))
+        || (first == 0x0100 && segments[1..4].iter().all(|&segment| segment == 0))
+        || (first == 0x2001 && second < 0x0200)
+        || (first == 0x2001 && second == 0x0db8)
+        || first == 0x2002
+        || (first == 0x3fff && (second & 0xf000) == 0)
+        || first == 0x5f00
+        || (first == 0x0064 && second == 0xff9b))
 }
 
 #[derive(Debug)]
@@ -124,6 +132,17 @@ mod tests {
             "::ffff:10.0.0.1",
             "2001:db8::1",
             "64:ff9b::1",
+            "64:ff9b:1::1",
+            "2001:2::1",
+            "2001::1",
+            "2001:10::1",
+            "2002:7f00:1::1",
+            "100::1",
+            "3fff::1",
+            "3fff:fff::1",
+            "5f00::1",
+            "::7f00:1",
+            "::a00:1",
         ] {
             assert!(!public(address), "{address}");
         }
