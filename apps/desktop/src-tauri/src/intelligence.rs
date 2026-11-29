@@ -5,7 +5,9 @@ use hotkey_ai::{Ai, Availability, Backend, UnavailableReason};
 use hotkey_ai_apple::{AppleBackend, DEFAULT_BUDGET as APPLE_BUDGET};
 use hotkey_ai_openai_compat::{Config, Endpoint, OpenAiCompatBackend};
 use hotkey_dotfiles::preferences::{AiBackend, Preferences};
-use hotkey_engine::{AccountId, Engine, Intelligence, IntentAction, ThreadId, ThreadIntent};
+use hotkey_engine::{
+    AccountId, Engine, Intelligence, IntentAction, IntentReading, ThreadId, ThreadIntent,
+};
 use hotkey_mail::MailRuntime;
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -152,17 +154,34 @@ impl From<ThreadIntent> for IntentSummary {
     }
 }
 
+#[derive(Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct IntentResult {
+    pending: bool,
+    intent: Option<IntentSummary>,
+}
+
+impl From<IntentReading> for IntentResult {
+    fn from(reading: IntentReading) -> Self {
+        let pending = reading == IntentReading::Pending;
+        Self {
+            pending,
+            intent: reading.intent().map(IntentSummary::from),
+        }
+    }
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn thread_intent(
     request: ThreadIntentRequest,
     mail: tauri::State<'_, Arc<MailRuntime>>,
-) -> Result<Option<IntentSummary>, CommandError> {
-    let intent = mail
+) -> Result<IntentResult, CommandError> {
+    let reading = mail
         .engine()
         .thread_intent(AccountId(request.account_id), ThreadId(request.thread_id))
         .await?;
-    Ok(intent.map(IntentSummary::from))
+    Ok(reading.into())
 }
 
 #[cfg(test)]
