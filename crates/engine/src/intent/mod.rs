@@ -70,10 +70,60 @@ impl fmt::Debug for ThreadIntent {
     }
 }
 
+/// Where the model stands on a conversation's newest message.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum IntentReading {
+    /// No model is configured.
+    Off,
+    /// The message is waiting for, or being read by, the model.
+    Pending,
+    /// The model finished, or failed, and this is the suggestion if there is one.
+    Settled(Option<ThreadIntent>),
+}
+
+impl IntentReading {
+    #[must_use]
+    pub fn intent(self) -> Option<ThreadIntent> {
+        match self {
+            Self::Settled(intent) => intent,
+            Self::Off | Self::Pending => None,
+        }
+    }
+}
+
+const MAX_REMEMBERED_FAILURES: usize = 256;
+
+#[derive(Default)]
+pub(crate) struct Failures(std::sync::Mutex<std::collections::HashSet<(u32, i64)>>);
+
+impl Failures {
+    fn remember(&self, account: AccountId, message: i64) {
+        if let Ok(mut failed) = self.0.lock() {
+            if failed.len() >= MAX_REMEMBERED_FAILURES {
+                failed.clear();
+            }
+            failed.insert((account.0, message));
+        }
+    }
+
+    fn contains(&self, account: AccountId, message: i64) -> bool {
+        self.0
+            .lock()
+            .is_ok_and(|failed| failed.contains(&(account.0, message)))
+    }
+
+    fn forget_all(&self) {
+        if let Ok(mut failed) = self.0.lock() {
+            failed.clear();
+        }
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct IntentState {
     configured: Option<Intelligence>,
     running: Option<JoinHandle<()>>,
+    failures: Arc<Failures>,
 }
 
 impl IntentState {
@@ -100,6 +150,7 @@ impl Engine {
         {
             let mut state = self.intent_state()?;
             state.cancel();
+            state.failures.forget_all();
             state.configured = intelligence;
         }
         if disabled {
@@ -125,16 +176,18 @@ impl Engine {
         let Some(intelligence) = state.configured.clone() else {
             return Ok(());
         };
+        let failures = Arc::clone(&state.failures);
         state.running = Some(tokio::spawn(async move {
             tokio::time::sleep(SETTLE).await;
-            let _ = read_newest(&store, &intelligence, thread).await;
+            let _ = read_newest(&store, &intelligence, &failures, account, thread).await;
         }));
         Ok(())
     }
 
-    /// The cached suggestion for the conversation's newest message, with its payload
-    /// resolved. `None` while unread by the model, when the model chose nothing, or when
-    /// the payload cannot be found deterministically.
+    /// What the model made of the conversation's newest message: pending while it waits
+    /// to be read, otherwise settled with the suggestion and its payload resolved, or
+    /// with nothing when the model chose nothing, failed, or no payload can be found
+    /// deterministically.
     ///
     /// # Errors
     /// Returns `UnknownAccount`, `ReadUnavailable` or `SourceUnavailable`.
@@ -142,14 +195,21 @@ impl Engine {
         &self,
         account: AccountId,
         thread: ThreadId,
-    ) -> Result<Option<ThreadIntent>, Error> {
+    ) -> Result<IntentReading, Error> {
         let store = self.readable(account)?;
-        let Some(intelligence) = self.configured_intelligence()? else {
-            return Ok(None);
+        let (configured, failures) = {
+            let state = self.intent_state()?;
+            (state.configured.clone(), Arc::clone(&state.failures))
+        };
+        let Some(intelligence) = configured else {
+            return Ok(IntentReading::Off);
         };
         let Some(newest) = store.newest_complete_message(thread).await? else {
-            return Ok(None);
+            return Ok(IntentReading::Settled(None));
         };
+        if !newest.complete {
+            return Ok(IntentReading::Settled(None));
+        }
         let Some(stored) = store
             .stored_reading(
                 newest.message,
@@ -158,25 +218,27 @@ impl Engine {
             )
             .await?
         else {
-            return Ok(None);
+            return Ok(if failures.contains(account, newest.message) {
+                IntentReading::Settled(None)
+            } else {
+                IntentReading::Pending
+            });
         };
         let input = model_input(&newest.subject, &newest.body);
         let signals = store.thread_signals(thread).await?;
-        Ok(resolve(&stored, &input, &signals))
+        Ok(IntentReading::Settled(resolve(&stored, &input, &signals)))
     }
 
     fn intent_state(&self) -> Result<std::sync::MutexGuard<'_, IntentState>, Error> {
         self.intent.lock().map_err(|_| Error::SourceUnavailable)
-    }
-
-    fn configured_intelligence(&self) -> Result<Option<Intelligence>, Error> {
-        Ok(self.intent_state()?.configured.clone())
     }
 }
 
 async fn read_newest(
     store: &AccountStore,
     intelligence: &Intelligence,
+    failures: &Failures,
+    account: AccountId,
     thread: ThreadId,
 ) -> Result<(), Error> {
     let Some(newest) = store.newest_complete_message(thread).await? else {
@@ -197,6 +259,8 @@ async fn read_newest(
     }
     let input = model_input(&newest.subject, &newest.body);
     let Ok(reading) = intelligence.ai.run::<task::ReadIntent>(&input).await else {
+        failures.remember(account, newest.message);
+        store.announce_readings();
         return Ok(());
     };
     store

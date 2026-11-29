@@ -214,7 +214,7 @@ async fn the_system_model_reads_synthetic_mail() -> TestResult {
             .get(seen)
             .cloned()
             .unwrap_or((Duration::ZERO, Err(BackendFailure::Transport)));
-        let intent = test.engine.thread_intent(ACCOUNT, thread).await?;
+        let intent = test.engine.thread_intent(ACCOUNT, thread).await?.intent();
         let kind = kind_of(intent.as_ref().map(|intent| &intent.action));
         let ok = case.acceptable.contains(&kind);
         matched += usize::from(ok);

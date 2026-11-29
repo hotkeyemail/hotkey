@@ -7,7 +7,7 @@ use common::{TestEngine, TestResult, synthetic_message};
 use hotkey_ai::Ai;
 use hotkey_ai::fake::{FakeBackend, Step};
 use hotkey_engine::{
-    AccountId, Engine, Intelligence, IntentAction, MailboxId, NewMessage, ThreadId,
+    AccountId, Engine, Intelligence, IntentAction, IntentReading, MailboxId, NewMessage, ThreadId,
 };
 
 const ACCOUNT: AccountId = AccountId(1);
@@ -40,7 +40,7 @@ async fn intent_of(
     thread: ThreadId,
 ) -> Result<Option<hotkey_engine::ThreadIntent>, hotkey_engine::Error> {
     for _ in 0..60 {
-        if let Some(intent) = engine.thread_intent(ACCOUNT, thread).await? {
+        if let Some(intent) = engine.thread_intent(ACCOUNT, thread).await?.intent() {
             return Ok(Some(intent));
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
@@ -88,7 +88,13 @@ async fn a_link_intent_without_a_safe_link_gives_nothing() -> TestResult {
     tokio::time::sleep(Duration::from_millis(900)).await;
 
     assert_eq!(backend.completed(), 1);
-    assert!(test.engine.thread_intent(ACCOUNT, thread).await?.is_none());
+    assert!(
+        test.engine
+            .thread_intent(ACCOUNT, thread)
+            .await?
+            .intent()
+            .is_none()
+    );
     Ok(())
 }
 
@@ -124,7 +130,13 @@ async fn a_phrase_not_in_the_message_is_dropped() -> TestResult {
     tokio::time::sleep(Duration::from_millis(900)).await;
 
     assert_eq!(backend.completed(), 1);
-    assert!(test.engine.thread_intent(ACCOUNT, thread).await?.is_none());
+    assert!(
+        test.engine
+            .thread_intent(ACCOUNT, thread)
+            .await?
+            .intent()
+            .is_none()
+    );
     Ok(())
 }
 
@@ -148,7 +160,13 @@ async fn a_cached_reading_is_not_asked_again_until_the_model_changes() -> TestRe
     test.engine
         .set_intelligence(Some(intelligence(&backend, "fake:two")))
         .await?;
-    assert!(test.engine.thread_intent(ACCOUNT, thread).await?.is_none());
+    assert!(
+        test.engine
+            .thread_intent(ACCOUNT, thread)
+            .await?
+            .intent()
+            .is_none()
+    );
     test.engine.analyze_thread(ACCOUNT, thread)?;
     intent_of(&test.engine, thread).await?.expect("recomputed");
     assert_eq!(backend.requests().len(), 2);
@@ -169,7 +187,13 @@ async fn turning_the_model_off_deletes_what_it_read() -> TestResult {
     test.engine.set_intelligence(None).await?;
     test.engine.set_intelligence(Some(on)).await?;
 
-    assert!(test.engine.thread_intent(ACCOUNT, thread).await?.is_none());
+    assert!(
+        test.engine
+            .thread_intent(ACCOUNT, thread)
+            .await?
+            .intent()
+            .is_none()
+    );
     Ok(())
 }
 
@@ -191,7 +215,13 @@ async fn a_newer_request_cancels_the_running_one() -> TestResult {
 
     intent_of(&test.engine, second).await?.expect("an intent");
     assert_eq!(backend.cancelled(), 1);
-    assert!(test.engine.thread_intent(ACCOUNT, first).await?.is_none());
+    assert!(
+        test.engine
+            .thread_intent(ACCOUNT, first)
+            .await?
+            .intent()
+            .is_none()
+    );
     Ok(())
 }
 
@@ -213,6 +243,46 @@ async fn a_code_intent_uses_the_detected_code_and_never_the_models_text() -> Tes
     tokio::time::sleep(Duration::from_millis(900)).await;
 
     assert_eq!(intent.action, IntentAction::CopyCode("482913".into()));
-    assert!(test.engine.thread_intent(ACCOUNT, plain).await?.is_none());
+    assert!(
+        test.engine
+            .thread_intent(ACCOUNT, plain)
+            .await?
+            .intent()
+            .is_none()
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_message_is_pending_until_the_model_settles_and_a_failure_settles_it_empty() -> TestResult
+{
+    let test = TestEngine::new().with_account(1, "Intent", 0).await?;
+    let thread = thread_with(&test.engine, 1, "Can you review this today?").await?;
+    assert_eq!(
+        test.engine.thread_intent(ACCOUNT, thread).await?,
+        IntentReading::Off
+    );
+    let backend = FakeBackend::new();
+    backend.push(Step::Fail(hotkey_ai::BackendFailure::Refused));
+    test.engine
+        .set_intelligence(Some(intelligence(&backend, "fake:model")))
+        .await?;
+    assert_eq!(
+        test.engine.thread_intent(ACCOUNT, thread).await?,
+        IntentReading::Pending
+    );
+
+    test.engine.analyze_thread(ACCOUNT, thread)?;
+    for _ in 0..60 {
+        if test.engine.thread_intent(ACCOUNT, thread).await? != IntentReading::Pending {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+
+    assert_eq!(
+        test.engine.thread_intent(ACCOUNT, thread).await?,
+        IntentReading::Settled(None)
+    );
     Ok(())
 }
