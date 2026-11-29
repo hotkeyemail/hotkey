@@ -69,6 +69,8 @@ pub const MAX_AI_ENDPOINT_BYTES: usize = 256;
 /// The longest model name, in bytes.
 pub const MAX_AI_MODEL_BYTES: usize = 128;
 pub const DEFAULT_AI_BUDGET_SECONDS: u32 = 8;
+/// The longest fingerprint kept for the verified model, in bytes.
+pub const MAX_AI_VERIFIED_BYTES: usize = 512;
 
 fn is_plain_text(text: &str, limit: usize) -> bool {
     text.len() <= limit && !text.chars().any(char::is_control)
