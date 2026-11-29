@@ -483,6 +483,9 @@ only the method.
 
 A message with a `text/calendar` (or `application/ics`, or `.ics`) part records its first event when
 its body is stored: summary, place, start, optional end and the number of the part that holds it.
+Only parts of 64 KiB or less, once decoded, are read. A larger part is skipped, so a message whose only
+calendar part is larger records no event, and `thread_invite` returns `None` when it is the newest in its
+thread. Only the event's own properties are read, not those of a nested alarm.
 `thread_invite` returns the newest message's event with the attachment that opens it, so the desktop
 can hand the file to the system calendar. The invitation part is listed as an attachment named
 `invite.ics` when the sender gave no name, so the system recognizes it.

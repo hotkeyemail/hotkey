@@ -88,10 +88,7 @@ pub(super) fn parse_invite(part: u32, text: &str) -> Option<CalendarInvite> {
     let start = lines
         .iter()
         .position(|line| line.eq_ignore_ascii_case("BEGIN:VEVENT"))?;
-    let event: Vec<&String> = lines[start + 1..]
-        .iter()
-        .take_while(|line| !line.eq_ignore_ascii_case("END:VEVENT"))
-        .collect();
+    let event = direct_properties(&lines[start + 1..]);
     let value_of = |name: &str| event.iter().find_map(|line| property(line, name));
     let (starts_at, time) = parse_time(value_of("DTSTART")?)?;
     let ends_at = value_of("DTEND")
@@ -106,6 +103,30 @@ pub(super) fn parse_invite(part: u32, text: &str) -> Option<CalendarInvite> {
         time,
         ends_at,
     })
+}
+
+fn direct_properties(lines: &[String]) -> Vec<&String> {
+    let mut depth = 0_usize;
+    let mut direct = Vec::new();
+    for line in lines {
+        if line
+            .get(..6)
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("BEGIN:"))
+        {
+            depth += 1;
+        } else if line
+            .get(..4)
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("END:"))
+        {
+            if depth == 0 {
+                break;
+            }
+            depth -= 1;
+        } else if depth == 0 {
+            direct.push(line);
+        }
+    }
+    direct
 }
 
 struct Property<'a> {
@@ -125,11 +146,24 @@ fn unfolded(text: &str) -> Vec<String> {
 }
 
 fn property<'a>(line: &'a str, name: &str) -> Option<Property<'a>> {
-    let (head, value) = line.split_once(':')?;
+    let separator = value_separator(line)?;
+    let (head, value) = (&line[..separator], &line[separator + 1..]);
     let (property_name, parameters) = head.split_once(';').unwrap_or((head, ""));
     property_name
         .eq_ignore_ascii_case(name)
         .then_some(Property { parameters, value })
+}
+
+fn value_separator(line: &str) -> Option<usize> {
+    let mut quoted = false;
+    line.char_indices().find_map(|(index, character)| {
+        match character {
+            '"' => quoted = !quoted,
+            ':' if !quoted => return Some(index),
+            _ => {}
+        }
+        None
+    })
 }
 
 fn unescape(value: &str) -> String {
@@ -172,6 +206,9 @@ fn parse_time(property: Property<'_>) -> Option<(i64, InviteTime)> {
         Some((date, time)) => (date, Some(time)),
         None => (value, None),
     };
+    if !date.is_ascii() || time.is_some_and(|clock| !clock.is_ascii()) {
+        return None;
+    }
     let day = days_since_epoch(date)?;
     match time {
         None if all_day || date.len() == 8 => {
@@ -307,11 +344,25 @@ mod tests {
             "DTSTART:20260230T150000Z\r\n",
             "DTSTART:20261203T250000Z\r\n",
             "DTSTART:soon\r\n",
+            "DTSTART:123😀5T150000Z\r\n",
+            "DTSTART:20261203T1😀2\r\n",
             "DTSTART:19600101T000000Z\r\n",
         ] {
             assert!(invite(body).is_none(), "{body}");
         }
         assert!(parse_invite(1, "not a calendar").is_none());
+    }
+
+    #[test]
+    fn only_the_events_own_properties_count_and_a_quoted_colon_does_not_split_a_property() {
+        let event = invite(
+            "BEGIN:VALARM\r\nSUMMARY:Reminder text\r\nEND:VALARM\r\nDTSTART;X-NOTE=\"a:b\":20261203T150000Z\r\nLOCATION;ALTREP=\"https://example.com/room\":Room 4\r\n",
+        )
+        .expect("an event");
+
+        assert_eq!(event.summary, "");
+        assert_eq!(event.location, "Room 4");
+        assert_eq!(event.time, InviteTime::Utc);
     }
 
     #[test]
