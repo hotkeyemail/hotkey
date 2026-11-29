@@ -30,7 +30,7 @@ pub use compose::{
     ComposedAttachment, Composition, compose, compose_with_attachments, forward_subject,
     new_message_id, reply_subject,
 };
-pub use invite::{CalendarInvite, InviteTime};
+pub use invite::{CalendarInvite, InviteReply, InviteTime};
 pub use parse::{ParsedMessage, parse};
 pub use unsubscribe::Unsubscribe;
 

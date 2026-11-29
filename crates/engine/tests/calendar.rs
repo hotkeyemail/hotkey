@@ -10,15 +10,16 @@ use hotkey_engine::{AccountId, Engine, PageRequest, SyncSettings, ThreadId};
 
 const ACCOUNT: AccountId = AccountId(1);
 
-fn mail(method: &str, calendar_headers: &str) -> Vec<u8> {
+fn mail(method: &str, attendee: &str) -> Vec<u8> {
     format!(
         "From: host@example.test\r\nSubject: Invitation: Team sync\r\nMIME-Version: 1.0\r\n\
          Content-Type: multipart/alternative; boundary=\"b\"\r\n\r\n\
          --b\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nYou are invited.\r\n\
-         --b\r\nContent-Type: text/calendar; charset=utf-8; method={method}\r\n{calendar_headers}\r\n\
+         --b\r\nContent-Type: text/calendar; charset=utf-8; method={method}\r\n\r\n\
          BEGIN:VCALENDAR\r\nVERSION:2.0\r\nMETHOD:{method}\r\nBEGIN:VEVENT\r\n\
          SUMMARY:Team sync\r\nLOCATION:Room 4\r\nDTSTART:20261203T150000Z\r\n\
-         DTEND:20261203T153000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n\
+         DTEND:20261203T153000Z\r\nUID:u-1@example.test\r\n\
+         ORGANIZER:mailto:host@example.test\r\n{attendee}END:VEVENT\r\nEND:VCALENDAR\r\n\
          --b--\r\n"
     )
     .into_bytes()
@@ -47,7 +48,7 @@ async fn synced(raw: Vec<u8>) -> Result<(TestEngine, ThreadId), Box<dyn std::err
 
 #[tokio::test]
 async fn an_invitation_part_is_recorded_with_the_attachment_that_opens_it() -> TestResult {
-    let (test, thread) = synced(mail("REQUEST", "")).await?;
+    let (test, thread) = synced(mail("REQUEST", "ATTENDEE:mailto:Me@Example.test\r\n")).await?;
     let invite = test
         .engine
         .thread_invite(ACCOUNT, thread)
@@ -59,6 +60,7 @@ async fn an_invitation_part_is_recorded_with_the_attachment_that_opens_it() -> T
     assert_eq!(invite.time, InviteTime::Utc);
     assert_eq!(invite.starts_at, 1_796_310_000_000);
     assert_eq!(invite.ends_at, Some(1_796_311_800_000));
+    assert!(invite.can_reply);
 
     let id = test
         .engine
@@ -101,5 +103,25 @@ async fn a_cancellation_and_a_message_without_an_invitation_offer_none() -> Test
         test.engine.thread_invite(ACCOUNT, ThreadId(9_999)).await?,
         None
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_reply_is_offered_only_to_an_invited_address() -> TestResult {
+    let (test, thread) = synced(mail("REQUEST", "ATTENDEE:mailto:other@example.test\r\n")).await?;
+    let invite = test
+        .engine
+        .thread_invite(ACCOUNT, thread)
+        .await?
+        .expect("an invitation");
+    assert!(!invite.can_reply);
+
+    let (test, thread) = synced(mail("PUBLISH", "ATTENDEE:mailto:me@example.test\r\n")).await?;
+    let invite = test
+        .engine
+        .thread_invite(ACCOUNT, thread)
+        .await?
+        .expect("an invitation");
+    assert!(!invite.can_reply);
     Ok(())
 }

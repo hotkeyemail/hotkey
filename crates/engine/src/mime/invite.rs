@@ -4,6 +4,9 @@ use mail_parser::MessagePart;
 
 const MAX_INVITE_BYTES: usize = 64 * 1024;
 const MAX_FIELD_CHARS: usize = 200;
+const MAX_ATTENDEES: usize = 100;
+const MAX_ADDRESS_CHARS: usize = 254;
+const MAX_UID_CHARS: usize = 255;
 const MILLISECONDS_PER_DAY: i64 = 86_400_000;
 const CALENDAR_TYPES: [&str; 2] = ["text/calendar", "application/ics"];
 const REFUSED_METHODS: [&str; 6] = [
@@ -39,6 +42,27 @@ pub struct CalendarInvite {
     pub starts_at: i64,
     pub time: InviteTime,
     pub ends_at: Option<i64>,
+    pub reply: Option<InviteReply>,
+}
+
+/// What a calendar reply (RFC 5546) needs from an invitation that asks for one. Message
+/// content: `Debug` names nothing of it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct InviteReply {
+    pub uid: String,
+    pub sequence: u32,
+    /// The organizer's mail address, lowercase.
+    pub organizer: String,
+    /// The invited addresses, lowercase, at most [`MAX_ATTENDEES`].
+    pub attendees: Vec<String>,
+}
+
+impl fmt::Debug for InviteReply {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("InviteReply")
+            .finish_non_exhaustive()
+    }
 }
 
 impl fmt::Debug for CalendarInvite {
@@ -78,7 +102,7 @@ fn is_calendar_part(part: &MessagePart<'_>) -> bool {
 pub(super) fn parse_invite(part: u32, text: &str) -> Option<CalendarInvite> {
     let lines = unfolded(text);
     let method = lines.iter().find_map(|line| property(line, "METHOD"));
-    if method.is_some_and(|method| {
+    if method.as_ref().is_some_and(|method| {
         REFUSED_METHODS
             .iter()
             .any(|refused| method.value.trim().eq_ignore_ascii_case(refused))
@@ -102,6 +126,7 @@ pub(super) fn parse_invite(part: u32, text: &str) -> Option<CalendarInvite> {
         starts_at,
         time,
         ends_at,
+        reply: reply_of(method.as_ref(), &event),
     })
 }
 
@@ -127,6 +152,80 @@ fn direct_properties(lines: &[String]) -> Vec<&String> {
         }
     }
     direct
+}
+
+fn reply_of(method: Option<&Property<'_>>, event: &[&String]) -> Option<InviteReply> {
+    if !method.is_some_and(|method| method.value.trim().eq_ignore_ascii_case("REQUEST")) {
+        return None;
+    }
+    let properties = |name: &'static str| event.iter().filter_map(move |line| property(line, name));
+    if properties("RECURRENCE-ID").next().is_some() {
+        return None;
+    }
+    let uid = properties("UID").next()?.value.trim().to_owned();
+    if uid.is_empty()
+        || uid.chars().count() > MAX_UID_CHARS
+        || uid
+            .chars()
+            .any(|character| character.is_control() || character.is_whitespace())
+    {
+        return None;
+    }
+    let organizer = mailto(properties("ORGANIZER").next()?.value)?;
+    let sequence = properties("SEQUENCE")
+        .next()
+        .and_then(|sequence| sequence.value.trim().parse().ok())
+        .unwrap_or(0);
+    let attendees: Vec<String> = properties("ATTENDEE")
+        .filter_map(|attendee| mailto(attendee.value))
+        .take(MAX_ATTENDEES)
+        .collect();
+    Some(InviteReply {
+        uid,
+        sequence,
+        organizer,
+        attendees,
+    })
+}
+
+fn mailto(value: &str) -> Option<String> {
+    let value = value.trim();
+    let encoded = value
+        .get(..7)
+        .filter(|scheme| scheme.eq_ignore_ascii_case("mailto:"))
+        .map(|_| &value[7..])?;
+    let encoded = encoded
+        .split_once('?')
+        .map_or(encoded, |(address, _)| address);
+    let address = percent_decoded(encoded)?.to_ascii_lowercase();
+    let (local, domain) = address.split_once('@')?;
+    let plain = |part: &str| {
+        !part.is_empty()
+            && !part.chars().any(|character| {
+                character.is_control()
+                    || character.is_whitespace()
+                    || "<>,;:\\\"@()[]".contains(character)
+            })
+    };
+    (address.chars().count() <= MAX_ADDRESS_CHARS && plain(local) && plain(domain))
+        .then_some(address)
+}
+
+fn percent_decoded(text: &str) -> Option<String> {
+    let bytes = text.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' {
+            let pair = text.get(index + 1..index + 3)?;
+            decoded.push(u8::from_str_radix(pair, 16).ok()?);
+            index += 3;
+        } else {
+            decoded.push(bytes[index]);
+            index += 1;
+        }
+    }
+    String::from_utf8(decoded).ok()
 }
 
 struct Property<'a> {
@@ -363,6 +462,74 @@ mod tests {
         assert_eq!(event.summary, "");
         assert_eq!(event.location, "Room 4");
         assert_eq!(event.time, InviteTime::Utc);
+    }
+
+    #[test]
+    fn a_request_names_who_to_reply_to_and_who_is_invited() {
+        let event = invite(
+            "UID:abc-123@example.com\r\nSEQUENCE:2\r\nORGANIZER;CN=Ana:mailto:Ana@Example.com\r\nATTENDEE;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:Me@Example.com\r\nATTENDEE:mailto:bob@example.com\r\nDTSTART:20261203T150000Z\r\n",
+        )
+        .expect("an event");
+
+        let reply = event.reply.expect("a reply");
+        assert_eq!(reply.uid, "abc-123@example.com");
+        assert_eq!(reply.sequence, 2);
+        assert_eq!(reply.organizer, "ana@example.com");
+        assert_eq!(reply.attendees, ["me@example.com", "bob@example.com"]);
+    }
+
+    #[test]
+    fn an_encoded_address_matches_and_an_alarm_recipient_is_not_an_attendee() {
+        let event = invite(
+            "UID:u1\r\nORGANIZER:mailto:ana@example.com\r\nATTENDEE:mailto:me%2Bcalendar@Example.com\r\nBEGIN:VALARM\r\nATTENDEE:mailto:alarm@example.com\r\nEND:VALARM\r\nDTSTART:20261203T150000Z\r\n",
+        )
+        .expect("an event");
+
+        assert_eq!(
+            event.reply.expect("a reply").attendees,
+            ["me+calendar@example.com"]
+        );
+        let with_fields = invite(
+            "UID:u1\r\nORGANIZER:mailto:ana@example.com?subject=Hi\r\nATTENDEE:mailto:me@example.com?subject=RSVP\r\nDTSTART:20261203T150000Z\r\n",
+        )
+        .expect("an event")
+        .reply
+        .expect("a reply");
+        assert_eq!(with_fields.organizer, "ana@example.com");
+        assert_eq!(with_fields.attendees, ["me@example.com"]);
+        for bad in ["a%0Ab@example.com", "a%zz@example.com", "a%2@example.com"] {
+            let body = format!("UID:u1\r\nORGANIZER:mailto:{bad}\r\nDTSTART:20261203T150000Z\r\n");
+            assert!(invite(&body).expect("an event").reply.is_none(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn nothing_to_reply_to_without_a_request_an_organizer_a_uid_or_with_a_recurrence() {
+        let full = "UID:u1\r\nORGANIZER:mailto:ana@example.com\r\nDTSTART:20261203T150000Z\r\n";
+        assert!(invite(full).expect("an event").reply.is_some());
+        let published = format!("BEGIN:VCALENDAR\r\nMETHOD:PUBLISH\r\nBEGIN:VEVENT\r\n{full}{END}");
+        assert!(
+            parse_invite(1, &published)
+                .expect("an event")
+                .reply
+                .is_none()
+        );
+        let unmarked = format!("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\n{full}{END}");
+        assert!(
+            parse_invite(1, &unmarked)
+                .expect("an event")
+                .reply
+                .is_none()
+        );
+        for body in [
+            "ORGANIZER:mailto:ana@example.com\r\nDTSTART:20261203T150000Z\r\n",
+            "UID:u1\r\nDTSTART:20261203T150000Z\r\n",
+            "UID:u1\r\nORGANIZER:https://example.com\r\nDTSTART:20261203T150000Z\r\n",
+            "UID:u1\r\nORGANIZER:mailto:a b@example.com\r\nDTSTART:20261203T150000Z\r\n",
+            "UID:u1\r\nORGANIZER:mailto:ana@example.com\r\nRECURRENCE-ID:20261203T150000Z\r\nDTSTART:20261203T150000Z\r\n",
+        ] {
+            assert!(invite(body).expect("an event").reply.is_none(), "{body}");
+        }
     }
 
     #[test]
