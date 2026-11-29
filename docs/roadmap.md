@@ -173,7 +173,8 @@ sets the rules; this is the delivery order. Each step leaves the app working.
   - [x] Engine: cleaned newest message, intent task, deterministic link extractor, per-message cache and cancelable analysis.
   - [x] Desktop: settings group, Intelligence section, IPC and backend selection.
   - [x] Desktop: palette boost (payload rows, capped judgment boosts, order fixed while open).
-  - [ ] Desktop: working indicator, API key in the credential store.
+  - [x] Desktop: working indicator in the palette (reader indicator still open).
+  - [ ] API key in the credential store.
   - [ ] Mail conformance fixtures for custom models; writing helper (deferred).
 - [ ] **Review later:** the integrations that read message content or contact senders
   (meeting-host allowlist, unsubscribe, calendar parsing, code detection, date detection)
