@@ -353,6 +353,11 @@ date. Choosing it opens the invitation's `.ics` attachment with the system's def
 application, not Hotkey, reads time zones and recurrence. An exact time shows in the viewer's zone; a written or
 all-day time shows as written. The row is hidden while several conversations are selected.
 
+When the account's own address is among those invited and the organizer can be answered, the palette also offers
+"Accept invitation", "Tentatively accept invitation" and "Decline invitation". Choosing one queues a calendar reply
+to the organizer through the outbox, so the send toast offers the same undo as any message; an undo puts a plain note
+to the organizer among the drafts.
+
 The palette uses the underlying route and last focused list/reader, not its modal
 keyboard context. Keyboard interception still isolates dialogs and composer input.
 Both discovery and execution check the shared `applicable` policy. Settings-only

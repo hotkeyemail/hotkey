@@ -58,6 +58,7 @@ fn main() {
             "thread_unsubscribe",
             "unsubscribe",
             "thread_invite",
+            "rsvp",
             "copy_sensitive_text",
             "organize_thread",
             "organize_threads",

@@ -50,6 +50,7 @@
     "allow-thread-unsubscribe",
     "allow-unsubscribe",
     "allow-thread-invite",
+    "allow-rsvp",
     "allow-copy-sensitive-text",
     "allow-organize-thread",
     "allow-organize-threads",

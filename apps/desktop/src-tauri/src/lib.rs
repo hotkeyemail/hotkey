@@ -86,6 +86,7 @@ pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             unsubscribe::thread_unsubscribe,
             unsubscribe::unsubscribe,
             calendar::thread_invite,
+            calendar::rsvp,
             clipboard::copy_sensitive_text,
             conversations::organize_thread,
             conversations::organize_threads,
