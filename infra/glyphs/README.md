@@ -138,6 +138,30 @@ The server trusts the last `X-Forwarded-For` value, which Traefik sets to the co
 address. Do not publish port 8080 on the host. If a CDN or another proxy is added in front of
 Traefik, that value becomes the proxy's address, so revisit the trusted header first.
 
+### Keep sender domains out of proxy logs
+
+The request path holds the sender's domain, and the proxy sees the client's address.
+Glyphs logs neither, but Traefik can. Before public traffic, and after every Dokploy or
+Traefik change:
+
+1. Leave Traefik access logging off. Remove any `accessLog` section or `--accesslog`
+   option from its static configuration, and leave Dokploy's request logging on the
+   **Requests** page off. Access logging is global and affects other applications on the
+   server. A per-router `observability.accessLogs=false` is an alternative only if it is
+   set on every router that serves Glyphs, including the ones Dokploy generates.
+2. Keep Traefik's `log.level` at `ERROR`. Never use `DEBUG` or `TRACE`, even for a short
+   investigation, while Glyphs takes public traffic.
+3. Do not add request tracing, or a log shipper that captures request paths, in front of
+   Glyphs. Check firewall and host logging for client addresses too.
+4. Check with a canary. From a known address, request a unique name such as
+   `canary-<random>.com` through `https://glyphs.hotkey.email`. Repeat with the `glyphs`
+   service stopped, to force a proxy error. Search Traefik's container log, any access
+   log file and the host's log collectors for the canary and for your address.
+
+These steps have not been verified on the live server, and Traefik's documentation does
+not say whether its error messages include request paths or client addresses. Only the
+canary check can show that. If an error line holds either, do not open public traffic.
+
 The ops listener is published only on the server's loopback interface. Reach the dashboard
 through an SSH tunnel, open `http://127.0.0.1:8081/` and enter the token:
 
