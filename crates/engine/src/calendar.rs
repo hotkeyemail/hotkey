@@ -1,7 +1,7 @@
 use std::fmt;
 
 use crate::attachments::AttachmentId;
-use crate::mime::InviteTime;
+use crate::mime::{InviteReply, InviteTime};
 use crate::{AccountId, Engine, Error, ThreadId};
 
 /// The calendar invitation in a conversation's newest message, with the attachment that
@@ -14,6 +14,9 @@ pub struct ThreadInvite {
     pub starts_at: i64,
     pub time: InviteTime,
     pub ends_at: Option<i64>,
+    /// The account's address is among the invited and the organizer can be answered.
+    pub can_reply: bool,
+    pub(crate) reply: Option<InviteReply>,
 }
 
 impl fmt::Debug for ThreadInvite {
@@ -36,6 +39,20 @@ impl Engine {
         account: AccountId,
         thread: ThreadId,
     ) -> Result<Option<ThreadInvite>, Error> {
-        Ok(self.readable(account)?.thread_invite(thread).await?)
+        let store = self.readable(account)?;
+        let own = self
+            .find_account(account)?
+            .account
+            .address
+            .as_deref()
+            .map(str::to_lowercase);
+        let invite = store.thread_invite(thread).await?;
+        Ok(invite.map(|mut invite| {
+            invite.can_reply = invite.reply.as_ref().is_some_and(|reply| {
+                own.as_ref()
+                    .is_some_and(|own| reply.attendees.iter().any(|attendee| attendee == own))
+            });
+            invite
+        }))
     }
 }

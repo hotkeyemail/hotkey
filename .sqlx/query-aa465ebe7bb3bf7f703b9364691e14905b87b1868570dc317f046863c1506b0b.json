@@ -1,0 +1,134 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT newest.invite_summary AS \"summary!\", newest.invite_location AS \"location!\",\n                      newest.invite_time_kind AS \"kind!\", newest.invite_starts_at AS starts_at,\n                      newest.invite_ends_at AS ends_at, newest.invite_uid AS \"uid!\",\n                      newest.invite_sequence AS \"sequence!\", newest.invite_organizer AS \"organizer!\",\n                      newest.invite_attendees AS \"attendees!\",\n                      message_attachments.attachment_id AS \"attachment_id!\"\n               FROM (SELECT message_id, invite_part, invite_summary, invite_location,\n                            invite_time_kind, invite_starts_at, invite_ends_at, invite_uid,\n                            invite_sequence, invite_organizer, invite_attendees\n                     FROM messages WHERE thread_id = ?\n                     ORDER BY received_at DESC, message_id DESC LIMIT 1) AS newest\n               JOIN message_attachments\n                 ON message_attachments.message_id = newest.message_id\n                AND message_attachments.part = newest.invite_part",
+  "describe": {
+    "columns": [
+      {
+        "name": "summary!",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "invite_summary"
+          }
+        }
+      },
+      {
+        "name": "location!",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "invite_location"
+          }
+        }
+      },
+      {
+        "name": "kind!",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "invite_time_kind"
+          }
+        }
+      },
+      {
+        "name": "starts_at",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "invite_starts_at"
+          }
+        }
+      },
+      {
+        "name": "ends_at",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "invite_ends_at"
+          }
+        }
+      },
+      {
+        "name": "uid!",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "invite_uid"
+          }
+        }
+      },
+      {
+        "name": "sequence!",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "invite_sequence"
+          }
+        }
+      },
+      {
+        "name": "organizer!",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "invite_organizer"
+          }
+        }
+      },
+      {
+        "name": "attendees!",
+        "ordinal": 8,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "invite_attendees"
+          }
+        }
+      },
+      {
+        "name": "attachment_id!",
+        "ordinal": 9,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "message_attachments",
+            "name": "attachment_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "aa465ebe7bb3bf7f703b9364691e14905b87b1868570dc317f046863c1506b0b"
+}

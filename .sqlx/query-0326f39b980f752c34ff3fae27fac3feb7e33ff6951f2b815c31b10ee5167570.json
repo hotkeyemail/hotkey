@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE messages\n         SET invite_part = ?, invite_summary = ?, invite_location = ?, invite_time_kind = ?,\n             invite_starts_at = ?, invite_ends_at = ?, invite_uid = ?, invite_sequence = ?,\n             invite_organizer = ?, invite_attendees = ?\n         WHERE message_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 11
+    },
+    "nullable": []
+  },
+  "hash": "0326f39b980f752c34ff3fae27fac3feb7e33ff6951f2b815c31b10ee5167570"
+}
