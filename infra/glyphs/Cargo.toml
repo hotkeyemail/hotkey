@@ -34,6 +34,10 @@ resvg = { version = "=0.50.0", default-features = false }
 image = { version = "=0.25.10", default-features = false, features = ["png", "ico", "jpeg", "webp"] }
 roxmltree = "=0.21.2"
 subtle = "=2.6.1"
+opentelemetry = { version = "=0.33.1", default-features = false, features = ["metrics"] }
+opentelemetry_sdk = { version = "=0.33.1", default-features = false, features = ["metrics"] }
+opentelemetry-http = { version = "=0.33.1", default-features = false }
+opentelemetry-otlp = { version = "=0.33.1", default-features = false, features = ["metrics", "http-proto"] }
 
 [dev-dependencies]
 tokio = { version = "=1.54.1", default-features = false, features = ["macros", "rt-multi-thread", "test-util"] }

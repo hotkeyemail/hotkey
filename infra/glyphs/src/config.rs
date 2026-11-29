@@ -8,7 +8,7 @@ use std::fmt;
 use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
 
-use url::Url;
+use url::{Host, Url};
 
 use crate::cache::CachePolicy;
 use crate::lookup::LookupConfig;
@@ -43,6 +43,68 @@ impl fmt::Display for ConfigError {
 
 impl std::error::Error for ConfigError {}
 
+#[derive(Clone, Eq, PartialEq)]
+pub struct ExportTarget {
+    pub url: String,
+    pub token: String,
+}
+
+impl fmt::Debug for ExportTarget {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ExportTarget").finish_non_exhaustive()
+    }
+}
+
+fn loopback(url: &Url) -> bool {
+    match url.host() {
+        Some(Host::Domain(name)) => name == "localhost",
+        Some(Host::Ipv4(address)) => address.is_loopback(),
+        Some(Host::Ipv6(address)) => address.is_loopback(),
+        None => false,
+    }
+}
+
+fn export_target(
+    get: &impl Fn(&str) -> Option<String>,
+    ops_token: Option<&str>,
+) -> Result<Option<ExportTarget>, ConfigError> {
+    let Some(endpoint) = get("GLYPHS_OTLP_ENDPOINT").filter(|value| !value.is_empty()) else {
+        return Ok(None);
+    };
+    let invalid_endpoint = ConfigError::Invalid {
+        name: "GLYPHS_OTLP_ENDPOINT",
+        reason: "must be an https base URL without credentials, query, fragment or /v1/metrics; http is allowed for this machine only",
+    };
+    let Ok(url) = Url::parse(&endpoint) else {
+        return Err(invalid_endpoint);
+    };
+    let secure = url.scheme() == "https" || (url.scheme() == "http" && loopback(&url));
+    let base = url.as_str().trim_end_matches('/');
+    if !secure
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+        || base.ends_with("/v1/metrics")
+    {
+        return Err(invalid_endpoint);
+    }
+    let token = get("GLYPHS_OTLP_TOKEN").unwrap_or_default();
+    if token.len() < MIN_TOKEN_LEN
+        || !token.bytes().all(|byte| byte.is_ascii_graphic())
+        || ops_token == Some(token.as_str())
+    {
+        return Err(ConfigError::Invalid {
+            name: "GLYPHS_OTLP_TOKEN",
+            reason: "must be at least 16 printable characters without spaces, and differ from GLYPHS_OPS_TOKEN",
+        });
+    }
+    Ok(Some(ExportTarget {
+        url: format!("{base}/v1/metrics"),
+        token,
+    }))
+}
+
 /// Everything the server needs to start.
 #[derive(Clone)]
 pub struct Config {
@@ -52,6 +114,7 @@ pub struct Config {
     pub ops_bind: SocketAddr,
     /// Bearer token for `/metrics`.
     pub ops_token: Option<String>,
+    pub export: Option<ExportTarget>,
     /// The `User-Agent` prefix a Hotkey client sends.
     pub client_product: String,
     /// Contact URL placed in the outbound `User-Agent`.
@@ -84,6 +147,7 @@ impl fmt::Debug for Config {
             .field("public_bind", &self.public_bind)
             .field("ops_bind", &self.ops_bind)
             .field("ops_token", &self.ops_token.as_ref().map(|_| "<redacted>"))
+            .field("export", &self.export)
             .field("client_product", &self.client_product)
             .finish_non_exhaustive()
     }
@@ -143,6 +207,7 @@ impl Config {
         if !ops_bind.ip().is_loopback() && ops_token.is_none() {
             return Err(ConfigError::UnsafeOps);
         }
+        let export = export_target(&get, ops_token.as_deref())?;
         let client_product =
             get("GLYPHS_CLIENT_PRODUCT").unwrap_or_else(|| "Hotkey Email/".to_owned());
         if client_product.is_empty()
@@ -220,6 +285,7 @@ impl Config {
             public_bind,
             ops_bind,
             ops_token,
+            export,
             client_product,
             contact_url,
             trusted_proxy_header,
@@ -339,6 +405,92 @@ mod tests {
         let shown = format!("{config:?}");
         assert!(!shown.contains("0123456789abcdef"), "{shown}");
         assert!(shown.contains("redacted"));
+    }
+
+    const EXPORT_TOKEN: &str = "export-token-0123456789";
+
+    fn export(endpoint: &str, token: &str) -> Result<Config, ConfigError> {
+        config(&[
+            ("GLYPHS_OTLP_ENDPOINT", endpoint),
+            ("GLYPHS_OTLP_TOKEN", token),
+        ])
+    }
+
+    #[test]
+    fn export_is_off_without_an_endpoint() {
+        for settings in [
+            &[][..],
+            &[("GLYPHS_OTLP_ENDPOINT", "")],
+            &[("GLYPHS_OTLP_TOKEN", EXPORT_TOKEN)],
+        ] {
+            assert_eq!(config(settings).expect("valid").export, None);
+        }
+    }
+
+    #[test]
+    fn export_appends_the_metrics_path_to_the_base_url() {
+        for (endpoint, url) in [
+            (
+                "https://metrics.example.org",
+                "https://metrics.example.org/v1/metrics",
+            ),
+            (
+                "https://metrics.example.org/otlp/",
+                "https://metrics.example.org/otlp/v1/metrics",
+            ),
+            ("http://127.0.0.1:4318", "http://127.0.0.1:4318/v1/metrics"),
+            ("http://[::1]:4318", "http://[::1]:4318/v1/metrics"),
+            ("http://localhost:4318", "http://localhost:4318/v1/metrics"),
+        ] {
+            let target = export(endpoint, EXPORT_TOKEN).expect(endpoint).export;
+            assert_eq!(target.expect("enabled").url, url);
+        }
+    }
+
+    #[test]
+    fn export_refuses_unsafe_endpoints_without_echoing_them() {
+        for endpoint in [
+            "metrics.example.org",
+            "http://metrics.example.org",
+            "http://10.0.0.5:4318",
+            "http://localhost.example.org",
+            "ftp://127.0.0.1",
+            "https://user@metrics.example.org",
+            "https://:secret@metrics.example.org",
+            "https://metrics.example.org?key=secret",
+            "https://metrics.example.org#part",
+            "https://metrics.example.org/v1/metrics/",
+        ] {
+            let error = export(endpoint, EXPORT_TOKEN).expect_err(endpoint);
+            assert!(!error.to_string().contains(endpoint), "{error}");
+        }
+    }
+
+    #[test]
+    fn export_needs_its_own_usable_token() {
+        let endpoint = "https://metrics.example.org";
+        for token in [
+            "",
+            "short",
+            "has a space in the token",
+            "line\nbreak-0123456789",
+        ] {
+            assert!(export(endpoint, token).is_err(), "{token:?}");
+        }
+        let shared = config(&[
+            ("GLYPHS_OPS_TOKEN", EXPORT_TOKEN),
+            ("GLYPHS_OTLP_ENDPOINT", endpoint),
+            ("GLYPHS_OTLP_TOKEN", EXPORT_TOKEN),
+        ]);
+        assert!(shared.is_err());
+    }
+
+    #[test]
+    fn debug_output_hides_the_export_target() {
+        let config = export("https://metrics.example.org/tenant", EXPORT_TOKEN).expect("valid");
+        let shown = format!("{config:?} {:?}", config.export);
+        assert!(!shown.contains(EXPORT_TOKEN), "{shown}");
+        assert!(!shown.contains("tenant"), "{shown}");
     }
 
     #[test]

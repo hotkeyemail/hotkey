@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::future::Future;
 use std::process::ExitCode;
 
 use glyphs::build_info::BUILD;
@@ -9,13 +10,14 @@ glyphs: sender icon server
 
 Settings come from GLYPHS_* environment variables or the matching flags, for
 example --bind=127.0.0.1:8080 for GLYPHS_BIND. Flags win over the environment.
-Prefer the environment for GLYPHS_OPS_TOKEN: flags are visible to other users.
+Prefer the environment for GLYPHS_OPS_TOKEN and GLYPHS_OTLP_TOKEN: flags are
+visible to other users.
 
   --bind, --ops-bind, --ops-token, --client-product, --contact-url,
   --trusted-proxy-header, --cache-max-entries, --cache-max-mb,
   --max-concurrent-lookups, --rate-per-minute, --rate-tracked-clients,
   --max-connections, --fetch-connect-secs, --fetch-total-secs, --dns-timeout-secs,
-  --dns-servers
+  --dns-servers, --otlp-endpoint, --otlp-token
 
 --version prints the release version and source commit.
 
@@ -56,6 +58,8 @@ fn flags(args: impl Iterator<Item = String>) -> Result<HashMap<String, String>, 
                 | "fetch-total-secs"
                 | "dns-timeout-secs"
                 | "dns-servers"
+                | "otlp-endpoint"
+                | "otlp-token"
         ) {
             return Err(format!("unknown flag --{name}"));
         }
@@ -67,24 +71,32 @@ fn flags(args: impl Iterator<Item = String>) -> Result<HashMap<String, String>, 
     Ok(settings)
 }
 
-async fn shutdown_signal() {
+fn shutdown_signal() -> impl Future<Output = ()> {
     #[cfg(unix)]
     {
-        use tokio::signal::unix::{SignalKind, signal};
-        let terminate = signal(SignalKind::terminate());
-        tokio::select! {
-            _ = tokio::signal::ctrl_c() => {}
-            () = async {
-                match terminate {
-                    Ok(mut stream) => { stream.recv().await; }
-                    Err(_) => std::future::pending::<()>().await,
+        use tokio::signal::unix::{Signal, SignalKind, signal};
+        async fn received(stream: std::io::Result<Signal>) {
+            match stream {
+                Ok(mut stream) => {
+                    stream.recv().await;
                 }
-            } => {}
+                Err(_) => std::future::pending::<()>().await,
+            }
+        }
+        let interrupt = signal(SignalKind::interrupt());
+        let terminate = signal(SignalKind::terminate());
+        async move {
+            tokio::select! {
+                () = received(interrupt) => {}
+                () = received(terminate) => {}
+            }
         }
     }
     #[cfg(not(unix))]
     {
-        let _ = tokio::signal::ctrl_c().await;
+        async {
+            let _ = tokio::signal::ctrl_c().await;
+        }
     }
 }
 

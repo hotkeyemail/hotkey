@@ -544,10 +544,18 @@ Every item is required before Glyphs is called stable. Check an item only after 
 evidence: the commit or deployment tested, the setup, the result and any limitation. After a
 fix, repeat the checks it affects. A new tool or dependency needs approval first.
 
+Status on 2026-11-29: **Glyphs is not stable.** The user postponed live deployment and
+testing, proxy privacy, recovery rehearsal and the desktop checks. Items marked
+_Postponed_ are still required. Metrics storage and alerts wait for the choice of a
+monitoring system. No deployment was run as part of that day's work, and the state of the
+live server is unknown.
+
 Proxy privacy, before the first public traffic:
 
 - [ ] Traefik access, error and debug logs record no sender domain or client address for
-  Glyphs, and the deployment guide says how to keep it so.
+  Glyphs, and the deployment guide says how to keep it so. _Postponed._ The
+  [guide](../infra/glyphs/README.md#keep-sender-domains-out-of-proxy-logs) has the steps,
+  which have not been run on the live server.
 
 Automated checks:
 
@@ -565,7 +573,7 @@ Automated checks:
   [ignored advisory](decisions.md#rust-dependency-scanning--2026-11-29). The image's Debian
   packages are not scanned, and whether they count is undecided.
 
-Production, on the live deployment:
+Production, on the live deployment (_postponed_):
 
 - [ ] HTTPS and its certificate, health, a BIMI lookup, a site-icon lookup and automatic
   restart work.
@@ -587,7 +595,7 @@ Hostile input:
   findings. Evidence: the same [review](services/glyphs.md#hostile-input-review), commit,
   command and setup. Synthetic inputs only, with no fuzzing or live sites.
 
-Load and endurance, with the traffic level and test setup agreed first:
+Load and endurance, with the traffic level and test setup agreed first (_postponed_):
 
 - [ ] Load test cached traffic, many new domains, many clients and slow sites, including a
   full rate-limiter table and a cold cache after a restart.
@@ -604,13 +612,26 @@ Observability:
   Evidence: the [contract](services/glyphs-metrics.md) and
   [metrics_contract.rs](../infra/glyphs/tests/metrics_contract.rs) at `5336d212`, passing in
   `cargo test -p hotkey-glyphs --locked` on Linux x86_64. The test compares names and
-  attribute values; units are documented only. It covers the JSON metrics; OTLP
-  instrument names are decided with the exporter.
-- [ ] Optional OTLP export, off without an endpoint, with tests for privacy, an unavailable
-  receiver and shutdown, verified against a compatible receiver.
-- [ ] Production metrics are stored somewhere chosen for that purpose.
+  attribute values; units are documented only. It covers the JSON metrics; the OTLP item
+  below covers the exported ones.
+- [x] Optional OTLP export, off without an endpoint, with tests for privacy, an unavailable
+  receiver and shutdown, verified against a compatible receiver. Evidence:
+  [export.rs](../infra/glyphs/tests/export.rs) and, in the
+  [CI run for `a1c385d3`](https://github.com/hotkeyemail/hotkey/actions/runs/46308234724),
+  the Glyphs tests and the [Collector test](../infra/glyphs/collector.sh) passed on
+  `ubuntu-24.04` with Rust 1.100.0. The Collector, 0.166.0, got exactly the documented
+  instruments and resource attributes, and its test compares neither units nor values;
+  export.rs compares units against fake receivers. Both use plain HTTP on one machine.
+  **HTTPS delivery is not tested**, a private certificate authority does not work, and
+  export is not enabled on any deployment. That run predates a change to how the exporter
+  reads the receiver's reply, which the same jobs check on
+  [pull request 88](https://github.com/hotkeyemail/hotkey/pull/88).
+- [ ] Production metrics are stored somewhere chosen for that purpose. Not chosen. A store
+  shared by Hotkey services, off the Glyphs server, was recommended.
 - [ ] Alerts cover downtime, error rate, latency, resource pressure and restarts, including
-  an uptime check from outside the VPS.
+  an uptime check from outside the VPS. Not started; it follows the storage choice. The
+  [metrics have gaps](services/glyphs-metrics.md#what-these-metrics-cannot-show) that
+  limit some of these alerts.
 
 Release and recovery:
 
@@ -624,13 +645,16 @@ Release and recovery:
   container named the built commit. Not yet confirmed on the live deployment, where it
   depends on Dokploy keeping `.git` in its build checkout; otherwise it reads `unknown`
   unless `GLYPHS_COMMIT` is set.
-- [ ] Write and rehearse rollback, token rotation, outage and abuse procedures.
-- [ ] Update the design and this roadmap with the results.
+- [ ] Write and rehearse rollback, token rotation, outage and abuse procedures. The
+  [procedures](services/glyphs-operations.md) are written. _Rehearsal postponed_ beyond what
+  that document records.
+- [ ] Update the design and this roadmap with the results. Current for the work done
+  through 2026-11-29; it stays open until the postponed checks have results.
 
 Desktop experience:
 
 - [ ] Sender logos and the Settings and onboarding toggles are verified natively in dark
-  mode and with VoiceOver.
+  mode and with VoiceOver. _Postponed._
 
 Known limitation: internationalized sender domains are not looked up. The console, live
 settings, release flags, a persisted or shared cache, VMC/CMC verification, SVG site icons,

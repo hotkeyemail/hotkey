@@ -13,12 +13,13 @@ use crate::build_info::BUILD;
 use crate::clock::{Clock, MonotonicClock};
 use crate::config::Config;
 use crate::dns::{SystemDns, TxtResolver};
+use crate::export::{self, ExportSettings, Exporter};
 use crate::fetch::{Fetcher, SafeFetcher, TransportConfig, UreqTransport};
 use crate::http::{PublicApp, PublicConfig};
 use crate::limits::RateLimiter;
 use crate::lookup::Service;
 use crate::metrics::Metrics;
-use crate::ops::OpsApp;
+use crate::ops::{GaugeSource, OpsApp};
 use crate::serve::{ServerLimits, serve};
 
 /// Redirects followed per outbound fetch.
@@ -57,6 +58,7 @@ pub struct ServerSettings {
     pub rate_tracked_clients: usize,
     /// Bearer token for `/metrics`.
     pub ops_token: Option<String>,
+    pub export: Option<ExportSettings>,
     /// Connection limits for both listeners.
     pub limits: ServerLimits,
 }
@@ -67,6 +69,7 @@ pub struct Server {
     ops_addr: SocketAddr,
     shutdown: watch::Sender<bool>,
     tasks: JoinSet<()>,
+    exporter: Option<Exporter>,
 }
 
 impl Server {
@@ -92,6 +95,10 @@ impl Server {
         );
         let app = Arc::new(PublicApp::new(service, limiter, settings.public));
         let ops_app = Arc::new(OpsApp::new(Arc::clone(&app), settings.ops_token));
+        let source: Arc<dyn GaugeSource> = Arc::clone(&app) as _;
+        let exporter = settings
+            .export
+            .and_then(|export| Exporter::start(export, &source));
         let (shutdown, signal) = watch::channel(false);
         let mut tasks = JoinSet::new();
         tasks.spawn(serve(public, app, settings.limits, signal.clone()));
@@ -101,6 +108,7 @@ impl Server {
             ops_addr,
             shutdown,
             tasks,
+            exporter,
         })
     }
 
@@ -120,6 +128,9 @@ impl Server {
     pub async fn stop(mut self) {
         self.shutdown.send_replace(true);
         while self.tasks.join_next().await.is_some() {}
+        if let Some(exporter) = self.exporter {
+            exporter.stop().await;
+        }
     }
 }
 
@@ -167,6 +178,11 @@ pub async fn run(config: Config, shutdown: impl Future<Output = ()>) -> Result<(
         rate_per_minute: config.rate_per_minute,
         rate_tracked_clients: config.rate_tracked_clients,
         ops_token: config.ops_token.clone(),
+        export: config.export.as_ref().map(|target| ExportSettings {
+            url: target.url.clone(),
+            token: target.token.clone(),
+            interval: export::INTERVAL,
+        }),
         limits: ServerLimits {
             max_connections: config.max_connections,
             ..ServerLimits::default()

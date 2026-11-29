@@ -60,6 +60,8 @@ users on the host.
 | `GLYPHS_RATE_PER_MINUTE`, `GLYPHS_RATE_TRACKED_CLIENTS` | 120, 100,000 | Per-client limit. |
 | `GLYPHS_MAX_CONCURRENT_LOOKUPS`, `GLYPHS_MAX_CONNECTIONS` | 32, 1,024 | Upstream budget and connections per listener. |
 | `GLYPHS_FETCH_CONNECT_SECS`, `GLYPHS_FETCH_TOTAL_SECS`, `GLYPHS_DNS_TIMEOUT_SECS` | 3, 5, 3 | Outbound timeouts. |
+| `GLYPHS_OTLP_ENDPOINT` | none | OTLP/HTTP base URL for [metrics export](../../docs/services/glyphs.md#metrics-export). Export is off without it. |
+| `GLYPHS_OTLP_TOKEN` | none | The receiver's bearer token for this service, at least 16 characters. **Required** with an endpoint, and different from the ops token. |
 
 ## Privacy cost
 
@@ -92,6 +94,16 @@ removes the project. After a killed run, find leftovers with `docker compose ls 
 infra/glyphs/smoke.sh
 ```
 
+Another job runs [collector.sh](collector.sh): it starts the OpenTelemetry Collector
+0.166.0, pinned by digest, on a loopback port, runs a local Glyphs binary against it and
+compares what the Collector received with the metrics contract. It needs Linux, Docker,
+`curl` and `openssl`, downloads the Collector image, and uses plain HTTP on the same
+machine, so it does not test HTTPS delivery.
+
+```sh
+infra/glyphs/collector.sh
+```
+
 ## Which build is running
 
 The server names its release version and source commit in its first log line, in the
@@ -119,8 +131,9 @@ behind Dokploy's Traefik, with DNS pointing straight at the server.
    inherits the workspace manifest.
 3. Set `GLYPHS_OPS_TOKEN` in the service's environment, for example from
    `openssl rand -hex 32`. Deployment fails without it. `GLYPHS_CONTACT_URL`,
-   `GLYPHS_DNS_SERVERS`, `GLYPHS_RATE_PER_MINUTE`, `GLYPHS_MAX_CONCURRENT_LOOKUPS` and
-   `GLYPHS_OPS_HOST_PORT` (default 8081) are optional. Compose forwards no other setting.
+   `GLYPHS_DNS_SERVERS`, `GLYPHS_RATE_PER_MINUTE`, `GLYPHS_MAX_CONCURRENT_LOOKUPS`,
+   `GLYPHS_OTLP_ENDPOINT` with `GLYPHS_OTLP_TOKEN`, and `GLYPHS_OPS_HOST_PORT` (default
+   8081) are optional. Compose forwards no other setting.
 4. Enable Isolated Deployments, so other applications on the server cannot reach the public
    listener directly and spoof the client address.
 5. Add the domain to the `glyphs` service with container port `8080`, HTTPS and a Let's

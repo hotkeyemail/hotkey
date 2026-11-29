@@ -67,6 +67,11 @@ schedule. The token only protects `/metrics`.
 
 The caches start empty after the redeployment.
 
+For `GLYPHS_OTLP_TOKEN`, create the new credential at the metrics receiver, replace the
+value, redeploy, then revoke the old one. Check the receiver for new data and the Glyphs
+log for `metrics export failing`. These steps have not been rehearsed, because no receiver
+is chosen.
+
 ## Outage
 
 | Symptom | Check | Action |
@@ -75,6 +80,8 @@ The caches start empty after the redeployment.
 | Container restarting | `RestartCount`, `OOMKilled`, the last log lines | A startup message about settings or DNS names the fix. After a recent deployment, roll back. For memory kills, save the metrics and see Abuse. |
 | Running but unhealthy | `healthz`, host CPU, memory and disk | `docker restart <container>`. Docker restarts exited containers, not unhealthy ones. |
 | Many `503` | `failures`: `dns`, `upstream`, `overload`, `deadline` | `dns`: check the resolvers or set `GLYPHS_DNS_SERVERS`. `overload` or `deadline`: see Abuse. Cached answers keep working. |
+| `metrics export failing` in the log | The status in the line: `401` or `403` points to the token. `no response` points to the endpoint, network or certificate. | Fix the receiver or settings. Serving is not affected, and `/metrics` still works. |
+| `metrics export incomplete` in the log | The receiver's own logs and limits | It rejected data, sent a warning or sent an unreadable reply. Fix it at the receiver. |
 | Many `429` for normal users | Whether `clients_tracked` stays near 1 under real traffic, so all share one address | Check `GLYPHS_TRUSTED_PROXY_HEADER` and that no new proxy or CDN sits in front. Over IPv6, check that Traefik sees real client addresses. |
 
 Never turn on request logging to investigate. Reproduce with your own test domain.

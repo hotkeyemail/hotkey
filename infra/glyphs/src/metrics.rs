@@ -6,7 +6,7 @@
 //! buckets held in memory and reset on restart.
 
 use std::collections::BTreeMap;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 use serde::Serialize;
@@ -80,6 +80,32 @@ closed_enum! {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+pub enum Counter {
+    Requests,
+    Sources,
+    CacheLookups,
+    Failures,
+    ClientRequests,
+}
+
+#[must_use]
+pub fn latency_bounds_seconds() -> Vec<f64> {
+    LATENCY_BOUNDS_MS
+        .iter()
+        .map(|bound| Duration::from_millis(*bound).as_secs_f64())
+        .collect()
+}
+
+fn labelled(
+    labels: impl IntoIterator<Item = &'static str>,
+    counts: &[u64],
+) -> Vec<(&'static str, u64)> {
+    labels.into_iter().zip(counts.iter().copied()).collect()
+}
+
+type LatencyObserver = Box<dyn Fn(Duration) + Send + Sync>;
+
 /// Columns in a history row: outcomes, cache results, sources, failures, latency, clients.
 const FIELD_COUNT: usize = 6 + 3 + 3 + 7 + 9 + 17;
 
@@ -138,6 +164,7 @@ struct State {
 /// Thread-safe aggregate counters. Locks are short and never held across an await.
 pub struct Metrics {
     state: Mutex<State>,
+    latency_observer: OnceLock<LatencyObserver>,
 }
 
 impl Default for Metrics {
@@ -168,6 +195,29 @@ impl Metrics {
                 ring: vec![Counters::ZERO; BUCKETS],
                 newest: None,
             }),
+            latency_observer: OnceLock::new(),
+        }
+    }
+
+    pub fn observe_latency(&self, observer: impl Fn(Duration) + Send + Sync + 'static) {
+        let _ = self.latency_observer.set(Box::new(observer));
+    }
+
+    #[must_use]
+    pub fn counter_totals(&self, counter: Counter) -> Vec<(&'static str, u64)> {
+        let totals = self
+            .state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .totals;
+        match counter {
+            Counter::Requests => labelled(Outcome::ALL.iter().map(|v| v.label()), &totals.outcomes),
+            Counter::Sources => labelled(Source::ALL.iter().map(|v| v.label()), &totals.sources),
+            Counter::CacheLookups => {
+                labelled(CacheResult::ALL.iter().map(|v| v.label()), &totals.cache)
+            }
+            Counter::Failures => labelled(Failure::ALL.iter().map(|v| v.label()), &totals.failures),
+            Counter::ClientRequests => labelled(CLIENT_LABELS, &totals.clients),
         }
     }
 
@@ -197,6 +247,9 @@ impl Metrics {
 
     /// Counts a finished request.
     pub fn record_request(&self, now: Duration, record: RequestRecord) {
+        if let Some(observer) = self.latency_observer.get() {
+            observer(record.latency);
+        }
         self.with_bucket(now, |counters| {
             counters.outcomes[record.outcome.index()] += 1;
             counters.sources[record.source.index()] += 1;
