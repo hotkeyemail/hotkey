@@ -2103,6 +2103,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "hotkey-ai-openai-compat"
+version = "0.4.3"
+dependencies = [
+ "hotkey-ai",
+ "serde",
+ "serde_json",
+ "tokio",
+ "ureq",
+]
+
+[[package]]
 name = "hotkey-clipboard"
 version = "0.17.0"
 dependencies = [
