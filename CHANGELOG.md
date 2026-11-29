@@ -6,6 +6,10 @@ Pending PR notes live in `.changes/` until the approved version bump. Declare br
 `bun run release:bump -- --breaking`; Conventional Commit subjects alone are not
 authoritative.
 
+## 0.4.2
+
+- Keep inbox search results visible when loading more, clear them when switching searches, and cancel outdated keyboard scrolling.
+
 ## 0.4.1
 
 - Fixed Gmail downloads returning the wrong attachment when two attachments in one email have the same name and size.
