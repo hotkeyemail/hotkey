@@ -5,6 +5,7 @@
 
 pub mod app;
 pub mod bimi;
+pub mod build_info;
 pub mod cache;
 pub mod clock;
 pub mod config;

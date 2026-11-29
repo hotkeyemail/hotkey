@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::process::ExitCode;
 
+use glyphs::build_info::BUILD;
 use glyphs::config::Config;
 
 const USAGE: &str = "\
@@ -15,6 +16,8 @@ Prefer the environment for GLYPHS_OPS_TOKEN: flags are visible to other users.
   --max-concurrent-lookups, --rate-per-minute, --rate-tracked-clients,
   --max-connections, --fetch-connect-secs, --fetch-total-secs, --dns-timeout-secs,
   --dns-servers
+
+--version prints the release version and source commit.
 
 See docs/services/glyphs.md for the meaning and defaults of each setting.
 ";
@@ -90,6 +93,10 @@ async fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|arg| arg == "--help" || arg == "-h") {
         print!("{USAGE}");
+        return ExitCode::SUCCESS;
+    }
+    if args.iter().any(|arg| arg == "--version") {
+        println!("glyphs {} {}", BUILD.version, BUILD.commit);
         return ExitCode::SUCCESS;
     }
     let overrides = match flags(args.into_iter()) {

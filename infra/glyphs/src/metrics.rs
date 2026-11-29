@@ -11,6 +11,8 @@ use std::time::Duration;
 
 use serde::Serialize;
 
+use crate::build_info::{BUILD, BuildInfo};
+
 /// Seconds covered by one history bucket.
 pub const BUCKET_SECONDS: u64 = 300;
 /// Buckets kept: seven days.
@@ -270,6 +272,7 @@ impl Metrics {
             .collect();
         Snapshot {
             schema: 2,
+            build: BUILD,
             bucket_seconds: BUCKET_SECONDS,
             uptime_seconds: now.as_secs(),
             seconds_into_newest_bucket: now.as_secs() % BUCKET_SECONDS,
@@ -297,6 +300,7 @@ pub struct Gauges {
 #[derive(Debug, Serialize)]
 pub struct Snapshot {
     schema: u32,
+    build: BuildInfo,
     bucket_seconds: u64,
     uptime_seconds: u64,
     seconds_into_newest_bucket: u64,

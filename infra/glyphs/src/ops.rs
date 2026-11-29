@@ -211,6 +211,8 @@ mod tests {
         assert_eq!(ok.status, 200);
         let view: serde_json::Value = serde_json::from_slice(&ok.body).expect("json");
         assert_eq!(view["gauges"]["cache_entries"], 3);
+        assert_eq!(view["build"]["version"], env!("CARGO_PKG_VERSION"));
+        assert_eq!(view["build"]["commit"], env!("GLYPHS_BUILD_COMMIT"));
         assert_eq!(view["uptime_seconds"], 100);
     }
 

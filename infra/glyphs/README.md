@@ -80,6 +80,31 @@ none touches the internet. The production transport is covered against a local s
 the HTTP front end over real sockets. A live check against real sites is manual and opt-in:
 run the server as above and request a few well-known domains.
 
+GitHub Actions runs formatting, Clippy and these tests, then
+[smoke.sh](smoke.sh) against the Compose container, when Glyphs, the workspace manifests
+or the toolchain change. The script needs Linux, Docker Compose, `curl`, `openssl` and `sudo`:
+it kills the container process to check the restart. It sends no lookup that leaves the
+machine, although building the image downloads dependencies.
+
+```sh
+infra/glyphs/smoke.sh
+```
+
+## Which build is running
+
+The server names its release version and source commit in its first log line, in the
+`build` field of `/metrics` and with `--version`:
+
+```sh
+docker compose -f infra/glyphs/compose.yaml exec glyphs glyphs --version
+```
+
+The commit is read from the checkout's `.git` files, which the image build receives
+without the object database. Set the `GLYPHS_COMMIT` build variable to a full commit hash
+when building from a source copy without `.git`. A missing or malformed value reads
+`unknown`. Uncommitted changes are not detected, and a `GLYPHS_COMMIT` left set between
+deployments is reported even when it is stale.
+
 ## Deploy with Dokploy
 
 The official instance is `https://glyphs.hotkey.email`. [compose.yaml](compose.yaml) runs it
@@ -103,6 +128,9 @@ Check the deployment:
 ```sh
 curl -A "Hotkey Email/1.0" -o github.png https://glyphs.hotkey.email/v1/github.com
 ```
+
+Then confirm the [running commit](#which-build-is-running) is the one you deployed. It
+has not yet been confirmed that Dokploy keeps `.git` in its build checkout.
 
 The server trusts the last `X-Forwarded-For` value, which Traefik sets to the connecting
 address. Do not publish port 8080 on the host. If a CDN or another proxy is added in front of

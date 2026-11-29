@@ -325,7 +325,7 @@ public listener's address:
 | Path | Content |
 | --- | --- |
 | `/healthz` | `200` when the process serves, with no body detail. |
-| `/metrics` | JSON snapshot of the aggregates below and their recent history. `?window=<seconds>` limits the history returned (default and maximum 7 days). |
+| `/metrics` | JSON snapshot of the build identity, the aggregates below and their recent history. `?window=<seconds>` limits the history returned (default and maximum 7 days). |
 | `/` | A self-contained dashboard page. It is static and holds no data. |
 
 The server refuses to start with a non-loopback ops address unless a bearer token is
@@ -374,7 +374,8 @@ lookup problems and client versions. Each panel has a table view, text is built 
 ### Logging
 
 Only startup, shutdown and fatal-error lines are written, each from a closed set of
-messages with no request-derived text.
+messages with no request-derived text. The first startup line names the release version
+and source commit.
 
 ## Configuration
 

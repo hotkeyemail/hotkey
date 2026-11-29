@@ -11,6 +11,7 @@ COPY --from=planner /app/recipe.json recipe.json
 RUN cargo chef cook --release --locked --package hotkey-glyphs --bin glyphs --recipe-path recipe.json
 # Build application
 COPY . .
+ARG GLYPHS_COMMIT=""
 RUN cargo build --release --locked --package hotkey-glyphs --bin glyphs
 
 # We do not need the Rust toolchain to run the binary!
