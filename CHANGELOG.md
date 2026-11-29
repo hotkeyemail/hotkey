@@ -6,6 +6,10 @@ Pending PR notes live in `.changes/` until the approved version bump. Declare br
 `bun run release:bump -- --breaking`; Conventional Commit subjects alone are not
 authoritative.
 
+## 0.8.0
+
+- Unsubscribe from newsletters and mailing lists from the command palette, with undo when it sends an email.
+
 ## 0.5.0
 
 - Sender logos: the logo server now reports which version and commit it is running.
