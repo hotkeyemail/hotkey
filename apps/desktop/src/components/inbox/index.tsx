@@ -492,7 +492,11 @@ function Inbox({
     selected?.message.threadId ?? 0,
     selected?.message.id ?? 0,
   ] as const;
-  useQuery({ ...analyzeThreadQuery(...intentKey), enabled: oneSelected });
+  const bodyComplete = selected?.message.bodyComplete === true;
+  useQuery({
+    ...analyzeThreadQuery(...intentKey, bodyComplete),
+    enabled: oneSelected && bodyComplete,
+  });
   const selectedIntent = useQuery({ ...threadIntentQuery(...intentKey), enabled: oneSelected });
   const readingMessage = oneSelected && selectedIntent.data?.pending === true;
   const fromModel = useMemo(

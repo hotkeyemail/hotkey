@@ -15,6 +15,7 @@ import {
   aiStatusQuery,
   aiStatusText,
   describeModelCheck,
+  modelCheckKey,
 } from "../../lib/intelligence";
 import { secondsOptions } from "../../lib/preferences";
 import type { AiBackend } from "../../lib/tauri/generated/bindings";
@@ -33,6 +34,8 @@ export function IntelligenceSettings() {
   const status = useQuery(aiStatusQuery(values));
   const local = values.aiBackend === "openAiCompatible";
   const check = useCheckAiModel();
+  const configuration = modelCheckKey(values);
+  const checked = check.variables === configuration ? check.data : undefined;
   return (
     <>
       <div className="settings-callout">
@@ -123,17 +126,19 @@ export function IntelligenceSettings() {
               <div>
                 <strong>Test this model</strong>
                 <p role="status">
-                  {check.data
-                    ? describeModelCheck(check.data)
+                  {checked
+                    ? describeModelCheck(checked)
                     : "Reads a few sample messages, including one that tries to give it orders."}
                 </p>
-                {check.isError && <p role="alert">The test could not be saved. Try again.</p>}
+                {check.isError && check.variables === configuration && (
+                  <p role="alert">The test could not be saved. Try again.</p>
+                )}
               </div>
               <Button
                 variant="outline"
                 size="sm"
                 disabled={check.isPending || status.data === "endpointInvalid"}
-                onClick={() => check.mutate()}
+                onClick={() => check.mutate(configuration)}
               >
                 {check.isPending ? "Testing…" : "Test model"}
               </Button>

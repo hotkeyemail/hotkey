@@ -31,6 +31,11 @@ export function aiStatusQuery(settings: AiSettings) {
   });
 }
 
+/** What a model check ran against; a result is shown only while the settings still match. */
+export function modelCheckKey(settings: AiSettings): string {
+  return JSON.stringify([settings.aiBackend, settings.aiEndpoint.trim(), settings.aiModel.trim()]);
+}
+
 export const aiBudgetPresets = [2, 4, 8, 15, 30, 60] as const;
 
 export const aiStatusText = {
@@ -54,9 +59,14 @@ export function threadIntentQuery(accountId: number, threadId: number, messageId
 }
 
 /** Asks the engine to read the conversation; it waits for the selection to settle itself. */
-export function analyzeThreadQuery(accountId: number, threadId: number, messageId: number) {
+export function analyzeThreadQuery(
+  accountId: number,
+  threadId: number,
+  messageId: number,
+  bodyComplete: boolean,
+) {
   return queryOptions({
-    queryKey: ["analyze-thread", accountId, threadId, messageId],
+    queryKey: ["analyze-thread", accountId, threadId, messageId, bodyComplete],
     queryFn: async () => {
       await readCommand(commands.analyzeThread({ accountId, threadId }), describeCommandError);
       return true;

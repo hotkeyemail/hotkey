@@ -128,9 +128,11 @@ pub fn gated(preferences: &Preferences, verified: Option<&str>) -> Selection {
     selection
 }
 
-pub async fn apply(store: &PreferencesStore, engine: &Engine) {
+/// Gives the engine the selected model, or turns it off. Turning it off reports a failure
+/// to delete cached readings; asking again retries.
+pub async fn apply(store: &PreferencesStore, engine: &Engine) -> Result<(), hotkey_engine::Error> {
     let selection = gated(&store.current(), store.ai_verified_model().as_deref());
-    let _ = engine.set_intelligence(selection.intelligence).await;
+    engine.set_intelligence(selection.intelligence).await
 }
 
 #[tauri::command]
@@ -175,7 +177,9 @@ pub async fn check_ai_model(
         .await
         .map_err(|_| crate::preference_storage::PreferencesError::CommitUncertain)?
         .map_err(crate::preference_storage::PreferencesError::from)?;
-    apply(&store, mail.engine()).await;
+    apply(&store, mail.engine())
+        .await
+        .map_err(|_| crate::preference_storage::PreferencesError::Unavailable)?;
     Ok(ModelCheckResult {
         passed: check.passed,
         total: check.total,

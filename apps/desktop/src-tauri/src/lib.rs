@@ -349,7 +349,8 @@ pub fn run() -> Result<(), &'static str> {
                 // saved; these are the settings they start with.
                 preference_storage::sync_settings(&preferences.current()),
             ))?;
-            tauri::async_runtime::block_on(intelligence::apply(&preferences, mail.engine()));
+            let _ =
+                tauri::async_runtime::block_on(intelligence::apply(&preferences, mail.engine()));
             forward_mail_changes(app.handle().clone(), mail.engine());
             storage_events::forward_storage_events(app.handle().clone(), mail.engine());
             let integration = std::sync::Arc::new(desktop_integration::DesktopIntegration::new());

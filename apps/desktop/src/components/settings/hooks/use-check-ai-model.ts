@@ -7,7 +7,8 @@ import { readCommand } from "../../../lib/tauri/result";
 export function useCheckAiModel() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: () => readCommand(commands.checkAiModel(), describePreferencesError),
+    mutationFn: (_configuration: string) =>
+      readCommand(commands.checkAiModel(), describePreferencesError),
     onSettled: () => queryClient.invalidateQueries({ queryKey: ["ai-status"] }),
   });
 }

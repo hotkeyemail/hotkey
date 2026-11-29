@@ -102,17 +102,18 @@ pub async fn save_preferences(
     })
     .await?;
     apply_sync_settings(&store, engine).await;
+    crate::intelligence::apply(&store, engine)
+        .await
+        .map_err(|_| PreferencesError::Unavailable)?;
     Ok(())
 }
 
-/// Gives the running sync workers the saved intervals and the engine the selected model,
-/// so a saved change applies
+/// Gives the running sync workers the saved intervals, so a saved change applies
 /// without a restart. The saved value was validated, so the engine accepts it.
 pub async fn apply_sync_settings(store: &PreferencesStore, engine: &Engine) {
     let _ = engine
         .update_sync_settings(sync_settings(&store.current()))
         .await;
-    crate::intelligence::apply(store, engine).await;
 }
 
 /// Records which account the sidebar is filtered to (`None` is All Accounts), so the next

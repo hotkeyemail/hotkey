@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { aiStatusText, describeModelCheck } from ".";
+import { aiStatusText, describeModelCheck, modelCheckKey } from ".";
 
 describe("model check wording", () => {
   test("says when there is nothing to test", () => {
@@ -28,5 +28,24 @@ describe("model check wording", () => {
     ] as const) {
       expect(aiStatusText[status].length).toBeGreaterThan(0);
     }
+  });
+});
+
+describe("model check key", () => {
+  const base = {
+    aiEnabled: true,
+    aiBackend: "openAiCompatible" as const,
+    aiEndpoint: "http://127.0.0.1:11434",
+    aiModel: "model-a",
+    aiBudgetSeconds: 8,
+  };
+
+  test("changes with the backend, address or model and ignores surrounding spaces", () => {
+    expect(modelCheckKey({ ...base, aiModel: " model-a " })).toBe(modelCheckKey(base));
+    expect(modelCheckKey({ ...base, aiModel: "model-b" })).not.toBe(modelCheckKey(base));
+    expect(modelCheckKey({ ...base, aiEndpoint: "http://127.0.0.1:1" })).not.toBe(
+      modelCheckKey(base),
+    );
+    expect(modelCheckKey({ ...base, aiBackend: "auto" })).not.toBe(modelCheckKey(base));
   });
 });

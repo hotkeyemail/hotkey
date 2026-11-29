@@ -69,6 +69,7 @@ pub async fn reload_config(
     if preferences_changed {
         // A changed interval applies to the running workers without a restart.
         preference_storage::apply_sync_settings(&preferences, engine).await;
+        let _ = crate::intelligence::apply(&preferences, engine).await;
     }
     Ok(ConfigReload {
         preferences: preferences_changed
@@ -134,6 +135,7 @@ pub async fn reset_config_file(
     .map_err(|_| ConfigFileError::CommitUncertain)??;
     if file == ConfigFileKind::Settings {
         preference_storage::apply_sync_settings(&preferences, engine).await;
+        let _ = crate::intelligence::apply(&preferences, engine).await;
     }
     Ok(())
 }
