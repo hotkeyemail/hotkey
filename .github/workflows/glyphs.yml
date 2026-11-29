@@ -1,0 +1,56 @@
+name: Glyphs
+
+on:
+  pull_request:
+    paths:
+      - .dockerignore
+      - .github/workflows/glyphs.yml
+      - Cargo.lock
+      - Cargo.toml
+      - infra/glyphs/**
+      - rust-toolchain.toml
+  push:
+    branches: [main]
+    paths:
+      - .dockerignore
+      - .github/workflows/glyphs.yml
+      - Cargo.lock
+      - Cargo.toml
+      - infra/glyphs/**
+      - rust-toolchain.toml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: glyphs-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Glyphs format, Clippy and tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+      - name: Check formatting
+        run: cargo fmt --package hotkey-glyphs --check
+      - name: Run Clippy
+        run: cargo clippy --package hotkey-glyphs --all-targets --locked -- -D warnings
+      - name: Run tests
+        run: cargo test --package hotkey-glyphs --locked
+
+  container:
+    name: Glyphs Compose smoke test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Build and smoke-test the container
+        run: infra/glyphs/smoke.sh

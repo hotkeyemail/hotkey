@@ -797,6 +797,7 @@ needs no account and no network for ordinary checks:
 ```sh
 cargo test -p hotkey-glyphs
 cargo clippy -p hotkey-glyphs --all-targets --locked -- -D warnings
+infra/glyphs/smoke.sh
 ```
 
 See the [app README](../infra/glyphs/README.md) for running and configuring it, and the
