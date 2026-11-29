@@ -200,3 +200,48 @@ async fn cancelled_request_keeps_its_transport_slot_until_connection_closes() {
     release_tx.send(()).expect("release");
     server.await.expect("server");
 }
+
+async fn trickle(prefix: &'static [u8], drip: &'static [u8]) -> SocketAddr {
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind loopback");
+    let addr = listener.local_addr().expect("local address");
+    tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.expect("accept");
+        let mut buffer = [0; 4096];
+        assert!(socket.read(&mut buffer).await.expect("request") > 0);
+        socket.write_all(prefix).await.expect("prefix");
+        for byte in drip.iter().cycle() {
+            if socket.write_all(&[*byte]).await.is_err() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    });
+    addr
+}
+
+#[tokio::test]
+async fn a_slowly_dripped_response_ends_at_the_total_timeout() {
+    for (prefix, drip, limit) in [
+        (
+            &b""[..],
+            &b"HTTP/1.1 200 OK\r\nX-Slow: "[..],
+            BodyLimit::Reject(1024),
+        ),
+        (
+            b"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n",
+            b"a",
+            BodyLimit::Reject(1024),
+        ),
+        (b"HTTP/1.1 200 OK\r\n\r\n", b"a", BodyLimit::Truncate(1024)),
+    ] {
+        let addr = trickle(prefix, drip).await;
+        let started = std::time::Instant::now();
+        let result = transport(Duration::from_millis(500))
+            .get(&url(addr), &[addr], limit)
+            .await;
+        assert_eq!(result, Err(FetchError::Transient));
+        assert!(started.elapsed() < Duration::from_secs(3));
+    }
+}
