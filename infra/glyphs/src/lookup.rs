@@ -18,6 +18,8 @@ use crate::metrics::{CacheResult, Failure, Gauges, Metrics, Source};
 use crate::raster::{self, RasterError};
 use crate::{site, svg};
 
+const MAX_CONCURRENT_RENDERS: usize = 2;
+
 /// Limits on one lookup's upstream work.
 #[derive(Clone, Copy, Debug)]
 pub struct LookupConfig {
@@ -174,7 +176,7 @@ impl<D: TxtResolver, F: Fetcher, C: Clock> Service<D, F, C> {
             site_cache: AnswerCache::new(policy),
             flights: Mutex::new(HashMap::new()),
             site_flights: Mutex::new(HashMap::new()),
-            render_permits: Arc::new(Semaphore::new(config.max_concurrent.max(1))),
+            render_permits: Arc::new(Semaphore::new(MAX_CONCURRENT_RENDERS)),
             permits: Arc::new(Semaphore::new(config.max_concurrent.max(1))),
             metrics,
             config,
