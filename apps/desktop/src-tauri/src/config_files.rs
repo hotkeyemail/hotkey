@@ -70,9 +70,9 @@ pub async fn reload_config(
         // A changed interval applies to the running workers without a restart.
         preference_storage::apply_sync_settings(&preferences, engine).await;
     }
-    crate::intelligence::apply(&preferences, engine)
-        .await
-        .map_err(|_| ConfigFileError::WriteFailed)?;
+    // The reload is already in the stores, so it must reach the interface even when
+    // the model could not be applied; the next reload applies it again.
+    let _ = crate::intelligence::apply(&preferences, engine).await;
     Ok(ConfigReload {
         preferences: preferences_changed
             .then(|| preference_storage::preferences_state(&preferences)),

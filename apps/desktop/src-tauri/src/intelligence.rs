@@ -169,6 +169,8 @@ pub async fn check_ai_model(
     store: tauri::State<'_, Arc<PreferencesStore>>,
     mail: tauri::State<'_, Arc<MailRuntime>>,
 ) -> Result<ModelCheckResult, crate::preference_storage::PreferencesError> {
+    static ONE_CHECK_AT_A_TIME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _only_check = ONE_CHECK_AT_A_TIME.lock().await;
     let selection = select(&store.current());
     let (Some(intelligence), true, Some(fingerprint)) = (
         selection.intelligence,

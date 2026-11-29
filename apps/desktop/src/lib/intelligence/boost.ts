@@ -16,6 +16,14 @@ export type ModelRows = {
 
 const nothing: ModelRows = { openLink: undefined, codeBoost: undefined, actionBoosts: {} };
 
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return "the link";
+  }
+}
+
 function judgmentBoost(weight: number): number {
   return Math.max(0, Math.min(JUDGMENT_CEILING, weight + JUDGMENT_BOOST) - weight);
 }
@@ -31,7 +39,7 @@ export function modelRows(intent: IntentSummary | null | undefined): ModelRows {
             ...nothing,
             openLink: {
               id: `intent-link:${intent.value}`,
-              title: "Open link",
+              title: `Open link to ${hostOf(intent.value)}`,
               evidence: intent.evidence,
               icon: "link",
               confidence: 80,

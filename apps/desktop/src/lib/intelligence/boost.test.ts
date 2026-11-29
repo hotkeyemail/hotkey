@@ -16,6 +16,7 @@ describe("model rows", () => {
       evidence: "Confirm your email",
     });
     expect(openLink?.url).toBe("https://example.com/confirm");
+    expect(openLink?.title).toBe("Open link to example.com");
     expect(openLink?.boost).toBe(PAYLOAD_BOOST);
     expect(openLink?.fromModel).toBe(true);
   });
