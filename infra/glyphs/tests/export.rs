@@ -33,6 +33,7 @@ struct Received {
 #[derive(Clone, Copy)]
 enum Behavior {
     Answer(&'static str),
+    Accept(&'static [u8]),
     Redirect(SocketAddr),
     Hang,
 }
@@ -80,8 +81,13 @@ impl Receiver {
                 log.lock()
                     .unwrap_or_else(PoisonError::into_inner)
                     .push(request);
+                let mut body: &[u8] = &[];
                 let head = match behavior {
                     Behavior::Answer(status) => format!("HTTP/1.1 {status}\r\n"),
+                    Behavior::Accept(reply) => {
+                        body = reply;
+                        "HTTP/1.1 200 OK\r\n".to_owned()
+                    }
                     Behavior::Redirect(to) => format!(
                         "HTTP/1.1 307 Temporary Redirect\r\nlocation: http://{to}/v1/metrics\r\n"
                     ),
@@ -90,8 +96,11 @@ impl Receiver {
                         continue;
                     }
                 };
-                let reply = format!("{head}content-length: 0\r\nconnection: close\r\n\r\n");
-                let _ = stream.write_all(reply.as_bytes());
+                let head = format!(
+                    "{head}content-length: {}\r\nconnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = stream.write_all(&[head.as_bytes(), body].concat());
             }
         });
         Self { addr, received }
@@ -268,6 +277,7 @@ struct Instrument {
     kind: &'static str,
     points: Vec<(Vec<(String, String)>, u64)>,
     bounds: Vec<f64>,
+    buckets: Vec<u64>,
 }
 
 #[derive(Debug, Default)]
@@ -294,8 +304,9 @@ fn histogram_point(data: &[u8], instrument: &mut Instrument) {
     let (mut attributes, mut count) = (Vec::new(), 0);
     for (number, field) in fields(data) {
         match number {
-            2 | 3 | 5 | 6 | 11 | 12 => {}
+            2 | 3 | 5 | 11 | 12 => {}
             4 => count = field.number(),
+            6 => instrument.buckets = field.bytes().chunks(8).map(little_endian).collect(),
             7 => {
                 instrument.bounds = field
                     .bytes()
@@ -523,6 +534,8 @@ async fn the_exported_payload_matches_the_documented_allowlist() {
     let duration = &payload.instruments["glyphs.request.duration"];
     assert_eq!(duration.points[0].1, 4);
     assert_eq!(duration.bounds, latency_bounds_seconds());
+    assert_eq!(duration.buckets.len(), duration.bounds.len() + 1);
+    assert_eq!(duration.buckets.iter().sum::<u64>(), 4);
 }
 
 #[tokio::test]
@@ -698,6 +711,25 @@ mod binary {
         let payload = decode(&requests[0].body);
         assert_eq!(payload.resource["service.name"], "glyphs");
         assert!(!log.contains(TOKEN), "{log}");
+    }
+
+    #[test]
+    fn a_partly_rejected_export_is_logged_without_the_receiver_text() {
+        let reply = b"\x0a\x12\x08\x03\x12\x0ereceiver-words";
+        let receiver = Receiver::start(Behavior::Accept(reply));
+        let log = launch(receiver.addr, &[]).terminate();
+        assert_eq!(log.matches("metrics export incomplete").count(), 1, "{log}");
+        assert!(!log.contains("receiver-words"), "{log}");
+    }
+
+    #[test]
+    fn a_fully_accepted_export_logs_nothing() {
+        for reply in [&b""[..], b"\x0a\x00"] {
+            let receiver = Receiver::start(Behavior::Accept(reply));
+            let log = launch(receiver.addr, &[]).terminate();
+            assert_eq!(receiver.requests().len(), 1);
+            assert!(!log.contains("metrics export"), "{log}");
+        }
     }
 
     #[test]

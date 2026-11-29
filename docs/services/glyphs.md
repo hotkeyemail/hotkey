@@ -411,8 +411,10 @@ over OTLP/HTTP with protobuf, every 60 seconds and once at shutdown.
   summed value per interval.
 - **Shutdown.** After the listeners drain (up to 5 seconds), the last export gets up to
   3 seconds, within the Compose 10-second stop window.
-- **Logs.** One line when exporting starts to fail, with the HTTP status if there is one,
-  and one when it recovers. Neither names the endpoint or token.
+- **Logs.** One line when exports start to fail, with the HTTP status if there is one, one
+  when the receiver accepts a send but rejects data or adds a warning, and one when
+  exports recover. A change of status within failures adds no line. Lines never name the
+  endpoint or token or repeat receiver text. The rejected count is not logged.
 
 Where metrics are stored, and alerts on them, are not chosen. Export is not enabled on the
 official instance.

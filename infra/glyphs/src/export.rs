@@ -2,7 +2,7 @@ use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use opentelemetry::KeyValue;
@@ -19,6 +19,33 @@ use crate::ops::GaugeSource;
 pub const INTERVAL: Duration = Duration::from_secs(60);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(3);
+const RESPONSE_LIMIT: u64 = 64 * 1024;
+const ACCEPTED_BODIES: [&[u8]; 2] = [&[], &[0x0a, 0x00]];
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Delivery {
+    Accepted,
+    Incomplete,
+    Status(u16),
+    NoResponse,
+}
+
+impl Delivery {
+    fn same_kind(self, other: Self) -> bool {
+        std::mem::discriminant(&self) == std::mem::discriminant(&other)
+    }
+
+    fn line(self) -> String {
+        match self {
+            Self::Accepted => "metrics export recovered".to_owned(),
+            Self::Incomplete => {
+                "metrics export incomplete: the receiver rejected data or sent a warning".to_owned()
+            }
+            Self::Status(code) => format!("metrics export failing: status {code}"),
+            Self::NoResponse => "metrics export failing: no response from the receiver".to_owned(),
+        }
+    }
+}
 
 const COUNTERS: [(Counter, &str, &str, &str); 5] = [
     (Counter::Requests, "glyphs.requests", "{request}", "outcome"),
@@ -77,7 +104,7 @@ struct Transport {
     agent: ureq::Agent,
     url: String,
     authorization: String,
-    failing: AtomicBool,
+    delivery: Mutex<Delivery>,
 }
 
 impl fmt::Debug for Transport {
@@ -105,27 +132,48 @@ impl Transport {
             agent: ureq::Agent::new_with_config(config),
             url,
             authorization: format!("Bearer {token}"),
-            failing: AtomicBool::new(false),
+            delivery: Mutex::new(Delivery::Accepted),
         }
     }
 
-    fn send(&self, body: &[u8]) -> Result<Response<Bytes>, HttpError> {
+    fn deliver(&self, body: &[u8]) -> (Delivery, Option<u16>) {
         let sent = self
             .agent
             .post(&self.url)
             .header("content-type", "application/x-protobuf")
             .header("authorization", &self.authorization)
             .send(body);
-        let status = sent.map(|response| response.status().as_u16());
-        let failed = !matches!(status, Ok(200..=299));
-        if self.failing.swap(failed, Ordering::Relaxed) != failed {
-            match &status {
-                _ if !failed => log("metrics export recovered"),
-                Ok(code) => log(&format!("metrics export failing: status {code}")),
-                Err(_) => log("metrics export failing: no response from the receiver"),
-            }
+        let Ok(mut response) = sent else {
+            return (Delivery::NoResponse, None);
+        };
+        let code = response.status().as_u16();
+        if !response.status().is_success() {
+            return (Delivery::Status(code), Some(code));
         }
-        let code = status.map_err(|_| HttpError::from("no response from the receiver"))?;
+        match response
+            .body_mut()
+            .with_config()
+            .limit(RESPONSE_LIMIT)
+            .read_to_vec()
+        {
+            Ok(reply) if ACCEPTED_BODIES.contains(&reply.as_slice()) => {
+                (Delivery::Accepted, Some(code))
+            }
+            Ok(_) => (Delivery::Incomplete, Some(code)),
+            Err(_) => (Delivery::NoResponse, None),
+        }
+    }
+
+    fn send(&self, body: &[u8]) -> Result<Response<Bytes>, HttpError> {
+        let (delivery, code) = self.deliver(body);
+        let previous = std::mem::replace(
+            &mut *self.delivery.lock().unwrap_or_else(PoisonError::into_inner),
+            delivery,
+        );
+        if !previous.same_kind(delivery) {
+            log(&delivery.line());
+        }
+        let code = code.ok_or_else(|| HttpError::from("no response from the receiver"))?;
         Ok(Response::builder().status(code).body(Bytes::new())?)
     }
 }
