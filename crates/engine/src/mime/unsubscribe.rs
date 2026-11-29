@@ -96,24 +96,25 @@ fn is_valid_authority(authority: &str) -> bool {
         None => authority.split_at(authority.find(':').unwrap_or(authority.len())),
     };
     let port_ok = match port.strip_prefix(':') {
-        Some(digits) => {
-            (1..=5).contains(&digits.len()) && digits.bytes().all(|b| b.is_ascii_digit())
-        }
+        Some(digits) => digits.len() <= 5 && digits.bytes().all(|b| b.is_ascii_digit()),
         None => port.is_empty(),
     };
     port_ok && (host.starts_with('[') || is_dns_name(host))
 }
 
 fn is_dns_name(host: &str) -> bool {
-    host.split('.').all(|label| {
-        !label.is_empty()
-            && label.len() <= 63
-            && !label.starts_with('-')
-            && !label.ends_with('-')
-            && label
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
-    })
+    host.strip_suffix('.')
+        .unwrap_or(host)
+        .split('.')
+        .all(|label| {
+            !label.is_empty()
+                && label.len() <= 63
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+        })
 }
 
 fn mailto_target(entry: &str) -> Option<(String, Option<String>)> {
@@ -256,6 +257,23 @@ mod tests {
                 url: "https://[2001:db8::1]:443/u".into()
             })
         );
+    }
+
+    #[test]
+    fn an_empty_port_and_a_trailing_dot_are_valid() {
+        for url in [
+            "https://lists.example.test:/u",
+            "https://lists.example.test./u",
+            "https://lists.example.test.:443/u",
+        ] {
+            assert_eq!(
+                from_headers(format!("<{url}>").as_bytes(), None),
+                Some(Unsubscribe::Link { url: url.into() }),
+                "{url}"
+            );
+        }
+        assert_eq!(from_headers(b"<https://./u>", None), None);
+        assert_eq!(from_headers(b"<https://..example.test/u>", None), None);
     }
 
     #[test]
