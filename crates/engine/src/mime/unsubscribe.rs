@@ -81,17 +81,44 @@ fn https_url(entry: &str) -> Option<String> {
     }
     let rest = &entry[SCHEME.len()..];
     let authority = &rest[..rest.find(['/', '?', '#']).unwrap_or(rest.len())];
-    let host_starts_well = authority
-        .chars()
-        .next()
-        .is_some_and(|first| first.is_ascii_alphanumeric() || first == '[');
-    (host_starts_well && !authority.contains('@') && !entry.chars().any(char::is_control))
+    (is_valid_authority(authority) && !entry.chars().any(char::is_control))
         .then(|| entry.to_owned())
+}
+
+fn is_valid_authority(authority: &str) -> bool {
+    let (host, port) = match authority.strip_prefix('[') {
+        Some(bracketed) => match bracketed.split_once(']') {
+            Some((address, rest)) if address.parse::<std::net::Ipv6Addr>().is_ok() => {
+                (&authority[..address.len() + 2], rest)
+            }
+            _ => return false,
+        },
+        None => authority.split_at(authority.find(':').unwrap_or(authority.len())),
+    };
+    let port_ok = match port.strip_prefix(':') {
+        Some(digits) => {
+            (1..=5).contains(&digits.len()) && digits.bytes().all(|b| b.is_ascii_digit())
+        }
+        None => port.is_empty(),
+    };
+    port_ok && (host.starts_with('[') || is_dns_name(host))
+}
+
+fn is_dns_name(host: &str) -> bool {
+    host.split('.').all(|label| {
+        !label.is_empty()
+            && label.len() <= 63
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+    })
 }
 
 fn mailto_target(entry: &str) -> Option<(String, Option<String>)> {
     const SCHEME: &str = "mailto:";
-    if !has_prefix(entry, SCHEME) {
+    if !has_prefix(entry, SCHEME) || entry.len() > MAX_URL_BYTES {
         return None;
     }
     let rest = &entry[SCHEME.len()..];
@@ -199,6 +226,13 @@ mod tests {
             b"<https://user@l.example.test/u>",
             b"<https:///u>",
             b"<https://-bad/u>",
+            b"<https://[broken/u>",
+            b"<https://[::1/u>",
+            b"<https://[nothex]/u>",
+            b"<https://l.example.test:99999999/u>",
+            b"<https://l.example.test:80a/u>",
+            b"<https://bad_host.example.test/u>",
+            b"<https://l..example.test/u>",
             b"<mailto:not an address>",
             b"<mailto:%zz@example.test>",
             b"https://l.example.test/u",
@@ -206,6 +240,36 @@ mod tests {
         ] {
             assert_eq!(from_headers(header, Some(POST)), None, "{header:?}");
         }
+    }
+
+    #[test]
+    fn a_malformed_https_address_does_not_displace_a_valid_alternative() {
+        assert_eq!(
+            from_headers(b"<https://[broken/u>, <https://lists.example.test/u>", None),
+            Some(Unsubscribe::Link {
+                url: "https://lists.example.test/u".into()
+            })
+        );
+        assert_eq!(
+            from_headers(b"<https://[2001:db8::1]:443/u>", None),
+            Some(Unsubscribe::Link {
+                url: "https://[2001:db8::1]:443/u".into()
+            })
+        );
+    }
+
+    #[test]
+    fn an_oversized_mailto_address_does_not_displace_a_valid_alternative() {
+        let long = format!(
+            "<mailto:{}@example.test>, <https://l.example.test/u>",
+            "off".repeat(1000)
+        );
+        assert_eq!(
+            from_headers(long.as_bytes(), None),
+            Some(Unsubscribe::Link {
+                url: "https://l.example.test/u".into()
+            })
+        );
     }
 
     #[test]
