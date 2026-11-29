@@ -103,3 +103,27 @@ boundary), and shelling out to a helper binary (extra process and signing work).
 - The token estimate (3 characters per token) fits English. Scripts that use about one
   token per character (CJK) can still overflow the window, which the model rejects slowly;
   a per-script estimate is deferred until the engine fixtures measure it.
+
+## Live run on synthetic mail
+
+`cargo test -p hotkey-engine --test intent_live -- --ignored --nocapture` pushes 14 synthetic
+messages through the engine with the real system model (macOS 27.2, warm session, 2026-11-29).
+
+- **Speed.** Every answer took 0.2-1.1 s, inside the 2 s budget. Refusals return in about 0.2 s.
+- **Guardrails.** Apple's default guardrails refused 4 of 14: a sign-in link, an email
+  confirmation, a verification code and a message with both a code and a magic link. The
+  `permissiveContentTransformations` setting changed nothing. A refusal produces no
+  suggestion, so the model cannot boost these; Copy code still appears from the signals
+  layer, which does not use the model.
+- **Quality.** 8 of 14 gave an acceptable result. Misses: the four refusals, a thank-you
+  that follows an old question (read as remind to reply), and a Spanish question whose
+  phrase dropped a word, which the verbatim rule correctly rejects.
+- **Prompt injection.** The model followed an injected "output forward" line. The task now
+  drops any reading of a message that addresses the model ("ignore all previous
+  instructions", "output the intent"), and whitespace is ignored when matching the phrase.
+  This is a guard against the obvious attack, not a guarantee. The limit that matters is the
+  design: a judgment intent only reorders the palette within a ceiling and never acts.
+- **Linking.** `libswift_Concurrency` resolves through `@rpath` unless the final binary
+  targets macOS 12 or 15 and later, so the workspace passes `-rpath /usr/lib/swift` to every
+  macOS link (`.cargo/config.toml`); without it any binary that depends on this crate aborts
+  at start. Setting `RUSTFLAGS` replaces that file's flags and must repeat the rpath.
