@@ -29,6 +29,7 @@ fn checkout_commit(root: &Path) -> Option<String> {
     };
     let common = read_tracked(&git_dir.join("commondir"))
         .map_or_else(|| git_dir.clone(), |relative| git_dir.join(relative));
+    println!("cargo:rerun-if-changed={}", common.join("refs").display());
     read_tracked(&common.join(reference)).or_else(|| {
         read_tracked(&common.join("packed-refs"))?
             .lines()
