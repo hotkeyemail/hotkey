@@ -32,3 +32,4 @@ serde_json = "=1.0.154"
 [dev-dependencies]
 tokio = { version = "=1.54.1", default-features = false, features = ["macros", "rt-multi-thread", "test-util"] }
 hotkey-ai = { path = "../ai", features = ["testing"] }
+hotkey-ai-apple = { path = "../ai-apple" }

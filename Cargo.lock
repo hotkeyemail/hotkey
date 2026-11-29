@@ -2178,6 +2178,7 @@ dependencies = [
  "ammonia",
  "flate2",
  "hotkey-ai",
+ "hotkey-ai-apple",
  "mail-parser",
  "serde",
  "serde_json",
