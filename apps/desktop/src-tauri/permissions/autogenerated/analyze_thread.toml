@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-analyze-thread"
+description = "Enables the analyze_thread command without any pre-configured scope."
+commands.allow = ["analyze_thread"]
+
+[[permission]]
+identifier = "deny-analyze-thread"
+description = "Denies the analyze_thread command without any pre-configured scope."
+commands.deny = ["analyze_thread"]

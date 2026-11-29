@@ -2138,6 +2138,9 @@ name = "hotkey-desktop"
 version = "0.18.0"
 dependencies = [
  "base64 0.23.1",
+ "hotkey-ai",
+ "hotkey-ai-apple",
+ "hotkey-ai-openai-compat",
  "hotkey-clipboard",
  "hotkey-dotfiles",
  "hotkey-engine",
