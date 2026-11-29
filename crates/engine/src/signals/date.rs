@@ -220,7 +220,7 @@ fn month_first_at(text: &str, tokens: &[Token<'_>], index: usize) -> Option<(Men
     let month = month_of(&tokens[index].lower)?;
     let day_token = tokens.get(index + 1)?;
     let day = day_of(text, day_token)?;
-    let (year, next) = year_at(text, tokens, index + 2);
+    let (year, next) = year_at(text, tokens, index + 2)?;
     is_real_day(year, month, day).then_some((
         Mention {
             start: tokens[index].start,
@@ -244,7 +244,7 @@ fn day_first_at(text: &str, tokens: &[Token<'_>], index: usize) -> Option<(Menti
     }
     let month_token = tokens.get(position)?;
     let month = month_of(&month_token.lower)?;
-    let (year, next) = year_at(text, tokens, position + 1);
+    let (year, next) = year_at(text, tokens, position + 1)?;
     is_real_day(year, month, day).then_some((
         Mention {
             start: tokens[index].start,
@@ -257,18 +257,19 @@ fn day_first_at(text: &str, tokens: &[Token<'_>], index: usize) -> Option<(Menti
     ))
 }
 
-fn year_at(text: &str, tokens: &[Token<'_>], index: usize) -> (Option<u16>, usize) {
+fn year_at(text: &str, tokens: &[Token<'_>], index: usize) -> Option<(Option<u16>, usize)> {
     let connected = tokens.get(index).is_some_and(|token| token.lower == "de");
     let position = if connected { index + 1 } else { index };
-    let year = tokens.get(position).and_then(|token| {
-        (token.text.len() == 4 && !is_joined(text, token))
-            .then(|| token.text.parse::<u16>().ok())
-            .flatten()
-            .filter(|year| (MIN_YEAR..=MAX_YEAR).contains(year))
-    });
-    match year {
-        Some(_) => (year, position + 1),
-        None => (None, index),
+    let Some(token) = tokens
+        .get(position)
+        .filter(|token| token.text.len() == 4 && !is_joined(text, token))
+    else {
+        return Some((None, index));
+    };
+    match token.text.parse::<u16>() {
+        Ok(year) if (MIN_YEAR..=MAX_YEAR).contains(&year) => Some((Some(year), position + 1)),
+        Ok(_) => None,
+        Err(_) => Some((None, index)),
     }
 }
 

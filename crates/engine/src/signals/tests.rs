@@ -410,6 +410,8 @@ fn a_date_without_a_cue_or_with_an_ambiguous_or_impossible_form_is_not_found() {
         "Meeting on December 32",
         "Meeting at 10:30 Dec 12:00",
         "on the 3rd",
+        "Reply by December 3, 1999",
+        "Reply by 3 de diciembre de 2100",
         "by 2026",
     ] {
         assert!(dates(text).is_empty(), "{text}");
