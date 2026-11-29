@@ -503,6 +503,11 @@ An invitation that asks for an answer (`METHOD:REQUEST` with a `UID`, a `mailto:
 series is answered for the series; one for a single instance (`RECURRENCE-ID`) is not, a request without those fields offers no reply, and an
 alias that is not the account's address does not match.
 
+`rsvp` answers it: it queues a calendar reply (`METHOD:REPLY` with the organizer, UID, sequence and the
+account's `PARTSTAT`) to the organizer through the outbox, as a `multipart/alternative` of a short note and the
+`text/calendar` part. It is stored before it returns and can be undone like any send; an undo puts the
+plain note among the drafts. It refuses (`OperationUnavailable`) unless `can_reply`.
+
 ## Message signals
 
 Facts found in a message's text, such as a verification code, that the interface can
