@@ -35,6 +35,8 @@ import {
 } from "../../lib/conversations";
 import { describeCommandError, describeError } from "../../lib/error";
 import { categoryTitles, type FolderCategory, starColorOf, starColors } from "../../lib/folders";
+import { analyzeThreadQuery, openIntentLink, threadIntentQuery } from "../../lib/intelligence";
+import { modelRows } from "../../lib/intelligence/boost";
 import {
   allHave,
   collapsed,
@@ -484,6 +486,17 @@ function Inbox({
   const unsubscribeRow = useMemo(
     () => (oneSelected ? unsubscribeSuggestion(unsubscribeOffer.data) : undefined),
     [oneSelected, unsubscribeOffer.data],
+  );
+  const intentKey = [
+    selected?.accountId ?? 0,
+    selected?.message.threadId ?? 0,
+    selected?.message.id ?? 0,
+  ] as const;
+  useQuery({ ...analyzeThreadQuery(...intentKey), enabled: oneSelected });
+  const selectedIntent = useQuery({ ...threadIntentQuery(...intentKey), enabled: oneSelected });
+  const fromModel = useMemo(
+    () => modelRows(oneSelected ? selectedIntent.data : undefined),
+    [oneSelected, selectedIntent.data],
   );
   const selectedInvite = useQuery({
     ...threadInviteQuery(selected?.accountId ?? 0, selected?.message.threadId ?? 0),
@@ -1126,61 +1139,74 @@ function Inbox({
   );
   useEffect(
     () =>
-      suggestionStore.register([
-        ...codes.map((code) => ({ ...code, run: () => copyCode(code.value) })),
-        ...meetings.map((meeting) => ({ ...meeting, run: () => joinMeeting(meeting.url) })),
-        ...(unsubscribeRow && selected
-          ? [
-              {
-                ...unsubscribeRow,
-                run: () => runUnsubscribe(selected.accountId, selected.message.threadId),
-              },
-            ]
-          : []),
-        ...(inviteRow && selected
-          ? [{ ...inviteRow, run: () => openInvite(selected.accountId, inviteRow.attachmentId) }]
-          : []),
-        ...(selected
-          ? rsvpRows.map((row) => ({
-              ...row,
-              run: () =>
-                answerInvitation(selected.accountId, selected.message.threadId, row.answer),
-            }))
-          : []),
-        ...(remindUnavailable === undefined
-          ? detectedDates.map((detected) => ({
-              ...detected,
-              run: async () => {
-                if (detected.at.getTime() <= Date.now()) {
-                  return "That time has already passed";
-                }
-                if (remindSelectedRef.current.key !== subject?.key) {
-                  return "Select the conversation again to set that reminder";
-                }
-                await remindSelectedRef.current.remind(detected.at);
-                return "";
-              },
-            }))
-          : []),
-        ...(selected
-          ? attachmentRows.map((row) => ({
-              ...row,
-              run: () => runAttachment(attachmentActionsRef.current, selected.accountId, row),
-            }))
-          : []),
-        ...(senderSearch
-          ? [
-              {
-                ...senderSearch,
+      suggestionStore.register(
+        [
+          ...codes.map((code) => ({
+            ...code,
+            ...(fromModel.codeBoost?.value === code.value
+              ? { boost: fromModel.codeBoost.boost }
+              : {}),
+            run: () => copyCode(code.value),
+          })),
+          ...(fromModel.openLink
+            ? [{ ...fromModel.openLink, run: () => openIntentLink(fromModel.openLink?.url ?? "") }]
+            : []),
+          ...meetings.map((meeting) => ({ ...meeting, run: () => joinMeeting(meeting.url) })),
+          ...(unsubscribeRow && selected
+            ? [
+                {
+                  ...unsubscribeRow,
+                  run: () => runUnsubscribe(selected.accountId, selected.message.threadId),
+                },
+              ]
+            : []),
+          ...(inviteRow && selected
+            ? [{ ...inviteRow, run: () => openInvite(selected.accountId, inviteRow.attachmentId) }]
+            : []),
+          ...(selected
+            ? rsvpRows.map((row) => ({
+                ...row,
+                run: () =>
+                  answerInvitation(selected.accountId, selected.message.threadId, row.answer),
+              }))
+            : []),
+          ...(remindUnavailable === undefined
+            ? detectedDates.map((detected) => ({
+                ...detected,
                 run: async () => {
-                  searchFor(senderSearch.query);
+                  if (detected.at.getTime() <= Date.now()) {
+                    return "That time has already passed";
+                  }
+                  if (remindSelectedRef.current.key !== subject?.key) {
+                    return "Select the conversation again to set that reminder";
+                  }
+                  await remindSelectedRef.current.remind(detected.at);
                   return "";
                 },
-              },
-            ]
-          : []),
-      ]),
+              }))
+            : []),
+          ...(selected
+            ? attachmentRows.map((row) => ({
+                ...row,
+                run: () => runAttachment(attachmentActionsRef.current, selected.accountId, row),
+              }))
+            : []),
+          ...(senderSearch
+            ? [
+                {
+                  ...senderSearch,
+                  run: async () => {
+                    searchFor(senderSearch.query);
+                    return "";
+                  },
+                },
+              ]
+            : []),
+        ],
+        fromModel.actionBoosts,
+      ),
     [
+      fromModel,
       codes,
       meetings,
       suggestionStore,

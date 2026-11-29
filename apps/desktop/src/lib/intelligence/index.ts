@@ -1,6 +1,9 @@
 import { queryOptions } from "@tanstack/react-query";
+import { describeCommandError, describeIntegrationError } from "../error";
+import { mailKeys, pageCachePolicy } from "../mail";
 import type { Preferences } from "../preferences";
 import { commands } from "../tauri/generated/bindings";
+import { readCommand } from "../tauri/result";
 
 export type {
   AiStatus,
@@ -39,3 +42,30 @@ export const aiStatusText = {
   unreachable: "The local server did not answer. Start it and try again.",
   endpointInvalid: "Enter a local address such as http://127.0.0.1:11434 and a model name.",
 } as const;
+
+export function threadIntentQuery(accountId: number, threadId: number, messageId: number) {
+  return queryOptions({
+    queryKey: [...mailKeys.account(accountId), "intent", threadId, messageId],
+    queryFn: () =>
+      readCommand(commands.threadIntent({ accountId, threadId }), describeCommandError),
+    ...pageCachePolicy,
+  });
+}
+
+/** Asks the engine to read the conversation; it waits for the selection to settle itself. */
+export function analyzeThreadQuery(accountId: number, threadId: number, messageId: number) {
+  return queryOptions({
+    queryKey: ["analyze-thread", accountId, threadId, messageId],
+    queryFn: async () => {
+      await readCommand(commands.analyzeThread({ accountId, threadId }), describeCommandError);
+      return true;
+    },
+    staleTime: Number.POSITIVE_INFINITY,
+    gcTime: 0,
+  });
+}
+
+export async function openIntentLink(url: string): Promise<string> {
+  await readCommand(commands.openLink(url), describeIntegrationError);
+  return "Opened the link in your browser";
+}
