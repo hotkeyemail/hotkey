@@ -6,6 +6,10 @@ Pending PR notes live in `.changes/` until the approved version bump. Declare br
 `bun run release:bump -- --breaking`; Conventional Commit subjects alone are not
 authoritative.
 
+## 0.16.0
+
+- Set a reminder for a date mentioned in a message from the command palette.
+
 ## 0.15.0
 
 - Join a Zoom, Google Meet, Microsoft Teams or Webex meeting from the command palette when a message has its link.
