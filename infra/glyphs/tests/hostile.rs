@@ -3,7 +3,7 @@
 use std::io::Cursor;
 
 use glyphs::raster::{RasterError, decode_bitmap, encode_png, normalize_bitmap};
-use glyphs::site;
+use glyphs::{site, svg};
 use image::codecs::ico::{IcoEncoder, IcoFrame};
 use image::{ExtendedColorType, ImageFormat, Rgba, RgbaImage};
 use url::Url;
@@ -137,6 +137,42 @@ fn truncated_and_corrupted_bitmaps_never_panic() {
         for bytes in damaged(source) {
             let _ = normalize_bitmap(&bytes);
         }
+    }
+}
+
+const LOGO_HEAD: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" version="1.2" baseProfile="tiny-ps" viewBox="0 0 100 100">"#;
+
+#[test]
+fn dashed_strokes_are_refused_because_their_render_cost_is_unbounded() {
+    for body in [
+        r##"<path d="M0 50H99999" stroke="#000" stroke-dasharray=".1"/>"##,
+        r##"<g stroke-dasharray="1 1"><path d="M0 50H99999" stroke="#000"/></g>"##,
+    ] {
+        let source = format!("{LOGO_HEAD}{body}</svg>");
+        assert!(svg::rasterize(source.as_bytes()).is_err(), "{body}");
+    }
+    let solid = format!(
+        r##"{LOGO_HEAD}<path d="M0 50H100" stroke="#000" stroke-dasharray="none"/></svg>"##
+    );
+    assert!(svg::rasterize(solid.as_bytes()).is_ok());
+}
+
+#[test]
+fn truncated_corrupted_and_deeply_nested_svg_never_panics() {
+    let source = format!(
+        r##"{LOGO_HEAD}<defs><linearGradient id="g"><stop offset="0" stop-color="red"/></linearGradient></defs><g transform="scale(1)"><path d="M1 1C2 3 4 5 6 7Z" fill="url(#g)"/></g></svg>"##
+    );
+    for bytes in damaged(source.as_bytes()) {
+        let _ = svg::rasterize(&bytes);
+    }
+    for depth in [1_000, 4_900, 10_500] {
+        let nested = format!(
+            "{LOGO_HEAD}{}</svg>",
+            "<g>".repeat(depth) + &"</g>".repeat(depth)
+        );
+        assert!(svg::rasterize(nested.as_bytes()).is_err());
+        let unclosed = format!("{LOGO_HEAD}{}", "<g>".repeat(depth));
+        assert!(svg::rasterize(unclosed.as_bytes()).is_err());
     }
 }
 
