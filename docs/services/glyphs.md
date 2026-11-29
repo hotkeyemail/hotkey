@@ -240,7 +240,8 @@ page loads, icon candidates and each redirect, passes the same policy:
   re-encoded.
 - At most 32 upstream lookups run at once, and at most 8 for one registrable domain.
   Excess lookups are refused with `503`. Image decoding, SVG rendering and HTML parsing
-  run off the async threads, two at a time; only admitted lookups wait for them.
+  run off the async threads, two at a time, or one when the lookup budget is one; only
+  admitted lookups wait for them.
 - No cookies; an identifying User-Agent such as `HotkeyGlyphs/<version> (+<contact URL>)`
   with the operator's configurable contact URL; no `robots.txt` check, which matches
   how favicon and logo fetchers behave and costs a domain at most one lookup a week.

@@ -209,7 +209,9 @@ impl<D: TxtResolver, F: Fetcher, C: Clock> Service<D, F, C> {
             site_cache: AnswerCache::new(policy),
             flights: Mutex::new(HashMap::new()),
             site_flights: Mutex::new(HashMap::new()),
-            render_permits: Arc::new(Semaphore::new(MAX_CONCURRENT_RENDERS)),
+            render_permits: Arc::new(Semaphore::new(
+                config.max_concurrent.clamp(1, MAX_CONCURRENT_RENDERS),
+            )),
             permits: Arc::new(Semaphore::new(config.max_concurrent.max(1))),
             active_lookups: Mutex::new(HashMap::new()),
             metrics,
