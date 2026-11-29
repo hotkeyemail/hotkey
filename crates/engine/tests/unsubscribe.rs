@@ -1,13 +1,15 @@
 mod common;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use common::fake_provider::{FakeProvider, Shape};
 use common::{TestEngine, TestResult, profile, synthetic_message};
 use hotkey_engine::mime::Unsubscribe;
 use hotkey_engine::provider::MailProvider;
 use hotkey_engine::{
-    AccountId, Engine, MailboxId, NewMessage, PageRequest, ReplyHeaders, SyncSettings, ThreadId,
+    AccountId, Draft, Engine, MailboxId, NewMessage, OutgoingState, PageRequest, ReplyHeaders,
+    SyncSettings, ThreadId,
 };
 
 const ACCOUNT: AccountId = AccountId(1);
@@ -120,5 +122,72 @@ async fn a_body_downloaded_by_sync_stores_its_unsubscribe_headers_across_a_resta
         .open_account(ACCOUNT, profile("Unsubscribe", provider.capabilities()))
         .await?;
     assert_eq!(reopened.thread_unsubscribe(ACCOUNT, thread).await?, found);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_mailto_method_becomes_a_request_that_is_sent_to_the_list() -> TestResult {
+    let provider = Arc::new(FakeProvider::new(Shape::Labels));
+    provider.enable_sending();
+    let test = TestEngine::new();
+    test.engine
+        .open_account(ACCOUNT, profile("Unsubscribe", provider.capabilities()))
+        .await?;
+    test.engine
+        .synchronize_once(ACCOUNT, &provider, SyncSettings::default())
+        .await?;
+    let ids = test
+        .engine
+        .add_messages(
+            ACCOUNT,
+            &[NewMessage {
+                provider_thread: Some("list".into()),
+                reply_headers: ReplyHeaders {
+                    unsubscribe: Some(Unsubscribe::Mailto {
+                        address: "off@example.test".into(),
+                        subject: Some("Remove me".into()),
+                    }),
+                    ..ReplyHeaders::default()
+                },
+                ..synthetic_message(1, "Unsubscribe", &[INBOX])
+            }],
+        )
+        .await?;
+    let thread = thread_of(&test.engine, ids[0]).await?;
+
+    let Some(Unsubscribe::Mailto { address, subject }) =
+        test.engine.thread_unsubscribe(ACCOUNT, thread).await?
+    else {
+        return Err("the conversation offers no mailto method".into());
+    };
+    let draft = Draft {
+        to: address,
+        subject: subject.unwrap_or_default(),
+        body: "Please unsubscribe this address from your mailing list.".into(),
+        ..Draft::default()
+    };
+    let saved = test.engine.save_draft(ACCOUNT, None, &draft).await?;
+    let queued = test
+        .engine
+        .send_draft(ACCOUNT, saved, Duration::ZERO)
+        .await?;
+    test.engine
+        .synchronize_once(ACCOUNT, &provider, SyncSettings::default())
+        .await?;
+
+    let attempts = provider.send_attempts();
+    assert_eq!(attempts.len(), 1);
+    let raw = String::from_utf8_lossy(&attempts[0]).into_owned();
+    assert!(raw.contains("off@example.test"), "{raw}");
+    assert!(raw.contains("Subject: Remove me"), "{raw}");
+    assert!(raw.contains("Please unsubscribe this address"), "{raw}");
+    let state = test
+        .engine
+        .outgoing(ACCOUNT)
+        .await?
+        .into_iter()
+        .find(|entry| entry.id == queued.id)
+        .map(|entry| entry.state);
+    assert_eq!(state, Some(OutgoingState::Sent));
     Ok(())
 }
