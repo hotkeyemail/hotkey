@@ -31,7 +31,6 @@ import type { ComponentType } from "react";
 import { accountColorValue } from "../../lib/account-profile";
 import type { AccountAppearance, AccountIcon } from "../../lib/tauri/generated/bindings";
 
-// Exhaustive so a new icon must be drawn. `provider` is resolved from the account's provider.
 const icons: Record<Exclude<AccountIcon, "provider">, ComponentType<IconProps>> = {
   briefcase: BriefcaseIcon,
   home: HomeIcon,

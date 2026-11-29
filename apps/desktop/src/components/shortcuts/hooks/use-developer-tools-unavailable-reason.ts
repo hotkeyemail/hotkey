@@ -9,7 +9,6 @@ export function useDeveloperToolsUnavailableReason(): string | undefined {
     return "Checking developer tools availability…";
   }
   if (query.isError) {
-    // The raw rejection may contain diagnostics; never display it.
     return describeTransportError();
   }
   if (!query.data.debugBuild) {

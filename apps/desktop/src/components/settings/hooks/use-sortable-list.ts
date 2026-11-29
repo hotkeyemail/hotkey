@@ -19,14 +19,11 @@ export function useSortableList({ ids, label, onReorder, disabled = false }: Opt
   const latest = useRef({ ids, label, onReorder });
   latest.current = { ids, label, onReorder };
   const [drag, setDrag] = useState<Drag | null>(null);
-  // The order while an item is held with the keyboard.
   const [held, setHeld] = useState<{ id: number; order: number[]; from: number[] } | null>(null);
   const [announcement, setAnnouncement] = useState("");
-  // An account removed while held releases the hold, so the others can be picked up again.
   if (held && !ids.includes(held.id)) {
     setHeld(null);
   }
-  // An account removed mid-drag ends the drag, because its pointer listeners went with it.
   if (drag && !ids.includes(drag.id)) {
     setDrag(null);
   }

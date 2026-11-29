@@ -42,15 +42,11 @@ export function AccountStep() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { accounts } = useAccounts();
-  // The account just connected, until the person has chosen how it looks.
   const [naming, setNaming] = useState<number | null>(null);
-  // The latest state, so a sign-in that resolves late can tell whether it still counts.
   const latestState = useRef(state);
   latestState.current = state;
 
   const selectProvider = (provider: SignInProviderId) => {
-    // The reducer decides whether this starts a sign-in and numbers the attempt;
-    // computing it here too lets the command's outcome name the same attempt.
     const started = signInReducer(state, { type: "select", provider });
     if (started.phase !== "signing-in") {
       return;
@@ -60,7 +56,6 @@ export function AccountStep() {
     const known = new Set(queryClient.getQueryData(accountsQuery.queryKey)?.map((a) => a.id));
     connectAccount.mutateAsync(null).then(
       (accountId) => {
-        // Only the attempt still on screen connects and is named; any other result is ignored.
         const current = isCurrentAttempt(latestState.current, attempt);
         dispatch({ type: "succeeded", attempt });
         if (current && !known.has(accountId)) {

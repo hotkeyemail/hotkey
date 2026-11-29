@@ -325,7 +325,6 @@ const common: Partial<Record<CommandId, string[]>> = {
   send: ["Mod+Enter"],
   syncNow: ["Mod+Shift+s"],
   switchAccount: ["Mod+Shift+o"],
-  // Physical digit keys: Option+digit types symbols on a Mac, so these never resolve in text.
   showAllAccounts: ["Alt+0"],
   showAccount1: ["Alt+1"],
   showAccount2: ["Alt+2"],
@@ -336,9 +335,6 @@ const common: Partial<Record<CommandId, string[]>> = {
   showAccount7: ["Alt+7"],
   showAccount8: ["Alt+8"],
   showAccount9: ["Alt+9"],
-  // Bulleted lists, numbered lists and quotes ship unbound: Shift+digit is encoded as
-  // the produced character, which differs between keyboard layouts. Users can still
-  // bind them in settings.
   toggleBold: ["Mod+b"],
   toggleItalic: ["Mod+i"],
   insertLink: ["Mod+Shift+k"],
@@ -346,7 +342,6 @@ const common: Partial<Record<CommandId, string[]>> = {
   indentListItem: ["Mod+]"],
   outdentListItem: ["Mod+["],
 };
-// Sources and deliberate Hotkey adaptations are recorded in docs/shortcut-system.md.
 export const presetBindings: Record<Preset, Partial<Record<CommandId, string[]>>> = {
   superhuman: {
     ...common,
@@ -468,7 +463,6 @@ const namedKeys = new Set([
   "Escape",
   "Space",
 ]);
-// Native navigation stays local even when a command also has workspace-wide bindings.
 const listNavigationKeys = new Set([
   "ArrowDown",
   "ArrowUp",
@@ -556,7 +550,6 @@ export function bindingProblem(binding: string, command: Command): string | null
   if (binding === "Escape" && command.id === "exitSettings") {
     return null;
   }
-  // Sidebar toggle never resolves in editable fields, preserving native editor actions.
   if (binding === "Mod+s" && command.id === "toggleSidebar") {
     return null;
   }
@@ -569,8 +562,6 @@ export function bindingProblem(binding: string, command: Command): string | null
   if (binding === "Ctrl+e" && command.id === "archive") {
     return null;
   }
-  // Outlook for Mac. Inbox commands never resolve in editable fields, so native
-  // text undo stays intact; the desktop window has no tabs for Command+T to open.
   if (binding === "Mod+t" && command.id === "markRead") {
     return null;
   }
@@ -580,16 +571,12 @@ export function bindingProblem(binding: string, command: Command): string | null
   if (binding === "Mod+a" && command.id === "selectAll") {
     return null;
   }
-  // The composer is a CodeMirror editor with no native rich-text formatting, and the
-  // resolver prevents the default action, so the WebKit bold/italic shortcuts cannot fire.
   if (binding === "Mod+b" && command.id === "toggleBold") {
     return null;
   }
   if (binding === "Mod+i" && command.id === "toggleItalic") {
     return null;
   }
-  // Account numbers use the physical digit key (see `eventStroke`) and never resolve in
-  // editable fields, where Option+digit types a symbol.
   if (/^Alt\+[0-9]$/.test(binding) && isAccountCommand(command.id)) {
     return null;
   }
@@ -686,8 +673,6 @@ export function eventStroke(event: KeyEvent, mac: boolean): string | null {
     return null;
   }
   if (event.altKey) {
-    // Only Option or Alt with a digit, read from the physical key because the layout types a
-    // symbol. Every other Option combination stays with text input.
     const digit = /^Digit([0-9])$/.exec(event.code ?? "")?.[1];
     const bare = !event.metaKey && !event.ctrlKey && !event.shiftKey;
     return digit !== undefined && bare ? `Alt+${digit}` : null;
@@ -771,8 +756,6 @@ export class Resolver {
                   (other.startsWith(`${binding} `) || binding.startsWith(`${other} `)),
               );
             return (
-              // Arrows/Home/End retain native behavior outside list focus, including
-              // when used in a custom message-navigation sequence.
               (state.context === "list" ||
                 !strokes.some((step) => listNavigationKeys.has(step.split("+").at(-1) ?? ""))) &&
               !conflict &&
@@ -811,7 +794,6 @@ export class Resolver {
       return null;
     };
     if (this.prefix) {
-      // A repeated prefix key must not advance a sequence (e.g. held g in g g).
       if (state.repeat) {
         return { consumed: true };
       }

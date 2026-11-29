@@ -22,15 +22,12 @@ export type FormattingCommandId = Extract<
   | "outdentListItem"
 >;
 
-// Four spaces nest both "- " (content offset 2) and "1. " (content offset 3) items
-// without reaching the four extra spaces that would turn a nested line into code.
 const LIST_INDENT = "    ";
 const BULLET_ITEM = /^(\s*)[-*+]\s+/;
 const NUMBERED_ITEM = /^(\s*)\d{1,9}[.)]\s+/;
 const QUOTED_LINE = /^(\s{0,3})>\s?/;
 const LEADING_INDENT = /^( {1,4}|\t)/;
 
-// Italic uses "_" so it never looks like half of a "**" bold marker.
 const BOLD_MARKER = "**";
 const ITALIC_MARKER = "_";
 const CODE_MARKER = "`";
@@ -79,7 +76,6 @@ function toggleMarkerAroundRange(state: EditorState, range: SelectionRange, mark
     };
   }
 
-  // For an empty selection this leaves the cursor between the new markers.
   return {
     changes: [
       { from, insert: marker },
@@ -210,7 +206,6 @@ function leadingWhitespace(text: string): string {
   return /^\s*/.exec(text)?.[0] ?? "";
 }
 
-// Declared last: the commands above are `const`s and must exist before they are listed.
 export const formattingCommands: Record<FormattingCommandId, StateCommand> = {
   toggleBold: toggleInlineMarker(BOLD_MARKER),
   toggleItalic: toggleInlineMarker(ITALIC_MARKER),

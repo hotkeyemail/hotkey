@@ -22,7 +22,6 @@ import { useRecipientSuggestions } from "./hooks/use-recipient-suggestions";
 import { useSendDraft } from "./hooks/use-send-draft";
 import { RecipientField } from "./recipient-field";
 
-// The editor library is only needed once someone composes, so it stays out of startup.
 const RichTextEditor = lazy(async () => {
   const module = await import("./rich-text-editor");
   return { default: module.RichTextEditor };
@@ -30,7 +29,6 @@ const RichTextEditor = lazy(async () => {
 
 export function ComposerPanel() {
   const { composer, reply } = useComposerState();
-  // A different message starts the editor over from its own text.
   return composer ? (
     <Composer key={composer.key} composer={composer} answering={reply !== null} />
   ) : null;
@@ -42,7 +40,6 @@ function Composer({ composer, answering }: { composer: ComposerSnapshot; answeri
   const controls = useComposerControls();
   const shortcuts = useShortcuts();
   const sendDraft = useSendDraft();
-  // Saving the text and queueing it are one step for the person.
   const [sending, setSending] = useState(false);
   const [readingImages, setReadingImages] = useState(false);
   const imageReadPending = useRef(false);
@@ -55,19 +52,14 @@ function Composer({ composer, answering }: { composer: ComposerSnapshot; answeri
   const [changingSender, setChangingSender] = useState(false);
   const busy = sending || discarding || changingSender;
   const [error, setError] = useState("");
-  // Cc and Bcc stay out of the way until the message uses them or the person asks.
   const focusCcOnOpen = useRef(false);
   const [showCopies, setShowCopies] = useState(draft.cc !== "" || draft.bcc !== "");
-  // The editor starts from the text at the time the dialog opens and owns it from then on.
   const [initialBody] = useState(() => ({ text: draft.body, html: draft.bodyHtmlV1 }));
   const sendShortcut = shortcuts.label("send");
   const people = useRecipientSuggestions(composer.accountId);
   const sender = accounts.find((account) => account.id === composer.accountId);
-  // The attached files belong to this account's stored draft, so they do not follow a
-  // message to another account: the sender can change again once they are removed.
   const attached = useQuery(draftAttachmentsQuery(composer.accountId, composer.draftId));
   const hasFiles = (attached.data?.length ?? 0) > 0;
-  // A reply goes out from the account it answers, so only a new message can change sender.
   const canChooseSender = accounts.length > 1 && draft.inReplyTo === null;
 
   async function changeSender(accountId: number) {
@@ -87,7 +79,6 @@ function Composer({ composer, answering }: { composer: ComposerSnapshot; answeri
     setSending(true);
     setError("");
     try {
-      // Sending names a stored draft, so the latest text is stored first.
       const draftId = await controls.prepareToSend();
       if (draftId === null) {
         setError("Nothing was sent: the message could not be saved first.");
@@ -96,7 +87,6 @@ function Composer({ composer, answering }: { composer: ComposerSnapshot; answeri
       const queued = await sendDraft.mutateAsync({ accountId: composer.accountId, draftId });
       controls.completeSend(queued, composer);
     } catch (failure) {
-      // The draft stays stored and in the composer, so nothing is lost by a refusal.
       setError(describeOutgoingError(failure));
     } finally {
       setSending(false);
@@ -345,7 +335,6 @@ function Composer({ composer, answering }: { composer: ComposerSnapshot; answeri
 function SaveStatus({ composer }: { composer: ComposerSnapshot }) {
   const controls = useComposerControls();
   const drafts = useQuery(draftsQuery(composer.accountId));
-  // The list may still describe the draft as it was before the latest save.
   const onProvider = !drafts.isFetching && isOnProvider(drafts.data, composer.draftId);
   if (composer.status === "failed") {
     return (

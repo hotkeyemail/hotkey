@@ -44,7 +44,6 @@ export function AccountsSettings() {
     ids: accounts.map((account) => account.id),
     label: (id) => accounts.find((account) => account.id === id)?.appearance.name ?? "Account",
     onReorder: (order) => reorder.mutate(order),
-    // Reorders never overlap, so a refused one cannot restore an order that was never stored.
     disabled: reorder.isPending,
   });
   const ordered = sortable.order
@@ -115,14 +114,12 @@ function AccountCard({ account, status, standing, handle }: AccountCardProps) {
     const removed = completed && pendingAction === "remove";
     setPendingAction(null);
     if (removed) {
-      // The address bar may still name the removed account.
       void navigate({ search: (previous) => ({ ...previous, account: undefined }) });
     }
   }
 
   function commitName(next: string) {
     const trimmed = next.trim();
-    // A blank name just goes back; anything else rejected says why.
     if (trimmed !== "" && trimmed !== name) {
       setNameProblem(accountNameProblem(trimmed) ?? null);
     }

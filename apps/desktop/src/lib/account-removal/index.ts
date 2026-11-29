@@ -71,11 +71,9 @@ export function removeAccountMutation(
 ): MutationOptions<RemoteRevocation, Error, number> {
   return {
     mutationFn: (accountId) => readCommand(commands.removeAccount(accountId), describeAccountError),
-    // Rust deleted the account's mail: its cached pages, drafts and queues must not linger.
     onSuccess: (_revocation, accountId) => {
       queryClient.removeQueries({ queryKey: mailKeys.account(accountId) });
     },
-    // Also after a failure: Rust may have removed the account before the transport failed.
     onSettled: () => reloadAccounts(queryClient),
   };
 }

@@ -300,7 +300,6 @@ export class DraftSaver {
           "The message will be sent from the new account, but its earlier copy is still among the first account's drafts.";
       }
     }
-    // Edits made while moving are saved to the new account after the usual pause.
     this.edit(this.latest);
     return oldCopyProblem;
   }
@@ -362,13 +361,11 @@ export class DraftSaver {
       return;
     }
     if (!this.needsSave(force)) {
-      // A failure no longer matters if the text went back to what is already stored.
       this.failure = "";
       this.publish();
       return;
     }
     const gone = await this.saveLatest();
-    // Once is enough: a new draft cannot be gone. A blank message needs no new draft.
     if (gone && this.needsSave(false)) {
       await this.saveLatest();
     }
@@ -387,8 +384,6 @@ export class DraftSaver {
       return false;
     } catch (error) {
       if (error instanceof DraftGoneError) {
-        // Sent or discarded in the meantime. The text is still here, so it is stored
-        // again as a new draft rather than lost.
         this.draftId = null;
         this.acknowledged = EMPTY_DRAFT;
         return true;

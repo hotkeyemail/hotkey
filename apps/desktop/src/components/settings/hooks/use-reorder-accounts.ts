@@ -20,7 +20,6 @@ export function useReorderAccounts() {
       );
       return { acknowledged };
     },
-    // Puts the order Rust has back at once, keeping any fresher status the cache holds.
     onError: (_error, _order, context) => {
       const acknowledged = context?.acknowledged;
       if (acknowledged) {

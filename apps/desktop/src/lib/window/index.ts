@@ -11,7 +11,6 @@ async function requestChrome(chrome: "app"): Promise<boolean> {
     const result = await commands.setWindowChrome(chrome);
     return result.status === "ok";
   } catch {
-    // Not running in the desktop shell, or the transport failed; keep going.
     return false;
   }
 }
@@ -26,9 +25,7 @@ async function requestChrome(chrome: "app"): Promise<boolean> {
 export async function announceWindowReady(): Promise<void> {
   try {
     await commands.windowReady();
-  } catch {
-    // Not running in the desktop shell, or the transport failed; keep going.
-  }
+  } catch {}
 }
 
 let pendingAppChrome: Promise<boolean> | null = null;
@@ -60,7 +57,5 @@ export async function enterAppWindow(): Promise<void> {
 export async function syncWindowTheme(theme: "system" | "light" | "dark"): Promise<void> {
   try {
     await getCurrentWindow().setTheme(theme === "system" ? null : theme);
-  } catch {
-    // Not running in the desktop shell, or the transport failed; keep going.
-  }
+  } catch {}
 }

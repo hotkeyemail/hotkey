@@ -17,7 +17,6 @@ export function ErrorBoundary({ error, reset }: ErrorComponentProps) {
     setRetrying(true);
     setRetryError(null);
     try {
-      // Reload failed data as well as resetting a render error caught by React.
       await router.invalidate();
       reset();
     } catch {

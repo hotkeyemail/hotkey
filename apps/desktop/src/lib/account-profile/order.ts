@@ -21,7 +21,6 @@ export function orderedAccounts(
       byId.delete(status.id);
     }
   }
-  // An account the snapshot does not list yet keeps its place after the others.
   return [...ordered, ...byId.values()];
 }
 

@@ -66,8 +66,6 @@ function sameConfig(left: Config, right: Config): boolean {
 export function ShortcutEditor() {
   const shortcuts = useShortcuts();
   const [draft, setDraft] = useState<Config>(() => clone(shortcuts.config));
-  // What the draft was edited from. A save writes only what differs from it, so an edit made
-  // outside the app in the meantime is kept even though this draft still holds the old value.
   const [baseline, setBaseline] = useState<Config>(() => clone(shortcuts.config));
   const [query, setQuery] = useState("");
   const searchId = useId();
@@ -80,7 +78,6 @@ export function ShortcutEditor() {
   const recorder = useRef<HTMLDivElement>(null);
   const dirty = !sameConfig(draft, baseline);
   if (!dirty && !sameConfig(baseline, shortcuts.config)) {
-    // Nothing here is changed, so an edit taken in from outside becomes the starting point.
     setDraft(clone(shortcuts.config));
     setBaseline(clone(shortcuts.config));
   }
@@ -526,7 +523,6 @@ export function ShortcutEditor() {
             onClick={() => {
               setDraft(clone(shortcuts.config));
               setBaseline(clone(shortcuts.config));
-              // Removals belong to the changes being discarded; a later save must not apply them.
               removals.current.clear();
               setNotice("Changes discarded.");
             }}

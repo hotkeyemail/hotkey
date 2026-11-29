@@ -88,8 +88,6 @@ export function ShortcutsStep() {
     setSaveError(null);
     const current = queryClient.getQueryData(shortcutConfigQuery.queryKey)?.config ?? storedConfig;
     const changed = shortcutConfigForChoices(current, { preset, singleKeys });
-    // Focus reloads can change the active configuration while these controls retain
-    // the user's choices. Compare with that current state before skipping a save.
     const config = changed ?? (loadError ? { ...current, preset, singleKeys } : null);
     const failure = config
       ? await saveConfig(config, (next) =>
@@ -101,7 +99,6 @@ export function ShortcutsStep() {
       setSaveError(failure);
       return;
     }
-    // Saving stays set through the handoff so a second Enter cannot start another.
     completeOnboarding();
     await handOffToApp(
       () => router.preloadRoute({ to: "/" }),

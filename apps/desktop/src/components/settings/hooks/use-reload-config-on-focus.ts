@@ -31,7 +31,6 @@ export function useReloadConfigOnFocus(): void {
           });
         }
       } catch {
-        // Nothing was taken in; the next time the window gains focus tries again.
       } finally {
         running = false;
       }

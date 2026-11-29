@@ -43,7 +43,6 @@ export function PerformanceMetrics() {
       } else if (start === undefined || previous === undefined) {
         start = previous = now;
       } else {
-        // Bound the per-second buffer even on high-refresh-rate displays.
         if (times.length < 1000) {
           times.push(now - previous);
         }

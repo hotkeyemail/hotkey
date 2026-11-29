@@ -56,7 +56,6 @@ export function UiPreferencesProvider({ children }: { children: ReactNode }) {
   const update = (change: Partial<Preferences>) => {
     updatePreferences(queryClient, (next) => savePreferences.mutate(next), change);
   };
-  // Developer surfaces exist only in debug builds, whatever an old file says.
   const debugBuild = appInfo.debugBuild;
   return (
     <Context.Provider

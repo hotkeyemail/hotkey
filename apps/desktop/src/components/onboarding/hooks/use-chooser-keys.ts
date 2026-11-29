@@ -6,7 +6,6 @@ export function useChooserKeys(
   state: SignInState,
   selectProvider: (provider: SignInProviderId) => void,
 ) {
-  // The latest handler, so the listener below never calls one from an old render.
   const selectRef = useRef(selectProvider);
   selectRef.current = selectProvider;
 

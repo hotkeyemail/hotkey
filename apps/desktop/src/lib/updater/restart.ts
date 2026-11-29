@@ -16,10 +16,7 @@ export function monitorRestart(
         cancel();
         finished();
       }
-    } catch {
-      // Transport failure is no proof that Rust stopped preparing/installing.
-      // Retain the editing barrier; the next poll can observe authoritative recovery.
-    }
+    } catch {}
   });
   return () => {
     active = false;

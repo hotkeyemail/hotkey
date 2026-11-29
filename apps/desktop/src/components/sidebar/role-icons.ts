@@ -22,7 +22,6 @@ export const fixedRoles = [
 ] as const;
 export type FixedRole = (typeof fixedRoles)[number];
 
-// Exhaustive so a new row must choose its icon and title.
 export const rows: Record<FixedRole, { title: string; Icon: ComponentType<IconProps> }> = {
   inbox: { title: "Inbox", Icon: InboxIcon },
   starred: { title: "Starred", Icon: StarIcon },

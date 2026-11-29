@@ -50,8 +50,6 @@ export const mailKeys = {
 export const accountsQuery = queryOptions({
   queryKey: mailKeys.accounts,
   queryFn: () => readCommand(commands.accounts(), describeCommandError),
-  // Accounts only change through commands in this app; a failed read is retried
-  // explicitly by route recovery or the inbox reload.
   staleTime: Number.POSITIVE_INFINITY,
 });
 
@@ -90,7 +88,6 @@ export function observeAccountStatus(
   });
   const listener = readCommand(commands.watchAccountStatus(channel), describeAccountError);
   listener.catch(() => {
-    // Keep the last snapshot usable if the subscription could not be established.
     void queryClient.invalidateQueries({ queryKey: mailKeys.accountStatus });
   });
   return () => {
@@ -175,7 +172,6 @@ export function observeMailSync(queryClient: QueryClient): () => void {
   void subscription
     .then(() => {
       if (active) {
-        // The loader may have read before the listener was registered.
         void queryClient.invalidateQueries({ queryKey: ["mail"] });
       }
     })
@@ -222,8 +218,6 @@ export function connectAccountMutation(
   return {
     mutationFn: (accountId) =>
       readCommand(commands.connectAccount(accountId), describeAccountError),
-    // Re-read the account list from Rust, also after a failure: the account may
-    // have been stored before the transport failed.
     onSettled: () =>
       Promise.all([
         queryClient.invalidateQueries({ queryKey: mailKeys.accounts }),
@@ -240,9 +234,7 @@ export function connectAccountMutation(
 export async function cancelConnectAccount(): Promise<void> {
   try {
     await commands.cancelConnectAccount(null);
-  } catch {
-    // Nothing to show: the attempt ends by timeout and nothing is stored.
-  }
+  } catch {}
 }
 
 /** Organizing commands share one scope, so changes reach Rust in the order they were made. */
@@ -254,13 +246,9 @@ export function organizeMessageMutation(
   return {
     mutationFn: (request) => readCommand(commands.organizeMessage(request), describeCommandError),
     scope: organizeMutationScope,
-    // Re-read the account's pages from Rust rather than predicting the change.
-    // This also runs after a failure, because the command may have been recorded
-    // before the transport failed.
     onSettled: (_outcome, _error, request) =>
       Promise.all([
         queryClient.invalidateQueries({ queryKey: mailKeys.account(request.accountId) }),
-        // Lists that merge accounts hold this account's mail too.
         queryClient.invalidateQueries({ queryKey: mailKeys.unified }),
       ]),
   };

@@ -17,7 +17,6 @@ export function Settings() {
   const navigate = Route.useNavigate();
   const debugBuild = useDebugBuild();
   const { saveError } = useUiPreferences();
-  // Developer diagnostics exist only in debug builds; a link to one opens General.
   const visibleSections = sections.filter(
     (item) => debugBuild || !debugOnlySections.includes(item.id),
   );

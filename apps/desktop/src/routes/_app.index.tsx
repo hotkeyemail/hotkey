@@ -95,13 +95,11 @@ export const Route = createFileRoute("/_app/")({
         },
       });
     }
-    // Shares the layout's in-flight accounts read; a failure carries its own message.
     const accounts = await queryClient.ensureQueryData(accountsQuery);
     // The remembered account comes from the stored preferences; without them the first one opens.
     await queryClient.ensureQueryData(preferencesQuery).catch(() => undefined);
     const accountIds = accounts.map((account) => account.id);
     const accountScope = resolveScope(accountIds, readSelectedAccount(queryClient));
-    // Without an account in the address, a single-account scope opens that account.
     const accountId = resolveViewAccount(
       accountIds,
       accountScope,
@@ -111,11 +109,7 @@ export const Route = createFileRoute("/_app/")({
     if (accountId === undefined) {
       return null;
     }
-    // A merged view is one role or one inbox category of every account; it has no mailbox of
-    // its own and does not change which account was viewed last. A mailbox or folder named
-    // beside it wins.
     const named = deps.mailbox !== undefined || deps.folder !== undefined;
-    // Under All Accounts the Inbox itself is the merged one.
     const mergedInbox = !named && showsMergedInbox(accountScope, deps);
     const unified = named ? undefined : (deps.unified ?? (mergedInbox ? "inbox" : undefined));
     const category = named || unified !== undefined ? undefined : deps.category;
@@ -135,7 +129,6 @@ export const Route = createFileRoute("/_app/")({
     const merged = unified !== undefined || category !== undefined;
     let mailAvailable = true;
     if (deps.q !== undefined) {
-      // A failed search is explained inside the screen, next to the search box, so
       await Promise.all([
         merged
           ? queryClient.prefetchQuery(unifiedSearchQuery(deps.q, deps.unread))
@@ -145,13 +138,10 @@ export const Route = createFileRoute("/_app/")({
     } else {
       const [available] = await Promise.all([
         readListUnlessUnavailable(queryClient, scope, deps.unread),
-        // The heading and sidebar read the mailbox list. A failure there must not block
-        // the page, so it is only warmed; each consumer shows its own error.
         mailboxes,
       ]);
       mailAvailable = available;
     }
-    // The resolved view identity, so the screen subscribes to exactly this query.
     return {
       accountId,
       mailboxId: deps.mailbox,
@@ -160,8 +150,6 @@ export const Route = createFileRoute("/_app/")({
       unified,
       searchText: deps.q,
       unreadOnly: deps.unread,
-      // The account's store failed to open: the screen explains it in place, beside the
-      // sidebar, instead of replacing the whole workspace with the route error.
       mailUnavailable: !mailAvailable,
     };
   },

@@ -12,7 +12,6 @@ export function useResetConfigFile() {
     mutationFn: async (kind: ConfigFileKind) => {
       await readCommand(commands.resetConfigFile(kind), describeConfigFileError);
     },
-    // Re-read even with no component watching, so the cache returns to what Rust holds.
     onSettled: () =>
       Promise.all([
         queryClient.invalidateQueries({ queryKey: preferencesQuery.queryKey, refetchType: "all" }),

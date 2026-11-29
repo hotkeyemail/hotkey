@@ -22,8 +22,6 @@ function RootLayout() {
  * and first-run setup is `onboarding`, so each owns its own screen.
  */
 export const Route = createRootRouteWithContext<AppRouterContext>()({
-  // Both are local and fast. Waiting for them means the first paint already has the
-  // saved theme and density, with no flash of the defaults.
   loader: async ({ context: { queryClient } }) => {
     await Promise.all([
       queryClient.ensureQueryData(preferencesQuery),

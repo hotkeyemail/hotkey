@@ -64,8 +64,6 @@ export function SidebarFolders({ accounts, scope, view }: SidebarFoldersProps) {
   const trees = mailboxes.map((query) => folderTree(query.data ?? []));
   const showAccount = scope.kind === "all" && accounts.length > 1;
   const queryClient = useQueryClient();
-  // Reveal each viewed target once, after its mailbox data is available. Later manual
-  // collapses stay in force until the person opens a different target.
   const revealed = useRef<{ target: string; done: boolean } | null>(null);
   useEffect(() => {
     const target = JSON.stringify([view.inInbox, view.accountId, view.mailboxId, view.folder]);
@@ -247,7 +245,6 @@ function folderMenu(
   folderAction: FolderItemsProps["folderAction"],
 ): NativeMenuItem[] {
   const enabled = unavailable === undefined;
-  // Actions still to be built, shown disabled so the menu previews what is coming.
   const placeholder = (text: string): NativeMenuItem => ({
     kind: "item",
     text,
@@ -294,10 +291,8 @@ function FolderItems(props: FolderItemsProps) {
       view.inInbox &&
       view.accountId === account.id &&
       (node.mailbox ? view.mailboxId === node.mailbox.id : view.folder?.toLowerCase() === node.key);
-    // The label's own color wins; without one the account's color tells the accounts apart.
     const ownColor = node.mailbox?.color ?? undefined;
     const color = ownColor ?? accountColorValue(account.appearance.color);
-    // Every folder is the filled icon; one that is open shows the open folder.
     const glyph = open ? (
       <FolderOpenFillIcon key="open" size={15} className="folder-glyph" />
     ) : (
@@ -306,7 +301,6 @@ function FolderItems(props: FolderItemsProps) {
     const openMenu = () =>
       void popUpMenu(folderMenu(node, account, unavailable, folderAction)).catch(() => undefined);
     const toggle = () => setFolderExpanded(queryClient, account.id, node.path, !open);
-    // A parent that is only a container has nothing of its own to open.
     const onlyToggles = hasChildren && node.mailbox === null;
     const row = (
       // biome-ignore lint/a11y/noStaticElementInteractions: the menu key and right-click open the native menu; the row's own link and buttons are the interactive parts
@@ -340,8 +334,6 @@ function FolderItems(props: FolderItemsProps) {
             if (!hasChildren) {
               return;
             }
-            // A parent with its own mail opens it and shows its folders; clicking it again
-            // while it is open on screen folds them away. Any other parent only folds.
             if (onlyToggles || (open && active)) {
               event.preventDefault();
               toggle();
