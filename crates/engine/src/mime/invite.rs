@@ -194,6 +194,9 @@ fn mailto(value: &str) -> Option<String> {
         .get(..7)
         .filter(|scheme| scheme.eq_ignore_ascii_case("mailto:"))
         .map(|_| &value[7..])?;
+    let encoded = encoded
+        .split_once('?')
+        .map_or(encoded, |(address, _)| address);
     let address = percent_decoded(encoded)?.to_ascii_lowercase();
     let (local, domain) = address.split_once('@')?;
     let plain = |part: &str| {
@@ -486,6 +489,14 @@ mod tests {
             event.reply.expect("a reply").attendees,
             ["me+calendar@example.com"]
         );
+        let with_fields = invite(
+            "UID:u1\r\nORGANIZER:mailto:ana@example.com?subject=Hi\r\nATTENDEE:mailto:me@example.com?subject=RSVP\r\nDTSTART:20261203T150000Z\r\n",
+        )
+        .expect("an event")
+        .reply
+        .expect("a reply");
+        assert_eq!(with_fields.organizer, "ana@example.com");
+        assert_eq!(with_fields.attendees, ["me@example.com"]);
         for bad in ["a%0Ab@example.com", "a%zz@example.com", "a%2@example.com"] {
             let body = format!("UID:u1\r\nORGANIZER:mailto:{bad}\r\nDTSTART:20261203T150000Z\r\n");
             assert!(invite(&body).expect("an event").reply.is_none(), "{bad}");
