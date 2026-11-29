@@ -2,7 +2,7 @@ use std::env;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const DEFAULT_DEPLOYMENT_TARGET: &str = "11.0";
+const MINIMUM_DEPLOYMENT_MAJOR: u32 = 12;
 
 fn main() {
     println!("cargo:rustc-check-cfg=cfg(apple_native)");
@@ -54,8 +54,17 @@ fn swift_triple() -> String {
         Ok("x86_64") => "x86_64",
         other => panic!("unsupported macOS architecture: {other:?}"),
     };
-    let target = env::var("MACOSX_DEPLOYMENT_TARGET")
-        .unwrap_or_else(|_| DEFAULT_DEPLOYMENT_TARGET.to_owned());
+    let requested = env::var("MACOSX_DEPLOYMENT_TARGET").unwrap_or_default();
+    let major = requested
+        .split('.')
+        .next()
+        .and_then(|major| major.parse::<u32>().ok())
+        .unwrap_or(0);
+    let target = if major >= MINIMUM_DEPLOYMENT_MAJOR {
+        requested
+    } else {
+        format!("{MINIMUM_DEPLOYMENT_MAJOR}.0")
+    };
     format!("{arch}-apple-macosx{target}")
 }
 
@@ -81,22 +90,21 @@ fn compile_swift(sdk: &Path) {
 
     println!("cargo:rustc-link-search=native={}", out_dir.display());
     println!("cargo:rustc-link-lib=static=hotkey_ai_apple");
-    println!("cargo:rustc-link-search=native=/usr/lib/swift");
-    println!("cargo:rustc-link-arg=-Wl,-rpath,/usr/lib/swift");
-    for path in swift_library_paths(sdk) {
-        println!("cargo:rustc-link-search=native={}", path.display());
+    println!(
+        "cargo:rustc-link-search=native={}",
+        sdk.join("usr/lib/swift").display()
+    );
+    if let Some(toolchain) = toolchain_library() {
+        println!("cargo:rustc-link-search=native={}", toolchain.display());
     }
 }
 
-fn swift_library_paths(sdk: &Path) -> Vec<PathBuf> {
-    let mut paths = vec![sdk.join("usr/lib/swift")];
-    if let Ok(output) = Command::new("xcrun").args(["--find", "swiftc"]).output()
-        && output.status.success()
-    {
-        let swiftc = PathBuf::from(String::from_utf8_lossy(&output.stdout).trim());
-        if let Some(usr) = swiftc.parent().and_then(Path::parent) {
-            paths.push(usr.join("lib/swift/macosx"));
-        }
-    }
-    paths
+fn toolchain_library() -> Option<PathBuf> {
+    let output = Command::new("xcrun")
+        .args(["--find", "swiftc"])
+        .output()
+        .ok()?;
+    let swiftc = PathBuf::from(String::from_utf8_lossy(&output.stdout).trim());
+    let usr = swiftc.parent()?.parent()?;
+    Some(usr.join("lib/swift/macosx"))
 }
