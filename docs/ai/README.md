@@ -9,9 +9,9 @@ Provider notes live beside it, one file per backend, written with that backend's
 ## Status
 
 The contract, validation, budgets, cancellation, a conformance runner and a scripted fake
-backend, plus the [loopback provider](openai-compat.md). The Apple provider, engine
-integration, settings, IPC and palette boost are not built yet; the engine parts follow
-once the engine work in flight lands.
+backend, plus two providers: [Apple Foundation Models](apple.md) and a
+[loopback OpenAI-compatible endpoint](openai-compat.md). No engine integration, settings,
+IPC or palette boost yet; those follow once the engine work in flight lands.
 
 ## Boundary
 

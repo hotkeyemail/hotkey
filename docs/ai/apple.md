@@ -90,3 +90,16 @@ boundary), and shelling out to a helper binary (extra process and signing work).
   rather than rejected. They are opt-in because they need Apple Intelligence.
 - Open: accuracy of the model per intent belongs to the mail conformance fixtures that
   arrive with the engine integration; this provider does not claim any accuracy.
+
+## Status and known limits
+
+- Implemented as designed: the Swift static library is built by `build.rs` and linked with
+  the system Swift runtime; `FoundationModels` is weak-linked, so the binary starts on
+  macOS versions without it. Without the SDK framework, or off macOS, a stub reports
+  `Unavailable(NotSupported)`.
+- Live results on macOS 27.2: a typed answer with array, integer and boolean members
+  validates; dropping the future returns in well under a second and the next request
+  succeeds; a 27 KB English input is truncated and answered in about 5 s.
+- The token estimate (3 characters per token) fits English. Scripts that use about one
+  token per character (CJK) can still overflow the window, which the model rejects slowly;
+  a per-script estimate is deferred until the engine fixtures measure it.
