@@ -57,6 +57,7 @@ fn main() {
             "thread_signals",
             "thread_unsubscribe",
             "unsubscribe",
+            "thread_invite",
             "copy_sensitive_text",
             "organize_thread",
             "organize_threads",

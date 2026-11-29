@@ -4,6 +4,7 @@ mod account_management;
 mod app_info;
 mod attachments;
 mod attention;
+mod calendar;
 mod clipboard;
 mod commands;
 mod config_files;
@@ -84,6 +85,7 @@ pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             signals::thread_signals,
             unsubscribe::thread_unsubscribe,
             unsubscribe::unsubscribe,
+            calendar::thread_invite,
             clipboard::copy_sensitive_text,
             conversations::organize_thread,
             conversations::organize_threads,
