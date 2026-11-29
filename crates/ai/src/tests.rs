@@ -326,3 +326,20 @@ async fn conformance_fails_a_case_that_hits_the_budget() {
         Outcome::Failed(AiError::BudgetExceeded)
     );
 }
+
+#[tokio::test(start_paused = true)]
+async fn the_budget_includes_waiting_for_a_slot() {
+    let backend = FakeBackend::new();
+    for _ in 0..2 {
+        backend.push(Step::Delayed(
+            Duration::from_millis(1500),
+            r#"{"intent":"none"}"#.to_owned(),
+        ));
+    }
+    let ai = service(&backend);
+
+    let (first, second) = tokio::join!(ai.run::<Read>("one"), ai.run::<Read>("two"));
+
+    assert!(first.is_ok());
+    assert_eq!(second.unwrap_err(), AiError::BudgetExceeded);
+}

@@ -7,7 +7,9 @@ pub(crate) fn input_budget_chars(
     schema_text: &str,
 ) -> usize {
     let fixed = instructions.chars().count() + schema_text.chars().count();
-    let total = context_tokens.saturating_sub(ANSWER_RESERVE_TOKENS) * CHARS_PER_TOKEN;
+    let total = context_tokens
+        .saturating_sub(ANSWER_RESERVE_TOKENS)
+        .saturating_mul(CHARS_PER_TOKEN);
     total.saturating_sub(fixed)
 }
 
@@ -42,5 +44,11 @@ mod tests {
     fn budget_subtracts_instructions_and_schema() {
         let budget = input_budget_chars(1256, "abcd", "ef");
         assert_eq!(budget, 1000 * CHARS_PER_TOKEN - 6);
+    }
+
+    #[test]
+    fn a_huge_context_window_does_not_overflow() {
+        assert!(input_budget_chars(usize::MAX / 3 + 257, "", "") > 0);
+        assert_eq!(input_budget_chars(usize::MAX, "", ""), usize::MAX);
     }
 }

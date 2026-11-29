@@ -30,6 +30,7 @@ impl Ai {
         self.backend.availability()
     }
 
+    /// The end-to-end limit for one request: waiting for a free slot and generating.
     pub fn budget(&self) -> Duration {
         self.budget
     }
@@ -54,14 +55,16 @@ impl Ai {
             input: fitted.to_owned(),
             schema,
         };
-        let _permit = self
-            .permits
-            .acquire()
-            .await
-            .map_err(|_| AiError::Unavailable(UnavailableReason::NotReady))?;
-        let raw = timeout(self.budget, self.backend.generate(&request))
-            .await
-            .map_err(|_| AiError::BudgetExceeded)??;
+        let raw = timeout(self.budget, async {
+            let _permit = self
+                .permits
+                .acquire()
+                .await
+                .map_err(|_| AiError::Unavailable(UnavailableReason::NotReady))?;
+            self.backend.generate(&request).await.map_err(AiError::from)
+        })
+        .await
+        .map_err(|_| AiError::BudgetExceeded)??;
         let json = extract_json(&raw.0).ok_or(AiError::InvalidOutput)?;
         let output: T::Output = serde_json::from_str(json).map_err(|_| AiError::InvalidOutput)?;
         if T::accepts(&output, fitted) {

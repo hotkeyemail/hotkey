@@ -9,16 +9,11 @@ pub(crate) fn extract_json(raw: &str) -> Option<&str> {
 }
 
 fn strip_reasoning(raw: &str) -> Option<&str> {
-    let Some(open) = raw.find(THINK_OPEN) else {
+    let Some(inside) = raw.trim_start().strip_prefix(THINK_OPEN) else {
         return Some(raw);
     };
-    let close = raw.rfind(THINK_CLOSE)?;
-    if close < open {
-        return None;
-    }
-    let before = raw[..open].trim();
-    let after = &raw[close + THINK_CLOSE.len()..];
-    if before.is_empty() { Some(after) } else { None }
+    let close = inside.find(THINK_CLOSE)?;
+    Some(&inside[close + THINK_CLOSE.len()..])
 }
 
 fn strip_fence(text: &str) -> &str {
@@ -53,8 +48,21 @@ mod tests {
     }
 
     #[test]
-    fn text_before_reasoning_is_rejected() {
-        assert_eq!(extract_json("hello <think>x</think>{\"a\":1}"), None);
+    fn only_a_leading_reasoning_block_is_removed() {
+        let raw = "hello <think>x</think>{\"a\":1}";
+        assert_eq!(extract_json(raw), Some(raw));
+    }
+
+    #[test]
+    fn reasoning_markers_inside_json_strings_are_kept() {
+        assert_eq!(
+            extract_json(r#"{"text":"<think>"}"#),
+            Some(r#"{"text":"<think>"}"#)
+        );
+        assert_eq!(
+            extract_json("<think>why</think>{\"text\":\"</think>\"}"),
+            Some("{\"text\":\"</think>\"}")
+        );
     }
 
     #[test]
