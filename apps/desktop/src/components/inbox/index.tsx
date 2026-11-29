@@ -458,13 +458,10 @@ function Inbox({
   });
   const codes = useMemo(() => codeSuggestions(selectedSignals.data), [selectedSignals.data]);
   const meetings = useMemo(() => meetingSuggestions(selectedSignals.data), [selectedSignals.data]);
-  const detectedDates = useMemo(
-    () =>
-      message === undefined
-        ? []
-        : dateSuggestions(selectedSignals.data, new Date(Number(message.receivedAt)), new Date()),
-    [message, selectedSignals.data],
-  );
+  const detectedDates =
+    message === undefined
+      ? []
+      : dateSuggestions(selectedSignals.data, new Date(Number(message.receivedAt)), new Date());
   const { suggestionStore } = shortcuts;
   const oneSelected = selected !== undefined && !multiple && (!selecting || targets.length === 1);
   const unsubscribeOffer = useQuery({
@@ -1102,8 +1099,10 @@ function Inbox({
     },
     [composer],
   );
-  const remindSelectedRef = useRef(remindSelected);
-  remindSelectedRef.current = remindSelected;
+  const remindSelectedRef = useRef({ key: subject?.key, remind: remindSelected });
+  useLayoutEffect(() => {
+    remindSelectedRef.current = { key: subject?.key, remind: remindSelected };
+  });
   const senderSearch = useMemo(
     () => (message ? senderSearchSuggestion(message.sender) : undefined),
     [message],
@@ -1135,7 +1134,13 @@ function Inbox({
           ? detectedDates.map((detected) => ({
               ...detected,
               run: async () => {
-                await remindSelectedRef.current(detected.at);
+                if (detected.at.getTime() <= Date.now()) {
+                  return "That time has already passed";
+                }
+                if (remindSelectedRef.current.key !== subject?.key) {
+                  return "Select the conversation again to set that reminder";
+                }
+                await remindSelectedRef.current.remind(detected.at);
                 return "";
               },
             }))
@@ -1165,6 +1170,7 @@ function Inbox({
       searchFor,
       detectedDates,
       remindUnavailable,
+      subject,
     ],
   );
   useShortcutActions([
