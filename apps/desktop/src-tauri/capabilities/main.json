@@ -49,6 +49,7 @@
     "allow-thread-signals",
     "allow-thread-unsubscribe",
     "allow-unsubscribe",
+    "allow-thread-invite",
     "allow-copy-sensitive-text",
     "allow-organize-thread",
     "allow-organize-threads",

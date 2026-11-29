@@ -348,6 +348,11 @@ store that only the open palette subscribes to, so replacing them on every scree
 changes nothing unless a title, excerpt, confidence or keyword changed, and a screen that
 unmounts empties the list.
 
+A conversation whose newest message carries a calendar invitation adds "Add to calendar" with the event's summary and
+date. Choosing it opens the invitation's `.ics` attachment with the system's default calendar application, so the
+application, not Hotkey, reads time zones and recurrence. An exact time shows in the viewer's zone; a written or
+all-day time shows as written. The row is hidden while several conversations are selected.
+
 The palette uses the underlying route and last focused list/reader, not its modal
 keyboard context. Keyboard interception still isolates dialogs and composer input.
 Both discovery and execution check the shared `applicable` policy. Settings-only

@@ -1,0 +1,55 @@
+import { queryOptions } from "@tanstack/react-query";
+import { describeCommandError } from "../error";
+import { mailKeys, pageCachePolicy } from "../mail";
+import type { PaletteSuggestion } from "../shortcuts/palette";
+import { commands, type InviteSummary } from "../tauri/generated/bindings";
+import { readCommand } from "../tauri/result";
+
+export type { InviteSummary };
+
+const CALENDAR_SUGGESTION_CONFIDENCE = 40;
+
+export type CalendarSuggestion = PaletteSuggestion & { attachmentId: string };
+
+export function threadInviteQuery(accountId: number, threadId: number) {
+  return queryOptions({
+    queryKey: [...mailKeys.account(accountId), "invite", threadId],
+    queryFn: () =>
+      readCommand(commands.threadInvite({ accountId, threadId }), describeCommandError),
+    ...pageCachePolicy,
+  });
+}
+
+export function inviteTimeLabel(invite: InviteSummary, locale?: string): string {
+  const startsAt = new Date(Number(invite.startsAt));
+  const timeZone = invite.time === "utc" ? undefined : "UTC";
+  const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone }).format(startsAt);
+  if (invite.time === "allDay") {
+    return date;
+  }
+  const time = new Intl.DateTimeFormat(locale, { timeStyle: "short", timeZone }).format(startsAt);
+  return `${date}, ${time}`;
+}
+
+export function calendarSuggestion(
+  invite: InviteSummary | null | undefined,
+  locale?: string,
+): CalendarSuggestion | undefined {
+  if (!invite) {
+    return undefined;
+  }
+  return {
+    id: `calendar:${invite.attachmentId}`,
+    title: "Add to calendar",
+    evidence: [invite.summary, inviteTimeLabel(invite, locale)].filter(Boolean).join(", "),
+    icon: "calendar",
+    confidence: CALENDAR_SUGGESTION_CONFIDENCE,
+    keywords: ["calendar", "invite", "invitation", "event", "ics", invite.summary, invite.location],
+    attachmentId: invite.attachmentId,
+  };
+}
+
+export async function openInvite(accountId: number, attachmentId: string): Promise<string> {
+  await readCommand(commands.openAttachment(accountId, attachmentId), describeCommandError);
+  return "";
+}

@@ -1,6 +1,7 @@
 import { CommandEmpty, CommandGroup, CommandItem, CommandShortcut } from "@hotkey/ui";
 import {
   ArchiveIcon,
+  CalendarIcon,
   CheckIcon,
   ChevronDownIcon,
   ChevronLeftIcon,
@@ -55,6 +56,7 @@ const suggestionIcons = {
   send: SentIcon,
   discard: TrashIcon,
   unsubscribe: UserUnfollowIcon,
+  calendar: CalendarIcon,
 };
 
 const actionIcons: Record<ActionId, ComponentType<IconProps>> = {

@@ -94,6 +94,7 @@ export const commands = {
 	threadSignals: (request: ThreadSignalsRequest, options?: InvokeOptions) => typedError<SignalSummary[], CommandError>(__TAURI_INVOKE("thread_signals", { request }, options)),
 	threadUnsubscribe: (request: UnsubscribeRequest, options?: InvokeOptions) => typedError<UnsubscribeKind | null, CommandError>(__TAURI_INVOKE("thread_unsubscribe", { request }, options)),
 	unsubscribe: (request: UnsubscribeRequest, options?: InvokeOptions) => typedError<UnsubscribeOutcome, CommandError>(__TAURI_INVOKE("unsubscribe", { request }, options)),
+	threadInvite: (request: ThreadInviteRequest, options?: InvokeOptions) => typedError<InviteSummary | null, CommandError>(__TAURI_INVOKE("thread_invite", { request }, options)),
 	copySensitiveText: (text: string, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("copy_sensitive_text", { text }, options)),
 	/**  Applies a change to a whole thread. Each message gets its own recorded operation. */
 	organizeThread: (request: OrganizeThreadRequest, options?: InvokeOptions) => typedError<OrganizeThreadOutcome, CommandError>(__TAURI_INVOKE("organize_thread", { request }, options)),
@@ -825,6 +826,26 @@ export type InboxRequest = {
 export type IntegrationError = { kind: "installedAppRequired" } | { kind: "startupUnavailable" } | { kind: "startupUpdateFailed" } | { kind: "startupUnconfirmed" } | { kind: "notificationSettingsUnavailable" } | { kind: "testNotificationFailed" } | { kind: "alertLimitReached" } | 
 /**  The address is not a web link, so it is not handed to the system. */
 { kind: "linkNotOpenable" } | { kind: "browserUnavailable" };
+
+/**  A calendar invitation in a conversation. Message content: no `Debug`. */
+export type InviteSummary = {
+	/**  The attachment holding the invitation file; send it to `open_attachment`. */
+	attachmentId: string,
+	summary: string,
+	location: string,
+	/**  Milliseconds since the epoch; for `Wall` and `AllDay` the written time read as UTC. */
+	startsAt: string,
+	time: InviteTimeKind,
+};
+
+/**  How the start of an invitation is to be read. */
+export type InviteTimeKind = 
+/**  An exact instant. */
+"utc" | 
+/**  A wall-clock time in the organizer's zone, kept as written. */
+"wall" | 
+/**  A whole day. */
+"allDay";
 
 /**
  *  What the three lanes of the request budget have done: the person's own work,
@@ -1670,6 +1691,11 @@ export type ThreadFailure = {
 	accountId: number,
 	threadId: number,
 	error: CommandError,
+};
+
+export type ThreadInviteRequest = {
+	accountId: number,
+	threadId: number,
 };
 
 export type ThreadRequest = {
