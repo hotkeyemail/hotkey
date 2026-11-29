@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO messages\n               (thread_id, received_at, sender, sender_name, sender_address, subject, body,\n                snippet, unread, rfc_message_id, body_complete, reply_to, reply_recipients,\n                thread_references, to_recipients, cc_recipients, unsubscribe_kind,\n                unsubscribe_target, unsubscribe_subject)\n           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)\n           RETURNING message_id AS \"message_id!\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "message_id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "message_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 19
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "212084f5f8f0a4001e14fc037318d2bd14366656d603d41926735f7d0c0fa2c5"
+}

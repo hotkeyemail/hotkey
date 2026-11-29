@@ -435,6 +435,7 @@ fn new_message(
             to: parsed.to,
             cc: parsed.cc,
             references: parsed.references,
+            unsubscribe: parsed.unsubscribe,
         },
         rfc_message_id: parsed.message_id,
     }

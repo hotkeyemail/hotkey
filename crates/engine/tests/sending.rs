@@ -490,6 +490,7 @@ async fn replying_to_everyone_leaves_out_the_account_itself() -> TestResult {
                     to: parsed.to.clone(),
                     cc: parsed.cc.clone(),
                     references: parsed.references.clone(),
+                    unsubscribe: parsed.unsubscribe.clone(),
                 },
             }],
         )

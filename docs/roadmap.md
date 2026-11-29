@@ -156,6 +156,7 @@ sets the rules; this is the delivery order. Each step leaves the app working.
 - [ ] **D. Detected dates and quick wins:** plain-code date detection first, then the
   on-device model; attachments, search from sender and Join meeting.
 - [ ] **E. Unsubscribe, Add to calendar and Copy code.**
+  - [x] Unsubscribe headers: the engine records each message's method (one-click, mailto or link).
 - [ ] **F. RSVP** (sends mail; after Add to calendar).
 - [ ] **On-device model bridge:** [dependency proposal](archive/dependency-records.md#on-device-extraction--proposal)
   awaiting approval; Swift package,

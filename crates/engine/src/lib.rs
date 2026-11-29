@@ -37,6 +37,7 @@ mod storage_events;
 mod store;
 mod sync;
 mod threads;
+mod unsubscribe;
 
 pub use attachments::{
     Attachment, AttachmentId, AttachmentSource, DEFAULT_ATTACHMENT_CACHE_BYTES, DraftAttachment,
@@ -190,7 +191,7 @@ pub struct NewMessage {
     pub reply_headers: ReplyHeaders,
 }
 
-/// What a reply to a message needs from its headers. Message content: no `Debug`.
+/// What a reply to a message needs from its headers, and the unsubscribe method it offers. Message content: no `Debug`.
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct ReplyHeaders {
     /// Where replies go: the `Reply-To` addresses, else the `From` addresses.
@@ -202,6 +203,8 @@ pub struct ReplyHeaders {
     pub cc: Vec<mime::Address>,
     /// The thread's earlier Message-IDs, oldest first, without angle brackets.
     pub references: Vec<String>,
+    /// How the message offers to end a subscription, from its `List-Unsubscribe` headers.
+    pub unsubscribe: Option<mime::Unsubscribe>,
 }
 
 impl ReplyHeaders {
@@ -212,6 +215,7 @@ impl ReplyHeaders {
             to: parsed.to.clone(),
             cc: parsed.cc.clone(),
             references: parsed.references.clone(),
+            unsubscribe: parsed.unsubscribe.clone(),
         }
     }
 }
