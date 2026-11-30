@@ -100,9 +100,9 @@ export function AuthScreen({ enroll }: { enroll: boolean }) {
   }
 
   return (
-    <main className="console-auth">
+    <main className="grid min-h-dvh bg-background text-foreground md:grid-cols-[minmax(0,1fr)_minmax(23rem,0.72fr)]">
       <AsciiBackground />
-      <section className="console-auth-form">
+      <section className="m-auto w-[min(100%-3rem,25rem)] py-12 motion-safe:animate-[console-enter_350ms_ease-out_both] [&_[data-slot=input]]:min-h-10 [&_[data-slot=button]]:min-h-10">
         <p className="mb-2 text-sm text-muted-foreground">Hotkey Console</p>
         <h1 className="mb-7 text-2xl font-semibold">{title}</h1>
         {step === "confirm-enrollment" && setup && (

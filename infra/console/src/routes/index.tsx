@@ -3,7 +3,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { getRequestHeaders, setResponseHeader } from "@tanstack/react-start/server";
 import { getConsoleAuth } from "../auth/auth.server";
 import { AuthScreen } from "../auth/auth-screen";
-import { ConsoleShell } from "../console-shell";
+import { ConsoleShell, MetricsOverview } from "../console-shell";
 import { readMetrics } from "../metrics.server";
 
 const getAccess = createServerFn({ method: "GET" }).handler(async () => {
@@ -23,7 +23,11 @@ export const Route = createFileRoute("/")({
 function Console() {
   const { access, metrics } = Route.useLoaderData();
   if (access === "admin" || access === "viewer") {
-    return <ConsoleShell role={access} metrics={metrics} />;
+    return (
+      <ConsoleShell role={access}>
+        <MetricsOverview metrics={metrics} />
+      </ConsoleShell>
+    );
   }
   return <AuthScreen enroll={access === "enroll"} />;
 }

@@ -13,8 +13,13 @@ const artwork = Array.from({ length: 42 }, (_, row) =>
 
 export function AsciiBackground() {
   return (
-    <div className="console-ascii" aria-hidden="true">
-      <pre>{artwork}</pre>
+    <div
+      className="grid h-40 place-items-center overflow-hidden bg-primary text-primary-foreground md:h-auto"
+      aria-hidden="true"
+    >
+      <pre className="m-0 text-[7px] leading-[1.2] md:text-[clamp(5px,0.87vw,14px)] motion-safe:animate-[console-ascii-reveal_850ms_ease-out_both]">
+        {artwork}
+      </pre>
     </div>
   );
 }
