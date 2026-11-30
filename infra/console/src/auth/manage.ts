@@ -4,6 +4,9 @@ import { migrate } from "drizzle-orm/bun-sqlite/migrator";
 import { consoleConfig, createConsoleAuth, openDatabase } from "./auth.server";
 import { account, user } from "./schema";
 
+const signInEmail =
+  /^(?:[A-Za-z0-9_'+-]+\.)*[A-Za-z0-9_'+-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9-]*\.)+[A-Za-z]{2,}$/;
+
 process.umask(0o077);
 
 async function main(): Promise<void> {
@@ -24,7 +27,7 @@ async function main(): Promise<void> {
     const password = process.env.CONSOLE_INITIAL_PASSWORD;
     if (
       !email ||
-      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+      !signInEmail.test(email) ||
       !name?.trim() ||
       !password ||
       password.length < 16 ||

@@ -145,3 +145,27 @@ test("a migrated database can be reopened without creating a missing file", () =
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test("bootstrap rejects addresses that sign-in cannot accept", () => {
+  const directory = mkdtempSync(join(tmpdir(), "hotkey-console-bootstrap-"));
+  const path = join(directory, "console.sqlite");
+  try {
+    function manage(...args: string[]) {
+      return Bun.spawnSync([process.execPath, "src/auth/manage.ts", ...args], {
+        env: {
+          ...process.env,
+          CONSOLE_URL: origin,
+          CONSOLE_DB: path,
+          CONSOLE_SECRET: "synthetic-bootstrap-secret-fixture-for-tests",
+          CONSOLE_INITIAL_PASSWORD: password,
+        },
+      }).exitCode;
+    }
+
+    expect(manage("migrate")).toBe(0);
+    expect(manage("bootstrap", "a..b@example.com", "Operator")).toBe(1);
+    expect(manage("bootstrap", "operator@example.com", "Operator")).toBe(0);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
