@@ -39,15 +39,22 @@ test -f "$console_db" &&
   sqlite3 -readonly "$console_db" ".backup $backup_dir/console.sqlite"
 ```
 
-Restore with the console stopped and private ingress disabled. The original
-`CONSOLE_SECRET` decrypts the saved authenticator secrets. Before restarting,
-clear the restored sessions and pending verifications from the restored file.
+Restore with the console stopped and private ingress disabled. Copy the
+snapshot into a new directory so SQLite cannot pair it with the original
+database's journal or WAL files. The original `CONSOLE_SECRET` decrypts the
+saved authenticator secrets.
 
 ```sh
-console_db=/private/hotkey-console/data/console.sqlite
-test -f "$console_db" &&
-  sqlite3 "$console_db" 'BEGIN; DELETE FROM session; DELETE FROM verification; COMMIT;'
+umask 077
+snapshot=/private/backups/console.REPLACE_ME/console.sqlite
+test -f "$snapshot" &&
+  restore_dir=$(mktemp -d /private/hotkey-console/data/restore.XXXXXXXX) &&
+  cp "$snapshot" "$restore_dir/console.sqlite" &&
+  sqlite3 "$restore_dir/console.sqlite" 'BEGIN; DELETE FROM session; DELETE FROM verification; COMMIT;'
 ```
+
+Set `CONSOLE_DB` in the console configuration to the absolute path of the
+restored database and update the backup job to use that path.
 
 Confirm that cleanup succeeded and reconcile account changes, password rotations,
 and recovery codes consumed since the snapshot before re-enabling private ingress.
