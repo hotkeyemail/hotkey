@@ -4,10 +4,15 @@ import { getRequestHeaders, setResponseHeader } from "@tanstack/react-start/serv
 import { getConsoleAuth } from "../auth/auth.server";
 import { AuthScreen } from "../auth/auth-screen";
 import { ConsoleShell } from "../console-shell";
+import { readMetrics } from "../metrics.server";
 
 const getAccess = createServerFn({ method: "GET" }).handler(async () => {
   setResponseHeader("Cache-Control", "no-store");
-  return getConsoleAuth().getAccess(new Headers(getRequestHeaders()));
+  const access = await getConsoleAuth().getAccess(new Headers(getRequestHeaders()));
+  if (access === "admin" || access === "viewer") {
+    return { access, metrics: await readMetrics() };
+  }
+  return { access };
 });
 
 export const Route = createFileRoute("/")({
@@ -16,9 +21,9 @@ export const Route = createFileRoute("/")({
 });
 
 function Console() {
-  const access = Route.useLoaderData();
+  const { access, metrics } = Route.useLoaderData();
   if (access === "admin" || access === "viewer") {
-    return <ConsoleShell role={access} />;
+    return <ConsoleShell role={access} metrics={metrics} />;
   }
   return <AuthScreen enroll={access === "enroll"} />;
 }

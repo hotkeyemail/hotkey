@@ -63,4 +63,5 @@ affected accounts have been replaced.
 
 Start the local metrics store with `docker compose up -d`. VictoriaMetrics is
 available on loopback at `http://127.0.0.1:8428` and stores data in a named volume.
-The console reads only the auth database in M0.
+The Overview reads the storage node’s own metrics. Set `CONSOLE_METRICS_URL`
+when VictoriaMetrics runs at a different origin.

@@ -1,5 +1,6 @@
 import { Button, Input, Label } from "@hotkey/ui";
 import { type FormEvent, type ReactNode, useState } from "react";
+import { AsciiBackground } from "./ascii-background";
 
 type AuthStep = "credentials" | "enroll" | "confirm-enrollment" | "challenge" | "backup";
 
@@ -99,10 +100,11 @@ export function AuthScreen({ enroll }: { enroll: boolean }) {
   }
 
   return (
-    <main className="grid min-h-dvh place-items-center bg-muted/40 px-4 py-10">
-      <section className="w-full max-w-sm border border-border bg-card p-6 text-card-foreground">
+    <main className="console-auth">
+      <AsciiBackground />
+      <section className="console-auth-form">
         <p className="mb-2 text-sm text-muted-foreground">Hotkey Console</p>
-        <h1 className="mb-5 text-xl font-semibold">{title}</h1>
+        <h1 className="mb-7 text-2xl font-semibold">{title}</h1>
         {step === "confirm-enrollment" && setup && (
           <div className="mb-5 space-y-3 text-sm">
             <p>Add a time-based entry in your authenticator and enter this setup key.</p>
