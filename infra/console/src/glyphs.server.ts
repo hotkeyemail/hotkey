@@ -1,4 +1,9 @@
-import process from "node:process";
+import { type GlyphsRange, glyphsRanges } from "./glyphs-ranges";
+import type { MetricsStore, Sample } from "./metrics-store.server";
+
+export type GlyphsState = "reporting" | "silent" | "never";
+
+const reportingWithinSeconds = 180;
 
 const outcomes = [
   ["hit", "Icons served"],
@@ -9,101 +14,110 @@ const outcomes = [
   ["upstream_failure", "Upstream failure"],
 ] as const;
 
-export async function readGlyphsMetrics() {
-  const { CONSOLE_GLYPHS_OPS_URL: origin, CONSOLE_GLYPHS_OPS_TOKEN: token } = process.env;
-  if (!origin || !token) {
-    return null;
-  }
-
-  try {
-    const url = new URL("/metrics?window=86400", origin);
-    const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
-    if (url.protocol !== "https:" && !(loopback && url.protocol === "http:")) {
-      return null;
-    }
-    const response = await fetch(url, {
-      headers: { Authorization: `Bearer ${token}` },
-      redirect: "error",
-      signal: AbortSignal.timeout(1500),
-      cache: "no-store",
-    });
-    if (!response.ok) {
-      return null;
-    }
-    return summarizeGlyphs(await response.json());
-  } catch {
-    return null;
-  }
+export interface GlyphsPresence {
+  state: GlyphsState;
+  silentSeconds: number | null;
 }
 
-export function summarizeGlyphs(payload: unknown) {
-  const snapshot = payload as {
-    bucket_seconds?: unknown;
-    seconds_into_newest_bucket?: unknown;
-    series?: { fields?: unknown; rows?: unknown };
-    gauges?: { cache_entries?: unknown };
-  } | null;
-  const fields = snapshot?.series?.fields;
-  const rows = snapshot?.series?.rows;
-  const bucket = snapshot?.bucket_seconds;
-  const offset = snapshot?.seconds_into_newest_bucket;
-  if (
-    !Array.isArray(fields) ||
-    !Array.isArray(rows) ||
-    rows.length > 1500 ||
-    !fields.includes("outcome:hit") ||
-    typeof bucket !== "number" ||
-    !Number.isFinite(bucket) ||
-    bucket <= 0 ||
-    typeof offset !== "number" ||
-    !Number.isFinite(offset) ||
-    !rows.every(
-      (row) =>
-        Array.isArray(row) &&
-        row.length === fields.length &&
-        row.every((value) => typeof value === "number" && Number.isFinite(value) && value >= 0),
-    )
-  ) {
-    return null;
-  }
+export interface GlyphsReport extends GlyphsPresence {
+  range: GlyphsRange;
+  requests: number;
+  iconsServed: number;
+  cacheHitRatio: number | null;
+  latencyP50Seconds: number | null;
+  latencyP95Seconds: number | null;
+  cacheEntries: number | null;
+  outcomes: readonly { label: string; value: number }[];
+  cache: readonly { label: string; value: number }[];
+  points: readonly { label: string; value: number }[];
+}
 
-  const outcomeIndexes = outcomes.map(([key]) => fields.indexOf(`outcome:${key}`));
-  const outcomesByLabel = outcomes.map(([, label], index) => ({
-    label,
-    value: rows.reduce((total, row) => total + (row[outcomeIndexes[index]] ?? 0), 0),
-  }));
-  const requests = outcomesByLabel.reduce((total, outcome) => total + outcome.value, 0);
-  const bucketsPerHour = Math.max(1, Math.round(3600 / bucket));
-  const newestStart = Date.now() - offset * 1000;
-  const points = [];
-  for (let end = rows.length; end > 0; end -= bucketsPerHour) {
-    const start = Math.max(0, end - bucketsPerHour);
-    const value = rows
-      .slice(start, end)
-      .reduce(
-        (total, row) => total + outcomeIndexes.reduce((sum, index) => sum + (row[index] ?? 0), 0),
-        0,
-      );
-    const timestamp = new Date(newestStart - (rows.length - 1 - start) * bucket * 1000);
-    points.unshift({
-      label: timestamp.toLocaleTimeString("en-GB", {
-        hour: "2-digit",
-        minute: "2-digit",
-        timeZone: "UTC",
-      }),
-      value,
-    });
+export async function readGlyphsPresence(
+  store: MetricsStore,
+  now: number = Date.now(),
+): Promise<GlyphsPresence> {
+  const seconds = Math.floor(now / 1000);
+  const [last] = await store.instant("max(tlast_over_time(glyphs.cache.entries[30d]))", seconds);
+  if (!last) {
+    return { state: "never", silentSeconds: null };
   }
-
-  const cacheEntries = snapshot?.gauges?.cache_entries;
+  const silentSeconds = Math.max(0, seconds - last.value);
   return {
-    requests,
-    iconsServed: outcomesByLabel[0].value,
-    cacheEntries:
-      typeof cacheEntries === "number" && Number.isFinite(cacheEntries) ? cacheEntries : null,
-    points,
-    outcomes: outcomesByLabel,
+    state: silentSeconds <= reportingWithinSeconds ? "reporting" : "silent",
+    silentSeconds,
   };
 }
 
-export type GlyphsMetrics = NonNullable<ReturnType<typeof summarizeGlyphs>>;
+export async function readGlyphsReport(
+  store: MetricsStore,
+  range: GlyphsRange,
+  now: number = Date.now(),
+): Promise<GlyphsReport> {
+  const { seconds, step } = glyphsRanges[range];
+  const time = Math.floor(now / 1000);
+  const window = `${seconds}s`;
+  const [presence, byOutcome, byCache, p50, p95, entries, series] = await Promise.all([
+    readGlyphsPresence(store, now),
+    store.instant(`sum(increase(glyphs.requests[${window}])) by (outcome)`, time),
+    store.instant(`sum(increase(glyphs.cache.lookups[${window}])) by (cache)`, time),
+    store.instant(latencyQuery(0.5, window), time),
+    store.instant(latencyQuery(0.95, window), time),
+    store.instant("sum(last_over_time(glyphs.cache.entries[1h]))", time),
+    store.range(`sum(increase(glyphs.requests[${step}s]))`, {
+      start: time - seconds + step,
+      end: time,
+      step,
+    }),
+  ]);
+
+  const outcomeRows = outcomes.map(([key, label]) => ({
+    label,
+    value: roundedTotal(byOutcome, "outcome", key),
+  }));
+  const cacheRows = [
+    ["hit", "Fresh hits"],
+    ["stale", "Stale hits"],
+    ["miss", "Misses"],
+  ].map(([key, label]) => ({ label, value: roundedTotal(byCache, "cache", key) }));
+  const lookups = cacheRows.reduce((total, row) => total + row.value, 0);
+
+  return {
+    ...presence,
+    range,
+    requests: outcomeRows.reduce((total, row) => total + row.value, 0),
+    iconsServed: outcomeRows[0].value,
+    cacheHitRatio: lookups > 0 ? cacheRows[0].value / lookups : null,
+    latencyP50Seconds: p50[0]?.value ?? null,
+    latencyP95Seconds: p95[0]?.value ?? null,
+    cacheEntries: entries[0] ? Math.round(entries[0].value) : null,
+    outcomes: outcomeRows,
+    cache: cacheRows,
+    points: (series[0]?.points ?? []).map(({ time: pointTime, value }) => ({
+      label: bucketLabel(pointTime, range),
+      value: Math.max(0, Math.round(value)),
+    })),
+  };
+}
+
+function latencyQuery(quantile: number, window: string): string {
+  return `histogram_quantile(${quantile}, sum(increase(glyphs.request.duration_bucket[${window}])) by (le))`;
+}
+
+function roundedTotal(samples: readonly Sample[], label: string, key: string): number {
+  const sample = samples.find(({ labels }) => labels[label] === key);
+  return sample ? Math.max(0, Math.round(sample.value)) : 0;
+}
+
+const bucketFormats: Record<GlyphsRange, Intl.DateTimeFormatOptions> = {
+  "1h": { hour: "2-digit", minute: "2-digit" },
+  "24h": { hour: "2-digit", minute: "2-digit" },
+  "7d": { weekday: "short", hour: "2-digit" },
+  "30d": { day: "2-digit", month: "short" },
+};
+
+function bucketLabel(seconds: number, range: GlyphsRange): string {
+  return new Intl.DateTimeFormat("en-GB", {
+    ...bucketFormats[range],
+    timeZone: "UTC",
+  }).format(new Date(seconds * 1000));
+}

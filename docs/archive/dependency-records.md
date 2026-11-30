@@ -1602,9 +1602,15 @@ pins satisfy. `bun:sqlite` ships with Bun and adds no package.
   rejected in the [console decision](../decisions.md#hotkey-console--2026-11-30). Lucia,
   Auth.js and hand-written auth would each take more work than Better Auth for two-factor
   and invites.
-- **Not proposed here.** The charting library, the relay and updater OTLP exporters (the
-  OpenTelemetry crates approved for Glyphs, extended to them) and `vmauth`. Each gets its
-  own proposal with its milestone.
+- **Not proposed here.** The charting library and the relay and updater OTLP exporters (the
+  OpenTelemetry crates approved for Glyphs, extended to them). Each gets its own proposal
+  with its milestone.
+- **`vmauth` v1.157.0.** Approved by the user on 2026-12-01 for the console's OTLP ingest
+  edge. It is the Apache-2.0 reverse proxy from the same release as VictoriaMetrics, run as
+  a second container from the official image beside it. It accepts one bearer token from
+  the environment and forwards only `POST /opentelemetry/v1/metrics`; every other path is
+  refused. Per-service tokens would be further users in its configuration. A local
+  check with the pinned images rejected requests without the token and every other path.
 - **Verification at adoption.** Clean install under the pinned Bun, `bun audit`, a
   license check of the resolved graph, and the Start-on-Bun spike.
 

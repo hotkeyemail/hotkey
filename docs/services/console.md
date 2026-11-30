@@ -45,11 +45,13 @@ Services push OTLP over HTTP to VictoriaMetrics, as Glyphs already does
 contract and contract test, and nothing outside the allowlist leaves the server. The
 relay and the updater adopt the same exporter, each with its own contract.
 
-- **Up and down.** Push has no `up` series. A service counts as down when it has sent no
-  data for a window the console defines.
-- **Ingest edge.** Glyphs sends HTTPS with a bearer token and VictoriaMetrics does not
-  check bearer tokens itself. The token is checked by `vmauth` or the TLS proxy. This
-  starts as one shared token; per-service credentials need `vmauth`. Chosen in M1.
+- **Up and down.** Push has no `up` series. A service is reporting when its newest sample is
+  at most three minutes old, silent when older, and never seen when it has none in 30 days.
+- **Counts.** Totals over a range come from `increase()`, which extrapolates at the window
+  edges, so the console rounds them. They are trend figures, not audited counts.
+- **Ingest edge.** VictoriaMetrics does not check bearer tokens itself, so `vmauth` does. It
+  accepts one shared token and forwards only `POST /opentelemetry/v1/metrics`; per-service
+  tokens are further users in its configuration. TLS terminates in front of it.
 - **Alerting** is out of scope. The console only shows dashboards.
 
 ## Updater promotion
@@ -85,7 +87,7 @@ public surface this design adds, and it accepts writes with a token.
 | --- | --- |
 | Docs | This design, the decision and the dependency proposals. |
 | M0 | The console shell: auth, layout with the `@hotkey/ui` sidebar and a local Compose file with VictoriaMetrics. No metric views. |
-| M1 | Glyphs and relay metrics views and an overview of service state. Needs the OTLP ingest edge and the first `@hotkey/ui` table, card and chart components. |
+| M1 | Glyphs history and an overview of service state, from VictoriaMetrics: request rate, outcomes, cache lookups, latency and whether the service is reporting, for 1 hour to 30 days. Needs the `vmauth` ingest edge and the `@hotkey/ui` table and card components. Relay and the updater stay unavailable until they export metrics. |
 | M2 | Updater metrics and promotion through GitHub. |
 
 The M0 spike verified TanStack Start, Better Auth, and Drizzle with `bun:sqlite` under Bun.
