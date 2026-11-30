@@ -6,6 +6,7 @@
 
 pub mod bulk_provider;
 pub mod fake_provider;
+pub mod intent_fixtures;
 pub mod lane_probe;
 pub mod sim_gmail;
 
