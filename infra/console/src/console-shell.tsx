@@ -10,13 +10,14 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@hotkey/ui";
+import { HomeIcon } from "@hotkey/ui/icons";
 import { Link, useRouter } from "@tanstack/react-router";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { Field, SignOutButton, submitAuth } from "./auth/auth-screen";
 
 import type { MetricsSnapshot } from "./metrics.server";
 
-import { services } from "./service-mockups";
+import { serviceIcons, services } from "./service-mockups";
 
 export function ConsoleShell({
   role,
@@ -38,19 +39,24 @@ export function ConsoleShell({
                     render={<Link to="/" activeOptions={{ exact: true }} />}
                     className="aria-[current=page]:bg-sidebar-accent"
                   >
+                    <HomeIcon aria-hidden="true" />
                     Overview
                   </SidebarMenuButton>
                 </SidebarMenuItem>
-                {services.map(({ id, title }) => (
-                  <SidebarMenuItem key={id}>
-                    <SidebarMenuButton
-                      render={<Link to="/services/$service" params={{ service: id }} />}
-                      className="aria-[current=page]:bg-sidebar-accent"
-                    >
-                      {title}
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                ))}
+                {services.map(({ id, title }) => {
+                  const Icon = serviceIcons[id];
+                  return (
+                    <SidebarMenuItem key={id}>
+                      <SidebarMenuButton
+                        render={<Link to="/services/$service" params={{ service: id }} />}
+                        className="aria-[current=page]:bg-sidebar-accent"
+                      >
+                        <Icon aria-hidden="true" />
+                        {title}
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
+                  );
+                })}
               </SidebarMenu>
             </SidebarGroup>
           </nav>
