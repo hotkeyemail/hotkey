@@ -1,4 +1,4 @@
-import { BellIcon, CameraIcon, MonitorIcon, RocketIcon } from "@hotkey/ui/icons";
+import { MacIcon, MailSendIcon, ProfileIcon, RefreshCwIcon } from "@hotkey/ui/icons";
 import { lazy, Suspense } from "react";
 
 const MetricChart = lazy(async () => ({
@@ -83,10 +83,10 @@ export const services = [
 ] as const;
 
 export const serviceIcons = {
-  glyphs: CameraIcon,
-  relay: BellIcon,
-  updater: RocketIcon,
-  telemetry: MonitorIcon,
+  glyphs: ProfileIcon,
+  relay: MailSendIcon,
+  updater: RefreshCwIcon,
+  telemetry: MacIcon,
 };
 
 const days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];

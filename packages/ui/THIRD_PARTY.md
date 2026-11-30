@@ -139,3 +139,7 @@ The chart container and tooltip are adapted from the [Base Lyra registry
 entry](https://ui.shadcn.com/r/styles/base-lyra/chart.json), SHA-256
 `49da1c53db39db2851561855d129afd1bd4c1b9bc9a8fa402414aac5309d9336`.
 The shadcn MIT notice applies. Charts use shared palette tokens directly.
+
+Console service icons use Remix Icon v4.6.0 geometry from
+`Business/mail-send-line.svg`, `Business/profile-line.svg`, and
+`Device/mac-line.svg`. Updater reuses the existing refresh icon.
