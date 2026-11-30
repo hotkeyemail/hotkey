@@ -21,19 +21,29 @@ pub(crate) async fn read<T>(
 where
     T: AsyncRead + AsyncWrite + Unpin + Debug + Send,
 {
-    let selected = session
-        .examine(mailbox)
-        .await
-        .map_err(|error| ImapError::from_session(&error))?;
-    let uid_validity = selected
-        .uid_validity
-        .and_then(NonZeroU32::new)
-        .ok_or(ImapError::Protocol)?;
+    let uid_validity = examine_uid_validity(session, mailbox).await?;
     let uids_newest_first = search_all(session).await?;
     Ok(MailboxSnapshot {
         uid_validity,
         uids_newest_first,
     })
+}
+
+pub(crate) async fn examine_uid_validity<T>(
+    session: &mut Session<T>,
+    mailbox: &str,
+) -> Result<NonZeroU32, ImapError>
+where
+    T: AsyncRead + AsyncWrite + Unpin + Debug + Send,
+{
+    let selected = session
+        .examine(mailbox)
+        .await
+        .map_err(|error| ImapError::from_session(&error))?;
+    selected
+        .uid_validity
+        .and_then(NonZeroU32::new)
+        .ok_or(ImapError::Protocol)
 }
 
 async fn search_all<T>(session: &mut Session<T>) -> Result<Vec<NonZeroU32>, ImapError>
