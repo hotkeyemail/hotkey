@@ -1,7 +1,7 @@
 # Console design
 
-Status: design agreed 2026-11-30. Nothing is built or approved yet; the dependencies it
-needs are [proposals](../archive/dependency-records.md#console-proposal--2026-11-30). The
+Status: design agreed 2026-11-30. Nothing is built yet; the dependencies it needs are
+[approved](../archive/dependency-records.md#console-proposal--2026-11-30). The
 decision record holds the rationale in
 [the console decision](../decisions.md#hotkey-console--2026-11-30).
 

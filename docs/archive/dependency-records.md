@@ -1576,7 +1576,7 @@ the new controls the lazily loaded editor chunk grew from 453 kB to 515 kB (142 
 
 ## Console proposal — 2026-11-30
 
-**Proposed; not approved.** For `infra/console`, the internal console described in the
+**Approved by the user on 2026-11-30.** For `infra/console`, the internal console described in the
 [console design](../services/console.md). Scope is the console package and a local
 metrics store. Pins are the current registry versions on this date.
 
@@ -1605,5 +1605,5 @@ pins satisfy. `bun:sqlite` ships with Bun and adds no package.
 - **Not proposed here.** The charting library, the relay and updater OTLP exporters (the
   OpenTelemetry crates approved for Glyphs, extended to them) and `vmauth`. Each gets its
   own proposal with its milestone.
-- **Verification before approval.** Clean install under the pinned Bun, `bun audit`, a
+- **Verification at adoption.** Clean install under the pinned Bun, `bun audit`, a
   license check of the resolved graph, and the Start-on-Bun spike.

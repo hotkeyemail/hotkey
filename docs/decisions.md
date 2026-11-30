@@ -3321,8 +3321,9 @@ decision and builds on [Server-side apps live under infra](#server-side-apps-liv
 - **Deferred behind evidence.** Hot changes, app telemetry and analytics, other databases
   and alerting. A telemetry service of our own is rejected; a maintained self-hosted
   product is the path if analytics with identifiers is ever needed.
-- **Dependencies.** Proposed only: TanStack Start, Better Auth, Drizzle ORM, Drizzle Kit
-  and VictoriaMetrics. The charting library and the relay and updater exporters get their
+- **Dependencies.** Approved by the user on 2026-11-30 at the pins in the
+  [record](archive/dependency-records.md#console-proposal--2026-11-30): TanStack Start,
+  Better Auth, Drizzle ORM, Drizzle Kit and VictoriaMetrics. The charting library and the relay and updater exporters get their
   own approvals with their milestones.
 - **Open.** Whether TanStack Start runs under Bun with `bun:sqlite` is an M0 spike; failure
   returns the runtime choice to the user.
