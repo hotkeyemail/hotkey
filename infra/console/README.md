@@ -34,15 +34,25 @@ explicitly in the backup job.
 ```sh
 umask 077
 console_db=/private/hotkey-console/data/console.sqlite
-test -f "$console_db" && sqlite3 -readonly "$console_db" ".backup /private/backups/console-$(date +%F).sqlite"
+test -f "$console_db" &&
+  backup_dir=$(mktemp -d /private/backups/console.XXXXXXXX) &&
+  sqlite3 -readonly "$console_db" ".backup $backup_dir/console.sqlite"
 ```
 
 Restore with the console stopped and private ingress disabled. The original
 `CONSOLE_SECRET` decrypts the saved authenticator secrets. Before restarting,
-clear the restored sessions and pending verifications with
-`sqlite3 "$console_db" 'BEGIN; DELETE FROM session; DELETE FROM verification; COMMIT;'`.
-Reconcile account changes, password rotations, and recovery codes consumed
-since the snapshot before re-enabling private ingress.
+clear the restored sessions and pending verifications from the restored file.
+
+```sh
+console_db=/private/hotkey-console/data/console.sqlite
+test -f "$console_db" &&
+  sqlite3 "$console_db" 'BEGIN; DELETE FROM session; DELETE FROM verification; COMMIT;'
+```
+
+Confirm that cleanup succeeded and reconcile account changes, password rotations,
+and recovery codes consumed since the snapshot before re-enabling private ingress.
+Keep ingress disabled until any uncertain credentials and recovery codes for
+affected accounts have been replaced.
 
 Start the local metrics store with `docker compose up -d`. VictoriaMetrics is
 available on loopback at `http://127.0.0.1:8428` and stores data in a named volume.
