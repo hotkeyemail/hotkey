@@ -17,6 +17,12 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
 } from "@hotkey/ui";
 import { ChevronDownIcon, HomeIcon, KeyIcon, UserRoundIcon } from "@hotkey/ui/icons";
 import { Link, useRouter } from "@tanstack/react-router";
@@ -24,6 +30,8 @@ import { type FormEvent, type ReactNode, useState } from "react";
 import { Field, signOut, submitAuth } from "./auth/auth-screen";
 
 import { ConsoleBrand } from "./console-brand";
+import type { GlyphsPresence } from "./glyphs.server";
+import { describePresence } from "./glyphs-dashboard";
 import type { MetricsSnapshot } from "./metrics.server";
 
 import { serviceIcons, services } from "./service-dashboard";
@@ -59,7 +67,13 @@ export function ConsoleShell({
                   return (
                     <SidebarMenuItem key={id}>
                       <SidebarMenuButton
-                        render={<Link to="/services/$service" params={{ service: id }} />}
+                        render={
+                          <Link
+                            to="/services/$service"
+                            params={{ service: id }}
+                            search={{ range: "24h" }}
+                          />
+                        }
                         className="aria-[current=page]:bg-sidebar-accent"
                       >
                         <Icon aria-hidden="true" />
@@ -83,7 +97,13 @@ export function ConsoleShell({
   );
 }
 
-export function MetricsOverview({ metrics }: { metrics: MetricsSnapshot }) {
+export function MetricsOverview({
+  metrics,
+  glyphs,
+}: {
+  metrics: MetricsSnapshot;
+  glyphs: GlyphsPresence | null;
+}) {
   const router = useRouter();
   const [refreshing, setRefreshing] = useState(false);
 
@@ -141,6 +161,30 @@ export function MetricsOverview({ metrics }: { metrics: MetricsSnapshot }) {
             Check that VictoriaMetrics is running, then refresh.
           </p>
         )}
+      </section>
+      <section className="mt-8" aria-label="Services">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Service</TableHead>
+              <TableHead>State</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {services.map(({ id, title }) => (
+              <TableRow key={id}>
+                <TableHead scope="row">
+                  <Link to="/services/$service" params={{ service: id }} search={{ range: "24h" }}>
+                    {title}
+                  </Link>
+                </TableHead>
+                <TableCell className="text-muted-foreground">
+                  {id === "glyphs" && glyphs ? describePresence(glyphs) : "Unavailable"}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
       </section>
     </>
   );

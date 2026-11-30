@@ -1,4 +1,4 @@
-import process from "node:process";
+import { metricsOrigin } from "./metrics-store.server";
 
 export type MetricsSnapshot =
   | { status: "unavailable" }
@@ -11,8 +11,7 @@ export type MetricsSnapshot =
 
 export async function readMetrics(): Promise<MetricsSnapshot> {
   try {
-    const origin = process.env.CONSOLE_METRICS_URL ?? "http://127.0.0.1:8428";
-    const response = await fetch(new URL("/metrics", origin), {
+    const response = await fetch(new URL("/metrics", metricsOrigin()), {
       signal: AbortSignal.timeout(1500),
       redirect: "error",
     });

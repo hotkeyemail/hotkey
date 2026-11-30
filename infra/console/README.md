@@ -73,9 +73,7 @@ Glyphs, set `GLYPHS_OTLP_ENDPOINT=http://127.0.0.1:8427/opentelemetry` and
 VictoriaMetrics itself private. VictoriaMetrics serves a sample about 30 seconds after
 it arrives, and Glyphs exports every 60 seconds.
 
-Set `CONSOLE_GLYPHS_OPS_URL` to the Glyphs ops origin and
-`CONSOLE_GLYPHS_OPS_TOKEN` to its `GLYPHS_OPS_TOKEN` to show live Glyphs metrics.
-The console reads the authenticated `/metrics` endpoint server-side. HTTP is
-supported on loopback. Use private HTTPS for a remote instance. Glyphs data
-shows the most recent 24 hours available from that process. Relay, Updater,
-and Telemetry display an unavailable state until their sources are connected.
+The Glyphs page reads its history from VictoriaMetrics only, for the last hour, day, week or
+30 days, and shows whether Glyphs has reported in the last three minutes. The console needs no
+access to the Glyphs ops listener. Relay, Updater and Telemetry display an unavailable state
+until their sources are connected.
