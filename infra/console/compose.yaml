@@ -9,5 +9,18 @@ services:
     volumes:
       - metrics-data:/data
 
+  ingest:
+    image: victoriametrics/vmauth:v1.157.0
+    command:
+      - -auth.config=/etc/vmauth/auth.yml
+    environment:
+      CONSOLE_INGEST_TOKEN: ${CONSOLE_INGEST_TOKEN:?set a token of at least 16 characters}
+    ports:
+      - "127.0.0.1:8427:8427"
+    volumes:
+      - ./vmauth.yml:/etc/vmauth/auth.yml:ro
+    depends_on:
+      - metrics
+
 volumes:
   metrics-data:
