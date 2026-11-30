@@ -1,7 +1,10 @@
 #![allow(clippy::unwrap_used)]
 
-use hotkey_engine::Role;
-use hotkey_imap::{Connection, Credentials, ImapError, Security, ServerSettings};
+use hotkey_engine::{
+    Role,
+    provider::{MailProvider, ProviderError},
+};
+use hotkey_imap::{Connection, Credentials, ImapAccount, ImapError, Security, ServerSettings};
 
 const SECURITY_MODES: [(Security, &str); 2] = [
     (Security::ImplicitTls, "HOTKEY_STALWART_IMAP_TLS_PORT"),
@@ -68,6 +71,60 @@ async fn rejects_a_wrong_password() {
         .unwrap_err();
 
     assert_eq!(error, ImapError::AuthenticationRejected);
+}
+
+#[tokio::test]
+#[ignore = "needs the local Stalwart server"]
+async fn provider_reports_an_empty_mailbox_through_its_read_interface() {
+    let (security, port) = SECURITY_MODES[0];
+    let account = ImapAccount::new(server(security, port), credentials());
+
+    let mailboxes = account.mailboxes().await.unwrap();
+    let inbox = mailboxes
+        .iter()
+        .find(|mailbox| mailbox.role == Some(Role::Inbox))
+        .unwrap();
+    let scopes = account.scopes().await.unwrap();
+    assert!(scopes.contains(&inbox.reference));
+
+    let cursor = account.current_cursor(&inbox.reference).await.unwrap();
+    let changes = account
+        .changes_since(&inbox.reference, &cursor)
+        .await
+        .unwrap();
+    assert!(changes.changed.is_empty());
+    assert!(changes.removed.is_empty());
+    assert_eq!(changes.cursor, cursor);
+
+    let listed = account.list(&inbox.reference, None, 10).await.unwrap();
+    assert!(listed.references.is_empty());
+    assert_eq!(listed.next_page, None);
+
+    let counts = account
+        .mailbox_counts(&inbox.reference)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(counts.messages, 0);
+    assert_eq!(counts.messages_unread, 0);
+
+    let uid_validity = cursor.split_once(':').unwrap().0;
+    let absent = format!("{uid_validity}:1");
+    assert!(
+        account
+            .states(&inbox.reference, std::slice::from_ref(&absent))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        account.raw(&inbox.reference, &absent).await,
+        Err(ProviderError::MessageMissing)
+    );
+    assert_eq!(
+        account.changes_since(&inbox.reference, "1:0").await,
+        Err(ProviderError::CursorExpired)
+    );
 }
 
 #[tokio::test]
