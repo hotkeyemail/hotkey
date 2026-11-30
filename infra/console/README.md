@@ -26,11 +26,23 @@ private. Optionally set `CONSOLE_PORT` for the internal listener and
 Without this header, Better Auth uses a shared rate-limit bucket.
 
 Keep the auth database and secret under separate access controls. Schedule an
-SQLite online backup from the console host, for example with
-`sqlite3 "$CONSOLE_DB" ".backup /private/backups/console-YYYY-MM-DD.sqlite"`
-using a dated destination in a directory owned by the console operator. Run
-the scheduled job with `umask 077`. A restore needs the same
-`CONSOLE_SECRET` to decrypt authenticator secrets.
+SQLite online backup from the console host. Use the absolute path to the live
+database in the scheduled job and a fresh destination in an operator-owned
+backup directory. Bun loads its own environment file, so set the source
+explicitly in the backup job.
+
+```sh
+umask 077
+console_db=/private/hotkey-console/data/console.sqlite
+test -f "$console_db" && sqlite3 -readonly "$console_db" ".backup /private/backups/console-$(date +%F).sqlite"
+```
+
+Restore with the console stopped and private ingress disabled. The original
+`CONSOLE_SECRET` decrypts the saved authenticator secrets. Before restarting,
+clear the restored sessions and pending verifications with
+`sqlite3 "$console_db" 'BEGIN; DELETE FROM session; DELETE FROM verification; COMMIT;'`.
+Reconcile account changes, password rotations, and recovery codes consumed
+since the snapshot before re-enabling private ingress.
 
 Start the local metrics store with `docker compose up -d`. VictoriaMetrics is
 available on loopback at `http://127.0.0.1:8428` and stores data in a named volume.
