@@ -1,4 +1,5 @@
 export { Button, buttonVariants } from "./button";
+export { Card, StatCard, type StatCardProps } from "./card";
 export { Checkbox } from "./checkbox";
 export * from "./collapsible";
 export {
@@ -22,6 +23,7 @@ export * from "./select";
 export * from "./sidebar";
 export { Spinner } from "./spinner";
 export * from "./status";
+export * from "./table";
 export {
   createToastManager,
   ToastBody,
