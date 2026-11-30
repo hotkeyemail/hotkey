@@ -85,8 +85,8 @@ test("a report rounds counters, derives ratios and labels buckets in UTC", async
   const { seconds: span, step } = glyphsRanges["24h"];
   expect(store.windows).toEqual([
     {
-      start: Date.UTC(2026, 11, 1, 12) / 1000 - span + step,
-      end: Date.UTC(2026, 11, 1, 12) / 1000,
+      start: now / 1000 - span + step,
+      end: now / 1000,
       step,
     },
   ]);

@@ -55,7 +55,6 @@ export async function readGlyphsReport(
 ): Promise<GlyphsReport> {
   const { seconds, step } = glyphsRanges[range];
   const time = Math.floor(now / 1000);
-  const end = Math.floor(time / step) * step;
   const window = `${seconds}s`;
   const [presence, byOutcome, byCache, p50, p95, entries, series] = await Promise.all([
     readGlyphsPresence(store, now),
@@ -65,8 +64,8 @@ export async function readGlyphsReport(
     store.instant(latencyQuery(0.95, window), time),
     store.instant("sum(last_over_time(glyphs.cache.entries[1h]))", time),
     store.range(`sum(increase(glyphs.requests[${step}s]))`, {
-      start: end - seconds + step,
-      end,
+      start: time - seconds + step,
+      end: time,
       step,
     }),
   ]);
