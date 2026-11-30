@@ -20,7 +20,7 @@ export function Outbox({ accounts }: { accounts: Account[] }) {
   );
 
   return (
-    <main className="drafts-page">
+    <main className="outbox-page">
       <section className="mailbox" aria-label="Outbox">
         <header className="mailbox-heading" data-tauri-drag-region="deep">
           <div>
@@ -48,16 +48,18 @@ export function Outbox({ accounts }: { accounts: Account[] }) {
         {messages.length > 0 && (
           <ul className="inbox-list" aria-label="Outgoing messages">
             {messages.map(({ account, entry }) => (
-              <li key={`${account.id}:${entry.id}`} className="border-b border-border px-4 py-3">
-                <div className="row-sender">
-                  <strong>{entry.recipients}</strong>
-                  <span>{account.appearance.name}</span>
+              <li key={`${account.id}:${entry.id}`}>
+                <div className="message-row">
+                  <div className="row-sender">
+                    <strong>{entry.recipients}</strong>
+                    <span className="row-account ms-auto">{account.appearance.name}</span>
+                  </div>
+                  <div className="row-subject">{entry.subject || "(No subject)"}</div>
+                  <p className="block">{outgoingStatusLabels[entry.state]}</p>
+                  {outgoingStatusExplanations[entry.state] && (
+                    <p className="block">{outgoingStatusExplanations[entry.state]}</p>
+                  )}
                 </div>
-                <div className="row-subject">{entry.subject || "(No subject)"}</div>
-                <p>{outgoingStatusLabels[entry.state]}</p>
-                {outgoingStatusExplanations[entry.state] && (
-                  <p>{outgoingStatusExplanations[entry.state]}</p>
-                )}
               </li>
             ))}
           </ul>
