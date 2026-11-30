@@ -19,5 +19,11 @@ test("Glyphs chart totals match the response outcomes", () => {
   expect(snapshot?.iconsServed).toBe(7);
   expect(snapshot?.cacheEntries).toBe(12);
   expect(snapshot?.points.map(({ value }) => value)).toEqual([10]);
-  expect(summarizeGlyphs({ series: { fields: ["outcome:hit"], rows: [[-1]] } })).toBeNull();
+  expect(
+    summarizeGlyphs({
+      bucket_seconds: 300,
+      seconds_into_newest_bucket: 0,
+      series: { fields: ["outcome:hit"], rows: [[-1]] },
+    }),
+  ).toBeNull();
 });
