@@ -63,8 +63,10 @@ through a fine-grained token limited to that repository.
   manifest rules before it is written.
 - Git history is the audit log and `git revert` is the rollback. The console stores no
   release state.
-- Scoped releases start as rules on channel, version and operating system. Percentage
-  rollouts need a stable client key, which the updater design excludes.
+- Scoped releases start as rules on channel, version and macOS architecture, which the
+  updater already supports through its artifact map. Other operating systems need
+  updater protocol, manifest and mapping changes first. Percentage rollouts need a stable
+  client key, which the updater design excludes.
 
 ## Adoption
 
