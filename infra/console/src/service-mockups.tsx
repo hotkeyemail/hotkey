@@ -1,5 +1,9 @@
-import { MetricChart } from "@hotkey/ui";
 import { BellIcon, CameraIcon, MonitorIcon, RocketIcon } from "@hotkey/ui/icons";
+import { lazy, Suspense } from "react";
+
+const MetricChart = lazy(async () => ({
+  default: (await import("@hotkey/ui/charts")).MetricChart,
+}));
 
 export const services = [
   {
@@ -112,11 +116,22 @@ export function ServiceMockup({ service }: { service: (typeof services)[number] 
         ))}
       </dl>
       <div className="mt-6">
-        <MetricChart
-          label={service.trend.label}
-          period="Example week"
-          points={service.trend.values.map((value, index) => ({ label: days[index], value }))}
-        />
+        <Suspense
+          fallback={
+            <p
+              role="status"
+              className="min-h-52 border border-border p-4 text-sm text-muted-foreground"
+            >
+              Loading chart…
+            </p>
+          }
+        >
+          <MetricChart
+            label={service.trend.label}
+            period="Example week"
+            points={service.trend.values.map((value, index) => ({ label: days[index], value }))}
+          />
+        </Suspense>
       </div>
       <div className="mt-6 border border-border bg-card p-4 text-card-foreground sm:p-5">
         <table className="w-full border-collapse text-left text-sm">

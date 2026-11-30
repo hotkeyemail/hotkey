@@ -496,12 +496,3 @@
 .ui-toast-card[data-tone="warning"] [data-slot="toast-icon"] {
   color: var(--warning);
 }
-
-@keyframes console-chart-rise {
-  from {
-    transform: scaleY(0);
-  }
-  to {
-    transform: scaleY(1);
-  }
-}

@@ -16,7 +16,6 @@ export * from "./editable";
 export { Input } from "./input";
 export { Kbd, KbdGroup } from "./kbd";
 export { Label } from "./label";
-export { MetricChart, type MetricChartProps } from "./metric-chart";
 export { Notice } from "./notice";
 export * from "./popover";
 export * from "./select";

@@ -133,3 +133,9 @@ Source paths are relative to the Remix Icon v4.6.0 repository's `icons/` directo
 
 The folder icons `bell.tsx`, `flag.tsx`, `message.tsx`, `messages.tsx`, `tag.tsx` and
 `users.tsx` are original artwork for Hotkey, not adapted from a third-party source.
+
+
+The chart container and tooltip are adapted from the [Base Lyra registry
+entry](https://ui.shadcn.com/r/styles/base-lyra/chart.json), SHA-256
+`49da1c53db39db2851561855d129afd1bd4c1b9bc9a8fa402414aac5309d9336`.
+The shadcn MIT notice applies. Charts use shared palette tokens directly.

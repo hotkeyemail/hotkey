@@ -1607,3 +1607,14 @@ pins satisfy. `bun:sqlite` ships with Bun and adds no package.
   own proposal with its milestone.
 - **Verification at adoption.** Clean install under the pinned Bun, `bun audit`, a
   license check of the resolved graph, and the Start-on-Bun spike.
+
+
+## Console charts — 2026-11-30
+
+Approved for the shadcn Base Lyra chart in `@hotkey/ui`. Recharts 3.11.3
+and its React-matched react-is 19.3.1 peer are pinned from npm under MIT.
+The console loads the chart chunk on service pages. Rendering is local and
+uses the shared chart color tokens. The dependency graph includes Redux
+Toolkit and D3 modules through victory-vendor, so upgrades require lockfile
+and bundle review. The previous CSS bars avoided this runtime cost. Verify
+with a frozen install, type checks, and the console production build.
