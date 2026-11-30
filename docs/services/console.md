@@ -1,9 +1,8 @@
 # Console design
 
-Status: design agreed 2026-11-30. Nothing is built yet; the dependencies it needs are
-[approved](../archive/dependency-records.md#console-proposal--2026-11-30). The
-decision record holds the rationale in
-[the console decision](../decisions.md#hotkey-console--2026-11-30).
+Status: the [M0 shell](../../infra/console/README.md) runs under Bun. The
+[dependency record](../archive/dependency-records.md#console-proposal--2026-11-30)
+and [decision record](../decisions.md#hotkey-console--2026-11-30) describe the approved design.
 
 ## Purpose and scope
 
@@ -89,8 +88,7 @@ public surface this design adds, and it accepts writes with a token.
 | M1 | Glyphs and relay metrics views and an overview of service state. Needs the OTLP ingest edge and the first `@hotkey/ui` table, card and chart components. |
 | M2 | Updater metrics and promotion through GitHub. |
 
-M0 starts with a spike: confirm that TanStack Start runs under Bun with `bun:sqlite` and
-Better Auth. If it does not, the runtime choice returns to the user.
+The M0 spike verified TanStack Start, Better Auth, and Drizzle with `bun:sqlite` under Bun.
 
 ## Deferred
 

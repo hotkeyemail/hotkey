@@ -3325,5 +3325,5 @@ decision and builds on [Server-side apps live under infra](#server-side-apps-liv
   [record](archive/dependency-records.md#console-proposal--2026-11-30): TanStack Start,
   Better Auth, Drizzle ORM, Drizzle Kit and VictoriaMetrics. The charting library and the relay and updater exporters get their
   own approvals with their milestones.
-- **Open.** Whether TanStack Start runs under Bun with `bun:sqlite` is an M0 spike; failure
-  returns the runtime choice to the user.
+- **Runtime.** The M0 spike verified a Better Auth session round trip through TanStack Start
+  on Bun with Drizzle and `bun:sqlite`.

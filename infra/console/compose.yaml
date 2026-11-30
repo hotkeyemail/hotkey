@@ -1,0 +1,13 @@
+services:
+  victoriametrics:
+    image: victoriametrics/victoria-metrics:v1.157.0
+    command:
+      - -storageDataPath=/victoria-metrics-data
+      - -retentionPeriod=13M
+    ports:
+      - "127.0.0.1:8428:8428"
+    volumes:
+      - victoria-metrics-data:/victoria-metrics-data
+
+volumes:
+  victoria-metrics-data:
