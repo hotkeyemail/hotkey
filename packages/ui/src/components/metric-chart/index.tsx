@@ -30,7 +30,7 @@ export function MetricChart({ label, period, points }: MetricChartProps) {
         </BarChart>
       </ChartContainer>
       <details className="mt-4 text-xs text-muted-foreground">
-        <summary className="cursor-pointer">Daily values</summary>
+        <summary className="cursor-pointer">Chart values</summary>
         <dl className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
           {points.map(({ label: pointLabel, value }) => (
             <div

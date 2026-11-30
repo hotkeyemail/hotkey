@@ -65,3 +65,10 @@ Start the local metrics store with `docker compose up -d`. VictoriaMetrics is
 available on loopback at `http://127.0.0.1:8428` and stores data in a named volume.
 The Overview reads the storage node’s own metrics. Set `CONSOLE_METRICS_URL`
 when VictoriaMetrics runs at a different origin.
+
+Set `CONSOLE_GLYPHS_OPS_URL` to the Glyphs ops origin and
+`CONSOLE_GLYPHS_OPS_TOKEN` to its `GLYPHS_OPS_TOKEN` to show live Glyphs metrics.
+The console reads the authenticated `/metrics` endpoint server-side. HTTP is
+supported on loopback. Use private HTTPS for a remote instance. Glyphs data
+shows the most recent 24 hours available from that process. Relay, Updater,
+and Telemetry display an unavailable state until their sources are connected.

@@ -1,1 +1,1 @@
-Added the internal Hotkey console shell with two-factor sign-in and a local metrics store.
+Added the internal Hotkey console with two-factor sign-in and live Glyphs metrics.

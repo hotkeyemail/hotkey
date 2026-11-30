@@ -4,12 +4,18 @@ import { getRequestHeaders, setResponseHeader } from "@tanstack/react-start/serv
 import { getConsoleAuth } from "../auth/auth.server";
 import { AuthScreen } from "../auth/auth-screen";
 import { ConsoleShell } from "../console-shell";
-import { ServiceMockup, services } from "../service-mockups";
+import { readGlyphsMetrics } from "../glyphs.server";
+import { ServiceDashboard, services } from "../service-dashboard";
 
-const getAccess = createServerFn({ method: "GET" }).handler(() => {
-  setResponseHeader("Cache-Control", "no-store");
-  return getConsoleAuth().getAccess(new Headers(getRequestHeaders()));
-});
+const getServiceData = createServerFn({ method: "GET" })
+  .validator((id: unknown) => id === "glyphs")
+  .handler(async ({ data }) => {
+    setResponseHeader("Cache-Control", "no-store");
+    const access = await getConsoleAuth().getAccess(new Headers(getRequestHeaders()));
+    const metrics =
+      data && (access === "admin" || access === "viewer") ? await readGlyphsMetrics() : null;
+    return { access, metrics };
+  });
 
 export const Route = createFileRoute("/services/$service")({
   loader: async ({ params }) => {
@@ -17,17 +23,17 @@ export const Route = createFileRoute("/services/$service")({
     if (!service) {
       throw notFound();
     }
-    return { access: await getAccess(), service };
+    return { ...(await getServiceData({ data: service.id })), service };
   },
   component: ServicePage,
 });
 
 function ServicePage() {
-  const { access, service } = Route.useLoaderData();
+  const { access, metrics, service } = Route.useLoaderData();
   if (access === "admin" || access === "viewer") {
     return (
       <ConsoleShell role={access}>
-        <ServiceMockup service={service} />
+        <ServiceDashboard service={service} metrics={metrics} />
       </ConsoleShell>
     );
   }

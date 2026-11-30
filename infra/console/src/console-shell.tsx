@@ -26,7 +26,7 @@ import { Field, signOut, submitAuth } from "./auth/auth-screen";
 import { ConsoleBrand } from "./console-brand";
 import type { MetricsSnapshot } from "./metrics.server";
 
-import { serviceIcons, services } from "./service-mockups";
+import { serviceIcons, services } from "./service-dashboard";
 
 export function ConsoleShell({
   role,
