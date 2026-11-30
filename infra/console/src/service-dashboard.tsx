@@ -1,7 +1,6 @@
 import { MacIcon, MailSendIcon, ProfileIcon, RefreshCwIcon } from "@hotkey/ui/icons";
 import type { GlyphsReport } from "./glyphs.server";
 import { describePresence, GlyphsDashboard, RangeSwitch } from "./glyphs-dashboard";
-import type { GlyphsRange } from "./glyphs-ranges";
 
 export const services = [
   { id: "glyphs", title: "Glyphs", description: "Sender icon delivery and cache behavior" },
@@ -20,11 +19,9 @@ export const serviceIcons = {
 export function ServiceDashboard({
   service,
   report,
-  range,
 }: {
   service: (typeof services)[number];
   report: GlyphsReport | null;
-  range: GlyphsRange;
 }) {
   const Icon = serviceIcons[service.id];
   const live = service.id === "glyphs";
@@ -39,7 +36,7 @@ export function ServiceDashboard({
           <p className="mt-2 text-sm text-muted-foreground">{service.description}</p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          {live && <RangeSwitch service={service.id} range={range} />}
+          {live && <RangeSwitch service={service.id} />}
           <span className="border border-border bg-muted px-2 py-1 text-xs text-muted-foreground">
             {report ? describePresence(report) : "Unavailable"}
           </span>

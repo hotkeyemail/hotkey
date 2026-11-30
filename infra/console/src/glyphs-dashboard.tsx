@@ -48,7 +48,7 @@ function formatLatency(seconds: number | null): string {
   return seconds < 1 ? `${Math.round(seconds * 1000)} ms` : `${seconds.toFixed(2)} s`;
 }
 
-export function RangeSwitch({ service, range }: { service: string; range: GlyphsRange }) {
+export function RangeSwitch({ service }: { service: string }) {
   return (
     <nav aria-label="Time range" className="flex border border-border text-sm">
       {(Object.keys(glyphsRanges) as GlyphsRange[]).map((option) => (
@@ -57,8 +57,7 @@ export function RangeSwitch({ service, range }: { service: string; range: Glyphs
           to="/services/$service"
           params={{ service }}
           search={{ range: option }}
-          aria-current={option === range ? "true" : undefined}
-          className="px-3 py-1.5 text-muted-foreground not-first:border-l not-first:border-border hover:bg-muted aria-[current=true]:bg-muted aria-[current=true]:text-foreground"
+          className="px-3 py-1.5 text-muted-foreground not-first:border-l not-first:border-border hover:bg-muted aria-[current=page]:bg-muted aria-[current=page]:text-foreground"
         >
           {option}
         </Link>

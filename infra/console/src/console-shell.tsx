@@ -72,6 +72,7 @@ export function ConsoleShell({
                             to="/services/$service"
                             params={{ service: id }}
                             search={{ range: "24h" }}
+                            activeOptions={{ includeSearch: false }}
                           />
                         }
                         className="aria-[current=page]:bg-sidebar-accent"

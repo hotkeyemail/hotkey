@@ -41,18 +41,17 @@ export const Route = createFileRoute("/services/$service")({
     return {
       ...(await getServiceData({ data: { service: service.id, range: deps.range } })),
       service,
-      range: deps.range,
     };
   },
   component: ServicePage,
 });
 
 function ServicePage() {
-  const { access, report, service, range } = Route.useLoaderData();
+  const { access, report, service } = Route.useLoaderData();
   if (access === "admin" || access === "viewer") {
     return (
       <ConsoleShell role={access}>
-        <ServiceDashboard service={service} report={report} range={range} />
+        <ServiceDashboard service={service} report={report} />
       </ConsoleShell>
     );
   }
