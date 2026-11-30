@@ -4,3 +4,5 @@ users:
       - src_paths:
           - /opentelemetry/v1/metrics
         url_prefix: http://metrics:8428/
+        headers:
+          - "Authorization:"

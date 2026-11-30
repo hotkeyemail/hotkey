@@ -61,7 +61,8 @@ and recovery codes consumed since the snapshot before re-enabling private ingres
 Keep ingress disabled until any uncertain credentials and recovery codes for
 affected accounts have been replaced.
 
-Set `CONSOLE_INGEST_TOKEN` to a random value of at least 16 characters and start the
+Set `CONSOLE_INGEST_TOKEN` to a random value of at least 16 characters (Glyphs refuses a
+shorter one; Compose only rejects an empty value) and start the
 local metrics stack with `docker compose up -d`. VictoriaMetrics is available on loopback
 at `http://127.0.0.1:8428` and stores data in a named volume. Set `CONSOLE_METRICS_URL`
 when it runs at a different origin.
@@ -70,7 +71,8 @@ Services push OTLP through `vmauth` on `http://127.0.0.1:8427`, which accepts on
 `POST /opentelemetry/v1/metrics` with `Authorization: Bearer $CONSOLE_INGEST_TOKEN`. For
 Glyphs, set `GLYPHS_OTLP_ENDPOINT=http://127.0.0.1:8427/opentelemetry` and
 `GLYPHS_OTLP_TOKEN` to the same token. In production put TLS in front of `vmauth` and keep
-VictoriaMetrics itself private. VictoriaMetrics serves a sample about 30 seconds after
+VictoriaMetrics itself private: its own write and query port has no authentication, so
+anything that can reach it can forge metrics. VictoriaMetrics serves a sample about 30 seconds after
 it arrives, and Glyphs exports every 60 seconds.
 
 The Glyphs page reads its history from VictoriaMetrics only, for the last hour, day, week or
