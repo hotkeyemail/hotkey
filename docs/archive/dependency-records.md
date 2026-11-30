@@ -1573,3 +1573,37 @@ Each depends only on Tiptap peers already present, adds no service or setup, and
 lockfile entry beyond itself. `bun audit` reports no advisory for them. With them and
 the new controls the lazily loaded editor chunk grew from 453 kB to 515 kB (142 kB to
 160 kB gzipped), which crosses Vite's 500 kB size warning.
+
+## Console proposal — 2026-11-30
+
+**Approved by the user on 2026-11-30.** For `infra/console`, the internal console described in the
+[console design](../services/console.md). Scope is the console package and a local
+metrics store. Pins are the current registry versions on this date.
+
+| Dependency | Pin | Source and license | Purpose |
+| --- | --- | --- | --- |
+| `@tanstack/react-start` | `1.170.0` | npm, MIT | Server-rendered app and server functions, beside the TanStack Router the desktop already uses |
+| `better-auth` | `1.7.29` | npm, MIT | Accounts, sessions and two-factor authentication |
+| `drizzle-orm` | `0.45.4` | npm, Apache-2.0 | Typed queries on `bun:sqlite` |
+| `drizzle-kit` | `0.31.11` | npm, MIT | Migrations; development only |
+| VictoriaMetrics | `v1.157.0` | GitHub release binary, Apache-2.0 | Metrics store with OTLP ingest |
+
+`better-auth` 1.7.29 peers `drizzle-orm` `^0.45.2` and `drizzle-kit` `>=0.31.4`, which these
+pins satisfy. `bun:sqlite` ships with Bun and adds no package.
+
+- **Setup and runtime.** Bun runs the console. VictoriaMetrics is one binary, started from a
+  local Compose file for development; it needs no other service.
+- **Risks.** TanStack Start, Better Auth and Drizzle move quickly and have large transitive
+  graphs; inspect the resolved lockfile, licenses and lifecycle scripts at M0, and review
+  advisories before approval. Running Start under Bun with `bun:sqlite` is unproven and is
+  the first M0 task. VictoriaMetrics does not check bearer tokens, so the ingest edge needs
+  `vmauth` (same project and license, a second binary) or the proxy.
+- **Alternatives.** Prometheus scraping, ClickHouse and SQLite-held metrics were weighed and
+  rejected in the [console decision](../decisions.md#hotkey-console--2026-11-30). Lucia,
+  Auth.js and hand-written auth would each take more work than Better Auth for two-factor
+  and invites.
+- **Not proposed here.** The charting library, the relay and updater OTLP exporters (the
+  OpenTelemetry crates approved for Glyphs, extended to them) and `vmauth`. Each gets its
+  own proposal with its milestone.
+- **Verification at adoption.** Clean install under the pinned Bun, `bun audit`, a
+  license check of the resolved graph, and the Start-on-Bun spike.

@@ -28,6 +28,7 @@ accepted direction; the roadmap tracks current status. Historical plans live in 
 - [Relay](services/relay.md) — optional Gmail change-notification relay.
 - [Glyphs](services/glyphs.md) — sender icon service, privacy and caching.
 - [Updater](services/updater.md) — release catalog and update contract.
+- [Console](services/console.md) — internal metrics and release console.
 
 ## Evidence and history
 

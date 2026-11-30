@@ -417,8 +417,8 @@ over OTLP/HTTP with protobuf, every 60 seconds and once at shutdown.
   exports recover. A change of status within failures adds no line. Lines never name the
   endpoint or token or repeat receiver text. The rejected count is not logged.
 
-Where metrics are stored, and alerts on them, are not chosen. Export is not enabled on the
-official instance.
+Metrics go to the VictoriaMetrics instance read by the [console](console.md#metrics); alerts
+are not chosen. Export is not enabled on the official instance.
 
 ### Recovery
 
