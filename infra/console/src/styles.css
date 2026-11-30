@@ -22,12 +22,3 @@
     transform: scale(1);
   }
 }
-
-@keyframes console-chart-rise {
-  from {
-    transform: scaleY(0);
-  }
-  to {
-    transform: scaleY(1);
-  }
-}

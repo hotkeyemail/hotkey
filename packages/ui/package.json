@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/components/index.ts",
     "./styles.css": "./src/styles/globals.css",
+    "./ascii-field": "./src/lib/ascii-field.ts",
     "./icons": "./src/icons/index.ts",
     "./globals.css": "./src/styles/globals.css",
     "./fonts.css": "./src/styles/fonts.css"

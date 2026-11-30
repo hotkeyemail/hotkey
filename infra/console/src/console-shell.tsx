@@ -1,5 +1,13 @@
 import {
   Button,
+  Dialog,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
   Input,
   Sidebar,
   SidebarContent,
@@ -10,11 +18,12 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@hotkey/ui";
-import { HomeIcon } from "@hotkey/ui/icons";
+import { ChevronDownIcon, HomeIcon, KeyIcon, UserRoundIcon } from "@hotkey/ui/icons";
 import { Link, useRouter } from "@tanstack/react-router";
 import { type FormEvent, type ReactNode, useState } from "react";
-import { Field, SignOutButton, submitAuth } from "./auth/auth-screen";
+import { Field, signOut, submitAuth } from "./auth/auth-screen";
 
+import { ConsoleBrand } from "./console-brand";
 import type { MetricsSnapshot } from "./metrics.server";
 
 import { serviceIcons, services } from "./service-mockups";
@@ -29,7 +38,9 @@ export function ConsoleShell({
   return (
     <div className="grid min-h-dvh bg-background text-foreground sm:grid-cols-[13rem_minmax(0,1fr)]">
       <Sidebar className="border-b border-sidebar-border bg-sidebar sm:border-r sm:border-b-0">
-        <SidebarHeader className="px-5 py-5 text-sm font-semibold">Hotkey Console</SidebarHeader>
+        <SidebarHeader className="px-5 py-5 text-sm">
+          <ConsoleBrand />
+        </SidebarHeader>
         <SidebarContent>
           <nav aria-label="Console">
             <SidebarGroup>
@@ -61,11 +72,8 @@ export function ConsoleShell({
             </SidebarGroup>
           </nav>
         </SidebarContent>
-        <SidebarFooter className="flex-row items-center justify-between">
-          <span className="px-2 text-xs text-muted-foreground">
-            {role === "admin" ? "Admin" : "Viewer"}
-          </span>
-          <SignOutButton />
+        <SidebarFooter className="border-t border-sidebar-border">
+          <AccountMenu role={role} />
         </SidebarFooter>
       </Sidebar>
       <main className="mx-auto w-full max-w-7xl p-5 motion-safe:animate-[console-enter_320ms_ease-out_both] sm:p-10 lg:p-16">
@@ -134,10 +142,6 @@ export function MetricsOverview({ metrics }: { metrics: MetricsSnapshot }) {
           </p>
         )}
       </section>
-      <details className="mt-8 max-w-sm border border-border p-4">
-        <summary className="cursor-pointer text-sm font-medium">Change password</summary>
-        <PasswordForm />
-      </details>
     </>
   );
 }
@@ -153,6 +157,73 @@ function Metric({ label, value, unit }: { label: string; value: number | null; u
         {unit && value !== null && <span className="text-xs text-muted-foreground"> {unit}</span>}
       </dd>
     </div>
+  );
+}
+
+function AccountMenu({ role }: { role: "admin" | "viewer" }) {
+  const [passwordOpen, setPasswordOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+  const [error, setError] = useState(false);
+
+  async function endSession(): Promise<void> {
+    setSigningOut(true);
+    setError(false);
+    try {
+      await signOut();
+    } catch {
+      setError(true);
+    } finally {
+      setSigningOut(false);
+    }
+  }
+
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            <Button variant="ghost" className="h-auto w-full justify-start gap-2 px-2 py-2" />
+          }
+          disabled={signingOut}
+        >
+          <span className="grid size-8 shrink-0 place-items-center border border-sidebar-border bg-sidebar-accent">
+            <UserRoundIcon aria-hidden="true" />
+          </span>
+          <span className="flex flex-1 flex-col items-start">
+            <span className="font-semibold">{signingOut ? "Signing out…" : "Account"}</span>
+            <span className="text-muted-foreground">
+              {role === "admin" ? "Administrator" : "Viewer"}
+            </span>
+          </span>
+          <ChevronDownIcon aria-hidden="true" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent side="top" className="min-w-40">
+          <DropdownMenuGroup>
+            <DropdownMenuLabel>Session</DropdownMenuLabel>
+            <DropdownMenuItem onClick={() => setPasswordOpen(true)}>
+              <KeyIcon aria-hidden="true" />
+              Change password
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem variant="destructive" onClick={endSession}>
+              Sign out
+            </DropdownMenuItem>
+          </DropdownMenuGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {error && (
+        <p role="alert" className="px-2 text-xs text-destructive">
+          Sign-out failed. Try again.
+        </p>
+      )}
+      {passwordOpen && (
+        <Dialog open={passwordOpen} title="Change password" onClose={() => setPasswordOpen(false)}>
+          <div className="max-w-sm p-4">
+            <PasswordForm />
+          </div>
+        </Dialog>
+      )}
+    </>
   );
 }
 
