@@ -9,3 +9,6 @@ service with validated catalogs, HTTPS polling and Tauri responses (see its
 
 `glyphs/` is the sender icon server. See its [README](glyphs/README.md) and the
 [design](../docs/services/glyphs.md).
+
+`console/` is the planned internal console for service metrics and updater promotion. See its
+[design](../docs/services/console.md); no code exists yet.
