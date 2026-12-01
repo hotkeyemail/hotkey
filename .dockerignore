@@ -4,10 +4,12 @@
 !.git/packed-refs
 .claude
 .t3
-.env
-.env.*
-!.env.example
 target
-node_modules
-.turbo
+**/node_modules
+**/.turbo
+**/.env
+**/.env.*
+!**/.env.example
 apps/desktop/dist
+infra/console/data
+infra/console/dist
