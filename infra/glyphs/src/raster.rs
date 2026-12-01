@@ -8,7 +8,7 @@ use image::codecs::png::PngEncoder;
 use image::imageops::{self, FilterType};
 use image::{ExtendedColorType, ImageEncoder, ImageFormat, ImageReader, Limits, Rgba, RgbaImage};
 
-use crate::{stock, svg};
+use crate::svg;
 
 /// Edge length of every icon the server returns.
 pub const OUTPUT_SIZE: u32 = 128;
@@ -77,8 +77,6 @@ pub enum RasterError {
     TooSmall,
     /// Nothing in the image is visible (it is fully transparent).
     Blank,
-    /// The stock icon of a website platform, which names the platform and not the sender.
-    PlatformDefault,
 }
 
 impl fmt::Display for RasterError {
@@ -89,7 +87,6 @@ impl fmt::Display for RasterError {
             Self::TooLarge => "image is larger than the pixel cap",
             Self::TooSmall => "image is below the quality floor",
             Self::Blank => "image has nothing visible in it",
-            Self::PlatformDefault => "image is a website platform's stock icon",
         })
     }
 }
@@ -555,11 +552,9 @@ pub fn normalize_site_icon(bytes: &[u8]) -> Result<Vec<u8>, RasterError> {
         }
         decoded
     };
-    let tile = compose_tile(&decoded).ok_or(RasterError::Blank)?;
-    if stock::is_platform_icon(&tile) {
-        return Err(RasterError::PlatformDefault);
-    }
-    encode_png(&tile)
+    compose_tile(&decoded)
+        .ok_or(RasterError::Blank)
+        .and_then(|tile| encode_png(&tile))
 }
 
 #[cfg(test)]
