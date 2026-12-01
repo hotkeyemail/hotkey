@@ -9,6 +9,7 @@ import {
   formatRange,
   formatUptime,
 } from "./helpers/format";
+import { stagger } from "./helpers/motion";
 
 const SEGMENT_CLASSES: Record<SegmentKind, string> = {
   up: "bg-success",
@@ -27,18 +28,18 @@ interface DayBarProps {
 export function DayBar({ monitorId, days, incidents, generatedAt }: DayBarProps) {
   return (
     <ul
-      className="flex h-12 gap-[3px]"
+      className="flex h-12 gap-px sm:gap-[3px]"
       aria-label={`Availability for the last ${days.length} days`}
     >
-      {days.map((day) => (
-        <li key={day.day} className="min-w-0 flex-1">
+      {days.map((day, index) => (
+        <li key={day.day} className="min-w-0 flex-1" style={stagger(index)}>
           <Tooltip>
             <TooltipTrigger
               render={
                 <button
                   type="button"
                   aria-label={`${formatDay(day.day)}: ${formatUptime(day.uptimePercent)}`}
-                  className="flex h-full w-full flex-col overflow-hidden focus-visible:outline-2 focus-visible:outline-ring"
+                  className="day-column flex h-full w-full flex-col overflow-hidden focus-visible:outline-2 focus-visible:outline-ring"
                 />
               }
             >

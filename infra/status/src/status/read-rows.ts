@@ -22,6 +22,7 @@ interface RollupSql {
   degraded: number;
   down: number;
   p50_ms: number | null;
+  p95_ms: number | null;
 }
 
 interface IncidentSql {
@@ -50,7 +51,7 @@ export async function readSnapshot(
   const [rollups, states, incidents, runs] = await Promise.all([
     database.all<RollupSql>(
       `SELECT monitor_id, bucket_start, SUM(up) AS up, SUM(degraded) AS degraded,
-              SUM(down) AS down, CAST(AVG(p50_ms) AS INTEGER) AS p50_ms
+              SUM(down) AS down, CAST(AVG(p50_ms) AS INTEGER) AS p50_ms, CAST(AVG(p95_ms) AS INTEGER) AS p95_ms
        FROM rollups WHERE bucket_start >= ? GROUP BY monitor_id, bucket_start`,
       [since],
     ),
@@ -79,6 +80,7 @@ export async function readSnapshot(
         degraded: row.degraded,
         down: row.down,
         p50Ms: row.p50_ms,
+        p95Ms: row.p95_ms,
       }),
     ),
     states: states.map((row) => ({ monitorId: row.monitor_id, state: row.state })),

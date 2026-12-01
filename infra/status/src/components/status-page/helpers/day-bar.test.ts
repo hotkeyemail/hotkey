@@ -10,7 +10,6 @@ function day(up: number, degraded: number, down: number): DaySummary {
     down,
     status: "up",
     uptimePercent: null,
-    medianMs: null,
   };
 }
 

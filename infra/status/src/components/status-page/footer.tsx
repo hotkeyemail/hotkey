@@ -1,5 +1,6 @@
 import { ArrowUpRightIcon, ClockIcon } from "@hotkey/ui/icons";
 import type { Theme } from "../../theme/theme";
+import { CONTAINER } from "./helpers/layout";
 import { ThemeToggle } from "./theme-toggle";
 
 const LINKS = [
@@ -9,8 +10,10 @@ const LINKS = [
 
 export function Footer({ theme }: { theme: Theme | null }) {
   return (
-    <footer className="mt-12 border-t border-border">
-      <div className="mx-auto flex max-w-4xl items-center justify-between gap-4 px-4 py-4 text-sm text-muted-foreground">
+    <footer className="border-t border-border">
+      <div
+        className={`${CONTAINER} flex h-16 items-center justify-between gap-4 text-sm text-muted-foreground`}
+      >
         <nav aria-label="Hotkey" className="flex items-center gap-5">
           {LINKS.map((link) => (
             <a

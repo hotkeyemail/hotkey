@@ -1,4 +1,5 @@
 import { Collapsible, CollapsibleContent, CollapsibleTrigger, Status } from "@hotkey/ui";
+import { ChevronDownIcon } from "@hotkey/ui/icons";
 import type { IncidentSnapshot, MonitorSnapshot } from "../../status/types";
 import { HEALTH_LABELS } from "./helpers/labels";
 import { MonitorCard } from "./monitor-card";
@@ -23,10 +24,14 @@ export function MonitorGroup({
         : "unknown";
   return (
     <Collapsible defaultOpen className="space-y-3">
-      <CollapsibleTrigger className="flex w-full items-center gap-2 text-left text-base font-semibold">
+      <CollapsibleTrigger className="group flex w-full items-center gap-2 text-left text-base font-semibold">
         <Status variant={HEALTH_LABELS[worst].tone} size="lg" />
         {name}
         <span className="text-sm font-normal text-muted-foreground">{monitors.length}</span>
+        <ChevronDownIcon
+          aria-hidden="true"
+          className="chevron ml-auto size-5 text-muted-foreground"
+        />
       </CollapsibleTrigger>
       <CollapsibleContent className="space-y-3">
         {monitors.map((monitor) => (

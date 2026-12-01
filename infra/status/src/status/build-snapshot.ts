@@ -4,6 +4,8 @@ import type { Declarations } from "./reports";
 import type {
   DaySummary,
   IncidentSnapshot,
+  LatencySummary,
+  LatencyWindow,
   MaintenanceSnapshot,
   MonitorHealth,
   MonitorSnapshot,
@@ -17,6 +19,13 @@ export const STALE_AFTER_SECONDS = 300;
 export const DOWN_DAY_SHARE = 0.01;
 const SECONDS_PER_DAY = 24 * SECONDS_PER_HOUR;
 
+const LATENCY_WINDOWS: readonly { window: LatencyWindow; seconds: number }[] = [
+  { window: "24h", seconds: SECONDS_PER_DAY },
+  { window: "7d", seconds: 7 * SECONDS_PER_DAY },
+  { window: "30d", seconds: 30 * SECONDS_PER_DAY },
+  { window: "90d", seconds: 90 * SECONDS_PER_DAY },
+];
+
 export interface RollupRow {
   monitorId: string;
   bucketStart: number;
@@ -24,6 +33,7 @@ export interface RollupRow {
   degraded: number;
   down: number;
   p50Ms: number | null;
+  p95Ms: number | null;
 }
 
 export interface StateRow {
@@ -100,10 +110,8 @@ function summarizeMonitor(
   monitor: Monitor,
   states: ReadonlyMap<string, Outcome>,
 ): MonitorSnapshot {
-  const days = summarizeDays(
-    input.rollups.filter((row) => row.monitorId === monitor.id),
-    input.now,
-  );
+  const rows = input.rollups.filter((row) => row.monitorId === monitor.id);
+  const days = summarizeDays(rows, input.now);
   return {
     id: monitor.id,
     icon: monitor.icon,
@@ -111,6 +119,7 @@ function summarizeMonitor(
     group: monitor.group,
     health: healthOf(monitor, states.get(monitor.id)),
     uptimePercent: uptimeOf(days),
+    latency: LATENCY_WINDOWS.map((entry) => summarizeLatency(rows, input.now, entry)),
     days,
   };
 }
@@ -139,17 +148,10 @@ function summarizeDay(start: number, rows: readonly RollupRow[]): DaySummary {
   let up = 0;
   let degraded = 0;
   let down = 0;
-  let weighted = 0;
-  let answered = 0;
   for (const row of rows) {
     up += row.up;
     degraded += row.degraded;
     down += row.down;
-    if (row.p50Ms !== null) {
-      const count = row.up + row.degraded;
-      weighted += row.p50Ms * count;
-      answered += count;
-    }
   }
   const total = up + degraded + down;
   return {
@@ -159,7 +161,30 @@ function summarizeDay(start: number, rows: readonly RollupRow[]): DaySummary {
     down,
     status: dayStatus(up, degraded, down),
     uptimePercent: total === 0 ? null : ((up + degraded) / total) * 100,
-    medianMs: answered === 0 ? null : Math.round(weighted / answered),
+  };
+}
+
+function summarizeLatency(
+  rows: readonly RollupRow[],
+  now: number,
+  entry: (typeof LATENCY_WINDOWS)[number],
+): LatencySummary {
+  const since = now - entry.seconds;
+  let p50 = 0;
+  let p95 = 0;
+  let weight = 0;
+  for (const row of rows) {
+    const answered = row.up + row.degraded;
+    if (row.bucketStart >= since && answered > 0 && row.p50Ms !== null && row.p95Ms !== null) {
+      p50 += row.p50Ms * answered;
+      p95 += row.p95Ms * answered;
+      weight += answered;
+    }
+  }
+  return {
+    window: entry.window,
+    p50Ms: weight === 0 ? null : Math.round(p50 / weight),
+    p95Ms: weight === 0 ? null : Math.round(p95 / weight),
   };
 }
 

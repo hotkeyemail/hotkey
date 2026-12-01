@@ -22,5 +22,5 @@ export const Route = createFileRoute("/incidents/$id")({
 });
 
 function Incident() {
-  return <IncidentPage detail={Route.useLoaderData()} />;
+  return <IncidentPage detail={Route.useLoaderData()} theme={Route.useRouteContext().theme} />;
 }

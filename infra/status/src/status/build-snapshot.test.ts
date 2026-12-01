@@ -41,7 +41,15 @@ describe("buildSnapshot", () => {
     const snapshot = buildSnapshot(
       input({
         rollups: [
-          { monitorId: "site", bucketStart: today, up: 58, degraded: 1, down: 1, p50Ms: 100 },
+          {
+            monitorId: "site",
+            bucketStart: today,
+            up: 58,
+            degraded: 1,
+            down: 1,
+            p50Ms: 100,
+            p95Ms: 100,
+          },
           {
             monitorId: "site",
             bucketStart: today + 3_600,
@@ -50,16 +58,83 @@ describe("buildSnapshot", () => {
             down: 0,
             p50Ms: 200,
           },
-          { monitorId: "site", bucketStart: today - DAY, up: 60, degraded: 0, down: 0, p50Ms: 50 },
+          {
+            monitorId: "site",
+            bucketStart: today - DAY,
+            up: 60,
+            degraded: 0,
+            down: 0,
+            p50Ms: 50,
+            p95Ms: 50,
+          },
         ],
       }),
     );
     const days = snapshot.monitors[0]?.days ?? [];
     const latest = days.at(-1);
-    expect(latest).toMatchObject({ up: 118, degraded: 1, down: 1, medianMs: 150 });
+    expect(latest).toMatchObject({ up: 118, degraded: 1, down: 1 });
     expect(latest?.uptimePercent).toBeCloseTo((119 / 120) * 100);
     expect(days.at(-2)).toMatchObject({ status: "up", uptimePercent: 100 });
     expect(snapshot.monitors[0]?.uptimePercent).toBeCloseTo((179 / 180) * 100);
+  });
+
+  test("latency windows average hourly percentiles weighted by answered checks", () => {
+    const today = 8_640_000;
+    const [monitor] = buildSnapshot(
+      input({
+        rollups: [
+          {
+            monitorId: "site",
+            bucketStart: today,
+            up: 30,
+            degraded: 0,
+            down: 0,
+            p50Ms: 100,
+            p95Ms: 200,
+          },
+          {
+            monitorId: "site",
+            bucketStart: today + 3_600,
+            up: 90,
+            degraded: 0,
+            down: 0,
+            p50Ms: 200,
+            p95Ms: 400,
+          },
+          {
+            monitorId: "site",
+            bucketStart: today - 3 * DAY,
+            up: 60,
+            degraded: 0,
+            down: 0,
+            p50Ms: 400,
+            p95Ms: 800,
+          },
+          {
+            monitorId: "site",
+            bucketStart: today + 7_200,
+            up: 0,
+            degraded: 0,
+            down: 60,
+            p50Ms: null,
+            p95Ms: null,
+          },
+        ],
+      }),
+    ).monitors;
+    expect(monitor?.latency).toEqual([
+      { window: "24h", p50Ms: 175, p95Ms: 350 },
+      { window: "7d", p50Ms: 250, p95Ms: 500 },
+      { window: "30d", p50Ms: 250, p95Ms: 500 },
+      { window: "90d", p50Ms: 250, p95Ms: 500 },
+    ]);
+  });
+
+  test("a monitor without answered checks has no latency", () => {
+    const [monitor] = buildSnapshot(input()).monitors;
+    expect(monitor?.latency.every((entry) => entry.p50Ms === null && entry.p95Ms === null)).toBe(
+      true,
+    );
   });
 
   test("a day with a small share of failures is degraded and a large share is down", () => {
@@ -67,7 +142,15 @@ describe("buildSnapshot", () => {
     const [monitor] = buildSnapshot(
       input({
         rollups: [
-          { monitorId: "site", bucketStart: today, up: 1_439, degraded: 0, down: 1, p50Ms: 1 },
+          {
+            monitorId: "site",
+            bucketStart: today,
+            up: 1_439,
+            degraded: 0,
+            down: 1,
+            p50Ms: 1,
+            p95Ms: 1,
+          },
           {
             monitorId: "site",
             bucketStart: today - DAY,

@@ -12,8 +12,10 @@ export function StatusBanner({
 }) {
   const label = OVERALL_LABELS[overall];
   return (
-    <Card data-slot="status-banner" role="status" className="flex items-center gap-4 p-6">
-      <Status variant={label.tone} size="lg" className="size-4" />
+    <Card data-slot="status-banner" role="status" className="flex items-center gap-4 p-4 sm:p-6">
+      <span className={overall === "operational" ? "pulse-ring rounded-full" : "rounded-full"}>
+        <Status variant={label.tone} size="lg" className="size-4" />
+      </span>
       <div>
         <h2 className="text-xl font-semibold">{label.title}</h2>
         {lastCheckAt === null ? null : (

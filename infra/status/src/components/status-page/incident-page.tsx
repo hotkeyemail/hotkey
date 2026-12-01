@@ -1,18 +1,28 @@
 import { Card } from "@hotkey/ui";
+import { ChevronLeftIcon } from "@hotkey/ui/icons";
 import { Link } from "@tanstack/react-router";
 import type { IncidentDetail } from "../../status/types";
+import type { Theme } from "../../theme/theme";
 import { ReportTimeline } from "./event-feed";
 import { formatDuration, formatInstant } from "./helpers/format";
+import { stagger } from "./helpers/motion";
+import { PageShell } from "./page-shell";
 
-export function IncidentPage({ detail }: { detail: IncidentDetail }) {
+export function IncidentPage({ detail, theme }: { detail: IncidentDetail; theme: Theme | null }) {
   const { incident, reports } = detail;
   return (
-    <main className="mx-auto max-w-4xl space-y-6 px-4 py-10">
-      <Link to="/" className="text-sm text-muted-foreground underline-offset-4 hover:underline">
+    <PageShell theme={theme}>
+      <Link
+        to="/"
+        className="enter inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+      >
+        <ChevronLeftIcon aria-hidden="true" className="size-4" />
         All services
       </Link>
-      <h1 className="text-2xl font-semibold">{incident.monitorName} was unavailable</h1>
-      <Card className="space-y-1 text-base">
+      <h1 className="enter -mt-4 text-2xl font-semibold" style={stagger(1)}>
+        {incident.monitorName} was unavailable
+      </h1>
+      <Card className="enter space-y-1 text-base" style={stagger(2)}>
         <p>Started {formatInstant(incident.openedAt)}</p>
         <p>
           {incident.closedAt === null
@@ -21,6 +31,6 @@ export function IncidentPage({ detail }: { detail: IncidentDetail }) {
         </p>
       </Card>
       {reports.length > 0 ? <ReportTimeline reports={reports} /> : null}
-    </main>
+    </PageShell>
   );
 }

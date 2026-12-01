@@ -9,7 +9,14 @@ export interface DaySummary {
   down: number;
   status: DayStatus;
   uptimePercent: number | null;
-  medianMs: number | null;
+}
+
+export type LatencyWindow = "24h" | "7d" | "30d" | "90d";
+
+export interface LatencySummary {
+  window: LatencyWindow;
+  p50Ms: number | null;
+  p95Ms: number | null;
 }
 
 export type MonitorHealth = Outcome | "unknown" | "planned";
@@ -21,6 +28,7 @@ export interface MonitorSnapshot {
   group: string;
   health: MonitorHealth;
   uptimePercent: number | null;
+  latency: LatencySummary[];
   days: DaySummary[];
 }
 
