@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE mailboxes SET name = ?, provider_ref = ? WHERE mailbox_id = ? AND role IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "edbd040a15c6697e68e5165b239c4abc56b981995553b190a6bf30a97b3a32f7"
+}

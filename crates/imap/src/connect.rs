@@ -4,14 +4,14 @@ use async_imap::{
     Client, Session,
     imap_proto::{Capability, Response, Status},
 };
-use hotkey_engine::provider::RemoteMailbox;
+use hotkey_engine::provider::{ApplyResult, FolderRelocation, RemoteMailbox, RemoteOperation};
 use tokio::{io::AsyncWriteExt, net::TcpStream, time::timeout};
 use tokio_native_tls::{TlsConnector, TlsStream, native_tls};
 
 use crate::{
     ImapError, MailboxSnapshot,
     fetch::{self, FetchedHead, FetchedMessage, MailboxCounts, Summary},
-    folders, snapshot,
+    folders, snapshot, write,
 };
 
 const SETUP_TIMEOUT: Duration = Duration::from_secs(30);
@@ -149,6 +149,54 @@ impl Connection {
         uids: &[NonZeroU32],
     ) -> Result<Vec<(NonZeroU32, bool)>, ImapError> {
         fetch::flags(&mut self.session, mailbox, uid_validity, uids).await
+    }
+
+    pub async fn apply(&mut self, operation: &RemoteOperation) -> Result<ApplyResult, ImapError> {
+        write::apply(&mut self.session, operation).await
+    }
+
+    pub async fn create_folder(&mut self, name: &str) -> Result<RemoteMailbox, ImapError> {
+        write::create_mailbox(&mut self.session, name).await
+    }
+
+    pub async fn subscribe_mailbox(&mut self, reference: &str) -> Result<(), ImapError> {
+        write::subscribe_mailbox(&mut self.session, reference).await
+    }
+
+    pub async fn mailbox_exists(&mut self, reference: &str) -> Result<bool, ImapError> {
+        write::mailbox_exists(&mut self.session, reference).await
+    }
+
+    pub async fn mailbox_has_children(&mut self, reference: &str) -> Result<bool, ImapError> {
+        write::mailbox_has_children(&mut self.session, reference).await
+    }
+
+    pub async fn rename_folder(
+        &mut self,
+        reference: &str,
+        name: &str,
+    ) -> Result<RemoteMailbox, ImapError> {
+        write::rename_mailbox(&mut self.session, reference, name).await
+    }
+
+    pub async fn rename_mailbox_raw(&mut self, from: &str, to: &str) -> Result<(), ImapError> {
+        write::rename_raw(&mut self.session, from, to).await
+    }
+
+    pub async fn deselect(&mut self) -> Result<(), ImapError> {
+        write::deselect(&mut self.session).await
+    }
+
+    pub async fn delete_mailbox(&mut self, reference: &str) -> Result<(), ImapError> {
+        write::delete_mailbox(&mut self.session, reference).await
+    }
+
+    pub async fn move_folder_contents(
+        &mut self,
+        folder: &str,
+        destination: &str,
+    ) -> Result<Vec<FolderRelocation>, ImapError> {
+        write::move_folder_contents(&mut self.session, folder, destination).await
     }
 
     pub async fn close(mut self) -> Result<(), ImapError> {

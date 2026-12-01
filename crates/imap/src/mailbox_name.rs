@@ -4,6 +4,49 @@ pub(crate) fn display_name(wire_name: &str) -> String {
     decode(wire_name).unwrap_or_else(|| wire_name.to_owned())
 }
 
+pub(crate) fn wire_name(name: &str) -> String {
+    let mut wire = String::with_capacity(name.len());
+    let mut run = Vec::new();
+    for character in name.chars() {
+        if ('\u{20}'..='\u{7e}').contains(&character) {
+            flush(&mut run, &mut wire);
+            if character == '&' {
+                wire.push_str("&-");
+            } else {
+                wire.push(character);
+            }
+        } else {
+            let mut units = [0_u16; 2];
+            for unit in character.encode_utf16(&mut units) {
+                run.extend_from_slice(&unit.to_be_bytes());
+            }
+        }
+    }
+    flush(&mut run, &mut wire);
+    wire
+}
+
+fn flush(run: &mut Vec<u8>, wire: &mut String) {
+    if run.is_empty() {
+        return;
+    }
+    wire.push('&');
+    let mut buffer = 0_u32;
+    let mut bits = 0_u32;
+    for byte in run.drain(..) {
+        buffer = (buffer << 8) | u32::from(byte);
+        bits += 8;
+        while bits >= 6 {
+            bits -= 6;
+            wire.push(ALPHABET[((buffer >> bits) & 0x3F) as usize] as char);
+        }
+    }
+    if bits > 0 {
+        wire.push(ALPHABET[((buffer << (6 - bits)) & 0x3F) as usize] as char);
+    }
+    wire.push('-');
+}
+
 fn decode(wire_name: &str) -> Option<String> {
     let mut decoded = String::with_capacity(wire_name.len());
     let mut rest = wire_name;
@@ -42,7 +85,7 @@ fn decode_run(encoded: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::display_name;
+    use super::{display_name, wire_name};
 
     #[test]
     fn decodes_modified_utf7_names() {
@@ -56,6 +99,29 @@ mod tests {
     fn keeps_plain_and_malformed_names_as_sent() {
         for name in ["INBOX", "Entwürfe", "broken&APw", "bad&!!-", "short&A-"] {
             assert_eq!(display_name(name), name);
+        }
+    }
+
+    #[test]
+    fn encodes_names_for_the_server() {
+        assert_eq!(wire_name("INBOX"), "INBOX");
+        assert_eq!(wire_name("R&D"), "R&-D");
+        assert_eq!(wire_name("Entwürfe"), "Entw&APw-rfe");
+        assert_eq!(wire_name("台北/日本語"), "&U,BTFw-/&ZeVnLIqe-");
+        assert_eq!(wire_name("😀"), "&2D3eAA-");
+    }
+
+    #[test]
+    fn round_trips_wire_names() {
+        for name in [
+            "Archive",
+            "Receipts/2026",
+            "R&D",
+            "Entwürfe",
+            "台北/日本語",
+            "😀",
+        ] {
+            assert_eq!(display_name(&wire_name(name)), name);
         }
     }
 }

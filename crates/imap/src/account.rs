@@ -5,14 +5,15 @@ use std::{
 };
 
 use hotkey_engine::{
-    Capabilities,
+    Capabilities, MailboxKind, Role,
     provider::{
-        Changes, ListedPage, MailProvider, ProviderError, ProviderFuture, RemoteFull, RemoteHead,
-        RemoteMailbox, RemoteMailboxCounts, RemoteState,
+        ApplyResult, Changes, FolderDeletion, ListedPage, MailProvider, ProviderError,
+        ProviderFuture, RemoteFull, RemoteHead, RemoteMailbox, RemoteMailboxCounts,
+        RemoteOperation, RemoteState,
     },
 };
 
-use crate::{Connection, Credentials, ImapError, ServerSettings, Summary};
+use crate::{Connection, Credentials, ImapError, ServerSettings, Summary, mailbox_name};
 
 const PAGE_PREFIX: &str = "before:";
 const RECORDS_PER_SCOPE: usize = 2;
@@ -21,6 +22,7 @@ pub struct ImapAccount {
     server: ServerSettings,
     credentials: Credentials,
     cursors: Mutex<CursorRecords>,
+    pending_creations: Mutex<BTreeSet<String>>,
 }
 
 #[derive(Default)]
@@ -106,7 +108,29 @@ impl ImapAccount {
             server,
             credentials,
             cursors: Mutex::new(CursorRecords::new()),
+            pending_creations: Mutex::new(BTreeSet::new()),
         }
+    }
+
+    fn creation_pending(&self, wire: &str) -> bool {
+        self.pending_creations
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .contains(wire)
+    }
+
+    fn remember_creation(&self, wire: &str) {
+        self.pending_creations
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(wire.to_owned());
+    }
+
+    fn forget_creation(&self, wire: &str) {
+        self.pending_creations
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(wire);
     }
 
     async fn connect(&self) -> Result<Connection, ProviderError> {
@@ -157,9 +181,165 @@ impl MailProvider for ImapAccount {
     fn capabilities(&self) -> Capabilities {
         Capabilities {
             read_inbox: true,
-            organize: false,
+            organize: true,
             multi_membership: false,
         }
+    }
+
+    fn supports_organizing_push(&self) -> bool {
+        true
+    }
+
+    fn apply<'a>(&'a self, operation: &'a RemoteOperation) -> ProviderFuture<'a, ApplyResult> {
+        Box::pin(async move {
+            if operation.locations.is_empty() {
+                return Ok(ApplyResult::Obsolete);
+            }
+            let mut connection = self.connect().await?;
+            let result = connection.apply(operation).await.map_err(retry_stale);
+            let _ = connection.close().await;
+            result
+        })
+    }
+
+    fn supports_folder_management(&self) -> bool {
+        true
+    }
+
+    fn create_folder<'a>(&'a self, name: &'a str) -> ProviderFuture<'a, RemoteMailbox> {
+        Box::pin(async move {
+            let wire = mailbox_name::wire_name(name);
+            let mailbox = || RemoteMailbox {
+                reference: wire.clone(),
+                name: name.to_owned(),
+                role: None,
+                kind: MailboxKind::Label,
+                color: None,
+            };
+            let mut connection = self.connect().await?;
+            let created = if self.creation_pending(&wire)
+                && connection
+                    .mailbox_exists(&wire)
+                    .await
+                    .map_err(provider_error)?
+            {
+                connection
+                    .subscribe_mailbox(&wire)
+                    .await
+                    .map_err(provider_error)?;
+                self.forget_creation(&wire);
+                mailbox()
+            } else {
+                self.forget_creation(&wire);
+                let created = connection
+                    .create_folder(name)
+                    .await
+                    .map_err(provider_error)?;
+                self.remember_creation(&wire);
+                connection
+                    .subscribe_mailbox(&wire)
+                    .await
+                    .map_err(provider_error)?;
+                self.forget_creation(&wire);
+                created
+            };
+            let _ = connection.close().await;
+            Ok(created)
+        })
+    }
+
+    fn rename_folder<'a>(
+        &'a self,
+        reference: &'a str,
+        name: &'a str,
+    ) -> ProviderFuture<'a, RemoteMailbox> {
+        Box::pin(async move {
+            let mut connection = self.connect().await?;
+            let renamed = connection
+                .rename_folder(reference, name)
+                .await
+                .map_err(provider_error)?;
+            let _ = connection.close().await;
+            Ok(renamed)
+        })
+    }
+
+    fn drain_folder<'a>(
+        &'a self,
+        reference: &'a str,
+    ) -> ProviderFuture<'a, Vec<hotkey_engine::provider::FolderRelocation>> {
+        Box::pin(async move {
+            let mut connection = self.connect().await?;
+            let drained = async {
+                if !connection
+                    .mailbox_exists(reference)
+                    .await
+                    .map_err(provider_error)?
+                {
+                    return Ok(Vec::new());
+                }
+                let archive = archive_reference(&mut connection).await?;
+                connection
+                    .move_folder_contents(reference, &archive)
+                    .await
+                    .map_err(provider_error)
+            }
+            .await;
+            let _ = connection.close().await;
+            drained
+        })
+    }
+
+    fn delete_folder<'a>(&'a self, reference: &'a str) -> ProviderFuture<'a, FolderDeletion> {
+        Box::pin(async move {
+            let mut connection = self.connect().await?;
+            let deleted = async {
+                // Deleting under the live name could remove mail that arrives
+                // between the last drain and DELETE, so the folder is renamed
+                // away first; later deliveries to the live name do not reach
+                // the mailbox being deleted.
+                if !connection
+                    .mailbox_exists(reference)
+                    .await
+                    .map_err(provider_error)?
+                {
+                    return Ok(FolderDeletion::default());
+                }
+                // The raw rename would also rename inferiors, which this
+                // adapter does not track, so a parent is refused.
+                if connection
+                    .mailbox_has_children(reference)
+                    .await
+                    .map_err(provider_error)?
+                {
+                    return Err(provider_error(ImapError::WriteRefused));
+                }
+                let tombstone = format!("{reference}{DELETING_SUFFIX}");
+                connection
+                    .rename_mailbox_raw(reference, &tombstone)
+                    .await
+                    .map_err(provider_error)?;
+                let archive = archive_reference(&mut connection).await?;
+                let mut relocated = connection
+                    .move_folder_contents(&tombstone, &archive)
+                    .await
+                    .map_err(provider_error)?;
+                // The store records these copies under the live name; the raw
+                // rename kept each UID and UIDVALIDITY.
+                for moved in &mut relocated {
+                    moved.previous.scope = reference.to_owned();
+                }
+                connection.deselect().await.map_err(provider_error)?;
+                connection
+                    .delete_mailbox(&tombstone)
+                    .await
+                    .map_err(provider_error)?;
+                Ok(FolderDeletion { relocated })
+            }
+            .await;
+            let _ = connection.close().await;
+            deleted
+        })
     }
 
     fn mailboxes(&self) -> ProviderFuture<'_, Vec<RemoteMailbox>> {
@@ -197,7 +377,7 @@ impl MailProvider for ImapAccount {
                     &snapshot.uids_newest_first,
                 )
                 .await
-                .map_err(snapshot_error)?;
+                .map_err(retry_stale)?;
             let _ = connection.close().await;
             Ok(self.remember(
                 scope,
@@ -509,6 +689,19 @@ fn removed_references(
         .collect()
 }
 
+const DELETING_SUFFIX: &str = " (deleting)";
+
+async fn archive_reference(connection: &mut Connection) -> Result<String, ProviderError> {
+    connection
+        .mailboxes()
+        .await
+        .map_err(provider_error)?
+        .into_iter()
+        .find(|mailbox| mailbox.role == Some(Role::Archive))
+        .map(|mailbox| mailbox.reference)
+        .ok_or(ProviderError::Failed)
+}
+
 fn provider_error(error: ImapError) -> ProviderError {
     match error {
         ImapError::AuthenticationRejected | ImapError::LoginDisabled => {
@@ -517,6 +710,8 @@ fn provider_error(error: ImapError) -> ProviderError {
         ImapError::UntrustedConnection
         | ImapError::StartTlsUnavailable
         | ImapError::StaleGeneration
+        | ImapError::WriteRefused
+        | ImapError::WriteUnsupported
         | ImapError::Protocol => ProviderError::Failed,
         ImapError::Unreachable
         | ImapError::TimedOut
@@ -525,7 +720,7 @@ fn provider_error(error: ImapError) -> ProviderError {
     }
 }
 
-fn snapshot_error(error: ImapError) -> ProviderError {
+fn retry_stale(error: ImapError) -> ProviderError {
     match error {
         ImapError::StaleGeneration => ProviderError::Temporary,
         other => provider_error(other),

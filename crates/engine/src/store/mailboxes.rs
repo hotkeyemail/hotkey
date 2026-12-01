@@ -233,17 +233,49 @@ impl AccountStore {
         &self,
         mailbox: MailboxId,
         name: &str,
+        reference: &str,
     ) -> Result<(), StoreError> {
         let mailbox_id = i64::from(mailbox.0);
         let mut guard = self.writer.lock().await;
-        let writer = open_writer(&mut guard)?;
-        sqlx::query!(
-            "UPDATE mailboxes SET name = ? WHERE mailbox_id = ? AND role IS NULL",
-            name,
+        let mut transaction = open_writer(&mut guard)?.begin().await?;
+        let previous = sqlx::query_scalar!(
+            "SELECT provider_ref FROM mailboxes WHERE mailbox_id = ? AND role IS NULL",
             mailbox_id
         )
-        .execute(writer)
+        .fetch_optional(&mut *transaction)
+        .await?
+        .flatten();
+        sqlx::query!(
+            "UPDATE mailboxes SET name = ?, provider_ref = ? WHERE mailbox_id = ? AND role IS NULL",
+            name,
+            reference,
+            mailbox_id
+        )
+        .execute(&mut *transaction)
         .await?;
+        if let Some(previous) = previous
+            && previous != reference
+        {
+            // Pending deletion receipts are looked up by the scope they were
+            // recorded under, so they move with the folder.
+            sqlx::query(
+                "UPDATE folder_relocations SET previous_scope = ?
+                 WHERE mailbox_id = ? AND previous_scope = ?",
+            )
+            .bind(reference)
+            .bind(mailbox_id)
+            .bind(previous.as_str())
+            .execute(&mut *transaction)
+            .await?;
+            sqlx::query!(
+                "UPDATE message_locations SET scope = ? WHERE scope = ?",
+                reference,
+                previous
+            )
+            .execute(&mut *transaction)
+            .await?;
+        }
+        transaction.commit().await?;
         drop(guard);
         self.notify_change();
         Ok(())
@@ -286,6 +318,46 @@ impl AccountStore {
         keep_in: Option<MailboxId>,
     ) -> Result<(), StoreError> {
         self.delete_folder_relocated(mailbox, keep_in, &[]).await
+    }
+
+    /// Records where a folder deletion moved mail, before the folder is removed.
+    ///
+    /// A later [`Self::delete_folder_relocated`] applies these receipts; a deletion that
+    /// fails after the moves still leaves them stored for the retry.
+    pub(crate) async fn record_folder_relocations(
+        &self,
+        mailbox: MailboxId,
+        relocated: &[crate::provider::FolderRelocation],
+    ) -> Result<(), StoreError> {
+        // A moved copy always has somewhere it went.
+        if relocated.iter().any(|moved| moved.locations.is_empty()) {
+            return Err(StoreError::Corrupt);
+        }
+        if relocated.is_empty() {
+            return Ok(());
+        }
+        let mailbox_id = i64::from(mailbox.0);
+        let mut guard = self.writer.lock().await;
+        let mut receipt = open_writer(&mut guard)?.begin().await?;
+        for moved in relocated {
+            for location in &moved.locations {
+                sqlx::query(
+                    "INSERT OR IGNORE INTO folder_relocations
+                     (mailbox_id, previous_scope, previous_reference, scope, reference)
+                     VALUES (?, ?, ?, ?, ?)",
+                )
+                .bind(mailbox_id)
+                .bind(&moved.previous.scope)
+                .bind(&moved.previous.reference)
+                .bind(&location.scope)
+                .bind(&location.reference)
+                .execute(&mut *receipt)
+                .await?;
+            }
+        }
+        receipt.commit().await?;
+        drop(guard);
+        Ok(())
     }
 
     /// Removes a folder after the provider moved its mail, replacing each moved server copy

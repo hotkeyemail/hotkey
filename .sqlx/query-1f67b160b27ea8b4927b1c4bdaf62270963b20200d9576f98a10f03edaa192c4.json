@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE message_locations SET scope = ? WHERE scope = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "1f67b160b27ea8b4927b1c4bdaf62270963b20200d9576f98a10f03edaa192c4"
+}

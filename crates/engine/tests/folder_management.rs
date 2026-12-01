@@ -149,6 +149,48 @@ async fn renaming_changes_the_name_everywhere_but_not_the_mailbox() -> TestResul
 }
 
 #[tokio::test]
+async fn renaming_a_folder_rewrites_where_its_messages_live() -> TestResult {
+    let (test, provider, target) = connected(Shape::Folders, true).await?;
+    let engine = &test.engine;
+    let created = engine.create_folder(ACCOUNT, "Bills").await?;
+    let moved = engine
+        .execute(Command {
+            target,
+            change: Change::MoveToMailbox(created),
+        })
+        .await?;
+    assert!(matches!(moved, Outcome::Recorded { .. }));
+    provider.enable_push();
+    engine
+        .synchronize_once(ACCOUNT, &provider, SyncSettings::default())
+        .await?;
+
+    provider.change_references_on_rename();
+    engine.rename_folder(ACCOUNT, created, "Invoices").await?;
+    let unread = engine
+        .execute(Command {
+            target,
+            change: Change::SetUnread(false),
+        })
+        .await?;
+    assert!(matches!(unread, Outcome::Recorded { .. }));
+    engine
+        .synchronize_once(ACCOUNT, &provider, SyncSettings::default())
+        .await?;
+
+    let scopes = provider
+        .applied_scopes()
+        .pop()
+        .expect("the queued change was applied");
+    assert!(
+        scopes.contains(&"Label_1:Invoices".to_owned()),
+        "{scopes:?}"
+    );
+    assert!(!scopes.contains(&"Label_1".to_owned()), "{scopes:?}");
+    Ok(())
+}
+
+#[tokio::test]
 async fn deleting_a_label_keeps_its_messages() -> TestResult {
     let (test, provider, target) = connected(Shape::Labels, true).await?;
     let engine = &test.engine;

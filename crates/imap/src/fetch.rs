@@ -15,7 +15,7 @@ use crate::{ImapError, internal_date};
 const SUMMARY_QUERY: &str = "(UID FLAGS INTERNALDATE)";
 const HEAD_QUERY: &str = "(UID FLAGS INTERNALDATE BODY.PEEK[HEADER.FIELDS (FROM TO CC DATE SUBJECT MESSAGE-ID REFERENCES IN-REPLY-TO)])";
 const MESSAGE_QUERY: &str = "(UID FLAGS INTERNALDATE BODY.PEEK[])";
-const UID_COMMAND_CHUNK: usize = 512;
+pub(crate) const UID_COMMAND_CHUNK: usize = 512;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Summary {

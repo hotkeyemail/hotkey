@@ -49,7 +49,22 @@ outside the adapter. Credentials stay with desktop Rust and the OS credential st
   added with notifications and the request budget in a later slice.
 - **Moves and deletes.** `MOVE` when advertised, else `UID COPY`, `STORE \Deleted` and
   `UID EXPUNGE`. With neither `MOVE` nor `UIDPLUS`, moving and deleting report
-  unsupported. A bare `EXPUNGE` is never issued.
+  unsupported, and the copy path refuses before copying anything. A bare `EXPUNGE` is
+  never issued. The moved copy's new location comes from the server's `COPYUID`
+  mapping, never from a `Message-ID` search: a header match cannot prove which message
+  moved, and a source is only expunged after the server confirms the copy. A retried
+  move whose earlier reply was lost therefore copies again rather than risking the
+  wrong message being removed. A folder is never drained without `UIDPLUS`, because a
+  move the client cannot record must fail before mail leaves the folder.
+- **Folders.** A rename is refused when the target name already exists or the folder
+  has children, because `RENAME` would rename the children to references this adapter
+  does not rewrite. Creation adopts and subscribes a mailbox that already exists, so a
+  retry after a failed subscribe works across restarts. Deletion renames the folder to an
+  `<name> (deleting)` name first, drains and deletes that, so mail that arrives during the
+  drain never reaches the mailbox being removed; the server may recreate the live name or
+  reject the delivery, but it cannot be deleted with the folder. A folder with children is
+  refused, because the raw rename would carry them to references this adapter does not
+  track.
 - **Counts.** The engine computes unread counts from synced state. `STATUS` is only a
   change signal and consistency check.
 - **Flags and keywords.** Standard flags map to engine state. Folders only: IMAP keywords

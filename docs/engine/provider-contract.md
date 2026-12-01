@@ -61,13 +61,22 @@ refuses when there is no Archive).
 
 To the interface a label and a folder are the same thing, a folder. An adapter that
 manages them implements `supports_folder_management`, `create_folder`, `rename_folder` and
-`delete_folder`, whatever the provider calls them. Deletion returns a `FolderDeletion`
+`delete_folder`, whatever the provider calls them. Renaming returns the folder with its
+current reference: a label keeps its identity, while a folder provider's reference is its
+wire name and changes with the name. The engine stores the returned reference so the
+folder keeps its identity locally. Deletion returns a `FolderDeletion`
 receipt: label providers return no relocations; folder providers report the old
 server location and every replacement location for each moved copy, one entry per copy.
-The engine commits that receipt as soon as the provider answers, then replaces the moved
-copies in the transaction that removes the local folder, so a retry after a failed local
-removal still applies the moves even though the provider then reports the folder already
-gone. A push answered after the deletion stores the replacement copies instead of the moved
+Folder adapters also implement `drain_folder`, which moves the folder's current mail to
+the Archive and reports the same receipts; the engine stores those before
+`delete_folder` runs, so a failed deletion still leaves the retry a record of every copy
+the pre-drain moved. Copies the adapter moves later inside `delete_folder` are reported
+only when it succeeds; a failure after those moves loses their receipts until the
+deletion is retried, which is why adapters should keep the pre-drain complete. The
+engine commits the deletion receipt as soon as the provider answers, then replaces the
+moved copies in the transaction that removes the local folder, so a retry after a failed
+local removal still applies the moves even though the provider then reports the folder
+already gone. A push answered after the deletion stores the replacement copies instead of the moved
 one. If committing the receipt itself fails, the moves are lost until the next sync.
 The engine's `Change::MoveToMailbox` moves a message into one with the provider's
 own meaning. A provider with one folder per

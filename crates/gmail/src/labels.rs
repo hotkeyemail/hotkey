@@ -90,7 +90,7 @@ impl Gmail {
         &self,
         reference: &str,
         name: &str,
-    ) -> Result<(), ProviderError> {
+    ) -> Result<RemoteMailbox, ProviderError> {
         let path = label_path(reference)?;
         let request = LabelRequest {
             name,
@@ -100,7 +100,12 @@ impl Gmail {
         let body = serde_json::to_vec(&request).map_err(|_| ProviderError::Failed)?;
         // Patching a name to itself succeeds, so a repeated rename is harmless.
         match self.patch(path, body, |_| ()).await {
-            Ok(()) | Err(RequestFailure::UnreadableSuccess) => Ok(()),
+            Ok(()) | Err(RequestFailure::UnreadableSuccess) => Ok(RemoteMailbox {
+                reference: reference.to_owned(),
+                name: name.to_owned(),
+                role: None,
+                ..RemoteMailbox::default()
+            }),
             Err(failure) => Err(write_error(failure)),
         }
     }
@@ -186,7 +191,11 @@ mod tests {
 
         assert_eq!(
             fake.gmail.rename_remote_label("Label_7", "Bills").await,
-            Ok(())
+            Ok(RemoteMailbox {
+                reference: "Label_7".to_owned(),
+                name: "Bills".to_owned(),
+                ..RemoteMailbox::default()
+            })
         );
 
         let requests = fake.finish();

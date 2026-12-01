@@ -88,6 +88,7 @@ impl Engine {
         let name = clean_folder_name(name)?;
         let store = self.find_account(account)?.store_or_unavailable()?;
         let provider = self.folder_provider(account).await?;
+        let synchronization = store.synchronization.lock().await;
         let reference = store
             .folder_reference(mailbox)
             .await?
@@ -95,11 +96,15 @@ impl Engine {
         if store.folder_name_taken(name, Some(mailbox)).await? {
             return Err(Error::FolderRejected);
         }
-        provider
+        let renamed = provider
             .rename_folder(&reference, name)
             .await
             .map_err(provider_failure)?;
-        Ok(store.rename_folder(mailbox, name).await?)
+        let renamed = store
+            .rename_folder(mailbox, &renamed.name, &renamed.reference)
+            .await;
+        drop(synchronization);
+        Ok(renamed?)
     }
 
     /// Deletes a folder. Its messages are kept: on a provider with labels they only lose the
@@ -114,6 +119,7 @@ impl Engine {
         let open = self.find_account(account)?;
         let store = open.store_or_unavailable()?;
         let provider = self.folder_provider(account).await?;
+        let synchronization = store.synchronization.lock().await;
         let reference = store
             .folder_reference(mailbox)
             .await?
@@ -129,13 +135,22 @@ impl Engine {
                 .ok_or(Error::FolderRejected)?;
             Some(archive.id)
         };
+        // Persist what this call moved before the deletion can fail: the
+        // provider reports its moves only once.
+        let moved = provider
+            .drain_folder(&reference)
+            .await
+            .map_err(provider_failure)?;
+        store.record_folder_relocations(mailbox, &moved).await?;
         let deleted = provider
             .delete_folder(&reference)
             .await
             .map_err(provider_failure)?;
-        Ok(store
+        let removed = store
             .delete_folder_relocated(mailbox, keep_in, &deleted.relocated)
-            .await?)
+            .await;
+        drop(synchronization);
+        Ok(removed?)
     }
 }
 

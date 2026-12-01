@@ -129,6 +129,48 @@ async fn provider_reports_an_empty_mailbox_through_its_read_interface() {
 
 #[tokio::test]
 #[ignore = "needs the local Stalwart server"]
+async fn manages_folders_through_the_provider_interface() {
+    let (security, port) = SECURITY_MODES[0];
+    let account = ImapAccount::new(server(security, port), credentials());
+
+    let created = account.create_folder("Receipts").await.unwrap();
+    assert_eq!(created.name, "Receipts");
+    assert_eq!(created.role, None);
+    assert!(
+        account
+            .mailboxes()
+            .await
+            .unwrap()
+            .iter()
+            .any(|mailbox| mailbox.reference == created.reference)
+    );
+
+    let renamed = account
+        .rename_folder(&created.reference, "Invoices")
+        .await
+        .unwrap();
+    assert_eq!(renamed.name, "Invoices");
+    let mailboxes = account.mailboxes().await.unwrap();
+    assert!(
+        mailboxes
+            .iter()
+            .any(|mailbox| mailbox.reference == renamed.reference)
+    );
+    assert!(
+        !mailboxes
+            .iter()
+            .any(|mailbox| mailbox.reference == created.reference)
+    );
+
+    let mut connection = Connection::open(&server(security, port), &credentials())
+        .await
+        .unwrap();
+    connection.delete_mailbox(&renamed.reference).await.unwrap();
+    connection.close().await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "needs the local Stalwart server"]
 async fn refuses_an_untrusted_certificate_and_a_wrong_host_name() {
     for (security, port) in SECURITY_MODES {
         let mut untrusted = server(security, port);

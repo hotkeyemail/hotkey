@@ -396,9 +396,25 @@ pub trait MailProvider: Send + Sync {
         Box::pin(async { Err(ProviderError::Failed) })
     }
 
-    /// Renames a label. Applying the same name again is a success.
-    fn rename_folder<'a>(&'a self, _reference: &'a str, _name: &'a str) -> ProviderFuture<'a, ()> {
+    /// Renames a label and returns it with its current reference. Applying the same
+    /// name again is a success.
+    fn rename_folder<'a>(
+        &'a self,
+        _reference: &'a str,
+        _name: &'a str,
+    ) -> ProviderFuture<'a, RemoteMailbox> {
         Box::pin(async { Err(ProviderError::Failed) })
+    }
+
+    /// Moves a folder's current mail to the Archive and reports every moved copy.
+    /// Called before [`MailProvider::delete_folder`] so a deletion that fails
+    /// after moving mail still leaves a receipt for what moved. Label adapters
+    /// return nothing; an absent folder is also nothing.
+    fn drain_folder<'a>(
+        &'a self,
+        _reference: &'a str,
+    ) -> ProviderFuture<'a, Vec<FolderRelocation>> {
+        Box::pin(async { Ok(Vec::new()) })
     }
 
     /// Deletes a folder without deleting mail. Label adapters return no relocations;

@@ -106,7 +106,7 @@ where
     ))
 }
 
-fn advertises(capabilities: &Capabilities, wanted: &str) -> bool {
+pub(crate) fn advertises(capabilities: &Capabilities, wanted: &str) -> bool {
     capabilities.iter().any(|capability| {
         matches!(capability, Capability::Atom(name) if name.eq_ignore_ascii_case(wanted))
     })
