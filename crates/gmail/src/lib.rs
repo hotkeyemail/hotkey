@@ -375,7 +375,11 @@ impl MailProvider for Gmail {
         Box::pin(self.create_remote_label(name))
     }
 
-    fn rename_folder<'a>(&'a self, reference: &'a str, name: &'a str) -> ProviderFuture<'a, ()> {
+    fn rename_folder<'a>(
+        &'a self,
+        reference: &'a str,
+        name: &'a str,
+    ) -> ProviderFuture<'a, RemoteMailbox> {
         Box::pin(self.rename_remote_label(reference, name))
     }
 

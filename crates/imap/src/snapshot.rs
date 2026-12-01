@@ -67,7 +67,10 @@ where
     })
 }
 
-async fn search<T>(session: &mut Session<T>, query: &str) -> Result<Vec<NonZeroU32>, ImapError>
+pub(crate) async fn search<T>(
+    session: &mut Session<T>,
+    query: &str,
+) -> Result<Vec<NonZeroU32>, ImapError>
 where
     T: AsyncRead + AsyncWrite + Unpin + Debug + Send,
 {

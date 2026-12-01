@@ -578,7 +578,11 @@ impl MailProvider for FakeProvider {
         })
     }
 
-    fn rename_folder<'a>(&'a self, reference: &'a str, name: &'a str) -> ProviderFuture<'a, ()> {
+    fn rename_folder<'a>(
+        &'a self,
+        reference: &'a str,
+        name: &'a str,
+    ) -> ProviderFuture<'a, RemoteMailbox> {
         Box::pin(async move {
             self.begin_request()?;
             self.with_state(|state| {
@@ -588,7 +592,12 @@ impl MailProvider for FakeProvider {
                     .find(|(existing, _)| existing == reference)
                     .ok_or(ProviderError::Failed)?;
                 label.1 = name.to_owned();
-                Ok(())
+                Ok(RemoteMailbox {
+                    reference: reference.to_owned(),
+                    name: name.to_owned(),
+                    role: None,
+                    ..RemoteMailbox::default()
+                })
             })
         })
     }

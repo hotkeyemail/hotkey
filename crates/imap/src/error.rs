@@ -11,6 +11,8 @@ pub enum ImapError {
     LoginDisabled,
     AuthenticationRejected,
     StaleGeneration,
+    WriteRefused,
+    WriteUnsupported,
     Protocol,
 }
 
@@ -26,6 +28,8 @@ impl std::fmt::Display for ImapError {
             Self::LoginDisabled => "the mail server does not allow signing in",
             Self::AuthenticationRejected => "the mail server rejected the sign-in",
             Self::StaleGeneration => "the mailbox was replaced on the mail server",
+            Self::WriteRefused => "the mail server refused the change",
+            Self::WriteUnsupported => "the mail server cannot move or delete messages",
             Self::Protocol => "the mail server sent an unexpected reply",
         })
     }

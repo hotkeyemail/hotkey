@@ -396,8 +396,13 @@ pub trait MailProvider: Send + Sync {
         Box::pin(async { Err(ProviderError::Failed) })
     }
 
-    /// Renames a label. Applying the same name again is a success.
-    fn rename_folder<'a>(&'a self, _reference: &'a str, _name: &'a str) -> ProviderFuture<'a, ()> {
+    /// Renames a label and returns it with its current reference. Applying the same
+    /// name again is a success.
+    fn rename_folder<'a>(
+        &'a self,
+        _reference: &'a str,
+        _name: &'a str,
+    ) -> ProviderFuture<'a, RemoteMailbox> {
         Box::pin(async { Err(ProviderError::Failed) })
     }
 

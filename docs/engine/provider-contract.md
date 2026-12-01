@@ -61,7 +61,10 @@ refuses when there is no Archive).
 
 To the interface a label and a folder are the same thing, a folder. An adapter that
 manages them implements `supports_folder_management`, `create_folder`, `rename_folder` and
-`delete_folder`, whatever the provider calls them. Deletion returns a `FolderDeletion`
+`delete_folder`, whatever the provider calls them. Renaming returns the folder with its
+current reference: a label keeps its identity, while a folder provider's reference is its
+wire name and changes with the name. The engine stores the returned reference so the
+folder keeps its identity locally. Deletion returns a `FolderDeletion`
 receipt: label providers return no relocations; folder providers report the old
 server location and every replacement location for each moved copy, one entry per copy.
 The engine commits that receipt as soon as the provider answers, then replaces the moved

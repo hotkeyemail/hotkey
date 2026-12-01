@@ -5,10 +5,11 @@ use std::{
 };
 
 use hotkey_engine::{
-    Capabilities,
+    Capabilities, Role,
     provider::{
-        Changes, ListedPage, MailProvider, ProviderError, ProviderFuture, RemoteFull, RemoteHead,
-        RemoteMailbox, RemoteMailboxCounts, RemoteState,
+        ApplyResult, Changes, FolderDeletion, ListedPage, MailProvider, ProviderError,
+        ProviderFuture, RemoteFull, RemoteHead, RemoteMailbox, RemoteMailboxCounts,
+        RemoteOperation, RemoteState,
     },
 };
 
@@ -157,9 +158,88 @@ impl MailProvider for ImapAccount {
     fn capabilities(&self) -> Capabilities {
         Capabilities {
             read_inbox: true,
-            organize: false,
+            organize: true,
             multi_membership: false,
         }
+    }
+
+    fn supports_organizing_push(&self) -> bool {
+        true
+    }
+
+    fn apply<'a>(&'a self, operation: &'a RemoteOperation) -> ProviderFuture<'a, ApplyResult> {
+        Box::pin(async move {
+            if operation.locations.is_empty() {
+                return Ok(ApplyResult::Obsolete);
+            }
+            let mut connection = self.connect().await?;
+            let result = connection.apply(operation).await.map_err(retry_stale);
+            let _ = connection.close().await;
+            result
+        })
+    }
+
+    fn supports_folder_management(&self) -> bool {
+        true
+    }
+
+    fn create_folder<'a>(&'a self, name: &'a str) -> ProviderFuture<'a, RemoteMailbox> {
+        Box::pin(async move {
+            let mut connection = self.connect().await?;
+            let created = connection
+                .create_folder(name)
+                .await
+                .map_err(provider_error)?;
+            let _ = connection.close().await;
+            Ok(created)
+        })
+    }
+
+    fn rename_folder<'a>(
+        &'a self,
+        reference: &'a str,
+        name: &'a str,
+    ) -> ProviderFuture<'a, RemoteMailbox> {
+        Box::pin(async move {
+            let mut connection = self.connect().await?;
+            let renamed = connection
+                .rename_folder(reference, name)
+                .await
+                .map_err(provider_error)?;
+            let _ = connection.close().await;
+            Ok(renamed)
+        })
+    }
+
+    fn delete_folder<'a>(&'a self, reference: &'a str) -> ProviderFuture<'a, FolderDeletion> {
+        Box::pin(async move {
+            let mut connection = self.connect().await?;
+            let mailboxes = connection.mailboxes().await.map_err(provider_error)?;
+            if !mailboxes
+                .iter()
+                .any(|mailbox| mailbox.reference == reference)
+            {
+                let _ = connection.close().await;
+                return Ok(FolderDeletion::default());
+            }
+            let archive = mailboxes
+                .iter()
+                .find(|mailbox| mailbox.role == Some(Role::Archive))
+                .map(|mailbox| mailbox.reference.clone())
+                .ok_or(ProviderError::Failed)?;
+            let relocated = connection
+                .move_folder_contents(reference, &archive)
+                .await
+                .map_err(provider_error)?;
+            let _ = connection.close().await;
+            let mut connection = self.connect().await?;
+            connection
+                .delete_mailbox(reference)
+                .await
+                .map_err(provider_error)?;
+            let _ = connection.close().await;
+            Ok(FolderDeletion { relocated })
+        })
     }
 
     fn mailboxes(&self) -> ProviderFuture<'_, Vec<RemoteMailbox>> {
@@ -197,7 +277,7 @@ impl MailProvider for ImapAccount {
                     &snapshot.uids_newest_first,
                 )
                 .await
-                .map_err(snapshot_error)?;
+                .map_err(retry_stale)?;
             let _ = connection.close().await;
             Ok(self.remember(
                 scope,
@@ -517,6 +597,8 @@ fn provider_error(error: ImapError) -> ProviderError {
         ImapError::UntrustedConnection
         | ImapError::StartTlsUnavailable
         | ImapError::StaleGeneration
+        | ImapError::WriteRefused
+        | ImapError::WriteUnsupported
         | ImapError::Protocol => ProviderError::Failed,
         ImapError::Unreachable
         | ImapError::TimedOut
@@ -525,7 +607,7 @@ fn provider_error(error: ImapError) -> ProviderError {
     }
 }
 
-fn snapshot_error(error: ImapError) -> ProviderError {
+fn retry_stale(error: ImapError) -> ProviderError {
     match error {
         ImapError::StaleGeneration => ProviderError::Temporary,
         other => provider_error(other),

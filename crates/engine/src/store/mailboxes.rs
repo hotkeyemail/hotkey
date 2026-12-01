@@ -233,13 +233,15 @@ impl AccountStore {
         &self,
         mailbox: MailboxId,
         name: &str,
+        reference: &str,
     ) -> Result<(), StoreError> {
         let mailbox_id = i64::from(mailbox.0);
         let mut guard = self.writer.lock().await;
         let writer = open_writer(&mut guard)?;
         sqlx::query!(
-            "UPDATE mailboxes SET name = ? WHERE mailbox_id = ? AND role IS NULL",
+            "UPDATE mailboxes SET name = ?, provider_ref = ? WHERE mailbox_id = ? AND role IS NULL",
             name,
+            reference,
             mailbox_id
         )
         .execute(writer)

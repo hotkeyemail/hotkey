@@ -6,6 +6,7 @@ mod folders;
 mod internal_date;
 mod mailbox_name;
 mod snapshot;
+mod write;
 
 pub use account::ImapAccount;
 pub use connect::{Connection, Credentials, Security, ServerSettings};
