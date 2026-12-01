@@ -56,6 +56,9 @@ Treat the token as a secret and keep its file private and outside the repository
 It expires after about an hour. The relay then reports a failed stream and retries,
 and picks up a replaced file on a later attempt.
 
+Give each relay instance its own subscription. Instances sharing one split its
+messages, and a fixture instance acknowledges the ones it cannot route.
+
 Ingress works in both session modes. In fixture mode, publishing
 `{"emailAddress":"alice@example.test","historyId":1}` to the topic hints only
 `alice` sessions, which tests Pub/Sub without a Gmail sign-in. Hints are dropped
