@@ -111,6 +111,10 @@ When unsure choose none. Set phrase to the exact words copied from the email tha
         })
     }
 
+    fn describe(output: &Reading) -> String {
+        output.intent.as_column().to_owned()
+    }
+
     fn accepts(output: &Reading, input: &str) -> bool {
         if output.intent == Intent::None {
             return true;
