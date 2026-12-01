@@ -9,6 +9,8 @@ const PROVIDERS: &[&str] = &[
     "126.com",
     "163.com",
     "33mail.com",
+    "addy.io",
+    "aleeas.com",
     "anonaddy.com",
     "anonaddy.me",
     "aol.com",
@@ -91,6 +93,8 @@ mod tests {
     fn relay_domains_are_listed_without_listing_their_owner() {
         assert!(contains("privaterelay.appleid.com"));
         assert!(contains("mozmail.com"));
+        assert!(contains("addy.io"));
+        assert!(contains("aleeas.com"));
         assert!(!contains("appleid.com"));
     }
 }
