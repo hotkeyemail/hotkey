@@ -95,13 +95,16 @@ impl Engine {
         if store.folder_name_taken(name, Some(mailbox)).await? {
             return Err(Error::FolderRejected);
         }
+        let synchronization = store.synchronization.lock().await;
         let renamed = provider
             .rename_folder(&reference, name)
             .await
             .map_err(provider_failure)?;
-        Ok(store
+        let renamed = store
             .rename_folder(mailbox, &renamed.name, &renamed.reference)
-            .await?)
+            .await;
+        drop(synchronization);
+        Ok(renamed?)
     }
 
     /// Deletes a folder. Its messages are kept: on a provider with labels they only lose the

@@ -69,6 +69,10 @@ struct State {
     reject_next_apply: bool,
     lose_next_reply: bool,
     applied: Vec<(String, Vec<RemoteDelta>)>,
+    /// The scopes each applied operation addressed, in order.
+    applied_scopes: Vec<Vec<String>>,
+    /// Whether a rename changes the provider reference, as an IMAP folder does.
+    rename_changes_reference: bool,
     sending_enabled: bool,
     files_sent_mail: bool,
     blocks_sent_fetches: bool,
@@ -440,6 +444,15 @@ impl FakeProvider {
         self.with_state(|state| state.applied.clone())
     }
 
+    pub fn applied_scopes(&self) -> Vec<Vec<String>> {
+        self.with_state(|state| state.applied_scopes.clone())
+    }
+
+    /// Makes a rename change the provider reference, as an IMAP folder rename does.
+    pub fn change_references_on_rename(&self) {
+        self.with_state(|state| state.rename_changes_reference = true);
+    }
+
     pub fn fail_next_request(&self, error: ProviderError) {
         self.with_state(|state| state.fail_next = Some(error));
     }
@@ -586,14 +599,29 @@ impl MailProvider for FakeProvider {
         Box::pin(async move {
             self.begin_request()?;
             self.with_state(|state| {
-                let label = state
+                let index = state
                     .custom_labels
-                    .iter_mut()
-                    .find(|(existing, _)| existing == reference)
+                    .iter()
+                    .position(|(existing, _)| existing == reference)
                     .ok_or(ProviderError::Failed)?;
-                label.1 = name.to_owned();
+                let updated = if state.rename_changes_reference {
+                    format!("{reference}:{name}")
+                } else {
+                    reference.to_owned()
+                };
+                state.custom_labels[index].0 = updated.clone();
+                state.custom_labels[index].1 = name.to_owned();
+                if updated != reference {
+                    for message in &mut state.messages {
+                        for mailbox in &mut message.mailboxes {
+                            if mailbox == reference {
+                                *mailbox = updated.clone();
+                            }
+                        }
+                    }
+                }
                 Ok(RemoteMailbox {
-                    reference: reference.to_owned(),
+                    reference: updated,
                     name: name.to_owned(),
                     role: None,
                     ..RemoteMailbox::default()
@@ -814,6 +842,13 @@ impl MailProvider for FakeProvider {
                 state
                     .applied
                     .push((reference.clone(), operation.deltas.clone()));
+                state.applied_scopes.push(
+                    operation
+                        .locations
+                        .iter()
+                        .map(|location| location.scope.clone())
+                        .collect(),
+                );
                 if std::mem::take(&mut state.reject_next_apply) {
                     return Ok(ApplyResult::Rejected);
                 }

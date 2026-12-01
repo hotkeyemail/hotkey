@@ -237,15 +237,34 @@ impl AccountStore {
     ) -> Result<(), StoreError> {
         let mailbox_id = i64::from(mailbox.0);
         let mut guard = self.writer.lock().await;
-        let writer = open_writer(&mut guard)?;
+        let mut transaction = open_writer(&mut guard)?.begin().await?;
+        let previous = sqlx::query_scalar!(
+            "SELECT provider_ref FROM mailboxes WHERE mailbox_id = ? AND role IS NULL",
+            mailbox_id
+        )
+        .fetch_optional(&mut *transaction)
+        .await?
+        .flatten();
         sqlx::query!(
             "UPDATE mailboxes SET name = ?, provider_ref = ? WHERE mailbox_id = ? AND role IS NULL",
             name,
             reference,
             mailbox_id
         )
-        .execute(writer)
+        .execute(&mut *transaction)
         .await?;
+        if let Some(previous) = previous
+            && previous != reference
+        {
+            sqlx::query!(
+                "UPDATE message_locations SET scope = ? WHERE scope = ?",
+                reference,
+                previous
+            )
+            .execute(&mut *transaction)
+            .await?;
+        }
+        transaction.commit().await?;
         drop(guard);
         self.notify_change();
         Ok(())

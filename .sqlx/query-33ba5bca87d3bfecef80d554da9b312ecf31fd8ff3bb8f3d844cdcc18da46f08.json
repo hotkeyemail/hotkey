@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT provider_ref FROM mailboxes WHERE mailbox_id = ? AND role IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "provider_ref",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mailboxes",
+            "name": "provider_ref"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "33ba5bca87d3bfecef80d554da9b312ecf31fd8ff3bb8f3d844cdcc18da46f08"
+}
