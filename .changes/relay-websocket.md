@@ -1,1 +1,1 @@
-Added a local Gmail relay prototype with WebSocket hint delivery for synthetic mailboxes and a mode for verifying Google ID tokens.
+Added a local Gmail relay prototype that pulls change notifications from Pub/Sub, sends WebSocket hints to matching sessions and can verify Google ID tokens.
