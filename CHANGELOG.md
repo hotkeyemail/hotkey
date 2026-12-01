@@ -6,6 +6,10 @@ Pending PR notes live in `.changes/` until the approved version bump. Declare br
 `bun run release:bump -- --breaking`; Conventional Commit subjects alone are not
 authoritative.
 
+## 0.20.1
+
+- Added Glyphs history to the internal console, read from VictoriaMetrics over 1 hour to 30 days, with an authenticated ingest edge and card and table components in the UI package.
+
 ## 0.20.0
 
 - Added the internal Hotkey console with two-factor sign-in and live Glyphs metrics.

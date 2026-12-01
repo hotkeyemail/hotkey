@@ -134,10 +134,15 @@ behind Dokploy's Traefik, with DNS pointing straight at the server.
    `GLYPHS_DNS_SERVERS`, `GLYPHS_RATE_PER_MINUTE`, `GLYPHS_MAX_CONCURRENT_LOOKUPS`,
    `GLYPHS_OTLP_ENDPOINT` with `GLYPHS_OTLP_TOKEN`, and `GLYPHS_OPS_HOST_PORT` (default
    8081) are optional. Compose forwards no other setting.
-4. Enable Isolated Deployments, so other applications on the server cannot reach the public
-   listener directly and spoof the client address.
+4. [Give Glyphs its own network](#give-glyphs-its-own-network), so other applications cannot
+   reach the public listener directly and spoof the client address.
 5. Add the domain to the `glyphs` service with container port `8080`, HTTPS and a Let's
-   Encrypt certificate, then deploy. Redeploy after any later domain change.
+   Encrypt certificate, then deploy. Redeploy after any later domain or network change.
+6. Check that Traefik [is on the network](#give-glyphs-its-own-network).
+
+Use a Docker Compose service, not an application built with Nixpacks. A Nixpacks build of
+this repository stopped with `InheritedUnknownValue`; the Compose service builds with the
+[Dockerfile](Dockerfile) instead.
 
 Check the deployment:
 
@@ -151,6 +156,45 @@ has not yet been confirmed that Dokploy keeps `.git` in its build checkout.
 The server trusts the last `X-Forwarded-For` value, which Traefik sets to the connecting
 address. Do not publish port 8080 on the host. If a CDN or another proxy is added in front of
 Traefik, that value becomes the proxy's address, so revisit the trusted header first.
+
+### Give Glyphs its own network
+
+Dokploy [0.30.0](https://github.com/Dokploy/dokploy/releases/tag/v0.30.0) deprecated
+Isolated Deployments in favor of per-service networks. By default a service joins
+`dokploy-network`, which other applications on the server share.
+
+Moving a service that has Isolated Deployments enabled? Turn it off in the Compose
+service's advanced settings before redeploying. With it on, the 0.30.0 source adds a custom
+network to the service without declaring it for the Compose project, so the file is invalid.
+
+1. In Dokploy's **Networks** tab, create a `bridge` network such as `glyphs-edge` on the
+   server that runs Glyphs. Leave **Internal** off, because lookups need outbound access.
+2. In the Compose service's **Networks** section, attach it to `glyphs` and detach `glyphs`
+   from `dokploy-network`. Attach no other application to it. Detaching also removes the
+   Compose `default` network, which this single-service project does not need.
+3. After deploying, list the containers on the network:
+
+   ```sh
+   docker network inspect glyphs-edge --format '{{range .Containers}}{{println .Name}}{{end}}'
+   ```
+
+   Expect Traefik and Glyphs only. Also confirm that
+   `docker inspect --format '{{range $name, $_ := .NetworkSettings.Networks}}{{println $name}}{{end}}' <glyphs-container>`
+   names only this network. If Traefik is missing, the domain cannot be routed.
+   Connect it, assuming Dokploy's standalone container name `dokploy-traefik`:
+
+   ```sh
+   docker network connect glyphs-edge dokploy-traefik
+   ```
+
+A connection made by hand is not part of Dokploy's saved network settings. It is lost if the
+Traefik container is recreated, so list the containers again after a Dokploy or Traefik
+update, and first when the domain stops answering.
+
+These steps come from the release notes and a reading of the 0.30.0 source, which showed no
+automatic connection of Traefik to a custom network. They have not been verified on the live
+server, including routing, outbound lookups and the loopback ops port. A Swarm deployment of
+Traefik is not covered.
 
 ### Keep sender domains out of proxy logs
 
