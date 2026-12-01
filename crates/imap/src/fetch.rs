@@ -15,6 +15,7 @@ use crate::{ImapError, internal_date};
 const SUMMARY_QUERY: &str = "(UID FLAGS INTERNALDATE)";
 const HEAD_QUERY: &str = "(UID FLAGS INTERNALDATE BODY.PEEK[HEADER.FIELDS (FROM TO CC DATE SUBJECT MESSAGE-ID REFERENCES IN-REPLY-TO)])";
 const MESSAGE_QUERY: &str = "(UID FLAGS INTERNALDATE BODY.PEEK[])";
+const UID_COMMAND_CHUNK: usize = 512;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Summary {
@@ -149,16 +150,22 @@ pub(crate) async fn flags<T>(
 where
     T: AsyncRead + AsyncWrite + Unpin + Debug + Send,
 {
-    fetch(session, mailbox, uid_validity, uids, "(UID FLAGS)")
-        .await?
-        .into_iter()
-        .map(|fetched| {
-            Ok((
-                fetched.uid.ok_or(ImapError::Protocol)?,
-                fetched.unread.ok_or(ImapError::Protocol)?,
-            ))
-        })
-        .collect()
+    let mut flags = Vec::with_capacity(uids.len());
+    for chunk in uids.chunks(UID_COMMAND_CHUNK) {
+        flags.extend(
+            fetch(session, mailbox, uid_validity, chunk, "(UID FLAGS)")
+                .await?
+                .into_iter()
+                .map(|fetched| {
+                    Ok((
+                        fetched.uid.ok_or(ImapError::Protocol)?,
+                        fetched.unread.ok_or(ImapError::Protocol)?,
+                    ))
+                })
+                .collect::<Result<Vec<_>, ImapError>>()?,
+        );
+    }
+    Ok(flags)
 }
 
 async fn fetch<T>(
@@ -424,6 +431,38 @@ mod tests {
                 unread: true,
                 received_at: 837_596_665_000,
             }]
+        );
+    }
+
+    #[tokio::test]
+    async fn bounds_flag_commands_to_chunks() {
+        let total = UID_COMMAND_CHUNK + 1;
+        let uids: Vec<NonZeroU32> = (1..=total).map(|value| uid(value as u32)).collect();
+        let first = uids[..UID_COMMAND_CHUNK]
+            .iter()
+            .map(|uid| uid.get().to_string())
+            .collect::<Vec<_>>()
+            .join(",");
+        let (mut session, server) = scripted(vec![
+            login(),
+            examine(),
+            exchange(&format!("UID FETCH {first} (UID FLAGS)"), "", "OK done"),
+            examine(),
+            exchange(&format!("UID FETCH {total} (UID FLAGS)"), "", "OK done"),
+        ])
+        .await;
+
+        let flags = flags(&mut session, "Work", uid(42), &uids).await.unwrap();
+        drop(session);
+        let commands = server.await.unwrap();
+
+        assert!(flags.is_empty());
+        assert_eq!(
+            commands
+                .iter()
+                .filter(|command| command.starts_with("UID FETCH"))
+                .count(),
+            2
         );
     }
 

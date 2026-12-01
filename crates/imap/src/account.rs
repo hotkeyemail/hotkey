@@ -39,8 +39,23 @@ struct RecordedCursor {
 }
 
 impl CursorRecords {
-    fn get(&self, cursor: &str) -> Option<RecordedCursor> {
-        self.records.get(cursor).cloned()
+    fn new() -> Self {
+        let start = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|elapsed| elapsed.as_nanos() as u64)
+            .unwrap_or(1)
+            .max(1);
+        Self {
+            next_sequence: start,
+            ..Self::default()
+        }
+    }
+
+    fn get(&self, scope: &str, cursor: &str) -> Option<RecordedCursor> {
+        self.records
+            .get(cursor)
+            .filter(|record| record.scope == scope)
+            .cloned()
     }
 
     fn remember(
@@ -90,7 +105,7 @@ impl ImapAccount {
         Self {
             server,
             credentials,
-            cursors: Mutex::new(CursorRecords::default()),
+            cursors: Mutex::new(CursorRecords::new()),
         }
     }
 
@@ -100,11 +115,11 @@ impl ImapAccount {
             .map_err(provider_error)
     }
 
-    fn recorded(&self, cursor: &str) -> Option<RecordedCursor> {
+    fn recorded(&self, scope: &str, cursor: &str) -> Option<RecordedCursor> {
         self.cursors
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .get(cursor)
+            .get(scope, cursor)
     }
 
     fn remember(
@@ -126,14 +141,13 @@ impl ImapAccount {
         scope: &str,
         uid_validity: NonZeroU32,
         uids: &[NonZeroU32],
-    ) -> Result<HashMap<NonZeroU32, bool>, ProviderError> {
+    ) -> Result<HashMap<NonZeroU32, bool>, ImapError> {
         if uids.is_empty() {
             return Ok(HashMap::new());
         }
         Ok(connection
             .flags(scope, uid_validity, uids)
-            .await
-            .map_err(provider_error)?
+            .await?
             .into_iter()
             .collect())
     }
@@ -182,7 +196,8 @@ impl MailProvider for ImapAccount {
                     snapshot.uid_validity,
                     &snapshot.uids_newest_first,
                 )
-                .await?;
+                .await
+                .map_err(snapshot_error)?;
             let _ = connection.close().await;
             Ok(self.remember(
                 scope,
@@ -195,7 +210,9 @@ impl MailProvider for ImapAccount {
 
     fn changes_since<'a>(&'a self, scope: &'a str, cursor: &'a str) -> ProviderFuture<'a, Changes> {
         Box::pin(async move {
-            let recorded = self.recorded(cursor).ok_or(ProviderError::CursorExpired)?;
+            let recorded = self
+                .recorded(scope, cursor)
+                .ok_or(ProviderError::CursorExpired)?;
             let mut connection = self.connect().await?;
             let snapshot = connection
                 .mailbox_snapshot(scope)
@@ -210,7 +227,8 @@ impl MailProvider for ImapAccount {
             let uids: Vec<NonZeroU32> = current.iter().copied().collect();
             let unread = self
                 .unread_flags(&mut connection, scope, recorded.uid_validity, &uids)
-                .await?;
+                .await
+                .map_err(changes_error)?;
             let _ = connection.close().await;
 
             let highest = recorded.uids.last().copied();
@@ -507,6 +525,20 @@ fn provider_error(error: ImapError) -> ProviderError {
     }
 }
 
+fn snapshot_error(error: ImapError) -> ProviderError {
+    match error {
+        ImapError::StaleGeneration => ProviderError::Temporary,
+        other => provider_error(other),
+    }
+}
+
+fn changes_error(error: ImapError) -> ProviderError {
+    match error {
+        ImapError::StaleGeneration => ProviderError::CursorExpired,
+        other => provider_error(other),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
@@ -568,8 +600,9 @@ mod tests {
             std::collections::HashMap::new(),
         );
         assert_ne!(first, second);
-        assert_eq!(records.get(&first).unwrap().uids.len(), 2);
-        assert_eq!(records.get(&second).unwrap().uids.len(), 1);
+        assert_eq!(records.get("Work", &first).unwrap().uids.len(), 2);
+        assert_eq!(records.get("Work", &second).unwrap().uids.len(), 1);
+        assert!(records.get("Archive", &first).is_none());
     }
 
     #[test]
@@ -589,7 +622,7 @@ mod tests {
                 std::collections::HashMap::new(),
             );
         }
-        assert!(records.get(&first).is_none());
+        assert!(records.get("Work", &first).is_none());
     }
 
     #[test]
