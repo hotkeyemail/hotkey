@@ -48,7 +48,7 @@ pub(super) fn label_path(reference: &str) -> Result<String, ProviderError> {
 
 /// A write that did not reach Gmail is temporary. A 409 (name taken) or 400
 /// (invalid name) is a refusal that retrying unchanged cannot fix.
-fn write_error(failure: RequestFailure) -> ProviderError {
+pub(crate) fn write_error(failure: RequestFailure) -> ProviderError {
     match failure {
         RequestFailure::NotSent(_) => ProviderError::Temporary,
         other => other.into_provider_error(ProviderError::Failed),
