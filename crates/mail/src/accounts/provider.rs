@@ -3,9 +3,9 @@
 //! Provider-specific protocol details (scopes, endpoints, token formats) live in
 //! concrete adapters. The lifecycle only sees a verified identity and an opaque
 //! credential.
-use std::{fmt, future::Future, pin::Pin};
+use std::{fmt, future::Future, pin::Pin, sync::Arc, time::SystemTime};
 
-use hotkey_engine::account::ExternalIdentity;
+use hotkey_engine::{account::ExternalIdentity, provider::ProviderError as MailError};
 
 use super::credentials::Secret;
 
@@ -48,6 +48,20 @@ pub struct AuthorizedAccount {
     pub credentials: Secret,
 }
 
+/// Push notifications for one account: registering the provider's change hints and
+/// the identity proof a relay needs to route them. Tokens are returned to the caller
+/// that connects the relay and must not be logged or stored.
+pub trait PushChannel: Send + Sync {
+    /// A current identity token for the relay.
+    fn id_token(&self) -> ProviderFuture<'_, Result<String, MailError>>;
+
+    /// Registers or renews notifications and reports when the registration lapses.
+    fn start(&self) -> ProviderFuture<'_, Result<SystemTime, MailError>>;
+
+    /// Ends notifications for the account.
+    fn stop(&self) -> ProviderFuture<'_, Result<(), MailError>>;
+}
+
 /// Implemented by concrete provider adapters and by test doubles.
 pub trait IdentityProvider: Send + Sync + 'static {
     /// Creates the mail adapter for an authenticated account, when available.
@@ -56,6 +70,16 @@ pub trait IdentityProvider: Send + Sync + 'static {
         _account: hotkey_engine::AccountId,
         _credentials: super::credentials::Credentials,
     ) -> Option<std::sync::Arc<dyn hotkey_engine::provider::MailProvider>> {
+        None
+    }
+
+    /// Creates the push channel for an authenticated account, when the provider and
+    /// the build configuration offer one.
+    fn push_channel(
+        &self,
+        _account: hotkey_engine::AccountId,
+        _credentials: super::credentials::Credentials,
+    ) -> Option<Arc<dyn PushChannel>> {
         None
     }
 

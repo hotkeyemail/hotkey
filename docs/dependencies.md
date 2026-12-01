@@ -13,6 +13,7 @@ This index summarizes approved and proposed direct dependencies. The current man
 | Relay WebSocket prototype | axum 0.8.9, tokio 1.54.1 | Approved 2026-12-01 for the loopback relay; see [decision](decisions.md#relay-websocket-prototype--2026-12-01) |
 | Relay Google identity | jsonwebtoken 12.0.0, serde 1.0.229, serde_json 1.0.154, ureq 3.5.2 | Approved 2026-12-01 for Google ID token verification; see [decision](decisions.md#relay-google-identity--2026-12-01) |
 | Relay Pub/Sub ingress | google-cloud-pubsub 1.8.0, google-cloud-auth 1.19.0, http 1.5.0 | Approved 2026-12-01 for StreamingPull with a custom credential; see [decision](decisions.md#relay-pubsub-ingress--2026-12-01) |
+| Relay desktop WebSocket client | tokio-tungstenite 0.29.0 (`connect`, `native-tls`), futures-util 0.3.34 (`sink`), tokio `net` and `time` | Approved 2026-12-01 for `crates/relay-client`; see [decision](decisions.md#relay-desktop-websocket-client--2026-12-01) |
 | IMAP/SMTP provider | async-imap, lettre, tokio-native-tls | Approved 2026-11-24; see detailed record |
 | Local IMAP test server | Stalwart 1.2.0 | Approved opt-in tool; not linked into the application |
 | CI dependency scan | cargo-audit 0.23.0 | Approved 2026-11-29; CI only; see [decision](decisions.md#rust-dependency-scanning--2026-11-29) |

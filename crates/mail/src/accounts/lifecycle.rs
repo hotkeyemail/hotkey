@@ -33,7 +33,7 @@ use super::{
     LifecycleError,
     attempts::{AttemptGuard, AttemptOutcome, AttemptTarget, Attempts, Participation},
     credentials::{Credentials, Secret},
-    provider::{AuthorizationRequest, AuthorizedAccount, IdentityProvider},
+    provider::{AuthorizationRequest, AuthorizedAccount, IdentityProvider, PushChannel},
     status::StatusHub,
 };
 use crate::{
@@ -109,6 +109,11 @@ impl AccountLifecycle {
 
     pub fn status(&self) -> &StatusHub {
         &self.status
+    }
+
+    pub fn push_channel(&self, account: AccountId) -> Option<Arc<dyn PushChannel>> {
+        self.provider
+            .push_channel(account, self.credentials.clone())
     }
 
     pub(crate) async fn shutdown(&self, grace: Duration) {

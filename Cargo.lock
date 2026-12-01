@@ -2572,6 +2572,7 @@ dependencies = [
  "hotkey-dotfiles",
  "hotkey-engine",
  "hotkey-mail",
+ "hotkey-relay-client",
  "hotkey-window-chrome",
  "open",
  "serde",
@@ -2697,6 +2698,15 @@ dependencies = [
  "serde_json",
  "tokio",
  "ureq",
+]
+
+[[package]]
+name = "hotkey-relay-client"
+version = "0.23.0"
+dependencies = [
+ "futures-util",
+ "tokio",
+ "tokio-tungstenite",
 ]
 
 [[package]]
@@ -6958,7 +6968,9 @@ checksum = "8f72a05e828585856dacd553fba484c242c46e391fb0e58917c942ee9202915c"
 dependencies = [
  "futures-util",
  "log",
+ "native-tls",
  "tokio",
+ "tokio-native-tls",
  "tungstenite",
 ]
 
@@ -7263,6 +7275,7 @@ dependencies = [
  "http",
  "httparse",
  "log",
+ "native-tls",
  "rand 0.9.5",
  "sha1 0.10.7",
  "thiserror 2.0.21",

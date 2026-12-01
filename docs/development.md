@@ -203,6 +203,11 @@ HOTKEY_GOOGLE_CLIENT_ID=…apps.googleusercontent.com
 HOTKEY_GOOGLE_CLIENT_SECRET=…
 ```
 
+Gmail push through a relay is off unless both `HOTKEY_RELAY_TOPIC`
+(`projects/<project>/topics/<topic>`, in the OAuth client's own project) and
+`HOTKEY_RELAY_URL` (`wss://…/sessions`, or `ws://127.0.0.1:<port>/sessions` for a local
+relay) are set. They are read the same way as the client values above.
+
 Real environment variables take precedence over the file, and an empty variable counts
 as unset. Only debug builds read `.env` (a small built-in reader: `KEY=value` lines,
 `#` comments, optional `export ` and one pair of quotes; no expansion), so release

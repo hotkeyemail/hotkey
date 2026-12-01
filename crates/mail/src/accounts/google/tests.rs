@@ -1015,3 +1015,122 @@ async fn live_google_sync_baseline() -> TestResult {
     result??;
     Ok(())
 }
+
+fn identity_reply(id_token: Option<&str>) -> TokenReply {
+    let mut body = json!({"access_token": "temporary-access", "expires_in": 3_600});
+    if let Some(id_token) = id_token {
+        body["id_token"] = json!(id_token);
+    }
+    TokenReply::Raw(200, body.to_string())
+}
+
+fn stored_credentials(account: AccountId) -> Result<Credentials, Box<dyn std::error::Error>> {
+    let store = Arc::new(MemoryStore::default());
+    store.write(account, &Secret::new(REFRESH_TOKEN.as_bytes().to_vec()))?;
+    Ok(Credentials::new(store))
+}
+
+#[tokio::test]
+async fn the_id_token_comes_from_the_same_refresh_as_the_access_token() -> TestResult {
+    use hotkey_gmail::AccessToken;
+
+    let google = FakeGoogle::start().await?;
+    google.reply_to_token_requests_with(identity_reply(Some("identity-one")));
+    let browser = FakeBrowser::new(Browser::Approves, &google);
+    let identity = provider(&google, &browser);
+    let account = AccountId(42);
+    let tokens = super::access_token::GoogleAccessToken::new(
+        account,
+        stored_credentials(account)?,
+        identity.http.clone(),
+    );
+
+    assert_eq!(tokens.access_token().await?, "temporary-access");
+    assert_eq!(tokens.id_token().await?, "identity-one");
+    assert_eq!(tokens.id_token().await?, "identity-one");
+    assert_eq!(google.token_requests().len(), 1);
+
+    tokens.invalidate();
+    google.reply_to_token_requests_with(identity_reply(Some("identity-two")));
+    assert_eq!(tokens.id_token().await?, "identity-two");
+    assert_eq!(google.token_requests().len(), 2);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_refresh_without_an_id_token_fails_the_id_token_but_not_the_access_token() -> TestResult {
+    use hotkey_engine::provider::ProviderError as MailError;
+    use hotkey_gmail::AccessToken;
+
+    for missing in [None, Some("")] {
+        let google = FakeGoogle::start().await?;
+        google.reply_to_token_requests_with(identity_reply(missing));
+        let browser = FakeBrowser::new(Browser::Approves, &google);
+        let identity = provider(&google, &browser);
+        let account = AccountId(42);
+        let tokens = super::access_token::GoogleAccessToken::new(
+            account,
+            stored_credentials(account)?,
+            identity.http.clone(),
+        );
+
+        assert_eq!(tokens.id_token().await, Err(MailError::Failed));
+        assert_eq!(tokens.access_token().await?, "temporary-access");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn rejected_credentials_are_reported_for_the_id_token() -> TestResult {
+    use hotkey_engine::provider::ProviderError as MailError;
+
+    let google = FakeGoogle::start().await?;
+    google
+        .reply_to_token_requests_with(TokenReply::Raw(400, r#"{"error":"invalid_grant"}"#.into()));
+    let browser = FakeBrowser::new(Browser::Approves, &google);
+    let identity = provider(&google, &browser);
+    let account = AccountId(42);
+    let tokens = super::access_token::GoogleAccessToken::new(
+        account,
+        stored_credentials(account)?,
+        identity.http.clone(),
+    );
+
+    assert_eq!(
+        tokens.id_token().await,
+        Err(MailError::AuthorizationRejected)
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_push_channel_needs_a_topic_and_enabled_mail_and_serves_the_id_token() -> TestResult {
+    let google = FakeGoogle::start().await?;
+    google.reply_to_token_requests_with(identity_reply(Some("identity-one")));
+    let browser = FakeBrowser::new(Browser::Approves, &google);
+    let account = AccountId(42);
+    let topic = hotkey_gmail::WatchTopic::parse("projects/hotkey-test/topics/gmail-relay")
+        .ok_or("a valid topic")?;
+
+    let without_topic = provider(&google, &browser);
+    assert!(
+        without_topic
+            .push_channel(account, stored_credentials(account)?)
+            .is_none()
+    );
+
+    let mail_disabled = provider(&google, &browser).with_push_topic(topic.clone());
+    assert!(
+        mail_disabled
+            .push_channel(account, stored_credentials(account)?)
+            .is_none()
+    );
+
+    let mut enabled = provider(&google, &browser).with_push_topic(topic);
+    enabled.mail_enabled = true;
+    let channel = enabled
+        .push_channel(account, stored_credentials(account)?)
+        .ok_or("a push channel")?;
+    assert_eq!(channel.id_token().await?, "identity-one");
+    Ok(())
+}

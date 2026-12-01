@@ -19,6 +19,7 @@ hotkey-clipboard = { path = "../../../crates/clipboard" }
 hotkey-dotfiles = { path = "../../../crates/dotfiles", features = ["specta"] }
 hotkey-engine = { path = "../../../crates/engine" }
 hotkey-mail = { path = "../../../crates/mail" }
+hotkey-relay-client = { path = "../../../crates/relay-client" }
 hotkey-window-chrome = { path = "../../../crates/window-chrome" }
 # `macos-private-api` is what lets the macOS webview be transparent; without it
 # Tauri ignores `transparent: true` there. See docs/decisions.md.
