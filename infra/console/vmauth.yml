@@ -3,6 +3,6 @@ users:
     url_map:
       - src_paths:
           - /opentelemetry/v1/metrics
-        url_prefix: http://metrics:8428/
+        url_prefix: http://console-metrics:8428/
         headers:
           - "Authorization:"

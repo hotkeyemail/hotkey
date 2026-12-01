@@ -3366,5 +3366,10 @@ The user asked for console CI, HTTPS ingest and a Dockerfile.
   does, so it renders with React's development build. Bun 1.2.20 cannot load the
   production server renderer of React 19.3.1; the container smoke test found this.
   The browser bundle is still a production build. Revisit when the Bun pin is upgraded.
+- **Networks.** Dokploy 0.30.0 deprecates Isolated Deployments. Its source adds the shared
+  network only to a service with a domain, so the deployment keeps the default settings and
+  only `vmauth` joins it. The metrics store is addressed as `console-metrics`, because a
+  `metrics` service of another application on the shared network could otherwise answer to
+  that name. Not verified on a live server.
 
 This is configuration, not production acceptance.

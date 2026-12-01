@@ -102,14 +102,24 @@ loopback interface, and VictoriaMetrics publishes no port.
    `./infra/console/compose.deploy.yaml`. The build context is the repository root.
 3. Set `CONSOLE_SECRET` and `CONSOLE_INGEST_TOKEN` in the service's environment to two
    different values, each from `openssl rand -hex 32`. Deployment fails without them.
-4. Enable Isolated Deployments. VictoriaMetrics has no authentication of its own, so other
-   applications on the server must not reach it. After deploying, find the metrics
-   container's networks with `docker inspect` and list each one's members with
-   `docker network inspect`. Only this deployment's containers and Dokploy's Traefik may
-   appear.
+4. Leave Isolated Deployments off, which Dokploy 0.30.0 deprecates, and change nothing in
+   the service's **Networks** section. Dokploy then adds the shared `dokploy-network` only
+   to `ingest`, the service with the domain. `console` and `metrics` stay on the project's
+   `default` network, which `ingest` also needs to reach the database. Do not copy the
+   [Glyphs network steps](../glyphs/README.md#give-glyphs-its-own-network): detaching
+   `ingest` from `dokploy-network` also removes it from `default`.
 5. Add the ingest domain to the `ingest` service with container port `8427`, HTTPS and a
    Let's Encrypt certificate, then deploy. Never add a domain to `console` or `metrics`.
-6. On the server, create the first administrator. Find the console container with
+6. VictoriaMetrics has no authentication of its own, so check that other applications
+   cannot reach it. This command must name only the project's default network:
+
+   ```sh
+   docker inspect --format '{{range $name, $_ := .NetworkSettings.Networks}}{{println $name}}{{end}}' <metrics-container>
+   ```
+
+   `docker network inspect <network>` must list only this deployment's three containers. If
+   either check fails, remove the ingest domain, redeploy and fix the network settings.
+7. On the server, create the first administrator. Find the console container with
    `docker ps`. The database is already migrated, because the container migrates it at
    each start.
 
@@ -121,7 +131,7 @@ loopback interface, and VictoriaMetrics publishes no port.
    ```
 
    Use `invite` in place of `bootstrap` to add a viewer.
-7. Open a tunnel and visit `http://localhost:3000`:
+8. Open a tunnel and visit `http://localhost:3000`:
 
    ```sh
    ssh -L 3000:127.0.0.1:3100 user@server
@@ -132,19 +142,20 @@ loopback interface, and VictoriaMetrics publishes no port.
    must match the address in the browser. For team access without tunnels, put a private
    HTTPS proxy in front and set `CONSOLE_URL` and `CONSOLE_PROXY_IP_HEADER` as
    [above](#run-with-bun).
-8. In the Glyphs service, set `GLYPHS_OTLP_ENDPOINT=https://<ingest-domain>/opentelemetry`
+9. In the Glyphs service, set `GLYPHS_OTLP_ENDPOINT=https://<ingest-domain>/opentelemetry`
    and `GLYPHS_OTLP_TOKEN` to the value of `CONSOLE_INGEST_TOKEN`, then redeploy it. The
    certificate must come from a public authority.
-9. Check the gateway. The first command must print `401`. A few minutes after step 8, the
-   console's Glyphs page must show that Glyphs is reporting, and the Glyphs log must have
-   no `metrics export failing` line.
+10. Check the gateway. The first command must print `401`. A few minutes after step 9, the
+    console's Glyphs page must show that Glyphs is reporting, and the Glyphs log must have
+    no `metrics export failing` line.
 
-   ```sh
-   curl -s -o /dev/null -w '%{http_code}\n' -X POST \
-     https://<ingest-domain>/opentelemetry/v1/metrics
-   ```
+    ```sh
+    curl -s -o /dev/null -w '%{http_code}\n' -X POST \
+      https://<ingest-domain>/opentelemetry/v1/metrics
+    ```
 
-These steps have not been run on a live server. CI does not cover Dokploy, its mount of
+These steps have not been run on a live server. The network behavior in step 4 comes from
+reading the Dokploy 0.30.0 source. CI does not cover Dokploy, its mount of
 `vmauth.yml` from the checkout, TLS or delivery from Glyphs over HTTPS.
 
 ### Back up and restore the container
