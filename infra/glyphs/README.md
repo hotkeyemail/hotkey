@@ -139,7 +139,7 @@ behind Dokploy's Traefik, with DNS pointing straight at the server.
    reach the public listener directly and spoof the client address.
 5. Add the domain to the `glyphs` service with container port `8080`, HTTPS and a Let's
    Encrypt certificate, then deploy. Redeploy after any later domain or network change.
-6. Check that Traefik [is on the network](#give-glyphs-its-own-network).
+6. [Connect Traefik to the network](#give-glyphs-its-own-network) if it is not on it.
 
 Use a Docker Compose service, not an application built with Nixpacks. A Nixpacks build of
 this repository stopped with `InheritedUnknownValue`; the Compose service builds with the
@@ -181,8 +181,11 @@ network to the service without declaring it for the Compose project, so the file
 
    Expect Traefik and Glyphs only. Also confirm that
    `docker inspect --format '{{range $name, $_ := .NetworkSettings.Networks}}{{println $name}}{{end}}' <glyphs-container>`
-   names only this network. If Traefik is missing, the domain cannot be routed.
-   Connect it, assuming Dokploy's standalone container name `dokploy-traefik`:
+   names only this network. The official instance needed Traefik connected by hand: after
+   deploying, it was only on `dokploy-network`. Until Traefik shares a network with Glyphs,
+   HTTPS requests to the domain answer `504 Gateway Timeout` after about 30 seconds, while
+   the Glyphs container still reports healthy. If Traefik is missing, connect it, assuming
+   Dokploy's standalone container name `dokploy-traefik`:
 
    ```sh
    docker network connect glyphs-edge dokploy-traefik
@@ -193,9 +196,11 @@ Traefik container is recreated, so list the containers again after a Dokploy or 
 update, and first when the domain stops answering.
 
 These steps come from the release notes and a reading of the 0.30.0 source, which showed no
-automatic connection of Traefik to a custom network. They have not been verified on the live
-server, including routing, outbound lookups and the loopback ops port. A Swarm deployment of
-Traefik is not covered.
+automatic connection of Traefik to a custom network. On the live server on 2026-12-01,
+connecting `dokploy-traefik` by hand fixed the `504` without a restart or redeployment.
+HTTPS routing and a logo lookup then worked from outside. The server's Dokploy version was
+not recorded. The network's full container list and the loopback ops port have not been
+verified there. A Swarm deployment of Traefik is not covered.
 
 ### Keep sender domains out of proxy logs
 
