@@ -20,7 +20,9 @@ open http://127.0.0.1:8081/          # the anonymous metrics dashboard
 
 No account or credentials are needed. By default both listeners bind to loopback. Requests
 must carry a `Hotkey Email/<version>` User-Agent; anything else gets `403`. That is a
-courtesy filter, not a security boundary.
+courtesy filter, not a security boundary. `GET /healthz` on the public port needs no
+User-Agent, is not rate limited and is not counted in the metrics, so an external monitor
+can use it.
 
 On Linux, building and running needs the OpenSSL development package, as the Gmail adapter
 does. If the system DNS configuration cannot be read (a scoped link-local resolver such as

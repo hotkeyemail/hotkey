@@ -167,12 +167,9 @@ async fn the_listeners_serve_only_their_own_routes() {
             .status,
         400
     );
-    assert_eq!(
-        request(server.public_addr(), "/healthz", &[("User-Agent", AGENT)])
-            .await
-            .status,
-        400
-    );
+    let health = request(server.public_addr(), "/healthz", &[]).await;
+    assert_eq!(health.status, 200);
+    assert_eq!(health.body, b"ok\n");
     assert_eq!(
         request(server.ops_addr(), "/v1/brand.com", &[("User-Agent", AGENT)])
             .await

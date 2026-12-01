@@ -41,6 +41,7 @@ runnable locally with no credentials and the client's base URL is configurable.
 ## Request flow
 
 ```text
+GET /healthz                                                    -> 200, before everything below
 GET /v1/{domain}
   reject unless the User-Agent names a Hotkey Email client      -> 403
   rate-limit the client (in-memory counters only)               -> 429
@@ -68,11 +69,16 @@ product prefix.
 | --- | --- | --- | --- |
 | `200` | An icon was found. | `public, max-age=N`, N at most 604800 | PNG |
 | `404` | No icon: nothing usable, a mailbox provider or NXDOMAIN. | `public, max-age=N`, N at most 86400 | empty |
-| `400` | `GET` for a name that is not a public DNS name, or any other path. | `no-store` | empty |
+| `400` | `GET` for a name that is not a public DNS name, or any other path except `/healthz`. | `no-store` | empty |
 | `403` | Missing or wrong client User-Agent. | `no-store` | empty |
 | `405` | A method other than `GET`, including `HEAD`. Sends `Allow: GET`. | `no-store` | empty |
 | `429` | Client rate limit. No `Retry-After`. | `no-store` | empty |
 | `503` | A transient upstream failure or overload. No `Retry-After`. | `no-store` | empty |
+
+`GET /healthz` on the public listener answers `200` with the body `ok`, `no-store`, before
+the client wall and the rate limit, and records no metric. It tells an external monitor
+that Traefik, TLS and the process are serving, and it does no lookup. Other methods on
+that path follow the table above.
 
 The checks run in the order User-Agent, rate limit, method and name, so `403` and `429`
 can answer any request.
@@ -385,7 +391,7 @@ public listener's address:
 
 | Path | Content |
 | --- | --- |
-| `/healthz` | `200` when the process serves, with no body detail. |
+| `/healthz` | `200` when the process serves, with no body detail. The public listener answers the same path for external monitors. |
 | `/metrics` | JSON snapshot of the build identity, the aggregates below and their recent history. `?window=<seconds>` limits the history returned (default and maximum 7 days). |
 | `/` | A self-contained dashboard page. It is static and holds no data. |
 
