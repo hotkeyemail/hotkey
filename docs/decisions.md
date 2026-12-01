@@ -3434,3 +3434,24 @@ and holds the Gmail access and refresh tokens. Google key downloads use a
 fixed HTTPS endpoint, bounded response size and timeout. A bounded in-memory
 cache follows the key response's freshness and throttles refreshes on key
 rotation. Synthetic ingress and identities are available only in fixture mode.
+
+## Relay Pub/Sub ingress — 2026-12-01
+
+Approved for `infra/relay`: crates.io google-cloud-pubsub 1.8.0 with default
+features, and google-cloud-auth 1.19.0 (defaults off) and http 1.5.0 to supply a
+custom credential. The Google crates are Apache-2.0; http is MIT OR Apache-2.0.
+Approval includes normal transitive resolution. The user also allowed REST pull
+over ureq; the official crate was chosen because ingress is the relay's main
+function and it manages StreamingPull, acknowledgements and stream resumption.
+It adds 42 lockfile entries, a Rustls and aws-lc TLS stack beside native-tls,
+and native code to compile. OSV listed no advisories for the added versions on
+this date.
+
+- **Delivery.** The relay acknowledges each message before forwarding its hint.
+  A failed stream is reopened with bounded backoff, and shutdown flushes pending
+  acknowledgements. Logs carry stream status codes and a malformed-message count.
+- **Test credential.** For live testing, the relay reads a short-lived access
+  token from a file on each authentication, so a replacement needs no restart.
+  Mint it by impersonating a service account that can only consume the test
+  subscription. The production credential is undecided.
+

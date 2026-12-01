@@ -15,8 +15,8 @@ curl -fsS -X POST http://127.0.0.1:8787/hints/alice
 Each matching session receives a `changed` hint. The one-slot queue coalesces
 pending hints. The relay pings every five seconds and closes sessions that miss a pong.
 Requests with a browser Origin header are rejected. The fixture routes are for
-local testing with synthetic identities. Gmail ingestion and desktop integration
-are tracked in [the roadmap](../../docs/roadmap.md#gmail-relay-build-step-8).
+local testing with synthetic identities. Live Gmail acceptance and desktop
+integration are tracked in [the roadmap](../../docs/roadmap.md#gmail-relay-build-step-8).
 
 Run `cargo test --locked -p hotkey-relay` to exercise routing over TCP, including
 a reconnect and closing an unresponsive session.
@@ -33,3 +33,31 @@ both synthetic routes. Google key requests need network access.
 
 The [desktop refresh check](../../docs/development.md) uses an isolated
 Google OAuth client and development account.
+
+## Pub/Sub ingress
+
+Set both variables to pull Gmail notifications; leave both unset to run without
+Pub/Sub. Use an isolated test project.
+
+- `HOTKEY_RELAY_PUBSUB_SUBSCRIPTION`: `projects/<project>/subscriptions/<name>`.
+- `HOTKEY_RELAY_PUBSUB_TOKEN_FILE`: a file holding only an access token.
+
+The topic needs `roles/pubsub.publisher` for
+`gmail-api-push@system.gserviceaccount.com`. Create a service account with
+`roles/pubsub.subscriber` on the pull subscription only, and give yourself
+`roles/iam.serviceAccountTokenCreator` on that account. With the IAM Service
+Account Credentials API enabled, mint a token in Cloud Shell:
+
+```sh
+gcloud auth print-access-token --impersonate-service-account=<service account email>
+```
+
+Treat the token as a secret and keep its file private and outside the repository.
+It expires after about an hour. The relay then reports a failed stream and retries,
+and picks up a replaced file on a later attempt.
+
+Ingress works in both session modes. In fixture mode, publishing
+`{"emailAddress":"alice@example.test","historyId":1}` to the topic hints only
+`alice` sessions, which tests Pub/Sub without a Gmail sign-in. Hints are dropped
+when no matching session is connected.
+

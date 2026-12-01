@@ -1,6 +1,8 @@
 mod google_identity;
+mod pubsub;
 
 use std::io;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -17,10 +19,15 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, watch};
 use tokio::time::{self, Instant};
 
 use google_identity::{GoogleIdentity, VerifyError};
+use pubsub::{Backoff, GooglePubSub};
 
 const MAX_SESSIONS: u32 = 64;
 const HEARTBEAT: Duration = Duration::from_secs(5);
 const WRITE_TIMEOUT: Duration = Duration::from_secs(2);
+const PUBSUB_BACKOFF: Backoff = Backoff {
+    first: Duration::from_secs(1),
+    max: Duration::from_secs(30),
+};
 
 struct Relay {
     sessions: Mutex<Sessions>,
@@ -35,6 +42,25 @@ fn fixture(name: &str) -> Option<Mailbox> {
         "alice" => Mailbox::parse("alice@example.test"),
         "bob" => Mailbox::parse("bob@example.test"),
         _ => None,
+    }
+}
+
+fn pubsub_config() -> io::Result<Option<(String, PathBuf)>> {
+    let subscription = std::env::var_os("HOTKEY_RELAY_PUBSUB_SUBSCRIPTION");
+    let token_file = std::env::var_os("HOTKEY_RELAY_PUBSUB_TOKEN_FILE");
+    if subscription.is_none() && token_file.is_none() {
+        return Ok(None);
+    }
+    let subscription = subscription
+        .and_then(|value| value.into_string().ok())
+        .filter(|value| value.starts_with("projects/") && value.contains("/subscriptions/"));
+    let token_file = token_file.filter(|value| !value.is_empty());
+    match (subscription, token_file) {
+        (Some(subscription), Some(token_file)) => Ok(Some((subscription, token_file.into()))),
+        _ => Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "invalid Pub/Sub configuration",
+        )),
     }
 }
 
@@ -56,6 +82,14 @@ async fn main() -> io::Result<()> {
             ));
         }
     };
+    let pubsub = match pubsub_config()? {
+        Some((subscription, token_file)) => Some(
+            GooglePubSub::connect(subscription, token_file)
+                .await
+                .ok_or_else(|| io::Error::other("the Pub/Sub client could not start"))?,
+        ),
+        None => None,
+    };
     let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).await?;
     let (stop, shutdown) = watch::channel(false);
     let capacity = Arc::new(Semaphore::new(MAX_SESSIONS as usize));
@@ -63,8 +97,23 @@ async fn main() -> io::Result<()> {
         sessions: Mutex::new(Sessions::default()),
         next_id: AtomicU64::new(0),
         capacity: capacity.clone(),
-        shutdown,
+        shutdown: shutdown.clone(),
         google,
+    });
+    let ingress = pubsub.map(|subscription| {
+        let relay = relay.clone();
+        tokio::spawn(pubsub::consume(
+            subscription,
+            move |mailbox| {
+                relay
+                    .sessions
+                    .lock()
+                    .expect("session lock poisoned")
+                    .notify(mailbox);
+            },
+            shutdown,
+            PUBSUB_BACKOFF,
+        ))
     });
     let app = if relay.google.is_some() {
         Router::new().route("/sessions", get(connect_google))
@@ -82,6 +131,9 @@ async fn main() -> io::Result<()> {
             stop.send_replace(true);
         })
         .await?;
+    if let Some(ingress) = ingress {
+        ingress.await.map_err(io::Error::other)?;
+    }
     let _ = capacity.acquire_many(MAX_SESSIONS).await;
     Ok(())
 }
