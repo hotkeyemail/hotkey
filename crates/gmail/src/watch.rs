@@ -54,6 +54,8 @@ pub struct Watch {
 #[serde(rename_all = "camelCase")]
 struct WatchRequest<'a> {
     topic_name: &'a str,
+    label_ids: [&'static str; 1],
+    label_filter_behavior: &'static str,
 }
 
 #[derive(Deserialize)]
@@ -79,6 +81,8 @@ impl Gmail {
     pub async fn start_watch(&self, topic: &WatchTopic) -> Result<Watch, ProviderError> {
         let body = serde_json::to_vec(&WatchRequest {
             topic_name: topic.as_str(),
+            label_ids: ["INBOX"],
+            label_filter_behavior: "INCLUDE",
         })
         .map_err(|_| ProviderError::Failed)?;
         let expiration = self
@@ -134,7 +138,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn starting_a_watch_posts_the_topic_and_reports_when_it_expires() {
+    async fn starting_a_watch_posts_the_topic_for_the_inbox_and_reports_when_it_expires() {
         let fake = FakeGmail::start(vec![(
             "200 OK",
             r#"{"historyId":"1234","expiration":"1700000000000"}"#,
@@ -150,7 +154,11 @@ mod tests {
         assert_eq!(requests[0].path, "/watch");
         assert_eq!(
             requests[0].json_body(),
-            serde_json::json!({"topicName": "projects/hotkey-test/topics/gmail-relay"})
+            serde_json::json!({
+                "topicName": "projects/hotkey-test/topics/gmail-relay",
+                "labelIds": ["INBOX"],
+                "labelFilterBehavior": "INCLUDE"
+            })
         );
         assert!(requests[0].header("authorization").is_some());
     }
