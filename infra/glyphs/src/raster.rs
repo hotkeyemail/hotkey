@@ -21,6 +21,11 @@ const FILLED_EDGE_SHARE: f64 = 0.5;
 /// A full tile also covers most of its bounding box: a rounded square covers about 95% of
 /// it, a circle 78% and a mark like an N about half, however solid its outline.
 const FILLED_AREA_SHARE: f64 = 0.8;
+/// A full tile is about as wide as it is tall, unless its whole outline is solid. A tall mark
+/// such as a stylised N can pass the other two tests and would be stretched into a cropped
+/// red square.
+const FILLED_MIN_ASPECT: f64 = 0.75;
+const FILLED_SOLID_EDGE_SHARE: f64 = 0.95;
 /// Logos are judged and cut at this size at most.
 const WORKING_SIZE: u32 = 2 * OUTPUT_SIZE;
 /// A badge, from a circle to a square with any corner radius, is about as wide as it is
@@ -463,9 +468,13 @@ pub fn compose_tile(source: &RgbaImage) -> Option<RgbaImage> {
             }
         }
     }
+    let edge_share = f64::from(solid) / f64::from(edge);
+    let near_square =
+        f64::from(width.min(height)) / f64::from(width.max(height)) >= FILLED_MIN_ASPECT;
     let square_edged = solid > 0
-        && f64::from(solid) / f64::from(edge) >= FILLED_EDGE_SHARE
-        && covered_share(&cropped) >= FILLED_AREA_SHARE;
+        && edge_share >= FILLED_EDGE_SHARE
+        && covered_share(&cropped) >= FILLED_AREA_SHARE
+        && (near_square || edge_share >= FILLED_SOLID_EDGE_SHARE);
     if square_edged || is_badge(&cropped) {
         let average = |total: u64| u8::try_from(total / u64::from(solid.max(1))).unwrap_or(u8::MAX);
         let holes = Rgba([average(sum[0]), average(sum[1]), average(sum[2]), u8::MAX]);
@@ -551,8 +560,8 @@ pub fn normalize_site_icon(bytes: &[u8]) -> Result<Vec<u8>, RasterError> {
 #[cfg(test)]
 mod tests {
     use super::{
-        OUTPUT_SIZE, RasterError, compose_tile, decode_bitmap, encode_png, normalize_site_icon,
-        resize_within,
+        FILLED_AREA_SHARE, OUTPUT_SIZE, RasterError, compose_tile, covered_share, decode_bitmap,
+        encode_png, normalize_site_icon, resize_within,
     };
     use image::{GrayImage, Rgba, RgbaImage};
 
@@ -646,6 +655,28 @@ mod tests {
         assert!(
             output.pixels().any(|pixel| pixel[0] > 200 && pixel[1] < 60),
             "the mark is drawn"
+        );
+    }
+
+    #[test]
+    fn a_tall_mark_that_nearly_fills_its_bounds_is_not_stretched_into_a_tile() {
+        let red = Rgba([229, 9, 20, 255]);
+        let n = RgbaImage::from_fn(36, 64, |x, y| {
+            let bar = !(11..25).contains(&x);
+            let slope = f64::from(x) * (64.0 / 36.0);
+            let diagonal = (slope - f64::from(y)).abs() < 20.0;
+            if bar || diagonal { red } else { CLEAR }
+        });
+        assert!(
+            covered_share(&n) >= FILLED_AREA_SHARE,
+            "the fixture is dense enough to fool coverage"
+        );
+        let output = tile(&n);
+        assert_eq!(output.get_pixel(2, 2).0, [255, 255, 255, 255], "light tile");
+        assert_eq!(
+            output.get_pixel(125, 125).0,
+            [255, 255, 255, 255],
+            "light tile"
         );
     }
 
