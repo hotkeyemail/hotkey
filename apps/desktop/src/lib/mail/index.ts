@@ -6,6 +6,7 @@ import {
 } from "@tanstack/react-query";
 import { Channel } from "@tauri-apps/api/core";
 import { describeAccountError, describeCommandError } from "../error";
+import { observeRelayStatus } from "../relay";
 import {
   commands,
   events,
@@ -162,6 +163,7 @@ export function requestMessageBodyQuery(accountId: number, messageId: number) {
 /** Keep cached mail in step with native sync while the mail shell is open. */
 export function observeMailSync(queryClient: QueryClient): () => void {
   let active = true;
+  const stopRelayStatus = observeRelayStatus(queryClient);
   const subscription = events.mailChanged.listen(({ payload }) => {
     if (active) {
       void queryClient.invalidateQueries({ queryKey: mailKeys.account(payload.accountId) });
@@ -184,6 +186,7 @@ export function observeMailSync(queryClient: QueryClient): () => void {
   window.addEventListener("online", wakeWorkers);
   return () => {
     active = false;
+    stopRelayStatus();
     window.removeEventListener("focus", wakeWorkers);
     window.removeEventListener("online", wakeWorkers);
     void subscription.then((unlisten) => unlisten()).catch(() => undefined);
