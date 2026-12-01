@@ -201,8 +201,8 @@ Google keys with bounded size and lifetime, one shared refresh in flight, and a
 rate limit for unknown key IDs. No arbitrary key URLs from tokens. Test issuer and
 audience variations, stale keys and rotation against synthetic signed fixtures.
 
-After upgrade, server sends `{"type":"ready","version":1}` and then
-`{"type":"changed"}` on hints. WebSocket ping/pong provides liveness; reject
+After upgrade, server sends the text frame `ready` and then `changed` on hints. The
+prototype speaks these plain frames, not JSON; add a version before freezing the wire. WebSocket ping/pong provides liveness; reject
 unexpected application messages and oversized frames. The client must not treat
 `ready` as evidence that a watch exists or synchronization succeeded. Close the
 session at token expiry and reconnect with a freshly obtained token; test whether
@@ -228,6 +228,17 @@ durable cursor. Watch failures, token failures and socket failures demote the
 channel to polling; retry promotion independently. Define exact scheduler types
 against the real M1/M2 implementation, rather than creating speculative engine
 interfaces now.
+
+The coordinator in `apps/desktop/src-tauri/src/relay_channel` follows this proposal.
+`crates/relay-client` owns the WebSocket session, `PushChannel` in `hotkey-mail` owns the
+watch and the ID token, and the coordinator runs one task per authenticated account.
+Each attempt gets an ID token, connects, registers the watch (so its first notification
+arrives on the open session), then requests a sync on `ready` and on every `changed`.
+It renews the watch daily on the open session and reconnects with jittered backoff after
+any failure. A watch is not stopped when an account leaves; it lapses within seven days
+and the relay drops hints for unconnected mailboxes. Health reporting and the setting
+that disables the relay are not built yet. The relay URL and topic come from
+`HOTKEY_RELAY_URL` and `HOTKEY_RELAY_TOPIC`.
 
 ### Testing and operational checks
 

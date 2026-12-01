@@ -22,6 +22,7 @@ mod outgoing;
 mod preference_storage;
 mod quit_flush;
 mod recipients;
+mod relay_channel;
 mod reminders;
 mod reply;
 mod search;
@@ -360,6 +361,9 @@ pub fn run() -> Result<(), &'static str> {
                 std::sync::Arc::clone(&preferences),
                 std::sync::Arc::clone(&integration),
             );
+            if let Some(relay_channel) = relay_channel::RelayChannel::from_environment(&mail) {
+                app.manage(relay_channel);
+            }
             app.manage(integration);
             app.manage(notifications);
             app.manage(updater::Updates::start(
@@ -445,6 +449,9 @@ fn shut_down_mail(app: &tauri::AppHandle) {
     use tauri::Manager;
     if let Some(updates) = app.try_state::<updater::Updates>() {
         tauri::async_runtime::block_on(updates.shutdown());
+    }
+    if let Some(relay_channel) = app.try_state::<relay_channel::RelayChannel>() {
+        tauri::async_runtime::block_on(relay_channel.shutdown());
     }
     if let Some(notifications) = app.try_state::<desktop_integration::NotificationWorker>() {
         tauri::async_runtime::block_on(notifications.shutdown());

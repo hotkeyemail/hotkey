@@ -2572,6 +2572,7 @@ dependencies = [
  "hotkey-dotfiles",
  "hotkey-engine",
  "hotkey-mail",
+ "hotkey-relay-client",
  "hotkey-window-chrome",
  "open",
  "serde",
