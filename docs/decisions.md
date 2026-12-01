@@ -3362,5 +3362,9 @@ The user asked for console CI, HTTPS ingest and a Dockerfile.
 - **Migrations.** The container migrates the auth database before each start, so a
   deployment needs no separate step. A `CONSOLE_DB` that points nowhere therefore starts
   with no accounts instead of failing.
+- **React mode.** The server runs without `NODE_ENV=production`, as `bun run start`
+  does, so it renders with React's development build. Bun 1.2.20 cannot load the
+  production server renderer of React 19.3.1; the container smoke test found this.
+  The browser bundle is still a production build. Revisit when the Bun pin is upgraded.
 
 This is configuration, not production acceptance.

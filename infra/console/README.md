@@ -21,7 +21,9 @@ accessing the console. They can replace the initial password from the overview.
 
 Run `bun run dev` and open `http://localhost:3000`. To run the built app, use
 `bun run build` and `bun run start`. The Bun listener binds to loopback unless
-`CONSOLE_HOST` says otherwise; only the container sets it.
+`CONSOLE_HOST` says otherwise; only the container sets it. Leave `NODE_ENV` unset: with
+`production`, Bun 1.2.20 cannot load React's server renderer and the server exits at
+startup.
 For a team instance, use a private HTTPS reverse proxy and set `CONSOLE_URL` to
 its external origin. The proxy must preserve that host and keep the backend
 private. Optionally set `CONSOLE_PORT` for the internal listener and

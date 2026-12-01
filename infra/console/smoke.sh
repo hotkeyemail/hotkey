@@ -70,6 +70,9 @@ published() {
 
 start --build
 expect "console page" "$(status "$url/")" 200
+page=$(curl --silent --fail --max-time 10 "$url/")
+[[ "$page" == *'type="password"'* ]] || fail "the sign-in form did not render"
+echo "ok: the sign-in form renders"
 expect "signed-out service page redirects" "$(status "$url/services/glyphs")" 307
 
 manage bootstrap "$email" Smoke

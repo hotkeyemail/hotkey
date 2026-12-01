@@ -21,6 +21,6 @@ COPY infra/console/server.mjs infra/console/
 COPY infra/console/drizzle infra/console/drizzle
 COPY infra/console/src/auth infra/console/src/auth
 WORKDIR /app/infra/console
-ENV NODE_ENV=production CONSOLE_HOST=0.0.0.0 CONSOLE_PORT=3000 CONSOLE_DB=/data/console.sqlite
+ENV CONSOLE_HOST=0.0.0.0 CONSOLE_PORT=3000 CONSOLE_DB=/data/console.sqlite
 USER bun
 CMD ["sh", "-c", "bun src/auth/manage.ts migrate && exec bun server.mjs"]
