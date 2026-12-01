@@ -1,0 +1,55 @@
+name: Console
+
+on:
+  pull_request:
+    paths:
+      - .dockerignore
+      - .github/workflows/console.yml
+      - biome.json
+      - bun.lock
+      - infra/console/**
+      - package.json
+      - packages/ui/**
+  push:
+    branches: [main]
+    paths:
+      - .dockerignore
+      - .github/workflows/console.yml
+      - biome.json
+      - bun.lock
+      - infra/console/**
+      - package.json
+      - packages/ui/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: console-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Console lint, types, tests and build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@3d267786b128fe76c2f16a390aa2448b815359f3
+        with:
+          bun-version: 1.2.20
+      - name: Install locked dependencies
+        run: bun install --frozen-lockfile
+      - name: Check formatting and lint
+        run: bun x --no-install biome check --error-on-warnings infra/console packages/ui
+      - name: Check types
+        run: |
+          bun run --cwd packages/ui check
+          bun run --cwd infra/console check
+      - name: Run tests
+        run: bun run --cwd infra/console test
+      - name: Build
+        run: bun run --cwd infra/console build
+
