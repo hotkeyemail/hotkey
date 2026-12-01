@@ -137,7 +137,7 @@ client can cache by the registrable domain.
 3. Fetch the `l=` URL, which must be HTTPS, with the same outbound safety as any
    fetch and a 32 KiB body cap.
 4. Validate the SVG against the SVG Tiny PS profile BIMI requires (below), then
-   rasterize to 128×128.
+   rasterize at 256×256.
 
 ### SVG validation and rasterization
 
@@ -172,34 +172,67 @@ On the registrable domain:
    `icon` (`icon`, `shortcut icon`, `apple-touch-icon`, `apple-touch-icon-precomposed`)
    and a `<base href>`. Resolve each `href` against the final page URL.
 2. Skip any link or base longer than 2,048 bytes. Order candidates by declared `sizes` (largest first; `apple-touch-icon` assumed
-   180), then add `/apple-touch-icon.png` and `/favicon.ico` when the page did not.
-   Try at most four candidates, each through the same safe fetcher with a 1 MiB cap.
-3. Decode with the image codec (PNG, ICO, JPEG, WebP). **SVG site icons are
-   not used in v1**; only BIMI sources are vector. The decoded bitmap decides: a
-   short side under 64 px is rejected, as is anything over a pixel cap
-   (decompression bombs). The first candidate that decodes and meets the floor wins.
+   180). An SVG ranks below bitmaps of 128 px or more and above smaller ones. Then add
+   `/apple-touch-icon.png` and `/favicon.ico` when the page did not.
+   Try at most four candidates, one of which is always a bitmap, each through the same safe fetcher with a 1 MiB cap.
+3. Markup is treated as SVG and follows [site SVG rules](#site-svg-icons). Anything
+   else is decoded with the image codec (PNG, ICO, JPEG, WebP): a short side under 64 px
+   is rejected, as is anything over a pixel cap (decompression bombs). The first
+   candidate that passes wins.
 
-A page that is not HTML, has no candidate or only fails the quality floor is a
+A page that is not HTML, has no candidate or only has refused or too small icons is a
 definitive miss.
+
+### Site SVG icons
+
+*Added 2026-12-01.* A website's SVG need not follow SVG Tiny PS, so it has its own rules.
+It is never edited or forwarded: it is accepted whole or refused, drawn, and only the PNG
+is kept. It has no size floor.
+
+- **Input.** At most 128 KiB, 1,000 nodes and 24 levels, with no DOCTYPE, processing
+  instruction or text outside `title`, `desc` and `style`.
+- **Elements.** The BIMI shapes and gradients plus `clipPath`, `symbol`, `use` and
+  `style`. Editor data in other namespaces and `metadata` are ignored, unless it holds a
+  stylesheet or a drawable element with an `id`, which the renderer could still use. Anything else,
+  including scripts, images, text, filters, masks, patterns and markers, refuses the file.
+- **References.** `href` and `url()`, in attributes and stylesheets, stay in the same
+  document, and event attributes refuse the file. Reuse is counted with the renderer's
+  own namespace and `href` precedence rules. The renderer is also given resolvers that load nothing, because its
+  defaults read local files.
+- **Cost.** A `use` target may not contain a `use`, and copies share the node budget.
+  After CSS is applied, the drawing itself is refused for dashes, filters, masks,
+  patterns, more than 32 clips, chained clips or more than 128 composited layers.
+
+An SVG that wraps a bitmap or uses live text is refused. In release-build probes on Linux
+x86_64, the slowest accepted shape tried, about 1,000 large gradient fills, took 0.77 s.
+Site SVGs share the render slots and, like other renders, cannot be cancelled once started.
 
 ### Normalization
 
-*Revised 2026-11-22.* The server makes every icon one square, opaque tile so no client has
+*Revised 2026-12-01.* The server makes every icon one square, opaque tile so no client has
 to style logos of different shapes. A first design padded with transparency and never
 cropped, which left white corners around a dark rounded square and floated a narrow mark in
-wide margins. Each logo is measured instead (`raster::compose_tile`):
+wide margins. A second filled corners with one average colour and left circles and very
+round squares floating on white. Each logo is measured instead (`raster::compose_tile`),
+at 256 px at most:
 
 1. Crop the transparent margins (pixels under 24/255 alpha are not part of the logo). An
    image with nothing visible has no tile and is a miss.
-2. A logo that covers at least 80% of its cropped bounds with an edge that is at least half
-   solid is a **full tile** (a rounded square, a navy badge). It fills the tile and the tile
-   takes the edge's average colour, so a rounded corner leaves no gap. The area test matters:
-   an N has solid bars on both edges but covers about half its bounds, and a full tile
-   would draw it red on red.
-3. Anything else is a **mark on transparency**. It is centred with a 16% margin on a white
-   tile, or on a near-black one when the mark's alpha-weighted luminance is at least 200,
-   so a white logo is not lost.
-4. Resize with Lanczos on premultiplied pixels, composite onto the tile, and always
+2. A **badge** is about as wide as it is tall (within 8%), covers at least 74% of its
+   bounds, is solid across its inner ellipse and has a rim with at most two sharp colour
+   changes. This covers circles and rounded squares with any corner radius.
+3. A badge baked onto a flat frame, such as white corners around a rounded app icon, is
+   cut out of it first. This applies only when the four corners share one opaque colour,
+   the badge spans at least 88% of each side and its edge differs from that colour. A
+   smaller shape on a background keeps the background.
+4. A badge, or a logo that covers at least 80% of its bounds with an edge that is at least
+   half solid, is a **full tile**. Everything outside its outline takes the colour of the
+   outline nearest to it towards the centre, so flat colours and gradients reach the
+   square's corners. Transparent holes inside it take the edge's average colour.
+5. Anything else is a **mark on transparency**, including rings and discs split into
+   several colours. It is centred with a 16% margin on a white tile, or on a near-black one
+   when the mark's alpha-weighted luminance is at least 200, so a white logo is not lost.
+6. Resize with Lanczos on premultiplied pixels, composite onto the tile, and always
    re-encode to PNG. The server never forwards a source's bytes, metadata or format.
 
 The classification is a heuristic with fixed thresholds, not a guarantee; an unusual logo
@@ -476,7 +509,7 @@ infra/glyphs/
     lookup.rs      # the pipeline and single-flight
     dmarc.rs       # DMARC policy parsing
     bimi.rs        # BIMI record parsing
-    svg.rs         # Tiny PS validation and rasterization
+    svg.rs         # Tiny PS and site SVG validation and rasterization
     site.rs        # page tokenizing and icon candidate selection
     raster.rs      # decode, quality floor, fit and PNG encode
     fetch.rs       # fetcher seam, safe production fetcher, address policy
@@ -532,8 +565,7 @@ Root `bun run verify` and `bun run test` cover the crate once it is in the works
 - ~~The desktop client, its Privacy toggle and onboarding disclosure, and where the
   client fetches from.~~ Decided and built on 2026-11-21; see
   [the decision](../decisions.md#sender-logos-in-the-desktop-client--2026-11-21).
-- VMC/CMC verification, SVG site icons and a persisted cache, if measurement shows a
-  need.
+- VMC/CMC verification and a persisted cache, if measurement shows a need.
 - Gravatar: it hashes the **full address**, so a third party would learn a per-person
   identifier and not only a company domain. That breaks the domain-only privacy story
   above and needs its own decision, its own setting and probably a different path from

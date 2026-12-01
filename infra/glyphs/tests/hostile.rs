@@ -2,7 +2,7 @@
 
 use std::io::Cursor;
 
-use glyphs::raster::{RasterError, decode_bitmap, encode_png, normalize_bitmap};
+use glyphs::raster::{RasterError, decode_bitmap, encode_png, normalize_site_icon};
 use glyphs::{site, svg};
 use image::codecs::ico::{IcoEncoder, IcoFrame};
 use image::{ExtendedColorType, ImageFormat, Rgba, RgbaImage};
@@ -81,7 +81,7 @@ fn icons_with_embedded_png_and_bitmap_entries_still_decode() {
     let decoded = decode_bitmap(&both).expect("bitmap entry");
     assert_eq!(decoded.dimensions(), (64, 64));
     assert_eq!(decoded.get_pixel(1, 1).0, [20, 80, 160, 255]);
-    assert!(normalize_bitmap(&both).is_ok());
+    assert!(normalize_site_icon(&both).is_ok());
 }
 
 #[test]
@@ -135,7 +135,7 @@ fn truncated_and_corrupted_bitmaps_never_panic() {
     sources.push(ico(&[(64, 64, 32, &bitmap_entry(64))]));
     for source in &sources {
         for bytes in damaged(source) {
-            let _ = normalize_bitmap(&bytes);
+            let _ = normalize_site_icon(&bytes);
         }
     }
 }

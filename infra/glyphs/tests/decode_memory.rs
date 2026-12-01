@@ -3,7 +3,7 @@
 //! This stays in its own test binary so other tests do not raise the process peak.
 #![cfg(target_os = "linux")]
 
-use glyphs::raster::normalize_bitmap;
+use glyphs::raster::normalize_site_icon;
 
 const PROFILE_BYTES: usize = 600 * 1024 * 1024;
 const PEAK_LIMIT_KIB: u64 = 300 * 1024;
@@ -92,7 +92,7 @@ fn peak_kib() -> u64 {
 #[test]
 fn a_profile_bomb_inside_an_icon_stays_within_the_decode_limit() {
     let icon = icon_with_a_profile_bomb();
-    let _ = normalize_bitmap(&icon);
+    let _ = normalize_site_icon(&icon);
     let peak = peak_kib();
     assert!(peak < PEAK_LIMIT_KIB, "peak was {peak} KiB");
 }
