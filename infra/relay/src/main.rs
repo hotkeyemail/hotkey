@@ -192,7 +192,7 @@ async fn connect_google(
             relay,
             identity.mailbox,
             permit,
-            Some(Instant::now() + identity.lifetime),
+            Some(Instant::from_std(identity.expires_at)),
         ),
         Ok(Err(VerifyError::InvalidToken)) => StatusCode::UNAUTHORIZED.into_response(),
         _ => StatusCode::SERVICE_UNAVAILABLE.into_response(),

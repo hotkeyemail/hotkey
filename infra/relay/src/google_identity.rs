@@ -21,7 +21,7 @@ pub(crate) enum VerifyError {
 
 pub(crate) struct VerifiedMailbox {
     pub(crate) mailbox: Mailbox,
-    pub(crate) lifetime: Duration,
+    pub(crate) expires_at: Instant,
 }
 
 pub(crate) struct GoogleIdentity {
@@ -109,16 +109,17 @@ impl GoogleIdentity {
             return Err(VerifyError::InvalidToken);
         }
         let mailbox = Mailbox::parse(&claims.email).ok_or(VerifyError::InvalidToken)?;
-        let now = SystemTime::now()
+        let checked_at = Instant::now();
+        let since_epoch = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_err(|_| VerifyError::KeysUnavailable)?;
         let lifetime = Duration::from_secs(claims.exp)
-            .checked_sub(now)
+            .checked_sub(since_epoch)
             .filter(|lifetime| !lifetime.is_zero())
             .ok_or(VerifyError::InvalidToken)?;
         Ok(VerifiedMailbox {
             mailbox,
-            lifetime: lifetime.min(Duration::from_secs(3600)),
+            expires_at: checked_at + lifetime.min(Duration::from_secs(3600)),
         })
     }
 
