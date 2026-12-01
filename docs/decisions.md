@@ -3441,8 +3441,9 @@ TanStack Start and `@hotkey/ui` and deployed on Cloudflare Workers. See the
   for required infrastructure.
 - **Rewrite, not fork.** One TanStack Start app in `infra/status`. UptimeFlare supplies the idea
   only. The OpenStatus registry is a reference for page anatomy; no code is copied.
-- **Checks.** A one-minute cron from one region, HTTP and TCP. One failure is degraded, three
-  consecutive failures are down and open an incident, two successes close it.
+- **Checks.** A one-minute cron from one region, HTTP and TCP. One failure or slow check is
+  degraded, and one good check returns it to up. Three consecutive failures are down and open an
+  incident; two successes close it. TCP monitors may not use port 25 or Cloudflare-hosted targets.
 - **Storage.** D1: 7 days of raw results, 90 days of hourly rollups, incidents kept.
 - **Configuration.** Monitors, reports and maintenance live in a typed file in the repo. No
   admin UI.

@@ -45,13 +45,23 @@ monitors may set the timeout (default 10 seconds), the expected status, a body s
 latency above which the result counts as degraded. Every result records the `location` of the
 probe. v1 probes from one Cloudflare region; more regions need no schema change.
 
+TCP monitors connect to a hostname and port with the Workers socket API. Workers cannot open
+connections on port 25 or to Cloudflare's own address ranges, so a TCP monitor on either would
+fail every probe and open an incident for a healthy service. `monitors.ts` rejects port 25 when it
+loads. Hostnames behind Cloudflare cannot be detected at load; monitor those over HTTP instead.
+
 State transitions per monitor:
 
 | From | Event | To |
 | --- | --- | --- |
-| up | one failed or degraded check | degraded |
+| up | one failed or slow check | degraded |
+| degraded | one successful check within the latency threshold | up |
 | degraded | three consecutive failures | down, and an incident opens |
-| down | two consecutive successes | up, and the incident closes |
+| down | two consecutive successes | up, or degraded if the latest check was slow, and the incident closes |
+
+A slow check is a success that exceeded the monitor's latency threshold. It never counts toward
+the three failures. The webhook fires on every state change, including to and from degraded;
+only the change to down opens an incident and only the change out of down closes it.
 
 Manual reports (investigating, identified, monitoring, resolved) and maintenance windows are
 declared in the repo config, so publishing one needs a deploy. This is accepted for v1.
@@ -67,7 +77,9 @@ are logged in D1.
 The loader reads rollups and builds 90 daily buckets per monitor: an up, degraded and down split,
 a card value and the day's events. `/api/status` returns the same shape with ISO-string dates;
 the page parses them. There is no client polling and no timer. A stale-data notice shows when the
-last successful cron run is more than 5 minutes old, so a dead checker is visible.
+last successful cron run is more than 5 minutes old, so a dead checker is visible. The notice is
+evaluated when the page loads, so a page left open keeps showing its last status until the visitor
+reloads or navigates. v1 accepts that limit rather than adding a client timer.
 
 Routes are `/` and `/incidents/$id`. The page has a status banner, monitors in collapsible groups
 each with a 90-day bar and an uptime figure, a latency chart from `metric-chart`, active and past
