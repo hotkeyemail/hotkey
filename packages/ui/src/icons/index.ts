@@ -1,6 +1,7 @@
 export * from "./add";
 export * from "./archive";
 export * from "./arrow-up-right";
+export * from "./bard";
 export * from "./bell";
 export * from "./bolt";
 export * from "./book";
