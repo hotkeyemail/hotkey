@@ -1,7 +1,7 @@
 import { Card, Status } from "@hotkey/ui";
 import type { OverallStatus } from "../../status/types";
-import { formatInstant } from "./helpers/format";
 import { OVERALL_LABELS } from "./helpers/labels";
+import { TimestampTooltip } from "./timestamp-tooltip";
 
 export function StatusBanner({
   overall,
@@ -12,12 +12,14 @@ export function StatusBanner({
 }) {
   const label = OVERALL_LABELS[overall];
   return (
-    <Card data-slot="status-banner" role="status" className="flex items-center gap-3">
-      <Status variant={label.tone} size="lg" />
+    <Card data-slot="status-banner" role="status" className="flex items-center gap-4 p-6">
+      <Status variant={label.tone} size="lg" className="size-4" />
       <div>
-        <h2 className="text-base font-semibold">{label.title}</h2>
+        <h2 className="text-xl font-semibold">{label.title}</h2>
         {lastCheckAt === null ? null : (
-          <p className="text-xs text-muted-foreground">Last checked {formatInstant(lastCheckAt)}</p>
+          <p className="text-sm text-muted-foreground">
+            Last checked <TimestampTooltip value={lastCheckAt} />
+          </p>
         )}
       </div>
     </Card>

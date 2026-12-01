@@ -34,3 +34,24 @@ export function formatDuration(from: string, to: string): string {
   const rest = minutes % 60;
   return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
 }
+
+const monthDay = new Intl.DateTimeFormat("en", { timeZone: "UTC", month: "long", day: "numeric" });
+
+const clock = new Intl.DateTimeFormat("en", {
+  timeZone: "UTC",
+  hour: "numeric",
+  minute: "2-digit",
+});
+
+export function formatMinutes(minutes: number): string {
+  if (minutes < 60) {
+    return `${minutes}m`;
+  }
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return rest === 0 ? `${hours}h` : `${hours}h ${rest}m`;
+}
+
+export function formatRange(from: string, to: string): string {
+  return `${monthDay.format(new Date(from))} at ${clock.format(new Date(from))} - ${clock.format(new Date(to))} (UTC)`;
+}

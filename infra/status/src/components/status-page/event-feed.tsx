@@ -15,11 +15,11 @@ export function IncidentList({ incidents }: { incidents: readonly IncidentSnapsh
             <Link
               to="/incidents/$id"
               params={{ id: String(incident.id) }}
-              className="text-sm font-medium underline-offset-4 hover:underline"
+              className="text-base font-medium underline-offset-4 hover:underline"
             >
               {incident.monitorName} was unavailable
             </Link>
-            <p className="text-xs text-muted-foreground">
+            <p className="text-sm text-muted-foreground">
               {formatInstant(incident.openedAt)}
               {incident.closedAt === null
                 ? " · ongoing"
@@ -38,10 +38,10 @@ export function ReportTimeline({ reports }: { reports: readonly ReportSnapshot[]
       {reports.map((report) => (
         <li key={report.id}>
           <Card className="space-y-3">
-            <h3 className="text-sm font-medium">{report.title}</h3>
+            <h3 className="text-base font-medium">{report.title}</h3>
             <ol className="space-y-2">
               {report.updates.map((update) => (
-                <li key={update.at} className="text-xs">
+                <li key={update.at} className="text-sm">
                   <p className="font-medium capitalize">
                     {update.stage}
                     <span className="ml-2 font-normal text-muted-foreground">
@@ -65,11 +65,11 @@ export function MaintenanceList({ windows }: { windows: readonly MaintenanceSnap
       {windows.map((window) => (
         <li key={window.id}>
           <Card className="space-y-1">
-            <h3 className="text-sm font-medium">{window.title}</h3>
-            <p className="text-xs text-muted-foreground">
+            <h3 className="text-base font-medium">{window.title}</h3>
+            <p className="text-sm text-muted-foreground">
               {formatInstant(window.from)} to {formatInstant(window.to)}
             </p>
-            <p className="text-xs text-muted-foreground">{window.message}</p>
+            <p className="text-sm text-muted-foreground">{window.message}</p>
           </Card>
         </li>
       ))}

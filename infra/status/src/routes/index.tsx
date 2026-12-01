@@ -13,5 +13,6 @@ export const Route = createFileRoute("/")({
 });
 
 function Home() {
-  return <StatusPage snapshot={Route.useLoaderData()} />;
+  const theme = Route.useRouteContext().theme;
+  return <StatusPage snapshot={Route.useLoaderData()} theme={theme} />;
 }

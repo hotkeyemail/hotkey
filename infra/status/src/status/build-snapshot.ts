@@ -106,6 +106,7 @@ function summarizeMonitor(
   );
   return {
     id: monitor.id,
+    icon: monitor.icon,
     name: monitor.name,
     group: monitor.group,
     health: healthOf(monitor, states.get(monitor.id)),

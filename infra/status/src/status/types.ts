@@ -1,4 +1,4 @@
-import type { Outcome } from "../checker/types";
+import type { MonitorIcon, Outcome } from "../checker/types";
 
 export type DayStatus = "up" | "degraded" | "down" | "nodata";
 
@@ -16,6 +16,7 @@ export type MonitorHealth = Outcome | "unknown" | "planned";
 
 export interface MonitorSnapshot {
   id: string;
+  icon: MonitorIcon;
   name: string;
   group: string;
   health: MonitorHealth;

@@ -4,7 +4,7 @@ import { declarations } from "./declarations.config";
 import { type Declarations, validateDeclarations } from "./reports";
 
 const monitors: Monitor[] = [
-  { kind: "http", id: "site", name: "Site", group: "G", url: "https://s.test" },
+  { kind: "http", icon: "globe", id: "site", name: "Site", group: "G", url: "https://s.test" },
 ];
 
 const report = {

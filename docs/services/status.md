@@ -86,8 +86,11 @@ Manual reports in `declarations.config.ts` are shown on `/` while unresolved, an
 incident's page when they name its `incidentId`. The page has a status banner, monitors in collapsible groups
 each with a 90-day bar and an uptime figure, a latency chart from `metric-chart`, active and past
 incidents, and upcoming maintenance. It follows the light, dark and auto themes. Dates use
-`Intl.DateTimeFormat` and are always shown in UTC: a local-time hover would need the viewer's
-timezone on the server or an effect, so it is out.
+`Intl.DateTimeFormat` and are shown in UTC. A tooltip on the last-check time also shows the viewer's
+local time and a relative time; it renders only when open, so the server output never differs from
+the client. Hovering a day shows minutes in error, degraded and normal plus any downtime ranges.
+The footer links to the website and GitHub and has a light and dark toggle that stores a cookie
+through a server function, so the theme is applied on the server and no effect is needed.
 
 Left out of v1: the monthly calendar, subscribe feeds, badges, locale switching and multiple
 timezones.

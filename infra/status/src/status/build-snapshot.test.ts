@@ -5,7 +5,14 @@ import { buildSnapshot, HISTORY_DAYS, type SnapshotInput } from "./build-snapsho
 const NOW = 8_640_000 + 12 * 3_600;
 const DAY = 86_400;
 
-const site: Monitor = { kind: "http", id: "site", name: "Site", group: "G", url: "https://s.test" };
+const site: Monitor = {
+  kind: "http",
+  icon: "globe",
+  id: "site",
+  name: "Site",
+  group: "G",
+  url: "https://s.test",
+};
 const planned: Monitor = { ...site, id: "planned", name: "Planned", deployed: false };
 
 function input(overrides: Partial<SnapshotInput> = {}): SnapshotInput {

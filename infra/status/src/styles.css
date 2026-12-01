@@ -2,3 +2,25 @@
 @import "@hotkey/ui/fonts.css";
 
 @source "./**/*.{ts,tsx}";
+
+.on-dark {
+  display: none;
+}
+
+.dark .on-dark {
+  display: inline-block;
+}
+
+.dark .on-light {
+  display: none;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not(.light):not(.dark) .on-dark {
+    display: inline-block;
+  }
+
+  :root:not(.light):not(.dark) .on-light {
+    display: none;
+  }
+}

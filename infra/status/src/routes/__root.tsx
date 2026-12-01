@@ -1,5 +1,6 @@
 import { createRootRoute, HeadContent, Outlet, Scripts } from "@tanstack/react-router";
 
+import { getTheme } from "../theme/theme";
 import "../styles.css";
 
 export const Route = createRootRoute({
@@ -10,12 +11,14 @@ export const Route = createRootRoute({
       { title: "Hotkey Status" },
     ],
   }),
+  beforeLoad: async () => ({ theme: await getTheme() }),
   component: Root,
 });
 
 function Root() {
+  const { theme } = Route.useRouteContext();
   return (
-    <html lang="en">
+    <html lang="en" className={theme ?? undefined}>
       <head>
         <HeadContent />
       </head>

@@ -4,7 +4,7 @@ import type { Monitor } from "../checker/types";
 import { readIncident, readSnapshot } from "./read-rows";
 
 const monitors: Monitor[] = [
-  { kind: "http", id: "site", name: "Site", group: "G", url: "https://s.test" },
+  { kind: "http", icon: "globe", id: "site", name: "Site", group: "G", url: "https://s.test" },
 ];
 const NOW = 8_640_000 + 3_600;
 const empty = { reports: [], maintenance: [] };
