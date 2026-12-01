@@ -336,6 +336,16 @@ fn is_badge(image: &RgbaImage) -> bool {
     f64::from(solid) >= f64::from(inside) * BADGE_DISC_SHARE && has_smooth_rim(image)
 }
 
+fn clear(image: &RgbaImage, removed: &[bool]) -> RgbaImage {
+    let mut cut = image.clone();
+    for (pixel, removed) in cut.pixels_mut().zip(removed) {
+        if *removed {
+            *pixel = Rgba([0, 0, 0, 0]);
+        }
+    }
+    cut
+}
+
 /// The badge inside a flat frame, such as the white corners baked around a rounded icon.
 fn unframe(image: &RgbaImage) -> Option<RgbaImage> {
     let (width, height) = image.dimensions();
@@ -352,6 +362,12 @@ fn unframe(image: &RgbaImage) -> Option<RgbaImage> {
         return None;
     }
     let mut removed = reachable_from_border(image, is_frame);
+    let (left, top, right, bottom) = visible_bounds(&clear(image, &removed))?;
+    let spans =
+        |inner: u32, outer: u32| f64::from(inner) >= f64::from(outer) * FRAMED_BADGE_MIN_SPAN;
+    if !spans(right - left + 1, width) || !spans(bottom - top + 1, height) {
+        return None;
+    }
     for _ in 0..FRAME_FRINGE {
         let previous = removed.clone();
         let was = |x: u32, y: u32| previous[(y * width + x) as usize];
@@ -367,16 +383,8 @@ fn unframe(image: &RgbaImage) -> Option<RgbaImage> {
             }
         }
     }
-    let mut cut = image.clone();
-    for (pixel, removed) in cut.pixels_mut().zip(removed) {
-        if removed {
-            *pixel = Rgba([0, 0, 0, 0]);
-        }
-    }
-    let badge = crop_to_visible(&cut)?;
-    let spans =
-        |inner: u32, outer: u32| f64::from(inner) >= f64::from(outer) * FRAMED_BADGE_MIN_SPAN;
-    if !spans(badge.width(), width) || !spans(badge.height(), height) || !is_badge(&badge) {
+    let badge = crop_to_visible(&clear(image, &removed))?;
+    if !is_badge(&badge) {
         return None;
     }
     let edge = colour_towards(
@@ -723,6 +731,21 @@ mod tests {
         let source = image(128, |x, y| if rounded(x, y, 28.0) { BLUE } else { WHITE });
         for corner in corners(&tile(&source)) {
             assert_near(corner, BLUE);
+        }
+    }
+
+    #[test]
+    fn a_framed_badge_is_measured_before_its_fringe_is_trimmed() {
+        let source = image(64, |x, y| {
+            let inside = (3..61).contains(&x) && (3..61).contains(&y);
+            if inside && rounded((x - 3) * 127 / 57, (y - 3) * 127 / 57, 28.0) {
+                BLUE
+            } else {
+                WHITE
+            }
+        });
+        for corner in corners(&tile(&source)) {
+            assert!(corner[0] < 48 && corner[2] > 160, "{corner:?} is not blue");
         }
     }
 
