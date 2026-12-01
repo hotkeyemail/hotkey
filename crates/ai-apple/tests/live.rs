@@ -1,4 +1,4 @@
-#![cfg(target_os = "macos")]
+#![cfg(apple_native)]
 #![allow(clippy::unwrap_used)]
 
 use std::sync::Arc;

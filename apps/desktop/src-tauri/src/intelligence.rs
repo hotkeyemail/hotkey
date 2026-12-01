@@ -2,6 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use hotkey_ai::{Ai, Availability, Backend, UnavailableReason};
+#[cfg(target_os = "macos")]
 use hotkey_ai_apple::{AppleBackend, DEFAULT_BUDGET as APPLE_BUDGET};
 use hotkey_ai_openai_compat::{Config, Endpoint, OpenAiCompatBackend};
 use hotkey_dotfiles::preferences::{AiBackend, Preferences};
@@ -89,6 +90,7 @@ pub fn select(preferences: &Preferences) -> Selection {
         return Selection::unavailable(AiStatus::Off);
     }
     match preferences.ai_backend {
+        #[cfg(target_os = "macos")]
         AiBackend::Auto | AiBackend::Apple => {
             let backend = AppleBackend::new();
             backend.prewarm();
@@ -99,6 +101,8 @@ pub fn select(preferences: &Preferences) -> Selection {
                 false,
             )
         }
+        #[cfg(not(target_os = "macos"))]
+        AiBackend::Auto | AiBackend::Apple => Selection::unavailable(AiStatus::NotSupported),
         AiBackend::OpenAiCompatible => {
             let Ok(endpoint) = Endpoint::parse(&preferences.ai_endpoint) else {
                 return Selection::unavailable(AiStatus::EndpointInvalid);
@@ -343,6 +347,21 @@ mod tests {
     #[test]
     fn the_system_model_needs_no_check() {
         assert!(!gated(&Preferences::default(), None).needs_check);
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn apple_selections_are_unsupported() {
+        for ai_backend in [AiBackend::Auto, AiBackend::Apple] {
+            let preferences = Preferences {
+                ai_enabled: true,
+                ai_backend,
+                ..Preferences::default()
+            };
+            let selection = select(&preferences);
+            assert_eq!(selection.status, AiStatus::NotSupported);
+            assert!(selection.intelligence.is_none());
+        }
     }
 
     #[test]
