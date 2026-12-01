@@ -15,6 +15,9 @@ mod organize;
 mod send;
 #[cfg(test)]
 mod test_support;
+mod watch;
+
+pub use watch::{Watch, WatchTopic};
 
 use std::{
     collections::{BTreeMap, BTreeSet},
