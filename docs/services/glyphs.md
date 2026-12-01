@@ -192,10 +192,12 @@ is kept. It has no size floor.
 - **Input.** At most 128 KiB, 1,000 nodes and 24 levels, with no DOCTYPE, processing
   instruction or text outside `title`, `desc` and `style`.
 - **Elements.** The BIMI shapes and gradients plus `clipPath`, `symbol`, `use` and
-  `style`. Editor data in other namespaces and `metadata` are ignored. Anything else,
+  `style`. Editor data in other namespaces and `metadata` are ignored, unless it holds a
+  stylesheet or a drawable element with an `id`, which the renderer could still use. Anything else,
   including scripts, images, text, filters, masks, patterns and markers, refuses the file.
-- **References.** `href` and `url()` stay in the same document, and event attributes
-  refuse the file. The renderer is also given resolvers that load nothing, because its
+- **References.** `href` and `url()`, in attributes and stylesheets, stay in the same
+  document, and event attributes refuse the file. Reuse is counted with the renderer's
+  own namespace and `href` precedence rules. The renderer is also given resolvers that load nothing, because its
   defaults read local files.
 - **Cost.** A `use` target may not contain a `use`, and copies share the node budget.
   After CSS is applied, the drawing itself is refused for dashes, filters, masks,

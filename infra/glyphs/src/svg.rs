@@ -23,6 +23,7 @@ const MAX_SITE_CLIPS: usize = 32;
 const MAX_SITE_LAYERS: usize = 128;
 
 const SVG_NS: &str = "http://www.w3.org/2000/svg";
+const XLINK_NS: &str = "http://www.w3.org/1999/xlink";
 /// Cap on nodes parsed, bounding validation and rendering work.
 const MAX_NODES: u32 = 5_000;
 const MAX_DEPTH: usize = 24;
@@ -172,13 +173,13 @@ fn check_node(
         NodeType::Element => match profile {
             Profile::TinyPs => check_tiny_ps_element(node)?,
             Profile::Site => {
-                let namespace = node.tag_name().namespace();
-                if namespace.is_some_and(|namespace| namespace != SVG_NS)
-                    || node.tag_name().name() == "metadata"
-                {
-                    return Ok(());
+                if !is_drawn_namespace(node) || node.tag_name().name() == "metadata" {
+                    return check_ignored_subtree(node);
                 }
                 check_site_element(node)?;
+                if node.tag_name().name() == "style" {
+                    check_stylesheet(node)?;
+                }
             }
         },
     }
@@ -237,16 +238,60 @@ fn check_site_element(node: roxmltree::Node<'_, '_>) -> Result<(), SvgError> {
     Ok(())
 }
 
+/// The renderer treats an element without a namespace as SVG.
+fn is_drawn_namespace(node: roxmltree::Node<'_, '_>) -> bool {
+    node.tag_name()
+        .namespace()
+        .is_none_or(|namespace| namespace == SVG_NS)
+}
+
+/// The target the renderer follows: a plain `href` wins over `xlink:href`.
 fn href<'a>(node: roxmltree::Node<'a, '_>) -> Option<&'a str> {
-    node.attributes()
-        .find(|attribute| attribute.name() == "href")
+    let find = |namespace: Option<&str>| {
+        node.attributes()
+            .find(|attribute| attribute.name() == "href" && attribute.namespace() == namespace)
+    };
+    find(None)
+        .or_else(|| find(Some(XLINK_NS)))
         .and_then(|attribute| attribute.value().trim().strip_prefix('#'))
+}
+
+/// The renderer reads stylesheets and reuse targets from the whole file, so a skipped
+/// subtree may hold neither.
+fn check_ignored_subtree(node: roxmltree::Node<'_, '_>) -> Result<(), SvgError> {
+    let reaches_drawing = node
+        .descendants()
+        .filter(roxmltree::Node::is_element)
+        .any(|child| {
+            child.tag_name().name() == "style"
+                || (is_drawn_namespace(child) && child.attribute("id").is_some())
+        });
+    if reaches_drawing {
+        Err(SvgError::Rejected("ignored content affects the drawing"))
+    } else {
+        Ok(())
+    }
+}
+
+fn check_stylesheet(node: roxmltree::Node<'_, '_>) -> Result<(), SvgError> {
+    let text: String = node
+        .children()
+        .filter(roxmltree::Node::is_text)
+        .filter_map(|child| child.text())
+        .collect();
+    if value_is_safe(&text) {
+        Ok(())
+    } else {
+        Err(SvgError::Rejected("external or scripted reference"))
+    }
 }
 
 /// `<use>` copies its target, so targets may not copy again and the copies share the
 /// node budget.
 fn check_references(document: &Document<'_>) -> Result<(), SvgError> {
-    let is_use = |node: &roxmltree::Node<'_, '_>| node.has_tag_name((SVG_NS, "use"));
+    let is_use = |node: &roxmltree::Node<'_, '_>| {
+        node.is_element() && node.tag_name().name() == "use" && is_drawn_namespace(*node)
+    };
     let mut targets = HashMap::new();
     for node in document.descendants().filter(roxmltree::Node::is_element) {
         if let Some(id) = node.attribute("id") {
@@ -402,7 +447,7 @@ pub fn rasterize_site(bytes: &[u8]) -> Result<RgbaImage, SvgError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{SvgError, rasterize, rasterize_site, validate};
+    use super::{SvgError, check_references, parse_document, rasterize, rasterize_site, validate};
 
     const HEAD: &str = r#"<?xml version="1.0" encoding="UTF-8"?>"#;
 
@@ -561,6 +606,35 @@ mod tests {
         for element in ["filter", "mask", "pattern", "marker"] {
             site_refused(&format!(r#"<{element} id="x"/>"#));
         }
+    }
+
+    #[test]
+    fn reuse_is_counted_before_expansion_the_way_the_renderer_expands_it() {
+        let refused_before_expansion = |source: String| {
+            let document = parse_document(&source, 1_000).expect("parses");
+            assert!(check_references(&document).is_err(), "{source:.120}");
+        };
+        let defs = format!(
+            r##"<defs><g id="big">{}</g><g id="small"/></defs>"##,
+            r#"<rect width="1" height="1"/>"#.repeat(100)
+        );
+        refused_before_expansion(site(&format!(
+            "{defs}{}",
+            r##"<use xlink:href="#small" href="#big"/>"##.repeat(20)
+        )));
+        let many = r##"<use href="#big"/>"##.repeat(20);
+        refused_before_expansion(format!(
+            r#"<s:svg xmlns:s="http://www.w3.org/2000/svg">{defs}{many}</s:svg>"#
+        ));
+    }
+
+    #[test]
+    fn every_stylesheet_and_reusable_element_is_checked() {
+        site_refused(r#"<style>.unused{fill:url(https://evil.test/x)}</style>"#);
+        site_refused(r#"<style>.unused{fill:ur<!---->l(x.svg#a)}</style>"#);
+        site_refused("<metadata><style>rect{fill:red}</style></metadata>");
+        site_refused(r#"<e:x xmlns:e="urn:editor"><e:style>rect{fill:red}</e:style></e:x>"#);
+        site_refused(r##"<metadata><g id="hidden"/></metadata><use href="#hidden"/>"##);
     }
 
     #[test]
