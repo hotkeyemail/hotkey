@@ -204,8 +204,8 @@ is kept. It has no size floor.
   patterns, more than 32 clips, chained clips or more than 128 composited layers.
 
 An SVG that wraps a bitmap or uses live text is refused. In release-build probes on Linux
-x86_64, the slowest accepted shape tried, about 1,000 large gradient fills, took under
-1.1 s with a 1,500 node cap; the cap is now 1,000.
+x86_64, the slowest accepted shape tried, about 1,000 large gradient fills, took 0.77 s.
+Site SVGs share the render slots and, like other renders, cannot be cancelled once started.
 
 ### Normalization
 
