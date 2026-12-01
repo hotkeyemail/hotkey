@@ -6,6 +6,11 @@ Pending PR notes live in `.changes/` until the approved version bump. Declare br
 `bun run release:bump -- --breaking`; Conventional Commit subjects alone are not
 authoritative.
 
+## 0.24.0
+
+- The Glyphs server now answers `GET /healthz` on its public port, so an external monitor can check it without inflating the metrics.
+- Fixed sender logos: the Netflix logo no longer appears cropped, and messages sent through Apple's private relay show initials instead of one shared logo.
+
 ## 0.23.1
 
 - Fixed a crash when a conversation was analyzed by the on-device model.
