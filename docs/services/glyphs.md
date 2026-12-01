@@ -113,7 +113,7 @@ Googlemail, Outlook, Hotmail and Live, Yahoo, iCloud and `me.com`, Proton, AOL, 
 similar) answers `404` immediately. A message from `someone@gmail.com` must not show
 Google's logo as though Google sent it. The list also holds forwarding relays whose
 address domain is shared by every sender behind them, such as Apple's
-`privaterelay.appleid.com`, Firefox Relay, SimpleLogin (including `aleeas.com`) and addy.io (whose aliases sit under `addy.io`), so one logo never stands in
+`privaterelay.appleid.com`, Firefox Relay, SimpleLogin (including `aleeas.com` and `slmail.me`) and addy.io (whose aliases sit under `addy.io`), so one logo never stands in
 for all of them. Only the relay's own subdomain is listed: `appleid.com` still resolves. The list is checked against the exact and the
 registrable domain, is documented and is easy to extend.
 

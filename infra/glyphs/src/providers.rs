@@ -53,6 +53,7 @@ const PROVIDERS: &[&str] = &[
     "simplelogin.co",
     "simplelogin.com",
     "sky.com",
+    "slmail.me",
     "t-online.de",
     "tuta.com",
     "tuta.io",
@@ -95,6 +96,7 @@ mod tests {
         assert!(contains("mozmail.com"));
         assert!(contains("addy.io"));
         assert!(contains("aleeas.com"));
+        assert!(contains("slmail.me"));
         assert!(!contains("appleid.com"));
     }
 }
