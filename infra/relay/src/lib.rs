@@ -3,8 +3,17 @@
 //! Transport and identity verification must authenticate a mailbox before
 //! registering a session. Mailbox values must never be logged.
 
+use serde::Deserialize;
 use std::collections::HashMap;
 use tokio::sync::mpsc::{Sender, error::TrySendError};
+
+const MAX_NOTIFICATION_BYTES: usize = 1024;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GmailNotification {
+    email_address: String,
+}
 
 /// A mailbox obtained from a verified identity or a trusted notification.
 #[derive(Clone, Eq, Hash, PartialEq)]
@@ -27,6 +36,17 @@ impl Mailbox {
             return None;
         }
         Some(Self(value.to_ascii_lowercase()))
+    }
+
+    /// Reads the mailbox from the decoded data of a Gmail Pub/Sub message,
+    /// discarding every other field. The caller must trust the subscription.
+    /// Returns `None` for oversized or malformed data.
+    pub fn from_gmail_notification(data: &[u8]) -> Option<Self> {
+        if data.len() > MAX_NOTIFICATION_BYTES {
+            return None;
+        }
+        let notification: GmailNotification = serde_json::from_slice(data).ok()?;
+        Self::parse(&notification.email_address)
     }
 }
 
@@ -84,7 +104,7 @@ impl Sessions {
 
 #[cfg(test)]
 mod tests {
-    use super::{Changed, Mailbox, SessionId, Sessions};
+    use super::{Changed, MAX_NOTIFICATION_BYTES, Mailbox, SessionId, Sessions};
     use tokio::sync::mpsc::{channel, error::TryRecvError};
 
     #[test]
@@ -109,6 +129,35 @@ mod tests {
         sessions.notify(&mailbox);
         assert_eq!(first_rx.try_recv(), Err(TryRecvError::Disconnected));
         assert_eq!(second_rx.try_recv(), Ok(Changed));
+    }
+
+    #[test]
+    fn reads_only_the_mailbox_from_gmail_notifications() {
+        let expected = Mailbox::parse("alice@example.test").expect("synthetic mailbox is valid");
+        for data in [
+            r#"{"emailAddress":"Alice@example.test","historyId":1234}"#,
+            r#"{"emailAddress":"alice@example.test","historyId":"1234"}"#,
+        ] {
+            assert!(Mailbox::from_gmail_notification(data.as_bytes()) == Some(expected.clone()));
+        }
+    }
+
+    #[test]
+    fn rejects_malformed_and_oversized_gmail_notifications() {
+        let oversized = format!(
+            r#"{{"emailAddress":"alice@example.test","padding":"{}"}}"#,
+            "a".repeat(MAX_NOTIFICATION_BYTES)
+        );
+        for data in [
+            "",
+            "not json",
+            "{}",
+            r#"{"emailAddress":7}"#,
+            r#"{"emailAddress":"not-an-address"}"#,
+            &oversized,
+        ] {
+            assert!(Mailbox::from_gmail_notification(data.as_bytes()).is_none());
+        }
     }
 
     #[test]
