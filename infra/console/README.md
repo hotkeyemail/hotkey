@@ -159,7 +159,8 @@ backup_dir=$(mktemp -d /private/backups/console.XXXXXXXX) &&
   docker exec <console> bun -e 'const { Database } = require("bun:sqlite"); new Database(process.env.CONSOLE_DB, { readonly: true }).run("VACUUM INTO ?", [process.argv[1]])' "$snapshot" &&
   docker cp "<console>:$snapshot" "$backup_dir/console.sqlite" &&
   result=0 || result=$?
-docker exec <console> rm -f "$snapshot"
+docker exec <console> rm -f "$snapshot" ||
+  echo "remove $snapshot from the container by hand" >&2
 [ "$result" -eq 0 ] || echo "backup failed" >&2
 (exit "$result")
 ```
