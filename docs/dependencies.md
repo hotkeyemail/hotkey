@@ -11,6 +11,7 @@ This index summarizes approved and proposed direct dependencies. The current man
 | UI and editing | TanStack Query, CodeMirror 6, shadcn components, clipboard integration, Tiptap 3.35.0 | Approved |
 | Services | axum, reqwest, image, moka, semver | Approved for the relevant service |
 | Relay WebSocket prototype | axum 0.8.9, tokio 1.54.1 | Approved 2026-12-01 for the loopback relay; see [decision](decisions.md#relay-websocket-prototype--2026-12-01) |
+| Relay Google identity | jsonwebtoken 12.0.0, serde 1.0.229, serde_json 1.0.154, ureq 3.5.2 | Approved 2026-12-01 for Google ID token verification; see [decision](decisions.md#relay-google-identity--2026-12-01) |
 | IMAP/SMTP provider | async-imap, lettre, tokio-native-tls | Approved 2026-11-24; see detailed record |
 | Local IMAP test server | Stalwart 1.2.0 | Approved opt-in tool; not linked into the application |
 | CI dependency scan | cargo-audit 0.23.0 | Approved 2026-11-29; CI only; see [decision](decisions.md#rust-dependency-scanning--2026-11-29) |

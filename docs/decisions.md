@@ -3414,3 +3414,23 @@ and binary size and exposes a WebSocket parser to local clients. The prototype
 binds to loopback, uses fixed synthetic identities, and bounds sessions, frame
 sizes and pending hints. Setup needs only the repository toolchain. Verify with
 the relay TCP integration test and the workspace dependency advisory check.
+
+## Relay Google identity — 2026-12-01
+
+Approved for Google ID token verification in `infra/relay`: crates.io
+jsonwebtoken 12.0.0 (MIT, defaults off, `rust_crypto`), serde 1.0.229
+(`derive`), serde_json 1.0.154 and ureq 3.5.2 (defaults off, `native-tls`).
+The latter three use MIT OR Apache-2.0. Approval includes normal transitive
+resolution. The JWT library supplies maintained signature and claim checks;
+ureq reuses native TLS to fetch the Google public keys. The crypto backend
+adds build time, binary size and transitive advisory exposure. The lockfile
+records the resolved graph.
+
+The authenticated relay binds the socket to the email claim of a verified
+Google-hosted mailbox. It pins RS256, Google's two issuer spellings, and the
+configured desktop client ID. The relay uses the signed address for transient
+hint routing. The desktop continues to identify accounts by Google subject
+and holds the Gmail access and refresh tokens. Google key downloads use a
+fixed HTTPS endpoint, bounded response size and timeout. A bounded in-memory
+cache follows the key response's freshness and throttles refreshes on key
+rotation. Synthetic ingress and identities are available only in fixture mode.

@@ -489,6 +489,8 @@ polling. Record remaining limitations before inviting testers.
 
 - [x] Loopback WebSocket prototype with synthetic ingress, bounded queues and
   heartbeat expiry. See the [relay README](../infra/relay/README.md).
+- [x] Google ID token verification and key rotation in the relay. The opt-in
+  desktop refresh check still needs a live Google test account.
 - [ ] `infra/relay` in Rust: Pub/Sub pull, Google ID token client authentication,
   WebSocket hints with heartbeats, at-most-once delivery, no persistence and no
   logging of addresses or history IDs (dependencies need approval).
