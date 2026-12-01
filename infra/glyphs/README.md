@@ -163,6 +163,10 @@ Dokploy [0.30.0](https://github.com/Dokploy/dokploy/releases/tag/v0.30.0) deprec
 Isolated Deployments in favor of per-service networks. By default a service joins
 `dokploy-network`, which other applications on the server share.
 
+Moving a service that has Isolated Deployments enabled? Turn it off in the Compose
+service's advanced settings before redeploying. With it on, the 0.30.0 source adds a custom
+network to the service without declaring it for the Compose project, so the file is invalid.
+
 1. In Dokploy's **Networks** tab, create a `bridge` network such as `glyphs-edge` on the
    server that runs Glyphs. Leave **Internal** off, because lookups need outbound access.
 2. In the Compose service's **Networks** section, attach it to `glyphs` and detach `glyphs`
@@ -174,7 +178,9 @@ Isolated Deployments in favor of per-service networks. By default a service join
    docker network inspect glyphs-edge --format '{{range .Containers}}{{println .Name}}{{end}}'
    ```
 
-   Expect Traefik and Glyphs only. If Traefik is missing, the domain cannot be routed.
+   Expect Traefik and Glyphs only. Also confirm that
+   `docker inspect --format '{{range $name, $_ := .NetworkSettings.Networks}}{{println $name}}{{end}}' <glyphs-container>`
+   names only this network. If Traefik is missing, the domain cannot be routed.
    Connect it, assuming Dokploy's standalone container name `dokploy-traefik`:
 
    ```sh
