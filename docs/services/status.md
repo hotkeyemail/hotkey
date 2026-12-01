@@ -1,6 +1,6 @@
 # Status page design
 
-Status: the [scaffold](../../infra/status/README.md), D1 schema, checker and cron handlers exist. The page, webhook and deployment do not. The
+Status: the [scaffold](../../infra/status/README.md), D1 schema, checker, page and `/api/status` exist. The webhook and deployment do not. The
 [decision record](../decisions.md#public-status-page--2026-12-01) and the
 [dependency record](../archive/dependency-records.md#status-page-proposal--2026-12-01) hold the approvals.
 
@@ -81,10 +81,13 @@ last successful cron run is more than 5 minutes old, so a dead checker is visibl
 evaluated when the page loads, so a page left open keeps showing its last status until the visitor
 reloads or navigates. v1 accepts that limit rather than adding a client timer.
 
-Routes are `/` and `/incidents/$id`. The page has a status banner, monitors in collapsible groups
+Routes are `/` and `/incidents/$id`, where the id is the numeric id of an automatic incident.
+Manual reports in `declarations.config.ts` are shown on `/` while unresolved, and appear on an
+incident's page when they name its `incidentId`. The page has a status banner, monitors in collapsible groups
 each with a 90-day bar and an uptime figure, a latency chart from `metric-chart`, active and past
 incidents, and upcoming maintenance. It follows the light, dark and auto themes. Dates use
-`Intl.DateTimeFormat` in UTC, with local time on hover.
+`Intl.DateTimeFormat` and are always shown in UTC: a local-time hover would need the viewer's
+timezone on the server or an effect, so it is out.
 
 Left out of v1: the monthly calendar, subscribe feeds, badges, locale switching and multiple
 timezones.
@@ -114,7 +117,7 @@ development.
 1. Decision, this design and the dependency approval. Done.
 2. `infra/status` scaffold on Workers, with D1 migrations. Done.
 3. Checker, state machine and rollups, with tests. Done.
-4. Page and `/api/status`.
+4. Page and `/api/status`. Done.
 5. Webhook, workflow and runbook.
 
 ## Open

@@ -1,0 +1,66 @@
+import { describe, expect, test } from "bun:test";
+import { createTestDatabase } from "../checker/sqlite-database.test-support";
+import type { Monitor } from "../checker/types";
+import { readIncident, readSnapshot } from "./read-rows";
+
+const monitors: Monitor[] = [
+  { kind: "http", id: "site", name: "Site", group: "G", url: "https://s.test" },
+];
+const NOW = 8_640_000 + 3_600;
+const empty = { reports: [], maintenance: [] };
+
+describe("readSnapshot", () => {
+  test("merges locations per hour and reads state, incidents and the last check", async () => {
+    const database = createTestDatabase();
+    await database.run(
+      "INSERT INTO rollups VALUES ('site', 'a', ?, 30, 0, 0, 100, 100)",
+      [8_640_000],
+    );
+    await database.run(
+      "INSERT INTO rollups VALUES ('site', 'b', ?, 30, 0, 2, 300, 300)",
+      [8_640_000],
+    );
+    await database.run("INSERT INTO monitor_state VALUES ('site', 'degraded', 1, 0, 1, 1)", []);
+    await database.run("INSERT INTO incidents (monitor_id, opened_at) VALUES ('site', 5)", []);
+    await database.run("INSERT INTO cron_runs VALUES ('check', ?)", [NOW - 10]);
+    const snapshot = await readSnapshot(database, monitors, empty, NOW);
+    expect(snapshot.monitors[0]?.health).toBe("degraded");
+    expect(snapshot.monitors[0]?.days.at(-1)).toMatchObject({ up: 60, down: 2, medianMs: 200 });
+    expect(snapshot.incidents).toHaveLength(1);
+    expect(snapshot.stale).toBe(false);
+  });
+
+  test("an empty database yields an unknown, stale snapshot", async () => {
+    const snapshot = await readSnapshot(createTestDatabase(), monitors, empty, NOW);
+    expect(snapshot).toMatchObject({ overall: "unknown", stale: true, incidents: [] });
+  });
+});
+
+describe("readIncident", () => {
+  test("returns the incident with the reports that name it", async () => {
+    const database = createTestDatabase();
+    await database.run(
+      "INSERT INTO incidents (monitor_id, opened_at, closed_at) VALUES ('site', 100, 400)",
+      [],
+    );
+    const declarations = {
+      reports: [
+        {
+          id: "r",
+          title: "T",
+          affected: ["site"],
+          incidentId: 1,
+          updates: [{ at: "2026-12-01T10:00:00Z", stage: "resolved" as const, message: "m" }],
+        },
+      ],
+      maintenance: [],
+    };
+    const detail = await readIncident(database, monitors, declarations, 1);
+    expect(detail?.incident).toMatchObject({ id: 1, monitorName: "Site" });
+    expect(detail?.reports.map((report) => report.id)).toEqual(["r"]);
+  });
+
+  test("an unknown id is not found", async () => {
+    expect(await readIncident(createTestDatabase(), monitors, empty, 99)).toBeNull();
+  });
+});

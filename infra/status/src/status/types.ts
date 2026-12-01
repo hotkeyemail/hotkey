@@ -1,0 +1,76 @@
+import type { Outcome } from "../checker/types";
+
+export type DayStatus = "up" | "degraded" | "down" | "nodata";
+
+export interface DaySummary {
+  day: string;
+  up: number;
+  degraded: number;
+  down: number;
+  status: DayStatus;
+  uptimePercent: number | null;
+  medianMs: number | null;
+}
+
+export type MonitorHealth = Outcome | "unknown" | "planned";
+
+export interface MonitorSnapshot {
+  id: string;
+  name: string;
+  group: string;
+  health: MonitorHealth;
+  uptimePercent: number | null;
+  days: DaySummary[];
+}
+
+export interface IncidentSnapshot {
+  id: number;
+  monitorId: string;
+  monitorName: string;
+  openedAt: string;
+  closedAt: string | null;
+}
+
+export type ReportStage = "investigating" | "identified" | "monitoring" | "resolved";
+
+export interface ReportUpdate {
+  at: string;
+  stage: ReportStage;
+  message: string;
+}
+
+export interface ReportSnapshot {
+  id: string;
+  title: string;
+  affected: string[];
+  incidentId: number | null;
+  updates: ReportUpdate[];
+  resolved: boolean;
+}
+
+export interface MaintenanceSnapshot {
+  id: string;
+  title: string;
+  affected: string[];
+  from: string;
+  to: string;
+  message: string;
+}
+
+export type OverallStatus = "operational" | "degraded" | "outage" | "unknown";
+
+export interface StatusSnapshot {
+  generatedAt: string;
+  lastCheckAt: string | null;
+  stale: boolean;
+  overall: OverallStatus;
+  monitors: MonitorSnapshot[];
+  incidents: IncidentSnapshot[];
+  reports: ReportSnapshot[];
+  maintenance: MaintenanceSnapshot[];
+}
+
+export interface IncidentDetail {
+  incident: IncidentSnapshot;
+  reports: ReportSnapshot[];
+}
