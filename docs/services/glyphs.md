@@ -183,14 +183,6 @@ On the registrable domain:
    is rejected, as is anything over a pixel cap (decompression bombs). The first
    candidate that passes wins.
 
-After normalization, a tile that resembles a known website platform's stock icon is refused
-like any other unusable candidate (`stock.rs`). The WordPress "W" logo is the one listed. A site
-that never replaced it would otherwise show WordPress as the sender, and the logo says nothing
-about who sent the message. The match is a 64-bit difference hash of the tile within 6 bits,
-in either polarity, so a recolored copy matches. It also hides `wordpress.org`'s own site
-icon, which is the same mark. BIMI logos are not checked, because a domain chose them as its
-brand.
-
 A page that is not HTML, has no candidate or only has refused or too small icons is a
 definitive miss.
 
@@ -524,7 +516,6 @@ infra/glyphs/
     bimi.rs        # BIMI record parsing
     svg.rs         # Tiny PS and site SVG validation and rasterization
     site.rs        # page tokenizing and icon candidate selection
-    stock.rs       # fingerprints of website platforms' stock icons
     raster.rs      # decode, quality floor, fit and PNG encode
     fetch.rs       # fetcher seam, safe production fetcher, address policy
     dns.rs         # TXT resolver seam and production resolver
