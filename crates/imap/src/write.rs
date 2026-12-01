@@ -6,9 +6,8 @@ use std::{
 
 use async_imap::{
     Session,
-    imap_proto::{Response, ResponseCode, Status, rfc4315::UidSetMember},
+    imap_proto::{MailboxDatum, Response, ResponseCode, Status, rfc4315::UidSetMember},
 };
-use futures_util::TryStreamExt;
 use hotkey_engine::{
     MailboxKind, RemoteLocation,
     provider::{ApplyResult, FolderRelocation, RemoteDelta, RemoteMailbox, RemoteOperation},
@@ -118,6 +117,7 @@ where
             } => {
                 if source_removed {
                     consumed.insert(source.clone());
+                    remaining.retain(|copy| copy != source);
                 }
                 match location {
                     Some((uid_validity, uid)) => remaining.push(StoredCopy {
@@ -164,16 +164,15 @@ where
         return Ok(ApplyResult::Applied);
     }
     if locations.is_empty() {
-        return Ok(if additions.is_empty() {
+        return Ok(if additions.is_empty() || unknown_destination {
             ApplyResult::Applied
         } else {
             ApplyResult::Obsolete
         });
     }
-    let desired: BTreeSet<&str> = copies
+    let desired: BTreeSet<&str> = remaining
         .iter()
         .map(|copy| copy.scope.as_str())
-        .filter(|scope| !removals.contains(*scope))
         .chain(additions.iter().copied())
         .collect();
     let satisfied: BTreeSet<&str> = locations
@@ -222,7 +221,7 @@ where
     } else {
         format!("UID COPY {uid} {quoted}")
     };
-    let (copy, refused) = match transfer_command(session, command).await? {
+    let (copy, refused) = match transfer_command(session, command, 1).await? {
         CommandEnd::Ok(copy) => (copy, false),
         CommandEnd::Refused(copy) => (copy, true),
     };
@@ -318,19 +317,82 @@ async fn select_generation<T>(
 where
     T: AsyncRead + AsyncWrite + Unpin + Debug + Send,
 {
-    let mailbox = match access {
-        Access::ReadOnly => session.examine(folder).await,
-        Access::ReadWrite => session.select(folder).await,
+    match access {
+        Access::ReadOnly => {
+            let mailbox = session
+                .examine(folder)
+                .await
+                .map_err(|error| ImapError::from_session(&error))?;
+            let uid_validity = mailbox
+                .uid_validity
+                .and_then(NonZeroU32::new)
+                .ok_or(ImapError::Protocol)?;
+            if uid_validity != expected {
+                return Err(ImapError::StaleGeneration);
+            }
+            Ok(())
+        }
+        Access::ReadWrite => select_read_write(session, folder, expected).await,
     }
-    .map_err(|error| ImapError::from_session(&error))?;
-    let uid_validity = mailbox
-        .uid_validity
-        .and_then(NonZeroU32::new)
-        .ok_or(ImapError::Protocol)?;
-    if uid_validity != expected {
-        return Err(ImapError::StaleGeneration);
+}
+
+/// Selects a mailbox for writing, requiring both the expected generation and a
+/// writable selection. `async-imap` discards the `[READ-ONLY]` code, so the
+/// tagged completion is parsed here.
+async fn select_read_write<T>(
+    session: &mut Session<T>,
+    folder: &str,
+    expected: NonZeroU32,
+) -> Result<(), ImapError>
+where
+    T: AsyncRead + AsyncWrite + Unpin + Debug + Send,
+{
+    let quoted = quote(folder).ok_or(ImapError::Protocol)?;
+    session
+        .run_command(format!("SELECT {quoted}"))
+        .await
+        .map_err(|error| ImapError::from_session(&error))?;
+    let mut uid_validity = None;
+    loop {
+        let Some(data) = session
+            .read_response()
+            .await
+            .map_err(|_| ImapError::ConnectionLost)?
+        else {
+            return Err(ImapError::ConnectionLost);
+        };
+        match data.parsed() {
+            Response::Done {
+                status, outcome, ..
+            } => {
+                return match status {
+                    Status::Ok => {
+                        if matches!(outcome.code.as_ref(), Some(ResponseCode::ReadOnly)) {
+                            return Err(ImapError::WriteRefused);
+                        }
+                        let selected = uid_validity.ok_or(ImapError::Protocol)?;
+                        if selected != expected {
+                            Err(ImapError::StaleGeneration)
+                        } else {
+                            Ok(())
+                        }
+                    }
+                    Status::No | Status::Bad => Err(ImapError::WriteRefused),
+                    _ => Err(ImapError::Protocol),
+                };
+            }
+            Response::Data {
+                status: Status::Ok,
+                outcome,
+                ..
+            } => {
+                if let Some(ResponseCode::UidValidity(value)) = outcome.code.as_ref() {
+                    uid_validity = NonZeroU32::new(*value);
+                }
+            }
+            _ => {}
+        }
     }
-    Ok(())
 }
 
 async fn fingerprint<T>(
@@ -369,6 +431,7 @@ enum CommandEnd {
 async fn transfer_command<T>(
     session: &mut Session<T>,
     command: String,
+    requested: usize,
 ) -> Result<CommandEnd, ImapError>
 where
     T: AsyncRead + AsyncWrite + Unpin + Debug + Send,
@@ -391,7 +454,7 @@ where
                 status, outcome, ..
             } => {
                 if copy.is_none() {
-                    copy = copy_uid(outcome.code.as_ref());
+                    copy = copy_uid(outcome.code.as_ref(), requested);
                 }
                 return match status {
                     Status::Ok => Ok(CommandEnd::Ok(copy)),
@@ -404,19 +467,19 @@ where
                 outcome,
                 ..
             } if copy.is_none() => {
-                copy = copy_uid(outcome.code.as_ref());
+                copy = copy_uid(outcome.code.as_ref(), requested);
             }
             _ => {}
         }
     }
 }
 
-fn copy_uid(code: Option<&ResponseCode<'_>>) -> Option<CopyUid> {
+fn copy_uid(code: Option<&ResponseCode<'_>>, requested: usize) -> Option<CopyUid> {
     let ResponseCode::CopyUid(uid_validity, sources, destinations) = code? else {
         return None;
     };
-    let sources = expand(sources);
-    let destinations = expand(destinations);
+    let sources = expand(sources, requested)?;
+    let destinations = expand(destinations, requested)?;
     if sources.len() != destinations.len() {
         return None;
     }
@@ -426,15 +489,29 @@ fn copy_uid(code: Option<&ResponseCode<'_>>) -> Option<CopyUid> {
     })
 }
 
-fn expand(set: &[UidSetMember]) -> Vec<u32> {
+/// Expands a server-provided UID set, refusing one larger than the UIDs the client
+/// requested. The server controls these ranges, so an oversized set must not
+/// allocate.
+fn expand(set: &[UidSetMember], requested: usize) -> Option<Vec<u32>> {
     let mut values = Vec::new();
     for member in set {
         match member {
-            UidSetMember::Uid(uid) => values.push(*uid),
-            UidSetMember::UidRange(range) => values.extend(range.clone()),
+            UidSetMember::Uid(uid) => {
+                if values.len() >= requested.max(1) {
+                    return None;
+                }
+                values.push(*uid);
+            }
+            UidSetMember::UidRange(range) => {
+                let count = range.clone().count();
+                if values.len() + count > requested.max(1) {
+                    return None;
+                }
+                values.extend(range.clone());
+            }
         }
     }
-    values
+    Some(values)
 }
 
 async fn move_capabilities<T>(session: &mut Session<T>) -> Result<Capabilities, ImapError>
@@ -460,15 +537,25 @@ where
     T: AsyncRead + AsyncWrite + Unpin + Debug + Send,
 {
     let capabilities = move_capabilities(session).await?;
-    if !capabilities.atomic_move && !capabilities.uid_expunge {
+    // Without UIDPLUS the server returns no COPYUID, so a moved message cannot
+    // be recorded at its destination. A nonempty drain must not start then.
+    if !capabilities.uid_expunge {
         return Err(ImapError::WriteUnsupported);
     }
     let quoted = quote(destination).ok_or(ImapError::Protocol)?;
     let mut relocated = Vec::new();
+    let mut source_validity = None;
     for _ in 0..DELETE_ROUNDS {
         let snapshot = snapshot::read(session, folder).await?;
         if snapshot.uids_newest_first.is_empty() {
             return Ok(relocated);
+        }
+        match source_validity {
+            None => source_validity = Some(snapshot.uid_validity),
+            Some(validity) if validity != snapshot.uid_validity => {
+                return Err(ImapError::StaleGeneration);
+            }
+            Some(_) => {}
         }
         let uid_validity = snapshot.uid_validity;
         select_generation(session, folder, Access::ReadWrite, uid_validity).await?;
@@ -482,18 +569,20 @@ where
             } else {
                 format!("UID COPY {set} {quoted}")
             };
-            let (copy, refused) = match transfer_command(session, command).await? {
+            let (copy, refused) = match transfer_command(session, command, batch.len()).await? {
                 CommandEnd::Ok(copy) => (copy, false),
                 CommandEnd::Refused(copy) => (copy, true),
             };
             if refused {
                 return Err(ImapError::WriteRefused);
             }
+            // Check the mapping before the source is touched: a move the client
+            // cannot record must fail while the mail is still where it was.
+            let copy = copy.ok_or(ImapError::WriteRefused)?;
             if !capabilities.atomic_move {
                 store_flags(session, &set, "+FLAGS.SILENT (\\Deleted)").await?;
                 expunge(session, &set).await?;
             }
-            let copy = copy.ok_or(ImapError::WriteRefused)?;
             for uid in &batch {
                 let destination_uid = copy
                     .destinations
@@ -541,6 +630,12 @@ where
     T: AsyncRead + AsyncWrite + Unpin + Debug + Send,
 {
     let wire = mailbox_name::wire_name(name);
+    // A previous attempt may have created the mailbox and then failed to
+    // subscribe it; after a restart only the remote state remains.
+    if mailbox_exists(session, &wire).await? {
+        subscribe_mailbox(session, &wire).await?;
+        return Ok(mailbox(&wire, name));
+    }
     match session.create(&wire).await {
         Ok(()) => {}
         Err(async_imap::error::Error::No(_)) => return Err(ImapError::WriteRefused),
@@ -566,7 +661,7 @@ pub(crate) async fn mailbox_exists<T>(
 where
     T: AsyncRead + AsyncWrite + Unpin + Debug + Send,
 {
-    Ok(listed_names(session)
+    Ok(confirmed_names(session)
         .await?
         .iter()
         .any(|listed| listed == reference))
@@ -584,23 +679,70 @@ where
     if wire == reference {
         return Ok(mailbox(&wire, name));
     }
+    let (names, delimiter) = confirmed_listing(session).await?;
+    // A rejected rename is only interpreted as a completed one below, so the
+    // target name must be free beforehand.
+    if names.iter().any(|listed| listed == &wire) {
+        return Err(ImapError::WriteRefused);
+    }
+    // RENAME also renames inferior mailboxes; this adapter does not track the
+    // children's references, and the server does not report them, so such a
+    // rename is refused rather than leaving children behind.
+    let delimiter = delimiter.ok_or(ImapError::Protocol)?;
+    let prefix = format!("{reference}{delimiter}");
+    if names.iter().any(|listed| listed.starts_with(&prefix)) {
+        return Err(ImapError::WriteRefused);
+    }
     let before = fingerprint(session, reference).await?;
     match session.rename(reference, &wire).await {
-        Ok(()) => subscribe_mailbox(session, &wire).await?,
+        Ok(()) => subscribe_after_rename(session, &wire, reference).await?,
         Err(async_imap::error::Error::No(_)) => {
             let after = fingerprint(session, &wire).await.ok();
-            let source_gone = !listed_names(session)
+            let source_gone = !confirmed_names(session)
                 .await?
                 .iter()
                 .any(|listed| listed == reference);
             if after != Some(before) || !source_gone {
                 return Err(ImapError::WriteRefused);
             }
-            subscribe_mailbox(session, &wire).await?;
+            subscribe_after_rename(session, &wire, reference).await?;
         }
         Err(error) => return Err(write_failure(error)),
     }
     Ok(mailbox(&wire, name))
+}
+
+/// Subscribes a just-renamed mailbox. A subscription failure would hide the
+/// mailbox from discovery while the server keeps it renamed, so the rename is
+/// rolled back to keep both sides consistent.
+async fn subscribe_after_rename<T>(
+    session: &mut Session<T>,
+    wire: &str,
+    previous: &str,
+) -> Result<(), ImapError>
+where
+    T: AsyncRead + AsyncWrite + Unpin + Debug + Send,
+{
+    match subscribe_mailbox(session, wire).await {
+        Ok(()) => Ok(()),
+        Err(error) => {
+            let _ = session.rename(wire, previous).await;
+            Err(error)
+        }
+    }
+}
+
+/// Renames a mailbox by wire name, without the checks a person-facing rename
+/// makes. Used to move a folder away from its live name before deleting it.
+pub(crate) async fn rename_raw<T>(
+    session: &mut Session<T>,
+    from: &str,
+    to: &str,
+) -> Result<(), ImapError>
+where
+    T: AsyncRead + AsyncWrite + Unpin + Debug + Send,
+{
+    session.rename(from, to).await.map_err(write_failure)
 }
 
 pub(crate) async fn deselect<T>(session: &mut Session<T>) -> Result<(), ImapError>
@@ -624,7 +766,7 @@ where
     match session.delete(reference).await {
         Ok(()) => Ok(()),
         Err(async_imap::error::Error::No(_)) => {
-            if listed_names(session)
+            if confirmed_names(session)
                 .await?
                 .iter()
                 .any(|listed| listed == reference)
@@ -638,18 +780,54 @@ where
     }
 }
 
-async fn listed_names<T>(session: &mut Session<T>) -> Result<Vec<String>, ImapError>
+async fn confirmed_names<T>(session: &mut Session<T>) -> Result<Vec<String>, ImapError>
+where
+    T: AsyncRead + AsyncWrite + Unpin + Debug + Send,
+{
+    Ok(confirmed_listing(session).await?.0)
+}
+
+/// Lists every mailbox, requiring a successful tagged completion. A refusal
+/// must not look like an empty mailbox set, because callers treat absence as
+/// permission to drop local state.
+async fn confirmed_listing<T>(
+    session: &mut Session<T>,
+) -> Result<(Vec<String>, Option<char>), ImapError>
 where
     T: AsyncRead + AsyncWrite + Unpin + Debug + Send,
 {
     session
-        .list(Some(""), Some("\"*\""))
+        .run_command("LIST \"\" \"*\"")
         .await
-        .map_err(|error| ImapError::from_session(&error))?
-        .map_ok(|name| name.name().to_owned())
-        .try_collect()
-        .await
-        .map_err(|error| ImapError::from_session(&error))
+        .map_err(|error| ImapError::from_session(&error))?;
+    let mut names = Vec::new();
+    let mut delimiter = None;
+    loop {
+        let Some(data) = session
+            .read_response()
+            .await
+            .map_err(|_| ImapError::ConnectionLost)?
+        else {
+            return Err(ImapError::ConnectionLost);
+        };
+        match data.parsed() {
+            Response::Done { status, .. } => {
+                return match status {
+                    Status::Ok => Ok((names, delimiter)),
+                    Status::No | Status::Bad => Err(ImapError::WriteRefused),
+                    _ => Err(ImapError::Protocol),
+                };
+            }
+            Response::MailboxData(MailboxDatum::List(listing)) => {
+                delimiter = listing
+                    .delimiter
+                    .as_deref()
+                    .and_then(|delimiter| delimiter.chars().next());
+                names.push(listing.name.as_ref().to_owned());
+            }
+            _ => {}
+        }
+    }
 }
 
 fn write_failure(error: async_imap::error::Error) -> ImapError {
@@ -1031,6 +1209,10 @@ mod tests {
     async fn creates_a_folder_with_an_encoded_name() {
         let (mut session, server) = scripted(vec![
             login(),
+            exchange(
+                "LIST \"\" \"*\"".to_owned(),
+                "* LIST () \"/\" \"Work\"\r\n".to_owned(),
+            ),
             exchange("CREATE \"Entw&APw-rfe\"".to_owned(), String::new()),
         ])
         .await;
@@ -1072,6 +1254,10 @@ mod tests {
     async fn returns_the_new_reference_after_a_rename() {
         let (mut session, server) = scripted(vec![
             login(),
+            exchange(
+                "LIST \"\" \"*\"".to_owned(),
+                "* LIST () \"/\" \"Entw&APw-rfe\"\r\n".to_owned(),
+            ),
             examine("Entw&APw-rfe", 42),
             exchange(
                 "RENAME \"Entw&APw-rfe\" \"Entw&APw-rfe 2\"".to_owned(),
@@ -1093,6 +1279,10 @@ mod tests {
     async fn recovers_a_rename_the_server_completed_without_saying_so() {
         let (mut session, server) = scripted(vec![
             login(),
+            exchange(
+                "LIST \"\" \"*\"".to_owned(),
+                "* LIST () \"/\" \"Work\"\r\n".to_owned(),
+            ),
             examine("Work", 42),
             refused("RENAME \"Work\" \"Projects\"".to_owned(), String::new()),
             examine("Projects", 42),
@@ -1115,6 +1305,10 @@ mod tests {
     async fn refuses_a_rename_it_cannot_verify() {
         let (mut session, server) = scripted(vec![
             login(),
+            exchange(
+                "LIST \"\" \"*\"".to_owned(),
+                "* LIST () \"/\" \"Work\"\r\n".to_owned(),
+            ),
             examine("Work", 42),
             refused("RENAME \"Work\" \"Projects\"".to_owned(), String::new()),
             examine("Projects", 43),
@@ -1128,6 +1322,56 @@ mod tests {
         drop(session);
         server.await.unwrap();
         assert_eq!(result, Err(ImapError::WriteRefused));
+    }
+
+    #[tokio::test]
+    async fn refuses_a_rename_when_the_target_exists() {
+        let (mut session, server) = scripted(vec![
+            login(),
+            exchange(
+                "LIST \"\" \"*\"".to_owned(),
+                "* LIST () \"/\" \"Work\"\r\n* LIST () \"/\" \"Projects\"\r\n".to_owned(),
+            ),
+        ])
+        .await;
+        let result = rename_mailbox(&mut session, "Work", "Projects").await;
+        drop(session);
+        server.await.unwrap();
+        assert_eq!(result, Err(ImapError::WriteRefused));
+    }
+
+    #[tokio::test]
+    async fn refuses_a_rename_that_would_rename_children() {
+        let (mut session, server) = scripted(vec![
+            login(),
+            exchange(
+                "LIST \"\" \"*\"".to_owned(),
+                "* LIST () \"/\" \"Work\"\r\n* LIST () \"/\" \"Work/2025\"\r\n".to_owned(),
+            ),
+        ])
+        .await;
+        let result = rename_mailbox(&mut session, "Work", "Projects").await;
+        drop(session);
+        server.await.unwrap();
+        assert_eq!(result, Err(ImapError::WriteRefused));
+    }
+
+    #[tokio::test]
+    async fn subscribes_an_existing_mailbox_instead_of_creating_it() {
+        let (mut session, server) = scripted(vec![
+            login(),
+            exchange(
+                "LIST \"\" \"*\"".to_owned(),
+                "* LIST () \"/\" \"Entw&APw-rfe\"\r\n".to_owned(),
+            ),
+            exchange("SUBSCRIBE \"Entw&APw-rfe\"".to_owned(), String::new()),
+        ])
+        .await;
+        let created = create_mailbox(&mut session, "Entwürfe").await.unwrap();
+        drop(session);
+        let commands = server.await.unwrap();
+        assert_eq!(created.reference, "Entw&APw-rfe");
+        assert!(!commands.iter().any(|command| command.starts_with("CREATE")));
     }
 
     #[tokio::test]
@@ -1193,5 +1437,102 @@ mod tests {
                 locations: vec![location("Archive", 99, 12)],
             }]
         );
+    }
+
+    #[tokio::test]
+    async fn keeps_the_folder_when_a_move_mapping_is_missing() {
+        let (mut session, server) = scripted(vec![
+            login(),
+            capabilities("UIDPLUS MOVE"),
+            examine("Work", 42),
+            exchange("UID SEARCH ALL".to_owned(), "* SEARCH 8\r\n".to_owned()),
+            select("Work", 42),
+            exchange("UID MOVE 8 \"Archive\"".to_owned(), String::new()),
+        ])
+        .await;
+        let result = move_folder_contents(&mut session, "Work", "Archive").await;
+        drop(session);
+        let commands = server.await.unwrap();
+        assert_eq!(result, Err(ImapError::WriteRefused));
+        assert!(
+            !commands
+                .iter()
+                .any(|command| command.starts_with("UID EXPUNGE"))
+        );
+    }
+
+    #[tokio::test]
+    async fn refuses_a_drain_that_changes_generation_between_rounds() {
+        let (mut session, server) = scripted(vec![
+            login(),
+            capabilities("UIDPLUS MOVE"),
+            examine("Work", 42),
+            exchange("UID SEARCH ALL".to_owned(), "* SEARCH 8\r\n".to_owned()),
+            select("Work", 42),
+            moved("8", "12", 99),
+            examine("Work", 43),
+            exchange("UID SEARCH ALL".to_owned(), "* SEARCH 3\r\n".to_owned()),
+        ])
+        .await;
+        let result = move_folder_contents(&mut session, "Work", "Archive").await;
+        drop(session);
+        server.await.unwrap();
+        assert_eq!(result, Err(ImapError::StaleGeneration));
+    }
+
+    #[tokio::test]
+    async fn add_only_move_replaces_the_source_location() {
+        let (mut session, server) = scripted(vec![
+            login(),
+            capabilities("MOVE"),
+            examine("Work", 42),
+            found(7),
+            select("Work", 42),
+            moved("7", "3", 99),
+        ])
+        .await;
+        let result = apply(
+            &mut session,
+            &operation(
+                &[location("Work", 42, 7)],
+                vec![RemoteDelta::AddMailbox("Archive".to_owned())],
+            ),
+        )
+        .await
+        .unwrap();
+        drop(session);
+        server.await.unwrap();
+        assert_eq!(
+            result,
+            ApplyResult::Relocated(vec![location("Archive", 99, 3)])
+        );
+    }
+
+    #[tokio::test]
+    async fn keeps_a_move_without_a_mapping_as_applied() {
+        let (mut session, server) = scripted(vec![
+            login(),
+            capabilities("MOVE"),
+            examine("Work", 42),
+            found(7),
+            select("Work", 42),
+            exchange("UID MOVE 7 \"Archive\"".to_owned(), String::new()),
+        ])
+        .await;
+        let result = apply(
+            &mut session,
+            &operation(
+                &[location("Work", 42, 7)],
+                vec![
+                    RemoteDelta::RemoveMailbox("Work".to_owned()),
+                    RemoteDelta::AddMailbox("Archive".to_owned()),
+                ],
+            ),
+        )
+        .await
+        .unwrap();
+        drop(session);
+        server.await.unwrap();
+        assert_eq!(result, ApplyResult::Applied);
     }
 }

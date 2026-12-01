@@ -264,36 +264,74 @@ impl MailProvider for ImapAccount {
         })
     }
 
+    fn drain_folder<'a>(
+        &'a self,
+        reference: &'a str,
+    ) -> ProviderFuture<'a, Vec<hotkey_engine::provider::FolderRelocation>> {
+        Box::pin(async move {
+            let mut connection = self.connect().await?;
+            let drained = async {
+                if !connection
+                    .mailbox_exists(reference)
+                    .await
+                    .map_err(provider_error)?
+                {
+                    return Ok(Vec::new());
+                }
+                let archive = archive_reference(&mut connection).await?;
+                connection
+                    .move_folder_contents(reference, &archive)
+                    .await
+                    .map_err(provider_error)
+            }
+            .await;
+            let _ = connection.close().await;
+            drained
+        })
+    }
+
     fn delete_folder<'a>(&'a self, reference: &'a str) -> ProviderFuture<'a, FolderDeletion> {
         Box::pin(async move {
             let mut connection = self.connect().await?;
-            if !connection
-                .mailbox_exists(reference)
-                .await
-                .map_err(provider_error)?
-            {
-                let _ = connection.close().await;
-                return Ok(FolderDeletion::default());
+            let deleted = async {
+                // Deleting under the live name could remove mail that arrives
+                // between the last drain and DELETE, so the folder is renamed
+                // away first; later deliveries recreate the live name instead.
+                let tombstone = format!("{reference}{DELETING_SUFFIX}");
+                let target = if connection
+                    .mailbox_exists(reference)
+                    .await
+                    .map_err(provider_error)?
+                {
+                    connection
+                        .rename_mailbox_raw(reference, &tombstone)
+                        .await
+                        .map_err(provider_error)?;
+                    tombstone
+                } else if connection
+                    .mailbox_exists(&tombstone)
+                    .await
+                    .map_err(provider_error)?
+                {
+                    tombstone
+                } else {
+                    return Ok(FolderDeletion::default());
+                };
+                let archive = archive_reference(&mut connection).await?;
+                let relocated = connection
+                    .move_folder_contents(&target, &archive)
+                    .await
+                    .map_err(provider_error)?;
+                connection.deselect().await.map_err(provider_error)?;
+                connection
+                    .delete_mailbox(&target)
+                    .await
+                    .map_err(provider_error)?;
+                Ok(FolderDeletion { relocated })
             }
-            let archive = connection
-                .mailboxes()
-                .await
-                .map_err(provider_error)?
-                .into_iter()
-                .find(|mailbox| mailbox.role == Some(Role::Archive))
-                .map(|mailbox| mailbox.reference)
-                .ok_or(ProviderError::Failed)?;
-            let relocated = connection
-                .move_folder_contents(reference, &archive)
-                .await
-                .map_err(provider_error)?;
-            connection.deselect().await.map_err(provider_error)?;
-            connection
-                .delete_mailbox(reference)
-                .await
-                .map_err(provider_error)?;
+            .await;
             let _ = connection.close().await;
-            Ok(FolderDeletion { relocated })
+            deleted
         })
     }
 
@@ -642,6 +680,19 @@ fn removed_references(
         .difference(current)
         .map(|uid| encode_reference(uid_validity, *uid))
         .collect()
+}
+
+const DELETING_SUFFIX: &str = " (deleting)";
+
+async fn archive_reference(connection: &mut Connection) -> Result<String, ProviderError> {
+    connection
+        .mailboxes()
+        .await
+        .map_err(provider_error)?
+        .into_iter()
+        .find(|mailbox| mailbox.role == Some(Role::Archive))
+        .map(|mailbox| mailbox.reference)
+        .ok_or(ProviderError::Failed)
 }
 
 fn provider_error(error: ImapError) -> ProviderError {
