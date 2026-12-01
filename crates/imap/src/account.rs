@@ -1,5 +1,5 @@
 use std::{
-    collections::{BTreeSet, HashMap},
+    collections::{BTreeSet, HashMap, VecDeque},
     num::NonZeroU32,
     sync::Mutex,
 };
@@ -15,18 +15,74 @@ use hotkey_engine::{
 use crate::{Connection, Credentials, ImapError, ServerSettings, Summary};
 
 const PAGE_PREFIX: &str = "before:";
+const RECORDS_PER_SCOPE: usize = 2;
 
 pub struct ImapAccount {
     server: ServerSettings,
     credentials: Credentials,
-    cursors: Mutex<HashMap<String, RecordedCursor>>,
+    cursors: Mutex<CursorRecords>,
+}
+
+#[derive(Default)]
+struct CursorRecords {
+    next_sequence: u64,
+    records: HashMap<String, RecordedCursor>,
+    order: VecDeque<String>,
 }
 
 #[derive(Clone)]
 struct RecordedCursor {
-    cursor: String,
+    scope: String,
     uid_validity: NonZeroU32,
     uids: BTreeSet<NonZeroU32>,
+    unread: HashMap<NonZeroU32, bool>,
+}
+
+impl CursorRecords {
+    fn get(&self, cursor: &str) -> Option<RecordedCursor> {
+        self.records.get(cursor).cloned()
+    }
+
+    fn remember(
+        &mut self,
+        scope: &str,
+        uid_validity: NonZeroU32,
+        uids: BTreeSet<NonZeroU32>,
+        unread: HashMap<NonZeroU32, bool>,
+    ) -> String {
+        self.next_sequence += 1;
+        let cursor = encode_cursor(uid_validity, uids.last().copied(), self.next_sequence);
+        self.records.insert(
+            cursor.clone(),
+            RecordedCursor {
+                scope: scope.to_owned(),
+                uid_validity,
+                uids,
+                unread,
+            },
+        );
+        self.order.push_back(cursor.clone());
+        self.evict(scope);
+        cursor
+    }
+
+    fn evict(&mut self, scope: &str) {
+        let scoped: Vec<String> = self
+            .order
+            .iter()
+            .filter(|cursor| {
+                self.records
+                    .get(*cursor)
+                    .is_some_and(|record| record.scope == scope)
+            })
+            .cloned()
+            .collect();
+        let excess = scoped.len().saturating_sub(RECORDS_PER_SCOPE);
+        for cursor in scoped.into_iter().take(excess) {
+            self.records.remove(&cursor);
+            self.order.retain(|existing| existing != &cursor);
+        }
+    }
 }
 
 impl ImapAccount {
@@ -34,7 +90,7 @@ impl ImapAccount {
         Self {
             server,
             credentials,
-            cursors: Mutex::new(HashMap::new()),
+            cursors: Mutex::new(CursorRecords::default()),
         }
     }
 
@@ -44,25 +100,42 @@ impl ImapAccount {
             .map_err(provider_error)
     }
 
-    fn recorded(
-        &self,
-        scope: &str,
-        cursor: &str,
-        uid_validity: NonZeroU32,
-    ) -> Option<RecordedCursor> {
+    fn recorded(&self, cursor: &str) -> Option<RecordedCursor> {
         self.cursors
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .get(scope)
-            .filter(|recorded| recorded.cursor == cursor && recorded.uid_validity == uid_validity)
-            .cloned()
+            .get(cursor)
     }
 
-    fn remember(&self, scope: &str, recorded: RecordedCursor) {
+    fn remember(
+        &self,
+        scope: &str,
+        uid_validity: NonZeroU32,
+        uids: BTreeSet<NonZeroU32>,
+        unread: HashMap<NonZeroU32, bool>,
+    ) -> String {
         self.cursors
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .insert(scope.to_owned(), recorded);
+            .remember(scope, uid_validity, uids, unread)
+    }
+
+    async fn unread_flags(
+        &self,
+        connection: &mut Connection,
+        scope: &str,
+        uid_validity: NonZeroU32,
+        uids: &[NonZeroU32],
+    ) -> Result<HashMap<NonZeroU32, bool>, ProviderError> {
+        if uids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        Ok(connection
+            .flags(scope, uid_validity, uids)
+            .await
+            .map_err(provider_error)?
+            .into_iter()
+            .collect())
     }
 }
 
@@ -102,53 +175,64 @@ impl MailProvider for ImapAccount {
                 .mailbox_snapshot(scope)
                 .await
                 .map_err(provider_error)?;
+            let unread = self
+                .unread_flags(
+                    &mut connection,
+                    scope,
+                    snapshot.uid_validity,
+                    &snapshot.uids_newest_first,
+                )
+                .await?;
             let _ = connection.close().await;
-            let cursor = encode_cursor(
-                snapshot.uid_validity,
-                snapshot.uids_newest_first.first().copied(),
-            );
-            self.remember(
+            Ok(self.remember(
                 scope,
-                RecordedCursor {
-                    cursor: cursor.clone(),
-                    uid_validity: snapshot.uid_validity,
-                    uids: snapshot.uids_newest_first.into_iter().collect(),
-                },
-            );
-            Ok(cursor)
+                snapshot.uid_validity,
+                snapshot.uids_newest_first.into_iter().collect(),
+                unread,
+            ))
         })
     }
 
     fn changes_since<'a>(&'a self, scope: &'a str, cursor: &'a str) -> ProviderFuture<'a, Changes> {
         Box::pin(async move {
-            let (uid_validity, highest) =
-                decode_cursor(cursor).ok_or(ProviderError::CursorExpired)?;
-            let recorded = self
-                .recorded(scope, cursor, uid_validity)
-                .ok_or(ProviderError::CursorExpired)?;
+            let recorded = self.recorded(cursor).ok_or(ProviderError::CursorExpired)?;
             let mut connection = self.connect().await?;
             let snapshot = connection
                 .mailbox_snapshot(scope)
                 .await
                 .map_err(provider_error)?;
-            let _ = connection.close().await;
-            if snapshot.uid_validity != uid_validity {
+            if snapshot.uid_validity != recorded.uid_validity {
+                let _ = connection.close().await;
                 return Err(ProviderError::CursorExpired);
             }
             let current: BTreeSet<NonZeroU32> =
                 snapshot.uids_newest_first.iter().copied().collect();
-            let next = encode_cursor(uid_validity, snapshot.uids_newest_first.first().copied());
-            self.remember(
-                scope,
-                RecordedCursor {
-                    cursor: next.clone(),
-                    uid_validity,
-                    uids: current.clone(),
-                },
-            );
+            let uids: Vec<NonZeroU32> = current.iter().copied().collect();
+            let unread = self
+                .unread_flags(&mut connection, scope, recorded.uid_validity, &uids)
+                .await?;
+            let _ = connection.close().await;
+
+            let highest = recorded.uids.last().copied();
+            let mut changed =
+                changed_references(recorded.uid_validity, &snapshot.uids_newest_first, highest);
+            let mut seen: BTreeSet<String> = changed.iter().cloned().collect();
+            for (uid, unread) in &unread {
+                if recorded
+                    .unread
+                    .get(uid)
+                    .is_some_and(|previous| previous != unread)
+                {
+                    let reference = encode_reference(recorded.uid_validity, *uid);
+                    if seen.insert(reference.clone()) {
+                        changed.push(reference);
+                    }
+                }
+            }
+            let next = self.remember(scope, recorded.uid_validity, current.clone(), unread);
             Ok(Changes {
-                changed: changed_references(uid_validity, &snapshot.uids_newest_first, highest),
-                removed: removed_references(uid_validity, &recorded.uids, &current),
+                changed,
+                removed: removed_references(recorded.uid_validity, &recorded.uids, &current),
                 cursor: next,
             })
         })
@@ -161,23 +245,26 @@ impl MailProvider for ImapAccount {
         limit: u32,
     ) -> ProviderFuture<'a, ListedPage> {
         Box::pin(async move {
-            let before = page
+            let page = page
                 .map(|token| decode_page(token).ok_or(ProviderError::PageExpired))
                 .transpose()?;
             let limit = usize::try_from(limit).map_err(|_| ProviderError::Failed)?;
             let bounded = limit.checked_add(1).ok_or(ProviderError::Failed)?;
             let mut connection = self.connect().await?;
             let snapshot = connection
-                .uid_page(scope, before, bounded)
+                .uid_page(scope, page.map(|(_, before)| before), bounded)
                 .await
                 .map_err(provider_error)?;
             let _ = connection.close().await;
+            if page.is_some_and(|(uid_validity, _)| snapshot.uid_validity != uid_validity) {
+                return Err(ProviderError::PageExpired);
+            }
             let uid_validity = snapshot.uid_validity;
             let mut uids = snapshot.uids_newest_first;
             let has_more = uids.len() > limit;
             uids.truncate(limit);
             let next_page = has_more
-                .then(|| uids.last().map(|uid| encode_page(*uid)))
+                .then(|| uids.last().map(|uid| encode_page(uid_validity, *uid)))
                 .flatten();
             Ok(ListedPage {
                 references: uids
@@ -360,31 +447,25 @@ fn decode_reference(reference: &str) -> Option<(NonZeroU32, NonZeroU32)> {
     ))
 }
 
-fn encode_cursor(uid_validity: NonZeroU32, highest: Option<NonZeroU32>) -> String {
+fn encode_cursor(uid_validity: NonZeroU32, highest: Option<NonZeroU32>, sequence: u64) -> String {
     format!(
-        "{}:{}",
+        "{}:{}:{}",
         uid_validity.get(),
-        highest.map_or(0, NonZeroU32::get)
+        highest.map_or(0, NonZeroU32::get),
+        sequence
     )
 }
 
-fn decode_cursor(cursor: &str) -> Option<(NonZeroU32, Option<NonZeroU32>)> {
-    let (validity, highest) = cursor.split_once(':')?;
-    let validity = NonZeroU32::new(validity.parse().ok()?)?;
-    let highest: u32 = highest.parse().ok()?;
-    let highest = match highest {
-        0 => None,
-        value => Some(NonZeroU32::new(value)?),
-    };
-    Some((validity, highest))
+fn encode_page(uid_validity: NonZeroU32, uid: NonZeroU32) -> String {
+    format!("{PAGE_PREFIX}{}:{}", uid_validity.get(), uid.get())
 }
 
-fn encode_page(uid: NonZeroU32) -> String {
-    format!("{PAGE_PREFIX}{}", uid.get())
-}
-
-fn decode_page(page: &str) -> Option<NonZeroU32> {
-    NonZeroU32::new(page.strip_prefix(PAGE_PREFIX)?.parse().ok()?)
+fn decode_page(page: &str) -> Option<(NonZeroU32, NonZeroU32)> {
+    let (validity, uid) = page.strip_prefix(PAGE_PREFIX)?.split_once(':')?;
+    Some((
+        NonZeroU32::new(validity.parse().ok()?)?,
+        NonZeroU32::new(uid.parse().ok()?)?,
+    ))
 }
 
 fn changed_references(
@@ -447,22 +528,68 @@ mod tests {
     }
 
     #[test]
-    fn cursors_round_trip_with_and_without_a_highest_uid() {
-        assert_eq!(encode_cursor(uid(42), None), "42:0");
-        assert_eq!(decode_cursor("42:0"), Some((uid(42), None)));
-        assert_eq!(encode_cursor(uid(42), Some(uid(9))), "42:9");
-        assert_eq!(decode_cursor("42:9"), Some((uid(42), Some(uid(9)))));
-        for value in ["", "42", "0:0", "42:x", "-1:0"] {
-            assert_eq!(decode_cursor(value), None, "{value}");
+    fn cursors_carry_a_sequence_so_every_response_has_its_own() {
+        assert_eq!(encode_cursor(uid(42), None, 1), "42:0:1");
+        assert_eq!(encode_cursor(uid(42), Some(uid(9)), 2), "42:9:2");
+    }
+
+    #[test]
+    fn pages_carry_their_generation_and_reject_other_tokens() {
+        assert_eq!(
+            decode_page(&encode_page(uid(42), uid(9))),
+            Some((uid(42), uid(9)))
+        );
+        for value in [
+            "",
+            "9",
+            "before:",
+            "before:9",
+            "before:0:9",
+            "before:42:0",
+            "after:42:9",
+        ] {
+            assert_eq!(decode_page(value), None, "{value}");
         }
     }
 
     #[test]
-    fn pages_round_trip_and_reject_other_tokens() {
-        assert_eq!(decode_page(&encode_page(uid(9))), Some(uid(9)));
-        for value in ["", "9", "before:", "before:0", "after:9"] {
-            assert_eq!(decode_page(value), None, "{value}");
+    fn every_remembered_cursor_keeps_its_own_record_for_replay() {
+        let mut records = CursorRecords::default();
+        let first = records.remember(
+            "Work",
+            uid(42),
+            [uid(9), uid(2)].into_iter().collect(),
+            std::collections::HashMap::new(),
+        );
+        let second = records.remember(
+            "Work",
+            uid(42),
+            [uid(9)].into_iter().collect(),
+            std::collections::HashMap::new(),
+        );
+        assert_ne!(first, second);
+        assert_eq!(records.get(&first).unwrap().uids.len(), 2);
+        assert_eq!(records.get(&second).unwrap().uids.len(), 1);
+    }
+
+    #[test]
+    fn older_records_leave_the_replay_window() {
+        let mut records = CursorRecords::default();
+        let first = records.remember(
+            "Work",
+            uid(42),
+            [uid(9)].into_iter().collect(),
+            std::collections::HashMap::new(),
+        );
+        for _ in 0..RECORDS_PER_SCOPE {
+            records.remember(
+                "Work",
+                uid(42),
+                [uid(9)].into_iter().collect(),
+                std::collections::HashMap::new(),
+            );
         }
+        assert!(records.get(&first).is_none());
     }
 
     #[test]

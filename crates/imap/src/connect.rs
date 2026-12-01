@@ -15,6 +15,7 @@ use crate::{
 };
 
 const SETUP_TIMEOUT: Duration = Duration::from_secs(30);
+const TEARDOWN_TIMEOUT: Duration = Duration::from_secs(10);
 const PRE_LOGIN_TAG: &str = "hk1";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -141,10 +142,19 @@ impl Connection {
         fetch::counts(&mut self.session, mailbox).await
     }
 
+    pub async fn flags(
+        &mut self,
+        mailbox: &str,
+        uid_validity: NonZeroU32,
+        uids: &[NonZeroU32],
+    ) -> Result<Vec<(NonZeroU32, bool)>, ImapError> {
+        fetch::flags(&mut self.session, mailbox, uid_validity, uids).await
+    }
+
     pub async fn close(mut self) -> Result<(), ImapError> {
-        self.session
-            .logout()
+        timeout(TEARDOWN_TIMEOUT, self.session.logout())
             .await
+            .map_err(|_| ImapError::TimedOut)?
             .map_err(|error| ImapError::from_session(&error))
     }
 }

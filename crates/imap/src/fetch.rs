@@ -1,4 +1,8 @@
-use std::{collections::BTreeSet, fmt::Debug, num::NonZeroU32};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt::Debug,
+    num::NonZeroU32,
+};
 
 use async_imap::{
     Session,
@@ -136,6 +140,27 @@ where
     })
 }
 
+pub(crate) async fn flags<T>(
+    session: &mut Session<T>,
+    mailbox: &str,
+    uid_validity: NonZeroU32,
+    uids: &[NonZeroU32],
+) -> Result<Vec<(NonZeroU32, bool)>, ImapError>
+where
+    T: AsyncRead + AsyncWrite + Unpin + Debug + Send,
+{
+    fetch(session, mailbox, uid_validity, uids, "(UID FLAGS)")
+        .await?
+        .into_iter()
+        .map(|fetched| {
+            Ok((
+                fetched.uid.ok_or(ImapError::Protocol)?,
+                fetched.unread.ok_or(ImapError::Protocol)?,
+            ))
+        })
+        .collect()
+}
+
 async fn fetch<T>(
     session: &mut Session<T>,
     mailbox: &str,
@@ -170,7 +195,7 @@ where
         .run_command(&format!("UID FETCH {set} {query}"))
         .await
         .map_err(|error| ImapError::from_session(&error))?;
-    let mut fetched = Vec::new();
+    let mut fetched: BTreeMap<u32, RawFetch> = BTreeMap::new();
     loop {
         let response = session
             .read_response()
@@ -180,13 +205,13 @@ where
         match response.parsed() {
             Response::Fetch(_, attributes) => {
                 let entry = read_attributes(attributes);
-                if entry.uid.is_some_and(|uid| requested.contains(&uid.get())) {
-                    fetched.push(entry);
+                if let Some(uid) = entry.uid.filter(|uid| requested.contains(&uid.get())) {
+                    fetched.entry(uid.get()).or_default().merge(entry);
                 }
             }
             Response::Done { tag, status, .. } if *tag == request => {
                 return match status {
-                    Status::Ok => Ok(fetched),
+                    Status::Ok => Ok(fetched.into_values().collect()),
                     _ => Err(ImapError::Protocol),
                 };
             }
@@ -195,6 +220,26 @@ where
                 ..
             } => return Err(ImapError::ConnectionLost),
             _ => {}
+        }
+    }
+}
+
+impl RawFetch {
+    fn merge(&mut self, other: Self) {
+        if other.uid.is_some() {
+            self.uid = other.uid;
+        }
+        if other.unread.is_some() {
+            self.unread = other.unread;
+        }
+        if other.received_at.is_some() {
+            self.received_at = other.received_at;
+        }
+        if other.headers.is_some() {
+            self.headers = other.headers;
+        }
+        if other.raw.is_some() {
+            self.raw = other.raw;
         }
     }
 }
@@ -335,18 +380,51 @@ mod tests {
             summaries,
             [
                 Summary {
-                    uid: uid(9),
-                    unread: false,
-                    received_at: 837_596_665_000,
-                },
-                Summary {
                     uid: uid(2),
                     unread: true,
                     received_at: 1_707_318_245_000,
                 },
+                Summary {
+                    uid: uid(9),
+                    unread: false,
+                    received_at: 837_596_665_000,
+                },
             ]
         );
         assert_eq!(server.await.unwrap().len(), 3);
+    }
+
+    #[tokio::test]
+    async fn merges_unsolicited_updates_into_the_requested_result() {
+        let (mut session, server) = scripted(vec![
+            login(),
+            examine(),
+            exchange(
+                "UID FETCH 9 (UID FLAGS INTERNALDATE)",
+                concat!(
+                    "* 1 FETCH (UID 9 FLAGS (\\Seen))\r\n",
+                    "* 1 FETCH (UID 9 FLAGS (\\Seen) INTERNALDATE \"17-Jul-1996 02:44:25 -0700\")\r\n",
+                    "* 1 FETCH (UID 9 FLAGS ())\r\n",
+                ),
+                "OK done",
+            ),
+        ])
+        .await;
+
+        let summaries = summaries(&mut session, "Work", uid(42), &[uid(9)])
+            .await
+            .unwrap();
+        drop(session);
+        server.await.unwrap();
+
+        assert_eq!(
+            summaries,
+            [Summary {
+                uid: uid(9),
+                unread: true,
+                received_at: 837_596_665_000,
+            }]
+        );
     }
 
     #[tokio::test]
