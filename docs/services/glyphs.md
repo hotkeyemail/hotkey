@@ -174,7 +174,7 @@ On the registrable domain:
 2. Skip any link or base longer than 2,048 bytes. Order candidates by declared `sizes` (largest first; `apple-touch-icon` assumed
    180). An SVG ranks below bitmaps of 128 px or more and above smaller ones. Then add
    `/apple-touch-icon.png` and `/favicon.ico` when the page did not.
-   Try at most four candidates, each through the same safe fetcher with a 1 MiB cap.
+   Try at most four candidates, one of which is always a bitmap, each through the same safe fetcher with a 1 MiB cap.
 3. Markup is treated as SVG and follows [site SVG rules](#site-svg-icons). Anything
    else is decoded with the image codec (PNG, ICO, JPEG, WebP): a short side under 64 px
    is rejected, as is anything over a pixel cap (decompression bombs). The first

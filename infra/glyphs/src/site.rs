@@ -22,6 +22,7 @@ const VECTOR_SIZE: u32 = OUTPUT_SIZE - 1;
 struct RawLink {
     href: String,
     declared: u32,
+    vector: bool,
 }
 
 #[derive(Default)]
@@ -76,6 +77,7 @@ impl Collector {
         self.links.borrow_mut().push(RawLink {
             href: href.trim().to_owned(),
             declared,
+            vector: is_svg,
         });
     }
 }
@@ -162,19 +164,31 @@ pub fn candidates(html: &[u8], page: &Url) -> Vec<Url> {
         .and_then(|href| resolve(&page, href))
         .unwrap_or_else(|| page.clone());
     let mut links = collector.links.into_inner();
-    links.sort_by_key(|link| std::cmp::Reverse(link.declared));
+    links.sort_by_key(|link| std::cmp::Reverse((link.declared, link.vector)));
 
-    let linked = links.iter().filter_map(|link| resolve(&base, &link.href));
+    let linked = links
+        .iter()
+        .filter_map(|link| Some((resolve(&base, &link.href)?, link.vector)));
     let conventional = ["/apple-touch-icon.png", "/favicon.ico"]
         .into_iter()
-        .filter_map(|path| resolve(&page, path));
+        .filter_map(|path| Some((resolve(&page, path)?, false)));
+    choose(linked.chain(conventional))
+}
+
+/// The first [`MAX_CANDIDATES`] distinct URLs, keeping the last place for a bitmap when
+/// vector icons, which may all be refused, would take every one.
+fn choose(ranked: impl Iterator<Item = (Url, bool)>) -> Vec<Url> {
     let mut urls: Vec<Url> = Vec::new();
-    for url in linked.chain(conventional) {
-        if !urls.contains(&url) {
-            urls.push(url);
-            if urls.len() == MAX_CANDIDATES {
-                break;
-            }
+    let mut has_bitmap = false;
+    for (url, vector) in ranked {
+        let is_last = urls.len() + 1 == MAX_CANDIDATES;
+        if urls.contains(&url) || (is_last && vector && !has_bitmap) {
+            continue;
+        }
+        has_bitmap |= !vector;
+        urls.push(url);
+        if urls.len() == MAX_CANDIDATES {
+            break;
         }
     }
     urls
@@ -258,6 +272,34 @@ mod tests {
                 "https://www.example.com/32.png",
             ]
         );
+    }
+
+    #[test]
+    fn a_vector_icon_beats_a_bitmap_just_under_the_output_size() {
+        let urls = found(
+            r#"<link rel="icon" href="/127.png" sizes="127x127">
+            <link rel="icon" href="/icon.svg">
+            <link rel="icon" href="/128.png" sizes="128x128">"#,
+        );
+        assert_eq!(
+            urls[..3],
+            [
+                "https://www.example.com/128.png",
+                "https://www.example.com/icon.svg",
+                "https://www.example.com/127.png",
+            ]
+        );
+    }
+
+    #[test]
+    fn vector_icons_leave_room_for_a_bitmap() {
+        let mut html: String = (0..5)
+            .map(|index| format!(r#"<link rel="icon" href="/{index}.svg">"#))
+            .collect();
+        html.push_str(r#"<link rel="icon" href="/64.png" sizes="64x64">"#);
+        let urls = found(&html);
+        assert_eq!(urls.len(), MAX_CANDIDATES);
+        assert_eq!(urls[3], "https://www.example.com/64.png");
     }
 
     #[test]
