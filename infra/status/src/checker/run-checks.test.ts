@@ -144,6 +144,27 @@ describe("runChecks", () => {
   });
 });
 
+describe("handleScheduled notifications", () => {
+  test("passes state changes to the notifier and survives its failure", async () => {
+    const { store, now } = harness([site], scripted({}));
+    const seen: string[] = [];
+    const dependencies = {
+      monitors: [site],
+      probe: scripted({ site: ["up", "down"] }),
+      store,
+      now,
+      location: "test",
+      notify: async (changes: readonly { to: string }[]) => {
+        seen.push(...changes.map((change) => change.to));
+        throw new Error("webhook down");
+      },
+    };
+    await handleScheduled(CHECK_CRON, dependencies);
+    await handleScheduled(CHECK_CRON, dependencies);
+    expect(seen).toEqual(["degraded"]);
+  });
+});
+
 describe("handleScheduled", () => {
   test("the check cron runs checks and the prune cron prunes old data", async () => {
     const { store, database, now } = harness([site], scripted({}));

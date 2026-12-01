@@ -28,3 +28,36 @@ Reports and maintenance windows are declared in `src/status/declarations.config.
 date cannot be newer than the bundled `workerd` supports, so raise it only with `wrangler`.
 `@cloudflare/vite-plugin` installs its own `wrangler` and `workerd`, so a second pair sits in
 the lockfile beside the pinned `wrangler`.
+
+## Webhook
+
+On a state change the checker POSTs `{monitor, from, to, at, incidentId}` as JSON to the URL in the
+`WEBHOOK_URL` secret. Both `WEBHOOK_URL` (https only) and `WEBHOOK_SECRET` must be set, or nothing is
+sent. Each request carries:
+
+- `X-Hotkey-Timestamp`: Unix seconds.
+- `X-Hotkey-Signature`: `sha256=` and the hex HMAC-SHA256 of `<timestamp>.<body>` keyed with the
+  secret. A receiver recomputes it over the raw body and rejects old timestamps.
+
+A failed delivery is tried up to three times in the same run, back to back, with a five-second
+limit each. Every attempt is a row in `webhook_deliveries` (status code or a failure kind, never an
+error message). A webhook outage never fails the checks.
+
+## Deploying
+
+The Cloudflare account, D1 database and DNS are the maintainer's; nothing here creates them.
+
+1. Create the database and copy its id into `d1_databases[0].database_id` in `wrangler.jsonc`:
+   `bun x wrangler d1 create hotkey-status`. The id is not a secret.
+2. Create an API token limited to Workers Scripts and D1 edit on that account. Add
+   `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` as secrets of the GitHub environments
+   `status-preview` and `status-production`. Give `status-production` required reviewers.
+3. Set the Worker secrets: `bun x wrangler secret put WEBHOOK_URL` and `WEBHOOK_SECRET`.
+4. Run the **Status** workflow from the Actions tab with `preview`. It uploads a version without
+   serving it or migrating. `production` is allowed only from `main`: it applies migrations, then
+   deploys.
+5. Attach `status.hotkey.email` to the Worker (Workers & Pages, Settings, Domains), and keep the
+   zone's DNS record that Cloudflare creates.
+
+Roll back with `bun x wrangler rollback`. Migrations are forward-only, so ship a new migration to
+undo a schema change.

@@ -1,6 +1,7 @@
 import { SECONDS_PER_HOUR, summarize } from "./rollup";
 import type { MonitorState } from "./transition";
 import type { Outcome } from "./types";
+import type { DeliveryAttempt } from "./webhook";
 
 export type SqlValue = string | number | null;
 
@@ -42,6 +43,7 @@ export interface StatusStore {
   writeState(monitorId: string, state: MonitorState): Promise<void>;
   openIncident(monitorId: string, at: number): Promise<number>;
   closeIncident(monitorId: string, at: number): Promise<number | null>;
+  recordDelivery(attempt: DeliveryAttempt): Promise<void>;
   markCompleted(kind: CronKind, at: number): Promise<void>;
   prune(now: number): Promise<void>;
 }
@@ -144,6 +146,20 @@ export function createStore(database: SqlDatabase): StatusStore {
       }
       await database.run("UPDATE incidents SET closed_at = ? WHERE id = ?", [at, open.id]);
       return open.id;
+    },
+
+    async recordDelivery(attempt) {
+      await database.run(
+        "INSERT INTO webhook_deliveries (incident_id, monitor_id, attempt, attempted_at, status_code, failure) VALUES (?, ?, ?, ?, ?, ?)",
+        [
+          attempt.incidentId,
+          attempt.monitorId,
+          attempt.attempt,
+          attempt.attemptedAt,
+          attempt.statusCode,
+          attempt.failure,
+        ],
+      );
     },
 
     async markCompleted(kind, at) {
