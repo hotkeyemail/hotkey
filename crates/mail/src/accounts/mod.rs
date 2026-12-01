@@ -31,7 +31,7 @@ pub use keychain::KeychainCredentialStore;
 pub use lifecycle::{AccountLifecycle, LifecycleConfig};
 pub use provider::{
     AuthorizationRequest, AuthorizedAccount, IdentityProvider, ProviderError, ProviderFuture,
-    UnavailableProvider,
+    PushChannel, UnavailableProvider,
 };
 pub use status::{AccountPresentation, StatusHub, StatusSnapshot};
 

@@ -14,6 +14,7 @@ mod development_file;
 mod identity;
 mod loopback;
 mod pkce;
+mod push;
 #[cfg(test)]
 mod tests;
 mod token_client;
@@ -23,6 +24,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+use hotkey_gmail::WatchTopic;
 use url::Url;
 use zeroize::Zeroizing;
 
@@ -34,7 +36,9 @@ use self::{
 use super::{
     ProviderError,
     credentials::Secret,
-    provider::{AuthorizationRequest, AuthorizedAccount, IdentityProvider, ProviderFuture},
+    provider::{
+        AuthorizationRequest, AuthorizedAccount, IdentityProvider, ProviderFuture, PushChannel,
+    },
 };
 
 const AUTHORIZATION_ENDPOINT: &str = "https://accounts.google.com/o/oauth2/v2/auth";
@@ -67,6 +71,7 @@ pub struct GoogleProvider {
     authorization_endpoint: String,
     open_browser: OpenBrowser,
     mail_enabled: bool,
+    push_topic: Option<WatchTopic>,
 }
 
 impl GoogleProvider {
@@ -84,9 +89,15 @@ impl GoogleProvider {
                 true,
             ),
             mail_enabled: true,
+            push_topic: None,
             authorization_endpoint: AUTHORIZATION_ENDPOINT.to_owned(),
             open_browser: Arc::new(|url| open::that_detached(url).map_err(|_| BrowserLaunchFailed)),
         }
+    }
+
+    pub fn with_push_topic(mut self, topic: WatchTopic) -> Self {
+        self.push_topic = Some(topic);
+        self
     }
 
     /// Reads the OAuth client from `HOTKEY_GOOGLE_CLIENT_ID` and
@@ -115,6 +126,7 @@ impl GoogleProvider {
         Self {
             http: TokenClient::new(client, token_endpoint, revoke_endpoint, false),
             mail_enabled: false,
+            push_topic: None,
             authorization_endpoint,
             open_browser,
         }
@@ -212,6 +224,20 @@ impl IdentityProvider for GoogleProvider {
         }
         let token = access_token::GoogleAccessToken::new(account, credentials, self.http.clone());
         Some(Arc::new(hotkey_gmail::Gmail::new(Arc::new(token))))
+    }
+
+    fn push_channel(
+        &self,
+        account: hotkey_engine::AccountId,
+        credentials: super::credentials::Credentials,
+    ) -> Option<Arc<dyn PushChannel>> {
+        let topic = self.push_topic.clone().filter(|_| self.mail_enabled)?;
+        let tokens = Arc::new(access_token::GoogleAccessToken::new(
+            account,
+            credentials,
+            self.http.clone(),
+        ));
+        Some(Arc::new(push::GooglePushChannel::new(tokens, topic)))
     }
 
     fn authorize(
