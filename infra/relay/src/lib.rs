@@ -3,8 +3,17 @@
 //! Transport and identity verification must authenticate a mailbox before
 //! registering a session. Mailbox values must never be logged.
 
+use serde::Deserialize;
 use std::collections::HashMap;
-use std::sync::mpsc::{SyncSender, TrySendError};
+use tokio::sync::mpsc::{Sender, error::TrySendError};
+
+const MAX_NOTIFICATION_BYTES: usize = 1024;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GmailNotification {
+    email_address: String,
+}
 
 /// A mailbox obtained from a verified identity or a trusted notification.
 #[derive(Clone, Eq, Hash, PartialEq)]
@@ -28,6 +37,17 @@ impl Mailbox {
         }
         Some(Self(value.to_ascii_lowercase()))
     }
+
+    /// Reads the mailbox from the decoded data of a Gmail Pub/Sub message,
+    /// discarding every other field. The caller must trust the subscription.
+    /// Returns `None` for oversized or malformed data.
+    pub fn from_gmail_notification(data: &[u8]) -> Option<Self> {
+        if data.len() > MAX_NOTIFICATION_BYTES {
+            return None;
+        }
+        let notification: GmailNotification = serde_json::from_slice(data).ok()?;
+        Self::parse(&notification.email_address)
+    }
 }
 
 /// Opaque identifier assigned to an active connection by its owner.
@@ -41,17 +61,12 @@ pub struct Changed;
 /// In-memory routing for authenticated sessions. Callers own socket lifetimes.
 #[derive(Default)]
 pub struct Sessions {
-    mailboxes: HashMap<Mailbox, HashMap<SessionId, SyncSender<Changed>>>,
+    mailboxes: HashMap<Mailbox, HashMap<SessionId, Sender<Changed>>>,
 }
 
 impl Sessions {
     /// Registers a session. Returns false if its identifier already exists for this mailbox.
-    pub fn register(
-        &mut self,
-        mailbox: Mailbox,
-        id: SessionId,
-        sender: SyncSender<Changed>,
-    ) -> bool {
+    pub fn register(&mut self, mailbox: Mailbox, id: SessionId, sender: Sender<Changed>) -> bool {
         use std::collections::hash_map::Entry;
         match self.mailboxes.entry(mailbox).or_default().entry(id) {
             Entry::Vacant(entry) => {
@@ -78,7 +93,7 @@ impl Sessions {
         if let Some(sessions) = self.mailboxes.get_mut(mailbox) {
             sessions.retain(|_, sender| match sender.try_send(Changed) {
                 Ok(()) | Err(TrySendError::Full(_)) => true,
-                Err(TrySendError::Disconnected(_)) => false,
+                Err(TrySendError::Closed(_)) => false,
             });
             if sessions.is_empty() {
                 self.mailboxes.remove(mailbox);
@@ -89,17 +104,17 @@ impl Sessions {
 
 #[cfg(test)]
 mod tests {
-    use super::{Changed, Mailbox, SessionId, Sessions};
-    use std::sync::mpsc::{TryRecvError, sync_channel};
+    use super::{Changed, MAX_NOTIFICATION_BYTES, Mailbox, SessionId, Sessions};
+    use tokio::sync::mpsc::{channel, error::TryRecvError};
 
     #[test]
     fn routes_to_matching_sessions_and_coalesces_bursts() {
         let mailbox = Mailbox::parse("Alice@example.test").expect("synthetic mailbox is valid");
         let same = Mailbox::parse("alice@EXAMPLE.test").expect("synthetic mailbox is valid");
         let other = Mailbox::parse("bob@example.test").expect("synthetic mailbox is valid");
-        let (first, first_rx) = sync_channel(1);
-        let (second, second_rx) = sync_channel(1);
-        let (unrelated, unrelated_rx) = sync_channel(1);
+        let (first, mut first_rx) = channel(1);
+        let (second, mut second_rx) = channel(1);
+        let (unrelated, mut unrelated_rx) = channel(1);
         let mut sessions = Sessions::default();
         assert!(sessions.register(mailbox.clone(), SessionId(1), first));
         assert!(sessions.register(mailbox.clone(), SessionId(2), second));
@@ -117,6 +132,35 @@ mod tests {
     }
 
     #[test]
+    fn reads_only_the_mailbox_from_gmail_notifications() {
+        let expected = Mailbox::parse("alice@example.test").expect("synthetic mailbox is valid");
+        for data in [
+            r#"{"emailAddress":"Alice@example.test","historyId":1234}"#,
+            r#"{"emailAddress":"alice@example.test","historyId":"1234"}"#,
+        ] {
+            assert!(Mailbox::from_gmail_notification(data.as_bytes()) == Some(expected.clone()));
+        }
+    }
+
+    #[test]
+    fn rejects_malformed_and_oversized_gmail_notifications() {
+        let oversized = format!(
+            r#"{{"emailAddress":"alice@example.test","padding":"{}"}}"#,
+            "a".repeat(MAX_NOTIFICATION_BYTES)
+        );
+        for data in [
+            "",
+            "not json",
+            "{}",
+            r#"{"emailAddress":7}"#,
+            r#"{"emailAddress":"not-an-address"}"#,
+            &oversized,
+        ] {
+            assert!(Mailbox::from_gmail_notification(data.as_bytes()).is_none());
+        }
+    }
+
+    #[test]
     fn rejects_invalid_mailboxes_and_duplicate_session_ids() {
         for value in [
             "",
@@ -129,8 +173,8 @@ mod tests {
             assert!(Mailbox::parse(value).is_none());
         }
         let mailbox = Mailbox::parse("a@example.test").expect("synthetic mailbox is valid");
-        let (sender, receiver) = sync_channel(1);
-        let (duplicate, _) = sync_channel(1);
+        let (sender, mut receiver) = channel(1);
+        let (duplicate, _) = channel(1);
         let mut sessions = Sessions::default();
         assert!(sessions.register(mailbox.clone(), SessionId(1), sender));
         assert!(!sessions.register(mailbox.clone(), SessionId(1), duplicate));

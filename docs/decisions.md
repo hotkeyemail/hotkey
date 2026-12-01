@@ -3399,3 +3399,59 @@ white or other flat frame. Marks stay padded on a plain square tile, and so do r
 discs split into several colours, where extending the rim would distort the logo. See
 [Normalization](services/glyphs.md#normalization). The thresholds are tested on synthetic
 shapes, not on real logos.
+
+## Relay WebSocket prototype — 2026-12-01
+
+Approved for `infra/relay`: crates.io axum 0.8.9 (MIT, defaults off;
+`http1`, `tokio`, `ws`) and tokio 1.54.1 (MIT, defaults off;
+`rt-multi-thread`, `net`, `time`, `sync`, `macros`, `signal`), including
+ordinary transitive resolution. The lockfile adds tokio-tungstenite 0.29.0
+(MIT), tungstenite 0.29.0 and sha1 0.10.7 (both MIT OR Apache-2.0).
+
+Use the Axum WebSocket stack for maintained handshake and frame parsing. Raw
+Hyper would still need a separate WebSocket implementation. This adds compile
+and binary size and exposes a WebSocket parser to local clients. The prototype
+binds to loopback, uses fixed synthetic identities, and bounds sessions, frame
+sizes and pending hints. Setup needs only the repository toolchain. Verify with
+the relay TCP integration test and the workspace dependency advisory check.
+
+## Relay Google identity — 2026-12-01
+
+Approved for Google ID token verification in `infra/relay`: crates.io
+jsonwebtoken 12.0.0 (MIT, defaults off, `rust_crypto`), serde 1.0.229
+(`derive`), serde_json 1.0.154 and ureq 3.5.2 (defaults off, `native-tls`).
+The latter three use MIT OR Apache-2.0. Approval includes normal transitive
+resolution. The JWT library supplies maintained signature and claim checks;
+ureq reuses native TLS to fetch the Google public keys. The crypto backend
+adds build time, binary size and transitive advisory exposure. The lockfile
+records the resolved graph.
+
+The authenticated relay binds the socket to the email claim of a verified
+Google-hosted mailbox. It pins RS256, Google's two issuer spellings, and the
+configured desktop client ID. The relay uses the signed address for transient
+hint routing. The desktop continues to identify accounts by Google subject
+and holds the Gmail access and refresh tokens. Google key downloads use a
+fixed HTTPS endpoint, bounded response size and timeout. A bounded in-memory
+cache follows the key response's freshness and throttles refreshes on key
+rotation. Synthetic ingress and identities are available only in fixture mode.
+
+## Relay Pub/Sub ingress — 2026-12-01
+
+Approved for `infra/relay`: crates.io google-cloud-pubsub 1.8.0 with default
+features, and google-cloud-auth 1.19.0 (defaults off) and http 1.5.0 to supply a
+custom credential. The Google crates are Apache-2.0; http is MIT OR Apache-2.0.
+Approval includes normal transitive resolution. The user also allowed REST pull
+over ureq; the official crate was chosen because ingress is the relay's main
+function and it manages StreamingPull, acknowledgements and stream resumption.
+It adds 42 lockfile entries, a Rustls and aws-lc TLS stack beside native-tls,
+and native code to compile. OSV listed no advisories for the added versions on
+this date.
+
+- **Delivery.** The relay acknowledges each message before forwarding its hint.
+  A failed stream is reopened with bounded backoff, and shutdown flushes pending
+  acknowledgements. Logs carry stream status codes and a malformed-message count.
+- **Test credential.** For live testing, the relay reads a short-lived access
+  token from a file on each authentication, so a replacement needs no restart.
+  Mint it by impersonating a service account that can only consume the test
+  subscription. The production credential is undecided.
+

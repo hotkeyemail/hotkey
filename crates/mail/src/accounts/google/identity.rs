@@ -68,6 +68,27 @@ pub fn verify_id_token(
     expected_nonce: &str,
     now: u64,
 ) -> Result<VerifiedAccount, IdTokenError> {
+    let claims = verify_token_endpoint_claims(id_token, client_id, now)?;
+    if claims.nonce.as_deref() != Some(expected_nonce) {
+        return Err(IdTokenError::WrongNonce);
+    }
+    account_from_claims(claims)
+}
+
+#[cfg(test)]
+pub(super) fn verify_refreshed_identity(
+    id_token: &str,
+    client_id: &str,
+    now: u64,
+) -> Result<VerifiedAccount, IdTokenError> {
+    account_from_claims(verify_token_endpoint_claims(id_token, client_id, now)?)
+}
+
+fn verify_token_endpoint_claims(
+    id_token: &str,
+    client_id: &str,
+    now: u64,
+) -> Result<Claims, IdTokenError> {
     let mut parts = id_token.split('.');
     let (Some(_header), Some(payload), Some(_signature), None) =
         (parts.next(), parts.next(), parts.next(), parts.next())
@@ -88,9 +109,10 @@ pub fn verify_id_token(
     if claims.exp <= now {
         return Err(IdTokenError::Expired);
     }
-    if claims.nonce.as_deref() != Some(expected_nonce) {
-        return Err(IdTokenError::WrongNonce);
-    }
+    Ok(claims)
+}
+
+fn account_from_claims(claims: Claims) -> Result<VerifiedAccount, IdTokenError> {
     let email = claims.email.ok_or(IdTokenError::MissingClaim)?;
     let identity = ExternalIdentity::new(CANONICAL_ISSUER, claims.sub)
         .map_err(|_| IdTokenError::MissingClaim)?;

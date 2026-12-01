@@ -49,7 +49,7 @@ and speed targets separate from this completion.
   Unified roles/search are engine APIs, and the desktop searches every account from its
   merged views. Native HTML isolation, configurable remote loading, live recovery and
   daily-use acceptance remain open.
-- **Later:** permanent delete, the relay (`infra/relay` has in-memory routing only)
+- **Later:** permanent delete, the Gmail relay (`infra/relay` has a loopback WebSocket prototype)
   and Outlook. IMAP/SMTP is planned for the first release.
 
 ## Next desktop work — requested 2026-11-19
@@ -487,9 +487,19 @@ polling. Record remaining limitations before inviting testers.
 
 ### Gmail relay (build step 8)
 
+- [x] Loopback WebSocket prototype with synthetic ingress, bounded queues and
+  heartbeat expiry. See the [relay README](../infra/relay/README.md).
+- [x] Google ID token verification and key rotation in the relay. The opt-in
+  desktop refresh check still needs a live Google test account.
 - [ ] `infra/relay` in Rust: Pub/Sub pull, Google ID token client authentication,
   WebSocket hints with heartbeats, at-most-once delivery, no persistence and no
   logging of addresses or history IDs (dependencies need approval).
+  Pub/Sub pull is implemented. A live run of `fdf9ec92` on 2026-12-01, with a test
+  project, a loopback relay in fixture mode and synthetic messages, delivered each
+  hint only to the matching session, including a message published while the relay
+  was stopped and pulled once without acknowledgement. Open: a real `users.watch`
+  notification, a Google-authenticated session, a network interruption and
+  recovery after token expiry.
 - [ ] Desktop relay channel: daily `users.watch` renewal, health monitor and
   fallback to polling.
 - [ ] Build configurations: official builds enable `relay.hotkey.email` by default

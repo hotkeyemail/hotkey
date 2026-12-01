@@ -801,6 +801,101 @@ async fn live_google_account_flow() -> TestResult {
     Ok(())
 }
 
+async fn check_refreshed_google_identity(
+    provider: &GoogleProvider,
+    account: &crate::accounts::provider::AuthorizedAccount,
+) -> TestResult {
+    let refresh_token = std::str::from_utf8(account.credentials.expose())?;
+    let refreshed = provider
+        .http
+        .refresh(zeroize::Zeroizing::new(refresh_token.to_owned()))
+        .await?;
+    let id_token = zeroize::Zeroizing::new(
+        refreshed
+            .id_token
+            .ok_or("Google returned no ID token on refresh")?,
+    );
+    let identity = super::identity::verify_refreshed_identity(
+        &id_token,
+        provider.http.client_id(),
+        super::unix_time()?,
+    )
+    .map_err(|_| "The refreshed ID token failed issuer, audience, expiry or identity checks")?;
+    if identity.identity != account.identity || identity.email != account.email {
+        return Err("The refreshed ID token identifies a different mailbox".into());
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn refreshed_id_token_identifies_the_authorized_account() -> TestResult {
+    let google = FakeGoogle::start().await?;
+    let browser = FakeBrowser::new(Browser::Approves, &google);
+    let provider = provider(&google, &browser);
+    let account = authorize(&provider, None).await?;
+
+    let reply = |audience: &str, subject: &str| {
+        let claims = json!({
+            "iss": "https://accounts.google.com",
+            "aud": audience,
+            "sub": subject,
+            "exp": 4_000_000_000_u64,
+            "email": "person@example.invalid",
+        });
+        TokenReply::Raw(
+            200,
+            json!({
+                "access_token": "temporary-access",
+                "expires_in": 3_600,
+                "id_token": id_token(&claims),
+            })
+            .to_string(),
+        )
+    };
+
+    google.reply_to_token_requests_with(reply(CLIENT_ID, "google-subject-1"));
+    check_refreshed_google_identity(&provider, &account).await?;
+
+    google.reply_to_token_requests_with(reply("wrong-client", "google-subject-1"));
+    assert!(
+        check_refreshed_google_identity(&provider, &account)
+            .await
+            .is_err()
+    );
+
+    google.reply_to_token_requests_with(reply(CLIENT_ID, "another-subject"));
+    assert!(
+        check_refreshed_google_identity(&provider, &account)
+            .await
+            .is_err()
+    );
+
+    google.reply_to_token_requests_with(TokenReply::Raw(
+        200,
+        r#"{"access_token":"temporary-access","expires_in":3600}"#.into(),
+    ));
+    assert!(
+        check_refreshed_google_identity(&provider, &account)
+            .await
+            .is_err()
+    );
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "opens Google consent for a dedicated development account"]
+async fn live_relay_google_id_token_refresh() -> TestResult {
+    let provider = GoogleProvider::from_environment()
+        .ok_or("set HOTKEY_GOOGLE_CLIENT_ID and HOTKEY_GOOGLE_CLIENT_SECRET")?;
+    let account = authorize(&provider, None).await?;
+    let result = check_refreshed_google_identity(&provider, &account).await;
+    let revocation = provider.revoke(&account.credentials).await;
+    result?;
+    revocation?;
+    println!("Google returned a current ID token for the expected client and mailbox.");
+    Ok(())
+}
+
 #[tokio::test]
 async fn access_tokens_are_cached_invalidated_and_rejected_credentials_are_reported() -> TestResult
 {

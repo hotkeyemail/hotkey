@@ -228,6 +228,16 @@ cargo test -p hotkey-mail keychain -- --ignored
 cargo test -p hotkey-mail live_google -- --ignored --nocapture
 ```
 
+The relay ID token check uses the desktop OAuth flow with a dedicated development
+account and client. It opens Google consent, validates the refreshed token's audience
+and identity, and revokes the grant. It keeps credentials in memory and prints no
+mailbox addresses or tokens. Revocation can affect other grants for that account in
+the same Google Cloud project, so use an isolated test project.
+
+```sh
+cargo test --locked -p hotkey-mail live_relay_google_id_token_refresh -- --ignored --nocapture
+```
+
 ## Run Hotkey headless
 
 Build and run this binary with Cargo. It uses the same profile format, account
