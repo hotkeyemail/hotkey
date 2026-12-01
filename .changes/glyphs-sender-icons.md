@@ -1,0 +1,1 @@
+Fixed sender logos: the Netflix logo no longer appears cropped, messages sent through Apple's private relay show initials instead of one shared logo, and sites that only use WordPress's default icon no longer show the WordPress logo.
