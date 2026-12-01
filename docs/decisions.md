@@ -3399,3 +3399,21 @@ white or other flat frame. Marks stay padded on a plain square tile, and so do r
 discs split into several colours, where extending the rim would distort the logo. See
 [Normalization](services/glyphs.md#normalization). The thresholds are tested on synthetic
 shapes, not on real logos.
+
+## Glyphs relay domains, stock icons and tall marks — 2026-12-01
+
+The user found three wrong results. The Netflix logo was drawn as a zoomed red square;
+every message through Apple's private relay showed one Apple icon; and a phishing message
+from `correos.com` showed the WordPress logo, because that site never replaced its theme's
+default icon. The user chose to hide default platform icons over keeping them as a hint or
+adding a client warning.
+
+- **Tall marks.** A logo that is not roughly square no longer becomes a full tile unless its
+  entire outline is solid, so the Netflix N is padded as a mark. See
+  [Normalization](services/glyphs.md#normalization).
+- **Relays.** Apple's private relay and similar forwarding domains join the mailbox-provider
+  list and answer `404`, so the monogram shows.
+- **Stock icons.** A site icon that matches the WordPress "W" within a small perceptual
+  distance is refused. The cost: `wordpress.org` loses its own icon. A client warning for
+  suspicious senders would need an API field and was not chosen.
+- **Dependencies.** None added.
