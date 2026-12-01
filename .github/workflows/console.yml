@@ -53,3 +53,13 @@ jobs:
       - name: Build
         run: bun run --cwd infra/console build
 
+  container:
+    name: Console Compose smoke test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Build and smoke-test the containers
+        run: infra/console/smoke.sh

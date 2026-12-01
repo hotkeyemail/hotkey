@@ -1615,6 +1615,23 @@ pins satisfy. `bun:sqlite` ships with Bun and adds no package.
   license check of the resolved graph, and the Start-on-Bun spike.
 
 
+## Console container image — 2026-12-01
+
+**Approved by the user on 2026-12-01.** `oven/bun:1.2.20-slim` from Docker Hub, digest
+`sha256:7973404796c472ffeb7c4d7a7790db116eaa8cafa0160473dbb03820e7a95b8c`, for building and
+running `infra/console` only.
+
+- **Source and license.** Published by Bun's maintainers for amd64 and arm64. Bun is MIT and
+  bundles components under other open-source licenses; the Debian packages keep their own.
+- **Maintenance and security.** It matches the repository's Bun pin. The tag was last
+  published in August 2025, so the pinned digest gets no OS fixes until it is updated. The
+  dependency scan does not cover images.
+- **Cost.** About 68 MB compressed, built on the deployment host. No hosted service.
+- **Alternatives.** The Alpine variant uses musl, installing Bun on Debian adds an install
+  step to maintain, and running on the host needs no image.
+- **Verification.** The console CI builds the image and runs the
+  [smoke test](../../infra/console/smoke.sh).
+
 ## Console charts — 2026-11-30
 
 Approved for the shadcn Base Lyra chart in `@hotkey/ui`. Recharts 3.11.3
