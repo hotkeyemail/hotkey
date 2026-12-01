@@ -3455,3 +3455,23 @@ this date.
   Mint it by impersonating a service account that can only consume the test
   subscription. The production credential is undecided.
 
+
+## Relay desktop WebSocket client — 2026-12-01
+
+Approved for the new `crates/relay-client`: crates.io tokio-tungstenite 0.29.0 (MIT,
+defaults off; `connect`, `native-tls`) and futures-util 0.3.34 (MIT OR
+Apache-2.0, defaults off; `sink`), plus the `net` feature on the approved tokio
+1.54.1 (`net`, `time`). Approval includes normal transitive resolution. Every resolved crate is
+already in the lockfile through the relay's Axum WebSocket stack and the
+native-tls graph, so the lockfile gains only the new crate and direct-dependency edges. The
+desktop depends on the crate, not on the WebSocket stack.
+
+The desktop needs to open `wss://` with an `Authorization` header, answer pings
+and read text frames, which `ureq` cannot do. The `native-tls` feature keeps the
+desktop on the system TLS stack and out of the Rustls and aws-lc stack the relay's
+Pub/Sub client brought in. Version 0.29.0 matches the version Axum resolves, so
+the workspace carries one WebSocket stack. Alternatives were `fastwebsockets`
+(hand-wired Hyper handshake and TLS), `tokio-websockets` (newer, a second stack)
+and a hand-written frame parser. The client bounds message size and accepts only
+`wss://` outside tests. It is Tauri-free and used only by desktop Rust, so no token reaches React.
+Verify with the workspace dependency advisory check and a diff of `Cargo.lock`.
