@@ -139,7 +139,7 @@ impl GoogleIdentity {
             .limit(MAX_KEY_RESPONSE_BYTES)
             .read_to_string()
             .map_err(|_| VerifyError::KeysUnavailable)?;
-        KeySet::parse(&body, Instant::now() + lifetime)
+        KeySet::parse(&body, Instant::now(), lifetime)
     }
 }
 
@@ -215,7 +215,7 @@ impl KeyCache {
             .state
             .lock()
             .map_err(|_| VerifyError::KeysUnavailable)?;
-        if keys.expires_at > now {
+        if keys.reusable {
             state.next_refresh = state.next_refresh.map(|next| next.min(keys.expires_at));
         }
         state.current = Some(keys);
@@ -227,10 +227,11 @@ impl KeyCache {
 struct KeySet {
     keys: HashMap<String, DecodingKey>,
     expires_at: Instant,
+    reusable: bool,
 }
 
 impl KeySet {
-    fn parse(body: &str, expires_at: Instant) -> Result<Self, VerifyError> {
+    fn parse(body: &str, fetched_at: Instant, lifetime: Duration) -> Result<Self, VerifyError> {
         let document: GoogleKeys =
             serde_json::from_str(body).map_err(|_| VerifyError::KeysUnavailable)?;
         let mut keys = HashMap::new();
@@ -250,7 +251,11 @@ impl KeySet {
         if keys.is_empty() {
             return Err(VerifyError::KeysUnavailable);
         }
-        Ok(Self { keys, expires_at })
+        Ok(Self {
+            keys,
+            expires_at: fetched_at + lifetime,
+            reusable: !lifetime.is_zero(),
+        })
     }
 }
 
@@ -290,7 +295,7 @@ mod tests {
     }
 
     fn keys(fixtures: &Value, name: &str, now: Instant) -> Result<KeySet, VerifyError> {
-        KeySet::parse(&fixtures[name].to_string(), now + MAX_KEY_LIFETIME)
+        KeySet::parse(&fixtures[name].to_string(), now, MAX_KEY_LIFETIME)
     }
 
     #[test]
@@ -384,10 +389,7 @@ mod tests {
         let now = Instant::now();
         let valid = token(&fixtures, "valid");
         let short_lived = |from: Instant| {
-            KeySet::parse(
-                &fixtures["first"].to_string(),
-                from + Duration::from_secs(1),
-            )
+            KeySet::parse(&fixtures["first"].to_string(), from, Duration::from_secs(1))
         };
         assert!(
             verifier
@@ -412,7 +414,8 @@ mod tests {
             verifier
                 .verify_with(valid, now, || KeySet::parse(
                     &fixtures["first"].to_string(),
-                    now
+                    now + Duration::from_millis(300),
+                    Duration::ZERO
                 ))
                 .is_ok()
         );
