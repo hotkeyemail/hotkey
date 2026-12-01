@@ -604,6 +604,14 @@ impl MailProvider for FakeProvider {
                     .iter()
                     .position(|(existing, _)| existing == reference)
                     .ok_or(ProviderError::Failed)?;
+                if state.custom_labels[index].1 == name {
+                    return Ok(RemoteMailbox {
+                        reference: reference.to_owned(),
+                        name: name.to_owned(),
+                        role: None,
+                        ..RemoteMailbox::default()
+                    });
+                }
                 let updated = if state.rename_changes_reference {
                     format!("{reference}:{name}")
                 } else {

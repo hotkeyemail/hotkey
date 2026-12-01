@@ -406,6 +406,17 @@ pub trait MailProvider: Send + Sync {
         Box::pin(async { Err(ProviderError::Failed) })
     }
 
+    /// Moves a folder's current mail to the Archive and reports every moved copy.
+    /// Called before [`MailProvider::delete_folder`] so a deletion that fails
+    /// after moving mail still leaves a receipt for what moved. Label adapters
+    /// return nothing; an absent folder is also nothing.
+    fn drain_folder<'a>(
+        &'a self,
+        _reference: &'a str,
+    ) -> ProviderFuture<'a, Vec<FolderRelocation>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
     /// Deletes a folder without deleting mail. Label adapters return no relocations;
     /// folder adapters move mail to Archive and report every replaced server copy.
     /// An already absent folder is a success with no relocations.
