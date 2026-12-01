@@ -210,10 +210,15 @@ impl KeyCache {
         }
         let keys = fetch()?;
         let key = keys.keys.get(key_id).cloned();
-        self.state
+        let mut state = self
+            .state
             .lock()
-            .map_err(|_| VerifyError::KeysUnavailable)?
-            .current = Some(keys);
+            .map_err(|_| VerifyError::KeysUnavailable)?;
+        if keys.expires_at > now {
+            state.next_refresh = state.next_refresh.map(|next| next.min(keys.expires_at));
+        }
+        state.current = Some(keys);
+        drop(state);
         key.ok_or(VerifyError::InvalidToken)
     }
 }
@@ -366,6 +371,53 @@ mod tests {
         assert!(matches!(
             verifier.verify_with(rotated, later + MAX_KEY_LIFETIME, || Err(
                 VerifyError::KeysUnavailable
+            )),
+            Err(VerifyError::KeysUnavailable)
+        ));
+    }
+
+    #[test]
+    fn refetches_short_lived_keys_once_they_expire() {
+        let fixtures = fixtures();
+        let verifier = GoogleIdentity::new("desktop-client".to_owned());
+        let now = Instant::now();
+        let valid = token(&fixtures, "valid");
+        let short_lived = |from: Instant| {
+            KeySet::parse(
+                &fixtures["first"].to_string(),
+                from + Duration::from_secs(1),
+            )
+        };
+        assert!(
+            verifier
+                .verify_with(valid, now, || short_lived(now))
+                .is_ok()
+        );
+        let later = now + Duration::from_secs(2);
+        assert!(
+            verifier
+                .verify_with(valid, later, || short_lived(later))
+                .is_ok()
+        );
+    }
+
+    #[test]
+    fn throttles_refreshes_of_keys_without_a_lifetime() {
+        let fixtures = fixtures();
+        let verifier = GoogleIdentity::new("desktop-client".to_owned());
+        let now = Instant::now();
+        let valid = token(&fixtures, "valid");
+        assert!(
+            verifier
+                .verify_with(valid, now, || KeySet::parse(
+                    &fixtures["first"].to_string(),
+                    now
+                ))
+                .is_ok()
+        );
+        assert!(matches!(
+            verifier.verify_with(valid, now + Duration::from_secs(2), || panic!(
+                "refresh should be throttled"
             )),
             Err(VerifyError::KeysUnavailable)
         ));
