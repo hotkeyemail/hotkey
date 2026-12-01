@@ -157,10 +157,11 @@ umask 077
 backup_dir=$(mktemp -d /private/backups/console.XXXXXXXX) &&
   snapshot="/data/backup-${backup_dir##*.}.sqlite" &&
   docker exec <console> bun -e 'const { Database } = require("bun:sqlite"); new Database(process.env.CONSOLE_DB, { readonly: true }).run("VACUUM INTO ?", [process.argv[1]])' "$snapshot" &&
-  docker cp "<console>:$snapshot" "$backup_dir/console.sqlite"
-result=$?
+  docker cp "<console>:$snapshot" "$backup_dir/console.sqlite" &&
+  result=0 || result=$?
 docker exec <console> rm -f "$snapshot"
-test "$result" -eq 0 || echo "backup failed" >&2
+[ "$result" -eq 0 ] || echo "backup failed" >&2
+(exit "$result")
 ```
 
 To restore, note the console image with `docker inspect --format '{{.Image}}' <console>`,
