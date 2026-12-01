@@ -68,12 +68,15 @@ folder keeps its identity locally. Deletion returns a `FolderDeletion`
 receipt: label providers return no relocations; folder providers report the old
 server location and every replacement location for each moved copy, one entry per copy.
 Folder adapters also implement `drain_folder`, which moves the folder's current mail to
-the Archive and reports the same receipts; the engine stores them before
-`delete_folder` runs, so a deletion that fails after moving mail still leaves the retry
-a record of where each copy went. The engine commits the deletion receipt as soon as the
-provider answers, then replaces the moved copies in the transaction that removes the
-local folder, so a retry after a failed local removal still applies the moves even though
-the provider then reports the folder already gone. A push answered after the deletion stores the replacement copies instead of the moved
+the Archive and reports the same receipts; the engine stores those before
+`delete_folder` runs, so a failed deletion still leaves the retry a record of every copy
+the pre-drain moved. Copies the adapter moves later inside `delete_folder` are reported
+only when it succeeds; a failure after those moves loses their receipts until the
+deletion is retried, which is why adapters should keep the pre-drain complete. The
+engine commits the deletion receipt as soon as the provider answers, then replaces the
+moved copies in the transaction that removes the local folder, so a retry after a failed
+local removal still applies the moves even though the provider then reports the folder
+already gone. A push answered after the deletion stores the replacement copies instead of the moved
 one. If committing the receipt itself fails, the moves are lost until the next sync.
 The engine's `Change::MoveToMailbox` moves a message into one with the provider's
 own meaning. A provider with one folder per

@@ -110,6 +110,12 @@ where
             return Ok(ApplyResult::Obsolete);
         };
         let support = capabilities.ok_or(ImapError::Protocol)?;
+        // Set the flag on the source before it moves: the copy carries it to a
+        // destination the server may not report, while setting it afterwards
+        // would need a mapping that can be missing.
+        if let Some(unread) = unread {
+            set_unread(session, source, unread).await?;
+        }
         match transfer(session, source, target, support).await? {
             Transfer::Copied {
                 location,
@@ -537,18 +543,23 @@ where
     T: AsyncRead + AsyncWrite + Unpin + Debug + Send,
 {
     let capabilities = move_capabilities(session).await?;
-    // Without UIDPLUS the server returns no COPYUID, so a moved message cannot
-    // be recorded at its destination. A nonempty drain must not start then.
-    if !capabilities.uid_expunge {
-        return Err(ImapError::WriteUnsupported);
-    }
     let quoted = quote(destination).ok_or(ImapError::Protocol)?;
     let mut relocated = Vec::new();
     let mut source_validity = None;
+    let mut checked_support = false;
     for _ in 0..DELETE_ROUNDS {
         let snapshot = snapshot::read(session, folder).await?;
         if snapshot.uids_newest_first.is_empty() {
             return Ok(relocated);
+        }
+        // Without UIDPLUS the server returns no COPYUID, so a moved message
+        // cannot be recorded at its destination. An empty folder needs no
+        // capability at all.
+        if !checked_support {
+            if !capabilities.uid_expunge {
+                return Err(ImapError::WriteUnsupported);
+            }
+            checked_support = true;
         }
         match source_validity {
             None => source_validity = Some(snapshot.uid_validity),
@@ -679,18 +690,16 @@ where
     if wire == reference {
         return Ok(mailbox(&wire, name));
     }
-    let (names, delimiter) = confirmed_listing(session).await?;
+    let listing = confirmed_listing(session).await?;
     // A rejected rename is only interpreted as a completed one below, so the
     // target name must be free beforehand.
-    if names.iter().any(|listed| listed == &wire) {
+    if listing.iter().any(|listed| listed.name == wire) {
         return Err(ImapError::WriteRefused);
     }
     // RENAME also renames inferior mailboxes; this adapter does not track the
     // children's references, and the server does not report them, so such a
     // rename is refused rather than leaving children behind.
-    let delimiter = delimiter.ok_or(ImapError::Protocol)?;
-    let prefix = format!("{reference}{delimiter}");
-    if names.iter().any(|listed| listed.starts_with(&prefix)) {
+    if has_children(&listing, reference) {
         return Err(ImapError::WriteRefused);
     }
     let before = fingerprint(session, reference).await?;
@@ -784,15 +793,50 @@ async fn confirmed_names<T>(session: &mut Session<T>) -> Result<Vec<String>, Ima
 where
     T: AsyncRead + AsyncWrite + Unpin + Debug + Send,
 {
-    Ok(confirmed_listing(session).await?.0)
+    Ok(confirmed_listing(session)
+        .await?
+        .into_iter()
+        .map(|listed| listed.name)
+        .collect())
+}
+
+pub(crate) async fn mailbox_has_children<T>(
+    session: &mut Session<T>,
+    reference: &str,
+) -> Result<bool, ImapError>
+where
+    T: AsyncRead + AsyncWrite + Unpin + Debug + Send,
+{
+    let listing = confirmed_listing(session).await?;
+    Ok(has_children(&listing, reference))
+}
+
+struct ListedMailbox {
+    name: String,
+    delimiter: Option<char>,
+}
+
+/// Whether a listed mailbox has inferiors, judging by its own hierarchy
+/// delimiter: a flat mailbox (`NIL` delimiter) cannot have children, and a
+/// listing may mix delimiters.
+fn has_children(listing: &[ListedMailbox], reference: &str) -> bool {
+    let Some(delimiter) = listing
+        .iter()
+        .find(|listed| listed.name == reference)
+        .and_then(|listed| listed.delimiter)
+    else {
+        return false;
+    };
+    let prefix = format!("{reference}{delimiter}");
+    listing
+        .iter()
+        .any(|listed| listed.name.starts_with(&prefix))
 }
 
 /// Lists every mailbox, requiring a successful tagged completion. A refusal
 /// must not look like an empty mailbox set, because callers treat absence as
 /// permission to drop local state.
-async fn confirmed_listing<T>(
-    session: &mut Session<T>,
-) -> Result<(Vec<String>, Option<char>), ImapError>
+async fn confirmed_listing<T>(session: &mut Session<T>) -> Result<Vec<ListedMailbox>, ImapError>
 where
     T: AsyncRead + AsyncWrite + Unpin + Debug + Send,
 {
@@ -800,8 +844,7 @@ where
         .run_command("LIST \"\" \"*\"")
         .await
         .map_err(|error| ImapError::from_session(&error))?;
-    let mut names = Vec::new();
-    let mut delimiter = None;
+    let mut listing = Vec::new();
     loop {
         let Some(data) = session
             .read_response()
@@ -813,17 +856,19 @@ where
         match data.parsed() {
             Response::Done { status, .. } => {
                 return match status {
-                    Status::Ok => Ok((names, delimiter)),
+                    Status::Ok => Ok(listing),
                     Status::No | Status::Bad => Err(ImapError::WriteRefused),
                     _ => Err(ImapError::Protocol),
                 };
             }
-            Response::MailboxData(MailboxDatum::List(listing)) => {
-                delimiter = listing
-                    .delimiter
-                    .as_deref()
-                    .and_then(|delimiter| delimiter.chars().next());
-                names.push(listing.name.as_ref().to_owned());
+            Response::MailboxData(MailboxDatum::List(listed)) => {
+                listing.push(ListedMailbox {
+                    name: listed.name.as_ref().to_owned(),
+                    delimiter: listed
+                        .delimiter
+                        .as_deref()
+                        .and_then(|delimiter| delimiter.chars().next()),
+                });
             }
             _ => {}
         }
@@ -1375,6 +1420,44 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn judges_children_by_the_source_mailbox_delimiter() {
+        let (mut session, server) = scripted(vec![
+            login(),
+            exchange(
+                "LIST \"\" \"*\"".to_owned(),
+                "* LIST () \"/\" \"Work\"\r\n* LIST () \".\" \"Work.x\"\r\n".to_owned(),
+            ),
+            examine("Work", 42),
+            exchange("RENAME \"Work\" \"Projects\"".to_owned(), String::new()),
+            exchange("SUBSCRIBE \"Projects\"".to_owned(), String::new()),
+        ])
+        .await;
+        let renamed = rename_mailbox(&mut session, "Work", "Projects")
+            .await
+            .unwrap();
+        drop(session);
+        server.await.unwrap();
+        assert_eq!(renamed.reference, "Projects");
+    }
+
+    #[tokio::test]
+    async fn returns_an_empty_receipt_without_uidplus_for_an_empty_folder() {
+        let (mut session, server) = scripted(vec![
+            login(),
+            capabilities("IDLE"),
+            examine("Work", 42),
+            exchange("UID SEARCH ALL".to_owned(), "* SEARCH\r\n".to_owned()),
+        ])
+        .await;
+        let relocated = move_folder_contents(&mut session, "Work", "Archive")
+            .await
+            .unwrap();
+        drop(session);
+        server.await.unwrap();
+        assert!(relocated.is_empty());
+    }
+
+    #[tokio::test]
     async fn moves_every_message_out_before_reporting_relocations() {
         let (mut session, server) = scripted(vec![
             login(),
@@ -1505,6 +1588,48 @@ mod tests {
         assert_eq!(
             result,
             ApplyResult::Relocated(vec![location("Archive", 99, 3)])
+        );
+    }
+
+    #[tokio::test]
+    async fn sets_a_flag_on_the_source_before_an_unmapped_move() {
+        let (mut session, server) = scripted(vec![
+            login(),
+            capabilities("MOVE"),
+            select("Work", 42),
+            exchange(
+                "UID STORE 7 -FLAGS.SILENT (\\Seen)".to_owned(),
+                String::new(),
+            ),
+            examine("Work", 42),
+            found(7),
+            select("Work", 42),
+            exchange("UID MOVE 7 \"Archive\"".to_owned(), String::new()),
+        ])
+        .await;
+        let result = apply(
+            &mut session,
+            &operation(
+                &[location("Work", 42, 7)],
+                vec![
+                    RemoteDelta::RemoveMailbox("Work".to_owned()),
+                    RemoteDelta::AddMailbox("Archive".to_owned()),
+                    RemoteDelta::SetUnread(true),
+                ],
+            ),
+        )
+        .await
+        .unwrap();
+        drop(session);
+        let commands = server.await.unwrap();
+        assert_eq!(result, ApplyResult::Applied);
+        assert!(
+            commands
+                .iter()
+                .position(|command| command.starts_with("UID STORE 7 "))
+                < commands
+                    .iter()
+                    .position(|command| command.starts_with("UID MOVE 7 "))
         );
     }
 

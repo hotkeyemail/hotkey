@@ -59,9 +59,12 @@ outside the adapter. Credentials stay with desktop Rust and the OS credential st
 - **Folders.** A rename is refused when the target name already exists or the folder
   has children, because `RENAME` would rename the children to references this adapter
   does not rewrite. Creation adopts and subscribes a mailbox that already exists, so a
-  retry after a failed subscribe works across restarts. Deletion renames the folder to a
-  ` (deleting)` name first, drains and deletes that, so mail that arrives during the
-  drain recreates the live name instead of being removed with the folder.
+  retry after a failed subscribe works across restarts. Deletion renames the folder to an
+  `<name> (deleting)` name first, drains and deletes that, so mail that arrives during the
+  drain never reaches the mailbox being removed; the server may recreate the live name or
+  reject the delivery, but it cannot be deleted with the folder. A folder with children is
+  refused, because the raw rename would carry them to references this adapter does not
+  track.
 - **Counts.** The engine computes unread counts from synced state. `STATUS` is only a
   change signal and consistency check.
 - **Flags and keywords.** Standard flags map to engine state. Folders only: IMAP keywords

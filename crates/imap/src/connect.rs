@@ -167,6 +167,10 @@ impl Connection {
         write::mailbox_exists(&mut self.session, reference).await
     }
 
+    pub async fn mailbox_has_children(&mut self, reference: &str) -> Result<bool, ImapError> {
+        write::mailbox_has_children(&mut self.session, reference).await
+    }
+
     pub async fn rename_folder(
         &mut self,
         reference: &str,

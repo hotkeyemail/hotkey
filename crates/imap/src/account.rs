@@ -296,35 +296,42 @@ impl MailProvider for ImapAccount {
             let deleted = async {
                 // Deleting under the live name could remove mail that arrives
                 // between the last drain and DELETE, so the folder is renamed
-                // away first; later deliveries recreate the live name instead.
-                let tombstone = format!("{reference}{DELETING_SUFFIX}");
-                let target = if connection
+                // away first; later deliveries to the live name do not reach
+                // the mailbox being deleted.
+                if !connection
                     .mailbox_exists(reference)
                     .await
                     .map_err(provider_error)?
                 {
-                    connection
-                        .rename_mailbox_raw(reference, &tombstone)
-                        .await
-                        .map_err(provider_error)?;
-                    tombstone
-                } else if connection
-                    .mailbox_exists(&tombstone)
+                    return Ok(FolderDeletion::default());
+                }
+                // The raw rename would also rename inferiors, which this
+                // adapter does not track, so a parent is refused.
+                if connection
+                    .mailbox_has_children(reference)
                     .await
                     .map_err(provider_error)?
                 {
-                    tombstone
-                } else {
-                    return Ok(FolderDeletion::default());
-                };
-                let archive = archive_reference(&mut connection).await?;
-                let relocated = connection
-                    .move_folder_contents(&target, &archive)
+                    return Err(provider_error(ImapError::WriteRefused));
+                }
+                let tombstone = format!("{reference}{DELETING_SUFFIX}");
+                connection
+                    .rename_mailbox_raw(reference, &tombstone)
                     .await
                     .map_err(provider_error)?;
+                let archive = archive_reference(&mut connection).await?;
+                let mut relocated = connection
+                    .move_folder_contents(&tombstone, &archive)
+                    .await
+                    .map_err(provider_error)?;
+                // The store records these copies under the live name; the raw
+                // rename kept each UID and UIDVALIDITY.
+                for moved in &mut relocated {
+                    moved.previous.scope = reference.to_owned();
+                }
                 connection.deselect().await.map_err(provider_error)?;
                 connection
-                    .delete_mailbox(&target)
+                    .delete_mailbox(&tombstone)
                     .await
                     .map_err(provider_error)?;
                 Ok(FolderDeletion { relocated })
