@@ -7,7 +7,7 @@ use std::{
 use hotkey_engine::{
     Capabilities, MailboxKind, Role,
     provider::{
-        ApplyResult, Changes, FolderDeletion, ListedPage, MailProvider, ProviderError,
+        ApplyResult, Changes, ChangesPage, FolderDeletion, ListedPage, MailProvider, ProviderError,
         ProviderFuture, RemoteFull, RemoteHead, RemoteMailbox, RemoteMailboxCounts,
         RemoteOperation, RemoteState,
     },
@@ -432,6 +432,86 @@ impl MailProvider for ImapAccount {
                 changed,
                 removed: removed_references(recorded.uid_validity, &recorded.uids, &current),
                 cursor: next,
+            })
+        })
+    }
+
+    fn changes_page<'a>(
+        &'a self,
+        scope: &'a str,
+        cursor: &'a str,
+        page: Option<&'a str>,
+    ) -> ProviderFuture<'a, ChangesPage> {
+        Box::pin(async move {
+            const PAGE_SIZE: usize = 100;
+            let index = page
+                .map_or(Ok(0), str::parse::<usize>)
+                .map_err(|_| ProviderError::Failed)?;
+
+            let recorded = self
+                .recorded(scope, cursor)
+                .ok_or(ProviderError::CursorExpired)?;
+            let mut connection = self.connect().await?;
+            let snapshot = connection
+                .mailbox_snapshot(scope)
+                .await
+                .map_err(provider_error)?;
+            if snapshot.uid_validity != recorded.uid_validity {
+                let _ = connection.close().await;
+                return Err(ProviderError::CursorExpired);
+            }
+            let current: BTreeSet<NonZeroU32> =
+                snapshot.uids_newest_first.iter().copied().collect();
+            let uids: Vec<NonZeroU32> = current.iter().copied().collect();
+            let unread = self
+                .unread_flags(&mut connection, scope, recorded.uid_validity, &uids)
+                .await
+                .map_err(changes_error)?;
+            let _ = connection.close().await;
+
+            let highest = recorded.uids.last().copied();
+            let mut changed =
+                changed_references(recorded.uid_validity, &snapshot.uids_newest_first, highest);
+            let mut seen: BTreeSet<String> = changed.iter().cloned().collect();
+            for (uid, unread) in &unread {
+                if recorded
+                    .unread
+                    .get(uid)
+                    .is_some_and(|previous| previous != unread)
+                {
+                    let reference = encode_reference(recorded.uid_validity, *uid);
+                    if seen.insert(reference.clone()) {
+                        changed.push(reference);
+                    }
+                }
+            }
+            let removed = removed_references(recorded.uid_validity, &recorded.uids, &current);
+
+            // Compute the cursor once - it represents the state after all changes
+            // have been applied, so it should be the same for all pages.
+            let next = self.remember(scope, recorded.uid_validity, current.clone(), unread);
+
+            // Page through changed references; removed are returned only on the first page.
+            let changed_start = index * PAGE_SIZE;
+            let changed_end = changed_start.saturating_add(PAGE_SIZE).min(changed.len());
+            let paged_changed = changed
+                .get(changed_start..changed_end)
+                .map(|slice| slice.to_vec())
+                .unwrap_or_default();
+
+            let has_removed = !removed.is_empty();
+            let paged_removed = if index == 0 { removed } else { Vec::new() };
+
+            let next_page = (changed_end < changed.len() || (index == 0 && has_removed && changed_end >= changed.len()))
+                .then(|| (index + 1).to_string());
+
+            Ok(ChangesPage {
+                changes: Changes {
+                    changed: paged_changed,
+                    removed: paged_removed,
+                    cursor: next,
+                },
+                next_page,
             })
         })
     }
