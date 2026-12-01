@@ -6,6 +6,11 @@ Pending PR notes live in `.changes/` until the approved version bump. Declare br
 `bun run release:bump -- --breaking`; Conventional Commit subjects alone are not
 authoritative.
 
+## 0.22.0
+
+- Solid circular and rounded-square sender logos now fill the whole square.
+- More senders can show a logo, including those whose website only offers a vector icon.
+
 ## 0.21.0
 
 - Added a container deployment for the internal console, with HTTPS metrics ingest through the deployment proxy and CI checks for the console and its containers.
