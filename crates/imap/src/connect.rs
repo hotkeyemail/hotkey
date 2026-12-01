@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::{num::NonZeroU32, time::Duration};
 
 use async_imap::{
     Client, Session,
@@ -8,9 +8,14 @@ use hotkey_engine::provider::RemoteMailbox;
 use tokio::{io::AsyncWriteExt, net::TcpStream, time::timeout};
 use tokio_native_tls::{TlsConnector, TlsStream, native_tls};
 
-use crate::{ImapError, MailboxSnapshot, folders, snapshot};
+use crate::{
+    ImapError, MailboxSnapshot,
+    fetch::{self, FetchedHead, FetchedMessage, MailboxCounts, Summary},
+    folders, snapshot,
+};
 
 const SETUP_TIMEOUT: Duration = Duration::from_secs(30);
+const TEARDOWN_TIMEOUT: Duration = Duration::from_secs(10);
 const PRE_LOGIN_TAG: &str = "hk1";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -88,10 +93,68 @@ impl Connection {
         snapshot::read(&mut self.session, mailbox).await
     }
 
+    pub async fn uid_page(
+        &mut self,
+        mailbox: &str,
+        before: Option<NonZeroU32>,
+        limit: usize,
+    ) -> Result<MailboxSnapshot, ImapError> {
+        snapshot::page(&mut self.session, mailbox, before, limit).await
+    }
+
+    pub async fn summaries(
+        &mut self,
+        mailbox: &str,
+        uid_validity: NonZeroU32,
+        uids: &[NonZeroU32],
+    ) -> Result<Vec<Summary>, ImapError> {
+        fetch::summaries(&mut self.session, mailbox, uid_validity, uids).await
+    }
+
+    pub async fn heads(
+        &mut self,
+        mailbox: &str,
+        uid_validity: NonZeroU32,
+        uids: &[NonZeroU32],
+    ) -> Result<Vec<FetchedHead>, ImapError> {
+        fetch::heads(&mut self.session, mailbox, uid_validity, uids).await
+    }
+
+    pub async fn message(
+        &mut self,
+        mailbox: &str,
+        uid_validity: NonZeroU32,
+        uid: NonZeroU32,
+    ) -> Result<Option<FetchedMessage>, ImapError> {
+        fetch::message(&mut self.session, mailbox, uid_validity, uid).await
+    }
+
+    pub async fn raw(
+        &mut self,
+        mailbox: &str,
+        uid_validity: NonZeroU32,
+        uid: NonZeroU32,
+    ) -> Result<Option<Vec<u8>>, ImapError> {
+        fetch::raw(&mut self.session, mailbox, uid_validity, uid).await
+    }
+
+    pub async fn mailbox_counts(&mut self, mailbox: &str) -> Result<MailboxCounts, ImapError> {
+        fetch::counts(&mut self.session, mailbox).await
+    }
+
+    pub async fn flags(
+        &mut self,
+        mailbox: &str,
+        uid_validity: NonZeroU32,
+        uids: &[NonZeroU32],
+    ) -> Result<Vec<(NonZeroU32, bool)>, ImapError> {
+        fetch::flags(&mut self.session, mailbox, uid_validity, uids).await
+    }
+
     pub async fn close(mut self) -> Result<(), ImapError> {
-        self.session
-            .logout()
+        timeout(TEARDOWN_TIMEOUT, self.session.logout())
             .await
+            .map_err(|_| ImapError::TimedOut)?
             .map_err(|error| ImapError::from_session(&error))
     }
 }
