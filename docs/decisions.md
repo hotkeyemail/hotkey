@@ -3452,5 +3452,4 @@ TanStack Start and `@hotkey/ui` and deployed on Cloudflare Workers. See the
 - **Deployment.** Preview deploys by workflow. Production deploy, DNS and credentials stay with
   the user.
 - **Tests.** `bun test` with injected fakes instead of Vitest, so no test runner is added.
-- **Dependencies.** Proposed in the [dependency record](archive/dependency-records.md#status-page-proposal--2026-12-01);
-  nothing is installed until approved.
+- **Dependencies.** Approved on 2026-12-01 in the [dependency record](archive/dependency-records.md#status-page-proposal--2026-12-01).

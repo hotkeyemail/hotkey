@@ -1644,7 +1644,7 @@ with a frozen install, type checks, and the console production build.
 
 ## Status page proposal — 2026-12-01
 
-**Proposed, not approved.** For `infra/status`, the public status page described in the
+**Approved by the user on 2026-12-01.** For `infra/status`, the public status page described in the
 [status design](../services/status.md). Scope is that package and its Cloudflare deployment.
 Pins are the registry versions on this date.
 
