@@ -11,6 +11,8 @@ if (!(await Bun.file(config.path).exists())) {
 const port = Number(process.env.CONSOLE_PORT ?? (new URL(config.baseURL).port || "3000"));
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid console port.");
 
+const hostname = process.env.CONSOLE_HOST || "127.0.0.1";
+
 const clientPath = fileURLToPath(new URL("./dist/client/", import.meta.url));
 const assets = {};
 for (const path of new Bun.Glob("assets/*").scanSync({ cwd: clientPath })) {
@@ -20,7 +22,7 @@ for (const path of new Bun.Glob("assets/*").scanSync({ cwd: clientPath })) {
 }
 
 Bun.serve({
-  hostname: "127.0.0.1",
+  hostname,
   port,
   maxRequestBodySize: 16 * 1024,
   routes: {
@@ -39,4 +41,4 @@ Bun.serve({
   },
 });
 
-process.stdout.write(`Hotkey Console listening on http://127.0.0.1:${port}\n`);
+process.stdout.write(`Hotkey Console listening on http://${hostname}:${port}\n`);

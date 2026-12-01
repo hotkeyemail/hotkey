@@ -133,7 +133,8 @@ behind Dokploy's Traefik, with DNS pointing straight at the server.
    `openssl rand -hex 32`. Deployment fails without it. `GLYPHS_CONTACT_URL`,
    `GLYPHS_DNS_SERVERS`, `GLYPHS_RATE_PER_MINUTE`, `GLYPHS_MAX_CONCURRENT_LOOKUPS`,
    `GLYPHS_OTLP_ENDPOINT` with `GLYPHS_OTLP_TOKEN`, and `GLYPHS_OPS_HOST_PORT` (default
-   8081) are optional. Compose forwards no other setting.
+   8081) are optional. Compose forwards no other setting. A deployed container needs the console's
+   [HTTPS ingest](../console/README.md#deploy-with-dokploy) as its OTLP endpoint.
 4. [Give Glyphs its own network](#give-glyphs-its-own-network), so other applications cannot
    reach the public listener directly and spoof the client address.
 5. Add the domain to the `glyphs` service with container port `8080`, HTTPS and a Let's

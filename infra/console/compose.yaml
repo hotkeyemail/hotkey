@@ -4,6 +4,10 @@ services:
     command:
       - -storageDataPath=/data
       - -retentionPeriod=13M
+    networks:
+      default:
+        aliases:
+          - console-metrics
     ports:
       - "127.0.0.1:8428:8428"
     volumes:

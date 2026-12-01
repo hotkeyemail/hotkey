@@ -81,6 +81,12 @@ The console has no public route. It is reachable only on a private network, with
 two-factor authentication as a second layer. The ingest endpoint for OTLP is the only
 public surface this design adds, and it accepts writes with a token.
 
+The [deployment Compose file](../../infra/console/compose.deploy.yaml) applies this on one
+server. The reverse proxy gives only `vmauth` a public HTTPS domain, the console is
+published on loopback and VictoriaMetrics publishes no port. The console container runs
+unprivileged with a read-only root, keeps its auth database in a volume and migrates it at
+each start.
+
 ## Milestones
 
 | | Scope |

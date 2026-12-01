@@ -6,6 +6,10 @@ Pending PR notes live in `.changes/` until the approved version bump. Declare br
 `bun run release:bump -- --breaking`; Conventional Commit subjects alone are not
 authoritative.
 
+## 0.21.0
+
+- Added a container deployment for the internal console, with HTTPS metrics ingest through the deployment proxy and CI checks for the console and its containers.
+
 ## 0.20.1
 
 - Added Glyphs history to the internal console, read from VictoriaMetrics over 1 hour to 30 days, with an authenticated ingest edge and card and table components in the UI package.
