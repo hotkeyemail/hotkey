@@ -119,6 +119,7 @@ impl Engine {
         let open = self.find_account(account)?;
         let store = open.store_or_unavailable()?;
         let provider = self.folder_provider(account).await?;
+        let synchronization = store.synchronization.lock().await;
         let reference = store
             .folder_reference(mailbox)
             .await?
@@ -145,9 +146,11 @@ impl Engine {
             .delete_folder(&reference)
             .await
             .map_err(provider_failure)?;
-        Ok(store
+        let removed = store
             .delete_folder_relocated(mailbox, keep_in, &deleted.relocated)
-            .await?)
+            .await;
+        drop(synchronization);
+        Ok(removed?)
     }
 }
 

@@ -256,6 +256,17 @@ impl AccountStore {
         if let Some(previous) = previous
             && previous != reference
         {
+            // Pending deletion receipts are looked up by the scope they were
+            // recorded under, so they move with the folder.
+            sqlx::query(
+                "UPDATE folder_relocations SET previous_scope = ?
+                 WHERE mailbox_id = ? AND previous_scope = ?",
+            )
+            .bind(reference)
+            .bind(mailbox_id)
+            .bind(previous.as_str())
+            .execute(&mut *transaction)
+            .await?;
             sqlx::query!(
                 "UPDATE message_locations SET scope = ? WHERE scope = ?",
                 reference,
