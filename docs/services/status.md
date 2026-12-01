@@ -1,0 +1,111 @@
+# Status page design
+
+Status: design only. No code, dependency or deployment exists yet. The
+[decision record](../decisions.md#public-status-page--2026-12-01) and the
+[dependency record](../archive/dependency-records.md#status-page-proposal--2026-12-01) hold the approvals.
+
+## Purpose and scope
+
+A public status page for Hotkey's own services at `status.hotkey.email`, in `infra/status`. It
+runs on Cloudflare Workers so that it stays up when the VPS it watches is down. It closes the
+"uptime check from outside the VPS" item in the [roadmap](../roadmap.md).
+
+It shows the updater, the website and Glyphs, which is marked not yet deployed until it is live.
+The [console](console.md) is internal and never appears. The page shows display names and groups
+only; target URLs and hostnames stay in server configuration.
+
+UptimeFlare is the model: a cron checks monitors from the edge and a page shows the result. It is
+reimplemented in TypeScript here. No UptimeFlare code is copied. The
+[OpenStatus registry](https://www.openstatus.dev/registry) is a reference for page anatomy and data
+shape only; none of its code is copied, because its license is unstated and its monorepo is AGPL-3.0.
+
+## Components
+
+| Piece | Choice |
+| --- | --- |
+| App | One TanStack Start app, `infra/status`, on Cloudflare Workers through `@cloudflare/vite-plugin`. |
+| UI | `@hotkey/ui` primitives. Status-specific components stay in `infra/status/src/components` until a second consumer needs them. |
+| Store | D1. |
+| Cache | The Workers Cache API, about 30 seconds, for the rendered page and `/api/status`. |
+| Config | A typed `monitors.ts` in the repo, validated at build time. No admin UI. |
+
+```text
+cron (1 min) -> probe each monitor -> D1 results -> state machine -> incidents, webhook
+cron (daily) -> prune raw results and old rollups
+request      -> loader reads D1 rollups and incidents -> page and /api/status
+```
+
+The app shares no runtime, database or Docker image with the console. It does not use Bun-only
+APIs, `bun:sqlite` or the console's `server.mjs`.
+
+## Monitors
+
+Each monitor in `monitors.ts` has an id, display name, group, kind (HTTP or TCP) and target. HTTP
+monitors may set the timeout (default 10 seconds), the expected status, a body substring and a
+latency above which the result counts as degraded. Every result records the `location` of the
+probe. v1 probes from one Cloudflare region; more regions need no schema change.
+
+State transitions per monitor:
+
+| From | Event | To |
+| --- | --- | --- |
+| up | one failed or degraded check | degraded |
+| degraded | three consecutive failures | down, and an incident opens |
+| down | two consecutive successes | up, and the incident closes |
+
+Manual reports (investigating, identified, monitoring, resolved) and maintenance windows are
+declared in the repo config, so publishing one needs a deploy. This is accepted for v1.
+
+## Storage and retention
+
+D1 holds raw results for 7 days, hourly rollups (up, degraded and down counts and p50 and p95
+latency) for 90 days, and incidents without expiry. A daily cron prunes. Webhook delivery failures
+are logged in D1.
+
+## Read path
+
+The loader reads rollups and builds 90 daily buckets per monitor: an up, degraded and down split,
+a card value and the day's events. `/api/status` returns the same shape with ISO-string dates;
+the page parses them. There is no client polling and no timer. A stale-data notice shows when the
+last successful cron run is more than 5 minutes old, so a dead checker is visible.
+
+Routes are `/` and `/incidents/$id`. The page has a status banner, monitors in collapsible groups
+each with a 90-day bar and an uptime figure, a latency chart from `metric-chart`, active and past
+incidents, and upcoming maintenance. It follows the light, dark and auto themes. Dates use
+`Intl.DateTimeFormat` in UTC, with local time on hover.
+
+Left out of v1: the monthly calendar, subscribe feeds, badges, locale switching and multiple
+timezones.
+
+## Notifications
+
+One generic webhook fires on state transitions only, with `{monitor, from, to, at, incidentId}`. It
+carries an HMAC-SHA256 signature header and is retried up to three times with backoff within the
+same cron invocation. The URL and secret are Wrangler secrets. The payload holds no target URL.
+
+## Deployment
+
+A `status.yml` workflow runs `wrangler deploy`, the same way `console.yml` builds the console.
+Preview deploys come first. Production deployment, DNS and the Cloudflare credentials are the
+user's: nothing is committed, and tokens are supplied through the secret flow. Local development
+uses Wrangler's local emulation of Workers and D1.
+
+## Tests
+
+Tests are `bun test`, as in the rest of the repository. The checker, state machine and rollups
+take an injected probe, clock and store, so tests use fakes and an in-memory SQLite adapter, and
+never reach a live endpoint. Live checks are opt-in. The D1 adapter is checked in local Wrangler
+development.
+
+## Delivery
+
+1. Decision, this design and the dependency proposal. This change.
+2. `infra/status` scaffold on Workers, with D1 migrations.
+3. Checker, state machine and rollups, with tests.
+4. Page and `/api/status`.
+5. Webhook, workflow and runbook.
+
+## Open
+
+- Whether Glyphs' public `/healthz` is the probe target once it deploys.
+- The Cloudflare account, D1 database and the `status.hotkey.email` DNS record do not exist yet.

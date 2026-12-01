@@ -29,6 +29,7 @@ accepted direction; the roadmap tracks current status. Historical plans live in 
 - [Glyphs](services/glyphs.md) — sender icon service, privacy and caching.
 - [Updater](services/updater.md) — release catalog and update contract.
 - [Console](services/console.md) — internal metrics and release console.
+- [Status page](services/status.md) — public uptime page on Cloudflare Workers.
 
 ## Evidence and history
 
