@@ -8,11 +8,16 @@ use html5ever::tokenizer::{
 };
 use url::Url;
 
+use crate::raster::OUTPUT_SIZE;
+
 /// How many candidate URLs one lookup may try.
 pub const MAX_CANDIDATES: usize = 4;
 const MAX_URL_BYTES: usize = 2_048;
 /// `apple-touch-icon` without `sizes` is conventionally 180 px.
 const APPLE_DEFAULT_SIZE: u32 = 180;
+/// A vector icon is sharp at the output size, so it ranks below only bitmaps at least
+/// that large.
+const VECTOR_SIZE: u32 = OUTPUT_SIZE - 1;
 
 struct RawLink {
     href: String,
@@ -57,16 +62,13 @@ impl Collector {
         if !(apple || icon) || href.trim().is_empty() {
             return;
         }
-        // Vector icons are not used; only BIMI logos are SVG.
         let is_svg = get("type").is_some_and(|kind| kind.eq_ignore_ascii_case("image/svg+xml"))
             || href
                 .split(['?', '#'])
                 .next()
                 .is_some_and(|path| path.to_ascii_lowercase().ends_with(".svg"));
-        if is_svg {
-            return;
-        }
         let declared = match (get("sizes").map(declared_size), apple) {
+            _ if is_svg => VECTOR_SIZE,
             (Some(size), _) if size > 0 => size,
             (_, true) => APPLE_DEFAULT_SIZE,
             _ => 0,
@@ -227,10 +229,8 @@ mod tests {
     }
 
     #[test]
-    fn skips_vector_masks_and_unrelated_links() {
-        let html = r##"<link rel="icon" type="image/svg+xml" href="/logo.svg">
-            <link rel="icon" href="/also.svg?v=2">
-            <link rel="mask-icon" href="/mask.svg" color="#000">
+    fn skips_monochrome_masks_and_unrelated_links() {
+        let html = r##"<link rel="mask-icon" href="/mask.svg" color="#000">
             <link rel="stylesheet" href="/site.css">
             <link rel="icon">
             <link href="/norel.png">"##;
@@ -239,6 +239,23 @@ mod tests {
             vec![
                 "https://www.example.com/apple-touch-icon.png",
                 "https://www.example.com/favicon.ico"
+            ]
+        );
+    }
+
+    #[test]
+    fn ranks_a_vector_icon_above_small_bitmaps_and_below_large_ones() {
+        let html = r#"<link rel="icon" href="/32.png" sizes="32x32">
+            <link rel="icon" type="image/svg+xml" href="/logo" sizes="any">
+            <link rel="icon" href="/192.png" sizes="192x192">
+            <link rel="icon" href="/also.svg?v=2">"#;
+        assert_eq!(
+            found(html),
+            vec![
+                "https://www.example.com/192.png",
+                "https://www.example.com/logo",
+                "https://www.example.com/also.svg?v=2",
+                "https://www.example.com/32.png",
             ]
         );
     }

@@ -661,7 +661,7 @@ impl<D: TxtResolver, F: Fetcher, C: Clock> Service<D, F, C> {
                 }
             };
             match blocking(&self.render_permits, move || {
-                raster::normalize_bitmap(&body)
+                raster::normalize_site_icon(&body)
             })
             .await
             {
@@ -981,6 +981,23 @@ mod tests {
             .filter(|call| call.as_str() == "https://brand.com/")
             .count();
         assert_eq!(pages, 1, "{calls:?}");
+    }
+
+    #[tokio::test]
+    async fn a_vector_icon_is_served_when_the_bitmaps_are_too_small() {
+        let fetcher = FakeFetcher::new()
+            .with_body(
+                "https://brand.com/",
+                br#"<link rel="icon" href="/32.png" sizes="32x32"><link rel="icon" href="/icon.svg">"#,
+            )
+            .with_body(
+                "https://brand.com/icon.svg",
+                br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" fill="#336699"/></svg>"##,
+            )
+            .with_body("https://brand.com/32.png", &png(32));
+        let rig = rig(site_dns(), fetcher);
+        let answer = rig.service.lookup(&domain("brand.com")).await;
+        assert_eq!(icon(&answer).1, Source::Site);
     }
 
     #[tokio::test]

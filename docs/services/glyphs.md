@@ -137,7 +137,7 @@ client can cache by the registrable domain.
 3. Fetch the `l=` URL, which must be HTTPS, with the same outbound safety as any
    fetch and a 32 KiB body cap.
 4. Validate the SVG against the SVG Tiny PS profile BIMI requires (below), then
-   rasterize to 128×128.
+   rasterize at 256×256.
 
 ### SVG validation and rasterization
 
@@ -172,15 +172,38 @@ On the registrable domain:
    `icon` (`icon`, `shortcut icon`, `apple-touch-icon`, `apple-touch-icon-precomposed`)
    and a `<base href>`. Resolve each `href` against the final page URL.
 2. Skip any link or base longer than 2,048 bytes. Order candidates by declared `sizes` (largest first; `apple-touch-icon` assumed
-   180), then add `/apple-touch-icon.png` and `/favicon.ico` when the page did not.
+   180). An SVG ranks below bitmaps of 128 px or more and above smaller ones. Then add
+   `/apple-touch-icon.png` and `/favicon.ico` when the page did not.
    Try at most four candidates, each through the same safe fetcher with a 1 MiB cap.
-3. Decode with the image codec (PNG, ICO, JPEG, WebP). **SVG site icons are
-   not used in v1**; only BIMI sources are vector. The decoded bitmap decides: a
-   short side under 64 px is rejected, as is anything over a pixel cap
-   (decompression bombs). The first candidate that decodes and meets the floor wins.
+3. Markup is treated as SVG and follows [site SVG rules](#site-svg-icons). Anything
+   else is decoded with the image codec (PNG, ICO, JPEG, WebP): a short side under 64 px
+   is rejected, as is anything over a pixel cap (decompression bombs). The first
+   candidate that passes wins.
 
-A page that is not HTML, has no candidate or only fails the quality floor is a
+A page that is not HTML, has no candidate or only has refused or too small icons is a
 definitive miss.
+
+### Site SVG icons
+
+*Added 2026-12-01.* A website's SVG need not follow SVG Tiny PS, so it has its own rules.
+It is never edited or forwarded: it is accepted whole or refused, drawn, and only the PNG
+is kept. It has no size floor.
+
+- **Input.** At most 128 KiB, 1,000 nodes and 24 levels, with no DOCTYPE, processing
+  instruction or text outside `title`, `desc` and `style`.
+- **Elements.** The BIMI shapes and gradients plus `clipPath`, `symbol`, `use` and
+  `style`. Editor data in other namespaces and `metadata` are ignored. Anything else,
+  including scripts, images, text, filters, masks, patterns and markers, refuses the file.
+- **References.** `href` and `url()` stay in the same document, and event attributes
+  refuse the file. The renderer is also given resolvers that load nothing, because its
+  defaults read local files.
+- **Cost.** A `use` target may not contain a `use`, and copies share the node budget.
+  After CSS is applied, the drawing itself is refused for dashes, filters, masks,
+  patterns, more than 32 clips, chained clips or more than 128 composited layers.
+
+An SVG that wraps a bitmap or uses live text is refused. In release-build probes on Linux
+x86_64, the slowest accepted shape tried, about 1,000 large gradient fills, took under
+1.1 s with a 1,500 node cap; the cap is now 1,000.
 
 ### Normalization
 
@@ -476,7 +499,7 @@ infra/glyphs/
     lookup.rs      # the pipeline and single-flight
     dmarc.rs       # DMARC policy parsing
     bimi.rs        # BIMI record parsing
-    svg.rs         # Tiny PS validation and rasterization
+    svg.rs         # Tiny PS and site SVG validation and rasterization
     site.rs        # page tokenizing and icon candidate selection
     raster.rs      # decode, quality floor, fit and PNG encode
     fetch.rs       # fetcher seam, safe production fetcher, address policy
@@ -532,8 +555,7 @@ Root `bun run verify` and `bun run test` cover the crate once it is in the works
 - ~~The desktop client, its Privacy toggle and onboarding disclosure, and where the
   client fetches from.~~ Decided and built on 2026-11-21; see
   [the decision](../decisions.md#sender-logos-in-the-desktop-client--2026-11-21).
-- VMC/CMC verification, SVG site icons and a persisted cache, if measurement shows a
-  need.
+- VMC/CMC verification and a persisted cache, if measurement shows a need.
 - Gravatar: it hashes the **full address**, so a third party would learn a per-person
   identifier and not only a company domain. That breaks the domain-only privacy story
   above and needs its own decision, its own setting and probably a different path from

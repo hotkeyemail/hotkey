@@ -538,7 +538,9 @@ Design: [services/glyphs.md](services/glyphs.md). Dependencies are proposed in
   onboarding toggles (the header was seen in the running app on 2026-11-21).
 - [ ] Look up internationalized sender domains (needs IDNA conversion).
 - [ ] Deploy Glyphs (host, TLS proxy, optional CDN and public domain).
-- [ ] Later: VMC/CMC certificate verification, SVG site icons, a persisted cache.
+- [x] SVG site icons, added on 2026-12-01 with their own
+  [rules](services/glyphs.md#site-svg-icons) and synthetic tests.
+- [ ] Later: VMC/CMC certificate verification, a persisted cache.
 - [ ] Parked: Gravatar for personal addresses. It keys on a hash of the **full address**,
   so a third party would learn a per-person identifier and not only a company domain.
   It needs its own privacy decision and setting, and probably a different path from
@@ -663,7 +665,7 @@ Desktop experience:
   mode and with VoiceOver. _Postponed._
 
 Known limitation: internationalized sender domains are not looked up. The console, live
-settings, release flags, a persisted or shared cache, VMC/CMC verification, SVG site icons,
+settings, release flags, a persisted or shared cache, VMC/CMC verification,
 Gravatar and relay integration are not required for this release.
 
 ### Release preparation

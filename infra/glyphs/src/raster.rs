@@ -8,6 +8,8 @@ use image::codecs::png::PngEncoder;
 use image::imageops::{self, FilterType};
 use image::{ExtendedColorType, ImageEncoder, ImageFormat, ImageReader, Limits, Rgba, RgbaImage};
 
+use crate::svg;
+
 /// Edge length of every icon the server returns.
 pub const OUTPUT_SIZE: u32 = 128;
 /// Pixels at least this opaque count as part of the logo.
@@ -285,15 +287,32 @@ pub fn encode_png(image: &RgbaImage) -> Result<Vec<u8>, RasterError> {
     Ok(out)
 }
 
+/// Whether the bytes look like markup, and so an SVG icon rather than a bitmap.
+fn is_markup(bytes: &[u8]) -> bool {
+    bytes
+        .strip_prefix(b"\xef\xbb\xbf")
+        .unwrap_or(bytes)
+        .trim_ascii_start()
+        .starts_with(b"<")
+}
+
 /// Decodes a site icon, applies the quality floor and returns the output PNG.
 ///
+/// A vector icon has no size floor.
+///
 /// # Errors
-/// Returns a [`RasterError`] when the bytes are not an acceptable, large enough bitmap.
-pub fn normalize_bitmap(bytes: &[u8]) -> Result<Vec<u8>, RasterError> {
-    let decoded = decode_bitmap(bytes)?;
-    if decoded.width().min(decoded.height()) < MIN_BITMAP_SIDE {
-        return Err(RasterError::TooSmall);
-    }
+/// Returns a [`RasterError`] when the bytes are not an acceptable SVG or an acceptable,
+/// large enough bitmap.
+pub fn normalize_site_icon(bytes: &[u8]) -> Result<Vec<u8>, RasterError> {
+    let decoded = if is_markup(bytes) {
+        svg::rasterize_site(bytes).map_err(|_| RasterError::Undecodable)?
+    } else {
+        let decoded = decode_bitmap(bytes)?;
+        if decoded.width().min(decoded.height()) < MIN_BITMAP_SIDE {
+            return Err(RasterError::TooSmall);
+        }
+        decoded
+    };
     compose_tile(&decoded)
         .ok_or(RasterError::Blank)
         .and_then(|tile| encode_png(&tile))
@@ -302,7 +321,7 @@ pub fn normalize_bitmap(bytes: &[u8]) -> Result<Vec<u8>, RasterError> {
 #[cfg(test)]
 mod tests {
     use super::{
-        OUTPUT_SIZE, RasterError, compose_tile, decode_bitmap, encode_png, normalize_bitmap,
+        OUTPUT_SIZE, RasterError, compose_tile, decode_bitmap, encode_png, normalize_site_icon,
         resize_within,
     };
     use image::{GrayImage, Rgba, RgbaImage};
@@ -419,7 +438,7 @@ mod tests {
         assert!(compose_tile(&image(64, |_, _| CLEAR)).is_none());
         assert!(compose_tile(&image(64, |_, _| Rgba([9, 9, 9, 10]))).is_none());
         let blank = png(64, 64, CLEAR);
-        assert_eq!(normalize_bitmap(&blank), Err(RasterError::Blank));
+        assert_eq!(normalize_site_icon(&blank), Err(RasterError::Blank));
     }
 
     #[test]
@@ -450,9 +469,9 @@ mod tests {
     #[test]
     fn rejects_bitmaps_under_the_quality_floor() {
         let bytes = png(48, 200, Rgba([1, 2, 3, 255]));
-        assert_eq!(normalize_bitmap(&bytes), Err(RasterError::TooSmall));
+        assert_eq!(normalize_site_icon(&bytes), Err(RasterError::TooSmall));
         let ok = png(64, 64, Rgba([1, 2, 3, 255]));
-        assert!(normalize_bitmap(&ok).is_ok());
+        assert!(normalize_site_icon(&ok).is_ok());
     }
 
     #[test]
@@ -490,7 +509,7 @@ mod tests {
     #[test]
     fn output_is_always_png() {
         let bytes = png(100, 100, Rgba([9, 9, 9, 255]));
-        let output = normalize_bitmap(&bytes).expect("accepted");
+        let output = normalize_site_icon(&bytes).expect("accepted");
         assert!(output.starts_with(b"\x89PNG\r\n\x1a\n"));
     }
 }
