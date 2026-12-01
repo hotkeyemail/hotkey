@@ -23,6 +23,7 @@ mod providers;
 pub mod raster;
 pub mod serve;
 pub mod site;
+mod stock;
 pub mod svg;
 #[doc(hidden)]
 pub mod testing;
