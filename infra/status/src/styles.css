@@ -1,0 +1,4 @@
+@import "@hotkey/ui/styles.css";
+@import "@hotkey/ui/fonts.css";
+
+@source "./**/*.{ts,tsx}";
