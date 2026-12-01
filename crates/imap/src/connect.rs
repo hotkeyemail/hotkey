@@ -175,6 +175,10 @@ impl Connection {
         write::rename_mailbox(&mut self.session, reference, name).await
     }
 
+    pub async fn deselect(&mut self) -> Result<(), ImapError> {
+        write::deselect(&mut self.session).await
+    }
+
     pub async fn delete_mailbox(&mut self, reference: &str) -> Result<(), ImapError> {
         write::delete_mailbox(&mut self.session, reference).await
     }

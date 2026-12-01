@@ -287,6 +287,7 @@ impl MailProvider for ImapAccount {
                 .move_folder_contents(reference, &archive)
                 .await
                 .map_err(provider_error)?;
+            connection.deselect().await.map_err(provider_error)?;
             connection
                 .delete_mailbox(reference)
                 .await

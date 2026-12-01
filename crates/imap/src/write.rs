@@ -603,6 +603,17 @@ where
     Ok(mailbox(&wire, name))
 }
 
+pub(crate) async fn deselect<T>(session: &mut Session<T>) -> Result<(), ImapError>
+where
+    T: AsyncRead + AsyncWrite + Unpin + Debug + Send,
+{
+    session
+        .examine("INBOX")
+        .await
+        .map_err(|error| ImapError::from_session(&error))?;
+    Ok(())
+}
+
 pub(crate) async fn delete_mailbox<T>(
     session: &mut Session<T>,
     reference: &str,
