@@ -15,6 +15,9 @@ chooses its own project name, so find the container with `docker ps` and use
 
 ## Look first
 
+For an external monitor, expect `200` from `https://glyphs.hotkey.email/healthz`. It needs no
+User-Agent and does not appear in the metrics.
+
 ```sh
 curl -sS -D - -o /dev/null -A "Hotkey Email/1.0" \
   https://glyphs.hotkey.email/v1/gmail.com

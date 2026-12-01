@@ -40,6 +40,18 @@ fn client_major(user_agent: &str, product_token: &str) -> Option<Option<u32>> {
     Some(digits.parse().ok())
 }
 
+fn health_reply() -> Reply {
+    Reply {
+        status: 200,
+        headers: vec![
+            ("content-type", "text/plain; charset=utf-8".to_owned()),
+            ("cache-control", "no-store".to_owned()),
+            ("x-content-type-options", "nosniff".to_owned()),
+        ],
+        body: b"ok\n".to_vec(),
+    }
+}
+
 fn png_reply(png: &[u8], resolved: &Domain, max_age: Duration) -> Reply {
     Reply {
         status: 200,
@@ -114,6 +126,9 @@ impl<D: TxtResolver, F: Fetcher, C: Clock> PublicApp<D, F, C> {
     }
 
     async fn respond(&self, request: &Parts, peer: SocketAddr) -> Reply {
+        if request.method == Method::GET && request.uri.path() == "/healthz" {
+            return health_reply();
+        }
         let started = self.service.clock().now();
         let user_agent = request
             .headers
@@ -449,6 +464,33 @@ mod tests {
             app.respond(&spoofed("203.0.113.2"), peer()).await.status,
             429
         );
+    }
+
+    #[tokio::test]
+    async fn health_answers_any_client_without_a_limit_or_a_metric() {
+        let (limited, _, _) = app(1, None);
+        for agent in [None, Some("curl/8"), Some(AGENT)] {
+            let reply = get(&limited, "/healthz", agent).await;
+            assert_eq!(reply.status, 200);
+            assert_eq!(reply.body, b"ok\n");
+            assert_eq!(reply.header("cache-control"), Some("no-store"));
+        }
+        assert_eq!(
+            get(&limited, "/v1/brand.com", Some(AGENT)).await.status,
+            200
+        );
+        let snapshot = limited
+            .metrics()
+            .snapshot(limited.now(), Gauges::default(), 12);
+        let view: serde_json::Value = serde_json::to_value(&snapshot).expect("snapshot serializes");
+        assert_eq!(view["totals"]["outcomes"]["hit"], 1);
+        assert_eq!(view["totals"]["outcomes"]["blocked_client"], 0);
+        assert_eq!(view["totals"]["outcomes"]["rate_limited"], 0);
+        let (roomy, _, _) = app(100, None);
+        let post = roomy
+            .respond(&parts("POST", "/healthz", &[("user-agent", AGENT)]), peer())
+            .await;
+        assert_eq!(post.status, 405);
     }
 
     #[tokio::test]

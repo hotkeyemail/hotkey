@@ -78,6 +78,7 @@ public="http://$address:8080"
 expect "missing client agent" "$(status "$public/v1/gmail.com")" 403
 expect "mailbox provider without a lookup" \
   "$(status --user-agent "$agent" "$public/v1/gmail.com")" 404
+expect "public health without a client agent" "$(status "$public/healthz")" 200
 expect "invalid domain" "$(status --user-agent "$agent" "$public/v1/127.0.0.1")" 400
 expect "other methods" \
   "$(status --user-agent "$agent" --request POST "$public/v1/gmail.com")" 405
