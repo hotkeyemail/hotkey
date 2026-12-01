@@ -35,6 +35,10 @@ describe("validateMonitors", () => {
       "a tcp port out of range",
       [{ kind: "tcp", id: "db", name: "Db", group: "Web", host: "h", port: 70_000 } as Monitor],
     ],
+    [
+      "a tcp monitor on the blocked mail port",
+      [{ kind: "tcp", id: "mail", name: "Mail", group: "Web", host: "h", port: 25 } as Monitor],
+    ],
   ])("rejects %s", (_, input) => {
     expect(() => validateMonitors(input as Monitor[])).toThrow();
   });

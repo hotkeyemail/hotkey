@@ -3,6 +3,8 @@ import type { Monitor } from "./types";
 export const DEFAULT_TIMEOUT_MS = 10_000;
 export const MAX_TIMEOUT_MS = 25_000;
 
+const SMTP_PORT = 25;
+
 const MONITOR_ID = /^[a-z][a-z0-9-]{0,39}$/;
 
 export function validateMonitors(monitors: readonly Monitor[]): readonly Monitor[] {
@@ -23,6 +25,8 @@ export function validateMonitors(monitors: readonly Monitor[]): readonly Monitor
       validateHttpTarget(monitor.id, monitor.url);
     } else if (!Number.isInteger(monitor.port) || monitor.port < 1 || monitor.port > 65_535) {
       throw new Error(`Monitor "${monitor.id}" has an invalid port`);
+    } else if (monitor.port === SMTP_PORT) {
+      throw new Error(`Monitor "${monitor.id}" cannot use port ${SMTP_PORT}: Workers block it`);
     }
   }
   return monitors;
