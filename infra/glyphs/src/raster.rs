@@ -21,6 +21,27 @@ const FILLED_EDGE_SHARE: f64 = 0.5;
 /// A full tile also covers most of its bounding box: a rounded square covers about 95% of
 /// it, a circle 78% and a mark like an N about half, however solid its outline.
 const FILLED_AREA_SHARE: f64 = 0.8;
+/// Logos are judged and cut at this size at most.
+const WORKING_SIZE: u32 = 2 * OUTPUT_SIZE;
+/// A badge, from a circle to a square with any corner radius, is about as wide as it is
+/// tall, fills the ellipse inside its bounds and covers at least a circle's share of them.
+const BADGE_MIN_ASPECT: f64 = 0.92;
+const BADGE_DISC_RADIUS: f64 = 0.92;
+const BADGE_DISC_SHARE: f64 = 0.98;
+const BADGE_AREA_SHARE: f64 = 0.74;
+/// A badge's rim must change gradually, bar a couple of sharp changes, so that extending
+/// it outwards looks like more of the same background.
+const RIM_SAMPLES: u32 = 180;
+const RIM_STEP_TOLERANCE: u8 = 24;
+const RIM_MAX_BREAKS: usize = 2;
+/// How far inside an outline its colour is read, clear of the blended edge pixels.
+const RIM_DEPTH: f64 = 2.0;
+/// A frame of one flat colour around a badge is removed when the badge spans at least this
+/// share of each side and stands out from it by this much.
+const FRAMED_BADGE_MIN_SPAN: f64 = 0.88;
+const FRAME_TOLERANCE: u8 = 12;
+const FRAME_CONTRAST: u8 = 40;
+const FRAME_FRINGE: u32 = 2;
 /// A mark at least this light (0 to 255) is lost on white, so it gets a dark tile.
 const LIGHT_MARK_LUMINANCE: f64 = 200.0;
 const LIGHT_TILE: [u8; 3] = [255, 255, 255];
@@ -197,24 +218,226 @@ fn visible_bounds(source: &RgbaImage) -> Option<(u32, u32, u32, u32)> {
     bounds
 }
 
+fn channel_distance(a: Rgba<u8>, b: Rgba<u8>) -> u8 {
+    a.0[..3]
+        .iter()
+        .zip(&b.0[..3])
+        .map(|(a, b)| a.abs_diff(*b))
+        .max()
+        .unwrap_or(0)
+}
+
+fn crop_to_visible(source: &RgbaImage) -> Option<RgbaImage> {
+    let (left, top, right, bottom) = visible_bounds(source)?;
+    Some(imageops::crop_imm(source, left, top, right - left + 1, bottom - top + 1).to_image())
+}
+
+fn covered_share(image: &RgbaImage) -> f64 {
+    let visible = image
+        .pixels()
+        .filter(|pixel| pixel[3] >= VISIBLE_ALPHA)
+        .count();
+    visible as f64 / (f64::from(image.width()) * f64::from(image.height()))
+}
+
+/// The pixels connected to the border through pixels that `passes` accepts.
+fn reachable_from_border(image: &RgbaImage, passes: impl Fn(Rgba<u8>) -> bool) -> Vec<bool> {
+    let (width, height) = image.dimensions();
+    let mut reached = vec![false; width as usize * height as usize];
+    let mut pending: Vec<(u32, u32)> = (0..width)
+        .flat_map(|x| [(x, 0), (x, height - 1)])
+        .chain((0..height).flat_map(|y| [(0, y), (width - 1, y)]))
+        .collect();
+    while let Some((x, y)) = pending.pop() {
+        let index = (y * width + x) as usize;
+        if reached[index] || !passes(*image.get_pixel(x, y)) {
+            continue;
+        }
+        reached[index] = true;
+        if x > 0 {
+            pending.push((x - 1, y));
+        }
+        if y > 0 {
+            pending.push((x, y - 1));
+        }
+        if x + 1 < width {
+            pending.push((x + 1, y));
+        }
+        if y + 1 < height {
+            pending.push((x, y + 1));
+        }
+    }
+    reached
+}
+
+/// The first solid colour on the way from `(x, y)` to `(to_x, to_y)`, read a little
+/// inside the outline.
+fn colour_towards(image: &RgbaImage, x: f64, y: f64, to_x: f64, to_y: f64) -> Option<Rgba<u8>> {
+    let length = (to_x - x).hypot(to_y - y);
+    if length < 1.0 {
+        return None;
+    }
+    let (step_x, step_y) = ((to_x - x) / length, (to_y - y) / length);
+    let at = |distance: f64| {
+        let column = (x + step_x * distance).floor();
+        let row = (y + step_y * distance).floor();
+        (column >= 0.0 && row >= 0.0)
+            .then(|| image.get_pixel_checked(column as u32, row as u32))
+            .flatten()
+            .filter(|pixel| pixel[3] >= SOLID_ALPHA)
+            .copied()
+    };
+    let mut distance = 0.0;
+    while distance <= length {
+        if let Some(outline) = at(distance) {
+            return Some(at(distance + RIM_DEPTH).unwrap_or(outline));
+        }
+        distance += 1.0;
+    }
+    None
+}
+
+fn has_smooth_rim(image: &RgbaImage) -> bool {
+    let centre_x = f64::from(image.width()) / 2.0;
+    let centre_y = f64::from(image.height()) / 2.0;
+    let rim: Vec<Rgba<u8>> = (0..RIM_SAMPLES)
+        .filter_map(|sample| {
+            let angle = f64::from(sample) / f64::from(RIM_SAMPLES) * std::f64::consts::TAU;
+            let x = centre_x + angle.cos() * (centre_x - 0.5);
+            let y = centre_y + angle.sin() * (centre_y - 0.5);
+            colour_towards(image, x, y, centre_x, centre_y)
+        })
+        .collect();
+    let breaks = rim
+        .iter()
+        .zip(rim.iter().cycle().skip(1))
+        .filter(|(a, b)| channel_distance(**a, **b) > RIM_STEP_TOLERANCE)
+        .count();
+    rim.len() == RIM_SAMPLES as usize && breaks <= RIM_MAX_BREAKS
+}
+
+/// Whether a cropped logo is a solid circle or rounded square that can become a square.
+fn is_badge(image: &RgbaImage) -> bool {
+    let (width, height) = (f64::from(image.width()), f64::from(image.height()));
+    if width.min(height) / width.max(height) < BADGE_MIN_ASPECT
+        || covered_share(image) < BADGE_AREA_SHARE
+    {
+        return false;
+    }
+    let (mut inside, mut solid) = (0_u32, 0_u32);
+    for (x, y, pixel) in image.enumerate_pixels() {
+        let dx = (f64::from(x) + 0.5) / width * 2.0 - 1.0;
+        let dy = (f64::from(y) + 0.5) / height * 2.0 - 1.0;
+        if dx.hypot(dy) <= BADGE_DISC_RADIUS {
+            inside += 1;
+            solid += u32::from(pixel[3] >= SOLID_ALPHA);
+        }
+    }
+    f64::from(solid) >= f64::from(inside) * BADGE_DISC_SHARE && has_smooth_rim(image)
+}
+
+/// The badge inside a flat frame, such as the white corners baked around a rounded icon.
+fn unframe(image: &RgbaImage) -> Option<RgbaImage> {
+    let (width, height) = image.dimensions();
+    let frame = *image.get_pixel(0, 0);
+    let is_frame = |pixel: Rgba<u8>| {
+        pixel[3] >= SOLID_ALPHA && channel_distance(pixel, frame) <= FRAME_TOLERANCE
+    };
+    let corners = [(width - 1, 0), (0, height - 1), (width - 1, height - 1)];
+    if !is_frame(frame)
+        || !corners
+            .iter()
+            .all(|&(x, y)| is_frame(*image.get_pixel(x, y)))
+    {
+        return None;
+    }
+    let mut removed = reachable_from_border(image, is_frame);
+    for _ in 0..FRAME_FRINGE {
+        let previous = removed.clone();
+        let was = |x: u32, y: u32| previous[(y * width + x) as usize];
+        for y in 0..height {
+            for x in 0..width {
+                if (x > 0 && was(x - 1, y))
+                    || (y > 0 && was(x, y - 1))
+                    || (x + 1 < width && was(x + 1, y))
+                    || (y + 1 < height && was(x, y + 1))
+                {
+                    removed[(y * width + x) as usize] = true;
+                }
+            }
+        }
+    }
+    let mut cut = image.clone();
+    for (pixel, removed) in cut.pixels_mut().zip(removed) {
+        if removed {
+            *pixel = Rgba([0, 0, 0, 0]);
+        }
+    }
+    let badge = crop_to_visible(&cut)?;
+    let spans =
+        |inner: u32, outer: u32| f64::from(inner) >= f64::from(outer) * FRAMED_BADGE_MIN_SPAN;
+    if !spans(badge.width(), width) || !spans(badge.height(), height) || !is_badge(&badge) {
+        return None;
+    }
+    let edge = colour_towards(
+        &badge,
+        f64::from(badge.width()) / 2.0,
+        0.5,
+        f64::from(badge.width()) / 2.0,
+        f64::from(badge.height()) / 2.0,
+    )?;
+    (channel_distance(edge, frame) > FRAME_CONTRAST).then_some(badge)
+}
+
+/// Squares a full tile: everything outside the logo's outline takes the colour of the
+/// outline nearest to it on the way to the centre. Holes inside the logo take `holes`.
+fn extend_to_square(placed: &RgbaImage, left: u32, top: u32, holes: Rgba<u8>) -> RgbaImage {
+    let mut canvas = RgbaImage::new(OUTPUT_SIZE, OUTPUT_SIZE);
+    imageops::replace(&mut canvas, placed, i64::from(left), i64::from(top));
+    let outside = reachable_from_border(&canvas, |pixel| pixel[3] < u8::MAX);
+    let centre = f64::from(OUTPUT_SIZE) / 2.0;
+    let mut tile = RgbaImage::from_pixel(OUTPUT_SIZE, OUTPUT_SIZE, holes);
+    for ((x, y, pixel), outside) in tile.enumerate_pixels_mut().zip(outside) {
+        if outside
+            && let Some(colour) = colour_towards(
+                &canvas,
+                f64::from(x) + 0.5,
+                f64::from(y) + 0.5,
+                centre,
+                centre,
+            )
+        {
+            *pixel = Rgba([colour[0], colour[1], colour[2], u8::MAX]);
+        }
+    }
+    imageops::overlay(&mut tile, &canvas, 0, 0);
+    tile
+}
+
 /// Turns any logo into one square, opaque tile.
 ///
-/// Logos arrive in every shape: a dark rounded square leaves white corners on a white
-/// tile, and a narrow mark floats in transparent margins. Each logo is measured instead:
+/// Logos arrive in every shape: rounded squares and circles leave gaps in a square tile,
+/// some bake those gaps in as a flat frame, and a narrow mark floats in transparent
+/// margins. Each logo is measured instead:
 ///
-/// - Its transparent margins are cropped away.
-/// - A logo that covers most of its bounds with a solid edge is a full tile (a rounded
-///   square, a navy badge): it fills the tile, and the tile takes the edge's own colour so
-///   a rounded corner leaves no gap.
+/// - Its transparent margins are cropped away, as is a flat frame around a badge.
+/// - A badge (a circle or rounded square with a smooth rim) or a logo that covers most of
+///   its bounds with a solid edge is a full tile: it fills the tile and its outline is
+///   extended to the square's corners.
 /// - Anything else is a mark on transparency (an N): it is centred with an even margin on
 ///   a light tile, or a dark one when the mark itself is light.
 ///
 /// Returns `None` when nothing in the image is visible.
 #[must_use]
 pub fn compose_tile(source: &RgbaImage) -> Option<RgbaImage> {
-    let (left, top, right, bottom) = visible_bounds(source)?;
-    let (width, height) = (right - left + 1, bottom - top + 1);
-    let cropped = imageops::crop_imm(source, left, top, width, height).to_image();
+    let mut cropped = crop_to_visible(source)?;
+    if cropped.width().max(cropped.height()) > WORKING_SIZE {
+        cropped = crop_to_visible(&resize_within(&cropped, WORKING_SIZE))?;
+    }
+    if let Some(badge) = unframe(&cropped) {
+        cropped = badge;
+    }
+    let (width, height) = cropped.dimensions();
 
     let mut edge = 0_u32;
     let mut solid = 0_u32;
@@ -232,32 +455,31 @@ pub fn compose_tile(source: &RgbaImage) -> Option<RgbaImage> {
             }
         }
     }
-    let visible = cropped
-        .pixels()
-        .filter(|pixel| pixel[3] >= VISIBLE_ALPHA)
-        .count();
-    let covered = visible as f64 / (f64::from(width) * f64::from(height));
-    let (background, padding) = if solid > 0
+    let square_edged = solid > 0
         && f64::from(solid) / f64::from(edge) >= FILLED_EDGE_SHARE
-        && covered >= FILLED_AREA_SHARE
-    {
-        let average = |total: u64| u8::try_from(total / u64::from(solid)).unwrap_or(u8::MAX);
-        ([average(sum[0]), average(sum[1]), average(sum[2])], 0.0)
-    } else {
-        let (mut weight, mut luminance) = (0.0_f64, 0.0_f64);
-        for pixel in cropped.pixels() {
-            let alpha = f64::from(pixel[3]);
-            luminance += alpha
-                * (0.2126 * f64::from(pixel[0])
-                    + 0.7152 * f64::from(pixel[1])
-                    + 0.0722 * f64::from(pixel[2]));
-            weight += alpha;
-        }
-        let light = weight > 0.0 && luminance / weight >= LIGHT_MARK_LUMINANCE;
-        (if light { DARK_TILE } else { LIGHT_TILE }, MARK_PADDING)
-    };
+        && covered_share(&cropped) >= FILLED_AREA_SHARE;
+    if square_edged || is_badge(&cropped) {
+        let average = |total: u64| u8::try_from(total / u64::from(solid.max(1))).unwrap_or(u8::MAX);
+        let holes = Rgba([average(sum[0]), average(sum[1]), average(sum[2]), u8::MAX]);
+        let placed = resize_within(&cropped, OUTPUT_SIZE);
+        let left = (OUTPUT_SIZE - placed.width()) / 2;
+        let top = (OUTPUT_SIZE - placed.height()) / 2;
+        return Some(extend_to_square(&placed, left, top, holes));
+    }
 
-    let margin = (f64::from(OUTPUT_SIZE) * padding).round() as u32;
+    let (mut weight, mut luminance) = (0.0_f64, 0.0_f64);
+    for pixel in cropped.pixels() {
+        let alpha = f64::from(pixel[3]);
+        luminance += alpha
+            * (0.2126 * f64::from(pixel[0])
+                + 0.7152 * f64::from(pixel[1])
+                + 0.0722 * f64::from(pixel[2]));
+        weight += alpha;
+    }
+    let light = weight > 0.0 && luminance / weight >= LIGHT_MARK_LUMINANCE;
+    let background = if light { DARK_TILE } else { LIGHT_TILE };
+
+    let margin = (f64::from(OUTPUT_SIZE) * MARK_PADDING).round() as u32;
     let placed = resize_within(&cropped, OUTPUT_SIZE - 2 * margin);
     let mut tile = RgbaImage::from_pixel(
         OUTPUT_SIZE,
@@ -431,6 +653,113 @@ mod tests {
             }
         });
         assert_eq!(tile(&ring).get_pixel(2, 2).0, [28, 28, 30, 255]);
+    }
+
+    const WHITE: Rgba<u8> = Rgba([255, 255, 255, 255]);
+    const BLUE: Rgba<u8> = Rgba([20, 60, 200, 255]);
+
+    fn from_centre(x: u32, y: u32) -> f64 {
+        (f64::from(x) - 63.5).hypot(f64::from(y) - 63.5)
+    }
+
+    fn rounded(x: u32, y: u32, radius: f64) -> bool {
+        let into = |value: u32| (radius - f64::from(value.min(127 - value))).max(0.0);
+        into(x).hypot(into(y)) <= radius
+    }
+
+    fn corners(tile: &RgbaImage) -> [[u8; 4]; 4] {
+        [(0, 0), (127, 0), (0, 127), (127, 127)].map(|(x, y)| tile.get_pixel(x, y).0)
+    }
+
+    fn assert_near(actual: [u8; 4], expected: Rgba<u8>) {
+        assert!(
+            actual
+                .iter()
+                .zip(expected.0)
+                .all(|(a, b)| a.abs_diff(b) <= 8),
+            "{actual:?} is not near {expected:?}"
+        );
+    }
+
+    #[test]
+    fn a_circle_badge_becomes_a_square_of_its_rim_colour() {
+        let source = image(128, |x, y| match from_centre(x, y) {
+            distance if distance <= 20.0 => WHITE,
+            distance if distance <= 63.5 => BLUE,
+            _ => CLEAR,
+        });
+        let output = tile(&source);
+        for corner in corners(&output) {
+            assert_near(corner, BLUE);
+        }
+        assert_near(output.get_pixel(64, 64).0, WHITE);
+    }
+
+    #[test]
+    fn a_very_rounded_square_is_squared() {
+        let source = image(128, |x, y| if rounded(x, y, 48.0) { BLUE } else { CLEAR });
+        for corner in corners(&tile(&source)) {
+            assert_near(corner, BLUE);
+        }
+    }
+
+    #[test]
+    fn a_rounded_gradient_continues_into_its_corners() {
+        let shade = |y: u32| Rgba([u8::try_from(y).expect("small"), 40, 180, 255]);
+        let source = image(
+            128,
+            |x, y| if rounded(x, y, 30.0) { shade(y) } else { CLEAR },
+        );
+        let output = tile(&source);
+        assert!(output.get_pixel(1, 1)[0] < 40, "top corner stays dark");
+        assert!(
+            output.get_pixel(1, 126)[0] > 88,
+            "bottom corner stays light"
+        );
+    }
+
+    #[test]
+    fn white_corners_baked_around_a_rounded_icon_are_removed() {
+        let source = image(128, |x, y| if rounded(x, y, 28.0) { BLUE } else { WHITE });
+        for corner in corners(&tile(&source)) {
+            assert_near(corner, BLUE);
+        }
+    }
+
+    #[test]
+    fn a_small_mark_on_an_opaque_background_is_left_alone() {
+        let source = image(128, |x, y| {
+            if from_centre(x, y) <= 40.0 {
+                BLUE
+            } else {
+                WHITE
+            }
+        });
+        let output = tile(&source);
+        assert_eq!(corners(&output), [WHITE.0; 4]);
+        assert_eq!(output.get_pixel(64, 4).0, WHITE.0);
+    }
+
+    #[test]
+    fn a_ring_and_a_segmented_disc_stay_marks() {
+        let ring = image(128, |x, y| {
+            if (40.0..=63.5).contains(&from_centre(x, y)) {
+                BLUE
+            } else {
+                CLEAR
+            }
+        });
+        assert_eq!(tile(&ring).get_pixel(2, 2).0, WHITE.0);
+        let segments = image(128, |x, y| match (x < 64, y < 64) {
+            _ if from_centre(x, y) > 63.5 => CLEAR,
+            (true, true) => BLUE,
+            (false, true) => Rgba([220, 30, 30, 255]),
+            (true, false) => Rgba([30, 160, 60, 255]),
+            (false, false) => Rgba([240, 190, 20, 255]),
+        });
+        let output = tile(&segments);
+        assert_eq!(output.get_pixel(2, 2).0, WHITE.0);
+        assert_eq!(output.get_pixel(64, 4).0, WHITE.0, "keeps its margin");
     }
 
     #[test]

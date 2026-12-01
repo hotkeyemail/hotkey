@@ -207,22 +207,30 @@ x86_64, the slowest accepted shape tried, about 1,000 large gradient fills, took
 
 ### Normalization
 
-*Revised 2026-11-22.* The server makes every icon one square, opaque tile so no client has
+*Revised 2026-12-01.* The server makes every icon one square, opaque tile so no client has
 to style logos of different shapes. A first design padded with transparency and never
 cropped, which left white corners around a dark rounded square and floated a narrow mark in
-wide margins. Each logo is measured instead (`raster::compose_tile`):
+wide margins. A second filled corners with one average colour and left circles and very
+round squares floating on white. Each logo is measured instead (`raster::compose_tile`),
+at 256 px at most:
 
 1. Crop the transparent margins (pixels under 24/255 alpha are not part of the logo). An
    image with nothing visible has no tile and is a miss.
-2. A logo that covers at least 80% of its cropped bounds with an edge that is at least half
-   solid is a **full tile** (a rounded square, a navy badge). It fills the tile and the tile
-   takes the edge's average colour, so a rounded corner leaves no gap. The area test matters:
-   an N has solid bars on both edges but covers about half its bounds, and a full tile
-   would draw it red on red.
-3. Anything else is a **mark on transparency**. It is centred with a 16% margin on a white
-   tile, or on a near-black one when the mark's alpha-weighted luminance is at least 200,
-   so a white logo is not lost.
-4. Resize with Lanczos on premultiplied pixels, composite onto the tile, and always
+2. A **badge** is about as wide as it is tall (within 8%), covers at least 74% of its
+   bounds, is solid across its inner ellipse and has a rim with at most two sharp colour
+   changes. This covers circles and rounded squares with any corner radius.
+3. A badge baked onto a flat frame, such as white corners around a rounded app icon, is
+   cut out of it first. This applies only when the four corners share one opaque colour,
+   the badge spans at least 88% of each side and its edge differs from that colour. A
+   smaller shape on a background keeps the background.
+4. A badge, or a logo that covers at least 80% of its bounds with an edge that is at least
+   half solid, is a **full tile**. Everything outside its outline takes the colour of the
+   outline nearest to it towards the centre, so flat colours and gradients reach the
+   square's corners. Transparent holes inside it take the edge's average colour.
+5. Anything else is a **mark on transparency**, including rings and discs split into
+   several colours. It is centred with a 16% margin on a white tile, or on a near-black one
+   when the mark's alpha-weighted luminance is at least 200, so a white logo is not lost.
+6. Resize with Lanczos on premultiplied pixels, composite onto the tile, and always
    re-encode to PNG. The server never forwards a source's bytes, metadata or format.
 
 The classification is a heuristic with fixed thresholds, not a guarantee; an unusual logo
