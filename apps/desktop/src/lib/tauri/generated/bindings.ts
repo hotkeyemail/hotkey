@@ -1302,6 +1302,11 @@ export type Preferences_Deserialize = {
 	 *  the sender and nothing else, so this is on by default but can be turned off.
 	 */
 	senderLogos?: boolean,
+	/**
+	 *  Receive Gmail change hints from the Hotkey relay when the build offers one. The
+	 *  relay operator can see which mailboxes receive mail and when, never its content.
+	 */
+	relayPush?: boolean,
 	/**  Opt-in generic incoming-mail alerts while the app is running. */
 	mailNotifications?: boolean,
 	/**
@@ -1362,6 +1367,11 @@ export type Preferences_Serialize = {
 	 *  the sender and nothing else, so this is on by default but can be turned off.
 	 */
 	senderLogos: boolean,
+	/**
+	 *  Receive Gmail change hints from the Hotkey relay when the build offers one. The
+	 *  relay operator can see which mailboxes receive mail and when, never its content.
+	 */
+	relayPush: boolean,
 	/**  Opt-in generic incoming-mail alerts while the app is running. */
 	mailNotifications: boolean,
 	/**

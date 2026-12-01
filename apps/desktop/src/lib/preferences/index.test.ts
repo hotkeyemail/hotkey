@@ -11,6 +11,7 @@ const storedValues = {
   remoteImages: true,
   remoteStyles: true,
   senderLogos: true,
+  relayPush: true,
   mailNotifications: false,
   automaticUpdateDownloads: true,
   collapsedAccounts: [] as number[],
