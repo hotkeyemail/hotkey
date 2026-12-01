@@ -2740,6 +2740,10 @@
     text-align: left;
     font-size: 10px;
   }
+  .performance-monitor.ai-inspector {
+    left: auto;
+    right: 12px;
+  }
   .performance-monitor td,
   .performance-monitor th {
     padding: 3px 5px;

@@ -19,6 +19,7 @@ import { useViewedAccount } from "../accounts/hooks/use-viewed-account";
 import { useComposerControls } from "../composer/hooks/use-composer-controls";
 import { Dialogs } from "../dialogs";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
+import { AiInspector } from "../settings/ai-inspector";
 import { ConfigFileNotices } from "../settings/config-files";
 import { PerformanceMetrics } from "../settings/performance-metrics";
 import { UpdateIndicator } from "../settings/updates";
@@ -58,7 +59,7 @@ export function AppShell() {
   }, []);
   const hidden = sidebarHidden;
   const toggleSidebar = () => setSidebarHidden((previous) => !previous);
-  const { developerMetrics, stored } = useUiPreferences();
+  const { aiInspector, developerMetrics, stored } = useUiPreferences();
   const appInfo = useQuery(appInfoQuery);
   const composer = useComposerControls();
   const { accounts } = useAccounts();
@@ -188,6 +189,7 @@ export function AppShell() {
         <ConfigFileNotices />
       </AppToaster>
       {developerMetrics && <PerformanceMetrics />}
+      {aiInspector && <AiInspector />}
     </div>
   );
 }

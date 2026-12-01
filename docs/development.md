@@ -420,8 +420,8 @@ revision and each account’s internal ID, authentication, connection, worker
 activity, and failure flag. The toggle resets on quit. **Sync now** in the
 inspector requests an early poll for all running workers.
 
-Enable **Settings → Labs → AI inspector** to see the on-device model's recent
-requests, newest first: task, time, duration, characters read and sent, and either the
+Enable **Settings → Labs → AI inspector** for a panel in the bottom-right corner, beside the
+performance monitor, listing the on-device model's recent requests, newest first: task, time, duration, characters read and sent, and either the
 model's chosen label or why the request failed. The newest 50 are kept in memory
 by the active model service and reset when the model is replaced or turned off.
 The inspector never holds message text, not even the phrase the model quoted. During incomplete coverage, conversation totals and sidebar unread counts use
