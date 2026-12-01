@@ -15,8 +15,7 @@ use crate::{ImapError, internal_date};
 const SUMMARY_QUERY: &str = "(UID FLAGS INTERNALDATE)";
 const HEAD_QUERY: &str = "(UID FLAGS INTERNALDATE BODY.PEEK[HEADER.FIELDS (FROM TO CC DATE SUBJECT MESSAGE-ID REFERENCES IN-REPLY-TO)])";
 const MESSAGE_QUERY: &str = "(UID FLAGS INTERNALDATE BODY.PEEK[])";
-const UID_COMMAND_CHUNK: usize = 512;
-const IDENTITY_QUERY: &str = "(UID BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])";
+pub(crate) const UID_COMMAND_CHUNK: usize = 512;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Summary {
@@ -41,11 +40,6 @@ pub struct FetchedMessage {
 pub struct MailboxCounts {
     pub messages: u32,
     pub unread: u32,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct MessageIdentity {
-    pub message_id: Option<String>,
 }
 
 #[derive(Debug, Default)]
@@ -128,93 +122,6 @@ where
     Ok(message(session, mailbox, uid_validity, uid)
         .await?
         .map(|message| message.raw))
-}
-
-pub(crate) async fn identity<T>(
-    session: &mut Session<T>,
-    mailbox: &str,
-    uid_validity: NonZeroU32,
-    uid: NonZeroU32,
-) -> Result<Option<MessageIdentity>, ImapError>
-where
-    T: AsyncRead + AsyncWrite + Unpin + Debug + Send,
-{
-    let Some(fetched) = fetch(session, mailbox, uid_validity, &[uid], IDENTITY_QUERY)
-        .await?
-        .into_iter()
-        .next()
-    else {
-        return Ok(None);
-    };
-    let headers = fetched.headers.ok_or(ImapError::Protocol)?;
-    Ok(Some(MessageIdentity {
-        message_id: message_id(&headers),
-    }))
-}
-
-pub(crate) async fn identities<T>(
-    session: &mut Session<T>,
-    mailbox: &str,
-    uid_validity: NonZeroU32,
-    uids: &[NonZeroU32],
-) -> Result<Vec<(NonZeroU32, Option<String>)>, ImapError>
-where
-    T: AsyncRead + AsyncWrite + Unpin + Debug + Send,
-{
-    fetch(session, mailbox, uid_validity, uids, IDENTITY_QUERY)
-        .await?
-        .into_iter()
-        .map(|fetched| {
-            let uid = fetched.uid.ok_or(ImapError::Protocol)?;
-            let headers = fetched.headers.ok_or(ImapError::Protocol)?;
-            Ok((uid, message_id(&headers)))
-        })
-        .collect()
-}
-
-pub(crate) fn message_id(headers: &[u8]) -> Option<String> {
-    let value = header_value(headers, b"Message-ID")?;
-    let start = value.find('<')?;
-    let end = start + value[start..].find('>')? + 1;
-    Some(value[start..end].to_owned())
-}
-
-fn header_value(headers: &[u8], name: &[u8]) -> Option<String> {
-    let mut value: Option<String> = None;
-    let mut collecting = false;
-    for line in headers.split(|byte| *byte == b'\n') {
-        let line = line.strip_suffix(b"\r").unwrap_or(line);
-        if line.is_empty() {
-            if collecting {
-                break;
-            }
-            continue;
-        }
-        let continuation = line
-            .first()
-            .is_some_and(|byte| *byte == b' ' || *byte == b'\t');
-        if collecting && continuation {
-            value.as_mut()?.push_str(std::str::from_utf8(line).ok()?);
-            continue;
-        }
-        if collecting {
-            break;
-        }
-        let Some(colon) = line.iter().position(|byte| *byte == b':') else {
-            continue;
-        };
-        if !line[..colon].eq_ignore_ascii_case(name) {
-            continue;
-        }
-        collecting = true;
-        value = Some(
-            std::str::from_utf8(&line[colon + 1..])
-                .ok()?
-                .trim()
-                .to_owned(),
-        );
-    }
-    value
 }
 
 pub(crate) async fn counts<T>(
@@ -400,28 +307,6 @@ mod tests {
     };
 
     use super::*;
-
-    #[test]
-    fn reads_an_unfolded_message_id() {
-        assert_eq!(
-            message_id(b"Message-ID: <one@example>\r\nSubject: hello\r\n\r\n"),
-            Some("<one@example>".to_owned())
-        );
-        assert_eq!(
-            message_id(b"message-id:<two@example>\r\n"),
-            Some("<two@example>".to_owned())
-        );
-        assert_eq!(message_id(b"Subject: hello\r\n\r\n"), None);
-        assert_eq!(message_id(b"Message-ID: plain-text\r\n"), None);
-    }
-
-    #[test]
-    fn unfolds_a_folded_message_id() {
-        assert_eq!(
-            message_id(b"Message-ID: <folded\r\n @example>\r\n"),
-            Some("<folded @example>".to_owned())
-        );
-    }
 
     fn uid(value: u32) -> NonZeroU32 {
         NonZeroU32::new(value).unwrap()

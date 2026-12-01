@@ -5,7 +5,7 @@ use std::{
 };
 
 use hotkey_engine::{
-    Capabilities, Role,
+    Capabilities, MailboxKind, Role,
     provider::{
         ApplyResult, Changes, FolderDeletion, ListedPage, MailProvider, ProviderError,
         ProviderFuture, RemoteFull, RemoteHead, RemoteMailbox, RemoteMailboxCounts,
@@ -13,7 +13,7 @@ use hotkey_engine::{
     },
 };
 
-use crate::{Connection, Credentials, ImapError, ServerSettings, Summary};
+use crate::{Connection, Credentials, ImapError, ServerSettings, Summary, mailbox_name};
 
 const PAGE_PREFIX: &str = "before:";
 const RECORDS_PER_SCOPE: usize = 2;
@@ -22,6 +22,7 @@ pub struct ImapAccount {
     server: ServerSettings,
     credentials: Credentials,
     cursors: Mutex<CursorRecords>,
+    pending_creations: Mutex<BTreeSet<String>>,
 }
 
 #[derive(Default)]
@@ -107,7 +108,29 @@ impl ImapAccount {
             server,
             credentials,
             cursors: Mutex::new(CursorRecords::new()),
+            pending_creations: Mutex::new(BTreeSet::new()),
         }
+    }
+
+    fn creation_pending(&self, wire: &str) -> bool {
+        self.pending_creations
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .contains(wire)
+    }
+
+    fn remember_creation(&self, wire: &str) {
+        self.pending_creations
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(wire.to_owned());
+    }
+
+    fn forget_creation(&self, wire: &str) {
+        self.pending_creations
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(wire);
     }
 
     async fn connect(&self) -> Result<Connection, ProviderError> {
@@ -185,11 +208,41 @@ impl MailProvider for ImapAccount {
 
     fn create_folder<'a>(&'a self, name: &'a str) -> ProviderFuture<'a, RemoteMailbox> {
         Box::pin(async move {
+            let wire = mailbox_name::wire_name(name);
+            let mailbox = || RemoteMailbox {
+                reference: wire.clone(),
+                name: name.to_owned(),
+                role: None,
+                kind: MailboxKind::Label,
+                color: None,
+            };
             let mut connection = self.connect().await?;
-            let created = connection
-                .create_folder(name)
-                .await
-                .map_err(provider_error)?;
+            let created = if self.creation_pending(&wire)
+                && connection
+                    .mailbox_exists(&wire)
+                    .await
+                    .map_err(provider_error)?
+            {
+                connection
+                    .subscribe_mailbox(&wire)
+                    .await
+                    .map_err(provider_error)?;
+                self.forget_creation(&wire);
+                mailbox()
+            } else {
+                self.forget_creation(&wire);
+                let created = connection
+                    .create_folder(name)
+                    .await
+                    .map_err(provider_error)?;
+                self.remember_creation(&wire);
+                connection
+                    .subscribe_mailbox(&wire)
+                    .await
+                    .map_err(provider_error)?;
+                self.forget_creation(&wire);
+                created
+            };
             let _ = connection.close().await;
             Ok(created)
         })
@@ -214,25 +267,26 @@ impl MailProvider for ImapAccount {
     fn delete_folder<'a>(&'a self, reference: &'a str) -> ProviderFuture<'a, FolderDeletion> {
         Box::pin(async move {
             let mut connection = self.connect().await?;
-            let mailboxes = connection.mailboxes().await.map_err(provider_error)?;
-            if !mailboxes
-                .iter()
-                .any(|mailbox| mailbox.reference == reference)
+            if !connection
+                .mailbox_exists(reference)
+                .await
+                .map_err(provider_error)?
             {
                 let _ = connection.close().await;
                 return Ok(FolderDeletion::default());
             }
-            let archive = mailboxes
-                .iter()
+            let archive = connection
+                .mailboxes()
+                .await
+                .map_err(provider_error)?
+                .into_iter()
                 .find(|mailbox| mailbox.role == Some(Role::Archive))
-                .map(|mailbox| mailbox.reference.clone())
+                .map(|mailbox| mailbox.reference)
                 .ok_or(ProviderError::Failed)?;
             let relocated = connection
                 .move_folder_contents(reference, &archive)
                 .await
                 .map_err(provider_error)?;
-            let _ = connection.close().await;
-            let mut connection = self.connect().await?;
             connection
                 .delete_mailbox(reference)
                 .await

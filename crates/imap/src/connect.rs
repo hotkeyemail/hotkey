@@ -159,6 +159,14 @@ impl Connection {
         write::create_mailbox(&mut self.session, name).await
     }
 
+    pub async fn subscribe_mailbox(&mut self, reference: &str) -> Result<(), ImapError> {
+        write::subscribe_mailbox(&mut self.session, reference).await
+    }
+
+    pub async fn mailbox_exists(&mut self, reference: &str) -> Result<bool, ImapError> {
+        write::mailbox_exists(&mut self.session, reference).await
+    }
+
     pub async fn rename_folder(
         &mut self,
         reference: &str,
