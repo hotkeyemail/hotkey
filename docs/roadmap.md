@@ -494,6 +494,12 @@ polling. Record remaining limitations before inviting testers.
 - [ ] `infra/relay` in Rust: Pub/Sub pull, Google ID token client authentication,
   WebSocket hints with heartbeats, at-most-once delivery, no persistence and no
   logging of addresses or history IDs (dependencies need approval).
+  Pub/Sub pull is implemented. A live run of `fdf9ec92` on 2026-12-01, with a test
+  project, a loopback relay in fixture mode and synthetic messages, delivered each
+  hint only to the matching session, including a message published while the relay
+  was stopped and pulled once without acknowledgement. Open: a real `users.watch`
+  notification, a Google-authenticated session, a network interruption and
+  recovery after token expiry.
 - [ ] Desktop relay channel: daily `users.watch` renewal, health monitor and
   fallback to polling.
 - [ ] Build configurations: official builds enable `relay.hotkey.email` by default
