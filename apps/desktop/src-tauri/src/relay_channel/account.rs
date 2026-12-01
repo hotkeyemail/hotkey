@@ -11,6 +11,7 @@ use tokio::time::{Instant, sleep};
 use super::{
     backoff::{Backoff, Jitter},
     ports::{Connector, Mailboxes},
+    status::{RelayAccountState, StatusBoard},
 };
 
 #[derive(Debug, Clone, Copy)]
@@ -34,6 +35,7 @@ pub struct AccountChannel {
     pub connector: Arc<dyn Connector>,
     pub mailboxes: Arc<dyn Mailboxes>,
     pub jitter: Arc<dyn Jitter>,
+    pub status: Arc<StatusBoard>,
     pub timings: Timings,
 }
 
@@ -41,9 +43,13 @@ impl AccountChannel {
     pub async fn run(self) {
         let mut backoff = Backoff::new(self.timings.backoff_initial, self.timings.backoff_cap);
         loop {
+            self.status
+                .set_account(self.account, RelayAccountState::Connecting);
             if self.attempt().await {
                 backoff.reset();
             }
+            self.status
+                .set_account(self.account, RelayAccountState::Retrying);
             sleep(backoff.after_failure(self.jitter.fraction())).await;
         }
     }
@@ -66,6 +72,8 @@ impl AccountChannel {
                 event = session.next_event() => match event {
                     Ok(RelayEvent::Ready) => {
                         ready = true;
+                        self.status
+                            .set_account(self.account, RelayAccountState::Connected);
                         self.mailboxes.request_sync(self.account).await;
                     }
                     Ok(RelayEvent::Changed) => self.mailboxes.request_sync(self.account).await,
@@ -104,6 +112,7 @@ mod tests {
         FakeChannel, FakeConnector, FakeMailboxes, FixedJitter, SessionHandle, eventually, session,
         within,
     };
+    use crate::relay_channel::status::RelayAvailability;
 
     const ACCOUNT: AccountId = AccountId(7);
 
@@ -118,6 +127,7 @@ mod tests {
         connector: Arc<FakeConnector>,
         started: mpsc::UnboundedReceiver<()>,
         syncs: mpsc::UnboundedReceiver<AccountId>,
+        status: Arc<StatusBoard>,
         task: tokio::task::JoinHandle<()>,
     }
 
@@ -136,6 +146,7 @@ mod tests {
         let (channel, started) = FakeChannel::new(id_token_failures, start_results);
         let connector = FakeConnector::new(script);
         let (mailboxes, syncs) = FakeMailboxes::new(Some(Arc::clone(&channel)));
+        let status = StatusBoard::new(RelayAvailability::On);
         let task = tokio::spawn(
             AccountChannel {
                 account: ACCOUNT,
@@ -143,6 +154,7 @@ mod tests {
                 connector: connector.clone(),
                 mailboxes,
                 jitter: Arc::new(FixedJitter(0.0)),
+                status: Arc::clone(&status),
                 timings,
             }
             .run(),
@@ -152,8 +164,18 @@ mod tests {
             connector,
             started,
             syncs,
+            status,
             task,
         }
+    }
+
+    fn state(harness: &Harness) -> Option<RelayAccountState> {
+        harness
+            .status
+            .snapshot()
+            .accounts
+            .first()
+            .map(|entry| entry.state)
     }
 
     fn send(handle: &SessionHandle, event: Result<RelayEvent, SessionEnd>) {
@@ -250,5 +272,19 @@ mod tests {
 
         eventually(|| harness.connector.connects.load(Ordering::SeqCst) == 2).await;
         assert!(first_handle.dropped.load(Ordering::SeqCst));
+    }
+
+    #[tokio::test]
+    async fn the_published_state_follows_the_attempt() {
+        let (open, handle) = session();
+        let mut harness = run(0, &[], vec![Ok(open)], QUICK);
+
+        eventually(|| state(&harness) == Some(RelayAccountState::Connecting)).await;
+        send(&handle, Ok(RelayEvent::Ready));
+        within(&mut harness.syncs).await;
+        assert_eq!(state(&harness), Some(RelayAccountState::Connected));
+
+        send(&handle, Err(SessionEnd::Closed));
+        eventually(|| state(&harness) == Some(RelayAccountState::Retrying)).await;
     }
 }

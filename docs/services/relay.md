@@ -236,9 +236,12 @@ Each attempt gets an ID token, connects, registers the watch (so its first notif
 arrives on the open session), then requests a sync on `ready` and on every `changed`.
 It renews the watch daily on the open session and reconnects with jittered backoff after
 any failure. A watch is not stopped when an account leaves; it lapses within seven days
-and the relay drops hints for unconnected mailboxes. Health reporting and the setting
-that disables the relay are not built yet. The relay URL and topic come from
-`HOTKEY_RELAY_URL` and `HOTKEY_RELAY_TOPIC`.
+and the relay drops hints for unconnected mailboxes. Each account's state (connecting, connected, retrying or unavailable) is published on a
+status board and reaches the interface as a typed snapshot, `relay_status`, refreshed by
+the `relay-status-changed` event. The `relayPush` setting (default on) starts and stops
+the tasks without a restart, and a build without `HOTKEY_RELAY_URL` reports
+`notConfigured`. The relay URL and topic come from `HOTKEY_RELAY_URL` and
+`HOTKEY_RELAY_TOPIC`.
 
 ### Testing and operational checks
 
