@@ -18,7 +18,7 @@ export function PageShell({
     <TooltipProvider>
       <div className="flex min-h-dvh flex-col">
         <header className="border-b border-border">
-          <div className={`${CONTAINER} flex h-16 items-center`}>
+          <div className={`${CONTAINER} flex h-14 items-center`}>
             <Brand />
           </div>
         </header>

@@ -5,7 +5,7 @@ import { ThemeToggle } from "./theme-toggle";
 import { TimestampTooltip } from "./timestamp-tooltip";
 
 const LINKS = [
-  { label: "Hotkey", href: "https://hotkey.email" },
+  { label: "www", href: "https://hotkey.email" },
   { label: "GitHub", href: "https://github.com/hotkeyemail/hotkey" },
 ];
 
@@ -13,9 +13,9 @@ export function Footer({ theme, updatedAt }: { theme: Theme | null; updatedAt: s
   return (
     <footer className="border-t border-border">
       <div
-        className={`${CONTAINER} flex h-16 items-center justify-between gap-4 text-sm text-muted-foreground`}
+        className={`${CONTAINER} flex h-14 items-center justify-between gap-4 text-sm text-muted-foreground`}
       >
-        <nav aria-label="Hotkey" className="flex items-center gap-5">
+        <nav aria-label="Hotkey links" className="flex items-center gap-5">
           {LINKS.map((link) => (
             <a
               key={link.href}

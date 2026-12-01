@@ -4,9 +4,12 @@ import logoOnLight from "../../assets/logo-glyph-light.svg";
 
 export function Brand() {
   return (
-    <Link to="/" className="inline-flex items-center gap-2.5 text-base font-semibold leading-none">
-      <img src={logoOnLight} alt="" className="on-light size-6 shrink-0" />
-      <img src={logoOnDark} alt="" className="on-dark size-6 shrink-0" />
+    <Link
+      to="/"
+      className="inline-flex items-center gap-2 text-sm font-medium leading-none tracking-tight"
+    >
+      <img src={logoOnLight} alt="" className="on-light size-4 shrink-0" />
+      <img src={logoOnDark} alt="" className="on-dark size-4 shrink-0" />
       Hotkey Services Status
     </Link>
   );
