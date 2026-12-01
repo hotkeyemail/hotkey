@@ -75,7 +75,7 @@ product prefix.
 | `429` | Client rate limit. No `Retry-After`. | `no-store` | empty |
 | `503` | A transient upstream failure or overload. No `Retry-After`. | `no-store` | empty |
 
-`GET /healthz` on the public listener answers `200` with the body `ok`, `no-store`, before
+`GET /healthz` on the public listener answers `200` with the body `ok` followed by a newline (`ok\n`), `no-store`, before
 the client wall and the rate limit, and records no metric. It tells an external monitor
 that Traefik, TLS and the process are serving, and it does no lookup. Other methods on
 that path follow the table above.

@@ -3421,7 +3421,7 @@ An external status monitor cannot reach the ops listener, which is loopback only
 `/v1/localhost` worked but counted every probe as an invalid or blocked request in the
 metrics. The user chose a public `GET /healthz`.
 
-- **Behavior.** It answers `200 ok` before the client wall and rate limit, and records no
+- **Behavior.** It answers `200` with the body `ok\n` before the client wall and rate limit, and records no
   metric. It does no lookup and returns no data, the same body the ops listener already
   serves openly. This supersedes the rule that the public listener answers `400` for
   `/healthz`.
