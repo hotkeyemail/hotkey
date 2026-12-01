@@ -72,6 +72,8 @@ export function UiPreferencesProvider({ children }: { children: ReactNode }) {
         setDeveloperMetrics: (performanceMetrics) => update({ performanceMetrics }),
         syncInspector: debugBuild && preferences.syncInspector,
         setSyncInspector: (syncInspector) => update({ syncInspector }),
+        aiInspector: debugBuild && preferences.aiInspector,
+        setAiInspector: (aiInspector) => update({ aiInspector }),
         motion: preferences.animations,
         setMotion: (animations) => update({ animations }),
         overlay,

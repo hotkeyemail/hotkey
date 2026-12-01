@@ -21,6 +21,7 @@ export function verifyCommandContract() {
       animations: true,
       performanceMetrics: false,
       syncInspector: false,
+      aiInspector: false,
       undoWindowSeconds: 10,
       pollIntervalSeconds: 60,
       uncertainRecheckSeconds: 60,

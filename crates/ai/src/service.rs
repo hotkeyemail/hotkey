@@ -50,6 +50,7 @@ impl Ai {
         let mut sent_chars = 0;
         let result = self.attempt::<T>(input, &mut sent_chars).await;
         self.journal.record(Run {
+            sequence: 0,
             task: T::ID,
             task_version: T::VERSION,
             started_at_ms,

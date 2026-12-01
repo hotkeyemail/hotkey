@@ -1,6 +1,7 @@
 //! Tauri transport and operating system integration.
 use hotkey_mail::{self as accounts, MailRuntime};
 mod account_management;
+mod ai_inspector;
 mod app_info;
 mod attachments;
 mod attention;
@@ -85,6 +86,7 @@ pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             recipients::recipient_suggestions,
             signals::thread_signals,
             intelligence::ai_status,
+            ai_inspector::ai_runs,
             intelligence::analyze_thread,
             intelligence::check_ai_model,
             intelligence::thread_intent,

@@ -8,6 +8,7 @@ const storedValues = {
   animations: true,
   performanceMetrics: false,
   syncInspector: false,
+  aiInspector: false,
   remoteImages: true,
   remoteStyles: true,
   senderLogos: true,

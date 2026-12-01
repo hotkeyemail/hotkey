@@ -93,6 +93,7 @@ export const commands = {
 	recipientSuggestions: (accountId: number, options?: InvokeOptions) => typedError<RecipientSuggestion_Serialize[], CommandError>(__TAURI_INVOKE("recipient_suggestions", { accountId }, options)),
 	threadSignals: (request: ThreadSignalsRequest, options?: InvokeOptions) => typedError<SignalSummary[], CommandError>(__TAURI_INVOKE("thread_signals", { request }, options)),
 	aiStatus: (options?: InvokeOptions) => __TAURI_INVOKE<AiStatus>("ai_status", undefined, options),
+	aiRuns: (options?: InvokeOptions) => typedError<AiRun[], DeveloperError>(__TAURI_INVOKE("ai_runs", undefined, options)),
 	analyzeThread: (request: ThreadIntentRequest, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("analyze_thread", { request }, options)),
 	/**
 	 *  Runs the mail fixtures through the configured local model. A model that passes is
@@ -422,6 +423,22 @@ export type AiBackend =
 "auto" | "apple" | 
 /**  A model served on this computer through an OpenAI-compatible endpoint. */
 "openAiCompatible";
+
+export type AiRun = {
+	sequence: number,
+	task: string,
+	taskVersion: number,
+	startedAtSecs: number,
+	durationMs: number,
+	inputChars: number,
+	sentChars: number,
+	truncated: boolean,
+	outcome: AiRunOutcome,
+};
+
+export type AiRunFailure = "unavailable" | "budgetExceeded" | "emptyInput" | "refused" | "transport" | "protocol" | "invalidOutput" | "rejected";
+
+export type AiRunOutcome = { kind: "succeeded"; label: string } | { kind: "failed"; failure: AiRunFailure };
 
 export type AiStatus = "off" | "ready" | "notSupported" | "notEnabled" | "notReady" | "unreachable" | "endpointInvalid" | 
 /**  A local model that has not passed the mail check yet. */
@@ -1294,6 +1311,8 @@ export type Preferences_Deserialize = {
 	performanceMetrics?: boolean,
 	/**  Debug builds only: live account and worker state. */
 	syncInspector?: boolean,
+	/**  Debug builds only: recent on-device model requests, without message text. */
+	aiInspector?: boolean,
 	/**  Remote message resources are independently controlled in the isolated frame. */
 	remoteImages?: boolean,
 	remoteStyles?: boolean,
@@ -1354,6 +1373,8 @@ export type Preferences_Serialize = {
 	performanceMetrics: boolean,
 	/**  Debug builds only: live account and worker state. */
 	syncInspector: boolean,
+	/**  Debug builds only: recent on-device model requests, without message text. */
+	aiInspector: boolean,
 	/**  Remote message resources are independently controlled in the isolated frame. */
 	remoteImages: boolean,
 	remoteStyles: boolean,

@@ -1,5 +1,6 @@
 use std::collections::VecDeque;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use crate::error::AiError;
 
@@ -7,6 +8,7 @@ const CAPACITY: usize = 50;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Run {
+    pub sequence: u32,
     pub task: &'static str,
     pub task_version: u32,
     pub started_at_ms: u64,
@@ -24,11 +26,15 @@ impl Run {
 }
 
 #[derive(Default)]
-pub(crate) struct Journal(Mutex<VecDeque<Run>>);
+pub(crate) struct Journal {
+    runs: Mutex<VecDeque<Run>>,
+    next_sequence: AtomicU32,
+}
 
 impl Journal {
-    pub(crate) fn record(&self, run: Run) {
-        if let Ok(mut runs) = self.0.lock() {
+    pub(crate) fn record(&self, mut run: Run) {
+        run.sequence = self.next_sequence.fetch_add(1, Ordering::Relaxed);
+        if let Ok(mut runs) = self.runs.lock() {
             if runs.len() == CAPACITY {
                 runs.pop_back();
             }
@@ -37,7 +43,7 @@ impl Journal {
     }
 
     pub(crate) fn recent(&self) -> Vec<Run> {
-        self.0
+        self.runs
             .lock()
             .map(|runs| runs.iter().cloned().collect())
             .unwrap_or_default()

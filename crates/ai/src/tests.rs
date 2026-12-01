@@ -402,5 +402,8 @@ async fn journal_keeps_only_the_newest_runs() {
         ai.run::<Read>("hello").await.unwrap();
     }
 
-    assert_eq!(ai.recent_runs().len(), 50);
+    let runs = ai.recent_runs();
+    assert_eq!(runs.len(), 50);
+    assert_eq!(runs[0].sequence, 59);
+    assert_eq!(runs[49].sequence, 10);
 }

@@ -48,6 +48,7 @@
     "allow-recipient-suggestions",
     "allow-thread-signals",
     "allow-ai-status",
+    "allow-ai-runs",
     "allow-analyze-thread",
     "allow-check-ai-model",
     "allow-thread-intent",
