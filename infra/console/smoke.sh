@@ -111,10 +111,12 @@ echo "ok: the console reaches the metrics store"
 start --force-recreate
 expect "account survives recreation" "$(sign_in "$CONSOLE_INITIAL_PASSWORD")" 200
 
+snapshot="/data/backup-smoke.sqlite"
 compose exec -T console bun -e \
-  'const { Database } = require("bun:sqlite"); new Database(process.env.CONSOLE_DB, { readonly: true }).run("VACUUM INTO ?", ["/data/backup.sqlite"])'
-docker cp "$(compose ps --quiet console):/data/backup.sqlite" "$scratch/console.sqlite"
-compose exec -T console rm /data/backup.sqlite
+  'const { Database } = require("bun:sqlite"); new Database(process.env.CONSOLE_DB, { readonly: true }).run("VACUUM INTO ?", [process.argv[1]])' \
+  "$snapshot"
+docker cp "$(compose ps --quiet console):$snapshot" "$scratch/console.sqlite"
+compose exec -T console rm -f "$snapshot"
 test -s "$scratch/console.sqlite"
 echo "ok: backup copied out of the container"
 
@@ -124,8 +126,9 @@ compose stop console
 docker run --rm --user root --volumes-from "$container" --volume "$scratch:/restore:ro" "$image" sh -c '
   install -d -m 700 -o bun -g bun /data/restore-smoke &&
     install -m 600 -o bun -g bun /restore/console.sqlite /data/restore-smoke/console.sqlite'
-docker run --rm --volumes-from "$container" "$image" bun -e \
-  'const { Database } = require("bun:sqlite"); const db = new Database("/data/restore-smoke/console.sqlite", { readwrite: true }); db.transaction(() => { db.run("DELETE FROM session"); db.run("DELETE FROM verification"); })()'
+restored=$(docker run --rm --volumes-from "$container" "$image" bun -e \
+  'const { Database } = require("bun:sqlite"); const db = new Database("/data/restore-smoke/console.sqlite", { readwrite: true }); db.transaction(() => { db.run("DELETE FROM session"); db.run("DELETE FROM verification"); })(); console.log(db.query("SELECT count(*) AS total FROM user").get().total)')
+expect "restored account count" "$restored" 1
 export CONSOLE_DB=/data/restore-smoke/console.sqlite
 start
 expect "restored account signs in" "$(sign_in "$CONSOLE_INITIAL_PASSWORD")" 200

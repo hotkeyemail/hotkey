@@ -103,7 +103,10 @@ loopback interface, and VictoriaMetrics publishes no port.
 3. Set `CONSOLE_SECRET` and `CONSOLE_INGEST_TOKEN` in the service's environment to two
    different values, each from `openssl rand -hex 32`. Deployment fails without them.
 4. Enable Isolated Deployments. VictoriaMetrics has no authentication of its own, so other
-   applications on the server must not reach it.
+   applications on the server must not reach it. After deploying, find the metrics
+   container's networks with `docker inspect` and list each one's members with
+   `docker network inspect`. Only this deployment's containers and Dokploy's Traefik may
+   appear.
 5. Add the ingest domain to the `ingest` service with container port `8427`, HTTPS and a
    Let's Encrypt certificate, then deploy. Never add a domain to `console` or `metrics`.
 6. On the server, create the first administrator. Find the console container with
@@ -152,9 +155,12 @@ operator-owned directory:
 ```sh
 umask 077
 backup_dir=$(mktemp -d /private/backups/console.XXXXXXXX) &&
-  docker exec <console> bun -e 'const { Database } = require("bun:sqlite"); new Database(process.env.CONSOLE_DB, { readonly: true }).run("VACUUM INTO ?", ["/data/backup.sqlite"])' &&
-  docker cp <console>:/data/backup.sqlite "$backup_dir/console.sqlite" &&
-  docker exec <console> rm /data/backup.sqlite
+  snapshot="/data/backup-${backup_dir##*.}.sqlite" &&
+  docker exec <console> bun -e 'const { Database } = require("bun:sqlite"); new Database(process.env.CONSOLE_DB, { readonly: true }).run("VACUUM INTO ?", [process.argv[1]])' "$snapshot" &&
+  docker cp "<console>:$snapshot" "$backup_dir/console.sqlite"
+result=$?
+docker exec <console> rm -f "$snapshot"
+test "$result" -eq 0 || echo "backup failed" >&2
 ```
 
 To restore, note the console image with `docker inspect --format '{{.Image}}' <console>`,
@@ -165,12 +171,14 @@ under `/data` that does not exist yet:
 docker run --rm --user root --volumes-from <console> -v "$backup_dir:/restore:ro" <image> sh -c '
   test ! -e /data/restore-1 &&
     install -d -m 700 -o bun -g bun /data/restore-1 &&
-    install -m 600 -o bun -g bun /restore/console.sqlite /data/restore-1/console.sqlite'
-docker run --rm --volumes-from <console> <image> bun -e 'const { Database } = require("bun:sqlite"); const db = new Database("/data/restore-1/console.sqlite", { readwrite: true }); db.transaction(() => { db.run("DELETE FROM session"); db.run("DELETE FROM verification"); })()'
+    install -m 600 -o bun -g bun /restore/console.sqlite /data/restore-1/console.sqlite' &&
+  docker run --rm --volumes-from <console> <image> bun -e 'const { Database } = require("bun:sqlite"); const db = new Database("/data/restore-1/console.sqlite", { readwrite: true }); db.transaction(() => { db.run("DELETE FROM session"); db.run("DELETE FROM verification"); })(); console.log("accounts restored:", db.query("SELECT count(*) AS total FROM user").get().total)'
 ```
 
-Set `CONSOLE_DB=/data/restore-1/console.sqlite` and redeploy. Keep the same
-`CONSOLE_SECRET`, and reconcile credentials as described under
+Continue only if the last line reports the number of accounts you expect. If either command
+fails, keep the current `CONSOLE_DB`: at the next start, the container creates an empty auth
+database at a path that has none. Then set `CONSOLE_DB=/data/restore-1/console.sqlite` and
+redeploy. Keep the same `CONSOLE_SECRET`, and reconcile credentials as described under
 [backup and restore](#backup-and-restore) before reopening access.
 
 ## Container checks
