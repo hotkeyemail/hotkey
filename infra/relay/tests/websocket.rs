@@ -92,7 +92,11 @@ fn publish(address: &str, fixture: &str) {
 
 fn start(client_id: Option<&str>) -> (Server, String) {
     let mut command = Command::new(env!("CARGO_BIN_EXE_hotkey-relay"));
-    command.arg("0").stdout(Stdio::piped());
+    command
+        .arg("0")
+        .env_remove("HOTKEY_RELAY_PUBSUB_SUBSCRIPTION")
+        .env_remove("HOTKEY_RELAY_PUBSUB_TOKEN_FILE")
+        .stdout(Stdio::piped());
     match client_id {
         Some(id) => command.env("HOTKEY_RELAY_GOOGLE_CLIENT_ID", id),
         None => command.env_remove("HOTKEY_RELAY_GOOGLE_CLIENT_ID"),
