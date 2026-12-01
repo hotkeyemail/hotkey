@@ -1341,6 +1341,21 @@
     gap: 10px;
     padding: 3px 0;
   }
+  .ai-inspector-run {
+    border-top: 1px solid var(--line);
+    padding: 12px 0;
+    font-size: 11px;
+  }
+  .ai-inspector-run-head {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .ai-inspector-run dl {
+    margin-top: 6px;
+    color: var(--muted-text);
+  }
+  .ai-inspector-run dd,
   .sync-inspector-account dd {
     color: var(--text);
     overflow-wrap: anywhere;
