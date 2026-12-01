@@ -56,12 +56,13 @@ describe("readIncident", () => {
       ],
       maintenance: [],
     };
-    const detail = await readIncident(database, monitors, declarations, 1);
+    const detail = await readIncident(database, monitors, declarations, 1, NOW);
     expect(detail?.incident).toMatchObject({ id: 1, monitorName: "Site" });
+    expect(detail?.generatedAt).toBe(new Date(NOW * 1000).toISOString());
     expect(detail?.reports.map((report) => report.id)).toEqual(["r"]);
   });
 
   test("an unknown id is not found", async () => {
-    expect(await readIncident(createTestDatabase(), monitors, empty, 99)).toBeNull();
+    expect(await readIncident(createTestDatabase(), monitors, empty, 99, NOW)).toBeNull();
   });
 });

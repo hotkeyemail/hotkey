@@ -80,6 +80,7 @@ export interface StatusSnapshot {
 }
 
 export interface IncidentDetail {
+  generatedAt: string;
   incident: IncidentSnapshot;
   reports: ReportSnapshot[];
 }

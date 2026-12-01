@@ -2,13 +2,14 @@ import { ArrowUpRightIcon, ClockIcon } from "@hotkey/ui/icons";
 import type { Theme } from "../../theme/theme";
 import { CONTAINER } from "./helpers/layout";
 import { ThemeToggle } from "./theme-toggle";
+import { TimestampTooltip } from "./timestamp-tooltip";
 
 const LINKS = [
   { label: "Hotkey", href: "https://hotkey.email" },
   { label: "GitHub", href: "https://github.com/hotkeyemail/hotkey" },
 ];
 
-export function Footer({ theme }: { theme: Theme | null }) {
+export function Footer({ theme, updatedAt }: { theme: Theme | null; updatedAt: string }) {
   return (
     <footer className="border-t border-border">
       <div
@@ -27,10 +28,10 @@ export function Footer({ theme }: { theme: Theme | null }) {
           ))}
         </nav>
         <div className="flex items-center gap-3">
-          <span className="inline-flex items-center gap-1.5">
+          <TimestampTooltip value={updatedAt} className="inline-flex items-center gap-1.5">
             <ClockIcon aria-hidden="true" className="size-4" />
             UTC
-          </span>
+          </TimestampTooltip>
           <ThemeToggle theme={theme} />
         </div>
       </div>

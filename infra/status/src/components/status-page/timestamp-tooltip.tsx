@@ -1,13 +1,24 @@
 import { Tooltip, TooltipContent, TooltipTrigger } from "@hotkey/ui";
+import type { ReactNode } from "react";
 import { formatInstant } from "./helpers/format";
 
 const relative = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
-const local = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "medium" });
-const utc = new Intl.DateTimeFormat("en", {
-  timeZone: "UTC",
-  dateStyle: "medium",
-  timeStyle: "medium",
-});
+const CLOCK_FORMAT: Intl.DateTimeFormatOptions = {
+  month: "short",
+  day: "2-digit",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23",
+};
+
+const local = new Intl.DateTimeFormat("en-US", CLOCK_FORMAT);
+const utc = new Intl.DateTimeFormat("en-US", { ...CLOCK_FORMAT, timeZone: "UTC" });
+
+function clockText(formatter: Intl.DateTimeFormat, value: string): string {
+  return formatter.format(new Date(value)).replace(/, (\d\d:)/, " $1");
+}
 
 function relativeTime(value: string): string {
   const seconds = Math.round((Date.parse(value) - Date.now()) / 1000);
@@ -20,30 +31,31 @@ function relativeTime(value: string): string {
     : relative.format(Math.round(minutes / 60), "hour");
 }
 
-export function TimestampTooltip({ value }: { value: string }) {
+export function TimestampTooltip({
+  value,
+  children,
+  className = "underline decoration-dotted underline-offset-4",
+}: {
+  value: string;
+  children?: ReactNode;
+  className?: string;
+}) {
   return (
     <Tooltip>
-      <TooltipTrigger
-        render={
-          <time
-            dateTime={value}
-            className="cursor-default underline decoration-dotted underline-offset-4"
-          />
-        }
-      >
-        {formatInstant(value)}
+      <TooltipTrigger render={<time dateTime={value} className={`cursor-default ${className}`} />}>
+        {children ?? formatInstant(value)}
       </TooltipTrigger>
       <TooltipContent
         arrow={false}
-        className="block min-w-72 border border-border bg-card p-3 text-sm text-card-foreground shadow-md"
+        className="block w-max min-w-72 max-w-none border border-border bg-card p-3 text-sm whitespace-nowrap text-card-foreground shadow-md"
       >
         <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1">
           <dt className="text-muted-foreground">
             {Intl.DateTimeFormat().resolvedOptions().timeZone}
           </dt>
-          <dd className="text-right tabular-nums">{local.format(new Date(value))}</dd>
+          <dd className="text-right tabular-nums">{clockText(local, value)}</dd>
           <dt className="text-muted-foreground">UTC</dt>
-          <dd className="text-right tabular-nums">{utc.format(new Date(value))}</dd>
+          <dd className="text-right tabular-nums">{clockText(utc, value)}</dd>
           <dt className="text-muted-foreground">Relative</dt>
           <dd className="text-right">{relativeTime(value)}</dd>
         </dl>

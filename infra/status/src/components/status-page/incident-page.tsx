@@ -9,9 +9,9 @@ import { stagger } from "./helpers/motion";
 import { PageShell } from "./page-shell";
 
 export function IncidentPage({ detail, theme }: { detail: IncidentDetail; theme: Theme | null }) {
-  const { incident, reports } = detail;
+  const { incident, reports, generatedAt } = detail;
   return (
-    <PageShell theme={theme}>
+    <PageShell theme={theme} updatedAt={generatedAt}>
       <Link
         to="/"
         className="enter inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"

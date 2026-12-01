@@ -5,7 +5,15 @@ import { Brand } from "./brand";
 import { Footer } from "./footer";
 import { CONTAINER } from "./helpers/layout";
 
-export function PageShell({ theme, children }: { theme: Theme | null; children: ReactNode }) {
+export function PageShell({
+  theme,
+  updatedAt,
+  children,
+}: {
+  theme: Theme | null;
+  updatedAt: string;
+  children: ReactNode;
+}) {
   return (
     <TooltipProvider>
       <div className="flex min-h-dvh flex-col">
@@ -15,7 +23,7 @@ export function PageShell({ theme, children }: { theme: Theme | null; children: 
           </div>
         </header>
         <main className={`${CONTAINER} flex-1 space-y-10 py-10`}>{children}</main>
-        <Footer theme={theme} />
+        <Footer theme={theme} updatedAt={updatedAt} />
       </div>
     </TooltipProvider>
   );

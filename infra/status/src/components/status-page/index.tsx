@@ -15,7 +15,7 @@ export function StatusPage({ snapshot, theme }: { snapshot: StatusSnapshot; them
   );
   const openReports = snapshot.reports.filter((report) => !report.resolved);
   return (
-    <PageShell theme={theme}>
+    <PageShell theme={theme} updatedAt={snapshot.lastCheckAt ?? snapshot.generatedAt}>
       {snapshot.stale ? (
         <Notice
           tone="warning"

@@ -94,6 +94,7 @@ export async function readIncident(
   monitors: readonly Monitor[],
   declarations: Declarations,
   id: number,
+  now: number,
 ): Promise<IncidentDetail | null> {
   const [row] = await database.all<IncidentSql>(
     "SELECT id, monitor_id, opened_at, closed_at FROM incidents WHERE id = ?",
@@ -104,6 +105,7 @@ export async function readIncident(
   }
   const names = new Map(monitors.map((monitor) => [monitor.id, monitor.name]));
   return {
+    generatedAt: new Date(now * 1000).toISOString(),
     incident: incidentSnapshot(incidentRow(row), names),
     reports: declarations.reports.filter((report) => report.incidentId === id).map(reportSnapshot),
   };

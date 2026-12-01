@@ -25,8 +25,9 @@ export function ResponseTime({ latency }: { latency: readonly LatencySummary[] }
           <ChevronDownIcon aria-hidden="true" className="chevron size-4" />
           Response time
         </span>
-        <span className="tabular-nums">
-          p50 {formatLatency(recent.p50Ms)} · p95 {formatLatency(recent.p95Ms)}
+        <span className="flex items-center gap-4 tabular-nums">
+          <Percentile kind="p50" value={recent.p50Ms} />
+          <Percentile kind="p95" value={recent.p95Ms} />
         </span>
       </CollapsibleTrigger>
       <CollapsibleContent>
@@ -34,8 +35,12 @@ export function ResponseTime({ latency }: { latency: readonly LatencySummary[] }
           <TableHeader>
             <TableRow>
               <TableHead>Period</TableHead>
-              <TableHead className="text-right">p50</TableHead>
-              <TableHead className="text-right">p95</TableHead>
+              <TableHead className="text-right">
+                <PercentileLabel kind="p50" />
+              </TableHead>
+              <TableHead className="text-right">
+                <PercentileLabel kind="p95" />
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -57,5 +62,31 @@ export function ResponseTime({ latency }: { latency: readonly LatencySummary[] }
         </p>
       </CollapsibleContent>
     </Collapsible>
+  );
+}
+
+const PERCENTILE_COLORS = { p50: "bg-info", p95: "bg-warning" } as const;
+
+function PercentileLabel({ kind }: { kind: keyof typeof PERCENTILE_COLORS }) {
+  return (
+    <span className="inline-flex items-center justify-end gap-1.5">
+      <span className={`size-2.5 ${PERCENTILE_COLORS[kind]}`} />
+      {kind}
+    </span>
+  );
+}
+
+function Percentile({
+  kind,
+  value,
+}: {
+  kind: keyof typeof PERCENTILE_COLORS;
+  value: number | null;
+}) {
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <PercentileLabel kind={kind} />
+      <span className="text-foreground">{formatLatency(value)}</span>
+    </span>
   );
 }

@@ -33,5 +33,5 @@ export async function loadSnapshot(): Promise<StatusSnapshot> {
 }
 
 export function loadIncident(id: number): Promise<IncidentDetail | null> {
-  return readIncident(database(), monitors, declarations, id);
+  return readIncident(database(), monitors, declarations, id, Math.floor(Date.now() / 1000));
 }
