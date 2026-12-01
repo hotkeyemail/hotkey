@@ -15,6 +15,7 @@ pub use accounts::{
     CredentialStore, CredentialStoreError, Credentials, GoogleProvider, IdentityProvider,
     KeychainCredentialStore, LifecycleConfig, LifecycleError, ProviderError, ProviderFuture,
     PushChannel, Secret, StatusHub, StatusSnapshot, UnavailableProvider,
+    relay_url_from_environment,
 };
 pub use appearance::{
     AccountAppearance, AccountColor, AccountIcon, AppearanceError, MAX_NAME_CHARS, ProviderKind,

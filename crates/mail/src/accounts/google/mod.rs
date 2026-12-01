@@ -51,6 +51,8 @@ const SCOPES: &str = "openid email https://mail.google.com/";
 
 const CLIENT_ID_VARIABLE: &str = "HOTKEY_GOOGLE_CLIENT_ID";
 const CLIENT_SECRET_VARIABLE: &str = "HOTKEY_GOOGLE_CLIENT_SECRET";
+const RELAY_TOPIC_VARIABLE: &str = "HOTKEY_RELAY_TOPIC";
+const RELAY_URL_VARIABLE: &str = "HOTKEY_RELAY_URL";
 
 /// A non-empty process environment variable, else the same name in the development
 /// `.env` file. An empty variable counts as unset so it cannot mask the file.
@@ -107,7 +109,13 @@ impl GoogleProvider {
     pub fn from_environment() -> Option<Self> {
         let client_id = setting(CLIENT_ID_VARIABLE)?;
         let client_secret = setting(CLIENT_SECRET_VARIABLE)?;
-        Some(Self::new(client_id, client_secret))
+        let provider = Self::new(client_id, client_secret);
+        Some(
+            match setting(RELAY_TOPIC_VARIABLE).and_then(|topic| WatchTopic::parse(&topic)) {
+                Some(topic) => provider.with_push_topic(topic),
+                None => provider,
+            },
+        )
     }
 
     /// Test constructor: plain-HTTP endpoints on a local fake server and a fake browser.
@@ -257,6 +265,10 @@ impl IdentityProvider for GoogleProvider {
             self.http.revoke(token).await
         })
     }
+}
+
+pub fn relay_url_from_environment() -> Option<String> {
+    setting(RELAY_URL_VARIABLE)
 }
 
 /// Whether the space-separated `scope` Google reports granting includes Gmail.

@@ -26,7 +26,7 @@ use std::fmt;
 pub use credentials::{CredentialStore, CredentialStoreError, Credentials, Secret};
 #[cfg(unix)]
 pub use development_store::DevelopmentCredentialStore;
-pub use google::GoogleProvider;
+pub use google::{GoogleProvider, relay_url_from_environment};
 pub use keychain::KeychainCredentialStore;
 pub use lifecycle::{AccountLifecycle, LifecycleConfig};
 pub use provider::{
