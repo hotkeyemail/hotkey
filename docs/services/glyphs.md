@@ -111,7 +111,10 @@ otherwise be treated as a suffix) and must not end in a reserved suffix (`.local
 A small embedded, sorted list of consumer mailbox and ISP domains (Gmail and
 Googlemail, Outlook, Hotmail and Live, Yahoo, iCloud and `me.com`, Proton, AOL, GMX and
 similar) answers `404` immediately. A message from `someone@gmail.com` must not show
-Google's logo as though Google sent it. The list is checked against the exact and the
+Google's logo as though Google sent it. The list also holds forwarding relays whose
+address domain is shared by every sender behind them, such as Apple's
+`privaterelay.appleid.com`, Firefox Relay, SimpleLogin (including `aleeas.com` and `slmail.me`) and addy.io (whose aliases sit under `addy.io`), so one logo never stands in
+for all of them. Only the relay's own subdomain is listed: `appleid.com` still resolves. The list is checked against the exact and the
 registrable domain, is documented and is easy to extend.
 
 ### Lookup key
@@ -225,8 +228,10 @@ at 256 px at most:
    cut out of it first. This applies only when the four corners share one opaque colour,
    the badge spans at least 88% of each side and its edge differs from that colour. A
    smaller shape on a background keeps the background.
-4. A badge, or a logo that covers at least 80% of its bounds with an edge that is at least
-   half solid, is a **full tile**. Everything outside its outline takes the colour of the
+4. A badge, or a logo that is about as wide as it is tall (within 25%), covers at least 80% of
+   its bounds and has an edge that is at least half solid, is a **full tile**. A narrower or
+   taller shape qualifies only when its whole outline is solid, so a tall mark that nearly fills
+   its box, such as an N, stays a mark. Everything outside its outline takes the colour of the
    outline nearest to it towards the centre, so flat colours and gradients reach the
    square's corners. Transparent holes inside it take the edge's average colour.
 5. Anything else is a **mark on transparency**, including rings and discs split into
