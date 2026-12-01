@@ -1,0 +1,178 @@
+use std::io;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use axum::Router;
+use axum::extract::ws::{Message, WebSocket};
+use axum::extract::{Path, State, WebSocketUpgrade};
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use hotkey_relay::{Changed, Mailbox, SessionId, Sessions};
+use tokio::net::TcpListener;
+use tokio::sync::{Semaphore, mpsc, watch};
+use tokio::time::{self, Instant};
+
+const MAX_SESSIONS: u32 = 64;
+const HEARTBEAT: Duration = Duration::from_secs(5);
+const WRITE_TIMEOUT: Duration = Duration::from_secs(2);
+
+struct Relay {
+    sessions: Mutex<Sessions>,
+    next_id: AtomicU64,
+    capacity: Arc<Semaphore>,
+    shutdown: watch::Receiver<bool>,
+}
+
+fn fixture(name: &str) -> Option<Mailbox> {
+    match name {
+        "alice" => Mailbox::parse("alice@example.test"),
+        "bob" => Mailbox::parse("bob@example.test"),
+        _ => None,
+    }
+}
+
+#[tokio::main]
+async fn main() -> io::Result<()> {
+    let port = std::env::args()
+        .nth(1)
+        .map(|value| value.parse::<u16>())
+        .transpose()
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?
+        .unwrap_or(8787);
+    let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).await?;
+    let (stop, shutdown) = watch::channel(false);
+    let capacity = Arc::new(Semaphore::new(MAX_SESSIONS as usize));
+    let relay = Arc::new(Relay {
+        sessions: Mutex::new(Sessions::default()),
+        next_id: AtomicU64::new(0),
+        capacity: capacity.clone(),
+        shutdown,
+    });
+    let app = Router::new()
+        .route("/sessions/{fixture}", get(connect))
+        .route("/hints/{fixture}", post(publish))
+        .with_state(relay);
+
+    println!("relay prototype listening on {}", listener.local_addr()?);
+    axum::serve(listener, app)
+        .with_graceful_shutdown(async move {
+            let _ = tokio::signal::ctrl_c().await;
+            stop.send_replace(true);
+        })
+        .await?;
+    let _ = capacity.acquire_many(MAX_SESSIONS).await;
+    Ok(())
+}
+
+async fn connect(
+    State(relay): State<Arc<Relay>>,
+    Path(name): Path<String>,
+    headers: HeaderMap,
+    upgrade: WebSocketUpgrade,
+) -> Response {
+    if headers.contains_key(header::ORIGIN) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let Some(mailbox) = fixture(&name) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let Ok(permit) = relay.capacity.clone().try_acquire_owned() else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    upgrade
+        .read_buffer_size(1024)
+        .max_frame_size(125)
+        .max_message_size(125)
+        .write_buffer_size(0)
+        .max_write_buffer_size(512)
+        .on_upgrade(move |socket| async move {
+            let _permit = permit;
+            serve_session(socket, relay, mailbox).await;
+        })
+}
+
+async fn publish(
+    State(relay): State<Arc<Relay>>,
+    Path(name): Path<String>,
+    headers: HeaderMap,
+) -> StatusCode {
+    if headers.contains_key(header::ORIGIN) {
+        return StatusCode::FORBIDDEN;
+    }
+    let Some(mailbox) = fixture(&name) else {
+        return StatusCode::NOT_FOUND;
+    };
+    relay
+        .sessions
+        .lock()
+        .expect("session lock poisoned")
+        .notify(&mailbox);
+    StatusCode::NO_CONTENT
+}
+
+async fn serve_session(mut socket: WebSocket, relay: Arc<Relay>, mailbox: Mailbox) {
+    let id = SessionId(relay.next_id.fetch_add(1, Ordering::Relaxed));
+    let (sender, receiver) = mpsc::channel(1);
+    relay
+        .sessions
+        .lock()
+        .expect("session lock poisoned")
+        .register(mailbox.clone(), id, sender);
+    let ready = time::timeout(WRITE_TIMEOUT, socket.send(Message::Text("ready".into()))).await;
+    if matches!(ready, Ok(Ok(()))) && deliver(&mut socket, receiver, relay.shutdown.clone()).await {
+        let _ = time::timeout(WRITE_TIMEOUT, socket.send(Message::Close(None))).await;
+    }
+    relay
+        .sessions
+        .lock()
+        .expect("session lock poisoned")
+        .remove(&mailbox, id);
+}
+
+async fn deliver(
+    socket: &mut WebSocket,
+    mut hints: mpsc::Receiver<Changed>,
+    mut shutdown: watch::Receiver<bool>,
+) -> bool {
+    let mut heartbeat = time::interval_at(Instant::now() + HEARTBEAT, HEARTBEAT);
+    heartbeat.set_missed_tick_behavior(time::MissedTickBehavior::Delay);
+    let mut awaiting_pong = false;
+
+    loop {
+        let outgoing = tokio::select! {
+            _ = shutdown.wait_for(|stopping| *stopping) => return true,
+            _ = heartbeat.tick() => {
+                if awaiting_pong {
+                    return true;
+                }
+                awaiting_pong = true;
+                Message::Ping("relay".into())
+            }
+            hint = hints.recv() => {
+                if hint.is_none() {
+                    return true;
+                }
+                Message::Text("changed".into())
+            }
+            incoming = socket.recv() => {
+                match incoming {
+                    Some(Ok(Message::Pong(payload))) if payload.as_ref() == b"relay" => {
+                        awaiting_pong = false;
+                    }
+                    Some(Ok(Message::Ping(_) | Message::Pong(_))) => {}
+                    Some(Ok(Message::Text(_) | Message::Binary(_))) => return true,
+                    _ => return false,
+                }
+                continue;
+            }
+        };
+        if !matches!(
+            time::timeout(WRITE_TIMEOUT, socket.send(outgoing)).await,
+            Ok(Ok(()))
+        ) {
+            return false;
+        }
+    }
+}

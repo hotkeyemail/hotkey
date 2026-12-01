@@ -3399,3 +3399,18 @@ white or other flat frame. Marks stay padded on a plain square tile, and so do r
 discs split into several colours, where extending the rim would distort the logo. See
 [Normalization](services/glyphs.md#normalization). The thresholds are tested on synthetic
 shapes, not on real logos.
+
+## Relay WebSocket prototype — 2026-12-01
+
+Approved for `infra/relay`: crates.io axum 0.8.9 (MIT, defaults off;
+`http1`, `tokio`, `ws`) and tokio 1.54.1 (MIT, defaults off;
+`rt-multi-thread`, `net`, `time`, `sync`, `macros`, `signal`), including
+ordinary transitive resolution. The lockfile adds tokio-tungstenite 0.29.0
+(MIT), tungstenite 0.29.0 and sha1 0.10.7 (both MIT OR Apache-2.0).
+
+Use the Axum WebSocket stack for maintained handshake and frame parsing. Raw
+Hyper would still need a separate WebSocket implementation. This adds compile
+and binary size and exposes a WebSocket parser to local clients. The prototype
+binds to loopback, uses fixed synthetic identities, and bounds sessions, frame
+sizes and pending hints. Setup needs only the repository toolchain. Verify with
+the relay TCP integration test and the workspace dependency advisory check.

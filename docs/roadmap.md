@@ -49,7 +49,7 @@ and speed targets separate from this completion.
   Unified roles/search are engine APIs, and the desktop searches every account from its
   merged views. Native HTML isolation, configurable remote loading, live recovery and
   daily-use acceptance remain open.
-- **Later:** permanent delete, the relay (`infra/relay` has in-memory routing only)
+- **Later:** permanent delete, the Gmail relay (`infra/relay` has a loopback WebSocket prototype)
   and Outlook. IMAP/SMTP is planned for the first release.
 
 ## Next desktop work — requested 2026-11-19
@@ -487,6 +487,8 @@ polling. Record remaining limitations before inviting testers.
 
 ### Gmail relay (build step 8)
 
+- [x] Loopback WebSocket prototype with synthetic ingress, bounded queues and
+  heartbeat expiry. See the [relay README](../infra/relay/README.md).
 - [ ] `infra/relay` in Rust: Pub/Sub pull, Google ID token client authentication,
   WebSocket hints with heartbeats, at-most-once delivery, no persistence and no
   logging of addresses or history IDs (dependencies need approval).
