@@ -7,6 +7,7 @@ use hotkey_ai::{
     Availability, Backend, BackendFailure, BoxFuture, Capabilities, GenerateRequest, RawOutput,
 };
 
+#[cfg(apple_native)]
 use crate::status;
 
 pub const DEFAULT_BUDGET: Duration = Duration::from_secs(2);

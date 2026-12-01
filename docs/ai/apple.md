@@ -65,7 +65,8 @@ AppleBackend::generate
   builds the stub whose availability is `Unavailable(NotSupported)`. A compile failure with
   the framework present is a build error, never a silent stub. The deployment target comes
   from `MACOSX_DEPLOYMENT_TARGET`, defaulting to 11.0.
-- The crate is selected per platform by the desktop layer later; nothing links it yet.
+- The desktop links this backend only on macOS. On Linux and Windows, Auto and Apple
+  report `NotSupported`, and the OpenAI-compatible backend remains available.
 
 ## Dependency proposal
 
