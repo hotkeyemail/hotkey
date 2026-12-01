@@ -222,7 +222,7 @@ pub struct ThreadIntentRequest {
 
 #[tauri::command]
 #[specta::specta]
-pub fn analyze_thread(
+pub async fn analyze_thread(
     request: ThreadIntentRequest,
     mail: tauri::State<'_, Arc<MailRuntime>>,
 ) -> Result<(), CommandError> {

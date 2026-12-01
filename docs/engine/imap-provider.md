@@ -45,7 +45,8 @@ outside the adapter. Credentials stay with desktop Rust and the OS credential st
 - **Connections.** Up to three per account: foreground (organize, send, drafts),
   background sync, and notifications. Servers that allow fewer lower the cap. Connection
   refusals back off and do not count as failures. Foreground work never waits behind
-  background fetches.
+  background fetches. The read-only slice opens one connection per request; the pool is
+  added with notifications and the request budget in a later slice.
 - **Moves and deletes.** `MOVE` when advertised, else `UID COPY`, `STORE \Deleted` and
   `UID EXPUNGE`. With neither `MOVE` nor `UIDPLUS`, moving and deleting report
   unsupported. A bare `EXPUNGE` is never issued.
