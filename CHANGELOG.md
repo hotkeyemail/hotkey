@@ -6,6 +6,11 @@ Pending PR notes live in `.changes/` until the approved version bump. Declare br
 `bun run release:bump -- --breaking`; Conventional Commit subjects alone are not
 authoritative.
 
+## 0.23.1
+
+- Fixed a crash when a conversation was analyzed by the on-device model.
+- Hotkey builds for Linux and Windows without the Apple Intelligence backend.
+
 ## 0.22.0
 
 - Solid circular and rounded-square sender logos now fill the whole square.
