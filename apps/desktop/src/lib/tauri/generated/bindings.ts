@@ -31,6 +31,7 @@ export const commands = {
 	needsAttention: (options?: InvokeOptions) => typedError<AccountAttention[], CommandError>(__TAURI_INVOKE("needs_attention", undefined, options)),
 	/**  Reads the local database only; it never contacts the provider. */
 	syncSnapshot: (accountId: number, options?: InvokeOptions) => typedError<SyncSnapshot, CommandError>(__TAURI_INVOKE("sync_snapshot", { accountId }, options)),
+	relayStatus: (options?: InvokeOptions) => __TAURI_INVOKE<RelaySnapshot>("relay_status", undefined, options),
 	/**  Counts of the account's stored mail, for the account details. Reads the local database only. */
 	accountStats: (accountId: number, options?: InvokeOptions) => typedError<AccountStats, CommandError>(__TAURI_INVOKE("account_stats", { accountId }, options)),
 	/**  Asks the account's worker to check for mail now instead of waiting. */
@@ -252,6 +253,7 @@ export const events = {
 	mailChanged: makeEvent<MailChanged, MailChanged>("mail-changed"),
 	notificationOpened: makeEvent<NotificationOpened, NotificationOpened>("notification-opened"),
 	quitRequested: makeEvent<QuitRequested, QuitRequested>("quit-requested"),
+	relayStatusChanged: makeEvent<RelayStatusChanged, RelayStatusChanged>("relay-status-changed"),
 	storageChanged: makeEvent<StorageChanged, StorageChanged>("storage-changed"),
 	updateRestartRequested: makeEvent<UpdateRestartRequested, UpdateRestartRequested>("update-restart-requested"),
 };
@@ -1302,6 +1304,11 @@ export type Preferences_Deserialize = {
 	 *  the sender and nothing else, so this is on by default but can be turned off.
 	 */
 	senderLogos?: boolean,
+	/**
+	 *  Receive Gmail change hints from the Hotkey relay when the build offers one. The
+	 *  relay operator can see which mailboxes receive mail and when, never its content.
+	 */
+	relayPush?: boolean,
 	/**  Opt-in generic incoming-mail alerts while the app is running. */
 	mailNotifications?: boolean,
 	/**
@@ -1362,6 +1369,11 @@ export type Preferences_Serialize = {
 	 *  the sender and nothing else, so this is on by default but can be turned off.
 	 */
 	senderLogos: boolean,
+	/**
+	 *  Receive Gmail change hints from the Hotkey relay when the build offers one. The
+	 *  relay operator can see which mailboxes receive mail and when, never its content.
+	 */
+	relayPush: boolean,
 	/**  Opt-in generic incoming-mail alerts while the app is running. */
 	mailNotifications: boolean,
 	/**
@@ -1414,6 +1426,22 @@ export type RecipientSuggestion_Serialize = {
 	name: string | null,
 	address: string,
 };
+
+export type RelayAccount = {
+	accountId: number,
+	state: RelayAccountState,
+};
+
+export type RelayAccountState = { kind: "connecting" } | { kind: "connected" } | { kind: "retrying" } | { kind: "unavailable" };
+
+export type RelayAvailability = { kind: "notConfigured" } | { kind: "off" } | { kind: "on" };
+
+export type RelaySnapshot = {
+	availability: RelayAvailability,
+	accounts: RelayAccount[],
+};
+
+export type RelayStatusChanged = null;
 
 export type Reminder = Reminder_Serialize | Reminder_Deserialize;
 

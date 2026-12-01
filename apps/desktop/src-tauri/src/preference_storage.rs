@@ -12,6 +12,7 @@ use serde::Serialize;
 use specta::Type;
 
 use crate::config_files::ConfigFileStatus;
+use crate::relay_channel::RelayChannel;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -95,6 +96,7 @@ pub async fn save_preferences(
     baseline: Preferences,
     store: tauri::State<'_, Arc<PreferencesStore>>,
     mail: tauri::State<'_, Arc<MailRuntime>>,
+    relay: tauri::State<'_, RelayChannel>,
 ) -> Result<(), PreferencesError> {
     let engine = mail.engine();
     blocking(store.inner(), move |store| {
@@ -102,6 +104,7 @@ pub async fn save_preferences(
     })
     .await?;
     apply_sync_settings(&store, engine).await;
+    apply_relay_setting(&store, &relay);
     crate::intelligence::apply(&store, engine)
         .await
         .map_err(|_| PreferencesError::Unavailable)?;
@@ -114,6 +117,12 @@ pub async fn apply_sync_settings(store: &PreferencesStore, engine: &Engine) {
     let _ = engine
         .update_sync_settings(sync_settings(&store.current()))
         .await;
+}
+
+/// Switches Gmail push on or off to match the saved setting. A build without a relay
+/// ignores it.
+pub fn apply_relay_setting(store: &PreferencesStore, relay: &RelayChannel) {
+    relay.set_enabled(store.current().relay_push);
 }
 
 /// Records which account the sidebar is filtered to (`None` is All Accounts), so the next

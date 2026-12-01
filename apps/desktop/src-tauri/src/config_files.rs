@@ -13,6 +13,7 @@ use specta::Type;
 
 use crate::{
     preference_storage::{self, PreferencesState, PreferencesStore},
+    relay_channel::RelayChannel,
     shortcuts::ShortcutsState,
 };
 
@@ -53,6 +54,7 @@ pub async fn reload_config(
     preferences: tauri::State<'_, Arc<PreferencesStore>>,
     shortcuts: tauri::State<'_, Arc<ShortcutStore>>,
     mail: tauri::State<'_, Arc<MailRuntime>>,
+    relay: tauri::State<'_, RelayChannel>,
 ) -> Result<ConfigReload, ConfigFileError> {
     let engine = mail.engine();
     let (preference_store, shortcut_store) = (
@@ -69,6 +71,7 @@ pub async fn reload_config(
     if preferences_changed {
         // A changed interval applies to the running workers without a restart.
         preference_storage::apply_sync_settings(&preferences, engine).await;
+        preference_storage::apply_relay_setting(&preferences, &relay);
     }
     // The reload is already in the stores, so it must reach the interface even when
     // the model could not be applied; the next reload applies it again.
@@ -123,6 +126,7 @@ pub async fn reset_config_file(
     preferences: tauri::State<'_, Arc<PreferencesStore>>,
     shortcuts: tauri::State<'_, Arc<ShortcutStore>>,
     mail: tauri::State<'_, Arc<MailRuntime>>,
+    relay: tauri::State<'_, RelayChannel>,
 ) -> Result<(), ConfigFileError> {
     let engine = mail.engine();
     let (preference_store, shortcut_store) = (
@@ -137,6 +141,7 @@ pub async fn reset_config_file(
     .map_err(|_| ConfigFileError::CommitUncertain)??;
     if file == ConfigFileKind::Settings {
         preference_storage::apply_sync_settings(&preferences, engine).await;
+        preference_storage::apply_relay_setting(&preferences, &relay);
         crate::intelligence::apply(&preferences, engine)
             .await
             .map_err(|_| ConfigFileError::WriteFailed)?;

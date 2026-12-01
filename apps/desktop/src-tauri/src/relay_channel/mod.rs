@@ -3,6 +3,7 @@ mod backoff;
 #[cfg(test)]
 mod fakes;
 mod ports;
+mod status;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -13,30 +14,64 @@ use std::{
 use hotkey_engine::{AccountId, account::Authentication};
 use hotkey_mail::{MailRuntime, StatusSnapshot};
 use hotkey_relay_client::RelayEndpoint;
+use serde::{Deserialize, Serialize};
+use specta::Type;
 use tauri::async_runtime::JoinHandle;
 use tokio::sync::watch;
 
+pub use self::status::RelaySnapshot;
 use self::{
     account::{AccountChannel, Timings},
     backoff::{Jitter, RandomJitter},
     ports::{Connector, Mailboxes, RelayConnector, RuntimeMailboxes},
+    status::{RelayAccountState, RelayAvailability, StatusBoard},
 };
 
 const HEARTBEAT_TIMEOUT: Duration = Duration::from_secs(20);
 
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+pub struct RelayStatusChanged;
+
+impl tauri_specta::Event for RelayStatusChanged {
+    const NAME: &'static str = "relay-status-changed";
+}
+
 pub struct RelayChannel {
+    board: Arc<StatusBoard>,
+    enabled: watch::Sender<bool>,
     supervisor: Mutex<Option<JoinHandle<()>>>,
 }
 
+fn availability(enabled: bool) -> RelayAvailability {
+    if enabled {
+        RelayAvailability::On
+    } else {
+        RelayAvailability::Off
+    }
+}
+
 impl RelayChannel {
-    pub fn from_environment(mail: &Arc<MailRuntime>) -> Option<Self> {
-        let endpoint = RelayEndpoint::parse(&hotkey_mail::relay_url_from_environment()?)?;
-        Some(Self::start(
-            mail.accounts().status().subscribe(),
-            Arc::new(RelayConnector::new(endpoint, HEARTBEAT_TIMEOUT)),
-            Arc::new(RuntimeMailboxes::new(Arc::clone(mail))),
-            Timings::DEFAULT,
-        ))
+    pub fn from_environment(mail: &Arc<MailRuntime>, enabled: bool) -> Self {
+        let endpoint =
+            hotkey_mail::relay_url_from_environment().and_then(|url| RelayEndpoint::parse(&url));
+        match endpoint {
+            Some(endpoint) => Self::start(
+                mail.accounts().status().subscribe(),
+                Arc::new(RelayConnector::new(endpoint, HEARTBEAT_TIMEOUT)),
+                Arc::new(RuntimeMailboxes::new(Arc::clone(mail))),
+                Timings::DEFAULT,
+                enabled,
+            ),
+            None => Self::unconfigured(),
+        }
+    }
+
+    fn unconfigured() -> Self {
+        Self {
+            board: StatusBoard::new(RelayAvailability::NotConfigured),
+            enabled: watch::channel(false).0,
+            supervisor: Mutex::new(None),
+        }
     }
 
     fn start(
@@ -44,17 +79,44 @@ impl RelayChannel {
         connector: Arc<dyn Connector>,
         mailboxes: Arc<dyn Mailboxes>,
         timings: Timings,
+        enabled: bool,
     ) -> Self {
-        let supervisor = tauri::async_runtime::spawn(supervise(
+        let board = StatusBoard::new(availability(enabled));
+        let (enabled, enabled_changes) = watch::channel(enabled);
+        let supervisor = tauri::async_runtime::spawn(supervise(Supervision {
             statuses,
+            enabled: enabled_changes,
             connector,
             mailboxes,
-            Arc::new(RandomJitter),
+            jitter: Arc::new(RandomJitter),
+            board: Arc::clone(&board),
             timings,
-        ));
+        }));
         Self {
+            board,
+            enabled,
             supervisor: Mutex::new(Some(supervisor)),
         }
+    }
+
+    pub fn set_enabled(&self, enabled: bool) {
+        if self.board.snapshot().availability == RelayAvailability::NotConfigured {
+            return;
+        }
+        self.board.set_availability(availability(enabled));
+        self.enabled.send_if_modified(|current| {
+            let changed = *current != enabled;
+            *current = enabled;
+            changed
+        });
+    }
+
+    pub fn snapshot(&self) -> RelaySnapshot {
+        self.board.snapshot()
+    }
+
+    pub fn subscribe(&self) -> watch::Receiver<RelaySnapshot> {
+        self.board.subscribe()
     }
 
     pub async fn shutdown(&self) {
@@ -70,11 +132,39 @@ impl RelayChannel {
     }
 }
 
-struct Running(BTreeMap<AccountId, JoinHandle<()>>);
+pub fn forward_relay_status(app: tauri::AppHandle, relay: &RelayChannel) {
+    use tauri_specta::Event;
+    let mut changes = relay.subscribe();
+    tauri::async_runtime::spawn(async move {
+        while changes.changed().await.is_ok() {
+            let _ = RelayStatusChanged.emit(&app);
+        }
+    });
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn relay_status(relay: tauri::State<'_, RelayChannel>) -> RelaySnapshot {
+    relay.snapshot()
+}
+
+struct Running {
+    tasks: BTreeMap<AccountId, Option<JoinHandle<()>>>,
+    board: Arc<StatusBoard>,
+}
+
+impl Running {
+    fn stop(&mut self, account: AccountId) {
+        if let Some(Some(task)) = self.tasks.remove(&account) {
+            task.abort();
+        }
+        self.board.remove_account(account);
+    }
+}
 
 impl Drop for Running {
     fn drop(&mut self) {
-        for task in self.0.values() {
+        for task in self.tasks.values().flatten() {
             task.abort();
         }
     }
@@ -101,41 +191,56 @@ fn plan(running: &BTreeSet<AccountId>, wanted: &BTreeSet<AccountId>) -> Plan {
     }
 }
 
-async fn supervise(
-    mut statuses: watch::Receiver<StatusSnapshot>,
+struct Supervision {
+    statuses: watch::Receiver<StatusSnapshot>,
+    enabled: watch::Receiver<bool>,
     connector: Arc<dyn Connector>,
     mailboxes: Arc<dyn Mailboxes>,
     jitter: Arc<dyn Jitter>,
+    board: Arc<StatusBoard>,
     timings: Timings,
-) {
-    let mut running = Running(BTreeMap::new());
+}
+
+async fn supervise(mut supervision: Supervision) {
+    let mut running = Running {
+        tasks: BTreeMap::new(),
+        board: Arc::clone(&supervision.board),
+    };
     loop {
-        let wanted = authenticated(&statuses.borrow_and_update());
-        let current: BTreeSet<AccountId> = running.0.keys().copied().collect();
+        let wanted = if *supervision.enabled.borrow_and_update() {
+            authenticated(&supervision.statuses.borrow_and_update())
+        } else {
+            BTreeSet::new()
+        };
+        let current: BTreeSet<AccountId> = running.tasks.keys().copied().collect();
         let Plan { start, stop } = plan(&current, &wanted);
         for account in stop {
-            if let Some(task) = running.0.remove(&account) {
-                task.abort();
-            }
+            running.stop(account);
         }
         for account in start {
-            let Some(channel) = mailboxes.push_channel(account) else {
+            let Some(channel) = supervision.mailboxes.push_channel(account) else {
+                supervision
+                    .board
+                    .set_account(account, RelayAccountState::Unavailable);
+                running.tasks.insert(account, None);
                 continue;
             };
             let task = AccountChannel {
                 account,
                 channel,
-                connector: Arc::clone(&connector),
-                mailboxes: Arc::clone(&mailboxes),
-                jitter: Arc::clone(&jitter),
-                timings,
+                connector: Arc::clone(&supervision.connector),
+                mailboxes: Arc::clone(&supervision.mailboxes),
+                jitter: Arc::clone(&supervision.jitter),
+                status: Arc::clone(&supervision.board),
+                timings: supervision.timings,
             };
             running
-                .0
-                .insert(account, tauri::async_runtime::spawn(task.run()));
+                .tasks
+                .insert(account, Some(tauri::async_runtime::spawn(task.run())));
         }
-        if statuses.changed().await.is_err() {
-            return;
+        tokio::select! {
+            changed = supervision.statuses.changed() => if changed.is_err() { return },
+            changed = supervision.enabled.changed() => if changed.is_err() { return },
         }
     }
 }
@@ -218,7 +323,7 @@ mod tests {
                 status(2, Authentication::ReconnectRequired),
             ],
         ));
-        let relay = RelayChannel::start(statuses, connector.clone(), mailboxes, QUICK);
+        let relay = RelayChannel::start(statuses, connector.clone(), mailboxes, QUICK, true);
 
         handle
             .events
@@ -243,7 +348,7 @@ mod tests {
         let (mailboxes, _syncs) = FakeMailboxes::new(None);
         let (_sender, statuses) =
             watch::channel(snapshot(1, vec![status(1, Authentication::Authenticated)]));
-        let relay = RelayChannel::start(statuses, connector.clone(), mailboxes, QUICK);
+        let relay = RelayChannel::start(statuses, connector.clone(), mailboxes, QUICK, true);
 
         tokio::time::sleep(Duration::from_millis(100)).await;
         assert_eq!(connector.connects.load(Ordering::SeqCst), 0);
@@ -258,10 +363,95 @@ mod tests {
         let (mailboxes, _syncs) = FakeMailboxes::new(Some(channel));
         let (_sender, statuses) =
             watch::channel(snapshot(1, vec![status(1, Authentication::Authenticated)]));
-        let relay = RelayChannel::start(statuses, connector, mailboxes, QUICK);
+        let relay = RelayChannel::start(statuses, connector, mailboxes, QUICK, true);
 
         within(&mut started).await;
         relay.shutdown().await;
         eventually(|| handle.dropped.load(Ordering::SeqCst)).await;
+    }
+
+    #[tokio::test]
+    async fn turning_the_relay_off_drops_sessions_and_on_again_reconnects() {
+        let (first, first_handle) = session();
+        let (second, second_handle) = session();
+        let (channel, _started) = FakeChannel::new(0, &[]);
+        let connector = FakeConnector::new(vec![Ok(first), Ok(second)]);
+        let (mailboxes, mut syncs) = FakeMailboxes::new(Some(channel));
+        let (_sender, statuses) =
+            watch::channel(snapshot(1, vec![status(1, Authentication::Authenticated)]));
+        let relay = RelayChannel::start(statuses, connector.clone(), mailboxes, QUICK, true);
+        first_handle
+            .events
+            .send(Ok(RelayEvent::Ready))
+            .expect("the session is open");
+        within(&mut syncs).await;
+        assert_eq!(relay.snapshot().availability, RelayAvailability::On);
+        assert_eq!(relay.snapshot().accounts.len(), 1);
+
+        relay.set_enabled(false);
+        eventually(|| first_handle.dropped.load(Ordering::SeqCst)).await;
+        assert_eq!(relay.snapshot().availability, RelayAvailability::Off);
+        assert!(relay.snapshot().accounts.is_empty());
+
+        relay.set_enabled(true);
+        second_handle
+            .events
+            .send(Ok(RelayEvent::Ready))
+            .expect("the session is open");
+        within(&mut syncs).await;
+        assert_eq!(connector.connects.load(Ordering::SeqCst), 2);
+        relay.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_relay_that_starts_off_connects_nothing_until_enabled() {
+        let (open, _handle) = session();
+        let (channel, _started) = FakeChannel::new(0, &[]);
+        let connector = FakeConnector::new(vec![Ok(open)]);
+        let (mailboxes, _syncs) = FakeMailboxes::new(Some(channel));
+        let (_sender, statuses) =
+            watch::channel(snapshot(1, vec![status(1, Authentication::Authenticated)]));
+        let relay = RelayChannel::start(statuses, connector.clone(), mailboxes, QUICK, false);
+
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(connector.connects.load(Ordering::SeqCst), 0);
+        assert_eq!(relay.snapshot().availability, RelayAvailability::Off);
+
+        relay.set_enabled(true);
+        eventually(|| connector.connects.load(Ordering::SeqCst) == 1).await;
+        relay.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn an_account_without_a_push_channel_is_reported_unavailable_until_it_leaves() {
+        let connector = FakeConnector::new(Vec::new());
+        let (mailboxes, _syncs) = FakeMailboxes::new(None);
+        let (sender, statuses) =
+            watch::channel(snapshot(1, vec![status(1, Authentication::Authenticated)]));
+        let relay = RelayChannel::start(statuses, connector, mailboxes, QUICK, true);
+
+        eventually(|| {
+            relay.snapshot().accounts.first().map(|entry| entry.state)
+                == Some(RelayAccountState::Unavailable)
+        })
+        .await;
+        sender
+            .send(snapshot(2, Vec::new()))
+            .expect("the supervisor is listening");
+        eventually(|| relay.snapshot().accounts.is_empty()).await;
+        relay.shutdown().await;
+    }
+
+    #[test]
+    fn a_build_without_a_relay_ignores_the_setting() {
+        let relay = RelayChannel::unconfigured();
+        relay.set_enabled(true);
+        assert_eq!(
+            relay.snapshot(),
+            RelaySnapshot {
+                availability: RelayAvailability::NotConfigured,
+                accounts: Vec::new(),
+            }
+        );
     }
 }

@@ -163,6 +163,9 @@ pub struct Preferences {
     /// Look up a sender's logo from the Glyphs service. The service learns the domain of
     /// the sender and nothing else, so this is on by default but can be turned off.
     pub sender_logos: bool,
+    /// Receive Gmail change hints from the Hotkey relay when the build offers one. The
+    /// relay operator can see which mailboxes receive mail and when, never its content.
+    pub relay_push: bool,
     /// Opt-in generic incoming-mail alerts while the app is running.
     pub mail_notifications: bool,
     /// Let an on-device model read the selected conversation's newest message to suggest
@@ -246,6 +249,10 @@ const KEYS: &[Entry] = &[
         kind: Kind::Value,
     },
     Entry {
+        key: "relayPush",
+        kind: Kind::Value,
+    },
+    Entry {
         key: "mailNotifications",
         kind: Kind::Value,
     },
@@ -308,6 +315,7 @@ impl Default for Preferences {
             remote_images: true,
             remote_styles: true,
             sender_logos: true,
+            relay_push: true,
             mail_notifications: false,
             ai_enabled: true,
             ai_backend: AiBackend::Auto,

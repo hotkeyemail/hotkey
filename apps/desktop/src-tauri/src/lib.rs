@@ -51,6 +51,7 @@ pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             account_management::unsent_work,
             attention::needs_attention,
             sync_control::sync_snapshot,
+            relay_channel::relay_status,
             sync_control::account_stats,
             sync_control::sync_account_now,
             sync_control::set_downloads_paused,
@@ -147,6 +148,7 @@ pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             storage_events::StorageChanged,
             update_restart::UpdateRestartRequested,
             quit_flush::QuitRequested,
+            relay_channel::RelayStatusChanged,
             desktop_integration::NotificationOpened
         ])
         .error_handling(tauri_specta::ErrorHandlingMode::Result)
@@ -361,9 +363,12 @@ pub fn run() -> Result<(), &'static str> {
                 std::sync::Arc::clone(&preferences),
                 std::sync::Arc::clone(&integration),
             );
-            if let Some(relay_channel) = relay_channel::RelayChannel::from_environment(&mail) {
-                app.manage(relay_channel);
-            }
+            let relay_channel = relay_channel::RelayChannel::from_environment(
+                &mail,
+                preferences.current().relay_push,
+            );
+            relay_channel::forward_relay_status(app.handle().clone(), &relay_channel);
+            app.manage(relay_channel);
             app.manage(integration);
             app.manage(notifications);
             app.manage(updater::Updates::start(

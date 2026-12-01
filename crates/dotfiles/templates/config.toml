@@ -18,6 +18,9 @@ remoteImages = true         # load remote images in messages
 remoteStyles = true         # load remote styles in messages
 senderLogos = true          # show a sender's logo; the domain (only) is sent to Hotkey's logo service
 
+# Gmail push through the Hotkey relay, when this build offers one
+relayPush = true            # the relay operator sees which mailboxes get mail and when, never its content; off means polling only
+
 # Notifications
 mailNotifications = false   # alerts naming the sender and subject of new mail while Hotkey is running
 

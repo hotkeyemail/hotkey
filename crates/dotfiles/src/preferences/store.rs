@@ -178,6 +178,11 @@ impl PreferencesStore {
                 &baseline.sender_logos,
             );
             apply(
+                &mut merged.relay_push,
+                &preferences.relay_push,
+                &baseline.relay_push,
+            );
+            apply(
                 &mut merged.mail_notifications,
                 &preferences.mail_notifications,
                 &baseline.mail_notifications,
@@ -439,6 +444,25 @@ mod tests {
             .expect("save");
         assert!(!open(&dir).current().sender_logos);
         assert!(config_text(&dir).contains("senderLogos = false"));
+    }
+
+    #[test]
+    fn relay_push_defaults_on_and_turning_it_off_survives_a_restart() {
+        let dir = TestDirectory::new();
+        let store = open(&dir);
+        store.create_missing();
+        assert!(store.current().relay_push);
+        store
+            .replace(
+                Preferences {
+                    relay_push: false,
+                    ..Preferences::default()
+                },
+                &Preferences::default(),
+            )
+            .expect("save");
+        assert!(!open(&dir).current().relay_push);
+        assert!(config_text(&dir).contains("relayPush = false"));
     }
 
     #[test]
