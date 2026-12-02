@@ -10,6 +10,7 @@ export const Route = createRootRoute({
       { title: "Hotkey" },
       { name: "description", content: "The email client for what's next." },
     ],
+    links: [{ rel: "icon", type: "image/png", href: "/icon.png" }],
   }),
   component: Root,
 });
