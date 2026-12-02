@@ -42,37 +42,3 @@ body {
     animation-delay: var(--delay, 0ms);
   }
 }
-
-@keyframes www-blink {
-  50% {
-    opacity: 0;
-  }
-}
-
-@keyframes www-type {
-  from {
-    clip-path: inset(0 100% 0 0);
-  }
-  to {
-    clip-path: inset(0 0 0 0);
-  }
-}
-
-.scanlines {
-  background: repeating-linear-gradient(
-    to bottom,
-    transparent 0 2px,
-    color-mix(in oklch, var(--foreground) 3%, transparent) 2px 3px
-  );
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .cursor {
-    animation: www-blink 1s steps(1) infinite;
-  }
-
-  .type {
-    animation: www-type 1200ms steps(32, end) both;
-    animation-delay: var(--delay, 0ms);
-  }
-}

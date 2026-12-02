@@ -1,9 +1,10 @@
 import { buttonVariants } from "@hotkey/ui";
 import type { ReactNode } from "react";
 
-export const terminalLinkClassName = `${buttonVariants({ variant: "ghost-translucent" })} group w-fit gap-1 font-mono text-sm! hover:bg-transparent! hover:text-success-foreground!`;
+export const terminalLinkClassName = `${buttonVariants({ variant: "ghost-translucent" })} group w-fit gap-1.5 font-mono text-sm! hover:bg-transparent!`;
 
-const bracketClassName = "invisible group-hover:visible group-focus-visible:visible";
+const bracketClassName =
+  "invisible text-xl leading-none group-hover:visible group-focus-visible:visible";
 
 export function TerminalLabel({ children }: { children: ReactNode }) {
   return (
