@@ -3,6 +3,12 @@
 
 @source "../../../packages/ui/src";
 
+body {
+  overflow: auto;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
 @keyframes www-ascii-reveal {
   from {
     opacity: 0;
