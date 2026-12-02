@@ -66,7 +66,11 @@ target:
    production version id.
 2. `bun x wrangler rollback <version-id>`. Cloudflare refuses a rollback that would restore an older
    secret unless forced.
-3. Set `WEBHOOK_URL` and `WEBHOOK_SECRET` again with `bun x wrangler secret put`, because a version
-   keeps the secrets it was uploaded with and a receiver would reject an old signature.
+3. A version keeps the secrets it was uploaded with, and `wrangler secret put` is refused while the
+   faulty version is still the latest upload. Set the current values with
+   `bun x wrangler versions secret put WEBHOOK_URL` and the same for `WEBHOOK_SECRET`, which build
+   a new version from the rolled-back one. Check with `bun x wrangler versions list` that the new
+   version is based on the known-good code, then `bun x wrangler versions deploy` it. Never deploy
+   the faulty version.
 
 Migrations are forward-only, so ship a new migration to undo a schema change.
