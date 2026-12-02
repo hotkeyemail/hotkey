@@ -2,8 +2,23 @@ import { describe, expect, test } from "bun:test";
 import { createProbe, type ProbeDependencies, type TcpSocket } from "./probe";
 import type { HttpMonitor, TcpMonitor } from "./types";
 
-const http: HttpMonitor = { kind: "http", id: "a", name: "A", group: "G", url: "https://a.test" };
-const tcp: TcpMonitor = { kind: "tcp", id: "b", name: "B", group: "G", host: "b.test", port: 5432 };
+const http: HttpMonitor = {
+  kind: "http",
+  icon: "globe",
+  id: "a",
+  name: "A",
+  group: "G",
+  url: "https://a.test",
+};
+const tcp: TcpMonitor = {
+  kind: "tcp",
+  icon: "globe",
+  id: "b",
+  name: "B",
+  group: "G",
+  host: "b.test",
+  port: 5432,
+};
 
 function dependencies(overrides: Partial<ProbeDependencies>): ProbeDependencies {
   let tick = 0;

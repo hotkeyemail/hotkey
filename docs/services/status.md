@@ -1,6 +1,6 @@
 # Status page design
 
-Status: the [scaffold](../../infra/status/README.md), D1 schema, checker and cron handlers exist. The page, webhook and deployment do not. The
+Status: the [scaffold](../../infra/status/README.md), D1 schema, checker, page and `/api/status` exist. The webhook and deployment do not. The
 [decision record](../decisions.md#public-status-page--2026-12-01) and the
 [dependency record](../archive/dependency-records.md#status-page-proposal--2026-12-01) hold the approvals.
 
@@ -75,16 +75,23 @@ are logged in D1.
 ## Read path
 
 The loader reads rollups and builds 90 daily buckets per monitor: an up, degraded and down split,
-a card value and the day's events. `/api/status` returns the same shape with ISO-string dates;
+a card value and the day's events, plus the latency windows. Window percentiles are the hourly
+percentiles averaged and weighted by the number of checks, so they are approximate. `/api/status` returns the same shape with ISO-string dates;
 the page parses them. There is no client polling and no timer. A stale-data notice shows when the
 last successful cron run is more than 5 minutes old, so a dead checker is visible. The notice is
 evaluated when the page loads, so a page left open keeps showing its last status until the visitor
 reloads or navigates. v1 accepts that limit rather than adding a client timer.
 
-Routes are `/` and `/incidents/$id`. The page has a status banner, monitors in collapsible groups
-each with a 90-day bar and an uptime figure, a latency chart from `metric-chart`, active and past
+Routes are `/` and `/incidents/$id`, where the id is the numeric id of an automatic incident.
+Manual reports in `declarations.config.ts` are shown on `/` while unresolved, and appear on an
+incident's page when they name its `incidentId`. The page has a status banner, monitors in collapsible groups
+each with a 90-day bar and an uptime figure, a response-time list (p50 and p95 for the last 24 hours, 7, 30 and 90 days), active and past
 incidents, and upcoming maintenance. It follows the light, dark and auto themes. Dates use
-`Intl.DateTimeFormat` in UTC, with local time on hover.
+`Intl.DateTimeFormat` and are shown in UTC. A tooltip on the last-check time also shows the viewer's
+local time and a relative time; it renders only when open, so the server output never differs from
+the client. Hovering a day shows minutes in error, degraded and normal plus any downtime ranges.
+The footer links to the website and GitHub and has a light and dark toggle that stores a cookie
+through a server function, so the theme is applied on the server and no effect is needed.
 
 Left out of v1: the monthly calendar, subscribe feeds, badges, locale switching and multiple
 timezones.
@@ -114,7 +121,7 @@ development.
 1. Decision, this design and the dependency approval. Done.
 2. `infra/status` scaffold on Workers, with D1 migrations. Done.
 3. Checker, state machine and rollups, with tests. Done.
-4. Page and `/api/status`.
+4. Page and `/api/status`. Done.
 5. Webhook, workflow and runbook.
 
 ## Open

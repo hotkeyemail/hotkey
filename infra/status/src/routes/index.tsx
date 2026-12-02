@@ -1,13 +1,18 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { createServerFn } from "@tanstack/react-start";
+import { StatusPage } from "../components/status-page";
 
-export const Route = createFileRoute("/")({
-  component: StatusHome,
+const getSnapshot = createServerFn({ method: "GET" }).handler(async () => {
+  const { loadSnapshot } = await import("../status/snapshot.server");
+  return loadSnapshot();
 });
 
-function StatusHome() {
-  return (
-    <main className="mx-auto max-w-3xl p-6">
-      <h1 className="text-lg font-medium">Hotkey Status</h1>
-    </main>
-  );
+export const Route = createFileRoute("/")({
+  loader: () => getSnapshot(),
+  component: Home,
+});
+
+function Home() {
+  const theme = Route.useRouteContext().theme;
+  return <StatusPage snapshot={Route.useLoaderData()} theme={theme} />;
 }

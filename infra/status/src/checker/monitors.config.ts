@@ -4,6 +4,7 @@ export const monitors = validateMonitors([
   {
     kind: "http",
     id: "website",
+    icon: "globe",
     name: "Website",
     group: "Hotkey",
     url: "https://hotkey.email",
@@ -12,6 +13,7 @@ export const monitors = validateMonitors([
   {
     kind: "http",
     id: "updates",
+    icon: "refresh",
     name: "Updates",
     group: "Hotkey",
     url: "https://updates.hotkey.email/healthz",
@@ -20,6 +22,7 @@ export const monitors = validateMonitors([
   {
     kind: "http",
     id: "glyphs",
+    icon: "profile",
     name: "Sender icons",
     group: "Hotkey",
     url: "https://glyphs.hotkey.email/healthz",

@@ -5,8 +5,11 @@ export interface ProbeResult {
   latencyMs: number | null;
 }
 
+export type MonitorIcon = "globe" | "refresh" | "profile";
+
 interface MonitorBase {
   id: string;
+  icon: MonitorIcon;
   name: string;
   group: string;
   deployed?: boolean;

@@ -21,6 +21,9 @@ locally, with the dev server up:
 curl "127.0.0.1:3100/cdn-cgi/handler/scheduled?cron=*+*+*+*+*"
 ```
 
+The page and `/api/status` read one snapshot from D1, cached for 30 seconds with the Cache API.
+Reports and maintenance windows are declared in `src/status/declarations.config.ts`.
+
 `wrangler.jsonc` carries a placeholder `database_id`; local runs ignore it. The compatibility
 date cannot be newer than the bundled `workerd` supports, so raise it only with `wrangler`.
 `@cloudflare/vite-plugin` installs its own `wrangler` and `workerd`, so a second pair sits in
