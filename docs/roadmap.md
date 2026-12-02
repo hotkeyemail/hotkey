@@ -638,6 +638,7 @@ Observability:
   shared by Hotkey services, off the Glyphs server, was recommended.
 - [ ] Alerts cover downtime, error rate, latency, resource pressure and restarts, including
   an uptime check from outside the VPS. Not started; it follows the storage choice. The
+  [status page](services/status.md) is designed to provide the outside check. The
   [metrics have gaps](services/glyphs-metrics.md#what-these-metrics-cannot-show) that
   limit some of these alerts.
 

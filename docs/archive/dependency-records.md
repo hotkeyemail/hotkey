@@ -1641,3 +1641,39 @@ uses the shared chart color tokens. The dependency graph includes Redux
 Toolkit and D3 modules through victory-vendor, so upgrades require lockfile
 and bundle review. The previous CSS bars avoided this runtime cost. Verify
 with a frozen install, type checks, and the console production build.
+
+## Status page proposal — 2026-12-01
+
+**Approved by the user on 2026-12-01.** For `infra/status`, the public status page described in the
+[status design](../services/status.md). Scope is that package and its Cloudflare deployment.
+Pins are the registry versions on this date.
+
+| Dependency | Pin | Source and license | Purpose |
+| --- | --- | --- | --- |
+| `@tanstack/react-start` | `1.170.0` | npm, MIT | Already approved for the console; this extends its scope to `infra/status` |
+| `wrangler` | `4.169.1` | npm, MIT OR Apache-2.0 | Local Workers and D1 emulation, migrations and `wrangler deploy` |
+| `@cloudflare/vite-plugin` | `1.70.2` | npm, MIT | Builds the TanStack Start app for Workers; peers `vite` `^8` and `wrangler` `^4.168.0`, which these pins satisfy |
+| `@cloudflare/workers-types` | `5.20261129.1` | npm, MIT OR Apache-2.0 | Types for Workers, D1 and the Cache API; peer of `wrangler` |
+
+Vite 8.3.8 and Tailwind 4 are already pinned by the console. `wrangler` and the plugin bring
+`workerd` (a native binary) and Miniflare as transitive dependencies. `wrangler` 4.170.0 was
+published today; 4.169.1 is two days old and meets the plugin's peer range.
+
+- **Services.** Cloudflare Workers with a cron trigger, D1, and the Workers Cache API. These
+  are hosted and closed source; the [decision](../decisions.md#public-status-page--2026-12-01)
+  records the exception. The free plan's limits on cron invocations, D1 rows and Worker CPU
+  time are not yet checked against a one-minute cadence and must be before the first deploy.
+- **Setup and runtime.** `wrangler dev` runs the Worker and a local D1 with no account. A
+  deployment needs a Cloudflare account, a D1 database and an API token held as a CI secret.
+- **Risks.** Cloudflare tooling releases almost daily, and `workerd` is a native download
+  whose lifecycle scripts and licenses must be inspected in the resolved lockfile at scaffold
+  time. TanStack Start on Workers is unproven in this repository and is the first scaffold task.
+  Vendor lock-in is limited to the storage adapter and the entry point.
+- **Alternatives.** A VPS-hosted page would go down with the host it watches. UptimeFlare as a
+  fork brings KV-only storage and its own frontend. Vitest with `@cloudflare/vitest-pool-workers`
+  adds a runner and a second test setup beside `bun test`. A hosted status service gives up
+  control and `@hotkey/ui`.
+- **Not proposed.** Any OpenStatus registry code, Radix, `lucide-react` or `date-fns`.
+- **Verification.** A frozen install, type checks, the production build and a local
+  `wrangler dev` run at scaffold time, plus review of the lockfile, licenses, lifecycle scripts
+  and advisories.
