@@ -13,6 +13,14 @@ bun run --cwd infra/status test
 bun run --cwd infra/status build
 ```
 
+`src/worker.ts` is the Worker entry: it serves the app and runs two crons, a check every minute
+and a prune at 03:00 UTC. Monitors are declared in `src/checker/monitors.config.ts`. To run a check
+locally, with the dev server up:
+
+```sh
+curl "127.0.0.1:3100/cdn-cgi/handler/scheduled?cron=*+*+*+*+*"
+```
+
 `wrangler.jsonc` carries a placeholder `database_id`; local runs ignore it. The compatibility
 date cannot be newer than the bundled `workerd` supports, so raise it only with `wrangler`.
 `@cloudflare/vite-plugin` installs its own `wrangler` and `workerd`, so a second pair sits in

@@ -12,5 +12,5 @@
     "types": ["vite/client", "@cloudflare/workers-types"]
   },
   "include": ["src/**/*.ts", "src/**/*.tsx", "migrations/**/*.ts"],
-  "exclude": ["src/**/*.test.ts", "src/**/*.test.tsx"]
+  "exclude": ["src/**/*.test.ts", "src/**/*.test.tsx", "src/**/*.test-support.ts"]
 }

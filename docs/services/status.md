@@ -1,6 +1,6 @@
 # Status page design
 
-Status: the [scaffold](../../infra/status/README.md) and D1 schema exist. The checker, page and deployment do not. The
+Status: the [scaffold](../../infra/status/README.md), D1 schema, checker and cron handlers exist. The page, webhook and deployment do not. The
 [decision record](../decisions.md#public-status-page--2026-12-01) and the
 [dependency record](../archive/dependency-records.md#status-page-proposal--2026-12-01) hold the approvals.
 
@@ -113,7 +113,7 @@ development.
 
 1. Decision, this design and the dependency approval. Done.
 2. `infra/status` scaffold on Workers, with D1 migrations. Done.
-3. Checker, state machine and rollups, with tests.
+3. Checker, state machine and rollups, with tests. Done.
 4. Page and `/api/status`.
 5. Webhook, workflow and runbook.
 
