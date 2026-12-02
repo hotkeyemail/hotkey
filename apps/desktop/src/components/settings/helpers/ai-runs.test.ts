@@ -30,17 +30,15 @@ describe("ai runs", () => {
     );
   });
 
-  it("colors an answer by its label and any failure as danger", () => {
-    expect(aiRunTone(run())).toBe("info");
-    expect(aiRunTone(run({ outcome: { kind: "succeeded", label: "none" } }))).toBe("muted");
-    expect(aiRunTone(run({ outcome: { kind: "succeeded", label: "unheard_of" } }))).toBe("muted");
+  it("colors only failures", () => {
+    expect(aiRunTone(run())).toBe("muted");
     expect(aiRunTone(run({ outcome: { kind: "failed", failure: "transport" } }))).toBe("danger");
   });
 
-  it("grades latency", () => {
-    expect([latencyTone(200), latencyTone(1_500), latencyTone(4_000)]).toEqual([
-      "success",
-      "warning",
+  it("flags only slow requests", () => {
+    expect([latencyTone(200), latencyTone(2_999), latencyTone(3_000)]).toEqual([
+      "muted",
+      "muted",
       "danger",
     ]);
   });

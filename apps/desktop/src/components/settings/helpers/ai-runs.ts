@@ -1,6 +1,6 @@
 import type { AiRun, AiRunFailure } from "../../../lib/tauri/generated/bindings";
 
-export type Tone = "muted" | "info" | "warning" | "success" | "accent" | "danger";
+export type Tone = "muted" | "danger";
 
 const FAILURE_LABELS: Record<AiRunFailure, string> = {
   unavailable: "Model unavailable",
@@ -13,16 +13,7 @@ const FAILURE_LABELS: Record<AiRunFailure, string> = {
   rejected: "Reply failed verification",
 };
 
-const LABEL_TONES: Record<string, Tone> = {
-  none: "muted",
-  open_link: "info",
-  remind_to_reply: "warning",
-  forward: "success",
-  copy_code: "accent",
-};
-
 const SLOW_MS = 3_000;
-const STEADY_MS = 1_000;
 
 export function describeAiRunOutcome(run: AiRun): string {
   return run.outcome.kind === "succeeded"
@@ -31,14 +22,11 @@ export function describeAiRunOutcome(run: AiRun): string {
 }
 
 export function aiRunTone(run: AiRun): Tone {
-  return run.outcome.kind === "succeeded" ? (LABEL_TONES[run.outcome.label] ?? "muted") : "danger";
+  return run.outcome.kind === "succeeded" ? "muted" : "danger";
 }
 
 export function latencyTone(durationMs: number): Tone {
-  if (durationMs >= SLOW_MS) {
-    return "danger";
-  }
-  return durationMs >= STEADY_MS ? "warning" : "success";
+  return durationMs >= SLOW_MS ? "danger" : "muted";
 }
 
 export function describeAiRunInput(run: AiRun): string {

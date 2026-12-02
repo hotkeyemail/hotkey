@@ -15,10 +15,6 @@ import { useExportAiRuns } from "./hooks/use-export-ai-runs";
 
 const TONE_COLORS: Record<Tone, string> = {
   muted: "var(--muted-text)",
-  info: "var(--info)",
-  warning: "var(--warning)",
-  success: "var(--success)",
-  accent: "var(--color-violet-500, #8b5cf6)",
   danger: "var(--destructive)",
 };
 
@@ -30,7 +26,7 @@ function Stat({ label, value, tone }: { label: string; value: string; tone: Tone
   return (
     <div className="ai-inspector-stat" style={toned(tone)}>
       <dt>{label}</dt>
-      <dd>{value}</dd>
+      <dd key={value}>{value}</dd>
     </div>
   );
 }
@@ -63,7 +59,7 @@ function RunRow({ run, slowestMs }: { run: AiRun; slowestMs: number }) {
   const speed = latencyTone(run.durationMs);
   const share = slowestMs > 0 ? Math.max(4, (run.durationMs / slowestMs) * 100) : 0;
   return (
-    <details className="ai-inspector-run" style={toned(tone)}>
+    <details className="ai-inspector-run" data-tone={tone} style={toned(tone)}>
       <summary>
         <time dateTime={new Date(run.startedAtSecs * 1000).toISOString()}>
           {new Date(run.startedAtSecs * 1000).toLocaleTimeString()}
@@ -116,11 +112,11 @@ export function AiInspector() {
           </p>
         )}
         <dl className="ai-inspector-stats">
-          <Stat label="Requests" value={String(stats.total)} tone="info" />
+          <Stat label="Requests" value={String(stats.total)} tone="muted" />
           <Stat
             label="Failed"
             value={String(stats.failed)}
-            tone={stats.failed > 0 ? "danger" : "success"}
+            tone={stats.failed > 0 ? "danger" : "muted"}
           />
           <Stat label="Median" value={`${stats.medianMs} ms`} tone={latencyTone(stats.medianMs)} />
           <Stat
