@@ -62,6 +62,7 @@ export function getRouter() {
     routeTree,
     defaultNotFoundComponent: NotFound,
     defaultErrorComponent: RouteError,
+    scrollRestoration: true,
     scrollToTopSelectors: ["#site-scroll"],
   });
 }
