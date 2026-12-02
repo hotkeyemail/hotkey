@@ -165,6 +165,36 @@ describe("handleScheduled notifications", () => {
   });
 });
 
+describe("handleScheduled with a failing monitor", () => {
+  test("still notifies the changes of the monitors that were recorded", async () => {
+    const database = createTestDatabase();
+    let failOther = false;
+    const flaky: SqlDatabase = {
+      all: (sql, params) => database.all(sql, params),
+      run: (sql, params) =>
+        failOther && sql.startsWith("INSERT INTO results") && params[0] === "other"
+          ? Promise.reject(new Error("storage unavailable"))
+          : database.run(sql, params),
+    };
+    const { store, now } = harness([site, other], scripted({}), flaky);
+    const seen: string[] = [];
+    const dependencies = {
+      monitors: [site, other],
+      probe: scripted({ site: ["up", "down"] }),
+      store,
+      now,
+      location: "test",
+      notify: async (changes: readonly { monitorId: string; to: string }[]) => {
+        seen.push(...changes.map((change) => `${change.monitorId}:${change.to}`));
+      },
+    };
+    await handleScheduled(CHECK_CRON, dependencies);
+    failOther = true;
+    await expect(handleScheduled(CHECK_CRON, dependencies)).rejects.toBeInstanceOf(AggregateError);
+    expect(seen).toEqual(["site:degraded"]);
+  });
+});
+
 describe("handleScheduled", () => {
   test("the check cron runs checks and the prune cron prunes old data", async () => {
     const { store, database, now } = harness([site], scripted({}));

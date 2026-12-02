@@ -1,4 +1,4 @@
-import { runChecks } from "./run-checks";
+import { PartialRunError, type RecordedChange, runChecks } from "./run-checks";
 import type { StatusStore } from "./store";
 import type { Clock, Monitor, Probe } from "./types";
 import type { ChangeNotifier } from "./webhook";
@@ -25,6 +25,14 @@ export async function handleScheduled(
     await dependencies.store.markCompleted("prune", at);
     return;
   }
-  const changes = await runChecks(dependencies);
+  let changes: RecordedChange[];
+  try {
+    changes = await runChecks(dependencies);
+  } catch (error) {
+    if (error instanceof PartialRunError) {
+      await dependencies.notify?.(error.changes).catch(() => undefined);
+    }
+    throw error;
+  }
   await dependencies.notify?.(changes).catch(() => undefined);
 }
