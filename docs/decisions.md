@@ -3447,7 +3447,7 @@ TanStack Start and `@hotkey/ui` and deployed on Cloudflare Workers. See the
 - **Storage.** D1: 7 days of raw results, 90 days of hourly rollups, incidents kept.
 - **Configuration.** Monitors, reports and maintenance live in a typed file in the repo. No
   admin UI.
-- **Visibility.** The updater, the website and Glyphs. The console is never shown, and target
+- **Visibility.** The updater, Glyphs and the relay. The console is never shown, and target
   URLs stay private.
 - **Notifications.** One signed webhook on state changes.
 - **Deployment.** Preview deploys by workflow. Production deploy, DNS and credentials stay with

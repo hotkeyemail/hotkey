@@ -10,7 +10,7 @@ A public status page for Hotkey's own services at `status.hotkey.email`, in `inf
 runs on Cloudflare Workers so that it stays up when the VPS it watches is down. It closes the
 "uptime check from outside the VPS" item in the [roadmap](../roadmap.md).
 
-It shows the updater, the website and Glyphs, which is marked not yet deployed until it is live.
+It shows the updater, Glyphs and the relay, each probed at its public `/healthz`.
 The [console](console.md) is internal and never appears. The page shows display names and groups
 only; target URLs and hostnames stay in server configuration.
 
