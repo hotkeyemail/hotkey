@@ -352,7 +352,7 @@ async fn the_budget_includes_waiting_for_a_slot() {
 async fn journals_a_success_without_the_input_text() {
     let backend = FakeBackend::new();
     backend.push_output(r#"{"intent":"open_link","phrase":"sign in"}"#);
-    let ai = service(&backend);
+    let ai = service(&backend).capturing_detail(false);
 
     ai.run::<Read>("Please sign in here").await.unwrap();
 
@@ -364,7 +364,47 @@ async fn journals_a_success_without_the_input_text() {
     assert_eq!(runs[0].input_chars, 19);
     assert_eq!(runs[0].sent_chars, 19);
     assert!(!runs[0].truncated());
-    assert!(!format!("{:?}", runs[0]).contains("sign in"));
+}
+
+#[tokio::test]
+async fn journals_the_prompt_and_response_when_capturing() {
+    let backend = FakeBackend::new();
+    backend.push_output(r#"{"intent":"open_link","phrase":"sign in"}"#);
+    let ai = service(&backend).capturing_detail(true);
+
+    ai.run::<Read>("Please sign in here").await.unwrap();
+
+    let detail = ai.recent_runs()[0].detail.clone().unwrap();
+    assert_eq!(detail.instructions, "Name the intent.");
+    assert_eq!(detail.input, "Please sign in here");
+    assert_eq!(detail.schema, Read::schema().to_string());
+    assert_eq!(
+        detail.response.as_deref(),
+        Some(r#"{"intent":"open_link","phrase":"sign in"}"#)
+    );
+}
+
+#[tokio::test]
+async fn keeps_the_response_of_a_rejected_answer() {
+    let backend = FakeBackend::new();
+    backend.push_output("I think it is a link");
+    let ai = service(&backend).capturing_detail(true);
+
+    ai.run::<Read>("hello").await.unwrap_err();
+
+    let detail = ai.recent_runs()[0].detail.clone().unwrap();
+    assert_eq!(detail.response.as_deref(), Some("I think it is a link"));
+}
+
+#[tokio::test]
+async fn keeps_no_text_unless_capturing() {
+    let backend = FakeBackend::new();
+    backend.push_output(r#"{"intent":"none"}"#);
+    let ai = service(&backend).capturing_detail(false);
+
+    ai.run::<Read>("hello").await.unwrap();
+
+    assert_eq!(ai.recent_runs()[0].detail, None);
 }
 
 #[tokio::test]

@@ -15,7 +15,7 @@ pub mod schema;
 pub use backend::{Availability, Backend, BoxFuture, Capabilities, GenerateRequest, RawOutput};
 pub use conformance::{Case, CaseReport, Outcome, Report, run_conformance};
 pub use error::{AiError, BackendFailure, UnavailableReason};
-pub use journal::Run;
+pub use journal::{Run, RunDetail};
 pub use service::Ai;
 pub use task::Task;
 

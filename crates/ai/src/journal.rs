@@ -7,6 +7,14 @@ use crate::error::AiError;
 const CAPACITY: usize = 50;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunDetail {
+    pub instructions: String,
+    pub schema: String,
+    pub input: String,
+    pub response: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Run {
     pub sequence: u32,
     pub task: &'static str,
@@ -16,6 +24,7 @@ pub struct Run {
     pub input_chars: usize,
     pub sent_chars: usize,
     pub outcome: Result<String, AiError>,
+    pub detail: Option<RunDetail>,
 }
 
 impl Run {
