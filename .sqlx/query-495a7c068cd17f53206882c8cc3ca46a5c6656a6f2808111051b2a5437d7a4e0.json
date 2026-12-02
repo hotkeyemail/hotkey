@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT OR IGNORE INTO message_locations (message_id, scope, reference) VALUES (?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "495a7c068cd17f53206882c8cc3ca46a5c6656a6f2808111051b2a5437d7a4e0"
+}

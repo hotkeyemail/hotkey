@@ -463,6 +463,17 @@ pub(super) async fn add_message(
         }
     }
 
+    // Cross-folder deduplication: if message has RFC Message-ID, check for existing
+    // message with same Message-ID and matching fingerprint.
+    if let Some(rfc_message_id) = &message.rfc_message_id {
+        let fingerprint = compute_fingerprint(message);
+        if let Some(existing_id) = find_existing_message(transaction, rfc_message_id, &fingerprint).await? {
+            // Found matching message: add this location and mailboxes to it
+            add_location_and_mailboxes(transaction, existing_id, message).await?;
+            return Ok(existing_id);
+        }
+    }
+
     for &mailbox in &message.mailboxes {
         if !mailbox_exists(transaction, mailbox).await? {
             return Err(Error::MailboxNotFound);
@@ -541,4 +552,70 @@ pub(super) async fn add_message(
         .await?;
     }
     Ok(message_id)
+}
+
+/// Computes a fingerprint of the message content for cross-folder deduplication.
+/// This is a hash of sender, subject, body, and date that should be identical
+/// for the same message delivered to different folders.
+fn compute_fingerprint(message: &NewMessage) -> String {
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::{Hash, Hasher};
+
+    let mut hasher = DefaultHasher::new();
+    message.sender.address.hash(&mut hasher);
+    message.sender.name.hash(&mut hasher);
+    message.subject.hash(&mut hasher);
+    message.body.hash(&mut hasher);
+    message.received_at.hash(&mut hasher);
+    format!("{:x}", hasher.finish())
+}
+
+/// Finds an existing message with the same RFC Message-ID and fingerprint.
+async fn find_existing_message(
+    transaction: &mut WriteTransaction<'_>,
+    rfc_message_id: &str,
+    fingerprint: &str,
+) -> Result<Option<i64>, Error> {
+    let existing = sqlx::query_scalar!(
+        "SELECT message_id FROM messages WHERE rfc_message_id = ? AND fingerprint = ?",
+        rfc_message_id,
+        fingerprint
+    )
+    .fetch_optional(&mut **transaction)
+    .await?;
+    Ok(existing)
+}
+
+/// Adds a new location and mailboxes to an existing message.
+async fn add_location_and_mailboxes(
+    transaction: &mut WriteTransaction<'_>,
+    message_id: i64,
+    message: &NewMessage,
+) -> Result<(), Error> {
+    // Add mailboxes
+    let membership: BTreeSet<MailboxId> = message.mailboxes.iter().copied().collect();
+    for mailbox in membership {
+        let mailbox_id = i64::from(mailbox.0);
+        sqlx::query!(
+            "INSERT OR IGNORE INTO message_mailboxes (message_id, mailbox_id) VALUES (?, ?)",
+            message_id,
+            mailbox_id
+        )
+        .execute(&mut **transaction)
+        .await?;
+    }
+
+    // Add location
+    if let Some(location) = &message.location {
+        sqlx::query!(
+            "INSERT OR IGNORE INTO message_locations (message_id, scope, reference) VALUES (?, ?, ?)",
+            message_id,
+            location.scope,
+            location.reference
+        )
+        .execute(&mut **transaction)
+        .await?;
+    }
+
+    Ok(())
 }
