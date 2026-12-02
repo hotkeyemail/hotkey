@@ -47,7 +47,11 @@ export async function runChecks(options: RunChecksOptions): Promise<RecordedChan
   if (failures.length > 0) {
     throw new PartialRunError(failures, changes);
   }
-  await options.store.markCompleted("check", Math.floor(options.now() / 1000));
+  try {
+    await options.store.markCompleted("check", Math.floor(options.now() / 1000));
+  } catch (error) {
+    throw new PartialRunError([error], changes);
+  }
   return changes;
 }
 

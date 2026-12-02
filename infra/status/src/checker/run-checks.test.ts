@@ -195,6 +195,36 @@ describe("handleScheduled with a failing monitor", () => {
   });
 });
 
+describe("handleScheduled when the completion write fails", () => {
+  test("still notifies the recorded changes", async () => {
+    const database = createTestDatabase();
+    let failCompletion = false;
+    const flaky: SqlDatabase = {
+      all: (sql, params) => database.all(sql, params),
+      run: (sql, params) =>
+        failCompletion && sql.startsWith("INSERT INTO cron_runs")
+          ? Promise.reject(new Error("storage unavailable"))
+          : database.run(sql, params),
+    };
+    const { store, now } = harness([site], scripted({}), flaky);
+    const seen: string[] = [];
+    const dependencies = {
+      monitors: [site],
+      probe: scripted({ site: ["up", "down"] }),
+      store,
+      now,
+      location: "test",
+      notify: async (changes: readonly { to: string }[]) => {
+        seen.push(...changes.map((change) => change.to));
+      },
+    };
+    await handleScheduled(CHECK_CRON, dependencies);
+    failCompletion = true;
+    await expect(handleScheduled(CHECK_CRON, dependencies)).rejects.toBeInstanceOf(AggregateError);
+    expect(seen).toEqual(["degraded"]);
+  });
+});
+
 describe("handleScheduled", () => {
   test("the check cron runs checks and the prune cron prunes old data", async () => {
     const { store, database, now } = harness([site], scripted({}));
