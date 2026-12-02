@@ -6,6 +6,7 @@ use specta::Type;
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum DeveloperError {
     DebugBuildRequired,
+    ExportFailed,
 }
 
 /// Empty round trip: measures transport overhead without accessing mail.

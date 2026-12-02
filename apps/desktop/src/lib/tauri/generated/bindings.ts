@@ -93,7 +93,8 @@ export const commands = {
 	recipientSuggestions: (accountId: number, options?: InvokeOptions) => typedError<RecipientSuggestion_Serialize[], CommandError>(__TAURI_INVOKE("recipient_suggestions", { accountId }, options)),
 	threadSignals: (request: ThreadSignalsRequest, options?: InvokeOptions) => typedError<SignalSummary[], CommandError>(__TAURI_INVOKE("thread_signals", { request }, options)),
 	aiStatus: (options?: InvokeOptions) => __TAURI_INVOKE<AiStatus>("ai_status", undefined, options),
-	aiRuns: (options?: InvokeOptions) => typedError<AiRun[], DeveloperError>(__TAURI_INVOKE("ai_runs", undefined, options)),
+	aiRuns: (options?: InvokeOptions) => typedError<AiRun_Serialize[], DeveloperError>(__TAURI_INVOKE("ai_runs", undefined, options)),
+	exportAiRuns: (options?: InvokeOptions) => typedError<AiRunsExport, DeveloperError>(__TAURI_INVOKE("export_ai_runs", undefined, options)),
 	analyzeThread: (request: ThreadIntentRequest, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("analyze_thread", { request }, options)),
 	/**
 	 *  Runs the mail fixtures through the configured local model. A model that passes is
@@ -424,7 +425,29 @@ export type AiBackend =
 /**  A model served on this computer through an OpenAI-compatible endpoint. */
 "openAiCompatible";
 
-export type AiRun = {
+export type AiRun = AiRun_Serialize | AiRun_Deserialize;
+
+export type AiRunDetail = AiRunDetail_Serialize | AiRunDetail_Deserialize;
+
+export type AiRunDetail_Deserialize = {
+	instructions: string,
+	schema: string,
+	input: string,
+	response?: string | null,
+};
+
+export type AiRunDetail_Serialize = {
+	instructions: string,
+	schema: string,
+	input: string,
+	response: string | null,
+};
+
+export type AiRunFailure = "unavailable" | "budgetExceeded" | "emptyInput" | "refused" | "transport" | "protocol" | "invalidOutput" | "rejected";
+
+export type AiRunOutcome = { kind: "succeeded"; label: string } | { kind: "failed"; failure: AiRunFailure };
+
+export type AiRun_Deserialize = {
 	sequence: number,
 	task: string,
 	taskVersion: number,
@@ -434,11 +457,26 @@ export type AiRun = {
 	sentChars: number,
 	truncated: boolean,
 	outcome: AiRunOutcome,
+	detail?: AiRunDetail_Deserialize | null,
 };
 
-export type AiRunFailure = "unavailable" | "budgetExceeded" | "emptyInput" | "refused" | "transport" | "protocol" | "invalidOutput" | "rejected";
+export type AiRun_Serialize = {
+	sequence: number,
+	task: string,
+	taskVersion: number,
+	startedAtSecs: number,
+	durationMs: number,
+	inputChars: number,
+	sentChars: number,
+	truncated: boolean,
+	outcome: AiRunOutcome,
+	detail: AiRunDetail_Serialize | null,
+};
 
-export type AiRunOutcome = { kind: "succeeded"; label: string } | { kind: "failed"; failure: AiRunFailure };
+export type AiRunsExport = {
+	fileName: string,
+	runs: number,
+};
 
 export type AiStatus = "off" | "ready" | "notSupported" | "notEnabled" | "notReady" | "unreachable" | "endpointInvalid" | 
 /**  A local model that has not passed the mail check yet. */
@@ -749,7 +787,7 @@ export type DesktopSettings_Serialize = {
 	notificationProblem: NotificationProblem | null,
 };
 
-export type DeveloperError = { kind: "debugBuildRequired" };
+export type DeveloperError = { kind: "debugBuildRequired" } | { kind: "exportFailed" };
 
 /**
  *  What the person writes. Recipient fields are comma-separated text as typed; the

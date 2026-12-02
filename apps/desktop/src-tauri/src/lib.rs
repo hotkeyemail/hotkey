@@ -87,6 +87,7 @@ pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             signals::thread_signals,
             intelligence::ai_status,
             ai_inspector::ai_runs,
+            ai_inspector::export_ai_runs,
             intelligence::analyze_thread,
             intelligence::check_ai_model,
             intelligence::thread_intent,

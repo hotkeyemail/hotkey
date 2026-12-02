@@ -88,6 +88,7 @@ const accountMessages = {
 
 const developerMessages = {
   debugBuildRequired: "Developer tools require a debug build. Run the app with bun run dev.",
+  exportFailed: "The export could not be saved to the Downloads folder.",
 } satisfies Record<DeveloperError["kind"], string>;
 
 const integrationMessages = {

@@ -2743,6 +2743,130 @@
   .performance-monitor.ai-inspector {
     left: auto;
     right: 12px;
+    width: min(560px, calc(100vw - 24px));
+    max-width: none;
+    border-radius: 10px;
+    overflow: hidden;
+  }
+  .ai-inspector > summary {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .ai-inspector-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--tone, var(--muted-text));
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--tone, transparent) 22%, transparent);
+  }
+  .ai-inspector-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 4px;
+  }
+  .ai-inspector-head h3 {
+    margin: 0;
+  }
+  .ai-inspector-stats {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+    margin: 10px 0;
+  }
+  .ai-inspector-stat {
+    padding: 6px 8px;
+    border-radius: 6px;
+    background: color-mix(in oklab, var(--tone) 12%, transparent);
+    border: 1px solid color-mix(in oklab, var(--tone) 28%, transparent);
+  }
+  .ai-inspector-stat dt {
+    color: var(--muted-text);
+    font-size: 10px;
+  }
+  .ai-inspector-stat dd {
+    color: var(--tone);
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .ai-inspector-runs {
+    display: grid;
+    gap: 4px;
+  }
+  .ai-inspector-run {
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--tone);
+    border-radius: 6px;
+  }
+  .ai-inspector-run > summary {
+    display: grid;
+    grid-template-columns: 64px minmax(0, 1.2fr) minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 8px;
+    cursor: pointer;
+    list-style: none;
+  }
+  .ai-inspector-run[open] > summary {
+    background: color-mix(in oklab, var(--tone) 8%, transparent);
+  }
+  .ai-inspector-chip {
+    justify-self: start;
+    padding: 1px 8px;
+    border-radius: 999px;
+    color: var(--tone);
+    background: color-mix(in oklab, var(--tone) 16%, transparent);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+  }
+  .ai-inspector-latency {
+    position: relative;
+    display: block;
+    padding: 1px 6px;
+    border-radius: 4px;
+    overflow: hidden;
+    text-align: right;
+  }
+  .ai-inspector-bar {
+    position: absolute;
+    inset: 0 auto 0 0;
+    background: color-mix(in oklab, var(--tone) 28%, transparent);
+  }
+  .ai-inspector-latency > span:last-child {
+    position: relative;
+    color: var(--tone);
+  }
+  .ai-inspector-size {
+    color: var(--muted-text);
+    white-space: nowrap;
+  }
+  .ai-inspector-detail {
+    display: grid;
+    gap: 8px;
+    padding: 8px;
+    border-top: 1px solid var(--border);
+  }
+  .ai-inspector-detail h4 {
+    margin: 0 0 3px;
+    color: var(--tone);
+    font-weight: 600;
+  }
+  .ai-inspector-detail pre {
+    margin: 0;
+    padding: 6px 8px;
+    max-height: 180px;
+    overflow: auto;
+    border-radius: 4px;
+    background: color-mix(in oklab, var(--text) 6%, transparent);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .performance-monitor .ai-inspector-note {
+    margin: 8px 0 0;
   }
   .performance-monitor td,
   .performance-monitor th {
