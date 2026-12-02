@@ -2789,6 +2789,43 @@
     font-size: 13px;
     font-weight: 600;
   }
+  .ai-inspector-ratio {
+    margin: 0 0 10px;
+  }
+  .ai-inspector-ratio-bar {
+    display: flex;
+    height: 8px;
+    gap: 2px;
+    background: color-mix(in oklab, var(--text) 6%, transparent);
+  }
+  .ai-inspector-ratio-bar > span {
+    flex-basis: 0;
+    min-width: 0;
+    background: var(--tone);
+    transition: flex-grow 360ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .ai-inspector-ratio-bar > span[style*="flex-grow: 0"] {
+    display: none;
+  }
+  .ai-inspector-ratio ul {
+    display: flex;
+    gap: 14px;
+    margin: 6px 0 0;
+    padding: 0;
+    list-style: none;
+    color: var(--muted-text);
+  }
+  .ai-inspector-ratio li::before {
+    content: "";
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    margin-right: 5px;
+    background: var(--tone);
+  }
+  .ai-inspector-ratio strong {
+    color: var(--text);
+  }
   .ai-inspector-runs {
     display: grid;
     gap: 4px;
@@ -2796,8 +2833,9 @@
   .ai-inspector-run {
     border: 1px solid var(--border);
   }
-  .ai-inspector-run[data-tone="danger"] {
-    border-left: 3px solid var(--destructive);
+  .ai-inspector-run[data-tone="danger"],
+  .ai-inspector-run[data-tone="success"] {
+    border-left: 3px solid var(--tone);
   }
   .ai-inspector-run > summary {
     display: grid;
@@ -2837,7 +2875,8 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .ai-inspector-run[data-tone="danger"] .ai-inspector-chip {
+  .ai-inspector-run[data-tone="danger"] .ai-inspector-chip,
+  .ai-inspector-run[data-tone="success"] .ai-inspector-chip {
     color: var(--tone);
   }
   .ai-inspector-latency {
@@ -2905,6 +2944,14 @@
       opacity: 0;
       translate: 0 -4px;
     }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .ai-inspector-ratio-bar > span {
+      transition: none;
+    }
+  }
+  :root[data-motion="off"] .ai-inspector-ratio-bar > span {
+    transition: none;
   }
   @media (prefers-reduced-motion: no-preference) {
     :root:not([data-motion="off"]) {

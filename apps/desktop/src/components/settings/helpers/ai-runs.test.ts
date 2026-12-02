@@ -30,8 +30,9 @@ describe("ai runs", () => {
     );
   });
 
-  it("colors only failures", () => {
-    expect(aiRunTone(run())).toBe("muted");
+  it("colors actions green, no action gray and failures red", () => {
+    expect(aiRunTone(run())).toBe("success");
+    expect(aiRunTone(run({ outcome: { kind: "succeeded", label: "none" } }))).toBe("muted");
     expect(aiRunTone(run({ outcome: { kind: "failed", failure: "transport" } }))).toBe("danger");
   });
 
@@ -51,13 +52,20 @@ describe("ai runs", () => {
   });
 
   it("measures the recent requests", () => {
-    expect(measureAiRuns([])).toEqual({ total: 0, failed: 0, medianMs: 0, slowestMs: 0 });
+    expect(measureAiRuns([])).toEqual({
+      total: 0,
+      failed: 0,
+      noAction: 0,
+      actions: 0,
+      medianMs: 0,
+      slowestMs: 0,
+    });
     expect(
       measureAiRuns([
         run(),
         run({ durationMs: 900, outcome: { kind: "failed", failure: "transport" } }),
-        run({ durationMs: 100 }),
+        run({ durationMs: 100, outcome: { kind: "succeeded", label: "none" } }),
       ]),
-    ).toEqual({ total: 3, failed: 1, medianMs: 400, slowestMs: 900 });
+    ).toEqual({ total: 3, failed: 1, noAction: 1, actions: 1, medianMs: 400, slowestMs: 900 });
   });
 });

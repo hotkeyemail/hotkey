@@ -3,6 +3,7 @@ import type { CSSProperties } from "react";
 import { describeError } from "../../lib/error";
 import type { AiRun, AiRunDetail } from "../../lib/tauri/generated/bindings";
 import {
+  type AiRunStats,
   aiRunTone,
   describeAiRunInput,
   describeAiRunOutcome,
@@ -15,11 +16,41 @@ import { useExportAiRuns } from "./hooks/use-export-ai-runs";
 
 const TONE_COLORS: Record<Tone, string> = {
   muted: "var(--muted-text)",
+  success: "var(--success)",
   danger: "var(--destructive)",
 };
 
 function toned(tone: Tone): CSSProperties {
   return { "--tone": TONE_COLORS[tone] } as CSSProperties;
+}
+
+function OutcomeRatio({
+  failed,
+  noAction,
+  actions,
+}: Pick<AiRunStats, "failed" | "noAction" | "actions">) {
+  const segments: readonly [Tone, string, number][] = [
+    ["danger", "Failed", failed],
+    ["muted", "No action", noAction],
+    ["success", "Action", actions],
+  ];
+  const summary = segments.map(([, label, count]) => `${count} ${label.toLowerCase()}`).join(", ");
+  return (
+    <div className="ai-inspector-ratio">
+      <div className="ai-inspector-ratio-bar" role="img" aria-label={summary}>
+        {segments.map(([tone, label, count]) => (
+          <span key={label} style={{ ...toned(tone), flexGrow: count }} />
+        ))}
+      </div>
+      <ul>
+        {segments.map(([tone, label, count]) => (
+          <li key={label} style={toned(tone)}>
+            {label} <strong>{count}</strong>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
 }
 
 function Stat({ label, value, tone }: { label: string; value: string; tone: Tone }) {
@@ -125,6 +156,7 @@ export function AiInspector() {
             tone={latencyTone(stats.slowestMs)}
           />
         </dl>
+        {list.length > 0 && <OutcomeRatio {...stats} />}
         {list.length === 0 && !runs.isError && (
           <p className="ai-inspector-note">Open a message to see the model read it.</p>
         )}
