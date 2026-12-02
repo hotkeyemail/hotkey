@@ -45,6 +45,10 @@ describe("validateDeclarations", () => {
       },
     ],
     [
+      "an impossible calendar date",
+      { reports: [], maintenance: [{ ...window, from: "2026-02-30T10:00:00Z" }] },
+    ],
+    [
       "a window that ends before it starts",
       { reports: [], maintenance: [{ ...window, to: window.from }] },
     ],

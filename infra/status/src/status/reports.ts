@@ -60,7 +60,13 @@ export function validateDeclarations(
 }
 
 function requireInstant(id: string, value: string): void {
-  if (Number.isNaN(Date.parse(value)) || !value.endsWith("Z")) {
+  const shape = /^(\d{4}-\d\d-\d\d)T\d\d:\d\d(:\d\d(\.\d+)?)?Z$/.exec(value);
+  const parsed = Date.parse(value);
+  if (
+    shape === null ||
+    Number.isNaN(parsed) ||
+    new Date(parsed).toISOString().slice(0, 10) !== shape[1]
+  ) {
     throw new Error(`"${id}" has a time that is not an ISO UTC instant: ${value}`);
   }
 }
