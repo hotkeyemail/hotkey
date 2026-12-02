@@ -56,7 +56,7 @@ const sections: readonly LegalSection[] = [
   {
     heading: "Retention and your choices",
     paragraphs: [
-      "Because your data lives on your device, you control it: remove an account in Hotkey to delete its local mail, or uninstall the application to remove everything it stored. We hold no copy of it to delete on request.",
+      "Because your data lives on your device, you control it. Removing an account in Hotkey deletes that account's local mail. Uninstalling the application does not delete your local data by default: mail and other application data stay in the application's data folder, and settings and shortcuts stay in its configuration folder, which may be part of your dotfiles repository. To remove everything, delete those folders yourself after uninstalling. We hold no copy of your data to delete on request.",
       "For requests about data you believe we hold, write to the address below.",
     ],
   },
