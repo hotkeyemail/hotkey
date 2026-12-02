@@ -31,6 +31,20 @@ describe("readSnapshot", () => {
     expect(snapshot.stale).toBe(false);
   });
 
+  test("an open incident survives more recent closed incidents beyond the history limit", async () => {
+    const database = createTestDatabase();
+    await database.run("INSERT INTO incidents (monitor_id, opened_at) VALUES ('site', 1)", []);
+    for (let index = 0; index < 25; index += 1) {
+      await database.run(
+        "INSERT INTO incidents (monitor_id, opened_at, closed_at) VALUES ('site', ?, ?)",
+        [100 + index, 110 + index],
+      );
+    }
+    const snapshot = await readSnapshot(database, monitors, empty, NOW);
+    expect(snapshot.incidents.some((incident) => incident.closedAt === null)).toBe(true);
+    expect(snapshot.incidents).toHaveLength(21);
+  });
+
   test("an empty database yields an unknown, stale snapshot", async () => {
     const snapshot = await readSnapshot(createTestDatabase(), monitors, empty, NOW);
     expect(snapshot).toMatchObject({ overall: "unknown", stale: true, incidents: [] });

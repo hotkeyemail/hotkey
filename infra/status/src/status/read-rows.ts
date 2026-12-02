@@ -60,7 +60,13 @@ export async function readSnapshot(
       [],
     ),
     database.all<IncidentSql>(
-      "SELECT id, monitor_id, opened_at, closed_at FROM incidents ORDER BY opened_at DESC LIMIT ?",
+      `SELECT id, monitor_id, opened_at, closed_at FROM incidents WHERE closed_at IS NULL
+       UNION ALL
+       SELECT id, monitor_id, opened_at, closed_at FROM (
+         SELECT id, monitor_id, opened_at, closed_at FROM incidents
+         WHERE closed_at IS NOT NULL ORDER BY opened_at DESC LIMIT ?
+       )
+       ORDER BY opened_at DESC`,
       [INCIDENT_LIMIT],
     ),
     database.all<{ completed_at: number }>(
