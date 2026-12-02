@@ -5,15 +5,17 @@ use std::{
 };
 
 use hotkey_engine::{
-    Capabilities, MailboxKind, Role,
+    Capabilities, MailboxKind, RemoteLocation, Role,
     provider::{
-        ApplyResult, Changes, ChangesPage, FolderDeletion, ListedPage, MailProvider, ProviderError,
-        ProviderFuture, RemoteFull, RemoteHead, RemoteMailbox, RemoteMailboxCounts,
-        RemoteOperation, RemoteState,
+        ApplyResult, Changes, ChangesPage, FolderDeletion, ListedPage, MailProvider, Outgoing,
+        ProviderError, ProviderFuture, RemoteFull, RemoteHead, RemoteMailbox,
+        RemoteMailboxCounts, RemoteOperation, RemoteState, SendOutcome,
     },
 };
+use hotkey_smtp::{Credentials as SmtpCredentials, Security as SmtpSecurity, ServerSettings as SmtpServerSettings, SmtpConnection};
 
 use crate::{Connection, Credentials, ImapError, ServerSettings, Summary, mailbox_name};
+use tokio::io::AsyncWriteExt;
 
 const PAGE_PREFIX: &str = "before:";
 const RECORDS_PER_SCOPE: usize = 2;
@@ -175,6 +177,155 @@ impl ImapAccount {
             .into_iter()
             .collect())
     }
+
+    fn sent_folder(&self) -> Option<String> {
+        None
+    }
+
+    async fn find_sent_folder(&self) -> Result<Option<String>, ProviderError> {
+        let mut connection = self.connect().await?;
+        let mailboxes = connection.mailboxes().await.map_err(provider_error)?;
+        let sent = mailboxes
+            .into_iter()
+            .find(|mailbox| mailbox.role == Some(Role::Sent))
+            .map(|mailbox| mailbox.reference);
+        let _ = connection.close().await;
+        Ok(sent)
+    }
+
+    async fn append_message(
+        &self,
+        folder: &str,
+        message: &[u8],
+    ) -> Result<Option<RemoteLocation>, ProviderError> {
+        let mut connection = self.connect().await?;
+        let result = Self::append_internal(&mut connection, folder, message).await;
+        let _ = connection.close().await;
+        result
+    }
+
+    async fn append_internal(
+        connection: &mut Connection,
+        folder: &str,
+        message: &[u8],
+    ) -> Result<Option<RemoteLocation>, ProviderError> {
+        let literal = format!("{{{}}}\r\n", message.len());
+        let command = format!("APPEND \"{}\" {}", folder, literal);
+        connection
+            .session
+            .run_command(command)
+            .await
+            .map_err(|e| provider_error(ImapError::from_session(&e)))?;
+        connection
+            .session
+            .get_mut()
+            .write_all(message)
+            .await
+            .map_err(|_| provider_error(ImapError::ConnectionLost))?;
+        connection
+            .session
+            .get_mut()
+            .flush()
+            .await
+            .map_err(|_| provider_error(ImapError::ConnectionLost))?;
+
+        let mut append_uid = None;
+        loop {
+            let data = connection
+                .session
+                .read_response()
+                .await
+                .map_err(|_| provider_error(ImapError::ConnectionLost))?
+                .ok_or(provider_error(ImapError::ConnectionLost))?;
+            match data.parsed() {
+                async_imap::imap_proto::Response::Done { status, outcome, .. } => {
+                    match status {
+                        async_imap::imap_proto::Status::Ok => {
+                            if let Some(append_uid) = append_uid {
+                                return Ok(Some(append_uid));
+                            }
+                            return Ok(None);
+                        }
+                        _ => return Err(provider_error(ImapError::WriteRefused)),
+                    }
+                }
+                async_imap::imap_proto::Response::Data {
+                    status: async_imap::imap_proto::Status::Ok,
+                    outcome,
+                    ..
+                } => {
+                    if let Some(async_imap::imap_proto::ResponseCode::AppendUid(
+                        validity,
+                        uids,
+                    )) = outcome.code.as_ref()
+                    {
+                        if let Some(validity) = std::num::NonZeroU32::new(*validity) {
+                            if let Some(uid) = uids.first().and_then(|u| match u {
+                                async_imap::imap_proto::rfc4315::UidSetMember::Uid(uid) => std::num::NonZeroU32::new(*uid),
+                                _ => None,
+                            }) {
+                                append_uid = Some(RemoteLocation {
+                                    scope: folder.to_owned(),
+                                    reference: format!("{}:{}", validity.get(), uid.get()),
+                                });
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    async fn search_by_message_id(
+        &self,
+        folder: &str,
+        message_id: &str,
+    ) -> Result<bool, ProviderError> {
+        let mut connection = self.connect().await?;
+        let result = Self::search_by_message_id_internal(&mut connection, folder, message_id).await;
+        let _ = connection.close().await;
+        result
+    }
+
+    async fn search_by_message_id_internal(
+        connection: &mut Connection,
+        folder: &str,
+        message_id: &str,
+    ) -> Result<bool, ProviderError> {
+        let query = format!("HEADER Message-ID \"{}\"", message_id);
+        let request = connection
+            .session
+            .run_command(&format!("SEARCH {}", query))
+            .await
+            .map_err(|e| provider_error(ImapError::from_session(&e)))?;
+        loop {
+            let response = connection
+                .session
+                .read_response()
+                .await
+                .map_err(|_| provider_error(ImapError::ConnectionLost))?
+                .ok_or(provider_error(ImapError::ConnectionLost))?;
+            match response.parsed() {
+                async_imap::imap_proto::Response::MailboxData(
+                    async_imap::imap_proto::MailboxDatum::Search(found),
+                ) if !found.is_empty() => {
+                    return Ok(true);
+                }
+                async_imap::imap_proto::Response::Done { tag, status, .. } if *tag == request => {
+                    return match status {
+                        async_imap::imap_proto::Status::Ok => Ok(false),
+                        _ => Err(provider_error(ImapError::Protocol)),
+                    };
+                }
+                async_imap::imap_proto::Response::Data {
+                    status: async_imap::imap_proto::Status::Bye,
+                    ..
+                } => return Err(provider_error(ImapError::ConnectionLost)),
+                _ => {}
+            }
+        }
+    }
 }
 
 impl MailProvider for ImapAccount {
@@ -188,6 +339,58 @@ impl MailProvider for ImapAccount {
 
     fn supports_organizing_push(&self) -> bool {
         true
+    }
+
+    fn supports_sending(&self) -> bool {
+        true
+    }
+
+    fn send<'a>(&'a self, outgoing: Outgoing<'a>) -> ProviderFuture<'a, SendOutcome> {
+        Box::pin(async move {
+            let message = outgoing.raw;
+
+            let smtp_server = SmtpServerSettings {
+                host: self.server.host.clone(),
+                port: std::num::NonZeroU16::new(self.server.port).unwrap(),
+                security: match self.server.security {
+                    crate::Security::ImplicitTls => SmtpSecurity::ImplicitTls,
+                    crate::Security::StartTls => SmtpSecurity::StartTls,
+                },
+                extra_root_certificate: self.server.extra_root_certificate.clone(),
+            };
+            let smtp_credentials = SmtpCredentials {
+                username: self.credentials.username.clone(),
+                password: self.credentials.password.clone(),
+            };
+
+            let mut smtp = SmtpConnection::connect(&smtp_server, &smtp_credentials)
+                .await
+                .map_err(|e| ProviderError::from(e))?;
+
+            let outcome = smtp.send_message(message).await.map_err(|e| ProviderError::from(e))?;
+
+            let _ = smtp.quit().await;
+
+            if let SendOutcome::Accepted { .. } = outcome {
+                if let Some(sent_folder) = self.find_sent_folder().await? {
+                    let location = self.append_message(&sent_folder, message).await?;
+                    return Ok(SendOutcome::Accepted { location });
+                }
+            }
+
+            Ok(outcome)
+        })
+    }
+
+    fn find_sent<'a>(&'a self, rfc_message_id: &'a str) -> ProviderFuture<'a, bool> {
+        Box::pin(async move {
+            if let Some(sent_folder) = self.find_sent_folder().await? {
+                self.search_by_message_id(&sent_folder, rfc_message_id)
+                    .await
+            } else {
+                Ok(false)
+            }
+        })
     }
 
     fn apply<'a>(&'a self, operation: &'a RemoteOperation) -> ProviderFuture<'a, ApplyResult> {

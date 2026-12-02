@@ -40,7 +40,7 @@ pub struct Credentials {
 
 #[derive(Debug)]
 pub struct Connection {
-    session: Session<TlsStream<TcpStream>>,
+    pub session: Session<TlsStream<TcpStream>>,
 }
 
 impl Connection {
