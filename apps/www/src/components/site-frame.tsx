@@ -8,7 +8,9 @@ export function SiteFrame({ framed, children }: { framed: boolean; children: Rea
     <main className="relative h-dvh overflow-hidden bg-background text-foreground">
       <div className={`absolute inset-0 overflow-hidden ${framed ? frameClassName : ""}`}>
         <AsciiBackground />
-        <div className="relative z-20 h-full overflow-y-auto">{children}</div>
+        <div id="site-scroll" className="relative z-20 h-full overflow-y-auto">
+          {children}
+        </div>
       </div>
     </main>
   );
