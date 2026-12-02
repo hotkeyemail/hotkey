@@ -404,6 +404,29 @@ fn handle_run_event(app: &tauri::AppHandle, event: tauri::RunEvent) {
         }
     }
     match event {
+        #[cfg(target_os = "macos")]
+        tauri::RunEvent::WindowEvent {
+            label,
+            event: tauri::WindowEvent::CloseRequested { api, .. },
+            ..
+        } if label == "main" => {
+            api.prevent_close();
+            if let Some(window) = app.get_webview_window(&label) {
+                let _ = window.hide();
+            }
+        }
+        #[cfg(target_os = "macos")]
+        tauri::RunEvent::Reopen {
+            has_visible_windows: false,
+            ..
+        } => {
+            if let Some(window) = app.get_webview_window("main")
+                && window.show().is_ok()
+            {
+                let _ = window.set_focus();
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
         tauri::RunEvent::WindowEvent {
             label,
             event: tauri::WindowEvent::CloseRequested { api, .. },
