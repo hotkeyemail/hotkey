@@ -1,6 +1,7 @@
 import { buttonVariants } from "@hotkey/ui";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
+import { PageContent } from "./page-content";
 
 export interface LegalSection {
   heading: string;
@@ -19,8 +20,8 @@ export function LegalPage({
   children?: ReactNode;
 }) {
   return (
-    <main className="min-h-dvh bg-background p-2 text-foreground sm:p-4 md:p-8">
-      <div className="rise mx-auto min-h-[calc(100dvh-1rem)] max-w-3xl border border-border px-6 py-10 sm:px-11 md:py-16">
+    <PageContent>
+      <div className="rise w-full max-w-3xl border border-border bg-background/70 px-6 py-10 backdrop-blur-md sm:px-11 md:py-14">
         <Link to="/" className={`${buttonVariants({ variant: "ghost-translucent" })} font-mono`}>
           ← HOTKEY
         </Link>
@@ -54,6 +55,6 @@ export function LegalPage({
           </Link>
         </nav>
       </div>
-    </main>
+    </PageContent>
   );
 }

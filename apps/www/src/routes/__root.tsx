@@ -1,5 +1,6 @@
 import { createRootRoute, HeadContent, Outlet, Scripts } from "@tanstack/react-router";
 
+import { SiteFrame } from "../components/site-frame";
 import "../styles.css";
 
 export const Route = createRootRoute({
@@ -21,7 +22,9 @@ function Root() {
         <HeadContent />
       </head>
       <body>
-        <Outlet />
+        <SiteFrame>
+          <Outlet />
+        </SiteFrame>
         <Scripts />
       </body>
     </html>

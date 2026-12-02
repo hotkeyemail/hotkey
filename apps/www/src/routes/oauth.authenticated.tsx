@@ -1,7 +1,7 @@
 import { CheckIcon } from "@hotkey/ui/icons";
 import { createFileRoute } from "@tanstack/react-router";
 import type { CSSProperties } from "react";
-import { PageFrame } from "../components/page-frame";
+import { PageContent } from "../components/page-content";
 
 export const Route = createFileRoute("/oauth/authenticated")({
   head: () => ({ meta: [{ title: "Authentication completed · Hotkey" }] }),
@@ -10,8 +10,8 @@ export const Route = createFileRoute("/oauth/authenticated")({
 
 function Authenticated() {
   return (
-    <PageFrame>
-      <article className="flex flex-grow flex-col items-center justify-center gap-5 text-center">
+    <PageContent>
+      <article className="flex flex-grow flex-col items-center justify-center gap-5 bg-background/30 px-6 text-center backdrop-blur-sm">
         <span className="pop grid size-14 place-items-center border border-border bg-background text-foreground">
           <CheckIcon className="size-7" />
         </span>
@@ -28,6 +28,6 @@ function Authenticated() {
           YOU CAN CLOSE THIS WINDOW
         </p>
       </article>
-    </PageFrame>
+    </PageContent>
   );
 }

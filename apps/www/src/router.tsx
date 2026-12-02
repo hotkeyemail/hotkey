@@ -1,24 +1,24 @@
 import { Button, buttonVariants } from "@hotkey/ui";
 import { createRouter, Link, useRouter } from "@tanstack/react-router";
-import { PageFrame } from "./components/page-frame";
+import { PageContent } from "./components/page-content";
 import { routeTree } from "./routeTree.gen";
 
 function NotFound() {
   return (
-    <PageFrame>
+    <PageContent>
       <Message title="PAGE NOT FOUND" detail="THE PAGE YOU ARE LOOKING FOR DOES NOT EXIST">
         <Link to="/" className={buttonVariants({ variant: "outline" })}>
           Back to home
         </Link>
       </Message>
-    </PageFrame>
+    </PageContent>
   );
 }
 
 function RouteError({ reset }: { reset: () => void }) {
   const router = useRouter();
   return (
-    <PageFrame>
+    <PageContent>
       <Message title="SOMETHING WENT WRONG" detail="THIS PAGE COULD NOT BE SHOWN">
         <Button
           variant="outline"
@@ -30,7 +30,7 @@ function RouteError({ reset }: { reset: () => void }) {
           Try again
         </Button>
       </Message>
-    </PageFrame>
+    </PageContent>
   );
 }
 
