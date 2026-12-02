@@ -13,7 +13,7 @@ function Home() {
           style={{ "--delay": "150ms" } as CSSProperties}
           className="rise mt-4 mb-5 text-center font-sans text-3xl font-bold tracking-tight sm:text-5xl"
         >
-          The Email Client For Developers.
+          The Email Client For What's Next.
         </h1>
         <h2
           style={{ "--delay": "300ms" } as CSSProperties}

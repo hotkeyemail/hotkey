@@ -12,8 +12,8 @@ function Authenticated() {
   return (
     <PageContent>
       <article className="flex flex-grow flex-col items-center justify-center gap-5 text-center">
-        <span className="pop grid size-14 place-items-center border border-border bg-background text-foreground">
-          <CheckIcon className="size-7" />
+        <span className="pop grid size-14 place-items-center border border-border bg-background">
+          <CheckIcon className="size-7 text-success-foreground" />
         </span>
         <h1
           style={{ "--delay": "200ms" } as CSSProperties}
