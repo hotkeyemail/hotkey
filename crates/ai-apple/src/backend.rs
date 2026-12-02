@@ -9,7 +9,7 @@ use hotkey_ai::{
 
 use crate::status;
 
-pub const DEFAULT_BUDGET: Duration = Duration::from_secs(2);
+pub const DEFAULT_BUDGET: Duration = Duration::from_secs(8);
 
 const CONTEXT_TOKENS: NonZeroUsize = NonZeroUsize::new(4096).unwrap();
 
