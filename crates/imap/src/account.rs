@@ -2,10 +2,13 @@ use std::{
     collections::{BTreeSet, HashMap, VecDeque},
     num::NonZeroU32,
     sync::Mutex,
+    time::Duration,
 };
 
+use async_imap::extensions::idle;
 use hotkey_engine::{
     Capabilities, MailboxKind, RemoteLocation, Role,
+    notification::{ChannelSignal, NotificationChannel},
     provider::{
         ApplyResult, Changes, ChangesPage, DraftSave, DraftSaveOutcome, FolderDeletion,
         ListedPage, MailProvider, Outgoing, ProviderError, ProviderFuture, RemoteDraft,
@@ -552,6 +555,220 @@ impl ImapAccount {
             }
         }
         None
+    }
+
+    fn open_notification_channel(
+        &self,
+    ) -> ProviderFuture<'_, Option<Box<dyn NotificationChannel>>> {
+        Box::pin(async move {
+            let mut connection = self.connect().await?;
+            let capabilities = connection
+                .session
+                .capabilities()
+                .await
+                .map_err(|e| provider_error(ImapError::from_session(&e)))?;
+            let has_idle = capabilities.iter().any(|cap| {
+                matches!(cap, async_imap::types::Capability::Atom(name) if name.eq_ignore_ascii_case("IDLE"))
+            });
+            let _ = connection.close().await;
+            if !has_idle {
+                return Ok(None);
+            }
+            Ok(Some(Box::new(ImapNotificationChannel::new(
+                self.server.clone(),
+                self.credentials.clone(),
+            )) as Box<dyn NotificationChannel>))
+        })
+    }
+}
+
+struct ImapNotificationChannel {
+    server: ServerSettings,
+    credentials: Credentials,
+    session: Mutex<Option<async_imap::Session<tokio_native_tls::TlsStream<tokio::net::TcpStream>>>>,
+    cancelled: Mutex<bool>,
+}
+
+impl ImapNotificationChannel {
+    fn new(server: ServerSettings, credentials: Credentials) -> Self {
+        Self {
+            server,
+            credentials,
+            session: Mutex::new(None),
+            cancelled: Mutex::new(false),
+        }
+    }
+
+    fn is_cancelled(&self) -> bool {
+        *self.cancelled.lock().unwrap()
+    }
+
+    async fn ensure_session(&self) -> Result<(), ProviderError> {
+        if self.is_cancelled() {
+            return Err(provider_error(ImapError::ConnectionLost));
+        }
+        let needs_init = {
+            let session_guard = self.session.lock().unwrap();
+            session_guard.is_none()
+        };
+        if needs_init {
+            let connection = Connection::open(&self.server, &self.credentials).await
+                .map_err(|e| provider_error(e))?;
+            let mut session = connection.session;
+            session
+                .select("INBOX")
+                .await
+                .map_err(|e| provider_error(ImapError::from_session(&e)))?;
+            *self.session.lock().unwrap() = Some(session);
+        }
+        Ok(())
+    }
+
+    async fn run_idle_once(&self) -> Result<ChannelSignal, ProviderError> {
+        self.ensure_session().await?;
+
+        // Get session and release lock before awaiting
+        let mut session = {
+            let mut session_guard = self.session.lock().unwrap();
+            session_guard.take()
+        };
+        let Some(mut session) = session else {
+            return Err(provider_error(ImapError::Protocol));
+        };
+
+        // Start IDLE
+        let request = session
+            .run_command("IDLE")
+            .await
+            .map_err(|e| provider_error(ImapError::from_session(&e)))?;
+        // Wait for continuation response
+        loop {
+            if self.is_cancelled() {
+                *self.session.lock().unwrap() = Some(session);
+                return Err(provider_error(ImapError::ConnectionLost));
+            }
+            let response = session
+                .read_response()
+                .await
+                .map_err(|_| provider_error(ImapError::ConnectionLost))?
+                .ok_or(provider_error(ImapError::ConnectionLost))?;
+            match response.parsed() {
+                async_imap::imap_proto::Response::Continue { .. } => break,
+                async_imap::imap_proto::Response::Done { tag, status, .. } if *tag == request => {
+                    if *status == async_imap::imap_proto::Status::Bad {
+                        *self.session.lock().unwrap() = Some(session);
+                        return Err(provider_error(ImapError::Protocol));
+                    }
+                    *self.session.lock().unwrap() = Some(session);
+                    return Err(provider_error(ImapError::Protocol));
+                }
+                _ => {}
+            }
+        }
+
+        // Wait for unsolicited responses (EXISTS, EXPUNGE, etc.) or timeout
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(29 * 60);
+        let mut result = ChannelSignal::Heartbeat;
+
+        loop {
+            if self.is_cancelled() {
+                *self.session.lock().unwrap() = Some(session);
+                return Err(provider_error(ImapError::ConnectionLost));
+            }
+            let timeout = deadline.saturating_duration_since(tokio::time::Instant::now());
+            if timeout.is_zero() {
+                result = ChannelSignal::Heartbeat;
+                break;
+            }
+
+            match tokio::time::timeout(timeout, session.read_response()).await {
+                Ok(Ok(Some(response))) => {
+                    match response.parsed() {
+                        async_imap::imap_proto::Response::Data {
+                            status: async_imap::imap_proto::Status::Ok,
+                            ..
+                        } => {
+                            // OK response (keepalive), continue waiting
+                            continue;
+                        }
+                        async_imap::imap_proto::Response::Continue { .. } => {
+                            continue;
+                        }
+                        async_imap::imap_proto::Response::Done { .. } => {
+                            // IDLE ended unexpectedly
+                            result = ChannelSignal::Closed;
+                            break;
+                        }
+                        _ => {
+                            // Any other response is a hint (EXISTS, EXPUNGE, RECENT, etc.)
+                            result = ChannelSignal::Hint;
+                            break;
+                        }
+                    }
+                }
+                Ok(Ok(None)) => {
+                    // Connection closed
+                    result = ChannelSignal::Closed;
+                    break;
+                }
+                Ok(Err(_)) | Err(_) => {
+                    // Timeout or error
+                    result = ChannelSignal::Heartbeat;
+                    break;
+                }
+            }
+        }
+
+        // End IDLE
+        let _ = session.run_command_untagged("DONE").await;
+        // Read the DONE response
+        loop {
+            let response = session
+                .read_response()
+                .await
+                .map_err(|_| provider_error(ImapError::ConnectionLost))?;
+            if response.is_none() {
+                break;
+            }
+            match response.unwrap().parsed() {
+                async_imap::imap_proto::Response::Done { .. } => {
+                    // Check if this is the response to our DONE
+                    break;
+                }
+                _ => {}
+            }
+        }
+
+        // Return session to pool
+        *self.session.lock().unwrap() = Some(session);
+        Ok(result)
+    }
+}
+
+impl NotificationChannel for ImapNotificationChannel {
+    fn heartbeat_interval(&self) -> Duration {
+        Duration::from_secs(30 * 60)
+    }
+
+    fn next_signal(&mut self) -> hotkey_engine::notification::ChannelFuture<'_, ChannelSignal> {
+        Box::pin(async move {
+            loop {
+                if self.is_cancelled() {
+                    return ChannelSignal::Closed;
+                }
+                match self.run_idle_once().await {
+                    Ok(ChannelSignal::Hint) => return ChannelSignal::Hint,
+                    Ok(ChannelSignal::Heartbeat) => continue,
+                    Ok(ChannelSignal::Closed) | Err(_) => return ChannelSignal::Closed,
+                }
+            }
+        })
+    }
+}
+
+impl Drop for ImapNotificationChannel {
+    fn drop(&mut self) {
+        *self.cancelled.lock().unwrap() = true;
     }
 }
 
