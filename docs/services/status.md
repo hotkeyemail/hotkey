@@ -1,6 +1,6 @@
 # Status page design
 
-Status: the [scaffold](../../infra/status/README.md), D1 schema, checker, page and `/api/status` exist. The webhook and deployment do not. The
+Status: the [scaffold](../../infra/status/README.md), D1 schema, checker, page and `/api/status` exist. The workflow and runbook exist; nothing is deployed. The
 [decision record](../decisions.md#public-status-page--2026-12-01) and the
 [dependency record](../archive/dependency-records.md#status-page-proposal--2026-12-01) hold the approvals.
 
@@ -10,7 +10,7 @@ A public status page for Hotkey's own services at `status.hotkey.email`, in `inf
 runs on Cloudflare Workers so that it stays up when the VPS it watches is down. It closes the
 "uptime check from outside the VPS" item in the [roadmap](../roadmap.md).
 
-It shows the updater, the website and Glyphs, which is marked not yet deployed until it is live.
+It shows the updater, Glyphs and the relay, each probed at its public `/healthz`.
 The [console](console.md) is internal and never appears. The page shows display names and groups
 only; target URLs and hostnames stay in server configuration.
 
@@ -99,13 +99,15 @@ timezones.
 ## Notifications
 
 One generic webhook fires on state transitions only, with `{monitor, from, to, at, incidentId}`. It
-carries an HMAC-SHA256 signature header and is retried up to three times with backoff within the
-same cron invocation. The URL and secret are Wrangler secrets. The payload holds no target URL.
+carries an HMAC-SHA256 signature header and is tried up to three times within the same
+cron invocation, back to back with a five-second limit each. There is no backoff delay, because
+timers are not allowed; an outage that outlasts the attempts is visible in `webhook_deliveries`. The URL and secret are Wrangler secrets. The payload holds no target URL.
 
 ## Deployment
 
-A `status.yml` workflow runs `wrangler deploy`, the same way `console.yml` builds the console.
-Preview deploys come first. Production deployment, DNS and the Cloudflare credentials are the
+The `status.yml` workflow checks every change and validates the bundle with `wrangler deploy --dry-run`.
+A manual run uploads a preview version, or from `main` migrates D1 and deploys to production
+through a protected GitHub environment. The [README](../../infra/status/README.md) has the steps. Production deployment, DNS and the Cloudflare credentials are the
 user's: nothing is committed, and tokens are supplied through the secret flow. Local development
 uses Wrangler's local emulation of Workers and D1.
 
@@ -122,7 +124,7 @@ development.
 2. `infra/status` scaffold on Workers, with D1 migrations. Done.
 3. Checker, state machine and rollups, with tests. Done.
 4. Page and `/api/status`. Done.
-5. Webhook, workflow and runbook.
+5. Webhook, workflow and runbook. Done.
 
 ## Open
 

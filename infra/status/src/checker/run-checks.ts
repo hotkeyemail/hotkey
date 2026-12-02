@@ -18,6 +18,15 @@ export interface RecordedChange extends StateChange {
   incidentId: number | null;
 }
 
+export class PartialRunError extends AggregateError {
+  constructor(
+    errors: unknown[],
+    readonly changes: RecordedChange[],
+  ) {
+    super(errors, "Some monitors could not be recorded");
+  }
+}
+
 export async function runChecks(options: RunChecksOptions): Promise<RecordedChange[]> {
   const deployed = options.monitors.filter((monitor) => monitor.deployed !== false);
   const changes: RecordedChange[] = [];
@@ -36,9 +45,13 @@ export async function runChecks(options: RunChecksOptions): Promise<RecordedChan
     }
   }
   if (failures.length > 0) {
-    throw new AggregateError(failures, "Some monitors could not be recorded");
+    throw new PartialRunError(failures, changes);
   }
-  await options.store.markCompleted("check", Math.floor(options.now() / 1000));
+  try {
+    await options.store.markCompleted("check", Math.floor(options.now() / 1000));
+  } catch (error) {
+    throw new PartialRunError([error], changes);
+  }
   return changes;
 }
 

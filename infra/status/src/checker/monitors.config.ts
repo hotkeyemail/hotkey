@@ -3,15 +3,6 @@ import { validateMonitors } from "./monitors";
 export const monitors = validateMonitors([
   {
     kind: "http",
-    id: "website",
-    icon: "globe",
-    name: "Website",
-    group: "Hotkey",
-    url: "https://hotkey.email",
-    degradedAboveMs: 3_000,
-  },
-  {
-    kind: "http",
     id: "updates",
     icon: "refresh",
     name: "Updates",
@@ -27,6 +18,14 @@ export const monitors = validateMonitors([
     group: "Hotkey",
     url: "https://glyphs.hotkey.email/healthz",
     degradedAboveMs: 3_000,
-    deployed: false,
+  },
+  {
+    kind: "http",
+    id: "relay",
+    icon: "globe",
+    name: "Relay",
+    group: "Hotkey",
+    url: "https://relay.hotkey.email/healthz",
+    degradedAboveMs: 3_000,
   },
 ]);

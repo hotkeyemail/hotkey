@@ -144,6 +144,87 @@ describe("runChecks", () => {
   });
 });
 
+describe("handleScheduled notifications", () => {
+  test("passes state changes to the notifier and survives its failure", async () => {
+    const { store, now } = harness([site], scripted({}));
+    const seen: string[] = [];
+    const dependencies = {
+      monitors: [site],
+      probe: scripted({ site: ["up", "down"] }),
+      store,
+      now,
+      location: "test",
+      notify: async (changes: readonly { to: string }[]) => {
+        seen.push(...changes.map((change) => change.to));
+        throw new Error("webhook down");
+      },
+    };
+    await handleScheduled(CHECK_CRON, dependencies);
+    await handleScheduled(CHECK_CRON, dependencies);
+    expect(seen).toEqual(["degraded"]);
+  });
+});
+
+describe("handleScheduled with a failing monitor", () => {
+  test("still notifies the changes of the monitors that were recorded", async () => {
+    const database = createTestDatabase();
+    let failOther = false;
+    const flaky: SqlDatabase = {
+      all: (sql, params) => database.all(sql, params),
+      run: (sql, params) =>
+        failOther && sql.startsWith("INSERT INTO results") && params[0] === "other"
+          ? Promise.reject(new Error("storage unavailable"))
+          : database.run(sql, params),
+    };
+    const { store, now } = harness([site, other], scripted({}), flaky);
+    const seen: string[] = [];
+    const dependencies = {
+      monitors: [site, other],
+      probe: scripted({ site: ["up", "down"] }),
+      store,
+      now,
+      location: "test",
+      notify: async (changes: readonly { monitorId: string; to: string }[]) => {
+        seen.push(...changes.map((change) => `${change.monitorId}:${change.to}`));
+      },
+    };
+    await handleScheduled(CHECK_CRON, dependencies);
+    failOther = true;
+    await expect(handleScheduled(CHECK_CRON, dependencies)).rejects.toBeInstanceOf(AggregateError);
+    expect(seen).toEqual(["site:degraded"]);
+  });
+});
+
+describe("handleScheduled when the completion write fails", () => {
+  test("still notifies the recorded changes", async () => {
+    const database = createTestDatabase();
+    let failCompletion = false;
+    const flaky: SqlDatabase = {
+      all: (sql, params) => database.all(sql, params),
+      run: (sql, params) =>
+        failCompletion && sql.startsWith("INSERT INTO cron_runs")
+          ? Promise.reject(new Error("storage unavailable"))
+          : database.run(sql, params),
+    };
+    const { store, now } = harness([site], scripted({}), flaky);
+    const seen: string[] = [];
+    const dependencies = {
+      monitors: [site],
+      probe: scripted({ site: ["up", "down"] }),
+      store,
+      now,
+      location: "test",
+      notify: async (changes: readonly { to: string }[]) => {
+        seen.push(...changes.map((change) => change.to));
+      },
+    };
+    await handleScheduled(CHECK_CRON, dependencies);
+    failCompletion = true;
+    await expect(handleScheduled(CHECK_CRON, dependencies)).rejects.toBeInstanceOf(AggregateError);
+    expect(seen).toEqual(["degraded"]);
+  });
+});
+
 describe("handleScheduled", () => {
   test("the check cron runs checks and the prune cron prunes old data", async () => {
     const { store, database, now } = harness([site], scripted({}));
