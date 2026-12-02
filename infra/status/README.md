@@ -59,5 +59,14 @@ The Cloudflare account, D1 database and DNS are the maintainer's; nothing here c
 5. Attach `status.hotkey.email` to the Worker (Workers & Pages, Settings, Domains), and keep the
    zone's DNS record that Cloudflare creates.
 
-Roll back from `infra/status` with `bun x wrangler rollback`. Migrations are forward-only, so ship a new migration to
-undo a schema change.
+Roll back from `infra/status`. Preview uploads are versions too, so never rely on the default
+target:
+
+1. `bun x wrangler deployments list` shows the versions that were live. Pick the last known-good
+   production version id.
+2. `bun x wrangler rollback <version-id>`. Cloudflare refuses a rollback that would restore an older
+   secret unless forced.
+3. Set `WEBHOOK_URL` and `WEBHOOK_SECRET` again with `bun x wrangler secret put`, because a version
+   keeps the secrets it was uploaded with and a receiver would reject an old signature.
+
+Migrations are forward-only, so ship a new migration to undo a schema change.
