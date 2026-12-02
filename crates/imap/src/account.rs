@@ -7,9 +7,10 @@ use std::{
 use hotkey_engine::{
     Capabilities, MailboxKind, RemoteLocation, Role,
     provider::{
-        ApplyResult, Changes, ChangesPage, FolderDeletion, ListedPage, MailProvider, Outgoing,
-        ProviderError, ProviderFuture, RemoteFull, RemoteHead, RemoteMailbox,
-        RemoteMailboxCounts, RemoteOperation, RemoteState, SendOutcome,
+        ApplyResult, Changes, ChangesPage, DraftSave, DraftSaveOutcome, FolderDeletion,
+        ListedPage, MailProvider, Outgoing, ProviderError, ProviderFuture, RemoteDraft,
+        RemoteDraftContent, RemoteFull, RemoteHead, RemoteMailbox, RemoteMailboxCounts,
+        RemoteOperation, RemoteState, SendOutcome,
     },
 };
 use hotkey_smtp::{Credentials as SmtpCredentials, Security as SmtpSecurity, ServerSettings as SmtpServerSettings, SmtpConnection};
@@ -193,6 +194,17 @@ impl ImapAccount {
         Ok(sent)
     }
 
+    async fn find_drafts_folder(&self) -> Result<Option<String>, ProviderError> {
+        let mut connection = self.connect().await?;
+        let mailboxes = connection.mailboxes().await.map_err(provider_error)?;
+        let drafts = mailboxes
+            .into_iter()
+            .find(|mailbox| mailbox.role == Some(Role::Drafts))
+            .map(|mailbox| mailbox.reference);
+        let _ = connection.close().await;
+        Ok(drafts)
+    }
+
     async fn append_message(
         &self,
         folder: &str,
@@ -326,6 +338,221 @@ impl ImapAccount {
             }
         }
     }
+    async fn drafts_folder(&self) -> Result<Option<String>, ProviderError> {
+        self.find_drafts_folder().await
+    }
+
+    async fn list_drafts_internal(
+        connection: &mut Connection,
+        folder: &str,
+    ) -> Result<Vec<RemoteDraft>, ProviderError> {
+        let snapshot = connection
+            .session
+            .examine(folder)
+            .await
+            .map_err(|e| provider_error(ImapError::from_session(&e)))?;
+        let uid_validity = snapshot
+            .uid_validity
+            .and_then(NonZeroU32::new)
+            .ok_or(provider_error(ImapError::Protocol))?;
+        let uids = Self::search_uids(connection, "UID SEARCH ALL").await?;
+        Ok(uids
+            .into_iter()
+            .map(|uid| RemoteDraft {
+                reference: format!("{}:{}", uid_validity.get(), uid.get()),
+                revision: format!("{}:{}", uid_validity.get(), uid.get()),
+            })
+            .collect())
+    }
+
+    async fn search_uids(
+        connection: &mut Connection,
+        query: &str,
+    ) -> Result<Vec<NonZeroU32>, ProviderError> {
+        let request = connection
+            .session
+            .run_command(query)
+            .await
+            .map_err(|e| provider_error(ImapError::from_session(&e)))?;
+        let mut uids = None;
+        loop {
+            let response = connection
+                .session
+                .read_response()
+                .await
+                .map_err(|_| provider_error(ImapError::ConnectionLost))?
+                .ok_or(provider_error(ImapError::ConnectionLost))?;
+            match response.parsed() {
+                async_imap::imap_proto::Response::MailboxData(
+                    async_imap::imap_proto::MailboxDatum::Search(found),
+                ) if uids.is_none() => {
+                    uids = Some(
+                        found
+                            .iter()
+                            .copied()
+                            .map(NonZeroU32::new)
+                            .collect::<Option<Vec<_>>>()
+                            .ok_or(provider_error(ImapError::Protocol))?,
+                    );
+                }
+                async_imap::imap_proto::Response::Done { tag, status, .. } if *tag == request => {
+                    return match status {
+                        async_imap::imap_proto::Status::Ok => {
+                            let mut uids = uids.ok_or(provider_error(ImapError::Protocol))?;
+                            uids.sort_unstable_by(|a, b| b.cmp(a));
+                            uids.dedup();
+                            Ok(uids)
+                        }
+                        _ => Err(provider_error(ImapError::Protocol)),
+                    };
+                }
+                async_imap::imap_proto::Response::Data {
+                    status: async_imap::imap_proto::Status::Bye,
+                    ..
+                } => return Err(provider_error(ImapError::ConnectionLost)),
+                _ => {}
+            }
+        }
+    }
+
+    async fn save_draft_internal(
+        connection: &mut Connection,
+        folder: &str,
+        message: &[u8],
+    ) -> Result<Option<RemoteDraft>, ProviderError> {
+        let location = Self::append_internal(connection, folder, message).await?;
+        Ok(location.map(|loc| RemoteDraft {
+            reference: loc.reference.clone(),
+            revision: loc.reference,
+        }))
+    }
+
+    async fn delete_draft_internal(
+        connection: &mut Connection,
+        folder: &str,
+        reference: &str,
+    ) -> Result<(), ProviderError> {
+        let (uid_validity, uid) = decode_reference(reference).ok_or(provider_error(ImapError::Protocol))?;
+        let snapshot = connection
+            .session
+            .examine(folder)
+            .await
+            .map_err(|e| provider_error(ImapError::from_session(&e)))?;
+        let current_validity = snapshot
+            .uid_validity
+            .and_then(NonZeroU32::new)
+            .ok_or(provider_error(ImapError::Protocol))?;
+        if current_validity != uid_validity {
+            return Err(provider_error(ImapError::StaleGeneration));
+        }
+        let uid_str = uid.get().to_string();
+        connection
+            .session
+            .run_command(&format!("UID STORE {uid_str} +FLAGS.SILENT (\\Deleted)"))
+            .await
+            .map_err(|e| provider_error(ImapError::from_session(&e)))?;
+        connection
+            .session
+            .run_command(&format!("UID EXPUNGE {uid_str}"))
+            .await
+            .map_err(|e| provider_error(ImapError::from_session(&e)))?;
+        Ok(())
+    }
+
+    async fn read_draft_internal(
+        connection: &mut Connection,
+        folder: &str,
+        reference: &str,
+    ) -> Result<Option<RemoteDraftContent>, ProviderError> {
+        let (uid_validity, uid) = decode_reference(reference).ok_or(provider_error(ImapError::Protocol))?;
+        let snapshot = connection
+            .session
+            .examine(folder)
+            .await
+            .map_err(|e| provider_error(ImapError::from_session(&e)))?;
+        let current_validity = snapshot
+            .uid_validity
+            .and_then(NonZeroU32::new)
+            .ok_or(provider_error(ImapError::Protocol))?;
+        if current_validity != uid_validity {
+            return Err(provider_error(ImapError::StaleGeneration));
+        }
+        let fetch_cmd = format!("UID FETCH {} (UID FLAGS INTERNALDATE BODY.PEEK[])", uid.get());
+        let request = connection
+            .session
+            .run_command(&fetch_cmd)
+            .await
+            .map_err(|e| provider_error(ImapError::from_session(&e)))?;
+        let mut raw = None;
+        let mut unread = false;
+        let mut received_at = 0;
+        loop {
+            let response = connection
+                .session
+                .read_response()
+                .await
+                .map_err(|_| provider_error(ImapError::ConnectionLost))?
+                .ok_or(provider_error(ImapError::ConnectionLost))?;
+            match response.parsed() {
+                async_imap::imap_proto::Response::Fetch(_, attributes) => {
+                    for attr in attributes {
+                        match attr {
+                            async_imap::imap_proto::AttributeValue::Flags(flags) => {
+                                unread = !flags.iter().any(|f| f.as_ref().eq_ignore_ascii_case("\\Seen"));
+                            }
+                            async_imap::imap_proto::AttributeValue::InternalDate(date) => {
+                                if let Some(ms) = crate::internal_date::to_unix_millis(date) {
+                                    received_at = ms;
+                                }
+                            }
+                            async_imap::imap_proto::AttributeValue::BodySection {
+                                section: None,
+                                data: Some(data),
+                                ..
+                            } => {
+                                raw = Some(data.to_vec());
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                async_imap::imap_proto::Response::Done { tag, status, .. } if *tag == request => {
+                    if *status != async_imap::imap_proto::Status::Ok {
+                        return Err(provider_error(ImapError::Protocol));
+                    }
+                    break;
+                }
+                async_imap::imap_proto::Response::Data {
+                    status: async_imap::imap_proto::Status::Bye,
+                    ..
+                } => return Err(provider_error(ImapError::ConnectionLost)),
+                _ => {}
+            }
+        }
+        let raw = raw.ok_or(provider_error(ImapError::Protocol))?;
+        let draft = RemoteDraft {
+            reference: reference.to_owned(),
+            revision: reference.to_owned(),
+        };
+        let thread = Self::extract_thread(&raw);
+        Ok(Some(RemoteDraftContent { draft, raw, thread }))
+    }
+
+    fn extract_thread(raw: &[u8]) -> Option<String> {
+        let msg_str = std::str::from_utf8(raw).ok()?;
+        for line in msg_str.lines() {
+            if let Some(in_reply_to) = line.strip_prefix("In-Reply-To:") {
+                return Some(in_reply_to.trim().to_owned());
+            }
+            if let Some(references) = line.strip_prefix("References:") {
+                return Some(references.trim().to_owned());
+            }
+            if line.is_empty() {
+                break;
+            }
+        }
+        None
+    }
 }
 
 impl MailProvider for ImapAccount {
@@ -390,6 +617,71 @@ impl MailProvider for ImapAccount {
             } else {
                 Ok(false)
             }
+        })
+    }
+
+    fn supports_drafts(&self) -> bool {
+        true
+    }
+
+    fn save_draft<'a>(&'a self, draft: DraftSave<'a>) -> ProviderFuture<'a, DraftSaveOutcome> {
+        Box::pin(async move {
+            let Some(drafts_folder) = self.drafts_folder().await? else {
+                return Err(ProviderError::Failed);
+            };
+            let mut connection = self.connect().await?;
+
+            // If replacing an existing draft, delete it first
+            if let Some(replaces) = draft.replaces {
+                let _ = Self::delete_draft_internal(&mut connection, &drafts_folder, replaces).await;
+            }
+
+            let result = Self::save_draft_internal(&mut connection, &drafts_folder, draft.raw).await;
+            let _ = connection.close().await;
+            match result {
+                Ok(Some(remote_draft)) => Ok(DraftSaveOutcome::Saved(remote_draft)),
+                Ok(None) => Err(ProviderError::Failed),
+                Err(e) => Err(e),
+            }
+        })
+    }
+
+    fn delete_draft<'a>(&'a self, reference: &'a str) -> ProviderFuture<'a, ()> {
+        Box::pin(async move {
+            let Some(drafts_folder) = self.drafts_folder().await? else {
+                return Ok(());
+            };
+            let mut connection = self.connect().await?;
+            let result = Self::delete_draft_internal(&mut connection, &drafts_folder, reference).await;
+            let _ = connection.close().await;
+            result
+        })
+    }
+
+    fn list_drafts(&self) -> ProviderFuture<'_, Vec<RemoteDraft>> {
+        Box::pin(async move {
+            let Some(drafts_folder) = self.drafts_folder().await? else {
+                return Ok(Vec::new());
+            };
+            let mut connection = self.connect().await?;
+            let result = Self::list_drafts_internal(&mut connection, &drafts_folder).await;
+            let _ = connection.close().await;
+            result
+        })
+    }
+
+    fn read_draft<'a>(
+        &'a self,
+        reference: &'a str,
+    ) -> ProviderFuture<'a, Option<RemoteDraftContent>> {
+        Box::pin(async move {
+            let Some(drafts_folder) = self.drafts_folder().await? else {
+                return Ok(None);
+            };
+            let mut connection = self.connect().await?;
+            let result = Self::read_draft_internal(&mut connection, &drafts_folder, reference).await;
+            let _ = connection.close().await;
+            result
         })
     }
 
