@@ -44,7 +44,7 @@ function Message({
   children: React.ReactNode;
 }) {
   return (
-    <article className="flex flex-grow flex-col items-center justify-center gap-5 text-center">
+    <article className="rise flex flex-grow flex-col items-center justify-center gap-5 text-center">
       <h1 className="font-sans text-3xl font-bold tracking-tight sm:text-5xl">{title}</h1>
       <p className="font-mono text-lg text-muted-foreground">{detail}</p>
       {children}

@@ -20,7 +20,7 @@ export function LegalPage({
 }) {
   return (
     <main className="min-h-dvh bg-background p-2 text-foreground sm:p-4 md:p-8">
-      <div className="mx-auto min-h-[calc(100dvh-1rem)] max-w-3xl border border-border px-6 py-10 sm:px-11 md:py-16">
+      <div className="rise mx-auto min-h-[calc(100dvh-1rem)] max-w-3xl border border-border px-6 py-10 sm:px-11 md:py-16">
         <Link to="/" className={`${buttonVariants({ variant: "ghost-translucent" })} font-mono`}>
           ← HOTKEY
         </Link>

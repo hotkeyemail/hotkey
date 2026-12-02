@@ -1,5 +1,6 @@
 import { buttonVariants } from "@hotkey/ui";
 import { Link } from "@tanstack/react-router";
+import type { CSSProperties } from "react";
 
 const externalLinks = [
   { label: "GITHUB", href: "https://github.com/hotkeyemail/hotkey" },
@@ -10,7 +11,10 @@ const linkClassName = `${buttonVariants({ variant: "ghost-translucent" })} w-fit
 
 export function FooterLinks() {
   return (
-    <footer className="grid w-full max-w-[650px] grid-cols-2 justify-center gap-x-4 gap-y-2 sm:grid-cols-4">
+    <footer
+      style={{ "--delay": "500ms" } as CSSProperties}
+      className="rise flex w-full max-w-[650px] flex-wrap justify-center gap-x-6 gap-y-2"
+    >
       {externalLinks.map((link) => (
         <a
           key={link.label}
