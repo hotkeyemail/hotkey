@@ -31,6 +31,10 @@ function relativeTime(value: string): string {
     : relative.format(Math.round(minutes / 60), "hour");
 }
 
+function RelativeTime({ value }: { value: string }) {
+  return relativeTime(value);
+}
+
 export function TimestampTooltip({
   value,
   children,
@@ -42,8 +46,8 @@ export function TimestampTooltip({
 }) {
   return (
     <Tooltip>
-      <TooltipTrigger render={<time dateTime={value} className={`cursor-default ${className}`} />}>
-        {children ?? formatInstant(value)}
+      <TooltipTrigger render={<button type="button" className={`cursor-default ${className}`} />}>
+        <time dateTime={value}>{children ?? formatInstant(value)}</time>
       </TooltipTrigger>
       <TooltipContent
         arrow={false}
@@ -57,7 +61,9 @@ export function TimestampTooltip({
           <dt className="text-muted-foreground">UTC</dt>
           <dd className="text-right tabular-nums">{clockText(utc, value)}</dd>
           <dt className="text-muted-foreground">Relative</dt>
-          <dd className="text-right">{relativeTime(value)}</dd>
+          <dd className="text-right">
+            <RelativeTime value={value} />
+          </dd>
         </dl>
       </TooltipContent>
     </Tooltip>

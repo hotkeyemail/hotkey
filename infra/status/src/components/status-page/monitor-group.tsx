@@ -26,6 +26,7 @@ export function MonitorGroup({
     <Collapsible defaultOpen className="space-y-3">
       <CollapsibleTrigger className="group flex w-full items-center gap-2 text-left text-base font-semibold">
         <Status variant={HEALTH_LABELS[worst].tone} size="lg" />
+        <span className="sr-only">{HEALTH_LABELS[worst].title}</span>
         {name}
         <span className="text-sm font-normal text-muted-foreground">{monitors.length}</span>
         <ChevronDownIcon
