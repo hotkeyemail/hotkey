@@ -306,3 +306,90 @@ async fn giving_the_same_model_again_keeps_the_running_read() -> TestResult {
     assert_eq!(backend.cancelled(), 0);
     Ok(())
 }
+
+async fn settle(engine: &Engine, thread: ThreadId) -> Result<IntentReading, hotkey_engine::Error> {
+    for _ in 0..100 {
+        let reading = engine.thread_intent(ACCOUNT, thread).await?;
+        if reading != IntentReading::Pending {
+            return Ok(reading);
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    Ok(IntentReading::Pending)
+}
+
+#[tokio::test]
+async fn a_message_that_exceeded_the_budget_is_not_read_again() -> TestResult {
+    let test = TestEngine::new().with_account(1, "Intent", 0).await?;
+    let thread = thread_with(&test.engine, 1, "Can you review this today?").await?;
+    let backend = FakeBackend::new();
+    backend.push(Step::Hang);
+    backend.push(Step::Hang);
+    test.engine
+        .set_intelligence(Some(Intelligence::new(
+            Ai::new(Arc::new(backend.clone()), Duration::from_millis(100)),
+            "fake:slow",
+        )))
+        .await?;
+
+    test.engine.analyze_thread(ACCOUNT, thread)?;
+    assert_eq!(
+        settle(&test.engine, thread).await?,
+        IntentReading::Settled(None)
+    );
+    test.engine.analyze_thread(ACCOUNT, thread)?;
+    tokio::time::sleep(Duration::from_millis(900)).await;
+
+    assert_eq!(backend.requests().len(), 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_transport_failure_is_read_again_on_the_next_selection() -> TestResult {
+    let test = TestEngine::new().with_account(1, "Intent", 0).await?;
+    let thread = thread_with(&test.engine, 1, "Can you review this today?").await?;
+    let backend = FakeBackend::new();
+    backend.push(Step::Fail(hotkey_ai::BackendFailure::Transport));
+    backend.push_output(r#"{"intent":"remind_to_reply","phrase":"review this today"}"#);
+    test.engine
+        .set_intelligence(Some(intelligence(&backend, "fake:flaky")))
+        .await?;
+
+    test.engine.analyze_thread(ACCOUNT, thread)?;
+    assert_eq!(
+        settle(&test.engine, thread).await?,
+        IntentReading::Settled(None)
+    );
+    test.engine.analyze_thread(ACCOUNT, thread)?;
+    let intent = intent_of(&test.engine, thread).await?.expect("an intent");
+
+    assert_eq!(intent.action, IntentAction::RemindToReply);
+    assert_eq!(backend.requests().len(), 2);
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_model_reads_only_the_start_but_the_link_is_found_in_the_whole_message() -> TestResult {
+    let test = TestEngine::new().with_account(1, "Intent", 0).await?;
+    let filler = "Account notice paragraph. ".repeat(200);
+    let body = format!(
+        "Confirm your email address\n\n{filler}\n\nOpen https://accounts.example.com/confirm?t=9 now"
+    );
+    let thread = thread_with(&test.engine, 1, &body).await?;
+    let backend = FakeBackend::new();
+    backend.push_output(r#"{"intent":"open_link","phrase":"Confirm your email address"}"#);
+    test.engine
+        .set_intelligence(Some(intelligence(&backend, "fake:model")))
+        .await?;
+
+    test.engine.analyze_thread(ACCOUNT, thread)?;
+    let intent = intent_of(&test.engine, thread).await?.expect("an intent");
+
+    let seen = backend.requests()[0].input.chars().count();
+    assert!((1..=1500).contains(&seen), "{seen}");
+    assert_eq!(
+        intent.action,
+        IntentAction::OpenLink("https://accounts.example.com/confirm?t=9".into())
+    );
+    Ok(())
+}

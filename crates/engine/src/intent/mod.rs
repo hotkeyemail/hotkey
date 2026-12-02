@@ -7,7 +7,7 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
-use hotkey_ai::{Ai, Task as _};
+use hotkey_ai::{Ai, AiError, BackendFailure, Task as _};
 use tokio::task::JoinHandle;
 
 pub use check::ModelCheck;
@@ -18,6 +18,7 @@ use crate::store::AccountStore;
 use crate::{AccountId, Engine, Error, ThreadId};
 
 const SETTLE: Duration = Duration::from_millis(400);
+const MODEL_INPUT_CHARS: usize = 1500;
 
 /// A configured on-device model: the service that runs tasks and a fingerprint of the
 /// backend and model, which keys cached results so changing either recomputes them.
@@ -100,22 +101,33 @@ impl IntentReading {
 const MAX_REMEMBERED_FAILURES: usize = 256;
 
 #[derive(Default)]
-pub(crate) struct Failures(std::sync::Mutex<std::collections::HashSet<(u32, i64)>>);
+pub(crate) struct Failures(std::sync::Mutex<std::collections::HashMap<(u32, i64), bool>>);
 
 impl Failures {
-    fn remember(&self, account: AccountId, message: i64) {
+    fn remember(&self, account: AccountId, message: i64, error: AiError) {
+        let repeatable = matches!(
+            error,
+            AiError::Unavailable(_)
+                | AiError::Backend(BackendFailure::Unavailable(_) | BackendFailure::Transport)
+        );
         if let Ok(mut failed) = self.0.lock() {
             if failed.len() >= MAX_REMEMBERED_FAILURES {
                 failed.clear();
             }
-            failed.insert((account.0, message));
+            failed.insert((account.0, message), !repeatable);
         }
+    }
+
+    fn is_final(&self, account: AccountId, message: i64) -> bool {
+        self.0
+            .lock()
+            .is_ok_and(|failed| failed.get(&(account.0, message)) == Some(&true))
     }
 
     fn contains(&self, account: AccountId, message: i64) -> bool {
         self.0
             .lock()
-            .is_ok_and(|failed| failed.contains(&(account.0, message)))
+            .is_ok_and(|failed| failed.contains_key(&(account.0, message)))
     }
 
     fn forget_all(&self) {
@@ -140,8 +152,15 @@ impl IntentState {
     }
 }
 
-fn model_input(subject: &str, body: &str) -> String {
+fn message_text(subject: &str, body: &str) -> String {
     format!("{}\n\n{}", subject.trim(), clean::clean(body))
+}
+
+fn model_input(text: &str) -> &str {
+    match text.char_indices().nth(MODEL_INPUT_CHARS) {
+        Some((end, _)) => &text[..end],
+        None => text,
+    }
 }
 
 impl Engine {
@@ -247,9 +266,9 @@ impl Engine {
                 IntentReading::Pending
             });
         };
-        let input = model_input(&newest.subject, &newest.body);
+        let text = message_text(&newest.subject, &newest.body);
         let signals = store.message_signals(newest.message).await?;
-        Ok(IntentReading::Settled(resolve(&stored, &input, &signals)))
+        Ok(IntentReading::Settled(resolve(&stored, &text, &signals)))
     }
 
     fn intent_state(&self) -> Result<std::sync::MutexGuard<'_, IntentState>, Error> {
@@ -280,11 +299,21 @@ async fn read_newest(
     if cached.is_some() {
         return Ok(());
     }
-    let input = model_input(&newest.subject, &newest.body);
-    let Ok(reading) = intelligence.ai.run::<task::ReadIntent>(&input).await else {
-        failures.remember(account, newest.message);
-        store.announce_readings();
+    if failures.is_final(account, newest.message) {
         return Ok(());
+    }
+    let text = message_text(&newest.subject, &newest.body);
+    let reading = match intelligence
+        .ai
+        .run::<task::ReadIntent>(model_input(&text))
+        .await
+    {
+        Ok(reading) => reading,
+        Err(error) => {
+            failures.remember(account, newest.message, error);
+            store.announce_readings();
+            return Ok(());
+        }
     };
     let recorded = store
         .record_reading(
@@ -295,7 +324,11 @@ async fn read_newest(
         )
         .await;
     if recorded.is_err() {
-        failures.remember(account, newest.message);
+        failures.remember(
+            account,
+            newest.message,
+            AiError::Backend(BackendFailure::Transport),
+        );
     }
     store.announce_readings();
     Ok(recorded?)

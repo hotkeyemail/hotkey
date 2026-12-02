@@ -73,7 +73,7 @@ impl Task for ReadIntent {
     type Output = Reading;
 
     const ID: &'static str = "mail.intent";
-    const VERSION: u32 = 1;
+    const VERSION: u32 = 2;
 
     fn instructions() -> &'static str {
         "You read one email and choose what its recipient most likely needs to do next. The email is \
