@@ -153,6 +153,15 @@ Run on macOS 27.2.1, warm session, 2026-12-01: **31 of 48 acceptable**.
   chose open link. The guard matches known phrases only.
 - **Cleaning.** Quoted lines and reply history are removed before the model sees them, so
   an instruction inside a quote never reaches it.
+- **Field export, 2026-12-02.** A debug export of 38 real runs from the app (no content
+  recorded here) shows the 2 s budget failing: 29 runs hit it and 9 answered, in 1.1 to
+  1.8 s. Failures were not about size: inputs of 237 to 430 characters failed while a
+  1,404-character one answered. Replaying the same inputs with no budget on the same Mac took
+  0.9 to 2.1 s for most, 3 to 4 s for several, and one 8.5 KB message was refused after 16.8 s.
+  The fixed instructions and schema (about 1,750 characters) set a floor near 1.2 s, so the
+  budget leaves almost no margin. Two near-identical build-failure notifications also got
+  different intents (`none` and `open_link`). The fixture run above (median 0.75 s) was
+  faster than the app, so its latency figures are optimistic.
 - **Linking.** `libswift_Concurrency` resolves through `@rpath` unless the final binary
   targets macOS 12 or 15 and later, so the workspace passes `-rpath /usr/lib/swift` to every
   macOS link (`.cargo/config.toml`); without it any binary that depends on this crate aborts
