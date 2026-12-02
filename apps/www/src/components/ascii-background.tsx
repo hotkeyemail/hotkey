@@ -134,6 +134,7 @@ export function AsciiBackground() {
       context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
       mask = buildMask();
       glyphAtlas = buildGlyphAtlas();
+      drawCurrentTime();
       syncLoop();
       canvas.dataset.ready = "true";
     };
