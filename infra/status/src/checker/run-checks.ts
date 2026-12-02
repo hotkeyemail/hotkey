@@ -59,14 +59,24 @@ async function checkMonitor(
   await store.refreshRollup(monitor.id, location, hourStart(checkedAt));
   const previous = await store.readState(monitor.id);
   const transition = nextState(previous, result.outcome, checkedAt);
+  const incidentId = await applyIncidentChange(store, monitor.id, transition.change, checkedAt);
   await store.writeState(monitor.id, transition.state);
-  if (transition.change === null) {
-    return null;
+  return transition.change === null
+    ? null
+    : { ...transition.change, monitorId: monitor.id, incidentId };
+}
+
+async function applyIncidentChange(
+  store: StatusStore,
+  monitorId: string,
+  change: StateChange | null,
+  at: number,
+): Promise<number | null> {
+  if (change?.opensIncident) {
+    return store.openIncident(monitorId, at);
   }
-  const incidentId = transition.change.opensIncident
-    ? await store.openIncident(monitor.id, checkedAt)
-    : transition.change.closesIncident
-      ? await store.closeIncident(monitor.id, checkedAt)
-      : null;
-  return { ...transition.change, monitorId: monitor.id, incidentId };
+  if (change?.closesIncident) {
+    return store.closeIncident(monitorId, at);
+  }
+  return null;
 }

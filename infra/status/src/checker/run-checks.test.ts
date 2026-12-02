@@ -89,6 +89,29 @@ describe("runChecks", () => {
     ]);
   });
 
+  test("a failed incident write leaves the state unchanged so the transition retries", async () => {
+    const database = createTestDatabase();
+    let failIncidents = true;
+    const flaky: SqlDatabase = {
+      all: (sql, params) => database.all(sql, params),
+      run: (sql, params) =>
+        failIncidents && sql.startsWith("INSERT INTO incidents")
+          ? Promise.reject(new Error("write failed"))
+          : database.run(sql, params),
+    };
+    const { run } = harness([site], scripted({ site: ["down", "down", "down", "down"] }), flaky);
+    await run();
+    await run();
+    await expect(run()).rejects.toThrow();
+    const stuck = await database.all<{ state: string }>("SELECT state FROM monitor_state", []);
+    expect(stuck).toEqual([{ state: "degraded" }]);
+    failIncidents = false;
+    const changes = await run();
+    expect(changes.map((change) => change.to)).toEqual(["down"]);
+    const incidents = await database.all("SELECT id FROM incidents", []);
+    expect(incidents).toHaveLength(1);
+  });
+
   test("skips monitors that are not deployed", async () => {
     const { run, database } = harness([site, planned], scripted({}));
     await run();
