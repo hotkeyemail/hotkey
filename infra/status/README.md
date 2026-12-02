@@ -52,12 +52,12 @@ The Cloudflare account, D1 database and DNS are the maintainer's; nothing here c
 2. Create an API token limited to Workers Scripts and D1 edit on that account. Add
    `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` as secrets of the GitHub environments
    `status-preview` and `status-production`. Give `status-production` required reviewers.
-3. Set the Worker secrets: `bun x wrangler secret put WEBHOOK_URL` and `WEBHOOK_SECRET`.
+3. From `infra/status`, set the Worker secrets: `bun x wrangler secret put WEBHOOK_URL` and `WEBHOOK_SECRET`.
 4. Run the **Status** workflow from the Actions tab with `preview`. It uploads a version without
    serving it or migrating. `production` is allowed only from `main`: it applies migrations, then
    deploys.
 5. Attach `status.hotkey.email` to the Worker (Workers & Pages, Settings, Domains), and keep the
    zone's DNS record that Cloudflare creates.
 
-Roll back with `bun x wrangler rollback`. Migrations are forward-only, so ship a new migration to
+Roll back from `infra/status` with `bun x wrangler rollback`. Migrations are forward-only, so ship a new migration to
 undo a schema change.

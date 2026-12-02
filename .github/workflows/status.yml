@@ -30,8 +30,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: status-${{ github.event.pull_request.number || github.sha }}
-  cancel-in-progress: true
+  group: status-${{ github.event_name == 'workflow_dispatch' && format('deploy-{0}', inputs.target) || github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 jobs:
   checks:
