@@ -89,13 +89,15 @@ async function deliver(dependencies: WebhookDependencies, change: RecordedChange
   for (let attempt = 1; attempt <= WEBHOOK_ATTEMPTS; attempt += 1) {
     const attemptedAt = Math.floor(dependencies.now() / 1000);
     const result = await send(dependencies, attemptedAt, body);
-    await dependencies.record({
-      monitorId: change.monitorId,
-      incidentId: change.incidentId,
-      attempt,
-      attemptedAt,
-      ...result,
-    });
+    await dependencies
+      .record({
+        monitorId: change.monitorId,
+        incidentId: change.incidentId,
+        attempt,
+        attemptedAt,
+        ...result,
+      })
+      .catch(() => undefined);
     if (result.failure === null) {
       return;
     }

@@ -117,6 +117,23 @@ describe("webhook delivery", () => {
     expect(attempts.every((attempt) => attempt.failure === "http")).toBe(true);
   });
 
+  test("a failing delivery log does not stop retries or later changes", async () => {
+    const posted: string[] = [];
+    const notify = createWebhookNotifier({
+      config: { url: "https://hooks.test/in", secret: "s3cret" },
+      fetch: async (_url, init) => {
+        posted.push(String(init.body));
+        return new Response("no", { status: 500 });
+      },
+      now: () => 1_796_157_001_000,
+      record: async () => {
+        throw new Error("storage unavailable");
+      },
+    });
+    await notify([change, { ...change, monitorId: "other" }]);
+    expect(posted).toHaveLength(WEBHOOK_ATTEMPTS * 2);
+  });
+
   test("a network error is recorded without its message", async () => {
     const { notify, attempts } = harness([
       async () => {
