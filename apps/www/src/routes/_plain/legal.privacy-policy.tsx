@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { LegalPage, type LegalSection } from "../components/legal-page";
+import { LegalPage, type LegalSection } from "../../components/legal-page";
 
-export const Route = createFileRoute("/legal/privacy-policy")({
+export const Route = createFileRoute("/_plain/legal/privacy-policy")({
   head: () => ({ meta: [{ title: "Privacy Policy · Hotkey" }] }),
   component: PrivacyPolicy,
 });

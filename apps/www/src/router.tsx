@@ -1,36 +1,41 @@
 import { Button, buttonVariants } from "@hotkey/ui";
 import { createRouter, Link, useRouter } from "@tanstack/react-router";
 import { PageContent } from "./components/page-content";
+import { SiteFrame } from "./components/site-frame";
 import { routeTree } from "./routeTree.gen";
 
 function NotFound() {
   return (
-    <PageContent>
-      <Message title="PAGE NOT FOUND" detail="THE PAGE YOU ARE LOOKING FOR DOES NOT EXIST">
-        <Link to="/" className={buttonVariants({ variant: "outline" })}>
-          Back to home
-        </Link>
-      </Message>
-    </PageContent>
+    <SiteFrame framed>
+      <PageContent>
+        <Message title="PAGE NOT FOUND" detail="THE PAGE YOU ARE LOOKING FOR DOES NOT EXIST">
+          <Link to="/" className={buttonVariants({ variant: "outline" })}>
+            Back to home
+          </Link>
+        </Message>
+      </PageContent>
+    </SiteFrame>
   );
 }
 
 function RouteError({ reset }: { reset: () => void }) {
   const router = useRouter();
   return (
-    <PageContent>
-      <Message title="SOMETHING WENT WRONG" detail="THIS PAGE COULD NOT BE SHOWN">
-        <Button
-          variant="outline"
-          onClick={() => {
-            reset();
-            router.invalidate();
-          }}
-        >
-          Try again
-        </Button>
-      </Message>
-    </PageContent>
+    <SiteFrame framed>
+      <PageContent>
+        <Message title="SOMETHING WENT WRONG" detail="THIS PAGE COULD NOT BE SHOWN">
+          <Button
+            variant="outline"
+            onClick={() => {
+              reset();
+              router.invalidate();
+            }}
+          >
+            Try again
+          </Button>
+        </Message>
+      </PageContent>
+    </SiteFrame>
   );
 }
 

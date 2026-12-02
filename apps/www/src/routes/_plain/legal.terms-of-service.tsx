@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { LegalPage, type LegalSection } from "../components/legal-page";
+import { LegalPage, type LegalSection } from "../../components/legal-page";
 
-export const Route = createFileRoute("/legal/terms-of-service")({
+export const Route = createFileRoute("/_plain/legal/terms-of-service")({
   head: () => ({ meta: [{ title: "Terms of Service · Hotkey" }] }),
   component: TermsOfService,
 });
