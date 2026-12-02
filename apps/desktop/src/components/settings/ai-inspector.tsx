@@ -2,6 +2,7 @@ import { Button } from "@hotkey/ui";
 import type { CSSProperties } from "react";
 import { describeError } from "../../lib/error";
 import type { AiRun, AiRunDetail } from "../../lib/tauri/generated/bindings";
+import { DeveloperPanel } from "../developer-panels/panel";
 import {
   type AiRunStats,
   aiRunTone,
@@ -114,16 +115,22 @@ export function AiInspector() {
   const stats = measureAiRuns(list);
   const latest = list[0];
   return (
-    <details className="performance-monitor ai-inspector">
-      <summary>
-        <span className="ai-inspector-dot" style={toned(latest ? aiRunTone(latest) : "muted")} />
-        {runs.isError
-          ? "AI · unavailable"
-          : latest
-            ? `AI · ${describeAiRunOutcome(latest)} · ${latest.durationMs} ms`
-            : "AI · no requests yet"}
-      </summary>
-      <div className="performance-monitor-body">
+    <DeveloperPanel
+      id="ai"
+      label="AI inspector"
+      className="ai-inspector"
+      title={
+        <>
+          <span className="ai-inspector-dot" style={toned(latest ? aiRunTone(latest) : "muted")} />
+          {runs.isError
+            ? "AI · unavailable"
+            : latest
+              ? `AI · ${describeAiRunOutcome(latest)} · ${latest.durationMs} ms`
+              : "AI · no requests yet"}
+        </>
+      }
+    >
+      <div>
         <div className="ai-inspector-head">
           <h3>On-device model</h3>
           <Button
@@ -170,6 +177,6 @@ export function AiInspector() {
           text and appear in the export.
         </p>
       </div>
-    </details>
+    </DeveloperPanel>
   );
 }

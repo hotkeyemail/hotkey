@@ -17,6 +17,8 @@ import { useAccountStatus } from "../accounts/hooks/use-account-status";
 import { useAccounts } from "../accounts/hooks/use-accounts";
 import { useViewedAccount } from "../accounts/hooks/use-viewed-account";
 import { useComposerControls } from "../composer/hooks/use-composer-controls";
+import type { PanelId } from "../developer-panels/helpers/specs";
+import { DeveloperPanelLayer } from "../developer-panels/provider";
 import { Dialogs } from "../dialogs";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 import { AiInspector } from "../settings/ai-inspector";
@@ -60,6 +62,10 @@ export function AppShell() {
   const hidden = sidebarHidden;
   const toggleSidebar = () => setSidebarHidden((previous) => !previous);
   const { aiInspector, developerMetrics, stored } = useUiPreferences();
+  const panelIds: PanelId[] = [
+    ...(developerMetrics ? (["performance"] as const) : []),
+    ...(aiInspector ? (["ai"] as const) : []),
+  ];
   const appInfo = useQuery(appInfoQuery);
   const composer = useComposerControls();
   const { accounts } = useAccounts();
@@ -188,8 +194,12 @@ export function AppShell() {
       <AppToaster>
         <ConfigFileNotices />
       </AppToaster>
-      {developerMetrics && <PerformanceMetrics />}
-      {aiInspector && <AiInspector />}
+      {(developerMetrics || aiInspector) && (
+        <DeveloperPanelLayer ids={panelIds}>
+          {developerMetrics && <PerformanceMetrics />}
+          {aiInspector && <AiInspector />}
+        </DeveloperPanelLayer>
+      )}
     </div>
   );
 }

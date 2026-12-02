@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { type IpcSnapshot, ipcMeasurements, percentile } from "../../lib/diagnostics";
+import { DeveloperPanel } from "../developer-panels/panel";
 
 /** A fixed 60-second UI history or the latest 120 IPC completions. */
 function TimingGraph({
@@ -69,12 +70,12 @@ export function PerformanceMetrics() {
   const latencies = ipc.samples.map((sample) => sample.milliseconds);
   const commands = [...new Set(ipc.samples.map((sample) => sample.command))].sort();
   return (
-    <details className="performance-monitor">
-      <summary>
-        {frames ? `${frames.fps} fps · frame p95 ${frames.p95.toFixed(1)} ms` : "Measuring UI…"} ·
-        IPC {ipc.inFlight} active
-      </summary>
-      <div className="performance-monitor-body">
+    <DeveloperPanel
+      id="performance"
+      label="Performance monitor"
+      title={`${frames ? `${frames.fps} fps · frame p95 ${frames.p95.toFixed(1)} ms` : "Measuring UI…"} · IPC ${ipc.inFlight} active`}
+    >
+      <div>
         <h3>UI / graphics timing</h3>
         <TimingGraph
           values={frames?.history ?? []}
@@ -124,6 +125,6 @@ export function PerformanceMetrics() {
           Developer settings to stop and clear collection.
         </p>
       </div>
-    </details>
+    </DeveloperPanel>
   );
 }

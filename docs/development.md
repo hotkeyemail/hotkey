@@ -421,7 +421,9 @@ activity, and failure flag. The toggle resets on quit. **Sync now** in the
 inspector requests an early poll for all running workers.
 
 Enable **Settings → Labs → AI inspector** for a panel in the bottom-right corner, beside the
-performance monitor. It lists the on-device model's recent requests, newest first, with colors for
+performance monitor. Both are developer panels: drag the header to move one, drag an edge or
+bottom corner to resize it, and use the chevron to collapse it. Panels never overlap, and their
+place and collapsed state are remembered in the browser storage of this install. It lists the on-device model's recent requests, newest first, with colors for
 the chosen label and for latency. Expanding a request shows its prompt, the message text sent,
 the raw model response and the answer schema. **Export JSON** writes every recorded request to the
 Downloads folder. The newest 50 are kept in memory by the active model service in debug
