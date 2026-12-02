@@ -67,7 +67,7 @@ async function probeTcp(
     await Promise.race([socket.opened, rejectWhenAborted(signal)]);
     return true;
   } finally {
-    await socket.close().catch(() => undefined);
+    socket.close().catch(() => undefined);
   }
 }
 

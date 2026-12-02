@@ -110,4 +110,16 @@ describe("tcp probe", () => {
     );
     expect((await probe({ ...tcp, timeoutMs: 5 })).outcome).toBe("down");
   });
+
+  test("a pending close cannot hold the timeout result", async () => {
+    const probe = createProbe(
+      dependencies({
+        connect: () => ({
+          opened: new Promise(() => undefined),
+          close: () => new Promise(() => undefined),
+        }),
+      }),
+    );
+    expect((await probe({ ...tcp, timeoutMs: 5 })).outcome).toBe("down");
+  });
 });
