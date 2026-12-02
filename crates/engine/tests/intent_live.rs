@@ -220,7 +220,7 @@ async fn the_system_model_reads_synthetic_mail() -> TestResult {
         let kind = kind_of(intent.as_ref().map(|intent| &intent.action));
         let ok = case.acceptable.contains(&kind);
         matched += usize::from(ok);
-        slow += usize::from(elapsed > Duration::from_secs(2));
+        slow += usize::from(elapsed > Duration::from_secs(5));
         println!(
             "{:<26} {:<9} {:>7.2}  {} {}",
             case.name,
@@ -238,7 +238,7 @@ async fn the_system_model_reads_synthetic_mail() -> TestResult {
         );
     }
     println!(
-        "matched {matched}/{}; over the 2 s budget: {slow}",
+        "matched {matched}/{}; over the 5 s budget: {slow}",
         CASES.len()
     );
     Ok(())

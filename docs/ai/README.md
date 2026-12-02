@@ -44,7 +44,7 @@ extractor, a per-message cache and cancelable analysis (`Engine::set_intelligenc
   A model that cannot produce valid output reliably is unsupported, not degraded.
 - `AiError` and `BackendFailure` are typed, `Copy` and carry no message text, so nothing
   from a message can reach logs or diagnostics through an error.
-- The budget is configured per backend (planned defaults: 2 s Apple, 8 s custom endpoint).
+- The budget is configured per backend (planned defaults: 5 s Apple, 8 s custom endpoint).
   A request that exceeds it is dropped, which cancels it.
 
 ## Verification helpers

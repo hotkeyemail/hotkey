@@ -16,7 +16,7 @@ on). Nothing here is claimed for other OS builds.
 | Availability | `SystemLanguageModel.default.availability` is `.available` or `.unavailable(deviceNotEligible \| appleIntelligenceNotEnabled \| modelNotReady)`. It needs `@available(macOS 26)`. |
 | Structured output | `LanguageModelSession.respond(to:schema:options:)` takes a `GenerationSchema` and returns `GeneratedContent` with a `jsonString`. `GenerationSchema` is `Codable` and **decodes standard JSON Schema directly** (object, properties, string `enum`, `required`, `additionalProperties`), so the task schema crosses the bridge as JSON text and no Swift schema builder is needed. Output was valid and matched the schema. |
 | Cancellation | Cancelling the Swift `Task` around `respond` throws `CancellationError` within about 10 ms and `isResponding` becomes false. |
-| Latency | About 1 s warm and 2.4 to 4.4 s for the first call in a process (model load). `LanguageModelSession.prewarm()` exists. A cold first request will usually miss the 2 s budget, so the app should prewarm. |
+| Latency | About 1 s warm and 2.4 to 4.4 s for the first call in a process (model load). `LanguageModelSession.prewarm()` exists. A cold first request can still miss the 5 s budget, so the app should prewarm. |
 | Context window | An oversize input fails with `exceededContextWindowSize`, whose message reported a maximum of 8192 tokens on macOS 27.2. There is no API to read the limit, and Apple's earlier documentation states 4096 for macOS 26, so the provider reports 4096 as a safe floor. |
 | Oversize cost | Rejecting an input of 9k to 108k tokens took 4 to 37 s. Truncating before the call, which `hotkey-ai` does, is not optional. |
 | Concurrency | Two simultaneous requests on one session failed (`empty response`). The bridge uses one session per request and the core allows one request at a time. |
@@ -29,7 +29,7 @@ Consequences for the design:
   only when chosen, and payload intents need deterministic corroboration (as already
   planned). The verbatim-phrase check does not stop injected intent labels; the boost cap
   and "never acts on its own" do.
-- The 2 s budget holds only after prewarming. `AppleBackend::prewarm()` is a separate call
+- The budget is 5 s: a warm request takes about 1 to 2 s, and 2 s timed out most requests in the AI inspector. `AppleBackend::prewarm()` is a separate call
   the app makes when the feature is enabled and again after wake from sleep.
 - Default guardrails stay on. A health-portal email passed them in the spike. A
   `guardrailViolation` or `refusal` maps to `Refused` and produces no suggestion.
