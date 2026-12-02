@@ -10,18 +10,13 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as AuthenticatedRouteImport } from './routes/authenticated'
 import { Route as LegalPrivacyPolicyRouteImport } from './routes/legal.privacy-policy'
 import { Route as LegalTermsOfServiceRouteImport } from './routes/legal.terms-of-service'
+import { Route as OauthAuthenticatedRouteImport } from './routes/oauth.authenticated'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const AuthenticatedRoute = AuthenticatedRouteImport.update({
-  id: '/authenticated',
-  path: '/authenticated',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LegalPrivacyPolicyRoute = LegalPrivacyPolicyRouteImport.update({
@@ -34,46 +29,57 @@ const LegalTermsOfServiceRoute = LegalTermsOfServiceRouteImport.update({
   path: '/legal/terms-of-service',
   getParentRoute: () => rootRouteImport,
 } as any)
+const OauthAuthenticatedRoute = OauthAuthenticatedRouteImport.update({
+  id: '/oauth/authenticated',
+  path: '/oauth/authenticated',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
-  '/authenticated': typeof AuthenticatedRoute
   '/legal/privacy-policy': typeof LegalPrivacyPolicyRoute
   '/legal/terms-of-service': typeof LegalTermsOfServiceRoute
+  '/oauth/authenticated': typeof OauthAuthenticatedRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
-  '/authenticated': typeof AuthenticatedRoute
   '/legal/privacy-policy': typeof LegalPrivacyPolicyRoute
   '/legal/terms-of-service': typeof LegalTermsOfServiceRoute
+  '/oauth/authenticated': typeof OauthAuthenticatedRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
-  '/authenticated': typeof AuthenticatedRoute
   '/legal/privacy-policy': typeof LegalPrivacyPolicyRoute
   '/legal/terms-of-service': typeof LegalTermsOfServiceRoute
+  '/oauth/authenticated': typeof OauthAuthenticatedRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
-    '/' | '/authenticated' | '/legal/privacy-policy' | '/legal/terms-of-service'
+    | '/'
+    | '/legal/privacy-policy'
+    | '/legal/terms-of-service'
+    | '/oauth/authenticated'
   fileRoutesByTo: FileRoutesByTo
   to:
-    '/' | '/authenticated' | '/legal/privacy-policy' | '/legal/terms-of-service'
+    | '/'
+    | '/legal/privacy-policy'
+    | '/legal/terms-of-service'
+    | '/oauth/authenticated'
   id:
     | '__root__'
     | '/'
-    | '/authenticated'
     | '/legal/privacy-policy'
     | '/legal/terms-of-service'
+    | '/oauth/authenticated'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
-  AuthenticatedRoute: typeof AuthenticatedRoute
   LegalPrivacyPolicyRoute: typeof LegalPrivacyPolicyRoute
   LegalTermsOfServiceRoute: typeof LegalTermsOfServiceRoute
+  OauthAuthenticatedRoute: typeof OauthAuthenticatedRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -83,13 +89,6 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/authenticated': {
-      id: '/authenticated'
-      path: '/authenticated'
-      fullPath: '/authenticated'
-      preLoaderRoute: typeof AuthenticatedRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/legal/privacy-policy': {
@@ -106,14 +105,21 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LegalTermsOfServiceRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/oauth/authenticated': {
+      id: '/oauth/authenticated'
+      path: '/oauth/authenticated'
+      fullPath: '/oauth/authenticated'
+      preLoaderRoute: typeof OauthAuthenticatedRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
-  AuthenticatedRoute: AuthenticatedRoute,
   LegalPrivacyPolicyRoute: LegalPrivacyPolicyRoute,
   LegalTermsOfServiceRoute: LegalTermsOfServiceRoute,
+  OauthAuthenticatedRoute: OauthAuthenticatedRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
