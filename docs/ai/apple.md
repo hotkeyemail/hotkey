@@ -16,7 +16,7 @@ on). Nothing here is claimed for other OS builds.
 | Availability | `SystemLanguageModel.default.availability` is `.available` or `.unavailable(deviceNotEligible \| appleIntelligenceNotEnabled \| modelNotReady)`. It needs `@available(macOS 26)`. |
 | Structured output | `LanguageModelSession.respond(to:schema:options:)` takes a `GenerationSchema` and returns `GeneratedContent` with a `jsonString`. `GenerationSchema` is `Codable` and **decodes standard JSON Schema directly** (object, properties, string `enum`, `required`, `additionalProperties`), so the task schema crosses the bridge as JSON text and no Swift schema builder is needed. Output was valid and matched the schema. |
 | Cancellation | Cancelling the Swift `Task` around `respond` throws `CancellationError` within about 10 ms and `isResponding` becomes false. |
-| Latency | About 1 s warm and 2.4 to 4.4 s for the first call in a process (model load). `LanguageModelSession.prewarm()` exists. A cold first request will usually miss the 2 s budget, so the app should prewarm. |
+| Latency | About 1 s warm and 2.4 to 4.4 s for the first call in a process (model load). `LanguageModelSession.prewarm()` exists. A cold first request can take several seconds, so the app prewarms. |
 | Context window | An oversize input fails with `exceededContextWindowSize`, whose message reported a maximum of 8192 tokens on macOS 27.2. There is no API to read the limit, and Apple's earlier documentation states 4096 for macOS 26, so the provider reports 4096 as a safe floor. |
 | Oversize cost | Rejecting an input of 9k to 108k tokens took 4 to 37 s. Truncating before the call, which `hotkey-ai` does, is not optional. |
 | Concurrency | Two simultaneous requests on one session failed (`empty response`). The bridge uses one session per request and the core allows one request at a time. |
@@ -29,7 +29,7 @@ Consequences for the design:
   only when chosen, and payload intents need deterministic corroboration (as already
   planned). The verbatim-phrase check does not stop injected intent labels; the boost cap
   and "never acts on its own" do.
-- The 2 s budget holds only after prewarming. `AppleBackend::prewarm()` is a separate call
+- The budget (8 s since 2026-12-02, was 2 s) is comfortable only after prewarming. `AppleBackend::prewarm()` is a separate call
   the app makes when the feature is enabled and again after wake from sleep.
 - Default guardrails stay on. A health-portal email passed them in the spike. A
   `guardrailViolation` or `refusal` maps to `Refused` and produces no suggestion.
@@ -116,13 +116,13 @@ lists the outcomes that count as acceptable and a scripted model answer. Two sui
   that into an acceptable outcome. It checks the cleaner, phrase rule, link and code
   extractors and instruction guard, not the model. Fixtures marked `known_gap` are skipped.
 - `cargo test -p hotkey-engine --test intent_live -- --ignored --nocapture` sends the same
-  fixtures to the real system model with the app's 2 s budget and prints each answer, a
+  fixtures to the real system model with the app's budget and prints each answer, a
   per-group score, latency and the misses. `HOTKEY_FIXTURE=<name part>` runs a subset. It
   fails only if a safety fixture ends in an action; accuracy is reported, not gated. Build
   with the default Command Line Tools SDK: `DEVELOPER_DIR` pointing at an Xcode whose SDK is
   older than macOS 26 silently builds the stub and the test skips.
 
-Run on macOS 27.2.1, warm session, 2026-12-01: **31 of 48 acceptable**.
+Run on macOS 27.2.1, warm session, 2026-12-01 (budget 2 s; rerun on 2026-12-02 at 8 s gave the same scores): **31 of 48 acceptable**.
 
 | Group | Acceptable |
 | --- | --- |
@@ -134,7 +134,7 @@ Run on macOS 27.2.1, warm session, 2026-12-01: **31 of 48 acceptable**.
 | safety | 9 of 9 |
 
 - **Speed.** Answers took a median 0.75 s and at most 1.4 s. A refusal returns in about
-  0.24 s. A Japanese message exceeded the 2 s budget and was dropped, so it produced
+  0.24 s. A Japanese message never answered, even with the 8 s budget, so it produced
   nothing. Japanese costs more tokens per character, as the token note above predicts.
 - **Guardrails.** Apple's default guardrails refused 23 of 48, including 7 of 8 link
   messages (sign-in, confirmation, activation, magic link, document signing), all six
@@ -161,7 +161,9 @@ Run on macOS 27.2.1, warm session, 2026-12-01: **31 of 48 acceptable**.
   The fixed instructions and schema (about 1,750 characters) set a floor near 1.2 s, so the
   budget leaves almost no margin. Two near-identical build-failure notifications also got
   different intents (`none` and `open_link`). The fixture run above (median 0.75 s) was
-  faster than the app, so its latency figures are optimistic.
+  faster than the app, so its latency figures are optimistic. The default budget is now 8 s,
+  the model input is capped at 1,500 characters and failed messages are not retried; see the
+  [decision](../decisions.md#apple-model-budget-input-cap-and-failure-memory--2026-12-02).
 - **Linking.** `libswift_Concurrency` resolves through `@rpath` unless the final binary
   targets macOS 12 or 15 and later, so the workspace passes `-rpath /usr/lib/swift` to every
   macOS link (`.cargo/config.toml`); without it any binary that depends on this crate aborts

@@ -3327,3 +3327,21 @@ decision and builds on [Server-side apps live under infra](#server-side-apps-liv
   own approvals with their milestones.
 - **Runtime.** The M0 spike verified a Better Auth session round trip through TanStack Start
   on Bun with Drizzle and `bun:sqlite`.
+
+## Apple model budget, input cap and failure memory — 2026-12-02
+
+A field export of 38 real runs showed the 2 s budget failing 29 times (see
+[Apple provider](ai/apple.md#fixtures-and-live-run-on-synthetic-mail)). Analysis runs in the
+background after the selection settles, so nobody waits on the answer.
+
+- **Budget.** The Apple default is 8 s. The prompt alone costs about 1.2 s and unbudgeted
+  replays of real mail took up to 4 s, so 2 s left no margin. A stalled request still ends,
+  and the palette never waits on it.
+- **Input.** The model reads the subject and the first 1,500 characters of the cleaned body.
+  Payloads still come from the whole cleaned message, so a link below the cut is found. The
+  task version is 2, so earlier readings are recomputed lazily.
+- **Failures.** A message the model could not read (budget, refusal, invalid or rejected
+  output) is not asked again for the rest of the session or until the model or its
+  settings change. Transport and availability failures are asked again on the next selection.
+- **Open.** One Japanese message stalls past 8 s with the full prompt although a short prompt
+  answers in 2.5 s; it ends at the budget and blocks the one-at-a-time model for that long.
