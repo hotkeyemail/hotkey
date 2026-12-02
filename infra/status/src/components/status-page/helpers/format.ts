@@ -53,5 +53,10 @@ export function formatMinutes(minutes: number): string {
 }
 
 export function formatRange(from: string, to: string): string {
-  return `${monthDay.format(new Date(from))} at ${clock.format(new Date(from))} - ${clock.format(new Date(to))} (UTC)`;
+  const start = `${monthDay.format(new Date(from))} at ${clock.format(new Date(from))}`;
+  const sameDay = from.slice(0, 10) === to.slice(0, 10);
+  const end = sameDay
+    ? clock.format(new Date(to))
+    : `${monthDay.format(new Date(to))} at ${clock.format(new Date(to))}`;
+  return `${start} - ${end} (UTC)`;
 }

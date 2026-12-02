@@ -30,4 +30,10 @@ describe("format", () => {
       "November 7 at 4:40 AM - 5:00 AM (UTC)",
     );
   });
+
+  test("a range across UTC midnight names the end day", () => {
+    expect(formatRange("2026-11-08T00:00:00Z", "2026-11-09T00:00:00Z")).toBe(
+      "November 8 at 12:00 AM - November 9 at 12:00 AM (UTC)",
+    );
+  });
 });
