@@ -20,6 +20,7 @@ This index summarizes approved and proposed direct dependencies. The current man
 | Console container image | `oven/bun:1.2.20-slim`, pinned by digest | Approved 2026-12-01 for building and running the console; see [record](archive/dependency-records.md#console-container-image--2026-12-01) |
 | Console charts | Recharts 3.11.3 and react-is 19.3.1 | Approved 2026-11-30 for the shadcn Base Lyra chart in `@hotkey/ui`; see [record](archive/dependency-records.md#console-charts--2026-11-30) |
 | Status page | `wrangler` 4.169.1, `@cloudflare/vite-plugin` 1.70.2, `@cloudflare/workers-types` 5.20261129.1; TanStack Start 1.170.0 extended to `infra/status`; Cloudflare Workers and D1 | Approved 2026-12-01; see [record](archive/dependency-records.md#status-page-proposal--2026-12-01) |
+| Website | TanStack Start 1.170.0, TanStack Router 1.170.46, `@tailwindcss/vite` 4.3.5, `@vitejs/plugin-react` 6.3.0 and Vite 8.3.8 extended to `apps/www`; no new packages or versions | Reuses the console's approved versions; hosting target not chosen |
 | Model runtimes and tokenizers | embedded runtime or managed downloads | Proposal only; not planned |
 
 Review the owning design before changing a dependency. Record new approvals here and in
