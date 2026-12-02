@@ -11,15 +11,18 @@ function Home() {
       <article className="flex flex-grow flex-col items-center justify-center">
         <h1
           style={{ "--delay": "150ms" } as CSSProperties}
-          className="rise mt-4 mb-5 text-center font-sans text-3xl font-bold tracking-tight sm:text-5xl"
+          className="type mt-4 mb-5 text-center font-sans text-3xl font-bold tracking-tight sm:text-5xl"
         >
           The Email Client For What's Next.
         </h1>
         <h2
-          style={{ "--delay": "300ms" } as CSSProperties}
+          style={{ "--delay": "1300ms" } as CSSProperties}
           className="rise font-mono text-xl font-semibold text-muted-foreground"
         >
-          COMING SOON...
+          &gt; COMING SOON
+          <span aria-hidden="true" className="cursor text-success-foreground">
+            █
+          </span>
         </h2>
       </article>
       <FooterLinks />

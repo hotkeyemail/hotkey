@@ -1,7 +1,7 @@
-import { buttonVariants } from "@hotkey/ui";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { PageContent } from "./page-content";
+import { TerminalLabel, terminalLinkClassName } from "./terminal-link";
 
 export interface LegalSection {
   heading: string;
@@ -22,8 +22,8 @@ export function LegalPage({
   return (
     <PageContent>
       <div className="rise w-full max-w-3xl border border-border bg-background/70 px-6 py-10 backdrop-blur-md sm:px-11 md:py-14">
-        <Link to="/" className={`${buttonVariants({ variant: "ghost-translucent" })} font-mono`}>
-          ← HOTKEY
+        <Link to="/" className={terminalLinkClassName}>
+          <TerminalLabel>← HOTKEY</TerminalLabel>
         </Link>
         <h1 className="mt-8 font-sans text-3xl font-bold tracking-tight sm:text-4xl">{title}</h1>
         <p className="mt-2 font-mono text-sm text-muted-foreground">LAST UPDATED {updated}</p>
@@ -41,17 +41,11 @@ export function LegalPage({
           ))}
         </div>
         <nav className="mt-12 flex flex-wrap gap-x-4 gap-y-2 border-t border-border pt-6 font-mono text-sm">
-          <Link
-            to="/legal/privacy-policy"
-            className={buttonVariants({ variant: "ghost-translucent" })}
-          >
-            PRIVACY POLICY
+          <Link to="/legal/privacy-policy" className={terminalLinkClassName}>
+            <TerminalLabel>PRIVACY POLICY</TerminalLabel>
           </Link>
-          <Link
-            to="/legal/terms-of-service"
-            className={buttonVariants({ variant: "ghost-translucent" })}
-          >
-            TERMS OF SERVICE
+          <Link to="/legal/terms-of-service" className={terminalLinkClassName}>
+            <TerminalLabel>TERMS OF SERVICE</TerminalLabel>
           </Link>
         </nav>
       </div>
