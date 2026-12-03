@@ -55,6 +55,7 @@ fn main() {
             "reminders",
             "recipient_suggestions",
             "thread_signals",
+            "thread_link",
             "ai_status",
             "analyze_thread",
             "check_ai_model",

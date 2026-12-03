@@ -1,6 +1,6 @@
 mod check;
-mod clean;
-mod links;
+pub(crate) mod clean;
+pub(crate) mod links;
 mod task;
 
 use std::fmt;

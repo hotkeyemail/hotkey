@@ -47,6 +47,7 @@
     "allow-reminders",
     "allow-recipient-suggestions",
     "allow-thread-signals",
+    "allow-thread-link",
     "allow-ai-status",
     "allow-analyze-thread",
     "allow-check-ai-model",

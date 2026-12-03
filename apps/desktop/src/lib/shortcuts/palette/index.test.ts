@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { modelRows, openLinkRows } from "../../intelligence/boost";
+import { linkSuggestion } from "../../signals";
+import { unsubscribeSuggestion } from "../../unsubscribe";
 import { type ActionId, actionCatalog, applicable, type Context } from "../core";
 import {
   EMPTY_QUERY_ROWS,
@@ -291,6 +294,39 @@ describe("suggestions", () => {
       confidence: 65,
     };
     expect(labels("", [weaker, code]).slice(0, 2)).toEqual([code.id, weaker.id]);
+  });
+});
+
+describe("message rows", () => {
+  const offered = (...rows: (PaletteSuggestion | undefined)[]) =>
+    rankItems({
+      context: "reader",
+      query: "",
+      unavailable: available,
+      suggestions: rows.filter((row) => row !== undefined),
+    }).map((item) => (item.kind === "suggestion" ? item.suggestion.id : item.action.id));
+  const link = linkSuggestion({ url: "https://example.com/a", label: "Verify email" });
+  const model = modelRows({
+    kind: "openLink",
+    value: "https://example.com/b",
+    evidence: "Read more",
+  }).openLink;
+
+  test("unsubscribe leads a newsletter, above its links and every command", () => {
+    const unsubscribe = unsubscribeSuggestion("oneClick");
+    expect(offered(...openLinkRows(link, model, true), unsubscribe).slice(0, 4)).toEqual([
+      "unsubscribe",
+      "intent-link:https://example.com/b",
+      "open-link:https://example.com/a",
+      "undo",
+    ]);
+  });
+
+  test("a clear link leads when nothing else is offered", () => {
+    expect(offered(...openLinkRows(link, undefined, false)).slice(0, 2)).toEqual([
+      "open-link:https://example.com/a",
+      "undo",
+    ]);
   });
 });
 

@@ -35,8 +35,8 @@ import {
 } from "../../lib/conversations";
 import { describeCommandError, describeError } from "../../lib/error";
 import { categoryTitles, type FolderCategory, starColorOf, starColors } from "../../lib/folders";
-import { analyzeThreadQuery, openIntentLink, threadIntentQuery } from "../../lib/intelligence";
-import { modelRows } from "../../lib/intelligence/boost";
+import { analyzeThreadQuery, threadIntentQuery } from "../../lib/intelligence";
+import { modelRows, openLinkRows } from "../../lib/intelligence/boost";
 import {
   allHave,
   collapsed,
@@ -71,7 +71,10 @@ import {
   copyCode,
   dateSuggestions,
   joinMeeting,
+  linkSuggestion,
   meetingSuggestions,
+  openDetectedLink,
+  threadLinkQuery,
   threadSignalsQuery,
 } from "../../lib/signals";
 import type {
@@ -487,6 +490,10 @@ function Inbox({
     () => (oneSelected ? unsubscribeSuggestion(unsubscribeOffer.data) : undefined),
     [oneSelected, unsubscribeOffer.data],
   );
+  const clearLink = useQuery({
+    ...threadLinkQuery(selected?.accountId ?? 0, selected?.message.threadId ?? 0),
+    enabled: oneSelected && selected?.message.bodyComplete === true,
+  });
   const intentKey = [
     selected?.accountId ?? 0,
     selected?.message.threadId ?? 0,
@@ -502,6 +509,15 @@ function Inbox({
   const fromModel = useMemo(
     () => modelRows(oneSelected ? selectedIntent.data?.intent : undefined),
     [oneSelected, selectedIntent.data?.intent],
+  );
+  const linkRows = useMemo(
+    () =>
+      openLinkRows(
+        oneSelected ? linkSuggestion(clearLink.data) : undefined,
+        fromModel.openLink,
+        unsubscribeRow !== undefined,
+      ),
+    [oneSelected, clearLink.data, fromModel.openLink, unsubscribeRow],
   );
   const selectedInvite = useQuery({
     ...threadInviteQuery(selected?.accountId ?? 0, selected?.message.threadId ?? 0),
@@ -1153,9 +1169,7 @@ function Inbox({
               : {}),
             run: () => copyCode(code.value),
           })),
-          ...(fromModel.openLink
-            ? [{ ...fromModel.openLink, run: () => openIntentLink(fromModel.openLink?.url ?? "") }]
-            : []),
+          ...linkRows.map((row) => ({ ...row, run: () => openDetectedLink(row.url) })),
           ...meetings.map((meeting) => ({ ...meeting, run: () => joinMeeting(meeting.url) })),
           ...(unsubscribeRow && selected
             ? [
@@ -1214,6 +1228,7 @@ function Inbox({
     [
       readingMessage,
       fromModel,
+      linkRows,
       codes,
       meetings,
       suggestionStore,

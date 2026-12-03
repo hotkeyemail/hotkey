@@ -18,6 +18,7 @@ mod folders;
 mod html;
 mod incoming_alerts;
 mod intent;
+mod link;
 mod mailbox;
 pub mod mime;
 pub mod notification;
@@ -51,6 +52,7 @@ pub use conversations::{Conversation, ConversationPage, ConversationScope, Mailb
 pub use drafts::{DraftEntry, DraftId};
 pub use incoming_alerts::{IncomingAlert, IncomingAlerts};
 pub use intent::{Intelligence, IntentAction, IntentReading, ModelCheck, ThreadIntent};
+pub use link::ThreadLink;
 pub use mailbox::{Category, Mailbox, MailboxId, MailboxKind, NewMailbox, Role, StarColor};
 pub use notification::ChannelMode;
 pub use organize::{Change, Command, Folder, MessageState, Outcome};

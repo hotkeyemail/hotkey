@@ -2,9 +2,9 @@
 use crate::{AccountId, Engine, Error, MessageId};
 use std::collections::HashSet;
 
-static RENDER_SLOTS: std::sync::OnceLock<std::sync::Arc<tokio::sync::Semaphore>> =
+pub(crate) static RENDER_SLOTS: std::sync::OnceLock<std::sync::Arc<tokio::sync::Semaphore>> =
     std::sync::OnceLock::new();
-const MAX_HTML_BYTES: usize = 4 * 1024 * 1024;
+pub(crate) const MAX_HTML_BYTES: usize = 4 * 1024 * 1024;
 /// Embedded images become `data:` URLs inside the HTML, so they are bounded one by one
 /// and together. SVG is excluded: it can carry markup.
 const MAX_INLINE_IMAGE_BYTES: usize = 1024 * 1024;

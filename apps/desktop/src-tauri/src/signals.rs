@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use hotkey_engine::{AccountId, Signal, SignalKind, ThreadId};
+use hotkey_engine::{AccountId, Signal, SignalKind, ThreadId, ThreadLink};
 use hotkey_mail::MailRuntime;
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -63,4 +63,33 @@ pub async fn thread_signals(
         .thread_signals(AccountId(request.account_id), ThreadId(request.thread_id))
         .await?;
     Ok(signals.into_iter().map(SignalSummary::from).collect())
+}
+
+#[derive(Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkSummary {
+    url: String,
+    label: Option<String>,
+}
+
+impl From<ThreadLink> for LinkSummary {
+    fn from(link: ThreadLink) -> Self {
+        Self {
+            url: link.url,
+            label: link.label,
+        }
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn thread_link(
+    request: ThreadSignalsRequest,
+    mail: tauri::State<'_, Arc<MailRuntime>>,
+) -> Result<Option<LinkSummary>, CommandError> {
+    let link = mail
+        .engine()
+        .thread_link(AccountId(request.account_id), ThreadId(request.thread_id))
+        .await?;
+    Ok(link.map(LinkSummary::from))
 }
