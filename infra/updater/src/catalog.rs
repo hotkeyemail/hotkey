@@ -364,36 +364,8 @@ mod tests {
             offered(&catalog, "stable", ARM, version(0, 2, 0)),
             Some(version(0, 5, 0))
         );
-        assert_eq!(
-            offered(
-                &catalog,
-                "stable",
-                ARM,
-                "0.5.0-nightly.15"
-                    .parse()
-                    .expect("synthetic fixture or local test operation succeeds")
-            ),
-            Some(version(0, 5, 0))
-        );
-        assert_eq!(
-            offered(
-                &catalog,
-                "stable",
-                ARM,
-                "0.6.0-nightly.1"
-                    .parse()
-                    .expect("synthetic fixture or local test operation succeeds")
-            ),
-            None
-        );
-        assert!(
-            "0.5.0-nightly.9"
-                .parse::<Version>()
-                .expect("synthetic fixture or local test operation succeeds")
-                < "0.5.0-nightly.15"
-                    .parse()
-                    .expect("synthetic fixture or local test operation succeeds")
-        );
+        assert_eq!(offered(&catalog, "stable", ARM, version(0, 5, 0)), None);
+        assert_eq!(offered(&catalog, "stable", ARM, version(0, 6, 0)), None);
     }
 
     #[test]

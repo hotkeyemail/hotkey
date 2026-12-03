@@ -513,9 +513,9 @@ packaging and signing decision under Release preparation.
 - [x] Bounded manifest decoding and Tauri wire response.
 - [x] HTTP serving, sequential HTTPS polling, stale-catalog handling and request limits.
 - [ ] Production proxy privacy/resource-limit acceptance and live updater verification.
-- [ ] Desktop updater integration and the "Check for updates" command: implementation
-  and fake-source coverage in progress; native signing/Keychain/update acceptance
-  remain open. The channel/promotion decision is resolved in decisions.md.
+- [x] Desktop updater integration, the "Check for updates" command and fake-source
+  coverage.
+- [ ] Verify signing, Keychain continuity and a real update on macOS.
 - [ ] Release pipeline: updater artifacts, signing and manifest publishing.
 
 ### Glyphs sender icon server

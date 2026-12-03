@@ -1,30 +1,30 @@
 # Updater service
 
-Status: agreed and implemented server contract, 2026-11-21. Source:
-`infra/updater` (`hotkey-updater`). Desktop integration and public release CI are
-separate work; no live artifact or production updater is claimed here.
+The updater service in `infra/updater` (`hotkey-updater`) serves Tauri update
+offers from a release catalog. See [the release procedure](../releasing.md) for
+signing, publication and promotion.
 
 ## Ownership and trust
 
-The framework-independent catalog selects releases. The service polls public
-release metadata and answers Tauri updater requests. It has no signing key,
-accounts, database, administration endpoint, analytics or artifact-serving endpoint.
-Artifacts live on GitHub Releases. The optional service runs beside the relay as
-an independent process behind `updates.hotkey.email` and a TLS proxy. Both proxy
-and application access logging must be disabled; the connection still reveals IP,
-channel, installed version, target and architecture. No installation identifier or
-mail/account information is sent. No percentage rollouts initially.
+The updater polls a public HTTPS manifest. Artifacts live in the source
+repository's GitHub Releases. The repository and release assets must remain public
+while anonymous clients rely on them. Deploy the service on Dokploy behind the TLS
+proxy for `update.hotkey.email`. It holds no signing key or GitHub credential
+and serves no artifact bytes.
 
-The app verifies artifacts against embedded public keys. The client must enable
-`requireSignedVersion` and use a signing CLI that includes the version; this binds
-the announced version to the signed artifact and prevents server relabeling of an
-old signed build. A compromised source can still withhold or misdirect offers.
-The server does shape validation, not cryptographic signature verification.
+Disable proxy and application access logging. The connection reveals IP, channel,
+installed version, target and architecture. Checks carry no installation identifier,
+mail or account information.
+
+Official builds embed one updater public key and use Tauri's signed-version
+verification. CI signs the artifact with its version, binding the update offer to
+the downloaded build. The server validates metadata shape and the app verifies the
+signature. A compromised source can still withhold or misdirect offers.
 
 ## Client contract
 
 ```text
-GET https://updates.hotkey.email/v1/{channel}/{target}/{arch}/{current_version}
+GET https://update.hotkey.email/v1/{channel}/{target}/{arch}/{current_version}
 200 application/json: {version, notes, pub_date, url, signature}
 204: no eligible newer release
 400: malformed channel or version; nonempty request body
@@ -44,8 +44,7 @@ bundles require macOS 14 via `LSMinimumSystemVersion`; add a header and
 `minimum_os` together when the floor rises.
 
 The selected channel is a runtime setting (`stable` by default, explicit `nightly`),
-not a separate app. Keep public keys in the app, selected by channel; never trust a
-key from a server response. A downloaded artifact can be installed only after a
+stored with the installation. A downloaded artifact can be installed only after a
 fresh request still returns the same version, URL and signature for the current
 installed version, platform and selected channel. A failed/503 check postpones
 installation; changed offers require discarding/rechecking the download. Withdrawal
@@ -53,10 +52,10 @@ cannot stop replacement once it has begun. Its earliest effect is the next
 successful 60-second manifest poll and client recheck, not instantaneous revocation.
 
 The desktop team owns Tauri updater integration, native-tls configuration, embedded
-keys, signed-version verification, settings, downloads, shutdown and migration
-snapshots. Source builds without official keys/endpoint never contact the service.
-Stable and nightly share data, but installed nightly builds enable developer tools.
-Returning to stable waits for a newer compatible stable; never downgrade.
+trust, settings, downloads, shutdown and migration snapshots. Source builds
+without official build inputs never contact the service. Stable and nightly share
+local data. Official builds ship with developer tools disabled. Returning to
+stable waits for a newer compatible release.
 
 ## Manifest and selection
 
@@ -71,12 +70,9 @@ Dates use the canonical UTC subset of RFC 3339, `YYYY-MM-DDTHH:MM:SSZ`, with rea
 calendar dates and no leap seconds. Signatures are base64-encoded contents of the
 Tauri `.sig` file, passed through unchanged. Synthetic signatures are not installable.
 
-Versions use semver precedence; build metadata is excluded from release identities.
-Stable versions have no prerelease. Nightlies use `MAJOR.MINOR.PATCH-nightly.N`, with
-an increasing numeric N, below the next stable. Before relying on this packaging,
-verify a prerelease bundle launches, then notarizes when Apple membership exists.
-If Apple rejects the suffix, investigate a numeric bundle short version while
-preserving the full updater version; this fallback is not implemented or proven.
+Release, required and installed versions use plain `MAJOR.MINOR.PATCH`. Stable
+and nightly share one increasing sequence. Promotion adds stable membership for
+the tested nightly version with the same artifact URL, signature, date and notes.
 
 ```text
 candidates = releases in selected channel
@@ -86,16 +82,11 @@ candidates = releases in selected channel
 return highest semver candidate, or 204
 ```
 
-`requires` must be lower than the release and have no build metadata. With 0.2.0
-and 0.5.0 requiring 0.2.0, 0.1.0 receives 0.2.0 before 0.5.0. Catalog publication
-must preserve complete compatible intermediate paths for supported installations;
-the service does not invent a missing bridge. Yanking a bridge can deliberately
-pause those installations. A bad release is withdrawn and corrected with a higher
-version, including for already-updated users. Downgrade prevention against a
-compromised endpoint depends on the deferred desktop client being configured to
-require signed-version binding and on releases being signed with their version;
-confirm both before relying on that guarantee. This service does not establish
-that protection by itself.
+`requires` must be lower than the release version. With 0.2.0 and 0.5.0
+requiring 0.2.0, 0.1.0 receives 0.2.0 before 0.5.0. Preserve compatible
+intermediate paths for supported installations. Yanking a bridge can pause
+those installations. Withdraw a bad release and publish a higher corrective
+version for already-updated users.
 
 ## Refresh and limits
 
@@ -120,37 +111,21 @@ signatures, IP addresses or transport error chains. Health checks expose no cata
 
 ## Operations and release pipeline
 
-[Runbook](../../infra/updater/README.md) contains configuration and local commands.
-No deployment or public release is performed by this change. Until paid Apple
-membership exists, use synthetic manifests; do not enable a production updater or
-publish real release artifacts.
+[Runbook](../../infra/updater/README.md) contains configuration and local
+commands. Before public distribution, verify the CI signing spike on a Mac,
+including Keychain continuity, local data and migration backup recovery. Keep an
+encrypted offline backup of the updater signing key. An unavailable or
+compromised key requires a manually verified reinstall.
 
-When membership is available:
-
-1. Provision Developer ID signing/notarization and separate stable/nightly updater
-   signing keys in protected CI secrets. Maintain encrypted offline key backups
-   under the maintainer's control. The server receives no private keys.
-2. Verify both channel keys, signed-version enforcement, app launch, notarization,
-   interrupted update/recovery and native macOS upgrade behavior.
-3. Publish at most one nightly daily, only for changed source and passing checks.
-   Stable requires explicit selection of a tested commit and manual approval of
-   its own build, with developer tools disabled. Do not relabel a nightly artifact.
-4. Sign/notarize artifacts, publish GitHub Release assets, then publish the complete
-   validated manifest to a fixed HTTPS URL. CI needs no server credential. Test the
-   served offer and final eligibility recheck on real hardware.
-5. Keep stable assets indefinitely; list the newest 14 ordinary nightlies and delete
-   ordinary assets older than 30 days. Exempt required intermediates from both
-   limits while needed by supported upgrade paths.
-6. To withdraw, set `yanked`, republish the whole manifest and verify the next
-   refresh. Ship a higher corrective release; do not promise recall of an install
-   already replacing files or availability through a network outage.
-
-Planned key rotation: publish a transition app trusting both keys, signed with the
-old key. Keep it as a required intermediate before new-key-only releases, retaining
-its artifacts. The exact multi-key verification adapter remains a desktop task;
-channel-based key selection alone does not establish rotation support. Compromise
-of an old key cannot be fixed by trusting a transition signed solely by that key;
-manual independently verified reinstallation may be necessary.
+1. Publish the signed assets to GitHub Releases, then publish the complete
+   manifest at the configured public HTTPS URL. Verify anonymously that the
+   manifest and downloads are reachable.
+2. Install the first official nightly manually and select the nightly channel.
+   Verify the in-app update to the next version and the final eligibility recheck
+   on supported hardware.
+3. Retain promoted artifacts and required intermediates for supported upgrade
+   paths. Set `yanked` to withdraw a release, republish the full manifest and verify
+   the next refresh. An installation already replacing files may complete.
 
 ## Dependencies and verification
 
@@ -164,4 +139,4 @@ ureq's configured default roots and normal certificate verification.
 Synthetic tests cover semver/intermediates, yanking, validation and limits, fresh/
 stale/unavailable snapshots, refresh failure preservation, request policy and a
 real loopback HTTP response. These checks do not establish production distribution,
-notarization, native upgrade, migration recovery or operator proxy acceptance.
+native upgrade, migration recovery or operator proxy acceptance.
