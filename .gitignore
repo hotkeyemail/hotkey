@@ -12,3 +12,4 @@ apps/desktop/src-tauri/gen/schemas/
 
 # Local agent worktrees and tool state.
 /.claude/worktrees/
+apps/www/dist/

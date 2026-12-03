@@ -4,6 +4,7 @@ WORKDIR /app
 FROM base AS manifests
 COPY package.json bun.lock ./
 COPY apps/desktop/package.json apps/desktop/
+COPY apps/www/package.json apps/www/
 COPY infra/console/package.json infra/console/
 COPY infra/status/package.json infra/status/
 COPY packages/ui/package.json packages/ui/

@@ -1,0 +1,53 @@
+name: Website
+
+on:
+  pull_request:
+    paths:
+      - .dockerignore
+      - .github/workflows/www.yml
+      - biome.json
+      - bun.lock
+      - apps/www/**
+      - package.json
+      - packages/ui/**
+  push:
+    branches: [main]
+    paths:
+      - .dockerignore
+      - .github/workflows/www.yml
+      - biome.json
+      - bun.lock
+      - apps/www/**
+      - package.json
+      - packages/ui/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: www-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Website lint, types and build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@3d267786b128fe76c2f16a390aa2448b815359f3
+        with:
+          bun-version: 1.2.20
+      - name: Install locked dependencies
+        run: bun install --frozen-lockfile
+      - name: Check formatting and lint
+        run: bun x --no-install biome check --error-on-warnings apps/www packages/ui
+      - name: Check types
+        run: |
+          bun run --cwd packages/ui check
+          bun run --cwd apps/www check
+      - name: Build
+        run: bun run --cwd apps/www build
+
