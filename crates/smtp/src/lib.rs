@@ -41,8 +41,8 @@ pub struct Credentials {
 #[derive(Debug)]
 pub struct SmtpConnection {
     reader: BufReader<TlsStream<TcpStream>>,
-    host: String,
-    capabilities: Vec<String>,
+    _host: String,
+    _capabilities: Vec<String>,
 }
 
 impl SmtpConnection {
@@ -91,8 +91,8 @@ impl SmtpConnection {
 
         Ok(Self {
             reader,
-            host: server.host.clone(),
-            capabilities,
+            _host: server.host.clone(),
+            _capabilities: capabilities,
         })
     }
 
@@ -302,10 +302,10 @@ fn extract_mail_from(message: &[u8]) -> Result<String, SmtpError> {
         if let Some(from) = line.strip_prefix("From:") {
             // Extract email address from "Name <email@domain>" or just "email@domain"
             let from = from.trim();
-            if let Some(start) = from.find('<') {
-                if let Some(end) = from.find('>') {
-                    return Ok(from[start + 1..end].to_owned());
-                }
+            if let (Some(start), Some(end)) = (from.find('<'), from.find('>'))
+                && start < end
+            {
+                return Ok(from[start + 1..end].to_owned());
             }
             return Ok(from.to_owned());
         }
@@ -341,15 +341,14 @@ fn extract_recipients(message: &[u8]) -> Result<Vec<String>, SmtpError> {
 fn parse_address_list(list: &str) -> Vec<String> {
     list.split(',')
         .map(|s| s.trim())
-        .filter_map(|s| {
-            if let Some(start) = s.find('<') {
-                if let Some(end) = s.find('>') {
-                    Some(s[start + 1..end].to_owned())
-                } else {
-                    Some(s.to_owned())
-                }
+        .map(|s| {
+            if let Some(start) = s.find('<')
+                && let Some(end) = s.find('>')
+                && start < end
+            {
+                s[start + 1..end].to_owned()
             } else {
-                Some(s.to_owned())
+                s.to_owned()
             }
         })
         .collect()
@@ -429,7 +428,6 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
-    use std::num::NonZeroU16;
 
     #[test]
     fn test_extract_mail_from() {
