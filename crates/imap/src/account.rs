@@ -528,6 +528,7 @@ pub struct ImapAccount {
     cursors: Mutex<CursorRecords>,
     pending_creations: Mutex<BTreeSet<String>>,
     limits: Arc<Limits>,
+    connection_pool: Mutex<Vec<Connection>>,
     self_ref: Weak<ImapAccount>,
 }
 
@@ -617,6 +618,7 @@ impl ImapAccount {
             cursors: Mutex::new(CursorRecords::new()),
             pending_creations: Mutex::new(BTreeSet::new()),
             limits: Arc::new(Limits::new()),
+            connection_pool: Mutex::new(Vec::new()),
             self_ref: weak.clone(),
         })
     }
@@ -649,10 +651,45 @@ impl ImapAccount {
             .remove(wire);
     }
 
-    async fn connect(&self) -> Result<Connection, ProviderError> {
-        Connection::open(&self.server, &self.credentials)
-            .await
-            .map_err(provider_error)
+    /// Gets a connection from the pool, or creates a new one if the pool is empty.
+    async fn get_connection(&self) -> Result<Connection, ProviderError> {
+        let conn = {
+            let mut pool = self.connection_pool.lock().unwrap_or_else(|e| e.into_inner());
+            pool.pop()
+        };
+        match conn {
+            Some(mut conn) => {
+                // Verify the connection is still alive with a NOOP
+                if conn.session.noop().await.is_err() {
+                    // Connection is dead, create a new one
+                    Connection::open(&self.server, &self.credentials)
+                        .await
+                        .map_err(provider_error)
+                } else {
+                    Ok(conn)
+                }
+            }
+            None => {
+                // Pool empty, create new connection
+                Connection::open(&self.server, &self.credentials)
+                    .await
+                    .map_err(provider_error)
+            }
+        }
+    }
+
+    /// Returns a connection to the pool if there's space, otherwise closes it.
+    async fn return_connection(&self, conn: Connection) {
+        let should_close = {
+            let pool = self.connection_pool.lock().unwrap_or_else(|e| e.into_inner());
+            pool.len() >= ACCOUNT_REQUESTS
+        };
+        if should_close {
+            let _ = conn.close().await;
+        } else {
+            let mut pool = self.connection_pool.lock().unwrap_or_else(|e| e.into_inner());
+            pool.push(conn);
+        }
     }
 
     /// Acquires budget and concurrency slots for an IMAP operation.
@@ -713,24 +750,24 @@ impl ImapAccount {
     }
 
     async fn find_sent_folder(&self) -> Result<Option<String>, ProviderError> {
-        let mut connection = self.connect().await?;
+        let mut connection = self.get_connection().await?;
         let mailboxes = connection.mailboxes().await.map_err(provider_error)?;
         let sent = mailboxes
             .into_iter()
             .find(|mailbox| mailbox.role == Some(Role::Sent))
             .map(|mailbox| mailbox.reference);
-        let _ = connection.close().await;
+        self.return_connection(connection).await;
         Ok(sent)
     }
 
     async fn find_drafts_folder(&self) -> Result<Option<String>, ProviderError> {
-        let mut connection = self.connect().await?;
+        let mut connection = self.get_connection().await?;
         let mailboxes = connection.mailboxes().await.map_err(provider_error)?;
         let drafts = mailboxes
             .into_iter()
             .find(|mailbox| mailbox.role == Some(Role::Drafts))
             .map(|mailbox| mailbox.reference);
-        let _ = connection.close().await;
+        self.return_connection(connection).await;
         Ok(drafts)
     }
 
@@ -739,9 +776,9 @@ impl ImapAccount {
         folder: &str,
         message: &[u8],
     ) -> Result<Option<RemoteLocation>, ProviderError> {
-        let mut connection = self.connect().await?;
+        let mut connection = self.get_connection().await?;
         let result = Self::append_internal(&mut connection, folder, message).await;
-        let _ = connection.close().await;
+        self.return_connection(connection).await;
         result
     }
 
@@ -818,9 +855,9 @@ impl ImapAccount {
         folder: &str,
         message_id: &str,
     ) -> Result<bool, ProviderError> {
-        let mut connection = self.connect().await?;
+        let mut connection = self.get_connection().await?;
         let result = Self::search_by_message_id_internal(&mut connection, folder, message_id).await;
-        let _ = connection.close().await;
+        self.return_connection(connection).await;
         result
     }
 
@@ -1082,7 +1119,7 @@ impl ImapAccount {
         &self,
     ) -> ProviderFuture<'_, Option<Box<dyn NotificationChannel>>> {
         Box::pin(async move {
-            let mut connection = self.connect().await?;
+            let mut connection = self.get_connection().await?;
             let capabilities = connection
                 .session
                 .capabilities()
@@ -1091,7 +1128,7 @@ impl ImapAccount {
             let has_idle = capabilities.iter().any(|cap| {
                 matches!(cap, async_imap::types::Capability::Atom(name) if name.eq_ignore_ascii_case("IDLE"))
             });
-            let _ = connection.close().await;
+            self.return_connection(connection).await;
             if !has_idle {
                 return Ok(None);
             }
@@ -1386,7 +1423,7 @@ impl MailProvider for ImapAccount {
             let Some(drafts_folder) = self.drafts_folder().await? else {
                 return Err(ProviderError::Failed);
             };
-            let mut connection = self.connect().await?;
+            let mut connection = self.get_connection().await?;
 
             // If replacing an existing draft, delete it first
             if let Some(replaces) = draft.replaces {
@@ -1394,7 +1431,7 @@ impl MailProvider for ImapAccount {
             }
 
             let result = Self::save_draft_internal(&mut connection, &drafts_folder, draft.raw).await;
-            let _ = connection.close().await;
+            self.return_connection(connection).await;
             match result {
                 Ok(Some(remote_draft)) => Ok(DraftSaveOutcome::Saved(remote_draft)),
                 Ok(None) => Err(ProviderError::Failed),
@@ -1408,9 +1445,9 @@ impl MailProvider for ImapAccount {
             let Some(drafts_folder) = self.drafts_folder().await? else {
                 return Ok(());
             };
-            let mut connection = self.connect().await?;
+            let mut connection = self.get_connection().await?;
             let result = Self::delete_draft_internal(&mut connection, &drafts_folder, reference).await;
-            let _ = connection.close().await;
+            self.return_connection(connection).await;
             result
         })
     }
@@ -1420,9 +1457,9 @@ impl MailProvider for ImapAccount {
             let Some(drafts_folder) = self.drafts_folder().await? else {
                 return Ok(Vec::new());
             };
-            let mut connection = self.connect().await?;
+            let mut connection = self.get_connection().await?;
             let result = Self::list_drafts_internal(&mut connection, &drafts_folder).await;
-            let _ = connection.close().await;
+            self.return_connection(connection).await;
             result
         })
     }
@@ -1435,9 +1472,9 @@ impl MailProvider for ImapAccount {
             let Some(drafts_folder) = self.drafts_folder().await? else {
                 return Ok(None);
             };
-            let mut connection = self.connect().await?;
+            let mut connection = self.get_connection().await?;
             let result = Self::read_draft_internal(&mut connection, &drafts_folder, reference).await;
-            let _ = connection.close().await;
+            self.return_connection(connection).await;
             result
         })
     }
@@ -1447,9 +1484,9 @@ impl MailProvider for ImapAccount {
             if operation.locations.is_empty() {
                 return Ok(ApplyResult::Obsolete);
             }
-            let mut connection = self.connect().await?;
+            let mut connection = self.get_connection().await?;
             let result = connection.apply(operation).await.map_err(retry_stale);
-            let _ = connection.close().await;
+            self.return_connection(connection).await;
             result
         })
     }
@@ -1468,7 +1505,7 @@ impl MailProvider for ImapAccount {
                 kind: MailboxKind::Label,
                 color: None,
             };
-            let mut connection = self.connect().await?;
+            let mut connection = self.get_connection().await?;
             let created = if self.creation_pending(&wire)
                 && connection
                     .mailbox_exists(&wire)
@@ -1495,7 +1532,7 @@ impl MailProvider for ImapAccount {
                 self.forget_creation(&wire);
                 created
             };
-            let _ = connection.close().await;
+            self.return_connection(connection).await;
             Ok(created)
         })
     }
@@ -1506,12 +1543,12 @@ impl MailProvider for ImapAccount {
         name: &'a str,
     ) -> ProviderFuture<'a, RemoteMailbox> {
         Box::pin(async move {
-            let mut connection = self.connect().await?;
+            let mut connection = self.get_connection().await?;
             let renamed = connection
                 .rename_folder(reference, name)
                 .await
                 .map_err(provider_error)?;
-            let _ = connection.close().await;
+            self.return_connection(connection).await;
             Ok(renamed)
         })
     }
@@ -1521,7 +1558,7 @@ impl MailProvider for ImapAccount {
         reference: &'a str,
     ) -> ProviderFuture<'a, Vec<hotkey_engine::provider::FolderRelocation>> {
         Box::pin(async move {
-            let mut connection = self.connect().await?;
+            let mut connection = self.get_connection().await?;
             let drained = async {
                 if !connection
                     .mailbox_exists(reference)
@@ -1537,14 +1574,14 @@ impl MailProvider for ImapAccount {
                     .map_err(provider_error)
             }
             .await;
-            let _ = connection.close().await;
+            self.return_connection(connection).await;
             drained
         })
     }
 
     fn delete_folder<'a>(&'a self, reference: &'a str) -> ProviderFuture<'a, FolderDeletion> {
         Box::pin(async move {
-            let mut connection = self.connect().await?;
+            let mut connection = self.get_connection().await?;
             let deleted = async {
                 // Deleting under the live name could remove mail that arrives
                 // between the last drain and DELETE, so the folder is renamed
@@ -1589,16 +1626,16 @@ impl MailProvider for ImapAccount {
                 Ok(FolderDeletion { relocated })
             }
             .await;
-            let _ = connection.close().await;
+            self.return_connection(connection).await;
             deleted
         })
     }
 
     fn mailboxes(&self) -> ProviderFuture<'_, Vec<RemoteMailbox>> {
         Box::pin(async move {
-            let mut connection = self.connect().await?;
+            let mut connection = self.get_connection().await?;
             let mailboxes = connection.mailboxes().await.map_err(provider_error)?;
-            let _ = connection.close().await;
+            self.return_connection(connection).await;
             Ok(mailboxes)
         })
     }
@@ -1616,7 +1653,7 @@ impl MailProvider for ImapAccount {
 
     fn current_cursor<'a>(&'a self, scope: &'a str) -> ProviderFuture<'a, String> {
         Box::pin(async move {
-            let mut connection = self.connect().await?;
+            let mut connection = self.get_connection().await?;
             let snapshot = connection
                 .mailbox_snapshot(scope)
                 .await
@@ -1630,7 +1667,7 @@ impl MailProvider for ImapAccount {
                 )
                 .await
                 .map_err(retry_stale)?;
-            let _ = connection.close().await;
+            self.return_connection(connection).await;
             Ok(self.remember(
                 scope,
                 snapshot.uid_validity,
@@ -1645,13 +1682,13 @@ impl MailProvider for ImapAccount {
             let recorded = self
                 .recorded(scope, cursor)
                 .ok_or(ProviderError::CursorExpired)?;
-            let mut connection = self.connect().await?;
+            let mut connection = self.get_connection().await?;
             let snapshot = connection
                 .mailbox_snapshot(scope)
                 .await
                 .map_err(provider_error)?;
             if snapshot.uid_validity != recorded.uid_validity {
-                let _ = connection.close().await;
+                self.return_connection(connection).await;
                 return Err(ProviderError::CursorExpired);
             }
             let current: BTreeSet<NonZeroU32> =
@@ -1661,7 +1698,7 @@ impl MailProvider for ImapAccount {
                 .unread_flags(&mut connection, scope, recorded.uid_validity, &uids)
                 .await
                 .map_err(changes_error)?;
-            let _ = connection.close().await;
+            self.return_connection(connection).await;
 
             let highest = recorded.uids.last().copied();
             let mut changed =
@@ -1703,13 +1740,13 @@ impl MailProvider for ImapAccount {
             let recorded = self
                 .recorded(scope, cursor)
                 .ok_or(ProviderError::CursorExpired)?;
-            let mut connection = self.connect().await?;
+            let mut connection = self.get_connection().await?;
             let snapshot = connection
                 .mailbox_snapshot(scope)
                 .await
                 .map_err(provider_error)?;
             if snapshot.uid_validity != recorded.uid_validity {
-                let _ = connection.close().await;
+                self.return_connection(connection).await;
                 return Err(ProviderError::CursorExpired);
             }
             let current: BTreeSet<NonZeroU32> =
@@ -1719,7 +1756,7 @@ impl MailProvider for ImapAccount {
                 .unread_flags(&mut connection, scope, recorded.uid_validity, &uids)
                 .await
                 .map_err(changes_error)?;
-            let _ = connection.close().await;
+            self.return_connection(connection).await;
 
             let highest = recorded.uids.last().copied();
             let mut changed =
@@ -1780,12 +1817,12 @@ impl MailProvider for ImapAccount {
                 .transpose()?;
             let limit = usize::try_from(limit).map_err(|_| ProviderError::Failed)?;
             let bounded = limit.checked_add(1).ok_or(ProviderError::Failed)?;
-            let mut connection = self.connect().await?;
+            let mut connection = self.get_connection().await?;
             let snapshot = connection
                 .uid_page(scope, page.map(|(_, before)| before), bounded)
                 .await
                 .map_err(provider_error)?;
-            let _ = connection.close().await;
+            self.return_connection(connection).await;
             if page.is_some_and(|(uid_validity, _)| snapshot.uid_validity != uid_validity) {
                 return Err(ProviderError::PageExpired);
             }
@@ -1811,12 +1848,12 @@ impl MailProvider for ImapAccount {
         reference: &'a str,
     ) -> ProviderFuture<'a, Option<RemoteMailboxCounts>> {
         Box::pin(async move {
-            let mut connection = self.connect().await?;
+            let mut connection = self.get_connection().await?;
             let counts = connection
                 .mailbox_counts(reference)
                 .await
                 .map_err(provider_error)?;
-            let _ = connection.close().await;
+            self.return_connection(connection).await;
             Ok(Some(RemoteMailboxCounts {
                 messages: counts.messages,
                 messages_unread: counts.unread,
@@ -1836,9 +1873,9 @@ impl MailProvider for ImapAccount {
             let Some((uid_validity, uids)) = fetchable(&wanted) else {
                 return Ok(Vec::new());
             };
-            let mut connection = self.connect().await?;
+            let mut connection = self.get_connection().await?;
             let summaries = connection.summaries(scope, uid_validity, &uids).await;
-            let _ = connection.close().await;
+            self.return_connection(connection).await;
             match summaries {
                 Ok(summaries) => {
                     let by_uid: HashMap<NonZeroU32, Summary> = summaries
@@ -1871,9 +1908,9 @@ impl MailProvider for ImapAccount {
             let Some((uid_validity, uids)) = fetchable(&wanted) else {
                 return Ok(Vec::new());
             };
-            let mut connection = self.connect().await?;
+            let mut connection = self.get_connection().await?;
             let heads = connection.heads(scope, uid_validity, &uids).await;
-            let _ = connection.close().await;
+            self.return_connection(connection).await;
             match heads {
                 Ok(heads) => {
                     let by_uid: HashMap<NonZeroU32, (Summary, Vec<u8>)> = heads
@@ -1904,9 +1941,9 @@ impl MailProvider for ImapAccount {
         Box::pin(async move {
             let (uid_validity, uid) =
                 decode_reference(reference).ok_or(ProviderError::MessageMissing)?;
-            let mut connection = self.connect().await?;
+            let mut connection = self.get_connection().await?;
             let message = connection.message(scope, uid_validity, uid).await;
-            let _ = connection.close().await;
+            self.return_connection(connection).await;
             match message {
                 Ok(Some(message)) => Ok(RemoteFull {
                     state: remote_state(reference.to_owned(), scope, &message.summary),
@@ -1922,9 +1959,9 @@ impl MailProvider for ImapAccount {
         Box::pin(async move {
             let (uid_validity, uid) =
                 decode_reference(reference).ok_or(ProviderError::MessageMissing)?;
-            let mut connection = self.connect().await?;
+            let mut connection = self.get_connection().await?;
             let raw = connection.raw(scope, uid_validity, uid).await;
-            let _ = connection.close().await;
+            self.return_connection(connection).await;
             match raw {
                 Ok(Some(raw)) => Ok(raw),
                 Ok(None) | Err(ImapError::StaleGeneration) => Err(ProviderError::MessageMissing),
