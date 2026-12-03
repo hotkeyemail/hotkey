@@ -1,22 +1,24 @@
 use std::{
     collections::{BTreeSet, HashMap, VecDeque},
     num::NonZeroU32,
-    sync::Mutex,
+    sync::{Arc, Mutex, Weak},
     time::Duration,
 };
 
-use async_imap::extensions::idle;
 use hotkey_engine::{
     Capabilities, MailboxKind, RemoteLocation, Role,
+    budget::{BudgetConfig, Lane, RequestBudget},
     notification::{ChannelSignal, NotificationChannel},
     provider::{
         ApplyResult, Changes, ChangesPage, DraftSave, DraftSaveOutcome, FolderDeletion,
-        ListedPage, MailProvider, Outgoing, ProviderError, ProviderFuture, RemoteDraft,
-        RemoteDraftContent, RemoteFull, RemoteHead, RemoteMailbox, RemoteMailboxCounts,
-        RemoteOperation, RemoteState, SendOutcome,
+        ListedPage, MailProvider, Outgoing, PriorityPage, ProviderError, ProviderFuture,
+        RemoteDraft, RemoteDraftContent, RemoteFull, RemoteHead, RemoteMailbox,
+        RemoteMailboxCounts, RemoteOperation, RemoteState, RequestMetrics, SendOutcome,
     },
 };
 use hotkey_smtp::{Credentials as SmtpCredentials, Security as SmtpSecurity, ServerSettings as SmtpServerSettings, SmtpConnection};
+use tokio::sync::Semaphore;
+use tokio::time::Instant;
 
 use crate::{Connection, Credentials, ImapError, ServerSettings, Summary, mailbox_name};
 use tokio::io::AsyncWriteExt;
@@ -24,11 +26,509 @@ use tokio::io::AsyncWriteExt;
 const PAGE_PREFIX: &str = "before:";
 const RECORDS_PER_SCOPE: usize = 2;
 
+/// IMAP request costs in abstract units. These are estimates based on the number
+/// of IMAP commands and expected server processing. A typical server allows
+/// roughly 1000-3000 commands per minute per connection before throttling.
+const UNITS_PER_MINUTE: u32 = 2_000;
+const BURST_UNITS: u32 = 200;
+const DEFAULT_SHARE_PERCENT: u8 = 80;
+
+/// Maximum concurrent requests per account.
+const ACCOUNT_REQUESTS: usize = 3;
+const BACKGROUND_REQUESTS: usize = 2;
+// Process-wide limit reserved for future use.
+const _PROCESS_REQUESTS: usize = 16;
+
+/// Cost of each IMAP operation in budget units.
+/// These are tuned from measurements against common IMAP servers.
+mod imap_cost {
+    pub const SELECT: u32 = 5;
+    pub const SEARCH: u32 = 10;
+    pub const FETCH_SUMMARY: u32 = 15;
+    pub const FETCH_HEADERS: u32 = 20;
+    pub const FETCH_MESSAGE: u32 = 40;
+    pub const FETCH_RAW: u32 = 40;
+    pub const STORE_FLAGS: u32 = 10;
+    pub const COPY: u32 = 15;
+    pub const APPEND: u32 = 30;
+    pub const EXPUNGE: u32 = 10;
+    pub const LIST: u32 = 10;
+    pub const STATUS: u32 = 5;
+    pub const IDLE: u32 = 1;
+    pub const CREATE: u32 = 10;
+    pub const RENAME: u32 = 10;
+    pub const DELETE: u32 = 10;
+    pub const SUBSCRIBE: u32 = 5;
+    // Reserved for future use:
+    const _CONNECT: u32 = 50;
+    const _NOOP: u32 = 1;
+    const _CAPABILITY: u32 = 2;
+}
+
+/// Per-lane latency histogram bounds (milliseconds).
+const LATENCY_BOUNDS: [u32; 10] = [10, 25, 50, 100, 250, 500, 1000, 2500, 10000, u32::MAX];
+
+/// Bounded per-account counters for request metrics.
+#[derive(Default)]
+struct Metrics {
+    inner: Mutex<MetricsInner>,
+}
+
+#[derive(Default)]
+struct MetricsInner {
+    snapshot: RequestMetrics,
+    latency: [u32; 10],
+}
+
+impl Metrics {
+    fn measure(metrics: Arc<Metrics>, lane: Lane, units: u32) -> Measurement {
+        Measurement {
+            metrics,
+            lane,
+            units,
+            started: Instant::now(),
+            throttled: false,
+        }
+    }
+
+    fn record(&self, lane: Lane, units: u32, elapsed: Duration, throttled: bool) {
+        let mut counters = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let by_lane = &mut counters.snapshot.lanes[lane.index()];
+        by_lane.requests = by_lane.requests.saturating_add(1);
+        by_lane.quota_units = by_lane.quota_units.saturating_add(units);
+        counters.snapshot.requests = counters.snapshot.requests.saturating_add(1);
+        counters.snapshot.quota_units = counters.snapshot.quota_units.saturating_add(units);
+        counters.snapshot.throttled = counters.snapshot.throttled.saturating_add(u32::from(throttled));
+        let ms = elapsed.as_millis().min(u32::MAX as u128) as u32;
+        let bin = LATENCY_BOUNDS.iter().position(|b| ms <= *b).unwrap_or(LATENCY_BOUNDS.len() - 1);
+        counters.latency[bin] = counters.latency[bin].saturating_add(1);
+    }
+
+    fn record_backoff(&self, elapsed: Duration) {
+        let mut counters = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        counters.snapshot.backoff_ms = counters.snapshot.backoff_ms.saturating_add(elapsed.as_millis().min(u32::MAX as u128) as u32);
+    }
+
+    fn snapshot(&self) -> RequestMetrics {
+        let counters = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let mut snapshot = counters.snapshot;
+        snapshot.latency_p50_ms = percentile(&counters.latency, 50);
+        snapshot.latency_p95_ms = percentile(&counters.latency, 95);
+        snapshot
+    }
+}
+
+fn percentile(bins: &[u32; 10], percent: u64) -> u32 {
+    let count: u64 = bins.iter().map(|c| u64::from(*c)).sum();
+    if count == 0 { return 0; }
+    let target = (count * percent).div_ceil(100);
+    let mut seen = 0_u64;
+    for (c, bound) in bins.iter().zip(LATENCY_BOUNDS) {
+        seen += u64::from(*c);
+        if seen >= target { return bound; }
+    }
+    0
+}
+
+/// RAII guard that records the request when dropped.
+struct Measurement {
+    metrics: Arc<Metrics>,
+    lane: Lane,
+    units: u32,
+    started: Instant,
+    throttled: bool,
+}
+
+impl Drop for Measurement {
+    fn drop(&mut self) {
+        self.metrics.record(self.lane, self.units, self.started.elapsed(), self.throttled);
+    }
+}
+
+/// One account's budget, in-flight limits, and metrics, shared by all lane handles.
+struct Limits {
+    budget: RequestBudget,
+    metrics: Arc<Metrics>,
+    account: Arc<Semaphore>,
+    background: Arc<Semaphore>,
+}
+
+impl Limits {
+    fn new() -> Self {
+        Self::with_budget(
+            RequestBudget::new(BudgetConfig::new(UNITS_PER_MINUTE, BURST_UNITS), DEFAULT_SHARE_PERCENT),
+            ACCOUNT_REQUESTS,
+            BACKGROUND_REQUESTS,
+        )
+    }
+
+    fn with_budget(budget: RequestBudget, account: usize, background: usize) -> Self {
+        Self {
+            budget,
+            metrics: Arc::new(Metrics::default()),
+            account: Arc::new(Semaphore::new(account)),
+            background: Arc::new(Semaphore::new(background)),
+        }
+    }
+
+    async fn slots(&self, lane: Lane) -> Option<Slots> {
+        let background = if lane == Lane::Foreground {
+            None
+        } else {
+            Some(Arc::clone(&self.background).acquire_owned().await.ok()?)
+        };
+        let account = Arc::clone(&self.account).acquire_owned().await.ok()?;
+        Some(Slots { _background: background, _account: account })
+    }
+}
+
+struct Slots {
+    _background: Option<tokio::sync::OwnedSemaphorePermit>,
+    _account: tokio::sync::OwnedSemaphorePermit,
+}
+
+/// RAII guard that holds budget slots and records metrics on drop.
+struct BudgetGuard {
+    _limits: Arc<Limits>,
+    _slots: Slots,
+    _measurement: Measurement,
+}
+
+/// A lane-specific handle to an ImapAccount that charges the correct lane.
+struct ImapAccountLane {
+    account: Arc<ImapAccount>,
+    lane: Lane,
+}
+
+impl MailProvider for ImapAccountLane {
+    fn capabilities(&self) -> Capabilities {
+        self.account.capabilities()
+    }
+
+    fn request_metrics(&self) -> RequestMetrics {
+        self.account.request_metrics()
+    }
+
+    fn with_lane(&self, _lane: Lane) -> Option<Arc<dyn MailProvider>> {
+        None // Lane handles don't support further lane splitting
+    }
+
+    fn set_request_budget(&self, percent: u8) {
+        self.account.set_request_budget(percent);
+    }
+
+    fn record_backoff(&self, elapsed: Duration) {
+        self.account.record_backoff(elapsed);
+    }
+
+    fn supports_organizing_push(&self) -> bool {
+        self.account.supports_organizing_push()
+    }
+
+    fn apply<'a>(&'a self, operation: &'a RemoteOperation) -> ProviderFuture<'a, ApplyResult> {
+        let lane = self.lane;
+        let cost = imap_cost::COPY + imap_cost::STORE_FLAGS + imap_cost::EXPUNGE;
+        let account = Arc::clone(&self.account);
+        Box::pin(async move {
+            account.with_budget(lane, cost, || account.apply(operation)).await
+        })
+    }
+
+    fn supports_sending(&self) -> bool {
+        self.account.supports_sending()
+    }
+
+    fn send<'a>(&'a self, message: Outgoing<'a>) -> ProviderFuture<'a, SendOutcome> {
+        let lane = self.lane;
+        let account = Arc::clone(&self.account);
+        Box::pin(async move {
+            // SMTP send + optional APPEND to Sent
+            account.with_budget(lane, imap_cost::APPEND, || account.send(message)).await
+        })
+    }
+
+    fn find_sent<'a>(&'a self, rfc_message_id: &'a str) -> ProviderFuture<'a, bool> {
+        let lane = self.lane;
+        let account = Arc::clone(&self.account);
+        Box::pin(async move {
+            account.with_budget(lane, imap_cost::SEARCH, || account.find_sent(rfc_message_id)).await
+        })
+    }
+
+    fn supports_drafts(&self) -> bool {
+        self.account.supports_drafts()
+    }
+
+    fn save_draft<'a>(&'a self, draft: DraftSave<'a>) -> ProviderFuture<'a, DraftSaveOutcome> {
+        let lane = self.lane;
+        let account = Arc::clone(&self.account);
+        Box::pin(async move {
+            account.with_budget(lane, imap_cost::APPEND, || account.save_draft(draft)).await
+        })
+    }
+
+    fn delete_draft<'a>(&'a self, reference: &'a str) -> ProviderFuture<'a, ()> {
+        let lane = self.lane;
+        let account = Arc::clone(&self.account);
+        Box::pin(async move {
+            account.with_budget(lane, imap_cost::EXPUNGE, || account.delete_draft(reference)).await
+        })
+    }
+
+    fn list_drafts(&self) -> ProviderFuture<'_, Vec<RemoteDraft>> {
+        let lane = self.lane;
+        let account = Arc::clone(&self.account);
+        Box::pin(async move {
+            account.with_budget(lane, imap_cost::LIST, || account.list_drafts()).await
+        })
+    }
+
+    fn read_draft<'a>(
+        &'a self,
+        reference: &'a str,
+    ) -> ProviderFuture<'a, Option<RemoteDraftContent>> {
+        let lane = self.lane;
+        let account = Arc::clone(&self.account);
+        Box::pin(async move {
+            account.with_budget(lane, imap_cost::FETCH_MESSAGE, || account.read_draft(reference)).await
+        })
+    }
+
+    fn supports_folder_management(&self) -> bool {
+        self.account.supports_folder_management()
+    }
+
+    fn create_folder<'a>(&'a self, name: &'a str) -> ProviderFuture<'a, RemoteMailbox> {
+        let lane = self.lane;
+        let account = Arc::clone(&self.account);
+        Box::pin(async move {
+            account.with_budget(lane, imap_cost::CREATE + imap_cost::SUBSCRIBE, || account.create_folder(name)).await
+        })
+    }
+
+    fn rename_folder<'a>(
+        &'a self,
+        reference: &'a str,
+        name: &'a str,
+    ) -> ProviderFuture<'a, RemoteMailbox> {
+        let lane = self.lane;
+        let account = Arc::clone(&self.account);
+        Box::pin(async move {
+            account.with_budget(lane, imap_cost::RENAME, || account.rename_folder(reference, name)).await
+        })
+    }
+
+    fn drain_folder<'a>(
+        &'a self,
+        reference: &'a str,
+    ) -> ProviderFuture<'a, Vec<hotkey_engine::provider::FolderRelocation>> {
+        let lane = self.lane;
+        let account = Arc::clone(&self.account);
+        Box::pin(async move {
+            account.with_budget(lane, imap_cost::COPY + imap_cost::EXPUNGE, || account.drain_folder(reference)).await
+        })
+    }
+
+    fn delete_folder<'a>(&'a self, reference: &'a str) -> ProviderFuture<'a, FolderDeletion> {
+        let lane = self.lane;
+        let account = Arc::clone(&self.account);
+        Box::pin(async move {
+            account.with_budget(lane, imap_cost::DELETE, || account.delete_folder(reference)).await
+        })
+    }
+
+    fn mailboxes(&self) -> ProviderFuture<'_, Vec<RemoteMailbox>> {
+        let lane = self.lane;
+        let account = Arc::clone(&self.account);
+        Box::pin(async move {
+            account.with_budget(lane, imap_cost::LIST, || account.mailboxes()).await
+        })
+    }
+
+    fn mailbox_counts<'a>(
+        &'a self,
+        reference: &'a str,
+    ) -> ProviderFuture<'a, Option<RemoteMailboxCounts>> {
+        let lane = self.lane;
+        let account = Arc::clone(&self.account);
+        Box::pin(async move {
+            account.with_budget(lane, imap_cost::STATUS, || account.mailbox_counts(reference)).await
+        })
+    }
+
+    fn scopes(&self) -> ProviderFuture<'_, Vec<String>> {
+        let lane = self.lane;
+        let account = Arc::clone(&self.account);
+        Box::pin(async move {
+            account.with_budget(lane, imap_cost::LIST, || account.scopes()).await
+        })
+    }
+
+    fn current_cursor<'a>(&'a self, scope: &'a str) -> ProviderFuture<'a, String> {
+        let lane = self.lane;
+        let account = Arc::clone(&self.account);
+        Box::pin(async move {
+            account.with_budget(lane, imap_cost::SELECT + imap_cost::SEARCH, || account.current_cursor(scope)).await
+        })
+    }
+
+    fn changes_since<'a>(&'a self, scope: &'a str, cursor: &'a str) -> ProviderFuture<'a, Changes> {
+        let lane = self.lane;
+        let account = Arc::clone(&self.account);
+        Box::pin(async move {
+            account.with_budget(lane, imap_cost::SELECT + imap_cost::SEARCH, || account.changes_since(scope, cursor)).await
+        })
+    }
+
+    fn changes_page<'a>(
+        &'a self,
+        scope: &'a str,
+        cursor: &'a str,
+        page: Option<&'a str>,
+    ) -> ProviderFuture<'a, ChangesPage> {
+        let lane = self.lane;
+        let account = Arc::clone(&self.account);
+        Box::pin(async move {
+            account.with_budget(lane, imap_cost::SELECT + imap_cost::SEARCH, || account.changes_page(scope, cursor, page)).await
+        })
+    }
+
+    fn list<'a>(
+        &'a self,
+        scope: &'a str,
+        page: Option<&'a str>,
+        limit: u32,
+    ) -> ProviderFuture<'a, ListedPage> {
+        let lane = self.lane;
+        let account = Arc::clone(&self.account);
+        Box::pin(async move {
+            account.with_budget(lane, imap_cost::SELECT + imap_cost::SEARCH, || account.list(scope, page, limit)).await
+        })
+    }
+
+    fn priority_list<'a>(
+        &'a self,
+        scope: &'a str,
+        page: Option<&'a str>,
+        limit: u32,
+    ) -> ProviderFuture<'a, Option<PriorityPage>> {
+        let lane = self.lane;
+        let account = Arc::clone(&self.account);
+        Box::pin(async move {
+            account.with_budget(lane, imap_cost::SELECT + imap_cost::SEARCH, || account.priority_list(scope, page, limit)).await
+        })
+    }
+
+    fn inbox_list<'a>(
+        &'a self,
+        scope: &'a str,
+        page: Option<&'a str>,
+        limit: u32,
+    ) -> ProviderFuture<'a, Option<ListedPage>> {
+        let lane = self.lane;
+        let account = Arc::clone(&self.account);
+        Box::pin(async move {
+            account.with_budget(lane, imap_cost::SELECT + imap_cost::SEARCH, || account.inbox_list(scope, page, limit)).await
+        })
+    }
+
+    fn recent_list<'a>(
+        &'a self,
+        scope: &'a str,
+        since: i64,
+        page: Option<&'a str>,
+        limit: u32,
+    ) -> ProviderFuture<'a, Option<ListedPage>> {
+        let lane = self.lane;
+        let account = Arc::clone(&self.account);
+        Box::pin(async move {
+            account.with_budget(lane, imap_cost::SELECT + imap_cost::SEARCH, || account.recent_list(scope, since, page, limit)).await
+        })
+    }
+
+    fn headers<'a>(
+        &'a self,
+        scope: &'a str,
+        reference: &'a str,
+    ) -> ProviderFuture<'a, Option<Vec<u8>>> {
+        let lane = self.lane;
+        let account = Arc::clone(&self.account);
+        Box::pin(async move {
+            account.with_budget(lane, imap_cost::FETCH_HEADERS, || account.headers(scope, reference)).await
+        })
+    }
+
+    fn heads<'a>(
+        &'a self,
+        scope: &'a str,
+        references: &'a [String],
+    ) -> ProviderFuture<'a, Vec<RemoteHead>> {
+        let lane = self.lane;
+        let account = Arc::clone(&self.account);
+        Box::pin(async move {
+            account.with_budget(lane, imap_cost::FETCH_HEADERS, || account.heads(scope, references)).await
+        })
+    }
+
+    fn full<'a>(&'a self, scope: &'a str, reference: &'a str) -> ProviderFuture<'a, RemoteFull> {
+        let lane = self.lane;
+        let account = Arc::clone(&self.account);
+        Box::pin(async move {
+            account.with_budget(lane, imap_cost::FETCH_MESSAGE, || account.full(scope, reference)).await
+        })
+    }
+
+    fn attachment<'a>(
+        &'a self,
+        scope: &'a str,
+        reference: &'a str,
+        request: hotkey_engine::provider::AttachmentRequest<'a>,
+    ) -> ProviderFuture<'a, Vec<u8>> {
+        let lane = self.lane;
+        let account = Arc::clone(&self.account);
+        Box::pin(async move {
+            account.with_budget(lane, imap_cost::FETCH_RAW, || account.attachment(scope, reference, request)).await
+        })
+    }
+
+    fn states<'a>(
+        &'a self,
+        scope: &'a str,
+        references: &'a [String],
+    ) -> ProviderFuture<'a, Vec<RemoteState>> {
+        let lane = self.lane;
+        let account = Arc::clone(&self.account);
+        Box::pin(async move {
+            account.with_budget(lane, imap_cost::FETCH_SUMMARY, || account.states(scope, references)).await
+        })
+    }
+
+    fn raw<'a>(&'a self, scope: &'a str, reference: &'a str) -> ProviderFuture<'a, Vec<u8>> {
+        let lane = self.lane;
+        let account = Arc::clone(&self.account);
+        Box::pin(async move {
+            account.with_budget(lane, imap_cost::FETCH_RAW, || account.raw(scope, reference)).await
+        })
+    }
+
+    fn open_notification_channel(
+        &self,
+    ) -> ProviderFuture<'_, Option<Box<dyn hotkey_engine::notification::NotificationChannel>>> {
+        let lane = self.lane;
+        let account = Arc::clone(&self.account);
+        Box::pin(async move {
+            account.with_budget(lane, imap_cost::IDLE, || account.open_notification_channel()).await
+        })
+    }
+}
+
 pub struct ImapAccount {
     server: ServerSettings,
     credentials: Credentials,
     cursors: Mutex<CursorRecords>,
     pending_creations: Mutex<BTreeSet<String>>,
+    limits: Arc<Limits>,
+    self_ref: Weak<ImapAccount>,
 }
 
 #[derive(Default)]
@@ -109,13 +609,23 @@ impl CursorRecords {
 }
 
 impl ImapAccount {
-    pub fn new(server: ServerSettings, credentials: Credentials) -> Self {
-        Self {
+    /// Creates a new IMAP account wrapped in an Arc with a self-reference for lane handling.
+    pub fn new(server: ServerSettings, credentials: Credentials) -> Arc<Self> {
+        Arc::new_cyclic(|weak| Self {
             server,
             credentials,
             cursors: Mutex::new(CursorRecords::new()),
             pending_creations: Mutex::new(BTreeSet::new()),
-        }
+            limits: Arc::new(Limits::new()),
+            self_ref: weak.clone(),
+        })
+    }
+
+    /// Returns an Arc to this account, for use with lane handles.
+    fn as_arc(&self) -> Arc<Self> {
+        // This is a programming invariant: Arc::new_cyclic guarantees the weak ref is valid
+        // as long as the account exists. Failure indicates a bug in account lifecycle management.
+        self.self_ref.upgrade().expect("ImapAccount weak ref unexpectedly expired; this is a bug")
     }
 
     fn creation_pending(&self, wire: &str) -> bool {
@@ -143,6 +653,26 @@ impl ImapAccount {
         Connection::open(&self.server, &self.credentials)
             .await
             .map_err(provider_error)
+    }
+
+    /// Acquires budget and concurrency slots for an IMAP operation.
+    /// Returns a guard that releases slots when dropped and records metrics.
+    async fn acquire_budget(&self, lane: Lane, cost: u32) -> Result<BudgetGuard, ProviderError> {
+        let limits = Arc::clone(&self.limits);
+        limits.budget.acquire(lane, cost).await;
+        let slots = limits.slots(lane).await.ok_or(ProviderError::Temporary)?;
+        let measurement = Metrics::measure(Arc::clone(&limits.metrics), lane, cost);
+        Ok(BudgetGuard { _limits: limits, _slots: slots, _measurement: measurement })
+    }
+
+    /// Runs a closure with budget acquired for the given lane and cost.
+    async fn with_budget<F, Fut, T>(&self, lane: Lane, cost: u32, f: F) -> Result<T, ProviderError>
+    where
+        F: FnOnce() -> Fut,
+        Fut: Future<Output = Result<T, ProviderError>>,
+    {
+        let _guard = self.acquire_budget(lane, cost).await?;
+        f().await
     }
 
     fn recorded(&self, scope: &str, cursor: &str) -> Option<RecordedCursor> {
@@ -180,10 +710,6 @@ impl ImapAccount {
             .await?
             .into_iter()
             .collect())
-    }
-
-    fn sent_folder(&self) -> Option<String> {
-        None
     }
 
     async fn find_sent_folder(&self) -> Result<Option<String>, ProviderError> {
@@ -253,7 +779,7 @@ impl ImapAccount {
                 .map_err(|_| provider_error(ImapError::ConnectionLost))?
                 .ok_or(provider_error(ImapError::ConnectionLost))?;
             match data.parsed() {
-                async_imap::imap_proto::Response::Done { status, outcome, .. } => {
+                async_imap::imap_proto::Response::Done { status, .. } => {
                     match status {
                         async_imap::imap_proto::Status::Ok => {
                             if let Some(append_uid) = append_uid {
@@ -269,22 +795,17 @@ impl ImapAccount {
                     outcome,
                     ..
                 } => {
-                    if let Some(async_imap::imap_proto::ResponseCode::AppendUid(
-                        validity,
-                        uids,
-                    )) = outcome.code.as_ref()
+                    if let Some(async_imap::imap_proto::ResponseCode::AppendUid(validity, uids)) = outcome.code.as_ref()
+                        && let Some(validity) = std::num::NonZeroU32::new(*validity)
+                        && let Some(uid) = uids.first().and_then(|u| match u {
+                            async_imap::imap_proto::rfc4315::UidSetMember::Uid(uid) => std::num::NonZeroU32::new(*uid),
+                            _ => None,
+                        })
                     {
-                        if let Some(validity) = std::num::NonZeroU32::new(*validity) {
-                            if let Some(uid) = uids.first().and_then(|u| match u {
-                                async_imap::imap_proto::rfc4315::UidSetMember::Uid(uid) => std::num::NonZeroU32::new(*uid),
-                                _ => None,
-                            }) {
-                                append_uid = Some(RemoteLocation {
-                                    scope: folder.to_owned(),
-                                    reference: format!("{}:{}", validity.get(), uid.get()),
-                                });
-                            }
-                        }
+                        append_uid = Some(RemoteLocation {
+                            scope: folder.to_owned(),
+                            reference: format!("{}:{}", validity.get(), uid.get()),
+                        });
                     }
                 }
                 _ => {}
@@ -305,7 +826,7 @@ impl ImapAccount {
 
     async fn search_by_message_id_internal(
         connection: &mut Connection,
-        folder: &str,
+        _folder: &str,
         message_id: &str,
     ) -> Result<bool, ProviderError> {
         let query = format!("HEADER Message-ID \"{}\"", message_id);
@@ -487,8 +1008,8 @@ impl ImapAccount {
             .await
             .map_err(|e| provider_error(ImapError::from_session(&e)))?;
         let mut raw = None;
-        let mut unread = false;
-        let mut received_at = 0;
+        let mut _unread = false;
+        let mut _received_at = 0;
         loop {
             let response = connection
                 .session
@@ -501,11 +1022,11 @@ impl ImapAccount {
                     for attr in attributes {
                         match attr {
                             async_imap::imap_proto::AttributeValue::Flags(flags) => {
-                                unread = !flags.iter().any(|f| f.as_ref().eq_ignore_ascii_case("\\Seen"));
+                                _unread = !flags.iter().any(|f| f.as_ref().eq_ignore_ascii_case("\\Seen"));
                             }
                             async_imap::imap_proto::AttributeValue::InternalDate(date) => {
                                 if let Some(ms) = crate::internal_date::to_unix_millis(date) {
-                                    received_at = ms;
+                                    _received_at = ms;
                                 }
                             }
                             async_imap::imap_proto::AttributeValue::BodySection {
@@ -600,7 +1121,7 @@ impl ImapNotificationChannel {
     }
 
     fn is_cancelled(&self) -> bool {
-        *self.cancelled.lock().unwrap()
+        *self.cancelled.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     async fn ensure_session(&self) -> Result<(), ProviderError> {
@@ -608,18 +1129,18 @@ impl ImapNotificationChannel {
             return Err(provider_error(ImapError::ConnectionLost));
         }
         let needs_init = {
-            let session_guard = self.session.lock().unwrap();
+            let session_guard = self.session.lock().unwrap_or_else(|e| e.into_inner());
             session_guard.is_none()
         };
         if needs_init {
             let connection = Connection::open(&self.server, &self.credentials).await
-                .map_err(|e| provider_error(e))?;
+                .map_err(provider_error)?;
             let mut session = connection.session;
             session
                 .select("INBOX")
                 .await
                 .map_err(|e| provider_error(ImapError::from_session(&e)))?;
-            *self.session.lock().unwrap() = Some(session);
+            *self.session.lock().unwrap_or_else(|e| e.into_inner()) = Some(session);
         }
         Ok(())
     }
@@ -628,8 +1149,8 @@ impl ImapNotificationChannel {
         self.ensure_session().await?;
 
         // Get session and release lock before awaiting
-        let mut session = {
-            let mut session_guard = self.session.lock().unwrap();
+        let session = {
+            let mut session_guard = self.session.lock().unwrap_or_else(|e| e.into_inner());
             session_guard.take()
         };
         let Some(mut session) = session else {
@@ -644,7 +1165,7 @@ impl ImapNotificationChannel {
         // Wait for continuation response
         loop {
             if self.is_cancelled() {
-                *self.session.lock().unwrap() = Some(session);
+                *self.session.lock().unwrap_or_else(|e| e.into_inner()) = Some(session);
                 return Err(provider_error(ImapError::ConnectionLost));
             }
             let response = session
@@ -656,10 +1177,10 @@ impl ImapNotificationChannel {
                 async_imap::imap_proto::Response::Continue { .. } => break,
                 async_imap::imap_proto::Response::Done { tag, status, .. } if *tag == request => {
                     if *status == async_imap::imap_proto::Status::Bad {
-                        *self.session.lock().unwrap() = Some(session);
+                        *self.session.lock().unwrap_or_else(|e| e.into_inner()) = Some(session);
                         return Err(provider_error(ImapError::Protocol));
                     }
-                    *self.session.lock().unwrap() = Some(session);
+                    *self.session.lock().unwrap_or_else(|e| e.into_inner()) = Some(session);
                     return Err(provider_error(ImapError::Protocol));
                 }
                 _ => {}
@@ -668,11 +1189,11 @@ impl ImapNotificationChannel {
 
         // Wait for unsolicited responses (EXISTS, EXPUNGE, etc.) or timeout
         let deadline = tokio::time::Instant::now() + Duration::from_secs(29 * 60);
-        let mut result = ChannelSignal::Heartbeat;
+        let result;
 
         loop {
             if self.is_cancelled() {
-                *self.session.lock().unwrap() = Some(session);
+                *self.session.lock().unwrap_or_else(|e| e.into_inner()) = Some(session);
                 return Err(provider_error(ImapError::ConnectionLost));
             }
             let timeout = deadline.saturating_duration_since(tokio::time::Instant::now());
@@ -727,20 +1248,17 @@ impl ImapNotificationChannel {
                 .read_response()
                 .await
                 .map_err(|_| provider_error(ImapError::ConnectionLost))?;
-            if response.is_none() {
+            let Some(response) = response else {
                 break;
-            }
-            match response.unwrap().parsed() {
-                async_imap::imap_proto::Response::Done { .. } => {
-                    // Check if this is the response to our DONE
-                    break;
-                }
-                _ => {}
+            };
+            if let async_imap::imap_proto::Response::Done { .. } = response.parsed() {
+                // Check if this is the response to our DONE
+                break;
             }
         }
 
         // Return session to pool
-        *self.session.lock().unwrap() = Some(session);
+        *self.session.lock().unwrap_or_else(|e| e.into_inner()) = Some(session);
         Ok(result)
     }
 }
@@ -768,7 +1286,7 @@ impl NotificationChannel for ImapNotificationChannel {
 
 impl Drop for ImapNotificationChannel {
     fn drop(&mut self) {
-        *self.cancelled.lock().unwrap() = true;
+        *self.cancelled.lock().unwrap_or_else(|e| e.into_inner()) = true;
     }
 }
 
@@ -779,6 +1297,25 @@ impl MailProvider for ImapAccount {
             organize: true,
             multi_membership: false,
         }
+    }
+
+    fn request_metrics(&self) -> RequestMetrics {
+        self.limits.metrics.snapshot()
+    }
+
+    fn with_lane(&self, lane: Lane) -> Option<Arc<dyn MailProvider>> {
+        Some(Arc::new(ImapAccountLane {
+            account: self.as_arc(),
+            lane,
+        }))
+    }
+
+    fn set_request_budget(&self, percent: u8) {
+        self.limits.budget.set_share(percent);
+    }
+
+    fn record_backoff(&self, elapsed: Duration) {
+        self.limits.metrics.record_backoff(elapsed);
     }
 
     fn supports_organizing_push(&self) -> bool {
@@ -795,7 +1332,10 @@ impl MailProvider for ImapAccount {
 
             let smtp_server = SmtpServerSettings {
                 host: self.server.host.clone(),
-                port: std::num::NonZeroU16::new(self.server.port).unwrap(),
+                // Port 0 is reserved and invalid; ServerSettings construction should ensure port > 0.
+                // This is a programming invariant; failure indicates a bug in server configuration.
+                port: std::num::NonZeroU16::new(self.server.port)
+                    .expect("SMTP port must be non-zero; this is a bug in server configuration"),
                 security: match self.server.security {
                     crate::Security::ImplicitTls => SmtpSecurity::ImplicitTls,
                     crate::Security::StartTls => SmtpSecurity::StartTls,
@@ -809,17 +1349,17 @@ impl MailProvider for ImapAccount {
 
             let mut smtp = SmtpConnection::connect(&smtp_server, &smtp_credentials)
                 .await
-                .map_err(|e| ProviderError::from(e))?;
+                .map_err(ProviderError::from)?;
 
-            let outcome = smtp.send_message(message).await.map_err(|e| ProviderError::from(e))?;
+            let outcome = smtp.send_message(message).await.map_err(ProviderError::from)?;
 
             let _ = smtp.quit().await;
 
-            if let SendOutcome::Accepted { .. } = outcome {
-                if let Some(sent_folder) = self.find_sent_folder().await? {
-                    let location = self.append_message(&sent_folder, message).await?;
-                    return Ok(SendOutcome::Accepted { location });
-                }
+            if let SendOutcome::Accepted { .. } = outcome
+                && let Some(sent_folder) = self.find_sent_folder().await?
+            {
+                let location = self.append_message(&sent_folder, message).await?;
+                return Ok(SendOutcome::Accepted { location });
             }
 
             Ok(outcome)

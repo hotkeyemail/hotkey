@@ -1,10 +1,8 @@
 # Provider adapter contract
 
-Status: implemented interface, 2026-11-19. The authority is
+Status: revised 2026-12-03 from IMAP adapter implementation. The authority is
 `crates/engine/src/provider.rs::MailProvider`; this document records its behavioral
-obligations. Gmail and the label/folder fakes exercise it. A production IMAP adapter
-has not validated it yet; revise it from that implementation rather than inventing
-IMAP behavior now.
+obligations. Gmail, IMAP/SMTP and the label/folder fakes exercise it.
 
 ## Ownership and identity
 
@@ -19,16 +17,26 @@ Application capabilities describe local commands and membership semantics;
 before a connected account queues a send. Unsupported provider drafts stay local.
 Do not claim support while relying on the trait's default failure implementations.
 
+### Provider differences
+
+- **Gmail**: Single scope (`account`), labels provide multi-membership, API-based
+- **IMAP/SMTP**: One scope per folder, no multi-membership, IMAP for read/organize,
+  SMTP for send. Location is `(folder, UIDVALIDITY, UID)`. `UIDVALIDITY` change
+  triggers re-import with `Message-ID` + header fingerprint matching.
+
 ## Synchronization and cancellation
 
 - List mailboxes with their fixed roles, then list scopes in priority order.
-  Labels share a scope; folders may have separate scopes.
+  Labels share a scope; folders may have separate scopes. IMAP returns one scope
+  per folder (INBOX first, then special-use, then other subscribed folders).
 - Capture a change cursor before listing. Pages must be replayable and stable enough
   to resume; location identity makes repeated imports idempotent. The engine commits
   imported messages before advancing their checkpoint.
 - Change pages describe changes since the cursor. Return `CursorExpired` for lost
   history and `PageExpired` for a lost listing token, never a successful empty page.
   Reconciliation compares references before removing missing memberships.
+  Adapters with paged history implement `changes_page` to return bounded pages;
+  the default single-page implementation is sufficient for providers without paging.
 - Metadata, state and raw fetches must agree on location identity. A disappearing
   message returns `MessageMissing`; a transient network failure never means deletion.
 - Futures may be dropped during disconnect, suspension or bounded shutdown. Avoid
@@ -36,8 +44,13 @@ Do not claim support while relying on the trait's default failure implementation
   future: the rules below determine how to recover.
 - Notification channels only hint that a pull is needed. Their heartbeat contract,
   health monitor and safety poll preserve correctness when notifications are lost.
+  IMAP uses IDLE with a 29-minute heartbeat (just under the typical 30-minute server
+  timeout). Providers without notifications return `None` from
+  `open_notification_channel` and fall back to polling.
 - Lane handles share the same account and budget. Organizing, sends and drafts stay
   foreground work; background work cannot consume its reserved capacity.
+  IMAP implements per-lane handles via `with_lane` with a request budget of
+  ~2000 units/minute, 200 burst, 80% default share.
 
 ## Writes and uncertainty
 
@@ -85,6 +98,29 @@ such as `\Archive`), then a well-known name, and otherwise create the mailbox th
 time the role is needed, after a one-time confirmation per account that is remembered. If the
 server refuses, the action fails visibly and the account needs attention; it never fails
 silently. Fakes cover a folder provider with and without an Archive.
+
+### IMAP folder specifics
+
+IMAP uses `CREATE`/`RENAME`/`DELETE` with `SUBSCRIBE`. A rename returns the new wire
+name as the reference. Deletion uses a tombstone rename (`name (deleting)`) before
+draining to Archive, so mail arriving during deletion doesn't reach the mailbox being
+removed. A folder with children is refused because `RENAME` would carry them to
+untracked references. Creation adopts an existing mailbox (retry-safe after failed
+subscribe). The `color` field in `RemoteMailbox` is for Gmail labels; IMAP folders
+leave it `None`. Conversation counts in `RemoteMailboxCounts` are Gmail-specific;
+IMAP returns `None`.
+
+## Request budget and cost model
+
+Adapters that meter requests implement a cost model. IMAP uses a token bucket
+with ~2000 units/minute, 200 burst, 80% default share (adjustable via
+`set_request_budget`). Costs per operation: SELECT (5), SEARCH (10),
+FETCH_SUMMARY (15), FETCH_HEADERS (20), FETCH_MESSAGE (40), STORE_FLAGS (10),
+COPY (15), APPEND (30), EXPUNGE (10), LIST (10), STATUS (5), IDLE (1),
+CREATE/RENAME/DELETE (10), SUBSCRIBE (5). Three lanes (Foreground, Incremental,
+Backfill) share the budget with Foreground borrowing up to 2× burst, Incremental
+waiting for tokens, and Backfill leaving a reserve. Throttling halves the rate
+and pauses background lanes; recovery is one step per quiet interval.
 
 ## Failure mapping and privacy
 
