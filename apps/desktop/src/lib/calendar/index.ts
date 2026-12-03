@@ -12,7 +12,7 @@ import { readCommand } from "../tauri/result";
 
 export type { InviteSummary, RsvpAnswer };
 
-const CALENDAR_SUGGESTION_CONFIDENCE = 40;
+const CALENDAR_SUGGESTION_CONFIDENCE = 65;
 
 export type CalendarSuggestion = PaletteSuggestion & { attachmentId: string };
 
@@ -36,7 +36,7 @@ export function inviteTimeLabel(invite: InviteSummary, locale?: string): string 
   return `${date}, ${time}`;
 }
 
-const RSVP_SUGGESTION_CONFIDENCE = 30;
+const RSVP_SUGGESTION_CONFIDENCE = 60;
 
 const rsvpTitles: Record<RsvpAnswer, string> = {
   accept: "Accept invitation",

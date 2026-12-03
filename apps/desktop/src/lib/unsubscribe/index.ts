@@ -12,7 +12,7 @@ import { readCommand } from "../tauri/result";
 
 export type { UnsubscribeKind, UnsubscribeOutcome };
 
-const UNSUBSCRIBE_CONFIDENCE = 30;
+const UNSUBSCRIBE_CONFIDENCE = 85;
 
 const OFFER_EVIDENCE: Record<UnsubscribeKind, string> = {
   oneClick: "Asks the sender to remove you",
