@@ -67,7 +67,7 @@ for version in "$base_version" "$next_version"; do
 
   app="$bundle/Hotkey.app"
   codesign --verify --deep --strict "$app"
-  codesign --verify -R "anchor = H\"$(openssl x509 -in "$output/codesign.pem" -outform DER | shasum -a 1 | cut -d ' ' -f 1)\"" "$app"
+  codesign --verify -R "=anchor = H\"$(openssl x509 -in "$output/codesign.pem" -outform DER | shasum -a 1 | cut -d ' ' -f 1)\"" "$app"
   [[ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")" == "$version" ]]
   signature="$bundle/Hotkey.app.tar.gz.sig"
   base64 -D -i "$signature" | awk -F '\t' -v version="version:$version" '
