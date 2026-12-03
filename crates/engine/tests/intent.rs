@@ -198,6 +198,27 @@ async fn turning_the_model_off_deletes_what_it_read() -> TestResult {
 }
 
 #[tokio::test]
+async fn moving_focus_before_analysis_starts_reads_only_the_latest_message() -> TestResult {
+    let test = TestEngine::new().with_account(1, "Intent", 0).await?;
+    let first = thread_with(&test.engine, 1, "Can you review this today?").await?;
+    let second = thread_with(&test.engine, 2, "Please sign the form tomorrow").await?;
+    let backend = FakeBackend::new();
+    backend.push_output(r#"{"intent":"remind_to_reply","phrase":"sign the form tomorrow"}"#);
+    test.engine
+        .set_intelligence(Some(intelligence(&backend, "fake:model")))
+        .await?;
+
+    test.engine.analyze_thread(ACCOUNT, first)?;
+    test.engine.analyze_thread(ACCOUNT, second)?;
+
+    assert!(settle(&test.engine, second).await?.intent().is_some());
+    let requests = backend.requests();
+    assert_eq!(requests.len(), 1);
+    assert!(requests[0].input.contains("Please sign the form tomorrow"));
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_newer_request_cancels_the_running_one() -> TestResult {
     let test = TestEngine::new().with_account(1, "Intent", 0).await?;
     let first = thread_with(&test.engine, 1, "Can you review this today?").await?;

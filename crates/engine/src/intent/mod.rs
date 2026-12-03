@@ -17,7 +17,7 @@ use crate::signals::SignalKind;
 use crate::store::AccountStore;
 use crate::{AccountId, Engine, Error, ThreadId};
 
-const SETTLE: Duration = Duration::from_millis(400);
+const SETTLE: Duration = Duration::from_millis(150);
 const MODEL_INPUT_CHARS: usize = 1500;
 
 /// A configured on-device model: the service that runs tasks and a fingerprint of the

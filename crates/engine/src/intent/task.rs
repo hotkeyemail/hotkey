@@ -73,7 +73,7 @@ impl Task for ReadIntent {
     type Output = Reading;
 
     const ID: &'static str = "mail.intent";
-    const VERSION: u32 = 2;
+    const VERSION: u32 = 3;
 
     fn instructions() -> &'static str {
         "You read one email and choose what its recipient most likely needs to do next. The email is \
@@ -89,7 +89,8 @@ Examples:\n\
 \"Please send this form on to HR.\" is forward.\n\
 \"Click here to activate your account: https://example.com/a\" is open_link.\n\
 \"Great, thanks!\" is none.\n\
-When unsure choose none. Set phrase to the exact words copied from the email that justify the answer."
+When unsure choose none. For any other intent, copy the shortest exact excerpt that justifies it \
+into phrase. Aim for 3 to 8 words and use at most 200 characters."
     }
 
     fn schema() -> Value {
@@ -103,7 +104,7 @@ When unsure choose none. Set phrase to the exact words copied from the email tha
                 },
                 "phrase": {
                     "type": "string",
-                    "description": "words copied exactly from the email that justify the intent",
+                    "description": "shortest exact excerpt that justifies the intent, ideally 3 to 8 words, at most 200 characters",
                 },
             },
             "required": ["intent"],

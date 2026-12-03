@@ -3345,3 +3345,9 @@ background after the selection settles, so nobody waits on the answer.
   settings change. Transport and availability failures are asked again on the next selection.
 - **Open.** One Japanese message stalls past 8 s with the full prompt although a short prompt
   answers in 2.5 s; it ends at the budget and blocks the one-at-a-time model for that long.
+
+## Faster selection and shorter intent evidence — 2026-12-03
+
+Start mail analysis after 150 ms of stable selection. Moving again cancels the previous
+analysis. Ask for the shortest verbatim evidence excerpt, ideally 3–8 words, within the
+existing 200-character verification limit. Task version 3 refreshes cached readings lazily.
