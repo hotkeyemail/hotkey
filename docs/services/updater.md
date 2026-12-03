@@ -123,9 +123,11 @@ compromised key requires a manually verified reinstall.
 2. Install the first official nightly manually and select the nightly channel.
    Verify the in-app update to the next version and the final eligibility recheck
    on supported hardware.
-3. Retain promoted artifacts and required intermediates for supported upgrade
-   paths. Set `yanked` to withdraw a release, republish the full manifest and verify
-   the next refresh. An installation already replacing files may complete.
+3. Once nightly publication is routine, list the newest 14 ordinary nightlies
+   and retain their artifacts for 30 days. Keep stable artifacts indefinitely and
+   retain required intermediates while supported installations need them.
+4. Set `yanked` to withdraw a release, republish the full manifest and verify the
+   next refresh. An installation already replacing files may complete.
 
 ## Dependencies and verification
 
