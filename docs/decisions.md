@@ -1436,6 +1436,9 @@ Wiring plan items 14 and 18.
 
 ## Composer flush and sender, keyboard navigation, cleanup — 2026-11-19
 
+- **macOS window close — 2026-12-02:** Closing the main window hides it, keeping
+  mail sync and the composer running. Reopening from the Dock restores the same
+  window. Explicit quit and window close on other platforms use the draft flush below.
 - **Flush on close and quit:** the composer's text is an unacknowledged React buffer, so
   Rust cannot save it. `quit_flush.rs` holds a window close or quit (both `CloseRequested`
   of the main window and an app-initiated `ExitRequested` with no exit code) while the page

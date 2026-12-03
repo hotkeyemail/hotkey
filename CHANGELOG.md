@@ -6,6 +6,11 @@ Pending PR notes live in `.changes/` until the approved version bump. Declare br
 `bun run release:bump -- --breaking`; Conventional Commit subjects alone are not
 authoritative.
 
+## 0.25.1
+
+- The command palette now gives the on-device model up to 5 seconds to read a message instead of 2.
+- On macOS, closing the Hotkey window keeps the app running. Click the Dock icon to bring the window back.
+
 ## 0.25.0
 
 - Added the Hotkey website under apps/www with a home page, an authentication-completed page and privacy policy and terms of service pages.
