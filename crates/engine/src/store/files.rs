@@ -337,13 +337,10 @@ impl AccountStore {
         };
         let expected = u64::try_from(size).map_err(|_| StoreError::Corrupt)?;
         let owned_hash = hash.to_owned();
-        let opened = tokio::task::spawn_blocking(move || {
-            let file = store.open_file(&owned_hash).ok()?;
-            let meta = file.metadata().ok()?;
-            (meta.is_file() && meta.len() == expected).then_some(file)
-        })
-        .await
-        .map_err(|_| StoreError::Unavailable)?;
+        let opened =
+            tokio::task::spawn_blocking(move || store.open_verified(&owned_hash, expected))
+                .await
+                .map_err(|_| StoreError::Unavailable)?;
         let Some(file) = opened else {
             return Ok(None);
         };
