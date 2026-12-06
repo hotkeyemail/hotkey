@@ -392,54 +392,73 @@ impl AccountStore {
         let spare = spare.unwrap_or_default();
         let mut guard = self.writer.lock().await;
         let mut transaction = open_writer(&mut guard)?.begin().await?;
-        // Unreferenced files first (nothing wants them), then the least recently used.
-        let candidates = sqlx::query!(
-            r#"SELECT file_hash AS "file_hash!", size,
-                      EXISTS (SELECT 1 FROM message_attachments AS received
-                              WHERE received.file_hash = file.file_hash) AS "referenced!: bool"
-               FROM attachment_files AS file
-               WHERE NOT EXISTS (SELECT 1 FROM message_attachments AS received
-                                 WHERE received.file_hash = file.file_hash AND received.keep_offline = 1)
-                 AND NOT EXISTS (SELECT 1 FROM draft_attachments AS draft
-                                 WHERE draft.file_hash = file.file_hash)
-                 AND NOT EXISTS (SELECT 1 FROM outgoing_attachments AS unsent
-                                 WHERE unsent.file_hash = file.file_hash)
-               ORDER BY EXISTS (SELECT 1 FROM message_attachments AS received
-                                WHERE received.file_hash = file.file_hash),
-                        last_access, file_hash"#
-        )
-        .fetch_all(&mut *transaction)
+        let eligible = "WITH eligible AS (
+            SELECT file_hash, size, last_access,
+                   EXISTS (SELECT 1 FROM message_attachments AS received
+                           WHERE received.file_hash = file.file_hash) AS referenced
+            FROM attachment_files AS file
+            WHERE NOT EXISTS (SELECT 1 FROM message_attachments AS received
+                              WHERE received.file_hash = file.file_hash AND received.keep_offline = 1)
+              AND NOT EXISTS (SELECT 1 FROM draft_attachments AS draft
+                              WHERE draft.file_hash = file.file_hash)
+              AND NOT EXISTS (SELECT 1 FROM outgoing_attachments AS unsent
+                              WHERE unsent.file_hash = file.file_hash)
+        )";
+        let (mut total, has_orphans): (i64, bool) = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "{eligible} SELECT COALESCE(SUM(size), 0),
+                               COALESCE(MAX(NOT referenced AND file_hash <> ?), 0)
+                        FROM eligible"
+        )))
+        .bind(spare)
+        .fetch_one(&mut *transaction)
         .await?;
-        let mut total: i64 = candidates.iter().map(|candidate| candidate.size).sum();
-        // Protected files do not count against the budget: it limits the cache of
-        // downloads that may be dropped.
         let budget = i64::try_from(budget).unwrap_or(i64::MAX);
+        if !has_orphans && total <= budget {
+            transaction.commit().await?;
+            return Ok(Evicted { files: 0, bytes: 0 });
+        }
+
+        const BATCH_SIZE: usize = 128;
+        let batch_query = format!(
+            "{eligible} SELECT file_hash, size, referenced FROM eligible
+                        WHERE file_hash <> ? AND (NOT referenced OR ?)
+                        ORDER BY referenced, last_access, file_hash
+                        LIMIT ?"
+        );
         let mut removed = Vec::new();
-        for candidate in candidates {
-            // The spared file counts toward the total but is never removed.
-            if candidate.file_hash == spare {
-                continue;
+        loop {
+            let candidates: Vec<(String, i64, bool)> =
+                sqlx::query_as(sqlx::AssertSqlSafe(batch_query.as_str()))
+                    .bind(spare)
+                    .bind(total > budget)
+                    .bind(BATCH_SIZE as i64)
+                    .fetch_all(&mut *transaction)
+                    .await?;
+            let full_batch = candidates.len() == BATCH_SIZE;
+            let mut reached_budget = false;
+            for (file_hash, size, referenced) in candidates {
+                if referenced && total <= budget {
+                    reached_budget = true;
+                    break;
+                }
+                sqlx::query!(
+                    "UPDATE message_attachments SET file_hash = NULL WHERE file_hash = ?",
+                    file_hash
+                )
+                .execute(&mut *transaction)
+                .await?;
+                sqlx::query!(
+                    "DELETE FROM attachment_files WHERE file_hash = ?",
+                    file_hash
+                )
+                .execute(&mut *transaction)
+                .await?;
+                total -= size;
+                removed.push((file_hash, size));
             }
-            // A file nothing refers to any more (its draft was discarded, its
-            // message deleted) goes whatever the budget; the rest go oldest first
-            // until what remains fits.
-            if candidate.referenced && total <= budget {
+            if reached_budget || !full_batch {
                 break;
             }
-            sqlx::query!(
-                "UPDATE message_attachments SET file_hash = NULL WHERE file_hash = ?",
-                candidate.file_hash
-            )
-            .execute(&mut *transaction)
-            .await?;
-            sqlx::query!(
-                "DELETE FROM attachment_files WHERE file_hash = ?",
-                candidate.file_hash
-            )
-            .execute(&mut *transaction)
-            .await?;
-            total -= candidate.size;
-            removed.push(candidate);
         }
         transaction.commit().await?;
         drop(guard);
@@ -452,9 +471,9 @@ impl AccountStore {
         tokio::task::spawn_blocking(move || {
             let _gate = gate;
             let mut bytes = 0_u64;
-            for candidate in &removed {
-                let _ = store.remove(&candidate.file_hash);
-                bytes = bytes.saturating_add(u64::try_from(candidate.size).unwrap_or(0));
+            for (hash, size) in &removed {
+                let _ = store.remove(hash);
+                bytes = bytes.saturating_add(u64::try_from(*size).unwrap_or(0));
             }
             Evicted {
                 files: u32::try_from(removed.len()).unwrap_or(u32::MAX),
