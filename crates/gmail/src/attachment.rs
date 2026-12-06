@@ -2,15 +2,10 @@
 //! `messages.attachments.get` for its bytes (small parts arrive inline in the first
 //! response). A part that cannot be matched falls back to the raw message, which
 //! always has it.
-use hotkey_engine::mime::clean_file_name;
+use hotkey_engine::mime::attachment_file_name;
 use hotkey_engine::provider::AttachmentRequest;
 
 use super::*;
-
-/// A part of the message as `format=full` describes it.
-struct Candidate<'a> {
-    payload: &'a Payload,
-}
 
 impl Gmail {
     pub(crate) async fn fetch_attachment(
@@ -21,11 +16,10 @@ impl Gmail {
     ) -> Result<Vec<u8>, ProviderError> {
         check_scope(scope)?;
         let message = self.read_message(reference, "full").await?;
-        let found = message.payload.as_ref().and_then(|payload| {
-            let mut candidates = Vec::new();
-            collect(payload, &mut candidates);
-            choose(&candidates, &request)
-        });
+        let found = message
+            .payload
+            .as_ref()
+            .and_then(|payload| matching_part(payload, &request));
         let Some(part) = found else {
             return self.attachment_from_raw(scope, reference, request).await;
         };
@@ -75,37 +69,28 @@ impl Gmail {
     }
 }
 
-/// Every part that has a file name, in document order.
-fn collect<'a>(payload: &'a Payload, found: &mut Vec<Candidate<'a>>) {
-    if !payload.filename.is_empty() {
-        found.push(Candidate { payload });
-    }
-    for part in &payload.parts {
-        collect(part, found);
-    }
+fn matching_part<'a>(payload: &'a Payload, request: &AttachmentRequest<'_>) -> Option<&'a Payload> {
+    let mut matching = parts(payload).filter(|part| {
+        let media_type = part.mime_type.as_deref().unwrap_or_default();
+        attachment_file_name(&part.filename, media_type) == request.file_name
+    });
+    let part = matching.next()?;
+    (matching.next().is_none()
+        && part
+            .mime_type
+            .as_deref()
+            .is_some_and(|media_type| media_type.eq_ignore_ascii_case(request.content_type))
+        && part.body.as_ref()?.size == Some(request.size))
+    .then_some(part)
 }
 
-fn choose<'a>(
-    candidates: &[Candidate<'a>],
-    request: &AttachmentRequest<'_>,
-) -> Option<&'a Payload> {
-    let named: Vec<&Payload> = candidates
-        .iter()
-        .map(|candidate| candidate.payload)
-        .filter(|payload| clean_file_name(&payload.filename) == request.file_name)
-        .collect();
-    if let [part] = named.as_slice() {
-        return Some(part);
-    }
-
-    let mut possible = named.into_iter().filter(|part| {
-        part.body
-            .as_ref()
-            .and_then(|body| body.size)
-            .is_none_or(|size| size == request.size)
-    });
-    let part = possible.next()?;
-    possible.next().is_none().then_some(part)
+fn parts(payload: &Payload) -> impl Iterator<Item = &Payload> {
+    let mut pending = vec![payload];
+    std::iter::from_fn(move || {
+        let part = pending.pop()?;
+        pending.extend(part.parts.iter().rev());
+        Some(part)
+    })
 }
 
 /// Attachment IDs are opaque URL-safe tokens. Checking before putting one in a path
@@ -163,7 +148,7 @@ mod tests {
     async fn a_small_part_arrives_inline_and_needs_one_request() {
         let fake = FakeGmail::start(vec![(
             "200 OK",
-            r#"{"id":"aa","internalDate":"1","payload":{"filename":"","parts":[{"filename":"note.txt","body":{"size":5,"data":"SGVsbG8"}}]}}"#,
+            r#"{"id":"aa","internalDate":"1","payload":{"filename":"","parts":[{"filename":"note.txt","mimeType":"application/pdf","body":{"size":5,"data":"SGVsbG8"}}]}}"#,
         )]);
 
         let bytes = fake
@@ -195,7 +180,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_part_that_cannot_be_matched_falls_back_to_the_raw_message() {
+    async fn a_filename_match_with_the_wrong_size_falls_back_to_the_raw_message() {
         const RAW: &str = "From: a@example.test\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=B\r\n\r\n--B\r\nContent-Type: text/plain\r\n\r\nbody\r\n--B\r\nContent-Type: application/pdf\r\nContent-Disposition: attachment; filename=\"other.pdf\"\r\nContent-Transfer-Encoding: base64\r\n\r\nSGVsbG8gd29ybGQ=\r\n--B--\r\n";
         let parsed = hotkey_engine::mime::parse(RAW.as_bytes());
         let part = parsed.attachments[0].part;
@@ -206,7 +191,7 @@ mod tests {
         let fake = FakeGmail::start(vec![
             (
                 "200 OK",
-                r#"{"id":"aa","internalDate":"1","payload":{"filename":"","parts":[]}}"#,
+                r#"{"id":"aa","internalDate":"1","payload":{"filename":"","parts":[{"filename":"other.pdf","mimeType":"application/pdf","body":{"size":5,"data":"d3Jvbmc"}}]}}"#,
             ),
             ("200 OK", raw_reply),
         ]);
@@ -252,7 +237,7 @@ mod tests {
         let fake = FakeGmail::start(vec![
             (
                 "200 OK",
-                r#"{"id":"aa","internalDate":"1","payload":{"parts":[{"filename":"plan.pdf","body":{"size":5,"data":"Zmlyc3Q"}},{"filename":"plan.pdf","body":{"size":5,"data":"cmlnaHQ"}}]}}"#,
+                r#"{"id":"aa","internalDate":"1","payload":{"parts":[{"filename":"plan.pdf","mimeType":"application/pdf","body":{"size":5,"data":"Zmlyc3Q"}},{"filename":"plan.pdf","mimeType":"application/pdf","body":{"size":5,"data":"cmlnaHQ"}}]}}"#,
             ),
             ("200 OK", raw_reply),
         ]);
@@ -276,11 +261,29 @@ mod tests {
         assert_eq!(requests[1].query, [("format".to_owned(), "raw".to_owned())]);
     }
 
+    #[test]
+    fn an_unnamed_calendar_part_and_an_explicit_invite_have_the_same_display_name() {
+        let payload: Payload = serde_json::from_str(
+            r#"{"parts":[{"mimeType":"text/calendar","body":{"size":5}},{"mimeType":"text/calendar","filename":"invite.ics","body":{"size":5}}]}"#,
+        )
+        .expect("payload");
+        assert!(
+            matching_part(
+                &payload,
+                &AttachmentRequest {
+                    content_type: "text/calendar",
+                    ..request("invite.ics", 5, 1024)
+                }
+            )
+            .is_none()
+        );
+    }
+
     #[tokio::test]
     async fn an_attachment_id_cannot_add_path_segments() {
         let fake = FakeGmail::start(vec![(
             "200 OK",
-            r#"{"id":"aa","internalDate":"1","payload":{"filename":"","parts":[{"filename":"x.bin","body":{"attachmentId":"../../labels","size":1}}]}}"#,
+            r#"{"id":"aa","internalDate":"1","payload":{"filename":"","parts":[{"filename":"x.bin","mimeType":"application/pdf","body":{"attachmentId":"../../labels","size":1}}]}}"#,
         )]);
 
         let error = fake
