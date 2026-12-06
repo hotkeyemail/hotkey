@@ -57,8 +57,13 @@ pub(super) fn attachments_of(message: &mail_parser::Message<'_>) -> Vec<Attachme
 /// The cleaned file name, with `.ics` ensured on a calendar invitation so that the system
 /// opens it in a calendar.
 fn file_name_of(part: &MessagePart<'_>, content_type: &str) -> String {
-    let name = clean_file_name(part.attachment_name().unwrap_or_default());
-    let is_calendar = matches!(content_type, "text/calendar" | "application/ics");
+    attachment_file_name(part.attachment_name().unwrap_or_default(), content_type)
+}
+
+pub fn attachment_file_name(name: &str, content_type: &str) -> String {
+    let name = clean_file_name(name);
+    let is_calendar = content_type.eq_ignore_ascii_case("text/calendar")
+        || content_type.eq_ignore_ascii_case("application/ics");
     if !is_calendar || name.to_ascii_lowercase().ends_with(".ics") {
         return name;
     }

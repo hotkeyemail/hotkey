@@ -192,6 +192,7 @@ struct Payload {
     /// Empty for parts that are not files.
     #[serde(default)]
     filename: String,
+    mime_type: Option<String>,
     body: Option<PartBody>,
     #[serde(default)]
     parts: Vec<Payload>,

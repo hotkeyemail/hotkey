@@ -273,6 +273,30 @@ async fn eviction_removes_the_least_recently_used_and_never_a_kept_file() -> Tes
 }
 
 #[tokio::test]
+async fn exporting_repairs_a_download_with_same_size_corruption() -> TestResult {
+    let provider = Arc::new(FakeProvider::new(Shape::Labels));
+    let bytes = content(1, 50_000);
+    provider.deliver("m1", "Plan", 10);
+    provider.set_raw("m1", message_with_attachment("Plan", "plan.bin", &bytes));
+    let test = synced(&provider).await?;
+    let attachment = attachment_of(&test.engine, "Plan").await?;
+    test.engine
+        .download_attachment(ACCOUNT, attachment.id)
+        .await?;
+    let path = objects(&test).pop().ok_or("no stored file")?;
+    std::fs::write(&path, vec![0; bytes.len()])?;
+
+    let exported = test
+        .engine
+        .export_attachment(ACCOUNT, attachment.id, &export_directory(&test))
+        .await?;
+
+    assert_eq!(std::fs::read(&exported)?, bytes);
+    assert_eq!(std::fs::read(&path)?, bytes);
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_download_trims_the_cache_to_the_configured_limit() -> TestResult {
     let provider = Arc::new(FakeProvider::new(Shape::Labels));
     for (index, subject) in ["First", "Second"].into_iter().enumerate() {

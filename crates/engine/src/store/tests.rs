@@ -100,6 +100,33 @@ fn arrivals(page: &Page) -> Vec<i64> {
         .collect()
 }
 
+#[tokio::test]
+async fn eviction_removes_multiple_batches_of_orphans_below_budget() -> TestResult {
+    let directory = DisposableDirectory::new("eviction-orphans")?;
+    let store = AccountStore::open(&directory.0).await?;
+    let files = crate::file_store::FileStore::open(&directory.0.join("attachments"))?;
+
+    for number in 0_u16..129 {
+        let file = files
+            .publish(&number.to_le_bytes()[..], 2)
+            .map_err(|error| format!("{error:?}"))?;
+        let mut writer = store.writer.lock().await;
+        sqlx::query("INSERT INTO attachment_files (file_hash, size, last_access) VALUES (?, 2, 0)")
+            .bind(file.hash)
+            .execute(super::open_writer(&mut writer)?)
+            .await?;
+    }
+
+    let report = store.evict_to_budget(1_000, None).await?;
+    assert_eq!(report.files, 129);
+    assert_eq!(report.bytes, 258);
+    assert!(files.hashes()?.is_empty());
+
+    let empty = store.evict_to_budget(1_000, None).await?;
+    assert_eq!(empty.files, 0);
+    Ok(())
+}
+
 /// Inbox, Trash and a custom label, as a Gmail account has them.
 async fn labelled_store(directory: &Path) -> Result<(AccountStore, [MailboxId; 3]), StoreError> {
     let store = AccountStore::open(directory).await?;

@@ -23,7 +23,7 @@ mod unsubscribe;
 pub use address::{Address, AddressError, MAX_RECIPIENTS, format_address_list, parse_address_list};
 pub use attachments::{
     AttachmentInfo, FALLBACK_CONTENT_TYPE, FALLBACK_FILE_NAME, MAX_FILE_NAME_BYTES,
-    clean_content_type, clean_file_name, extract as extract_attachment,
+    attachment_file_name, clean_content_type, clean_file_name, extract as extract_attachment,
 };
 pub use compose::{
     ComposedAttachment, Composition, compose, compose_calendar_reply, compose_with_attachments,

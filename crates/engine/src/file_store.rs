@@ -15,7 +15,7 @@
 //! attachment. All calls block: run them on a blocking thread.
 use std::collections::HashSet;
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read, Write};
+use std::io::{self, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -125,9 +125,7 @@ impl FileStore {
             .parent()
             .ok_or_else(|| io::Error::other("no parent"))?;
         fs::create_dir_all(directory)?;
-        // An existing file of the right size is the same content, so it is shared.
-        // One with another size is damaged: the new file replaces it.
-        if fs::metadata(&target).is_ok_and(|existing| existing.len() == size.bytes) {
+        if self.open_verified(&hash, size.bytes).is_some() {
             fs::remove_file(path)?;
         } else {
             fs::rename(path, &target)?;
@@ -158,6 +156,20 @@ impl FileStore {
     /// Opens a stored file for reading.
     pub(crate) fn open_file(&self, hash: &str) -> io::Result<File> {
         File::open(self.path_of(hash))
+    }
+
+    pub(crate) fn open_verified(&self, hash: &str, size: u64) -> Option<File> {
+        let mut file = self.open_file(hash).ok()?;
+        let metadata = file.metadata().ok()?;
+        if !metadata.is_file() || metadata.len() != size {
+            return None;
+        }
+        let verified = stream(&mut file, &mut io::sink(), size).ok()?;
+        if verified.bytes != size || verified.hash != hash {
+            return None;
+        }
+        file.rewind().ok()?;
+        Some(file)
     }
 
     /// Whether the file exists with exactly `size` bytes. A file with another size
@@ -340,6 +352,25 @@ mod tests {
                 .count(),
             0
         );
+    }
+
+    #[test]
+    fn publishing_repairs_same_size_corruption() {
+        let scratch = Scratch::new();
+        let store = FileStore::open(&scratch.0).expect("open");
+        let stored = store.publish(&b"abc"[..], 100).expect("publish");
+        fs::write(store.path_of(&stored.hash), b"xyz").expect("corrupt");
+
+        assert!(store.open_verified(&stored.hash, stored.size).is_none());
+        assert_eq!(store.publish(&b"abc"[..], 100).expect("repair"), stored);
+
+        let mut bytes = Vec::new();
+        store
+            .open_verified(&stored.hash, stored.size)
+            .expect("verified file")
+            .read_to_end(&mut bytes)
+            .expect("read");
+        assert_eq!(bytes, b"abc");
     }
 
     #[test]
