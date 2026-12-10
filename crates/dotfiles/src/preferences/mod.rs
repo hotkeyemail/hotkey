@@ -157,6 +157,8 @@ pub struct Preferences {
     pub performance_metrics: bool,
     /// Debug builds only: live account and worker state.
     pub sync_inspector: bool,
+    /// Debug builds only: recent on-device model requests, without message text.
+    pub ai_inspector: bool,
     /// Remote message resources are independently controlled in the isolated frame.
     pub remote_images: bool,
     pub remote_styles: bool,
@@ -227,6 +229,10 @@ const KEYS: &[Entry] = &[
     },
     Entry {
         key: "syncInspector",
+        kind: Kind::Value,
+    },
+    Entry {
+        key: "aiInspector",
         kind: Kind::Value,
     },
     Entry {
@@ -305,6 +311,7 @@ impl Default for Preferences {
             animations: true,
             performance_metrics: false,
             sync_inspector: false,
+            ai_inspector: false,
             remote_images: true,
             remote_styles: true,
             sender_logos: true,

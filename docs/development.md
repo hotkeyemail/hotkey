@@ -418,7 +418,17 @@ the work. Updates contain phase names without message data.
 Enable **Settings → Labs → Sync inspector** to see the live Rust snapshot
 revision and each account’s internal ID, authentication, connection, worker
 activity, and failure flag. The toggle resets on quit. **Sync now** in the
-inspector requests an early poll for all running workers. During incomplete coverage, conversation totals and sidebar unread counts use
+inspector requests an early poll for all running workers.
+
+Enable **Settings → Labs → AI inspector** for a panel in the bottom-right corner, beside the
+performance monitor. Both are developer panels: drag the header to move one, drag an edge or
+bottom corner to resize it, and use the chevron to collapse it. Panels never overlap, and their
+place and collapsed state are remembered in the browser storage of this install. It lists the on-device model's recent requests, newest first, with colors for
+the chosen label and for latency. Expanding a request shows its prompt, the message text sent,
+the raw model response and the answer schema. **Export JSON** writes every recorded request to the
+Downloads folder. The newest 50 are kept in memory by the active model service in debug
+builds only, and reset when the model is replaced or turned off. Release builds keep no text. See the
+[decision](decisions.md#ai-inspector-keeps-prompts-in-debug-builds--2026-12-02). During incomplete coverage, conversation totals and sidebar unread counts use
 provider conversation counts with queued local edits projected at thread level.
 Counts refresh near the beginning of a pass, after pushes, to avoid counting an
 acknowledged edit twice. Unreachable or unsupported provider counts and complete

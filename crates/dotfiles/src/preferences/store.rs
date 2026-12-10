@@ -158,6 +158,11 @@ impl PreferencesStore {
                 &baseline.sync_inspector,
             );
             apply(
+                &mut merged.ai_inspector,
+                &preferences.ai_inspector,
+                &baseline.ai_inspector,
+            );
+            apply(
                 &mut merged.remote_images,
                 &preferences.remote_images,
                 &baseline.remote_images,

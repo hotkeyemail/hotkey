@@ -59,6 +59,10 @@ impl Task for Read {
             .as_deref()
             .is_none_or(|phrase| input.contains(phrase))
     }
+
+    fn describe(output: &Reading) -> String {
+        format!("{:?}", output.intent)
+    }
 }
 
 const BUDGET: Duration = Duration::from_secs(2);
@@ -342,4 +346,104 @@ async fn the_budget_includes_waiting_for_a_slot() {
 
     assert!(first.is_ok());
     assert_eq!(second.unwrap_err(), AiError::BudgetExceeded);
+}
+
+#[tokio::test]
+async fn journals_a_success_without_the_input_text() {
+    let backend = FakeBackend::new();
+    backend.push_output(r#"{"intent":"open_link","phrase":"sign in"}"#);
+    let ai = service(&backend).capturing_detail(false);
+
+    ai.run::<Read>("Please sign in here").await.unwrap();
+
+    let runs = ai.recent_runs();
+    assert_eq!(runs.len(), 1);
+    assert_eq!(runs[0].task, "test.read");
+    assert_eq!(runs[0].task_version, 1);
+    assert_eq!(runs[0].outcome, Ok("OpenLink".to_owned()));
+    assert_eq!(runs[0].input_chars, 19);
+    assert_eq!(runs[0].sent_chars, 19);
+    assert!(!runs[0].truncated());
+}
+
+#[tokio::test]
+async fn journals_the_prompt_and_response_when_capturing() {
+    let backend = FakeBackend::new();
+    backend.push_output(r#"{"intent":"open_link","phrase":"sign in"}"#);
+    let ai = service(&backend).capturing_detail(true);
+
+    ai.run::<Read>("Please sign in here").await.unwrap();
+
+    let detail = ai.recent_runs()[0].detail.clone().unwrap();
+    assert_eq!(detail.instructions, "Name the intent.");
+    assert_eq!(detail.input, "Please sign in here");
+    assert_eq!(detail.schema, Read::schema().to_string());
+    assert_eq!(
+        detail.response.as_deref(),
+        Some(r#"{"intent":"open_link","phrase":"sign in"}"#)
+    );
+}
+
+#[tokio::test]
+async fn keeps_the_response_of_a_rejected_answer() {
+    let backend = FakeBackend::new();
+    backend.push_output("I think it is a link");
+    let ai = service(&backend).capturing_detail(true);
+
+    ai.run::<Read>("hello").await.unwrap_err();
+
+    let detail = ai.recent_runs()[0].detail.clone().unwrap();
+    assert_eq!(detail.response.as_deref(), Some("I think it is a link"));
+}
+
+#[tokio::test]
+async fn keeps_no_text_unless_capturing() {
+    let backend = FakeBackend::new();
+    backend.push_output(r#"{"intent":"none"}"#);
+    let ai = service(&backend).capturing_detail(false);
+
+    ai.run::<Read>("hello").await.unwrap();
+
+    assert_eq!(ai.recent_runs()[0].detail, None);
+}
+
+#[tokio::test]
+async fn journals_each_failure_kind() {
+    let backend = FakeBackend::new();
+    backend.push_output("not json");
+    backend.push_output(r#"{"intent":"open_link","phrase":"click evil.example"}"#);
+    let ai = service(&backend);
+
+    ai.run::<Read>("hello").await.unwrap_err();
+    ai.run::<Read>("hello").await.unwrap_err();
+    ai.run::<Read>("   ").await.unwrap_err();
+
+    let outcomes: Vec<_> = ai
+        .recent_runs()
+        .into_iter()
+        .map(|run| run.outcome)
+        .collect();
+    assert_eq!(
+        outcomes,
+        [
+            Err(AiError::EmptyInput),
+            Err(AiError::Rejected),
+            Err(AiError::InvalidOutput)
+        ]
+    );
+}
+
+#[tokio::test]
+async fn journal_keeps_only_the_newest_runs() {
+    let backend = FakeBackend::new();
+    let ai = service(&backend);
+    for _ in 0..60 {
+        backend.push_output(r#"{"intent":"none"}"#);
+        ai.run::<Read>("hello").await.unwrap();
+    }
+
+    let runs = ai.recent_runs();
+    assert_eq!(runs.len(), 50);
+    assert_eq!(runs[0].sequence, 59);
+    assert_eq!(runs[49].sequence, 10);
 }

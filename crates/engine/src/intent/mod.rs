@@ -32,6 +32,11 @@ impl Intelligence {
         self.fingerprint == other.fingerprint && self.ai.budget() == other.ai.budget()
     }
 
+    #[must_use]
+    pub fn recent_runs(&self) -> Vec<hotkey_ai::Run> {
+        self.ai.recent_runs()
+    }
+
     pub fn new(ai: Ai, fingerprint: impl Into<String>) -> Self {
         Self {
             ai: Arc::new(ai),
@@ -250,6 +255,19 @@ impl Engine {
         let input = model_input(&newest.subject, &newest.body);
         let signals = store.message_signals(newest.message).await?;
         Ok(IntentReading::Settled(resolve(&stored, &input, &signals)))
+    }
+
+    /// The configured model's most recent requests, newest first; empty while it is off.
+    ///
+    /// # Errors
+    /// Returns `SourceUnavailable` if the model state is poisoned.
+    pub fn model_runs(&self) -> Result<Vec<hotkey_ai::Run>, Error> {
+        Ok(self
+            .intent_state()?
+            .configured
+            .as_ref()
+            .map(Intelligence::recent_runs)
+            .unwrap_or_default())
     }
 
     fn intent_state(&self) -> Result<std::sync::MutexGuard<'_, IntentState>, Error> {

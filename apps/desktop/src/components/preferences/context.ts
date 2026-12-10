@@ -55,6 +55,9 @@ export type UiPreferences = {
   /** Whether the sync inspector shows. Debug builds only. */
   syncInspector: boolean;
   setSyncInspector: (value: boolean) => void;
+  /** Whether the AI inspector shows. Debug builds only. */
+  aiInspector: boolean;
+  setAiInspector: (value: boolean) => void;
   motion: boolean;
   setMotion: (value: boolean) => void;
   overlay: Overlay;

@@ -3468,3 +3468,19 @@ The marketing website's ASCII background animates like the desktop onboarding on
 - **Scope.** The exception covers that one component. It stops the loop under reduced motion and
   has no resize or settle timers; `ResizeObserver` redraws directly.
 - **Rejected.** Precomputed CSS frames: about 24 times the markup for the same picture.
+
+## AI inspector keeps prompts in debug builds — 2026-12-02
+
+The AI inspector first held only timing, sizes and the model's chosen label, so no message text
+reached a diagnostic. The user then asked for the prompts and responses too, to tune the
+instructions and see why the model answered as it did.
+
+- **Capture.** Only builds with debug assertions, and only in memory. The newest 50 requests keep the
+  instructions, the answer schema, the message text actually sent and the raw model response,
+  including a response that failed validation. Release builds keep no text.
+- **Display and export.** The overlay expands each request to show them. Export JSON writes every
+  recorded request, text included, to the Downloads folder only when the person presses the button.
+  The overlay says so.
+- **Unchanged.** Logs, errors and telemetry still carry no message content. The text leaves memory only
+  through the explicit export.
+- **Scope.** This exception covers the inspector. It is not a precedent for other diagnostics.

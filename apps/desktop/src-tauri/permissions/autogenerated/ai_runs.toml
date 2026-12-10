@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-ai-runs"
+description = "Enables the ai_runs command without any pre-configured scope."
+commands.allow = ["ai_runs"]
+
+[[permission]]
+identifier = "deny-ai-runs"
+description = "Denies the ai_runs command without any pre-configured scope."
+commands.deny = ["ai_runs"]

@@ -11,6 +11,10 @@ pub trait Task {
 
     fn schema() -> Value;
 
+    fn describe(_output: &Self::Output) -> String {
+        String::new()
+    }
+
     fn accepts(_output: &Self::Output, _input: &str) -> bool {
         true
     }

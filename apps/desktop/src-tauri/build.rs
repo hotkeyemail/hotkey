@@ -56,6 +56,8 @@ fn main() {
             "recipient_suggestions",
             "thread_signals",
             "ai_status",
+            "ai_runs",
+            "export_ai_runs",
             "analyze_thread",
             "check_ai_model",
             "thread_intent",
