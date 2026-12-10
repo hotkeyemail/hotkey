@@ -35,9 +35,12 @@ no signing credentials. Linux native TLS needs the platform OpenSSL development
 libraries for builds, runtime libraries and certificate roots; no vendored TLS is
 added. Keep the already approved Rust toolchain and locked dependencies.
 
-At the HTTPS reverse proxy for `updates.hotkey.email`:
+For Dokploy, set `UPDATER_MANIFEST_URL` to the public HTTPS catalog and configure
+the reverse proxy for `update.hotkey.email`:
 
-- Forward to the loopback listener; expose no direct service port publicly.
+- Forward to the service on a private network. For a container, set
+  `UPDATER_BIND=0.0.0.0:8090` and route to its internal port without publishing it
+  on the host. A proxy sharing a host listener can use the loopback default.
 - Disable access/request/IP logging (including hosting/CDN logs), and avoid raw
   request details in error logs. The app prints only fixed refresh failure categories.
 - Disable caching, preserve `Cache-Control: no-store`, and pass 503 through.
@@ -46,6 +49,5 @@ At the HTTPS reverse proxy for `updates.hotkey.email`:
 - Confirm HTTP redirects to HTTPS, readiness failure/restore, polling withdrawal
   delay, request limits, SIGTERM shutdown and privacy behavior before deployment.
 
-No proxy installation, infrastructure provisioning or deployment is part of this
-PR. The [release checklist](../../docs/services/updater.md#operations-and-release-pipeline)
-remains gated on paid Apple membership and real-machine verification.
+Use the [release checklist](../../docs/services/updater.md#operations-and-release-pipeline)
+for signing and native verification before enabling public updates.

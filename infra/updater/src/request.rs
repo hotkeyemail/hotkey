@@ -1,6 +1,6 @@
 use std::fmt;
 
-use crate::{Arch, Channel, Platform, Target, Version};
+use crate::{Arch, Channel, Platform, Target, Version, version::parse_plain_version};
 
 const PATH_PREFIX: &str = "/v1/";
 
@@ -60,7 +60,7 @@ impl UpdateRequest {
         Ok(Self {
             channel: channel.parse().map_err(|_| RequestError::Channel)?,
             platform: Platform { target, arch },
-            current: current.parse().map_err(|_| RequestError::Version)?,
+            current: parse_plain_version(current).ok_or(RequestError::Version)?,
         })
     }
 }
@@ -111,9 +111,12 @@ mod tests {
             error("/v1/stable/darwin/arm64/0.1.0"),
             RequestError::Platform
         );
-        assert_eq!(
-            error("/v1/stable/darwin/aarch64/0.1.invalid"),
-            RequestError::Version
-        );
+        for path in [
+            "/v1/stable/darwin/aarch64/0.1.invalid",
+            "/v1/nightly/darwin/aarch64/0.1.0-nightly.1",
+            "/v1/nightly/darwin/aarch64/0.1.0+build",
+        ] {
+            assert_eq!(error(path), RequestError::Version);
+        }
     }
 }

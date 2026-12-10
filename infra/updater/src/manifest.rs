@@ -1,5 +1,5 @@
 //! Bounded manifest decoding. No partially validated release reaches serving state.
-use crate::{Artifact, Catalog, Channel, Platform, Release, Version};
+use crate::{Artifact, Catalog, Channel, Platform, Release, version::parse_plain_version};
 use serde::Deserialize;
 use std::{collections::HashMap, fmt};
 
@@ -72,30 +72,13 @@ pub fn decode(
             if !matches!(channel.as_str(), "stable" | "nightly") || !valid_date(&wire.pub_date) {
                 return Err(invalid());
             }
-            let version: Version = wire.version.parse().map_err(|_| invalid())?;
-            // Build metadata has no precedence; rejecting it avoids ambiguous identities.
-            if !version.build.is_empty()
-                || (channel.as_str() == "stable" && !version.pre.is_empty())
-            {
-                return Err(invalid());
-            }
-            if channel.as_str() == "nightly" {
-                let Some(build) = version.pre.as_str().strip_prefix("nightly.") else {
-                    return Err(invalid());
-                };
-                if build.is_empty() || !build.bytes().all(|b| b.is_ascii_digit()) {
-                    return Err(invalid());
-                }
-            }
-            let requires: Option<Version> = wire
+            let version = parse_plain_version(&wire.version).ok_or_else(invalid)?;
+            let requires = wire
                 .requires
-                .map(|text| text.parse())
-                .transpose()
-                .map_err(|_| invalid())?;
-            if requires
-                .as_ref()
-                .is_some_and(|v| !v.build.is_empty() || v >= &version)
-            {
+                .as_deref()
+                .map(|text| parse_plain_version(text).ok_or_else(invalid))
+                .transpose()?;
+            if requires.as_ref().is_some_and(|minimum| minimum >= &version) {
                 return Err(invalid());
             }
             let artifacts = wire
@@ -221,6 +204,52 @@ mod tests {
             Err(ManifestError::Catalog)
         );
     }
+    #[test]
+    fn plain_nightly_can_be_promoted_with_the_same_offer() {
+        let mut manifest = fixture();
+        let mut nightly_release = manifest["releases"][0].clone();
+        nightly_release["channel"] = "nightly".into();
+        manifest["releases"]
+            .as_array_mut()
+            .expect("fixture contains a release array")
+            .push(nightly_release);
+        let bytes = serde_json::to_vec(&manifest).expect("fixture serializes");
+        let catalog =
+            decode(&bytes, DEFAULT_MAX_BYTES, 2).expect("both channels accept the version");
+
+        let offer = |path| {
+            let request = crate::UpdateRequest::from_path(path).expect("valid update path");
+            catalog
+                .offer(&request.channel, request.platform, request.current)
+                .expect("channel is in the manifest")
+                .expect("release is newer than the installed version")
+        };
+        let stable = offer("/v1/stable/darwin/aarch64/0.1.0");
+        let nightly = offer("/v1/nightly/darwin/aarch64/0.1.0");
+        assert_eq!(stable.release.version, nightly.release.version);
+        assert_eq!(stable.release.notes, nightly.release.notes);
+        assert_eq!(stable.release.pub_date, nightly.release.pub_date);
+        assert_eq!(stable.artifact, nightly.artifact);
+    }
+
+    #[test]
+    fn rejects_suffixes_in_both_channels_and_in_required_versions() {
+        for channel in ["nightly", "stable"] {
+            for field in ["version", "requires"] {
+                for invalid_version in ["0.1.0-nightly.1", "0.1.0+build"] {
+                    let mut manifest = fixture();
+                    manifest["releases"][0]["channel"] = channel.into();
+                    manifest["releases"][0][field] = invalid_version.into();
+                    let bytes = serde_json::to_vec(&manifest).expect("fixture serializes");
+                    assert_eq!(
+                        decode(&bytes, DEFAULT_MAX_BYTES, 1),
+                        Err(ManifestError::Release)
+                    );
+                }
+            }
+        }
+    }
+
     #[test]
     fn validates_dates_including_leap_years() {
         for good in ["2024-02-29T23:59:59Z", "2026-11-21T00:00:00Z"] {

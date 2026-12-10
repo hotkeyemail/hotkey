@@ -7,7 +7,7 @@ export const monitors = validateMonitors([
     icon: "refresh",
     name: "Updates",
     group: "Hotkey",
-    url: "https://updates.hotkey.email/healthz",
+    url: "https://update.hotkey.email/healthz",
     degradedAboveMs: 3_000,
   },
   {
