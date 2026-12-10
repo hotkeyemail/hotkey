@@ -62,6 +62,10 @@ impl fmt::Debug for Signal {
     }
 }
 
+pub(crate) fn is_meeting_link(url: &str) -> bool {
+    !meeting::meeting_links(url).is_empty()
+}
+
 pub(crate) fn extract(subject: &str, body: &str) -> Vec<Signal> {
     let text = bounded_text(subject, body);
     let mut signals = code::verification_codes(&text);

@@ -1,5 +1,5 @@
 import { queryOptions } from "@tanstack/react-query";
-import { describeCommandError, describeIntegrationError } from "../error";
+import { describeCommandError } from "../error";
 import { mailKeys, pageCachePolicy } from "../mail";
 import type { Preferences } from "../preferences";
 import { commands } from "../tauri/generated/bindings";
@@ -74,11 +74,6 @@ export function analyzeThreadQuery(
     staleTime: Number.POSITIVE_INFINITY,
     gcTime: 0,
   });
-}
-
-export async function openIntentLink(url: string): Promise<string> {
-  await readCommand(commands.openLink(url), describeIntegrationError);
-  return "Opened the link in your browser";
 }
 
 export function describeModelCheck(result: {

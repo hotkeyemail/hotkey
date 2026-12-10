@@ -3468,3 +3468,21 @@ The marketing website's ASCII background animates like the desktop onboarding on
 - **Scope.** The exception covers that one component. It stops the loop under reduced motion and
   has no resize or settle timers; `ResizeObserver` redraws directly.
 - **Rejected.** Precomputed CSS frames: about 24 times the markup for the same picture.
+
+## Message actions lead the palette — 2026-12-03
+
+The user already knows the keys for everyday commands, so the empty palette should lead with
+what the selected message offers. This changes the weights of the
+[2026-11-24 decision](#context-aware-palette-reminders-and-on-device-suggestions--2026-11-24).
+
+- Rows from the message (code, meeting, unsubscribe, link, calendar, invitation answers and
+  attachments) rank above every command, including Undo. Detected dates and sender search
+  keep their earlier place.
+- Unsubscribe leads a newsletter and stays instant, so opening the palette and pressing Enter
+  unsubscribes. Codes and meeting links still rank above it. On such a message the model's
+  link choice gets no boost.
+- Open link no longer needs the model. The engine offers the only link worded as an action,
+  or else the only link; several candidates offer nothing. Footer, subscription and meeting
+  links never count. It is derived on demand from the stored message, HTML anchors first,
+  and is not persisted.
+

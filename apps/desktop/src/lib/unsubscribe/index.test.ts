@@ -56,7 +56,7 @@ test("each kind of offer is one Unsubscribe row that says what it will do", () =
     "Emails a removal request, with undo",
     "Opens the sender's unsubscribe page",
   ]);
-  expect(rows[0]).toMatchObject({ id: "unsubscribe", icon: "unsubscribe", confidence: 30 });
+  expect(rows[0]).toMatchObject({ id: "unsubscribe", icon: "unsubscribe", confidence: 85 });
 });
 
 test("running it sends only the conversation, never an address", async () => {

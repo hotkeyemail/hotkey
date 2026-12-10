@@ -3,10 +3,44 @@ import { describeCommandError, describeIntegrationError } from "../error";
 import { mailKeys, pageCachePolicy } from "../mail";
 import { detectedDateReminder } from "../reminders";
 import type { PaletteSuggestion } from "../shortcuts/palette";
-import { commands, type SignalCategory, type SignalSummary } from "../tauri/generated/bindings";
+import {
+  commands,
+  type LinkSummary,
+  type SignalCategory,
+  type SignalSummary,
+} from "../tauri/generated/bindings";
 import { readCommand } from "../tauri/result";
+import { hostOf } from "../url";
 
-export type { SignalCategory, SignalSummary };
+export type { LinkSummary, SignalCategory, SignalSummary };
+
+const LINK_CONFIDENCE = 70;
+
+export type LinkSuggestion = PaletteSuggestion & { url: string };
+
+export function threadLinkQuery(accountId: number, threadId: number) {
+  return queryOptions({
+    queryKey: [...mailKeys.account(accountId), "link", threadId],
+    queryFn: () => readCommand(commands.threadLink({ accountId, threadId }), describeCommandError),
+    ...pageCachePolicy,
+  });
+}
+
+export function linkSuggestion(link: LinkSummary | null | undefined): LinkSuggestion | undefined {
+  if (!link) {
+    return undefined;
+  }
+  const host = hostOf(link.url);
+  return {
+    id: `open-link:${link.url}`,
+    title: `Open link to ${host}`,
+    evidence: link.label ?? host,
+    icon: "link",
+    confidence: LINK_CONFIDENCE,
+    keywords: ["open", "link", "browser", link.label ?? ""],
+    url: link.url,
+  };
+}
 
 export function threadSignalsQuery(accountId: number, threadId: number) {
   return queryOptions({
@@ -62,6 +96,11 @@ export function meetingSuggestions(
       keywords: ["join", "meeting", "call", "video", "zoom", "meet", "teams", "webex"],
       url: signal.value,
     }));
+}
+
+export async function openDetectedLink(url: string): Promise<string> {
+  await readCommand(commands.openLink(url), describeIntegrationError);
+  return "Opened the link in your browser";
 }
 
 export async function joinMeeting(url: string): Promise<string> {

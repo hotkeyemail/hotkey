@@ -71,7 +71,7 @@ extractor, a per-message cache and cancelable analysis (`Engine::set_intelligenc
   and model. Changing the model recomputes lazily; turning the feature off purges the cache.
 - Scheduling: one request at a time for the selected conversation plus a small prefetch,
   400 ms after the selection settles, cancelled when it moves.
-- Palette (built): the inbox asks the engine to read the selected conversation and reads the result back. A payload row (Open link, or the detected code) gets +300; remind and forward are raised by 30 but never past 99, so Mark done (100) and Undo (110) stay above them. The ceiling stands in for "a command the user already uses" until usage ranking exists. The palette fixes the model's choices when it opens. Planned rules: payload intents boost only when deterministic code also finds a valid payload;
+- Palette (built): the inbox asks the engine to read the selected conversation and reads the result back. A payload row (Open link, or the detected code) gets +300, except that a link gets none on a message offering to unsubscribe; remind and forward are raised by 30 but never past 99, so Mark done (100) and Undo (110) stay above them. The ceiling stands in for "a command the user already uses" until usage ranking exists. The palette fixes the model's choices when it opens. Planned rules: payload intents boost only when deterministic code also finds a valid payload;
   judgment intents (remind to reply, forward) boost on the model alone, are capped and
   never outrank a command the user already uses in that state. The order stays stable while
   the palette is open; a late result applies the next time it opens.

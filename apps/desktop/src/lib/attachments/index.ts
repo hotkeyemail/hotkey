@@ -103,7 +103,7 @@ export function attachmentStateLabel(attachment: AttachmentSummary): string {
 }
 
 const MAX_ATTACHMENT_SUGGESTIONS = 4;
-const ATTACHMENT_SUGGESTION_CONFIDENCE = 10;
+const ATTACHMENT_SUGGESTION_CONFIDENCE = 55;
 
 export type AttachmentSuggestion = PaletteSuggestion & {
   attachmentId: string;

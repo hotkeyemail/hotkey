@@ -84,6 +84,7 @@ pub fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             reminders::reminders,
             recipients::recipient_suggestions,
             signals::thread_signals,
+            signals::thread_link,
             intelligence::ai_status,
             intelligence::analyze_thread,
             intelligence::check_ai_model,

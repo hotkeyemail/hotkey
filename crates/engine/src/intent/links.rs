@@ -19,12 +19,12 @@ pub(crate) fn link_near(text: &str, phrase: &str) -> Option<String> {
         .map(|link| link.url.clone())
 }
 
-struct Link {
-    at: usize,
-    url: String,
+pub(crate) struct Link {
+    pub(crate) at: usize,
+    pub(crate) url: String,
 }
 
-fn links(text: &str) -> Vec<Link> {
+pub(crate) fn links(text: &str) -> Vec<Link> {
     let mut found = Vec::new();
     let mut offset = 0;
     while let Some(start) = text[offset..].find("https://") {
@@ -45,7 +45,7 @@ fn links(text: &str) -> Vec<Link> {
     found
 }
 
-fn is_public_https(url: &str) -> bool {
+pub(crate) fn is_public_https(url: &str) -> bool {
     if url.len() > MAX_URL_BYTES || !url.is_ascii() {
         return false;
     }

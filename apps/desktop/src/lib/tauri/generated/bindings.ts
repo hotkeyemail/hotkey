@@ -92,6 +92,7 @@ export const commands = {
 	/**  The people the account has exchanged mail with, best first. */
 	recipientSuggestions: (accountId: number, options?: InvokeOptions) => typedError<RecipientSuggestion_Serialize[], CommandError>(__TAURI_INVOKE("recipient_suggestions", { accountId }, options)),
 	threadSignals: (request: ThreadSignalsRequest, options?: InvokeOptions) => typedError<SignalSummary[], CommandError>(__TAURI_INVOKE("thread_signals", { request }, options)),
+	threadLink: (request: ThreadSignalsRequest, options?: InvokeOptions) => typedError<LinkSummary_Serialize | null, CommandError>(__TAURI_INVOKE("thread_link", { request }, options)),
 	aiStatus: (options?: InvokeOptions) => __TAURI_INVOKE<AiStatus>("ai_status", undefined, options),
 	analyzeThread: (request: ThreadIntentRequest, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("analyze_thread", { request }, options)),
 	/**
@@ -915,6 +916,18 @@ export type LaneMetrics = {
 	requests: number,
 	estimatedQuotaUnits: number,
 	budgetWaitMs: number,
+};
+
+export type LinkSummary = LinkSummary_Serialize | LinkSummary_Deserialize;
+
+export type LinkSummary_Deserialize = {
+	url: string,
+	label?: string | null,
+};
+
+export type LinkSummary_Serialize = {
+	url: string,
+	label: string | null,
 };
 
 export type LoginState = "disabled" | "enabled" | "needsRepair";

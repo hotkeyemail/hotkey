@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { actionWeights } from "../shortcuts/palette/weights";
-import { JUDGMENT_CEILING, modelRows, PAYLOAD_BOOST } from "./boost";
+import { JUDGMENT_CEILING, modelRows, openLinkRows, PAYLOAD_BOOST } from "./boost";
 
 describe("model rows", () => {
   test("nothing, or an intent without its payload, changes nothing", () => {
@@ -39,5 +39,29 @@ describe("model rows", () => {
       expect(lifted).toBeLessThan(actionWeights.archive);
       expect(lifted).toBeLessThan(actionWeights.undo);
     }
+  });
+});
+
+describe("open link rows", () => {
+  const detected = {
+    id: "open-link:https://example.com/a",
+    title: "Open link to example.com",
+    evidence: "Verify",
+    confidence: 70,
+    keywords: [],
+    url: "https://example.com/a",
+  };
+  const chosen = modelRows({ kind: "openLink", value: detected.url, evidence: "x" }).openLink;
+
+  test("the same link from both sources is one boosted row", () => {
+    expect(openLinkRows(detected, chosen, false)).toEqual([{ ...detected, boost: PAYLOAD_BOOST }]);
+  });
+
+  test("an unsubscribe offer removes the model's boost", () => {
+    expect(openLinkRows(detected, chosen, true)[0]?.boost).toBeUndefined();
+  });
+
+  test("no link means no row", () => {
+    expect(openLinkRows(undefined, undefined, false)).toEqual([]);
   });
 });
