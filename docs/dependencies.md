@@ -28,3 +28,14 @@ the decision record, including exact versions, source, license, maintenance, sec
 setup and runtime costs, transitive risks, alternatives and verification.
 
 For exact historical versions, features, licenses and provenance, see the [detailed approval records](archive/dependency-records.md). Later decisions supersede those records.
+
+### macOS signing spike artifact upload
+
+Approved 2026-12-03 for CI only. GitHub maintains
+[`actions/upload-artifact` v7.0.2](https://github.com/actions/upload-artifact/releases/tag/v7.0.2)
+(MIT), pinned to `cf430e030ddbb5b0abf93d22962f4752f3646cd9`. Its bundled Node 24
+code uses `@actions/artifact` and runs only on GitHub Actions. The job uploads
+signed test bundles and public evidence with seven-day retention. The cost is
+CI transfer and artifact storage. A build-only job would leave no bundles for
+the native test. Verify by checking the uploaded file list and downloading the
+artifact from the workflow run.

@@ -110,27 +110,57 @@ promotion can use the same exact notes on GitHub and in updater metadata. A need
 notes correction requires an explicit metadata correction consistently in both
 places, never artifact replacement. Stable notes require maintainer review.
 
-Source repository and GitHub Releases remain private initially. Artifact access
-and hosting belong to the update-server thread; do not introduce a public binary
-repository or embed GitHub credentials in desktop. Never generate or upload secrets
-as part of this procedure. Later CI uses GitHub Actions and direct Tauri tooling.
+GitHub Releases hosts distributed artifacts. Keep the source repository public
+for as long as clients need anonymous downloads. Complete the source license
+review before making the repository public. Dokploy hosts the updater at
+`https://update.hotkey.email/v1/{channel}/{target}/{arch}/{current_version}`.
+It responds with 204 or Tauri `{version, notes, pub_date, url, signature}`.
 
-Arm64 macOS first. No paid Apple Developer account is assumed. Distribution is
-blocked until a real stable self-signed identity/Keychain/update spike succeeds,
-with a separate updater signing key. If it fails, pause and present evidence;
-there is no ad-hoc signing fallback. First official nightly is installed manually
-over the local unofficial app while preserving accounts and local data. Verify
-backup/recovery, signing continuity and native update behavior before distribution.
+The first official nightly is manually dispatched in GitHub Actions, signed for
+Apple silicon and macOS 14+, and installed manually over the local unofficial
+app. Preserve accounts and local data, and verify the database backup before a
+migration runs. Official nightlies keep developer tools disabled. Use one
+updater key across channels and keep an encrypted offline backup. Verify a real
+update before enabling scheduled nightlies or stable promotion.
 
-The approved endpoint is
-`https://update.hotkey.email/v1/{channel}/{target}/{arch}/{current_version}`:
-204 or Tauri `{version, notes, pub_date, url, signature}`. **Contract mismatch:**
-current `docs/services/updater.md` and `infra/updater/README.md` still specify
-`updates.hotkey.email`, nightly suffixes, paid notarization, separate channel keys
-and stable rebuilds. Server ownership must reconcile these before integration.
-This thread does not modify server implementation or promise private asset access.
-Desktop owns client preferences/UI and its own decision entry. Pipeline and signing
-implementation follow these prerequisites in separate work.
+### macOS signing spike
+
+The CI spike builds two versions with the same disposable self-signed identity
+and updater key. It checks the macOS signature, designated requirement, bundle
+version and updater signature's version field. The spike compiles the updater
+with `https://localhost:8443` so it can exercise the normal updater while the
+repository is private. Spike credentials expire and the artifacts are for testing
+only. A successful spike qualifies the approach. Repeat the native check with
+the intended release identity before distribution.
+
+Download and unpack the `macos-signing-spike` artifact on an Apple silicon Mac
+using a disposable macOS user with synthetic mail data. Trust the artifact's
+`codesign.pem` for code signing in that user's login keychain. Extract the older
+`Hotkey.app.tar.gz` into that user's writable Applications directory. In that
+app, select the nightly channel, connect a synthetic account, create a draft,
+and quit and reopen to establish a working Keychain and data baseline.
+
+Create a short-lived localhost TLS certificate in a temporary directory, trust
+it for SSL in the test user's login keychain, and start the fixture from the
+repository root. Substitute the absolute path where the artifact was unpacked.
+
+```bash
+tls_dir="$(mktemp -d)"
+openssl req -new -x509 -newkey rsa:2048 -nodes -days 1 \
+  -subj '/CN=localhost' -addext 'subjectAltName=DNS:localhost' \
+  -keyout "$tls_dir/localhost.key" -out "$tls_dir/localhost.pem"
+security add-trusted-cert -r trustRoot -p ssl -k ~/Library/Keychains/login.keychain-db "$tls_dir/localhost.pem"
+python3 scripts/release/signing-spike-server.py /path/to/macos-signing-spike \
+  "$tls_dir/localhost.pem" "$tls_dir/localhost.key"
+```
+
+Check for an update in Settings, download it and select Restart to update.
+Confirm the new version is installed, the synthetic account can sync without
+reconnecting or a new credential prompt, and the saved draft and local data
+survive. Record macOS version, hardware, both app versions and any Gatekeeper
+or Keychain prompts. Stop the fixture, remove both test trusts and discard the
+test user and TLS files. A failed native signing or Keychain check blocks
+distribution. There is no ad-hoc signing fallback.
 
 `bun scripts/release/cli.ts promote input.json` accepts `{build, currentStable}`,
 where build is the `BuildMetadata` receipt exported by `scripts/release/policy.ts`
