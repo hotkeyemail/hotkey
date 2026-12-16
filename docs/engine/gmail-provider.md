@@ -30,5 +30,5 @@ capacity for user actions. Retry temporary failures with bounded backoff. Author
 rejection pauses provider work and requests reconnect; expired cursors trigger recovery.
 Errors exposed to the UI must omit raw diagnostics, addresses and message content.
 
-The [decision record](../adr/README.md) and [roadmap](../roadmap.md) define accepted
+The [decision record](../adr/README.md) and [milestones](https://github.com/hotkeyemail/hotkey/milestones) define accepted
 behavior and implementation status.

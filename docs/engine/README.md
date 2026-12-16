@@ -4,7 +4,7 @@ Status: agreed design, 2026-11-18, from a structured review with the user. No
 code, manifest or dependency change is authorized by this document. Each new
 crate still needs its own [approval proposal](../dependencies.md). See the
 [decision record](../adr/0032-email-engine-design.md) and the
-[roadmap](../roadmap.md) for sequencing.
+[milestones](https://github.com/hotkeyemail/hotkey/milestones) for sequencing.
 
 The engine is the provider-agnostic core of Hotkey: it owns mail data, every
 user action, synchronization with providers and the state the interface reads.

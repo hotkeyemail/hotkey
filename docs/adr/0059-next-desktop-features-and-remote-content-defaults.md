@@ -6,7 +6,7 @@ The user requested HTML in the message preview, sender logos / BIMI in the heade
 a fix for archive/send toasts that never disappear, push notifications, open on
 start, unified Labs tooling with graphical UI and IPC performance monitors,
 remote-content controls and updated About branding/copy. These are recorded as
-unchecked work in the [next desktop backlog](../roadmap.md#next-desktop-work--requested-2026-11-19).
+unchecked work in the [next desktop backlog](https://github.com/hotkeyemail/hotkey/milestone/1).
 The request does not establish implementation or production acceptance.
 
 **Remote content policy changes:** the user explicitly requested remote images

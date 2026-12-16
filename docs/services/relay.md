@@ -3,7 +3,7 @@
 Status: implementation design for review, 2026-11-18, with the cost and operation
 research from the same date consolidated here. The accepted baseline is
 [the email engine design](../engine/README.md#change-notifications-and-the-gmail-relay)
-and the M3 milestone in [the roadmap](../roadmap.md#m3--reliability-the-relay-and-the-first-release).
+and the M3 milestone in [the milestones](https://github.com/hotkeyemail/hotkey/milestones).
 A small VPS or similar host is the intended deployment direction; no provider,
 dependency, Google Cloud billing account, or change from pull to push is approved
 by this document.
