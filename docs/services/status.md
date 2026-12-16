@@ -8,7 +8,7 @@ Status: the [scaffold](../../infra/status/README.md), D1 schema, checker, page a
 
 A public status page for Hotkey's own services at `status.hotkey.email`, in `infra/status`. It
 runs on Cloudflare Workers so that it stays up when the VPS it watches is down. It closes the
-"uptime check from outside the VPS" item in the [roadmap](../roadmap.md).
+"uptime check from outside the VPS" item in the [milestones](https://github.com/hotkeyemail/hotkey/milestones).
 
 It shows the updater, Glyphs and the relay, each probed at its public `/healthz`.
 The [console](console.md) is internal and never appears. The page shows display names and groups

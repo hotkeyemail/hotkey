@@ -3,7 +3,7 @@
 Date: 2026-11-29
 
 The user requires every check in the
-[stable release checklist](../roadmap.md#glyphs-stable-release) before Glyphs is stable.
+[stable release checklist](https://github.com/hotkeyemail/hotkey/issues/192) before Glyphs is stable.
 
 - **Telemetry protocol.** Service metrics use OTLP over HTTPS with a separate credential
   per service. Export is off by default, never affects serving and carries metrics only,

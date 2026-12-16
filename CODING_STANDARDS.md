@@ -42,13 +42,13 @@ Enforced by: tests with fake providers for each failure and recovery path, and r
 
 A `switch` on a union or `match` on an enum lists each member, so adding one fails the build until every site decides what to do. Failures from Rust cross IPC as exhaustive generated types, with a safe fallback for unknown transport failures.
 
-Enforced by: the type check for TypeScript; review for Rust, until the Clippy `wildcard_enum_match_arm` rollout lands ([tracked in issues](https://github.com/hotkeyemail/hotkey/issues)).
+Enforced by: the type check for TypeScript; review for Rust, until the Clippy `wildcard_enum_match_arm` rollout lands ([#193](https://github.com/hotkeyemail/hotkey/issues/193)).
 
 ### Failures are never silently dropped
 
 A failure is handled for the specific expected case or passed to the caller. Dropping one on purpose is logged with the reason. Raw diagnostics never reach the UI.
 
-Enforced by: Biome and Clippy's correctness lints, and review.
+Enforced by: Biome and Clippy's correctness lints, and review. Stricter frontend rules are tracked in [#194](https://github.com/hotkeyemail/hotkey/issues/194).
 
 ### Expensive work stays off the UI thread, with bounds
 
@@ -100,7 +100,7 @@ Enforced by: Biome's suppression comment checks.
 
 Public Rust items and modules carry a doc comment. Its first sentence fits on one line and says what the item is or does; the rest covers errors, panics and limits. Exported TypeScript functions have explicit types.
 
-Enforced by: review, until `missing_docs` is enabled ([tracked in issues](https://github.com/hotkeyemail/hotkey/issues)).
+Enforced by: review, until `missing_docs` is enabled ([#193](https://github.com/hotkeyemail/hotkey/issues/193)).
 
 ### Comments explain why, never what or how it came to be
 

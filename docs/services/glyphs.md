@@ -580,4 +580,4 @@ Root `bun run verify` and `bun run test` cover the crate once it is in the works
 - Gravatar: it hashes the **full address**, so a third party would learn a per-person
   identifier and not only a company domain. That breaks the domain-only privacy story
   above and needs its own decision, its own setting and probably a different path from
-  this server. Parked in the [roadmap](../roadmap.md).
+  this server. Parked in the [issue #170](https://github.com/hotkeyemail/hotkey/issues/170).
