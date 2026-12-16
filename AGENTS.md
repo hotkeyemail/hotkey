@@ -61,3 +61,17 @@
 2. Read the completed review, PR comments and every unresolved CodeRabbit review thread, including findings from earlier commits. Account for all findings, including security findings and findings outside inline threads; a passing check alone is insufficient.
 3. Fix actionable findings, run the checks applicable to each fix, commit and push to the same PR. Resolve a finding only after verifying the fix. For a false positive or inapplicable suggestion, record the concrete rationale on the PR before resolving it. Escalate findings that require a product decision or dependency approval and keep them unresolved until decided.
 4. Repeat from step 1 after every push. Finish only when CodeRabbit has completed review of the current head, all required CI checks pass, and no unresolved CodeRabbit findings remain. Hand off with the PR link, reviewed head commit and verification results. Merging still requires explicit authorization.
+
+## Agent skills
+
+### Issue tracker
+
+Issues live in GitHub Issues for `hotkeyemail/hotkey`, used through `gh`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default five-role vocabulary: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: root `GLOSSARY.md` and `docs/adr/`. See `docs/agents/domain.md`.
