@@ -87,7 +87,7 @@ description edits.
 - The PR description follows the [PR skill](../.agents/skills/pr/SKILL.md):
   Summary, Evidence and Merge Danger in that order, with `**Before:**` and
   `**After:**` evidence, a one-way or two-way `**Door:**` and a
-  `**Blast Radius:**`. Generated CodeRabbit summaries are ignored.
+  `**Blast Radius:**`.
 
 Imperative mood, body quality and commit scope stay review concerns. Check a
 branch locally before pushing:
