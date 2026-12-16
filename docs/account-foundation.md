@@ -83,7 +83,7 @@ Rust owns the closed sets of colors and icons and the defaults a new account sta
 icon), and writes them when the account is created, so an account never exists without an
 identity. Names are unique ignoring ASCII case. Editing a name and reordering are
 all-or-nothing writes that publish a new status revision. See
-[the decision](adr/0074-account-identity-and-the-account-scoped-sidebar.md).
+[the decision](adr/0009-accounts-authentication-and-lifecycle.md).
 
 ## Responsive status
 

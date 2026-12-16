@@ -425,4 +425,4 @@ frees pages the rebuild reuses, so it does not make it fail reliably).
   attachment through the Gmail adapter (base64 text plus decoded bytes).
 - Power loss; directory `fsync` behavior across platforms.
 - Gmail's handling of large attachments through the JSON endpoints (see
-  [decisions](../adr/0055-storage-completion-and-attachments-w4-w7-engine-side.md)).
+  [decisions](../adr/0013-storage-attachments-and-search.md)).

@@ -2,7 +2,7 @@
 
 Optional, local model assistance behind one backend-neutral crate, `hotkey-ai`
 (`crates/ai`). Every core mail workflow works with models off. The earlier
-[2026-11-24 decision](../adr/0079-context-aware-palette-reminders-and-on-device-suggestions.md)
+[2026-11-24 decision](../adr/0020-on-device-ai-and-reminders.md)
 sets the product rules; this document records the architecture that implements them.
 Provider notes live beside it, one file per backend, written with that backend's change.
 

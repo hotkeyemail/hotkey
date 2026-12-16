@@ -348,7 +348,7 @@ run recorded in the decision record.
 
 ## TanStack Query (@tanstack/react-query)
 
-2026-11-18. See the [adoption decision](adr/0029-tanstack-query-for-rust-snapshots.md).
+2026-11-18. See the [adoption decision](adr/0014-frontend-architecture-and-ownership.md).
 
 Problem: Rust-backed snapshots (accounts, session preview, inbox pages, stored
 shortcuts) were route loader data. Every successful mutation called
@@ -551,7 +551,7 @@ that are inferences are marked.
 > Policy update, 2026-11-19: the original policy below is historical. The user
 > requested remote images/styles on by default. The renderer now retains CSS and
 > HTTPS resource references inside the opaque sandbox, with independent resource
-> CSP controls. See the [implementation decision](adr/0060-desktop-reading-feedback-and-diagnostics-implementation.md).
+> CSP controls. See the [implementation decision](adr/0012-reader-html-rendering-and-remote-content.md).
 > The sanitizer version and approved dependency graph are unchanged.
 
 #### Need
@@ -848,7 +848,7 @@ reverted; the real change matches them.
 
 ### Need
 
-The [2026-11-24 decision](adr/0079-context-aware-palette-reminders-and-on-device-suggestions.md)
+The [2026-11-24 decision](adr/0020-on-device-ai-and-reminders.md)
 says a copied verification code is cleared from the clipboard after a short time. The webview
 clipboard API can write but cannot clear later, and the repository rules forbid a UI timer. The
 clear has to be Rust-owned, lifecycle-bound work that clears only while the clipboard still
@@ -930,7 +930,7 @@ can be reported. Its `notify-rust` and `mac-notification-sys` dependencies were 
 bound. Alerts are limited to one a minute, and a launch tracks at most 64 on macOS and
 Windows because a wait ends only when the alert is handled, dismissed or leaves
 Notification Center (see the notification
-[decision](adr/0071-notification-content-clicks-and-permission.md)). Verification: unit tests for the content, rate limit and click target, plus the
+[decision](adr/0016-notifications-and-preferences.md)). Verification: unit tests for the content, rate limit and click target, plus the
 native checks in [development](development.md#desktop-notification-native-checks--2026-11-22).
 
 ## shadcn tooltip and collapsible — 2026-11-20
@@ -1017,7 +1017,7 @@ Status: **approved by the user on 2026-11-21 as proposed, and adopted at exactly
 these pins.** The lockfile gained 62 packages across all platforms (the estimate below
 was 66). Nothing was upgraded. It serves the
 [glyphs design](services/glyphs.md) and the
-[decision](adr/0065-glyphs-the-sender-icon-server.md). Facts were read on
+[decision](adr/0019-glyphs-sender-icons.md). Facts were read on
 2026-11-20 from crates.io, the RustSec advisory database (shallow clone dated
 2026-11-20) and a throwaway project outside the repository on the pinned Rust 1.100.0.
 
@@ -1185,7 +1185,7 @@ Rust 1.100.0.
 
 Status: **approved by the user on 2026-11-21.** `ureq` 3.5.2 with `default-features = false`
 and `native-tls`, MIT OR Apache-2.0, is added to `apps/desktop/src-tauri` for the Glyphs
-client (see [decisions](adr/0069-sender-logos-in-the-desktop-client.md)). It is
+client (see [decisions](adr/0019-glyphs-sender-icons.md)). It is
 the crate, version and TLS feature already approved for the Gmail adapter, authentication,
 the updater and Glyphs; only the scope grows. It adds one edge to `Cargo.lock` and no
 package. Calls run on the blocking pool with timeouts, a body cap and no redirects.
@@ -1196,7 +1196,7 @@ declined because a logo lookup does not belong in the mail runtime.
 
 Status: **approved by the user on 2026-11-20; adopted with `crates/dotfiles`.** The
 crate (package `hotkey-dotfiles`) reads and writes the user-editable `config.toml` and
-`shortcuts.toml` (see [decisions](adr/0066-user-editable-config-files.md)).
+`shortcuts.toml` (see [decisions](adr/0007-user-editable-config-files.md)).
 It has no Tauri and no Tokio dependency. Scope:
 
 | Dependency | Version, source | License | Use |
@@ -1456,7 +1456,7 @@ and Git.
 ## On-device extraction — proposal
 
 Status: **proposal, awaiting approval.** Nothing here is built or added. It follows the
-[2026-11-24 decision](adr/0079-context-aware-palette-reminders-and-on-device-suggestions.md),
+[2026-11-24 decision](adr/0020-on-device-ai-and-reminders.md),
 and it follows the user's request that extraction use Apple's native APIs so it works in many
 languages. Apple API facts below come from memory and must be checked against Apple's
 documentation before approval.
@@ -1522,7 +1522,7 @@ start layer 2 after reminders ship.
 composer, use the following exact pins from the public npm registry, all MIT and sourced
 from the [Tiptap v3.35.0 release](https://github.com/ueberdosis/tiptap/releases/tag/v3.35.0).
 Scope covers the native prototype and production adoption if the prototype meets
-the [composer decision](adr/0090-rich-text-email-composer.md).
+the [composer decision](adr/0017-composer.md).
 
 | Desktop dependency | Pin | Purpose |
 | --- | --- | --- |
@@ -1599,7 +1599,7 @@ pins satisfy. `bun:sqlite` ships with Bun and adds no package.
   the first M0 task. VictoriaMetrics does not check bearer tokens, so the ingest edge needs
   `vmauth` (same project and license, a second binary) or the proxy.
 - **Alternatives.** Prometheus scraping, ClickHouse and SQLite-held metrics were weighed and
-  rejected in the [console decision](adr/0104-hotkey-console.md). Lucia,
+  rejected in the [console decision](adr/0021-server-apps-console-and-status.md). Lucia,
   Auth.js and hand-written auth would each take more work than Better Auth for two-factor
   and invites.
 - **Not proposed here.** The charting library and the relay and updater OTLP exporters (the
@@ -1660,7 +1660,7 @@ Vite 8.3.8 and Tailwind 4 are already pinned by the console. `wrangler` and the 
 published today; 4.169.1 is two days old and meets the plugin's peer range.
 
 - **Services.** Cloudflare Workers with a cron trigger, D1, and the Workers Cache API. These
-  are hosted and closed source; the [decision](adr/0111-public-status-page.md)
+  are hosted and closed source; the [decision](adr/0021-server-apps-console-and-status.md)
   records the exception. The free plan's limits on cron invocations, D1 rows and Worker CPU
   time are not yet checked against a one-minute cadence and must be before the first deploy.
 - **Setup and runtime.** `wrangler dev` runs the Worker and a local D1 with no account. A

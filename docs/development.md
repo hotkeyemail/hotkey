@@ -157,7 +157,7 @@ An audit found React hooks in four kinds of places: loose in component folders,
 exported from provider files, inside `lib/` module indexes, and as hook files in
 `lib/`. The rules below replace the earlier sentence that put all reusable
 logic in `lib/`; see the
-[decision](adr/0089-strict-frontend-folder-structure.md).
+[decision](adr/0014-frontend-architecture-and-ownership.md).
 
 - `routes/` owns navigation, loaders, screen composition and the shared router
   configuration in `routes/router.ts`.
@@ -498,7 +498,7 @@ and Settings → Accounts → Mail changes show queued, sending, sent, failed an
 uncertain messages from Rust's outgoing queue. Stars and folder moves are engine changes
 with undo receipts. The sidebar lists the basic folders every provider has and the folders
 the person made, and every mailbox pages like the Inbox. See the
-[decision record](adr/0041-sending-real-stars-and-mailbox-navigation-in-the-desktop.md)
+[decision record](adr/0004-sending-drafts-and-uncertain-send-recovery.md)
 for what moved and what is deferred. Ordinary tests use fake engines only. Sending to
 a real Gmail account, native keyboard, VoiceOver and IME checks were not performed.
 
@@ -513,7 +513,7 @@ offers Try again. The sidebar's Drafts entry opens `/drafts`, which lists the en
 stored drafts (not the Drafts mailbox's pages) with Discard and the provider status.
 Sending names a stored draft (`send_draft`); undo and discard from the outgoing queue
 reopen the restored draft by id. See the
-[decision record](adr/0043-durable-drafts-in-the-desktop.md). Ordinary
+[decision record](adr/0004-sending-drafts-and-uncertain-send-recovery.md). Ordinary
 tests use fake engines only; real Gmail draft sync and native keyboard, VoiceOver and
 IME checks were not performed.
 
@@ -536,7 +536,7 @@ About is the Cargo package version.
 ## User-editable config files — 2026-11-20
 
 Settings and shortcuts live in two TOML files that Hotkey reads, validates and edits in
-place. The [decision record](adr/0066-user-editable-config-files.md) has the
+place. The [decision record](adr/0007-user-editable-config-files.md) has the
 reasoning; this is how to use them.
 
 | File | Holds | Default file |
@@ -804,7 +804,7 @@ See the [app README](../infra/glyphs/README.md) for running and configuring it, 
 [design](services/glyphs.md) for what is verified. Live checks against real sites are manual:
 run the binary and request a few well-known domains. The fakes cannot reveal a TLS provider
 or a system DNS problem, and a live run did exactly that on 2026-11-21 (see the
-[decision](adr/0065-glyphs-the-sender-icon-server.md)). Linux needs the OpenSSL
+[decision](adr/0019-glyphs-sender-icons.md)). Linux needs the OpenSSL
 development package, as the Gmail adapter does.
 
 ## Desktop notification native checks — 2026-11-22
