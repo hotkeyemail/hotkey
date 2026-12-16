@@ -2,7 +2,7 @@
 
 Status: implemented in `infra/glyphs`; production deployment at `glyphs.hotkey.email` is
 configured but not yet verified. This design records the decisions in
-[the decision record](../adr/0065-glyphs-the-sender-icon-server.md). The dependencies it uses are in
+[the decision record](../adr/0019-glyphs-sender-icons.md). The dependencies it uses are in
 [the dependency proposal](../dependency-records.md#glyphs-sender-icon-server--2026-11-20), approved on 2026-11-21.
 Hosting is described in [Operations](#deployment).
 
@@ -12,8 +12,8 @@ Glyphs is a small, public, open-source server that turns a sender's domain into 
 128×128 PNG logo for the message list and reader, so the desktop can replace the
 monogram avatar without contacting any sender and without telling a third party
 anything but a domain. It follows the removal of the Google favicon lookup (see
-[2026-11-18](../adr/0039-sender-icons.md) and the
-[2026-11-19 removal](../adr/0044-structured-senders-snippets-and-the-reader.md)).
+[2026-11-18](../adr/0019-glyphs-sender-icons.md) and the
+[2026-11-19 removal](../adr/0019-glyphs-sender-icons.md)).
 
 This design covers the **server** only. The desktop client (a Rust fetcher, a cache,
 the Privacy toggle, the avatar UI and the CSP or IPC path) are separate work that
@@ -261,7 +261,7 @@ check on a specific message. v1 does neither:
   logo. This design first made the client responsible for showing an icon only for a message
   that passed authentication; the user dropped that on 2026-11-22 because the DMARC
   enforcement requirement above already limits it (see
-  [the decision](../adr/0069-sender-logos-in-the-desktop-client.md)).
+  [the decision](../adr/0019-glyphs-sender-icons.md)).
 - A VMC/CMC check is a later upgrade and does not change the API.
 
 ## Caching and failure
@@ -380,7 +380,7 @@ The server speaks plain HTTP and expects TLS at the proxy.
   onboarding disclosure that says a sender's domain is sent to a Hotkey-operated service.
   The user chose convenience over the strictest default; remote message images are
   already on by default under the
-  [2026-11-19 decision](../adr/0059-next-desktop-features-and-remote-content-defaults.md).
+  [2026-11-19 decision](../adr/0012-reader-html-rendering-and-remote-content.md).
   That toggle belongs to the client work.
 - The client is asked to send no `Referer`, and requests carry no cookies or identity.
 
@@ -575,7 +575,7 @@ Root `bun run verify` and `bun run test` cover the crate once it is in the works
   header.
 - ~~The desktop client, its Privacy toggle and onboarding disclosure, and where the
   client fetches from.~~ Decided and built on 2026-11-21; see
-  [the decision](../adr/0069-sender-logos-in-the-desktop-client.md).
+  [the decision](../adr/0019-glyphs-sender-icons.md).
 - VMC/CMC verification and a persisted cache, if measurement shows a need.
 - Gravatar: it hashes the **full address**, so a third party would learn a per-person
   identifier and not only a company domain. That breaks the domain-only privacy story

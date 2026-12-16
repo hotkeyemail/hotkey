@@ -21,9 +21,9 @@ are deferred.
 The command menu, help, editor and shortcut hints derive labels from the catalog
 and effective bindings. Unavailable actions explain their reason and never fall
 through to another action. Archive, trash, read state and undo are recorded by
-Rust (see [decisions](adr/0031-organizing-commands-in-the-desktop.md));
+Rust (see [decisions](adr/0018-shortcut-system-and-command-palette.md));
 send, compose, reply and forward now use the engine's durable drafts and outgoing
-queue (see the [decision record](adr/0043-durable-drafts-in-the-desktop.md)),
+queue (see the [decision record](adr/0004-sending-drafts-and-uncertain-send-recovery.md)),
 and stars are engine organizing changes. "Check for new mail" (`syncNow`, default
 `Mod+Shift+S`, global) wakes the viewed account's sync worker.
 
@@ -200,7 +200,7 @@ Escape cancels recording, open select menus and dialogs before it exits settings
 The exit-settings command is available in inputs but nowhere outside settings.
 Superhuman G then G selects and scrolls to the first message of the current
 filtered/paginated list; it never changes mailbox, account or pagination. The
-[continuous message list](adr/0073-continuous-message-list.md) replaces
+[continuous message list](adr/0012-reader-html-rendering-and-remote-content.md) replaces
 pages: G then G then goes to the newest row, takes pending new mail and keeps the
 loaded rows.
 
@@ -309,7 +309,7 @@ aliases and contexts there; implement desktop execution and dynamic availability
 actions do not enter the persisted Rust shortcut schema automatically.
 
 `lib/shortcuts/palette` ranks the actions that the shared `applicable` policy offers
-(the [2026-11-24 decision](adr/0079-context-aware-palette-reminders-and-on-device-suggestions.md)).
+(the [2026-11-24 decision](adr/0020-on-device-ai-and-reminders.md)).
 Every action has a weight in `weights.ts`; the record is exhaustive, so a new action must
 choose one. With an empty query the palette lists the six heaviest actions that can run
 now. Actions that cannot run and weight-0 actions, such as moving between messages, are
@@ -380,7 +380,7 @@ starts a fresh query.
 
 ## Composer formatting commands
 
-The markdown composer ([decision](adr/0035-markdown-composer-editor.md))
+The markdown composer ([decision](adr/0017-composer.md))
 adds nine commands in the `compose` context: `toggleBold`, `toggleItalic`,
 `insertLink`, `toggleInlineCode`, `toggleBulletedList`, `toggleNumberedList`,
 `toggleQuote`, `indentListItem` and `outdentListItem`. They are catalog entries with
@@ -414,4 +414,4 @@ rule above, so the Shift bindings depend on the keyboard layout. `Mod+a` is an e
 the reserved native-editing keys, safe because inbox commands never resolve in editable
 fields. Escape leaves select mode through a handler on the list, not a command, because
 Escape stays reserved. The commands extend the schema without a version change. See the
-[decision](adr/0088-selecting-several-conversations.md).
+[decision](adr/0015-multi-select.md).

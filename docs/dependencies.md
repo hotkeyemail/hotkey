@@ -12,8 +12,8 @@ This index summarizes approved and proposed direct dependencies. The current man
 | Services | axum, reqwest, image, moka, semver | Approved for the relevant service |
 | IMAP/SMTP provider | async-imap, lettre, tokio-native-tls | Approved 2026-11-24; see detailed record |
 | Local IMAP test server | Stalwart 1.2.0 | Approved opt-in tool; not linked into the application |
-| CI dependency scan | cargo-audit 0.23.0 | Approved 2026-11-29; CI only; see [decision](adr/0101-rust-dependency-scanning.md) |
-| Glyphs metrics export | opentelemetry, opentelemetry_sdk, opentelemetry-otlp and opentelemetry-http 0.33.1 | Approved 2026-11-29; see [decision](adr/0102-glyphs-metrics-export.md) |
+| CI dependency scan | cargo-audit 0.23.0 | Approved 2026-11-29; CI only; see [decision](adr/0021-server-apps-console-and-status.md) |
+| Glyphs metrics export | opentelemetry, opentelemetry_sdk, opentelemetry-otlp and opentelemetry-http 0.33.1 | Approved 2026-11-29; see [decision](adr/0021-server-apps-console-and-status.md) |
 | Collector test receiver | OpenTelemetry Collector 0.166.0 image | Approved 2026-11-29 for tests only; not linked or deployed |
 | On-device AI | `hotkey-ai` crates; engine adds serde 1.0.229 and serde_json 1.0.154; `ureq` 3.5.2 (no TLS) for the loopback backend; Swift bridge built by `build.rs`, no third-party crate | Approved 2026-11-29; see [on-device AI](ai/README.md) |
 | Console | TanStack Start 1.170.0, Better Auth 1.7.29, Drizzle ORM 0.45.4, Drizzle Kit 0.31.11, VictoriaMetrics v1.157.0, vmauth v1.157.0 | Approved 2026-11-30, vmauth 2026-12-01; see [record](dependency-records.md#console-proposal--2026-11-30) |
