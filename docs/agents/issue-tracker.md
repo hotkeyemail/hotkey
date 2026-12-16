@@ -18,6 +18,14 @@ Infer the repo from `git remote -v`; `gh` does this automatically when run insid
 
 File issues only into the user's own repo. Never file into `mattpocock/skills` (the repo these skills come from) unless the user owns it. In a fork, `gh` can default to the upstream parent, so before the first `gh issue create` of a session, check the target with `gh repo view --json nameWithOwner` and confirm it with the user if it is not their repo.
 
+## Deferred work and milestones
+
+Issues and milestones are the one list of what comes later. Documents link to the issue (`[#123](https://github.com/hotkeyemail/hotkey/issues/123)`) instead of keeping their own list.
+
+- **Planned work** goes in its milestone: `gh issue create --milestone "<title>" ...`. List them with `gh api repos/hotkeyemail/hotkey/milestones --jq '.[] | {number, title, open_issues}'`. A milestone's description holds its scope and what **done** means.
+- **Work left until a user, a client or a measurement asks for it** carries the `deferred` label and no milestone. Triage skips it. When the need appears, remove `deferred`, add `needs-triage` and, if it is planned, a milestone.
+- **Settling one:** the pull request that records the outcome in the document that owns it closes the issue with `Closes #<n>`.
+
 ## Pull requests as a triage surface
 
 **PRs as a request surface: no.** _(Set to `yes` if this repo treats external PRs as feature requests; `/triage` reads this flag.)_

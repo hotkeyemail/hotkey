@@ -10,6 +10,8 @@ accepted direction; the roadmap tracks current status. Superseded plans live in 
 - [Decisions](adr/README.md) — numbered architecture decision records.
 - [Glossary](../GLOSSARY.md) — shared vocabulary.
 - [Agent skills](agents/issue-tracker.md) — issue tracker, triage labels and domain-doc layout.
+- [Coding standards](../CODING_STANDARDS.md), [TypeScript](typescript.md) and [Rust](rust.md) — how code is written.
+- [Contributing](../CONTRIBUTING.md) — branches, commits, pull requests and documentation ownership.
 - [Development](development.md) — setup, checks and generated files.
 - [Releasing](releasing.md) — versioning and publication.
 - [Dependencies](dependencies.md) — concise dependency index and approval guidance.
