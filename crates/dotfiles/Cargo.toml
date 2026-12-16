@@ -9,7 +9,7 @@ publish.workspace = true
 [lints]
 workspace = true
 
-# Approved 2026-11-20 (docs/archive/dependency-records.md). No Tauri and no async runtime:
+# Approved 2026-11-20 (docs/dependency-records.md). No Tauri and no async runtime:
 # another front end can reuse this crate.
 [dependencies]
 toml_edit = { version = "=0.25.19", features = ["parse", "display", "serde"] }

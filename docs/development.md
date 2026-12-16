@@ -87,7 +87,7 @@ description edits.
 - The PR description follows the [PR skill](../.agents/skills/pr/SKILL.md):
   Summary, Evidence and Merge Danger in that order, with `**Before:**` and
   `**After:**` evidence, a one-way or two-way `**Door:**` and a
-  `**Blast Radius:**`. Generated CodeRabbit summaries are ignored.
+  `**Blast Radius:**`.
 
 Imperative mood, body quality and commit scope stay review concerns. Check a
 branch locally before pushing:
@@ -100,7 +100,7 @@ gh pr view --json headRefName,title,body > /tmp/pr.json && bun run conventions:p
 ## Local IMAP/SMTP test server
 
 IMAP adapter integration tests run against [Stalwart](https://stalw.art) v1.2.0, an AGPL-3.0
-server used only as a separate test process (see [dependency approvals](archive/dependency-records.md#imapsmtp-adapter--2026-11-24)).
+server used only as a separate test process (see [dependency approvals](dependency-records.md#imapsmtp-adapter--2026-11-24)).
 It is opt-in and is not part of `bun run verify` or `bun run test`. It needs `openssl`
 and ports 8080, 1143, 1465, 1587 and 1993 free on `127.0.0.1`.
 
@@ -135,7 +135,7 @@ runtime owns the account lifecycle and starts mail storage and synchronization.
 Desktop Rust owns transport, OS integration and preference persistence. Routes compose screens
 and own navigation, loading and the shared router configuration. Components present query
 snapshots and editing buffers, with their hooks in feature `hooks/` folders.
-See the [organization plan and implementation record](archive/code-organization-plan.md) and the
+See the organization plan and implementation record and the
 [current folder structure](#frontend-folder-structure--2026-11-25).
 The composer's text is an unacknowledged React buffer until Rust acknowledges a
 `save_draft`; drafts are then durable engine state (see Drafts below). The Gmail read
@@ -157,7 +157,7 @@ An audit found React hooks in four kinds of places: loose in component folders,
 exported from provider files, inside `lib/` module indexes, and as hook files in
 `lib/`. The rules below replace the earlier sentence that put all reusable
 logic in `lib/`; see the
-[decision](decisions.md#strict-frontend-folder-structure--2026-11-25).
+[decision](adr/0089-strict-frontend-folder-structure.md).
 
 - `routes/` owns navigation, loaders, screen composition and the shared router
   configuration in `routes/router.ts`.
@@ -178,7 +178,7 @@ logic in `lib/`; see the
 ## Dependencies and attribution
 
 Exact dependency scopes, sources, assessments and approvals are consolidated in
-[dependency approvals](dependencies.md) and the [decision record](decisions.md).
+[dependency approvals](dependencies.md) and the [decision record](adr/README.md).
 Manifests and lockfiles describe the current dependency graph. Removed historical
 CSV inventories must not be treated as a current redistribution audit.
 
@@ -270,7 +270,7 @@ processes need a transport owned by one host to share a live profile.
 
 Earlier native checks covered inbox/reader navigation, filtering, themes,
 text selection, command/composer dialogs, window chrome and shortcut editing.
-The later [organization verification](archive/code-organization-plan.md) records engine
+The later organization verification records engine
 session ownership, generated transport checks, route guards and native checks.
 A [historical baseline](ui-evidence/README.md) is retained for context; obsolete
 screenshots and stale source-hash receipts were removed.
@@ -498,7 +498,7 @@ and Settings → Accounts → Mail changes show queued, sending, sent, failed an
 uncertain messages from Rust's outgoing queue. Stars and folder moves are engine changes
 with undo receipts. The sidebar lists the basic folders every provider has and the folders
 the person made, and every mailbox pages like the Inbox. See the
-[decision record](decisions.md#sending-real-stars-and-mailbox-navigation-in-the-desktop--2026-11-19)
+[decision record](adr/0041-sending-real-stars-and-mailbox-navigation-in-the-desktop.md)
 for what moved and what is deferred. Ordinary tests use fake engines only. Sending to
 a real Gmail account, native keyboard, VoiceOver and IME checks were not performed.
 
@@ -513,7 +513,7 @@ offers Try again. The sidebar's Drafts entry opens `/drafts`, which lists the en
 stored drafts (not the Drafts mailbox's pages) with Discard and the provider status.
 Sending names a stored draft (`send_draft`); undo and discard from the outgoing queue
 reopen the restored draft by id. See the
-[decision record](decisions.md#durable-drafts-in-the-desktop--2026-11-19). Ordinary
+[decision record](adr/0043-durable-drafts-in-the-desktop.md). Ordinary
 tests use fake engines only; real Gmail draft sync and native keyboard, VoiceOver and
 IME checks were not performed.
 
@@ -536,7 +536,7 @@ About is the Cargo package version.
 ## User-editable config files — 2026-11-20
 
 Settings and shortcuts live in two TOML files that Hotkey reads, validates and edits in
-place. The [decision record](decisions.md#user-editable-config-files--2026-11-20) has the
+place. The [decision record](adr/0066-user-editable-config-files.md) has the
 reasoning; this is how to use them.
 
 | File | Holds | Default file |
@@ -617,7 +617,7 @@ in memory and downloads into a disposable database. It prints only aggregate
 counts, coverage and timings every 15 seconds, stops when the initial header batch
 finishes (or after ten minutes), shuts down the worker and deletes the temporary
 mail. It does not send mail or queue provider edits. This is a post-change baseline;
-no timed pre-change live baseline was captured. See [Phase 1 evidence](archive/engine-phase1-evidence.md).
+no timed pre-change live baseline was captured. See Phase 1 evidence.
 
 
 An adapter-only synthetic benchmark isolates the old state-plus-header sequence
@@ -657,7 +657,7 @@ bounds are printed; message IDs, headers, addresses and tokens are not.
 
 The maintainer’s recorded observation throttled after 304 reads / 6,080 estimated
 units. Use the documented 6,000-unit budget; do not depend on the console’s earlier
-15,000 value. See [Phase 1 evidence](archive/engine-phase1-evidence.md) for the baseline,
+15,000 value. See Phase 1 evidence for the baseline,
 competing-process limitation and the missing pre-change comparison.
 
 ## Engine Phase 2 tests — 2026-11-19
@@ -804,7 +804,7 @@ See the [app README](../infra/glyphs/README.md) for running and configuring it, 
 [design](services/glyphs.md) for what is verified. Live checks against real sites are manual:
 run the binary and request a few well-known domains. The fakes cannot reveal a TLS provider
 or a system DNS problem, and a live run did exactly that on 2026-11-21 (see the
-[decision](decisions.md#glyphs-the-sender-icon-server--2026-11-20)). Linux needs the OpenSSL
+[decision](adr/0065-glyphs-the-sender-icon-server.md)). Linux needs the OpenSSL
 development package, as the Gmail adapter does.
 
 ## Desktop notification native checks — 2026-11-22
@@ -878,7 +878,7 @@ Native signing identity, macOS Keychain continuity, a real signed artifact updat
 first manual official nightly, data preservation, keyboard/focus/VoiceOver,
 wake timing and performance have **not** been accepted. No keys were generated,
 no release was published and no server/pipeline implementation changed. The
-server contract mismatches listed in decisions.md must be reconciled by its owner
+server contract mismatches listed in adr/README.md must be reconciled by its owner
 before distribution. Full resolved-graph advisory audit remains a release gate.
 
 The user resolved channel/promotion in favor of exact-artifact promotion and an

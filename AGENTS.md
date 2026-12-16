@@ -8,7 +8,7 @@
 
 ## Before changing code
 
-- Read the [product spec](docs/project-spec.md), [decision record](docs/decisions.md), relevant [milestone](docs/roadmap.md), and any more specific `AGENTS.md` in the affected directories. Use the latest applicable decision when reading older plans. Raise unresolved product tradeoffs and record the resolution.
+- Read the [product spec](docs/project-spec.md), [decision record](docs/adr/README.md), relevant [milestone](docs/roadmap.md), and any more specific `AGENTS.md` in the affected directories. Use the latest applicable decision when reading older plans. Raise unresolved product tradeoffs and record the resolution.
 - Tooling, setup, verification commands and generated files are documented in [development](docs/development.md). Use Bun for JS tooling and Cargo for Rust. Keep lockfiles and generated files with the changes that produce them.
 - Rust writing, review and refactoring require the [local Rust skill](.agents/skills/rust-skills/SKILL.md) and its relevant detailed rules. Report missing guidance. Project rules and dependency approvals take precedence over skill recommendations.
 
@@ -53,14 +53,7 @@
 - Before opening a PR or pushing updates to one, read and apply the [repository-local PR skill](.agents/skills/pr/SKILL.md). Keep the PR description in its required format.
 - Push completed commits to the thread's remote branch and open a PR against its base. Keep one PR per coherent task, using a draft while work or required checks remain incomplete. Keep the title, description and verification evidence current as the scope changes.
 - Once a PR is approved, rebase it on the latest base, run `bun run release:bump` (detects the bump from PR commits; use `-- --base <base-ref>` for a different PR base), commit the result alone as `chore(release): bump version to X.Y.Z` and push it. Do not bump during review. See [releasing](docs/releasing.md#bumping-on-approval).
-- Apply review fixes and refactors as further small commits on the same branch and push them to the existing PR. Complete the CodeRabbit loop below before handing off as ready for review. If checks, pushing, PR creation or review are blocked, report the blocker and remaining work with the PR link.
-
-### CodeRabbit review loop
-
-1. After opening a PR and after every push, wait for CodeRabbit's CI check and review to finish for the latest head commit. Keep the task active while waiting; use the environment's PR watch/resume mechanism when available. If review is skipped, missing or failed, restore or request review and wait for completion; report a blocker if it cannot run.
-2. Read the completed review, PR comments and every unresolved CodeRabbit review thread, including findings from earlier commits. Account for all findings, including security findings and findings outside inline threads; a passing check alone is insufficient.
-3. Fix actionable findings, run the checks applicable to each fix, commit and push to the same PR. Resolve a finding only after verifying the fix. For a false positive or inapplicable suggestion, record the concrete rationale on the PR before resolving it. Escalate findings that require a product decision or dependency approval and keep them unresolved until decided.
-4. Repeat from step 1 after every push. Finish only when CodeRabbit has completed review of the current head, all required CI checks pass, and no unresolved CodeRabbit findings remain. Hand off with the PR link, reviewed head commit and verification results. Merging still requires explicit authorization.
+- Apply review fixes and refactors as further small commits on the same branch and push them to the existing PR. If checks, pushing, PR creation or review are blocked, report the blocker and remaining work with the PR link.
 
 ## Agent skills
 

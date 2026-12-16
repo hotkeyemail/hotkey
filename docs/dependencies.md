@@ -12,14 +12,14 @@ This index summarizes approved and proposed direct dependencies. The current man
 | Services | axum, reqwest, image, moka, semver | Approved for the relevant service |
 | IMAP/SMTP provider | async-imap, lettre, tokio-native-tls | Approved 2026-11-24; see detailed record |
 | Local IMAP test server | Stalwart 1.2.0 | Approved opt-in tool; not linked into the application |
-| CI dependency scan | cargo-audit 0.23.0 | Approved 2026-11-29; CI only; see [decision](decisions.md#rust-dependency-scanning--2026-11-29) |
-| Glyphs metrics export | opentelemetry, opentelemetry_sdk, opentelemetry-otlp and opentelemetry-http 0.33.1 | Approved 2026-11-29; see [decision](decisions.md#glyphs-metrics-export--2026-11-29) |
+| CI dependency scan | cargo-audit 0.23.0 | Approved 2026-11-29; CI only; see [decision](adr/0101-rust-dependency-scanning.md) |
+| Glyphs metrics export | opentelemetry, opentelemetry_sdk, opentelemetry-otlp and opentelemetry-http 0.33.1 | Approved 2026-11-29; see [decision](adr/0102-glyphs-metrics-export.md) |
 | Collector test receiver | OpenTelemetry Collector 0.166.0 image | Approved 2026-11-29 for tests only; not linked or deployed |
 | On-device AI | `hotkey-ai` crates; engine adds serde 1.0.229 and serde_json 1.0.154; `ureq` 3.5.2 (no TLS) for the loopback backend; Swift bridge built by `build.rs`, no third-party crate | Approved 2026-11-29; see [on-device AI](ai/README.md) |
-| Console | TanStack Start 1.170.0, Better Auth 1.7.29, Drizzle ORM 0.45.4, Drizzle Kit 0.31.11, VictoriaMetrics v1.157.0, vmauth v1.157.0 | Approved 2026-11-30, vmauth 2026-12-01; see [record](archive/dependency-records.md#console-proposal--2026-11-30) |
-| Console container image | `oven/bun:1.2.20-slim`, pinned by digest | Approved 2026-12-01 for building and running the console; see [record](archive/dependency-records.md#console-container-image--2026-12-01) |
-| Console charts | Recharts 3.11.3 and react-is 19.3.1 | Approved 2026-11-30 for the shadcn Base Lyra chart in `@hotkey/ui`; see [record](archive/dependency-records.md#console-charts--2026-11-30) |
-| Status page | `wrangler` 4.169.1, `@cloudflare/vite-plugin` 1.70.2, `@cloudflare/workers-types` 5.20261129.1; TanStack Start 1.170.0 extended to `infra/status`; Cloudflare Workers and D1 | Approved 2026-12-01; see [record](archive/dependency-records.md#status-page-proposal--2026-12-01) |
+| Console | TanStack Start 1.170.0, Better Auth 1.7.29, Drizzle ORM 0.45.4, Drizzle Kit 0.31.11, VictoriaMetrics v1.157.0, vmauth v1.157.0 | Approved 2026-11-30, vmauth 2026-12-01; see [record](dependency-records.md#console-proposal--2026-11-30) |
+| Console container image | `oven/bun:1.2.20-slim`, pinned by digest | Approved 2026-12-01 for building and running the console; see [record](dependency-records.md#console-container-image--2026-12-01) |
+| Console charts | Recharts 3.11.3 and react-is 19.3.1 | Approved 2026-11-30 for the shadcn Base Lyra chart in `@hotkey/ui`; see [record](dependency-records.md#console-charts--2026-11-30) |
+| Status page | `wrangler` 4.169.1, `@cloudflare/vite-plugin` 1.70.2, `@cloudflare/workers-types` 5.20261129.1; TanStack Start 1.170.0 extended to `infra/status`; Cloudflare Workers and D1 | Approved 2026-12-01; see [record](dependency-records.md#status-page-proposal--2026-12-01) |
 | Website | TanStack Start 1.170.0, TanStack Router 1.170.46, `@tailwindcss/vite` 4.3.5, `@vitejs/plugin-react` 6.3.0 and Vite 8.3.8 extended to `apps/www`; no new packages or versions | Reuses the console's approved versions; hosting target not chosen |
 | Model runtimes and tokenizers | embedded runtime or managed downloads | Proposal only; not planned |
 
@@ -27,4 +27,4 @@ Review the owning design before changing a dependency. Record new approvals here
 the decision record, including exact versions, source, license, maintenance, security,
 setup and runtime costs, transitive risks, alternatives and verification.
 
-For exact historical versions, features, licenses and provenance, see the [detailed approval records](archive/dependency-records.md). Later decisions supersede those records.
+For exact historical versions, features, licenses and provenance, see the [detailed approval records](dependency-records.md). Later decisions supersede those records.

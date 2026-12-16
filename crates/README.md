@@ -14,7 +14,7 @@ validation, the symlink-following atomic file store, comment-preserving edits, t
 configuration directory rules and the commented default files, plus the
 machine-local `state.json`. It has no Tauri and no async runtime so another front
 end can reuse it; the desktop app enables its `specta` feature for generated types.
-See the [decision](../docs/decisions.md#user-editable-config-files--2026-11-20).
+See the [decision](../docs/adr/0066-user-editable-config-files.md).
 
 `window-chrome/` is a small platform adapter, not part of the engine: it is the
 workspace's only unsafe code (three AppKit calls: hiding the macOS window buttons, resizing a window around its center in one step, and setting its opacity)

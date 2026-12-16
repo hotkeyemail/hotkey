@@ -1,8 +1,8 @@
 # Console design
 
 Status: the [M0 shell](../../infra/console/README.md) runs under Bun. The
-[dependency record](../archive/dependency-records.md#console-proposal--2026-11-30)
-and [decision record](../decisions.md#hotkey-console--2026-11-30) describe the approved design.
+[dependency record](../dependency-records.md#console-proposal--2026-11-30)
+and [decision record](../adr/0104-hotkey-console.md) describe the approved design.
 
 ## Purpose and scope
 

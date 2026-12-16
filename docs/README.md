@@ -1,16 +1,19 @@
 # Documentation
 
 Start with the specification and roadmap. The decision record is authoritative for
-accepted direction; the roadmap tracks current status. Historical plans live in the archive.
+accepted direction; the roadmap tracks current status. Superseded plans live in git history.
 
 ## Product and delivery
 
 - [Project specification](project-spec.md) — scope, principles and architecture boundaries.
 - [Roadmap](roadmap.md) — milestones and current work status.
-- [Decisions](decisions.md) — accepted choices and open questions.
+- [Decisions](adr/README.md) — numbered architecture decision records.
+- [Glossary](../GLOSSARY.md) — shared vocabulary.
+- [Agent skills](agents/issue-tracker.md) — issue tracker, triage labels and domain-doc layout.
 - [Development](development.md) — setup, checks and generated files.
 - [Releasing](releasing.md) — versioning and publication.
 - [Dependencies](dependencies.md) — concise dependency index and approval guidance.
+- [Dependency records](dependency-records.md) — exact approved versions, scope and provenance.
 
 ## Engine and providers
 
@@ -31,7 +34,6 @@ accepted direction; the roadmap tracks current status. Historical plans live in 
 - [Console](services/console.md) — internal metrics and release console.
 - [Status page](services/status.md) — public uptime page on Cloudflare Workers.
 
-## Evidence and history
+## Evidence
 
 - [Native UI evidence](ui-evidence/README.md) — retained baseline and open native checks.
-- [Archive](archive/) — superseded plans, phase evidence and research kept for provenance.

@@ -11,7 +11,7 @@ The initial Tauri desktop scaffold uses React/TypeScript with Vite and an indepe
 - [Documentation index](docs/README.md)
 - [Project specification](docs/project-spec.md)
 - [Milestones and backlog](docs/roadmap.md)
-- [Decisions and open questions](docs/decisions.md)
+- [Decisions and open questions](docs/adr/README.md)
 - [Agent working rules](AGENTS.md)
 - [Development setup and commands](docs/development.md)
 

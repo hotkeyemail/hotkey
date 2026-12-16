@@ -41,7 +41,7 @@ const AUTHORIZATION_ENDPOINT: &str = "https://accounts.google.com/o/oauth2/v2/au
 const TOKEN_ENDPOINT: &str = "https://oauth2.googleapis.com/token";
 const REVOCATION_ENDPOINT: &str = "https://oauth2.googleapis.com/revoke";
 /// Full Gmail access, including permanent deletion. A restricted scope: official
-/// distribution needs Google's verification (see docs/decisions.md).
+/// distribution needs Google's verification (see docs/adr/README.md).
 const GMAIL_SCOPE: &str = "https://mail.google.com/";
 const SCOPES: &str = "openid email https://mail.google.com/";
 

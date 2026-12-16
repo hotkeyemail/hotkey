@@ -23,7 +23,7 @@ accessible names while retaining upstream geometry. No separate icon runtime
 or service is required. Desktop owns application state and behavior.
 
 Exact shadcn registry revisions/hashes and dependency approvals are retained in
-[dependency approvals](../../docs/archive/dependency-records.md#tauri-frontend-components-and-routing). Later sidebar and
+[dependency approvals](../../docs/dependency-records.md#tauri-frontend-components-and-routing). Later sidebar and
 command registry snapshots from `https://ui.shadcn.com/r/styles/base-lyra/`:
 
 - sidebar.json: `74a5c0e72817f96807016cbac8b135804778235f5013e2f9c1c21824d23311e5`

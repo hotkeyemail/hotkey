@@ -114,7 +114,7 @@ delivery state are Rust's.
 Run `bun run test:frontend` for deterministic error, routing/IPC and keyboard tests.
 Root `bun run verify` includes these as well as locked Cargo tests, Clippy, binding
 drift, formatting and strict TypeScript. The implementation and limitations are
-recorded in [the organization report](../../docs/archive/code-organization-plan.md).
+recorded in the organization report.
 
 Shared error, loading and not-found fallbacks are configured in `src/lib/router/index.ts`.
 New routes inherit them. `components/route-state.tsx` supplies the common desktop
