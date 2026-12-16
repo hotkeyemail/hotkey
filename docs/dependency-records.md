@@ -235,12 +235,12 @@ separator  09f1246300ec76da5a848f25e944b963b67593c65b1ede0b7c0214bc25fe7a19
 ## Account foundation storage — 2026-11-17
 
 Approved by the user on 2026-11-17 and adopted. Exact pins, scope, alternatives
-and adoption evidence are in [the account foundation dependency record](../account-foundation.md#storage-foundation).
+and adoption evidence are in [the account foundation dependency record](account-foundation.md#storage-foundation).
 
 ## Authentication dependency proposal
 
 Approved by the user on 2026-11-17 and adopted; exact scope, footprint and
-verification are recorded in [the account foundation dependency record](../account-foundation.md#authentication).
+verification are recorded in [the account foundation dependency record](account-foundation.md#authentication).
 
 ## Refactor dependency proposal
 
@@ -348,7 +348,7 @@ run recorded in the decision record.
 
 ## TanStack Query (@tanstack/react-query)
 
-2026-11-18. See the [adoption decision](../decisions.md#tanstack-query-for-rust-snapshots--2026-11-18).
+2026-11-18. See the [adoption decision](adr/0029-tanstack-query-for-rust-snapshots.md).
 
 Problem: Rust-backed snapshots (accounts, session preview, inbox pages, stored
 shortcuts) were route loader data. Every successful mutation called
@@ -416,7 +416,7 @@ webview were not checked; they remain open under the M0 composing gate.
 ## MIME parsing (mail-parser) and Gmail adapter scope
 
 Approved by the user on 2026-11-18 for build step 3 of the
-[email engine design](../engine/README.md).
+[email engine design](engine/README.md).
 
 - **mail-parser =1.0.1 with `full_encoding`**, in `crates/engine`: parses raw
   RFC 5322/MIME from every provider (Gmail `format=RAW`, IMAP bodies). License
@@ -437,15 +437,15 @@ Verification: lockfile review, registry license check, and synthetic MIME tests
 
 ## Engine storage and HTML sanitization proposals
 
-Status: **approved by the user on 2026-11-19: `sha2 =0.11.1`, `flate2 =1.1.11` (pure-Rust backend) and `ammonia =4.2.5`, all in `crates/engine`.** Both proposals were adopted with the work that uses them; the adoption evidence is below. They serve the [engine completion plan](engine-completion-plan.md).
+Status: **approved by the user on 2026-11-19: `sha2 =0.11.1`, `flate2 =1.1.11` (pure-Rust backend) and `ammonia =4.2.5`, all in `crates/engine`.** Both proposals were adopted with the work that uses them; the adoption evidence is below. They serve the engine completion plan.
 
 ### Engine storage
 
 Status: **approved and adopted 2026-11-19.** Each proposal was approved on its own
 and is recorded here. They serve
-[workstream W4](engine-completion-plan.md#w4-storage-completion): compressed
+workstream W4: compressed
 raw MIME with `raw_partial`, and the content-addressed attachment file store described
-in the [email engine design](../engine/README.md#message-representation).
+in the [email engine design](engine/README.md#message-representation).
 
 Registry facts were read on 2026-11-19 from crates.io, docs.rs and RustSec. Where a
 page did not say, this document says "not found" instead of guessing.
@@ -459,7 +459,7 @@ available to `crates/engine`.
 
 **Proposal.** Add `sha2 = "=0.11.1"` to `crates/engine`. This is the version and crate
 desktop Rust already pins and compiles (PKCE challenge, approved 2026-11-17 in
-[the account foundation dependency record](../account-foundation.md#authentication)). It is a **scope
+[the account foundation dependency record](account-foundation.md#authentication)). It is a **scope
 change**, like moving Tokio and SQLx into the engine, not a new crate.
 
 - **License:** MIT OR Apache-2.0 (as recorded for the desktop approval).
@@ -524,7 +524,7 @@ is a **scope change**, not a new crate. The exact feature set is confirmed with
     attachments and malformed input.
   - A synthetic corpus run recording compression ratio and time at deflate levels 1 and
     6 for messages up to the 2 MB threshold; the threshold and level are chosen from it
-    and recorded in [storage.md](../engine/storage.md).
+    and recorded in [storage.md](engine/storage.md).
   - Corrupt and truncated blobs return a typed error and never panic or expand past
     `raw_size`.
   - The killed-process and full-disk gate tests extended to compressed rows.
@@ -538,8 +538,8 @@ is a **scope change**, not a new crate. The exact feature set is confirmed with
 
 ### HTML sanitization
 
-Status: **approved 2026-11-19 and adopted at exactly 4.2.5.** It serves [workstream W5](engine-completion-plan.md#w5-reading-search-and-organization)
-and the [content safety design](../engine/README.md#content-safety): the engine
+Status: **approved 2026-11-19 and adopted at exactly 4.2.5.** It serves workstream W5
+and the [content safety design](engine/README.md#content-safety): the engine
 produces sanitized HTML with remote resources replaced by placeholders, and the
 desktop renders it in a sandboxed frame with a strict content security policy as a
 second, independent layer.
@@ -551,7 +551,7 @@ that are inferences are marked.
 > Policy update, 2026-11-19: the original policy below is historical. The user
 > requested remote images/styles on by default. The renderer now retains CSS and
 > HTTPS resource references inside the opaque sandbox, with independent resource
-> CSP controls. See the [implementation decision](../decisions.md#desktop-reading-feedback-and-diagnostics-implementation--2026-11-19).
+> CSP controls. See the [implementation decision](adr/0060-desktop-reading-feedback-and-diagnostics-implementation.md).
 > The sanitizer version and approved dependency graph are unchanged.
 
 #### Need
@@ -848,7 +848,7 @@ reverted; the real change matches them.
 
 ### Need
 
-The [2026-11-24 decision](../decisions.md#context-aware-palette-reminders-and-on-device-suggestions--2026-11-24)
+The [2026-11-24 decision](adr/0079-context-aware-palette-reminders-and-on-device-suggestions.md)
 says a copied verification code is cleared from the clipboard after a short time. The webview
 clipboard API can write but cannot clear later, and the repository rules forbid a UI timer. The
 clear has to be Rust-owned, lifecycle-bound work that clears only while the clipboard still
@@ -930,8 +930,8 @@ can be reported. Its `notify-rust` and `mac-notification-sys` dependencies were 
 bound. Alerts are limited to one a minute, and a launch tracks at most 64 on macOS and
 Windows because a wait ends only when the alert is handled, dismissed or leaves
 Notification Center (see the notification
-[decision](../decisions.md#notification-content-clicks-and-permission--2026-11-22)). Verification: unit tests for the content, rate limit and click target, plus the
-native checks in [development](../development.md#desktop-notification-native-checks--2026-11-22).
+[decision](adr/0071-notification-content-clicks-and-permission.md)). Verification: unit tests for the content, rate limit and click target, plus the
+native checks in [development](development.md#desktop-notification-native-checks--2026-11-22).
 
 ## shadcn tooltip and collapsible — 2026-11-20
 
@@ -1016,8 +1016,8 @@ or Apple signing/notarization acceptance follows from these checks.
 Status: **approved by the user on 2026-11-21 as proposed, and adopted at exactly
 these pins.** The lockfile gained 62 packages across all platforms (the estimate below
 was 66). Nothing was upgraded. It serves the
-[glyphs design](../services/glyphs.md) and the
-[decision](../decisions.md#glyphs-the-sender-icon-server--2026-11-20). Facts were read on
+[glyphs design](services/glyphs.md) and the
+[decision](adr/0065-glyphs-the-sender-icon-server.md). Facts were read on
 2026-11-20 from crates.io, the RustSec advisory database (shallow clone dated
 2026-11-20) and a throwaway project outside the repository on the pinned Rust 1.100.0.
 
@@ -1185,7 +1185,7 @@ Rust 1.100.0.
 
 Status: **approved by the user on 2026-11-21.** `ureq` 3.5.2 with `default-features = false`
 and `native-tls`, MIT OR Apache-2.0, is added to `apps/desktop/src-tauri` for the Glyphs
-client (see [decisions](../decisions.md#sender-logos-in-the-desktop-client--2026-11-21)). It is
+client (see [decisions](adr/0069-sender-logos-in-the-desktop-client.md)). It is
 the crate, version and TLS feature already approved for the Gmail adapter, authentication,
 the updater and Glyphs; only the scope grows. It adds one edge to `Cargo.lock` and no
 package. Calls run on the blocking pool with timeouts, a body cap and no redirects.
@@ -1196,7 +1196,7 @@ declined because a logo lookup does not belong in the mail runtime.
 
 Status: **approved by the user on 2026-11-20; adopted with `crates/dotfiles`.** The
 crate (package `hotkey-dotfiles`) reads and writes the user-editable `config.toml` and
-`shortcuts.toml` (see [decisions](../decisions.md#user-editable-config-files--2026-11-20)).
+`shortcuts.toml` (see [decisions](adr/0066-user-editable-config-files.md)).
 It has no Tauri and no Tokio dependency. Scope:
 
 | Dependency | Version, source | License | Use |
@@ -1251,7 +1251,7 @@ production distribution. See development.md for actual checks and skips.
 Twenty-eight further SVGs from the already approved Remix Icon v4.6.0 source were vendored as
 `packages/ui` components (folder, folder-open, folder-add, user-add, user-unfollow, grip and
 twenty account icons). Their upstream paths and SHA-256 hashes are in
-[UI attribution](../../packages/ui/THIRD_PARTY.md). No dependency, tool or service was added;
+[UI attribution](../packages/ui/THIRD_PARTY.md). No dependency, tool or service was added;
 drag and drop is written in the application rather than taken from a library, and native
 menus use Tauri's own menu API.
 
@@ -1260,7 +1260,7 @@ menus use Tauri's own menu API.
 The user asked for the shadcn.io `Status` and `Editable` components. They were downloaded from
 the shadcn.io registry (it requires a free account token, which was supplied for the download
 and is not stored in the repository), vendored in `packages/ui` with only their imports changed,
-and their hashes are in [UI attribution](../../packages/ui/THIRD_PARTY.md). Their dependencies were
+and their hashes are in [UI attribution](../packages/ui/THIRD_PARTY.md). Their dependencies were
 added with exact versions:
 
 | Package | Version | Used by | License |
@@ -1277,7 +1277,7 @@ base-lyra registry through the pinned shadcn 4.23.0 CLI.
 On 2026-11-23 the maintainer approved refreshing Button, Input and Label from their current
 base-lyra registry snapshots and adding the base-lyra Checkbox. All four use only the already
 approved Base UI, class-variance-authority and `cn` stack; no package was added. Snapshot hashes are
-recorded in [UI source attribution](../../packages/ui/THIRD_PARTY.md).
+recorded in [UI source attribution](../packages/ui/THIRD_PARTY.md).
 
 ## Notification sound — 2026-11-24
 
@@ -1302,7 +1302,7 @@ plus flag rescans accepted for the first release.** `crates/imap` was added with
 `async-imap`, `tokio-native-tls` and the user-approved `futures-util =0.3.34`
 (default features off, already part of `async-imap`'s graph). The SMTP crate and the
 Stalwart harness follow their slices. They serve the
-[IMAP/SMTP adapter plan](../engine/imap-provider.md).
+[IMAP/SMTP adapter plan](engine/imap-provider.md).
 
 Registry facts were read on 2026-11-24 from crates.io, GitHub and the projects' own
 documents. Where a source did not say, this document says "not verified". The
@@ -1425,7 +1425,7 @@ the outcome in this record.
 ## Lyra Kbd component — 2026-11-25
 
 The maintainer asked for toasts to show their keys with the `kbd` component. It is the same
-shadcn `base-lyra` source, recorded once in [UI attribution](../../packages/ui/THIRD_PARTY.md),
+shadcn `base-lyra` source, recorded once in [UI attribution](../packages/ui/THIRD_PARTY.md),
 and adds no package.
 
 ## Release preview CI — 2026-11-26
@@ -1456,7 +1456,7 @@ and Git.
 ## On-device extraction — proposal
 
 Status: **proposal, awaiting approval.** Nothing here is built or added. It follows the
-[2026-11-24 decision](../decisions.md#context-aware-palette-reminders-and-on-device-suggestions--2026-11-24),
+[2026-11-24 decision](adr/0079-context-aware-palette-reminders-and-on-device-suggestions.md),
 and it follows the user's request that extraction use Apple's native APIs so it works in many
 languages. Apple API facts below come from memory and must be checked against Apple's
 documentation before approval.
@@ -1522,7 +1522,7 @@ start layer 2 after reminders ship.
 composer, use the following exact pins from the public npm registry, all MIT and sourced
 from the [Tiptap v3.35.0 release](https://github.com/ueberdosis/tiptap/releases/tag/v3.35.0).
 Scope covers the native prototype and production adoption if the prototype meets
-the [composer decision](../decisions.md#rich-text-email-composer--2026-11-25).
+the [composer decision](adr/0090-rich-text-email-composer.md).
 
 | Desktop dependency | Pin | Purpose |
 | --- | --- | --- |
@@ -1537,7 +1537,7 @@ Tiptap is maintained upstream and uses ProseMirror for editing. Lexical would
 also need Hotkey-owned menus and shortcut integration. Direct ProseMirror
 would give more control over defaults and require assembling more editor
 behavior. CodeMirror remains suitable for the existing Markdown source editor.
-See the [editor comparison](../composer-editor-research.md).
+See the [editor comparison](composer-editor-research.md).
 
 The packages run locally in the desktop webview through the existing Bun and
 Vite pipeline. The proposal covers open-source editor packages. Hosted services,
@@ -1577,7 +1577,7 @@ the new controls the lazily loaded editor chunk grew from 453 kB to 515 kB (142 
 ## Console proposal — 2026-11-30
 
 **Approved by the user on 2026-11-30.** For `infra/console`, the internal console described in the
-[console design](../services/console.md). Scope is the console package and a local
+[console design](services/console.md). Scope is the console package and a local
 metrics store. Pins are the current registry versions on this date.
 
 | Dependency | Pin | Source and license | Purpose |
@@ -1599,7 +1599,7 @@ pins satisfy. `bun:sqlite` ships with Bun and adds no package.
   the first M0 task. VictoriaMetrics does not check bearer tokens, so the ingest edge needs
   `vmauth` (same project and license, a second binary) or the proxy.
 - **Alternatives.** Prometheus scraping, ClickHouse and SQLite-held metrics were weighed and
-  rejected in the [console decision](../decisions.md#hotkey-console--2026-11-30). Lucia,
+  rejected in the [console decision](adr/0104-hotkey-console.md). Lucia,
   Auth.js and hand-written auth would each take more work than Better Auth for two-factor
   and invites.
 - **Not proposed here.** The charting library and the relay and updater OTLP exporters (the
@@ -1630,7 +1630,7 @@ running `infra/console` only.
 - **Alternatives.** The Alpine variant uses musl, installing Bun on Debian adds an install
   step to maintain, and running on the host needs no image.
 - **Verification.** The console CI builds the image and runs the
-  [smoke test](../../infra/console/smoke.sh).
+  [smoke test](../infra/console/smoke.sh).
 
 ## Console charts — 2026-11-30
 
@@ -1645,7 +1645,7 @@ with a frozen install, type checks, and the console production build.
 ## Status page proposal — 2026-12-01
 
 **Approved by the user on 2026-12-01.** For `infra/status`, the public status page described in the
-[status design](../services/status.md). Scope is that package and its Cloudflare deployment.
+[status design](services/status.md). Scope is that package and its Cloudflare deployment.
 Pins are the registry versions on this date.
 
 | Dependency | Pin | Source and license | Purpose |
@@ -1660,7 +1660,7 @@ Vite 8.3.8 and Tailwind 4 are already pinned by the console. `wrangler` and the 
 published today; 4.169.1 is two days old and meets the plugin's peer range.
 
 - **Services.** Cloudflare Workers with a cron trigger, D1, and the Workers Cache API. These
-  are hosted and closed source; the [decision](../decisions.md#public-status-page--2026-12-01)
+  are hosted and closed source; the [decision](adr/0111-public-status-page.md)
   records the exception. The free plan's limits on cron invocations, D1 rows and Worker CPU
   time are not yet checked against a one-minute cadence and must be before the first deploy.
 - **Setup and runtime.** `wrangler dev` runs the Worker and a local D1 with no account. A

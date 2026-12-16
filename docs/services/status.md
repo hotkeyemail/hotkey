@@ -1,8 +1,8 @@
 # Status page design
 
 Status: the [scaffold](../../infra/status/README.md), D1 schema, checker, page and `/api/status` exist. The workflow and runbook exist; nothing is deployed. The
-[decision record](../decisions.md#public-status-page--2026-12-01) and the
-[dependency record](../archive/dependency-records.md#status-page-proposal--2026-12-01) hold the approvals.
+[decision record](../adr/0111-public-status-page.md) and the
+[dependency record](../dependency-records.md#status-page-proposal--2026-12-01) hold the approvals.
 
 ## Purpose and scope
 

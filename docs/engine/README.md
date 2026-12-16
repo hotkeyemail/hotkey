@@ -3,7 +3,7 @@
 Status: agreed design, 2026-11-18, from a structured review with the user. No
 code, manifest or dependency change is authorized by this document. Each new
 crate still needs its own [approval proposal](../dependencies.md). See the
-[decision record](../decisions.md#email-engine-design--2026-11-18) and the
+[decision record](../adr/0032-email-engine-design.md) and the
 [roadmap](../roadmap.md) for sequencing.
 
 The engine is the provider-agnostic core of Hotkey: it owns mail data, every
@@ -135,7 +135,7 @@ provider reference)` pair, for IMAP `(folder, UIDVALIDITY, UID)`.
 
 ## Commands, receipts and undo
 
-The [command-driven candidate](../decisions.md#command-driven-engine-candidate) is
+The [command-driven candidate](../adr/0005-command-driven-engine-candidate.md) is
 adopted. User actions are variants of a typed Rust `Command` enum (archive, move,
 add/remove mailbox, read/unread, star, trash, delete permanently, empty trash,
 send, save draft, discard draft, …). Keyboard shortcuts, menus and controls all
@@ -359,7 +359,7 @@ deleted after a successful send.
 - Unpinned downloads are evicted least-recently-used under a size budget. Pinned
   files (keep-offline, drafts, unsent mail) are never evicted.
 - `sled` was evaluated and rejected; see the
-  [decision](../decisions.md#email-engine-design--2026-11-18).
+  [decision](../adr/0032-email-engine-design.md).
 
 ### Migrations and recovery
 
@@ -455,7 +455,7 @@ A view is an **account scope** (all, a chosen set, or one account) combined with
   the composer's From field changes it.
 - The sidebar's scope (All Accounts or one account) is a saved choice, All by default; the
   command palette and Option or Alt plus a digit switch it. See
-  [the decision](../decisions.md#account-identity-and-the-account-scoped-sidebar--2026-11-23).
+  [the decision](../adr/0074-account-identity-and-the-account-scoped-sidebar.md).
 
 ### Search
 
@@ -560,7 +560,7 @@ languages. A qualifier next to that word, such as postal, ZIP, promo, discount o
 means it is not a verification code. Adding a language means adding its words and a test.
 Bumping the extractor version recomputes older results. Recognizing meaning across languages
 without word lists is what the on-device model is for (see the
-[2026-11-24 decision](../decisions.md#context-aware-palette-reminders-and-on-device-suggestions--2026-11-24)).
+[2026-11-24 decision](../adr/0079-context-aware-palette-reminders-and-on-device-suggestions.md)).
 
 The extractors and their fixtures are synthetic. The desktop read is a separate step.
 
@@ -590,7 +590,7 @@ passes `now`, so the engine reads no clock.
 - The engine parses MIME, extracts plain text for indexing and produces
   **sanitized HTML**: scripts, event handlers and active elements removed. The
   desktop reader retains formatting and HTTPS image/stylesheet references under
-  the [latest remote-content policy](../decisions.md#desktop-reading-feedback-and-diagnostics-implementation--2026-11-19).
+  the [latest remote-content policy](../adr/0060-desktop-reading-feedback-and-diagnostics-implementation.md).
   CSS is confined to the frame rather than treated as safe for the application DOM.
 - The desktop renders sanitized HTML in an isolated, sandboxed frame with a strict
   content security policy as a second, independent layer.
@@ -625,7 +625,7 @@ passes `now`, so the engine reads no clock.
 ## Build order
 
 Revised 2026-11-18 so development starts with real providers
-([decision](../decisions.md#accounts-drive-the-engine-providers-first--2026-11-18)).
+([decision](../adr/0033-accounts-drive-the-engine-providers-first.md)).
 
 1. Move mail storage into the engine and let the account lifecycle drive it:
    `accounts/<id>/` layout, open/start/pause/remove interface, access-token
@@ -701,6 +701,6 @@ dependencies, not a new adoption.
   drafts with provider synchronization and keep-both conflicts
   (`crates/engine/src/drafts.rs`, `sync/drafts.rs`, `store/drafts.rs`, 0011), with
   the Gmail adapter in `crates/gmail`. Decisions and deferrals are in
-  [decisions.md](../decisions.md#sending-uncertain-send-recovery-and-drafts-in-the-engine--2026-11-19).
+  [adr/README.md](../adr/0042-sending-uncertain-send-recovery-and-drafts-in-the-engine.md).
   Provider `DRAFT`-labelled messages still sync as mail rows, so the interface lists
   drafts from the draft store, never from the Drafts mailbox page.

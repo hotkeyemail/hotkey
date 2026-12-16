@@ -3,7 +3,7 @@
 Status: consolidated design and dependency record. The design was confirmed by the
 user on 2026-11-17 and implemented the same day for persistence, lifecycle, recovery
 and status observation with the macOS Keychain and Google OAuth adapters (identity
-scopes); see [the decision record](decisions.md). Frontend subscription/UI remains;
+scopes); see [the decision record](adr/README.md). Frontend subscription/UI remains;
 the live Google run passed per the user's report on 2026-11-18. Production storage
 adoption retains its measurement gate, and existing M0 acceptance gaps remain open.
 
@@ -83,7 +83,7 @@ Rust owns the closed sets of colors and icons and the defaults a new account sta
 icon), and writes them when the account is created, so an account never exists without an
 identity. Names are unique ignoring ASCII case. Editing a name and reordering are
 all-or-nothing writes that publish a new status revision. See
-[the decision](decisions.md#account-identity-and-the-account-scoped-sidebar--2026-11-23).
+[the decision](adr/0074-account-identity-and-the-account-scoped-sidebar.md).
 
 ## Responsive status
 

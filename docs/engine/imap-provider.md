@@ -1,8 +1,8 @@
 # IMAP/SMTP adapter plan
 
 Status: **plan agreed 2026-11-24; implementation is underway.** The decision and its rationale
-are in the [decision record](../decisions.md#imapsmtp-ships-in-the-first-release--2026-11-24);
-dependencies are covered by [their approval record](../archive/dependency-records.md#imapsmtp-adapter--2026-11-24). The behavioral authority
+are in the [decision record](../adr/0086-imap-smtp-ships-in-the-first-release.md);
+dependencies are covered by [their approval record](../dependency-records.md#imapsmtp-adapter--2026-11-24). The behavioral authority
 stays [the provider contract](provider-contract.md), to be revised from this
 adapter, not before.
 

@@ -5,14 +5,14 @@ planned, not implemented. Product scope is defined in [the specification](projec
 the engine architecture is defined in the [email engine design](engine/README.md).
 Roadmap restructured on 2026-11-18 to follow that design. The remaining engine work
 and a plan to make synchronization fast within Gmail's quota are in the accepted
-[engine completion plan](archive/engine-completion-plan.md). Phase 1 implementation and
-verification are tracked in [the evidence record](archive/engine-phase1-evidence.md).
+engine completion plan. Phase 1 implementation and
+verification are tracked in the evidence record.
 
 ## Where things stand
 
 Phase 1 of the engine completion plan is **closed as stable** on 2026-11-19.
 The user accepted the missing pre-change live comparison; no before/after speedup
-is claimed. [Evidence and scope](archive/engine-phase1-evidence.md) keep Phase 2 scheduling
+is claimed. Evidence and scope keep Phase 2 scheduling
 and speed targets separate from this completion.
 
 - **Desktop shell (Tauri):** mail shell, routes, shared UI package, shortcut
@@ -68,7 +68,7 @@ establishing a delivery sequence.
   then the site's own icon), decided on 2026-11-20 with an opt-out Privacy control; see
   [the design](services/glyphs.md) and the M3 Glyphs items. The removed Google favicon
   service is not approved again. The desktop client, toggle and avatar are built (see
-  [the decision](decisions.md#sender-logos-in-the-desktop-client--2026-11-21)); dark-mode,
+  [the decision](adr/0069-sender-logos-in-the-desktop-client.md)); dark-mode,
   accessibility and toggle verification remain open, so this stays unchecked.
 - [x] **Archive and send toasts:** fix notices that never disappear. Define a
   bounded lifetime, dismiss behavior and replacement/cleanup on repeated actions
@@ -84,7 +84,7 @@ establishing a delivery sequence.
   shows its sender and subject and opens its conversation on click, a burst is counted
   and opens its account's Inbox (the merged Inbox for several accounts), and settings
   offer a test alert because desktop cannot read the system permission. Alerts while quit
-  are deferred and native delivery, permission and click checks remain open ([decision](decisions.md#notification-content-clicks-and-permission--2026-11-22)).
+  are deferred and native delivery, permission and click checks remain open ([decision](adr/0071-notification-content-clicks-and-permission.md)).
 - [x] **Open on start:** add launch at OS login with a persisted setting and native
   state reconciliation. Interpretation: start Hotkey when signing into macOS;
   the ordinary window opens at login. Native checks with an installed `.app` remain open.
@@ -100,9 +100,9 @@ establishing a delivery sequence.
   Exercise blocked mode, redirects, CSS resource loads, offline fallback and
   preference changes in the native renderer. Scripts stay disabled and email
   content stays isolated from app commands. See the
-  [policy decision](decisions.md#next-desktop-features-and-remote-content-defaults--2026-11-19).
+  [policy decision](adr/0059-next-desktop-features-and-remote-content-defaults.md).
 - [ ] **Continuous message list:** replace the previous/next footer with one timeline,
-  decided on 2026-11-22 ([decision](decisions.md#continuous-message-list--2026-11-22)).
+  decided on 2026-11-22 ([decision](adr/0073-continuous-message-list.md)).
   Delivered in steps, each leaving the app working:
   - [x] The list reads pages through one infinite query (50 conversations per request),
     `page` leaves the URL, and older conversations load near the end of the list.
@@ -120,11 +120,11 @@ loading, independent persisted remote-content controls, a plain-text switch,
 expiring/dismissible archive/send notices, shell-wide UI/IPC timing graphs and
 About branding/copy are implemented. Root checks and a synthetic native WebKit
 resource/isolation check passed; see the
-[implementation record](decisions.md#desktop-reading-feedback-and-diagnostics-implementation--2026-11-19).
+[implementation record](adr/0060-desktop-reading-feedback-and-diagnostics-implementation.md).
 Unchecked items retain work: full native reader interaction,
 logo/BIMI sourcing and visual/accessibility/performance acceptance. Opt-in
 notifications and launch at login use the approved
-[native plugins](archive/dependency-records.md#desktop-notifications-and-launch-at-login); their native evidence is open.
+[native plugins](dependency-records.md#desktop-notifications-and-launch-at-login); their native evidence is open.
 
 New dependencies or services for any item still require the repository's explicit
 dependency approval process. Native notification, startup, HTML isolation and
@@ -132,7 +132,7 @@ performance evidence must accompany their respective acceptance claims.
 
 ## Context-aware palette, reminders and suggestions — decided 2026-11-24
 
-The full [decision](decisions.md#context-aware-palette-reminders-and-on-device-suggestions--2026-11-24)
+The full [decision](adr/0079-context-aware-palette-reminders-and-on-device-suggestions.md)
 sets the rules; this is the delivery order. Each step leaves the app working.
 
 - [x] **A. Palette ranking:** gate, weight, state and match score; the item union for
@@ -168,7 +168,7 @@ sets the rules; this is the delivery order. Each step leaves the app working.
   - [x] Reply facts: the engine records the organizer, UID, sequence and invited addresses, and `can_reply`.
   - [x] Engine `rsvp`: queues the calendar reply through the outbox.
   - [x] Palette: Accept, Tentatively accept and Decline rows with the send toast and undo.
-- [ ] **On-device AI:** [design](ai/README.md), [decision](decisions.md#backend-neutral-on-device-ai--2026-11-29).
+- [ ] **On-device AI:** [design](ai/README.md), [decision](adr/0103-backend-neutral-on-device-ai.md).
   - [x] `ai` contract, `ai-openai-compat` loopback backend and `ai-apple` Swift bridge.
   - [x] Engine: cleaned newest message, intent task, deterministic link extractor, per-message cache and cancelable analysis.
   - [x] Desktop: settings group, Intelligence section, IPC and backend selection.
@@ -183,7 +183,7 @@ sets the rules; this is the delivery order. Each step leaves the app working.
 - [ ] Open: palette usage ranking, an OS-scheduled alert for reminders while the app is
   closed.
 - [ ] Copy code clears the clipboard after 60 seconds if nothing else was copied, and when the
-  app quits ([approved](archive/dependency-records.md#clipboard-guard-for-copied-codes)). Built, with every pasteboard call on the
+  app quits ([approved](dependency-records.md#clipboard-guard-for-copied-codes)). Built, with every pasteboard call on the
   main thread, and tested with a fake pasteboard and on private system pasteboards. Checked in
   the running debug app on the real clipboard (copy, clear after 60 seconds, a later copy kept,
   clear at quit); the same run on an installed release `.app`, and the concealed-item marker
@@ -192,7 +192,7 @@ sets the rules; this is the delivery order. Each step leaves the app working.
 ## M0 — Production interface acceptance
 
 Tauri is selected for production under the approved
-[scaffold scope](archive/dependency-records.md#production-scaffold-proposal).
+[scaffold scope](dependency-records.md#production-scaffold-proposal).
 
 - [x] Establish the production Rust workspace, desktop app and shared UI package.
 - [x] Configure pinned tooling and local task orchestration.
@@ -223,11 +223,11 @@ for automated tests. Follows build steps 1–5 of the
   a removal would destroy.
 - [x] Start, stop and suspend per-account sync workers from lifecycle events
   (W3; verified with fakes, see
-  [decisions](decisions.md#w3-conflict-rules-notification-channels-and-suspension--2026-11-19)).
+  [decisions](adr/0056-w3-conflict-rules-notification-channels-and-suspension.md)).
   Wiring system sleep or network loss to suspension waits for those events.
 - [x] Show the removal disclosure in an account-removal UI (2026-11-19; Settings →
   Accounts reads `Engine::unsent_work` before removal, see
-  [decisions](decisions.md#sync-visibility-stuck-work-and-account-removal-in-the-desktop--2026-11-19)).
+  [decisions](adr/0047-sync-visibility-stuck-work-and-account-removal-in-the-deskto.md)).
 - [x] Access-token interface backed by the stored refresh token, with the Gmail
   read adapter as its first consumer.
 - [x] Per-account sync activity reported by the engine and shown in the sidebar.
@@ -300,12 +300,12 @@ for automated tests. Follows build steps 1–5 of the
 - [x] Desktop navigation for other unified roles and a sidebar layout preference
   (2026-11-20). **Replaced 2026-11-23** by an account selector (All Accounts or one
   account) and named, colored, ordered accounts; see
-  [the decision](decisions.md#account-identity-and-the-account-scoped-sidebar--2026-11-23).
+  [the decision](adr/0074-account-identity-and-the-account-scoped-sidebar.md).
   Unified search is exposed to the desktop from 2026-11-24 (see
-  [the decision](decisions.md#search-across-accounts--2026-11-24)).
+  [the decision](adr/0082-search-across-accounts.md)).
 - [x] Delete a label locally when it is deleted in another client.
 - [x] Labels as folders, accepted and implemented 2026-11-20 (see
-  [decisions](decisions.md#labels-as-folders-and-gmail-system-labels--2026-11-20)):
+  [decisions](adr/0064-labels-as-folders-and-gmail-system-labels.md)):
   - [x] Engine and Gmail adapter: neutral category and star kinds, label colors, nested
     and filtered category lists, folders by path and a merged category.
   - [x] Desktop: nested folder tree and the `[...]` hiding rule. Category icons and the
@@ -339,12 +339,12 @@ for automated tests. Follows build steps 1–5 of the
   sync behavior tests.
 - [x] Per-account worker with foreground, incremental and history lanes on their own
   schedules and backoff, history in interruptible steps, and the person's own work
-  never waiting for it. See [Phase 2 evidence](archive/engine-phase2-evidence.md).
+  never waiting for it. See Phase 2 evidence.
 - [x] Sync measurement: counters for requests, quota units, rate-limit responses and
   backoff in the inspector, plus a recorded fresh-sign-in live baseline. An isolated
   read probe throttled near 6,000 estimated units; retain that budget. Aggregate
   counters precede Phase 2 lane attribution. The missing pre-change timing is an
-  explicit deviation in [Phase 1 evidence](archive/engine-phase1-evidence.md).
+  explicit deviation in Phase 1 evidence.
 - [x] First-run phases: the newest 1,000 Inbox messages listed with snippets, the newest
   500 fully downloaded, then the rest of the history fetched once as raw in the
   provider's order (Inbox, Sent, the rest, Spam and Trash last).
@@ -436,7 +436,7 @@ before dogfooding.
 - [x] Actions: archive, move (to Inbox, Archive, Trash, Spam or one of the account's own
   mailboxes), label, read state, star, trash, each a typed command with a receipt and an
   engine-side capability check (audit in
-  [engine-remaining-plan](archive/engine-remaining-plan.md#w6-audit-of-the-core-actions)).
+  engine-remaining-plan).
   Permanent delete is deferred: it is not reversible, so it needs its own confirmed
   command path (see decisions).
 - [x] Sending through `messages.send`, undo-send window and uncertain-send
@@ -444,7 +444,7 @@ before dogfooding.
 - [x] Attachment fetching, keep-offline and raw MIME completion: foreground-lane
   fetch, Gmail `format=full` plus `attachments.get`, raw copy served offline. Unmeasured
   against a live account; large attachments may be refused by Gmail's JSON endpoints
-  (see [decisions](decisions.md#storage-completion-and-attachments-w4-w7-engine-side--2026-11-19)).
+  (see [decisions](adr/0055-storage-completion-and-attachments-w4-w7-engine-side.md)).
 - [x] Draft synchronization with keep-both conflicts and import of remote drafts,
   now with attachments.
 - [x] Interface states for queued, synced, failed, uncertain and obsolete
@@ -452,7 +452,7 @@ before dogfooding.
   concept yet, so none is shown.
 - [x] Opt-in live-provider tests separate from ordinary tests (written, not yet run
   against a live account).
-- [ ] Prototype and ship the [rich-text email composer](decisions.md#rich-text-email-composer--2026-11-25),
+- [ ] Prototype and ship the [rich-text email composer](adr/0090-rich-text-email-composer.md),
   including native keyboard acceptance and Gmail draft round trips.
 - [ ] Dogfood the complete read, compose, send and organize workflow.
 
@@ -500,7 +500,7 @@ polling. Record remaining limitations before inviting testers.
 - [x] Select a source for the requested header logos / BIMI: decided on 2026-11-20 as the
   separate open-source Glyphs server (BIMI, then the site's own icon, no logging of
   domains or IPs, cacheable). See
-  [the decision](decisions.md#glyphs-the-sender-icon-server--2026-11-20).
+  [the decision](adr/0065-glyphs-the-sender-icon-server.md).
 
 ### Update server
 
@@ -515,13 +515,13 @@ packaging and signing decision under Release preparation.
 - [ ] Production proxy privacy/resource-limit acceptance and live updater verification.
 - [ ] Desktop updater integration and the "Check for updates" command: implementation
   and fake-source coverage in progress; native signing/Keychain/update acceptance
-  remain open. The channel/promotion decision is resolved in decisions.md.
+  remain open. The channel/promotion decision is resolved in adr/README.md.
 - [ ] Release pipeline: updater artifacts, signing and manifest publishing.
 
 ### Glyphs sender icon server
 
 Design: [services/glyphs.md](services/glyphs.md). Dependencies are proposed in
-[the Glyphs dependency record](archive/dependency-records.md#glyphs-sender-icon-server--2026-11-20) and need explicit approval first.
+[the Glyphs dependency record](dependency-records.md#glyphs-sender-icon-server--2026-11-20) and need explicit approval first.
 
 - [x] `infra/glyphs` in Rust: domain validation, mailbox-provider list, DMARC and BIMI
   lookup, SVG Tiny PS validation and rasterization, site-icon discovery, 128×128 PNG
@@ -578,7 +578,7 @@ Automated checks:
   does not test BIMI or site icons, TLS or Traefik. Same triggers as above.
 - [ ] Dependencies are scanned for known vulnerabilities. The
   [scan workflow](../.github/workflows/audit.yml) covers the Rust lockfile, with one
-  [ignored advisory](decisions.md#rust-dependency-scanning--2026-11-29). The image's Debian
+  [ignored advisory](adr/0101-rust-dependency-scanning.md). The image's Debian
   packages are not scanned, and whether they count is undecided.
 
 Production, on the live deployment (_postponed_):
@@ -681,7 +681,7 @@ Gravatar and relay integration are not required for this release.
 
 Exit: first release with documented recovery behavior and measured performance. It
 includes generic IMAP/SMTP (slices 1 to 6 of the [IMAP/SMTP plan](engine/imap-provider.md));
-Outlook follows. See the [decision](decisions.md#imapsmtp-ships-in-the-first-release--2026-11-24). Gate public distribution on the provider authentication requirements
+Outlook follows. See the [decision](adr/0086-imap-smtp-ships-in-the-first-release.md). Gate public distribution on the provider authentication requirements
 found in M2.
 
 ## M4 — Prove provider independence
@@ -732,7 +732,7 @@ Exit: optional capabilities do not compromise core responsiveness, privacy or re
 - Shortcuts follow the [modular shortcut design](shortcut-system.md). Manual
   VoiceOver, real IME and international-layout checks remain before claiming
   keyboard or accessibility release readiness.
-- The [onboarding flow](decisions.md#first-run-onboarding-mockup--2026-11-17) is a
+- The [onboarding flow](adr/0027-first-run-onboarding-mockup.md) is a
   first-run flow with real Gmail sign-in (IMAP and Outlook are listed as not
   available); it has no accessibility or performance measurements yet.
 - UI evidence is recorded in [ui-evidence](ui-evidence/README.md).

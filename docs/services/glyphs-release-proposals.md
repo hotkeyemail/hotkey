@@ -9,21 +9,21 @@ and each approval should require that first.
 
 ## Dependency vulnerability scanning
 
-Approved and added: see the [decision](../decisions.md#rust-dependency-scanning--2026-11-29).
+Approved and added: see the [decision](../adr/0101-rust-dependency-scanning.md).
 Whether the image's operating-system packages count toward the release checklist is
 undecided and needs a separate image scanner proposal.
 
 ## Metrics export
 
 Approved and added with the official SDK, with the Collector for tests only: see the
-[decision](../decisions.md#glyphs-metrics-export--2026-11-29).
+[decision](../adr/0102-glyphs-metrics-export.md).
 
 ## Storage, alerting and uptime
 
 Need: store production metrics somewhere chosen for that purpose, alert on downtime,
 error rate, latency, resource pressure and restarts, and check uptime from outside the
 VPS. A store shared by Hotkey services is
-[recommended](../decisions.md#glyphs-metrics-export--2026-11-29). No product is
+[recommended](../adr/0102-glyphs-metrics-export.md). No product is
 recommended yet, because it depends on whether the user will run a
 second host or accept a hosted service, which would also need an exception to the
 open-source and locally runnable rule.

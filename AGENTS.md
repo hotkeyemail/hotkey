@@ -8,7 +8,7 @@
 
 ## Before changing code
 
-- Read the [product spec](docs/project-spec.md), [decision record](docs/decisions.md), relevant [milestone](docs/roadmap.md), and any more specific `AGENTS.md` in the affected directories. Use the latest applicable decision when reading older plans. Raise unresolved product tradeoffs and record the resolution.
+- Read the [product spec](docs/project-spec.md), [decision record](docs/adr/README.md), relevant [milestone](docs/roadmap.md), and any more specific `AGENTS.md` in the affected directories. Use the latest applicable decision when reading older plans. Raise unresolved product tradeoffs and record the resolution.
 - Tooling, setup, verification commands and generated files are documented in [development](docs/development.md). Use Bun for JS tooling and Cargo for Rust. Keep lockfiles and generated files with the changes that produce them.
 - Rust writing, review and refactoring require the [local Rust skill](.agents/skills/rust-skills/SKILL.md) and its relevant detailed rules. Report missing guidance. Project rules and dependency approvals take precedence over skill recommendations.
 

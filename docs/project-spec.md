@@ -25,7 +25,7 @@ Multiple Gmail accounts; inbox and mailbox navigation; conversation threads; loc
 
 Keyboard operation must cover the complete core workflow with discoverable commands and visible focus. Final bindings and interaction design remain implementation work.
 
-Deferred: calendars, shared inboxes, send-later, public extensions, plugin marketplace, and AI. Generic IMAP/SMTP ships in the first release ([decision](decisions.md#imapsmtp-ships-in-the-first-release--2026-11-24)); Outlook follows. JMAP is a planned future adapter, not a first-release commitment.
+Deferred: calendars, shared inboxes, send-later, public extensions, plugin marketplace, and AI. Generic IMAP/SMTP ships in the first release ([decision](adr/0086-imap-smtp-ships-in-the-first-release.md)); Outlook follows. JMAP is a planned future adapter, not a first-release commitment.
 
 ## Offline and synchronization behavior
 
@@ -57,7 +57,7 @@ These are responsibilities, not a fixed crate layout or finalized API.
 2. Persistence and search: durable local state, attachment cache, index, migrations, and pending operations. Per-account SQLite databases and FTS5 are in use. See the [storage gate results](engine/storage.md#storage-gate-results--2026-11-18) for measured limits. Attachment storage remains planned.
 3. Synchronization: incremental fetching, progressive backfill, retry policy, reconciliation, and observable progress.
 4. Provider adapters: provider-specific authentication, identifiers, mailbox semantics, and capabilities. Order: Gmail, generic IMAP/SMTP, Outlook. Do not force every provider into identical semantics.
-5. Desktop interface: keyboard workflow, rendering, composing, accessibility, and platform integration. Tauri is selected for production under the [approved scaffold scope](archive/dependency-records.md#production-scaffold-proposal). Production interaction, isolation, accessibility and performance acceptance remain open.
+5. Desktop interface: keyboard workflow, rendering, composing, accessibility, and platform integration. Tauri is selected for production under the [approved scaffold scope](dependency-records.md#production-scaffold-proposal). Production interaction, isolation, accessibility and performance acceptance remain open.
 
 Use the second adapter to validate the shared engine rather than designing speculative abstractions for every protocol up front.
 
@@ -75,7 +75,7 @@ See the [email engine design](engine/README.md).
   Privacy & Security to disable either. Explain that remote content can make
   tracking requests. The desktop enforces these controls in the isolated frame.
   Synthetic native checks cover resource loading; full application acceptance remains open.
-  See the [2026-11-19 decision](decisions.md#next-desktop-features-and-remote-content-defaults--2026-11-19).
+  See the [2026-11-19 decision](adr/0059-next-desktop-features-and-remote-content-defaults.md).
 - Make telemetry opt-in. No third-party analytics service is required to run the app.
 - Require extensions to declare access to message content, networking, and execution; enforcement design precedes public extensions.
 - Initially rely on OS disk protection for local mail. Application-level database encryption is deferred and must not be implied by product claims.
@@ -92,8 +92,8 @@ Measure while synchronization runs. Record hardware, OS, build mode, dataset, co
 
 ## Future extensions and AI
 
-Start with permission-based commands and selected-message actions. Defer a marketplace and unrestricted plugin access. Local AI should assist writing and suggest organization; users explicitly accept suggestions. Automatic mailbox changes are outside the first AI milestone. Read-only, on-device suggestions from message content may ship earlier, under the [2026-11-24 decision](decisions.md#context-aware-palette-reminders-and-on-device-suggestions--2026-11-24). Model installation is optional, and model licenses must satisfy the dependency policy. Cloud inference is not required and needs a separate explicit opt-in policy if introduced.
+Start with permission-based commands and selected-message actions. Defer a marketplace and unrestricted plugin access. Local AI should assist writing and suggest organization; users explicitly accept suggestions. Automatic mailbox changes are outside the first AI milestone. Read-only, on-device suggestions from message content may ship earlier, under the [2026-11-24 decision](adr/0079-context-aware-palette-reminders-and-on-device-suggestions.md). Model installation is optional, and model licenses must satisfy the dependency policy. Cloud inference is not required and needs a separate explicit opt-in policy if introduced.
 
 ## Open-source policy
 
-Prefer a copyleft application license so distributed modifications remain open. Exact license selection is deferred until dependency compatibility review. Document a clean-machine setup without mandatory accounts for unrelated infrastructure. Live provider testing and running the app for development require a test email account (Gmail until a local IMAP server is supported); ordinary automated tests must not. See the [decision](decisions.md#accounts-drive-the-engine-providers-first--2026-11-18).
+Prefer a copyleft application license so distributed modifications remain open. Exact license selection is deferred until dependency compatibility review. Document a clean-machine setup without mandatory accounts for unrelated infrastructure. Live provider testing and running the app for development require a test email account (Gmail until a local IMAP server is supported); ordinary automated tests must not. See the [decision](adr/0033-accounts-drive-the-engine-providers-first.md).
