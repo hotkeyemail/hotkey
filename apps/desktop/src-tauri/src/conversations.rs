@@ -7,9 +7,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use hotkey_engine::{
-    AccountId, Engine, MailboxId, MessageId, PageRequest, Role, SyncCoverage, ThreadId,
-};
+use hotkey_engine::{AccountId, Engine, MailboxId, MessageId, PageRequest, ThreadId};
 use hotkey_mail::MailRuntime;
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -314,10 +312,9 @@ async fn query_conversation_page(
         }
         ConversationScope::Reminders => engine.reminder_page(request.unread_only).await?,
     };
-    let coverage = scope_coverage(engine, &request.scope).await?;
     Ok(ConversationPage {
         total: page.total,
-        coverage: coverage.into(),
+        coverage: page.coverage.into(),
         older: page.older.map(encode_cursor),
         newer: page.newer.map(encode_cursor),
         conversations: page
@@ -336,81 +333,6 @@ impl From<hotkey_engine::Conversation> for Conversation {
             unread_count: conversation.unread_count,
             latest: conversation.latest.into(),
         }
-    }
-}
-
-/// The least complete download among the accounts a list covers.
-async fn scope_coverage(
-    engine: &Engine,
-    scope: &ConversationScope,
-) -> Result<SyncCoverage, CommandError> {
-    let readable = || {
-        engine
-            .accounts()
-            .into_iter()
-            .filter(|account| account.capabilities.read_inbox)
-            .map(|account| account.id)
-    };
-    let accounts = match scope {
-        ConversationScope::Mailbox { account_id, .. }
-        | ConversationScope::Folder { account_id, .. } => vec![AccountId(*account_id)],
-        ConversationScope::UnifiedInbox | ConversationScope::Reminders => readable().collect(),
-        ConversationScope::UnifiedRole { role } => {
-            // The engine leaves out accounts without the role, so they do not hold the
-            // list's coverage back either.
-            let role = Role::from(*role);
-            let mut participating = Vec::new();
-            for account in readable() {
-                let has_role = engine.mailboxes(account).await.is_ok_and(|mailboxes| {
-                    mailboxes.iter().any(|mailbox| mailbox.role == Some(role))
-                });
-                if has_role {
-                    participating.push(account);
-                }
-            }
-            participating
-        }
-        ConversationScope::UnifiedCategory { category } => {
-            let kind = hotkey_engine::MailboxKind::Category((*category).into());
-            let mut participating = Vec::new();
-            for account in readable() {
-                let has_category = engine
-                    .mailboxes(account)
-                    .await
-                    .is_ok_and(|mailboxes| mailboxes.iter().any(|mailbox| mailbox.kind == kind));
-                if has_category {
-                    participating.push(account);
-                }
-            }
-            participating
-        }
-    };
-    let mut lowest = SyncCoverage::Complete;
-    for account in accounts {
-        // An account whose storage failed to open is skipped by a unified list, so it
-        // does not hold the others' coverage back.
-        let Ok(coverage) = engine.sync_coverage(account).await else {
-            if matches!(
-                scope,
-                ConversationScope::Mailbox { .. } | ConversationScope::Folder { .. }
-            ) {
-                return Err(CommandError::SourceUnavailable);
-            }
-            continue;
-        };
-        if completeness(coverage) < completeness(lowest) {
-            lowest = coverage;
-        }
-    }
-    Ok(lowest)
-}
-
-fn completeness(coverage: SyncCoverage) -> u8 {
-    match coverage {
-        SyncCoverage::NotStarted => 0,
-        SyncCoverage::RecentHeaders => 1,
-        SyncCoverage::History => 2,
-        SyncCoverage::Complete => 3,
     }
 }
 
@@ -742,30 +664,6 @@ mod tests {
         assert_eq!(row(&page.conversations[0]), row(sooner));
         assert_eq!(row(&page.conversations[1]), row(later));
         assert!(page.older.is_none());
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn a_unified_role_covers_only_the_accounts_that_have_it()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let mail = engine_with_mail(&[(1, 1), (2, 1)]).await?;
-        let engine = &mail.engine;
-        let by_role = |role| ConversationPageRequest {
-            scope: ConversationScope::UnifiedRole { role },
-            ..unified_request(10)
-        };
-
-        // The seeded accounts have an Inbox but no Sent mailbox and nothing synchronized, so
-        // the Inbox list is incomplete while a list of a role nobody has covers nothing.
-        let inbox = query_conversation_page(engine, by_role(MailboxRole::Inbox))
-            .await
-            .map_err(|_| "the unified Inbox by role")?;
-        let sent = query_conversation_page(engine, by_role(MailboxRole::Sent))
-            .await
-            .map_err(|_| "the unified Sent")?;
-
-        assert!(!matches!(inbox.coverage, MailCoverage::Complete));
-        assert!(matches!(sent.coverage, MailCoverage::Complete));
         Ok(())
     }
 

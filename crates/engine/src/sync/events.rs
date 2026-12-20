@@ -5,8 +5,8 @@ use std::sync::Arc;
 use crate::provider::ProviderError;
 use crate::{AccountId, Error};
 
-/// Which parts of the account's history are available locally.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Which parts of the account's history are available locally, from least to most.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum SyncCoverage {
     NotStarted,
     RecentHeaders,

@@ -219,6 +219,8 @@ only that scope: an expired Gmail `historyId` resyncs the account; an IMAP
 4. Backfill older history newest to oldest, headers before bodies, in background
    batches. Backfill is lowest priority, pausable, resumable across restarts and
    reports progress and search coverage.
+   Each page of conversations carries the coverage of the accounts it lists: the least
+   complete one, leaving out accounts without the role or category.
 
 All windows are settings; the default is to backfill the full history.
 
