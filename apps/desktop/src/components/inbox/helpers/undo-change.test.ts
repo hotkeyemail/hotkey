@@ -1,17 +1,20 @@
-import { beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { QueryClient } from "@tanstack/react-query";
 import { DesktopRequestError } from "../../../lib/error";
 import {
+  hasPendingUndo,
   type LastChange,
   type RecordedChange,
   readLastChange,
   rememberLastChange,
+  UNDONE_TOAST_ID,
 } from "../../../lib/organize-undo";
 import { createQueryClient } from "../../../lib/query";
 import type {
   OrganizeRequest,
   RestoreReminderRequest,
 } from "../../../lib/tauri/generated/bindings";
+import { appToasts } from "../../../lib/toasts";
 import { type InboxSelection, selectOnly } from "./landing";
 import { type UndoPorts, undoChange } from "./undo-change";
 
@@ -75,12 +78,24 @@ beforeEach(() => {
   };
 });
 
+afterEach(() => {
+  appToasts.close(UNDONE_TOAST_ID);
+  // A claim that is never released would disable the row menu for the rest of the session.
+  expect(hasPendingUndo()).toBe(false);
+});
+
+/** Whether the notice that confirms an undo is on screen. */
+function announced(): boolean {
+  return appToasts.keyTarget(false) === UNDONE_TOAST_ID;
+}
+
 describe("undoing a message change", () => {
   test("reverses every message, clears Undo and selects the conversation again", async () => {
     remember(archived);
     await undoChange(ports, offered());
     expect(screen.reversed).toEqual(archived.undo);
     expect(screen.problem).toBe("");
+    expect(announced()).toBe(true);
     expect(screen.selection).toEqual(selectOnly("1:4", view));
     expect(readLastChange(queryClient)).toBeNull();
   });
@@ -103,6 +118,7 @@ describe("undoing a message change", () => {
     );
     expect(offered()).toMatchObject({ summary: "Archived", undo: [reversal(7)] });
     expect(screen.selection).toBe(elsewhere);
+    expect(announced()).toBe(false);
 
     await undoChange(ports, offered());
     expect(screen.reversed.at(-1)).toEqual(reversal(7));
@@ -139,6 +155,7 @@ describe("undoing a reminder change", () => {
     for (const previousDueAt of ["5000", null]) {
       remember({ ...reminded, reminder: { accountId: 1, threadId: 4, previousDueAt } });
       await undoChange(ports, offered());
+      expect(announced()).toBe(false);
       expect(screen.restored.at(-1)).toEqual({ accountId: 1, threadId: 4, previousDueAt });
       expect(readLastChange(queryClient)).toBeNull();
       expect(screen.selection).toEqual(selectOnly("1:4", view));
@@ -157,14 +174,20 @@ describe("undoing a reminder change", () => {
     expect(screen.selection).toBe(elsewhere);
   });
 
-  test("keeps a newer change when an older undo finishes", async () => {
-    remember(reminded);
-    const answer = Promise.withResolvers<void>();
-    const undoing = undoChange({ ...ports, restoreReminder: () => answer.promise }, offered());
-    remember(trashed);
-    answer.resolve();
-    await undoing;
-    expect(offered()).toMatchObject(trashed);
-    expect(screen.selection).toBe(elsewhere);
-  });
+  for (const refused of [false, true]) {
+    test(`keeps a newer change when an older undo ${refused ? "is refused" : "finishes"}`, async () => {
+      remember(reminded);
+      const answer = Promise.withResolvers<void>();
+      const undoing = undoChange({ ...ports, restoreReminder: () => answer.promise }, offered());
+      remember(trashed);
+      if (refused) {
+        answer.reject(new DesktopRequestError("The mailbox is unavailable."));
+      } else {
+        answer.resolve();
+      }
+      await undoing;
+      expect(offered()).toMatchObject(trashed);
+      expect(screen.selection).toBe(elsewhere);
+    });
+  }
 });

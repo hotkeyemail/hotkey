@@ -32,11 +32,16 @@ export async function undoChange(ports: UndoPorts, change: LastChange): Promise<
   if (!finish) {
     return;
   }
-  ports.report("");
-  const { remaining, problem } = change.reminder
-    ? await undoReminder(ports, change.reminder)
-    : await undoMessages(ports, change.undo);
-  finish();
+  let attempt: Attempt;
+  try {
+    ports.report("");
+    attempt = change.reminder
+      ? await undoReminder(ports, change.reminder)
+      : await undoMessages(ports, change.undo);
+  } finally {
+    finish();
+  }
+  const { remaining, problem } = attempt;
   if (problem !== undefined) {
     ports.report(problem);
   } else if (!change.reminder) {
