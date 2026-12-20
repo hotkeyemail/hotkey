@@ -86,3 +86,15 @@ impl From<Error> for SyncFailure {
         Self::Storage
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::SyncCoverage;
+
+    #[test]
+    fn coverage_orders_from_the_least_mail_to_the_most() {
+        assert!(SyncCoverage::NotStarted < SyncCoverage::RecentHeaders);
+        assert!(SyncCoverage::RecentHeaders < SyncCoverage::History);
+        assert!(SyncCoverage::History < SyncCoverage::Complete);
+    }
+}
