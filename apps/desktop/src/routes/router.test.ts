@@ -247,6 +247,7 @@ test("a failed account read leaves the account in the address", async () => {
   const cold = routerAt("/?account=2");
   await cold.load();
   expect(cold.state.location.search.account).toBe(2);
+  expect(cold.state.matches.find((match) => match.routeId === "/_app")?.status).toBe("success");
 
   accountsFail = false;
   const warm = routerAt("/");
@@ -254,6 +255,7 @@ test("a failed account read leaves the account in the address", async () => {
   accountsFail = true;
   await warm.navigate({ to: "/", search: { account: 9 } });
   expect(warm.state.location.search.account).toBe(9);
+  expect(warm.state.matches.find((match) => match.routeId === "/_app")?.status).toBe("success");
 });
 
 test("drafts and the outbox also drop a removed account", async () => {
