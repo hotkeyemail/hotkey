@@ -42,7 +42,6 @@ import {
   collapsed,
   isSelecting,
   keysKeptUnread,
-  type ListSelection,
   landingAfterRemoval,
   selectedKeys as selectedKeysOf,
   unselected,
@@ -56,7 +55,7 @@ import {
   organizeIcon,
   settleUndo,
 } from "../../lib/organize-undo";
-import { type Arrival, chosen, neighbourhood, readerTarget } from "../../lib/reader-swap";
+import { chosen, neighbourhood, readerTarget } from "../../lib/reader-swap";
 import {
   clearReminder,
   inboxRows,
@@ -99,6 +98,7 @@ import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 import { ResizeHandle } from "../shell/resize-handle";
 import { useShortcutActions } from "../shortcuts/hooks/use-shortcut-actions";
 import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
+import { type InboxSelection, landIfCurrent, selectOnly } from "./helpers/landing";
 import { senderSearchSuggestion } from "./helpers/sender-search";
 import { useAttachmentActions } from "./hooks/use-attachment-actions";
 import { useConversationList } from "./hooks/use-conversation-list";
@@ -325,20 +325,19 @@ function Inbox({
   const refreshError = inbox.isError && loadedListing ? describeError(inbox.error) : "";
   const loadError = inbox.isError && !loadedListing ? describeError(inbox.error) : "";
   const viewKey = `${searchText ?? ""}/${unreadOnly}`;
-  const [selection, setSelection] = useState<{
-    key: string | null;
-    arrival: Arrival;
-    list: ListSelection;
-    view: string;
-  }>({ key: null, arrival: chosen, list: unselected, view: viewKey });
+  const [selection, setSelection] = useState<InboxSelection>({
+    key: null,
+    arrival: chosen,
+    list: unselected,
+    view: viewKey,
+  });
   const selectedKey = selection.key;
   if (selection.view !== viewKey) {
     setSelection({ ...selection, list: unselected, view: viewKey });
   }
   const listSelection = selection.view === viewKey ? selection.list : unselected;
   const setSelectedKey = useCallback(
-    (key: string | null) =>
-      setSelection({ key, arrival: chosen, list: collapsed(key), view: viewKey }),
+    (key: string | null) => setSelection(selectOnly(key, viewKey)),
     [viewKey],
   );
   const [handledAlert, setHandledAlert] = useState<string>();
@@ -714,11 +713,7 @@ function Inbox({
         leaveReminders();
       }
     }
-    setSelection((previous) =>
-      previous === snapshot
-        ? { key: landing, arrival: chosen, list: collapsed(landing), view: viewKey }
-        : previous,
-    );
+    setSelection((previous) => landIfCurrent(previous, snapshot, landing));
     return true;
   }
 
@@ -737,8 +732,7 @@ function Inbox({
     change: Change,
     summary: string,
   ): Promise<boolean> {
-    const index = entries.findIndex((candidate) => candidate.key === entry.key);
-    const neighbor = entries[index + 1] ?? entries[index - 1];
+    const neighbor = landingAfterRemoval(entryKeys, [entry.key]);
     const snapshot = selection;
     const outcome = await sendThreadChange({
       accountId: entry.accountId,
@@ -763,7 +757,7 @@ function Inbox({
       return true;
     }
     const removed = outcome.kind === "recorded" && leavesView(change);
-    const landing = removed ? neighbor?.key : undefined;
+    const landing = removed ? neighbor : undefined;
     if (removed) {
       setOpenedEntry((opened) => (opened?.key === entry.key ? null : opened));
       if (unified === "reminders" && landing === undefined) {
@@ -771,13 +765,10 @@ function Inbox({
       }
     }
     setSelection((previous) => {
-      if (previous !== snapshot) {
-        return previous;
-      }
       if (landing !== undefined) {
-        return { key: landing, arrival: chosen, list: collapsed(landing), view: viewKey };
+        return landIfCurrent(previous, snapshot, landing);
       }
-      return isSelecting(previous.list)
+      return previous === snapshot && isSelecting(previous.list)
         ? { ...previous, key: entry.key, list: collapsed(entry.key) }
         : previous;
     });
@@ -793,8 +784,8 @@ function Inbox({
       return false;
     }
     setActionError("");
-    const index = entries.findIndex((entry) => entry.key === subject.key);
-    const neighbor = entries[index + 1] ?? entries[index - 1];
+    const neighbor = landingAfterRemoval(entryKeys, [subject.key]);
+    const snapshot = selection;
     try {
       const undo = await clearReminder(queryClient, subject.accountId, subject.message.threadId);
       setLastChange({
@@ -813,8 +804,8 @@ function Inbox({
       return false;
     }
     if (unified === "reminders") {
-      if (neighbor) {
-        setSelectedKey(neighbor.key);
+      if (neighbor !== undefined) {
+        setSelection((previous) => landIfCurrent(previous, snapshot, neighbor));
       } else {
         leaveReminders();
       }
@@ -838,8 +829,8 @@ function Inbox({
       return false;
     }
     setActionError("");
-    const index = entries.findIndex((entry) => entry.key === subject.key);
-    const neighbor = entries[index + 1] ?? entries[index - 1];
+    const neighbor = landingAfterRemoval(entryKeys, [subject.key]);
+    const snapshot = selection;
     try {
       const undo = await setReminder(queryClient, subject.accountId, subject.message.threadId, at);
       setLastChange({
@@ -867,9 +858,9 @@ function Inbox({
         folder !== undefined && mailboxId === undefined,
       ) === "inbox";
     if (inInbox && unified !== "reminders") {
-      setOpenedEntry(null);
-      if (neighbor) {
-        setSelectedKey(neighbor.key);
+      setOpenedEntry((opened) => (opened?.key === subject.key ? null : opened));
+      if (neighbor !== undefined) {
+        setSelection((previous) => landIfCurrent(previous, snapshot, neighbor));
       }
     }
     return true;
