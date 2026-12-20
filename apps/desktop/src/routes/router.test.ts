@@ -178,6 +178,49 @@ test("inbox loader validates URL state and uses the first Rust account by defaul
   ]);
 });
 
+test("a link to an account that is no longer connected opens a connected one", async () => {
+  const router = routerAt("/?account=9");
+  await router.load();
+
+  expect(router.state.matches.at(-1)?.loaderData).toMatchObject({ accountId: 1 });
+  expect(router.state.location.search.account).toBeUndefined();
+  expect(requests.map((request) => request.accountId)).toEqual([1]);
+});
+
+test("a mailbox or folder of a disconnected account is not looked up in another account", async () => {
+  for (const place of ["mailbox=7", "folder=Clients"]) {
+    const router = routerAt(`/?account=9&${place}`);
+    await router.load();
+
+    expect(router.state.matches.at(-1)?.loaderData).toMatchObject({ accountId: 1 });
+    expect(router.state.location.search).not.toHaveProperty("mailbox", 7);
+    expect(router.state.location.search).not.toHaveProperty("folder", "Clients");
+  }
+  expect(mailboxRequests).toEqual([]);
+});
+
+test("drafts and the outbox also drop an account that is no longer connected", async () => {
+  for (const path of ["/drafts", "/outbox"]) {
+    const router = routerAt(`${path}?account=9`);
+    await router.load();
+
+    expect(router.state.location.pathname).toBe(path);
+    expect(router.state.location.search.account).toBeUndefined();
+  }
+  expect(draftRequests).toEqual([{ accountId: 1 }]);
+});
+
+test("an account added since the list was cached is still opened", async () => {
+  noAccounts = true;
+  const router = routerAt("/");
+  await router.load();
+  noAccounts = false;
+  await router.navigate({ to: "/", search: { account: 2 } });
+
+  expect(router.state.location.search.account).toBe(2);
+  expect(requests.at(-1)?.accountId).toBe(2);
+});
+
 test("an inbox alert becomes a one-time selection request in the history entry", async () => {
   const router = routerAt("/");
   await router.load();
