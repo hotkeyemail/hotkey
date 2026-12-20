@@ -2,27 +2,19 @@ import { beforeEach, expect, mock, test } from "bun:test";
 
 type Handler = (command: string, args?: Record<string, unknown>) => Promise<unknown>;
 
-let calls: string[] = [];
-let requests: unknown[] = [];
 let handle: Handler = async () => null;
 const tauriCore = { ...(await import("@tauri-apps/api/core")) };
 mock.module("@tauri-apps/api/core", () => ({
   ...tauriCore,
-  invoke: (command: string, args?: Record<string, unknown>) => {
-    calls.push(command);
-    requests.push(args);
-    return handle(command, args);
-  },
+  invoke: (command: string, args?: Record<string, unknown>) => handle(command, args),
 }));
 const { createQueryClient } = await import("../query");
-const { NEWEST_PAGE, inboxQuery } = await import("../mail");
+const { conversationListQuery } = await import("../conversations");
 const {
   mailboxIdFromSearch,
   mailboxNavigation,
-  mailboxPageQuery,
   mailboxTitle,
   mailboxesQuery,
-  mailPageQuery,
   showsUnreadCount,
   viewTitle,
 } = await import("./index");
@@ -31,9 +23,7 @@ type Mailbox = Parameters<typeof mailboxTitle>[0];
 type NavigationPlace = ReturnType<typeof mailboxNavigation>["places"][number];
 
 beforeEach(() => {
-  calls = [];
-  requests = [];
-  handle = async () => ({ messages: [], total: 0 });
+  handle = async () => null;
 });
 
 const inbox: Mailbox = {
@@ -161,63 +151,17 @@ test("a mailbox ID from the URL must be a positive integer", () => {
   }
 });
 
-test("mailbox pages are cached per account, mailbox and position and ask Rust for that mailbox", async () => {
-  const queryClient = createQueryClient();
-  const older = { kind: "olderThan", cursor: "10.7" } as const;
-
-  await queryClient.ensureQueryData(mailboxPageQuery(1, 4, NEWEST_PAGE));
-  await queryClient.ensureQueryData(mailboxPageQuery(1, 5, NEWEST_PAGE));
-  await queryClient.ensureQueryData(mailboxPageQuery(2, 4, NEWEST_PAGE));
-  await queryClient.ensureQueryData(mailboxPageQuery(1, 4, older));
-  await queryClient.ensureQueryData(mailboxPageQuery(1, 4, NEWEST_PAGE));
-
-  expect(calls).toEqual(["mailbox_page", "mailbox_page", "mailbox_page", "mailbox_page"]);
-  expect(requests[0]).toEqual({
-    request: {
-      accountId: 1,
-      mailboxId: 4,
-      position: { kind: "newest" },
-      limit: 25,
-      unreadOnly: false,
-    },
-  });
-  expect(requests[3]).toEqual({
-    request: { accountId: 1, mailboxId: 4, position: older, limit: 25, unreadOnly: false },
-  });
-});
-
-test("the unread filter is part of the cache key and the request, so Rust filters and counts", async () => {
-  const queryClient = createQueryClient();
-
-  await queryClient.ensureQueryData(mailPageQuery(1, 4, NEWEST_PAGE, true));
-  await queryClient.ensureQueryData(mailPageQuery(1, 4, NEWEST_PAGE, false));
-  await queryClient.ensureQueryData(mailPageQuery(1, undefined, NEWEST_PAGE, true));
-
-  expect(calls).toEqual(["mailbox_page", "mailbox_page", "inbox"]);
-  expect(requests[0]).toMatchObject({ request: { mailboxId: 4, unreadOnly: true } });
-  expect(requests[1]).toMatchObject({ request: { mailboxId: 4, unreadOnly: false } });
-  expect(requests[2]).toMatchObject({ request: { accountId: 1, unreadOnly: true } });
-});
-
-test("without a chosen mailbox the page is the Inbox", () => {
-  expect(mailPageQuery(1, undefined, NEWEST_PAGE).queryKey).toEqual(
-    inboxQuery(1, NEWEST_PAGE).queryKey,
-  );
-  expect(mailPageQuery(1, 4, NEWEST_PAGE).queryKey).toEqual(
-    mailboxPageQuery(1, 4, NEWEST_PAGE).queryKey,
-  );
-});
-
 test("a missing mailbox is a typed failure with a safe message, not cached data", async () => {
   handle = async () => {
     throw { kind: "mailboxNotFound" };
   };
   const queryClient = createQueryClient();
+  const missing = conversationListQuery({ kind: "mailbox", accountId: 1, mailboxId: 99 }, false);
 
-  await expect(queryClient.fetchQuery(mailboxPageQuery(1, 99, NEWEST_PAGE))).rejects.toThrow(
+  await expect(queryClient.fetchInfiniteQuery(missing)).rejects.toThrow(
     "That mailbox no longer exists in this account.",
   );
-  expect(queryClient.getQueryData(mailboxPageQuery(1, 99, NEWEST_PAGE).queryKey)).toBeUndefined();
+  expect(queryClient.getQueryData(missing.queryKey)).toBeUndefined();
 });
 
 test("unread counts appear for mail waiting to be read, not for sent or stored mail", () => {

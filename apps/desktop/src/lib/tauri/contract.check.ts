@@ -1,11 +1,26 @@
 import { commands } from "./generated/bindings";
 export function verifyCommandContract() {
-  // @ts-expect-error Missing required accountId must be rejected.
-  commands.inbox({ position: { kind: "newest" }, limit: 25 });
-  // @ts-expect-error IDs cross IPC as numbers, never arbitrary strings.
-  commands.inbox({ accountId: "provider-specific-id", position: { kind: "newest" }, limit: 25 });
-  // @ts-expect-error Pages are found from a cursor Rust returned, not from an offset.
-  commands.inbox({ accountId: 1, offset: 25, limit: 25 });
+  commands.conversationPage({
+    // @ts-expect-error A mailbox list names its account.
+    scope: { kind: "mailbox", mailboxId: null },
+    position: { kind: "newest" },
+    limit: 25,
+    unreadOnly: false,
+  });
+  commands.conversationPage({
+    // @ts-expect-error IDs cross IPC as numbers, never arbitrary strings.
+    scope: { kind: "mailbox", accountId: "provider-specific-id", mailboxId: null },
+    position: { kind: "newest" },
+    limit: 25,
+    unreadOnly: false,
+  });
+  commands.conversationPage({
+    scope: { kind: "unifiedInbox" },
+    // @ts-expect-error Pages are found from a cursor Rust returned, not from an offset.
+    position: { kind: "offset", offset: 25 },
+    limit: 25,
+    unreadOnly: false,
+  });
   // @ts-expect-error Settings must cross IPC as a generated structured value.
   commands.saveShortcuts("{}");
   // @ts-expect-error A stored draft is sent by the opaque ID Rust returned, not a number.
@@ -36,8 +51,6 @@ export function verifyCommandContract() {
   commands.updateDraft({ accountId: 1, to: "", subject: "", body: "" });
   // @ts-expect-error Outgoing messages are named by the opaque ID Rust returned, not a number.
   commands.undoSend(1, 5);
-  // @ts-expect-error A mailbox page names its account and mailbox.
-  commands.mailboxPage({ position: { kind: "newest" }, limit: 25 });
   // @ts-expect-error Stars change through the organize command, not a session toggle.
   commands.toggleStar({ accountId: 1, messageId: 1 });
   // @ts-expect-error Replies come from the engine's draft with a typed mode.

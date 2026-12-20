@@ -2095,7 +2095,7 @@ dependencies = [
 
 [[package]]
 name = "hotkey-ai"
-version = "0.25.8"
+version = "0.25.9"
 dependencies = [
  "serde",
  "serde_json",
@@ -2104,7 +2104,7 @@ dependencies = [
 
 [[package]]
 name = "hotkey-ai-apple"
-version = "0.25.8"
+version = "0.25.9"
 dependencies = [
  "hotkey-ai",
  "serde",
@@ -2114,7 +2114,7 @@ dependencies = [
 
 [[package]]
 name = "hotkey-ai-openai-compat"
-version = "0.25.8"
+version = "0.25.9"
 dependencies = [
  "hotkey-ai",
  "serde",
@@ -2125,7 +2125,7 @@ dependencies = [
 
 [[package]]
 name = "hotkey-clipboard"
-version = "0.25.8"
+version = "0.25.9"
 dependencies = [
  "objc2",
  "objc2-app-kit",
@@ -2135,7 +2135,7 @@ dependencies = [
 
 [[package]]
 name = "hotkey-desktop"
-version = "0.25.8"
+version = "0.25.9"
 dependencies = [
  "base64 0.23.1",
  "hotkey-ai",
@@ -2163,7 +2163,7 @@ dependencies = [
 
 [[package]]
 name = "hotkey-dotfiles"
-version = "0.25.8"
+version = "0.25.9"
 dependencies = [
  "serde",
  "serde_json",
@@ -2173,7 +2173,7 @@ dependencies = [
 
 [[package]]
 name = "hotkey-engine"
-version = "0.25.8"
+version = "0.25.9"
 dependencies = [
  "ammonia",
  "flate2",
@@ -2189,7 +2189,7 @@ dependencies = [
 
 [[package]]
 name = "hotkey-glyphs"
-version = "0.25.8"
+version = "0.25.9"
 dependencies = [
  "hickory-resolver",
  "html5ever 0.40.1",
@@ -2215,7 +2215,7 @@ dependencies = [
 
 [[package]]
 name = "hotkey-gmail"
-version = "0.25.8"
+version = "0.25.9"
 dependencies = [
  "base64 0.23.1",
  "hotkey-engine",
@@ -2227,7 +2227,7 @@ dependencies = [
 
 [[package]]
 name = "hotkey-imap"
-version = "0.25.8"
+version = "0.25.9"
 dependencies = [
  "async-imap",
  "futures-util",
@@ -2238,7 +2238,7 @@ dependencies = [
 
 [[package]]
 name = "hotkey-mail"
-version = "0.25.8"
+version = "0.25.9"
 dependencies = [
  "base64 0.23.1",
  "getrandom 0.4.3",
@@ -2259,11 +2259,11 @@ dependencies = [
 
 [[package]]
 name = "hotkey-relay"
-version = "0.25.8"
+version = "0.25.9"
 
 [[package]]
 name = "hotkey-updater"
-version = "0.25.8"
+version = "0.25.9"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -2277,7 +2277,7 @@ dependencies = [
 
 [[package]]
 name = "hotkey-window-chrome"
-version = "0.25.8"
+version = "0.25.9"
 dependencies = [
  "objc2",
  "objc2-app-kit",

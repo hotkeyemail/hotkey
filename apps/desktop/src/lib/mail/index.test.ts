@@ -1,9 +1,8 @@
 import { beforeEach, expect, mock, test } from "bun:test";
-import { MutationObserver, QueryObserver } from "@tanstack/react-query";
+import { InfiniteQueryObserver, MutationObserver } from "@tanstack/react-query";
 
 type Handler = (command: string, args?: Record<string, unknown>) => Promise<unknown>;
 
-const OLDER_PAGE = { kind: "olderThan", cursor: "10.7" } as const;
 let calls: string[] = [];
 let handle: Handler = async () => null;
 const tauriCore = { ...(await import("@tauri-apps/api/core")) };
@@ -18,16 +17,26 @@ const { DesktopTransportError } = await import("../error");
 const { createQueryClient } = await import("../query");
 const {
   accountsQuery,
-  inboxQuery,
-  mailKeys,
   mailOutboxQuery,
-  messageQuery,
   observeAccountStatus,
-  NEWEST_PAGE,
   organizeMessageMutation,
   reloadMail,
   requestMessageBodyQuery,
 } = await import("./index");
+const { conversationListQuery } = await import("../conversations");
+
+const noConversations = {
+  conversations: [],
+  total: 0,
+  coverage: "complete",
+  older: null,
+  newer: null,
+};
+
+/** The list the Inbox screen shows for one mailbox, or the account's Inbox without one. */
+function mailList(accountId: number, mailboxId?: number) {
+  return conversationListQuery({ kind: "mailbox", accountId, mailboxId }, false);
+}
 
 beforeEach(() => {
   calls = [];
@@ -66,11 +75,11 @@ test("a typed Rust failure becomes a query error with a safe message, not cached
   };
   const queryClient = createQueryClient();
 
-  await expect(queryClient.fetchQuery(inboxQuery(1, NEWEST_PAGE))).rejects.toThrow(
+  await expect(queryClient.fetchInfiniteQuery(mailList(1))).rejects.toThrow(
     "The local mailbox is unavailable.",
   );
-  expect(queryClient.getQueryState(inboxQuery(1, NEWEST_PAGE).queryKey)?.status).toBe("error");
-  expect(queryClient.getQueryData(inboxQuery(1, NEWEST_PAGE).queryKey)).toBeUndefined();
+  expect(queryClient.getQueryState(mailList(1).queryKey)?.status).toBe("error");
+  expect(queryClient.getQueryData(mailList(1).queryKey)).toBeUndefined();
 });
 
 test("a transport rejection is reported as uncertain without exposing its diagnostics", async () => {
@@ -98,21 +107,6 @@ test("concurrent readers of one snapshot share a single IPC request", async () =
   expect(calls).toEqual(["accounts"]);
 });
 
-test("inbox pages are cached separately per account and position", async () => {
-  handle = async (_command, args) => ({ messages: [], total: 0, request: args?.request });
-  const queryClient = createQueryClient();
-
-  await queryClient.ensureQueryData(inboxQuery(1, NEWEST_PAGE));
-  await queryClient.ensureQueryData(inboxQuery(2, NEWEST_PAGE));
-  await queryClient.ensureQueryData(inboxQuery(1, OLDER_PAGE));
-  await queryClient.ensureQueryData(inboxQuery(1, NEWEST_PAGE));
-
-  expect(calls).toEqual(["inbox", "inbox", "inbox"]);
-  expect(queryClient.getQueryData(inboxQuery(2, NEWEST_PAGE).queryKey)).toMatchObject({
-    request: { accountId: 2, position: { kind: "newest" }, limit: 25 },
-  });
-});
-
 test("mail change snapshots are scoped to the account and cursor", async () => {
   const queryClient = createQueryClient();
   const requests: unknown[] = [];
@@ -133,7 +127,16 @@ test("mail change snapshots are scoped to the account and cursor", async () => {
   ]);
 });
 
-test("reload re-reads the page on screen, marks the account's other pages stale and retries a failed account list", async () => {
+/** Subscribes to account 1's Inbox, as the Inbox screen does, and clears recorded calls. */
+async function showInbox(queryClient: ReturnType<typeof createQueryClient>) {
+  const visibleList = new InfiniteQueryObserver(queryClient, mailList(1));
+  const unsubscribe = visibleList.subscribe(() => {});
+  await visibleList.refetch();
+  calls = [];
+  return unsubscribe;
+}
+
+test("reload re-reads the list on screen, marks the account's other lists stale and retries a failed account list", async () => {
   let accountsAvailable = false;
   handle = async (command) => {
     if (command === "accounts") {
@@ -142,52 +145,22 @@ test("reload re-reads the page on screen, marks the account's other pages stale 
       }
       return [];
     }
-    return { messages: [], total: 0 };
+    return noConversations;
   };
   const queryClient = createQueryClient();
   await queryClient.prefetchQuery(accountsQuery);
-  await queryClient.ensureQueryData(inboxQuery(1, OLDER_PAGE));
-  await queryClient.ensureQueryData(inboxQuery(2, NEWEST_PAGE));
-  // The page on screen is the one with a subscriber.
-  const visiblePage = new QueryObserver(queryClient, inboxQuery(1, NEWEST_PAGE));
-  const unsubscribe = visiblePage.subscribe(() => {});
-  await visiblePage.refetch();
-  calls = [];
+  await queryClient.ensureInfiniteQueryData(mailList(1, 5));
+  await queryClient.ensureInfiniteQueryData(mailList(2));
+  const unsubscribe = await showInbox(queryClient);
   accountsAvailable = true;
 
   await reloadMail(queryClient, 1);
   unsubscribe();
 
-  expect(calls.toSorted()).toEqual(["accounts", "inbox"]);
+  expect(calls.toSorted()).toEqual(["accounts", "conversation_page"]);
   expect(queryClient.getQueryData(accountsQuery.queryKey)).toEqual([]);
-  expect(queryClient.getQueryState(inboxQuery(1, OLDER_PAGE).queryKey)?.isInvalidated).toBe(true);
-  expect(queryClient.getQueryState(inboxQuery(2, NEWEST_PAGE).queryKey)?.isInvalidated).toBe(false);
-});
-
-test("the reader reads one message by ID and a native change refetches it", async () => {
-  handle = async (command) =>
-    command === "message" ? { id: 7, body: "Hello", bodyComplete: true } : null;
-  const queryClient = createQueryClient();
-
-  const message = await queryClient.fetchQuery(messageQuery(1, 7));
-  await queryClient.ensureQueryData(messageQuery(2, 7));
-  expect(message).toMatchObject({ id: 7, bodyComplete: true });
-  expect(calls).toEqual(["message", "message"]);
-
-  // It lives under the account's key, so one invalidation reaches it with the pages.
-  await queryClient.invalidateQueries({ queryKey: mailKeys.account(1) });
-  expect(queryClient.getQueryState(messageQuery(1, 7).queryKey)?.isInvalidated).toBe(true);
-  expect(queryClient.getQueryState(messageQuery(2, 7).queryKey)?.isInvalidated).toBe(false);
-});
-
-test("a failed message read is a safe error, not cached content", async () => {
-  handle = async () => {
-    throw { kind: "messageNotFound" };
-  };
-  const queryClient = createQueryClient();
-
-  await expect(queryClient.fetchQuery(messageQuery(1, 7))).rejects.toThrow();
-  expect(queryClient.getQueryData(messageQuery(1, 7).queryKey)).toBeUndefined();
+  expect(queryClient.getQueryState(mailList(1, 5).queryKey)?.isInvalidated).toBe(true);
+  expect(queryClient.getQueryState(mailList(2).queryKey)?.isInvalidated).toBe(false);
 });
 
 test("asking for a missing body sends only the account and message", async () => {
@@ -213,43 +186,34 @@ function archiveMessage(queryClient: ReturnType<typeof createQueryClient>) {
   });
 }
 
-/** Subscribes to account 1's first page, as the inbox screen does, and clears recorded calls. */
-async function showFirstPage(queryClient: ReturnType<typeof createQueryClient>) {
-  const visiblePage = new QueryObserver(queryClient, inboxQuery(1, NEWEST_PAGE));
-  const unsubscribe = visiblePage.subscribe(() => {});
-  await visiblePage.refetch();
-  calls = [];
-  return unsubscribe;
-}
-
-test("organizing returns Rust's undo and re-reads the account's page instead of predicting it", async () => {
+test("organizing returns Rust's undo and re-reads the account's list instead of predicting it", async () => {
   const undo = { accountId: 1, messageId: 7, change: { kind: "move", folder: "inbox" } };
   handle = async (command) =>
-    command === "organize_message" ? { kind: "recorded", undo } : { messages: [], total: 0 };
+    command === "organize_message" ? { kind: "recorded", undo } : noConversations;
   const queryClient = createQueryClient();
-  await queryClient.ensureQueryData(inboxQuery(2, NEWEST_PAGE));
-  const unsubscribe = await showFirstPage(queryClient);
+  await queryClient.ensureInfiniteQueryData(mailList(2));
+  const unsubscribe = await showInbox(queryClient);
 
   const outcome = await archiveMessage(queryClient);
   unsubscribe();
 
   expect(outcome).toEqual({ kind: "recorded", undo });
-  expect(calls).toEqual(["organize_message", "inbox"]);
-  expect(queryClient.getQueryState(inboxQuery(2, NEWEST_PAGE).queryKey)?.isInvalidated).toBe(false);
+  expect(calls).toEqual(["organize_message", "conversation_page"]);
+  expect(queryClient.getQueryState(mailList(2).queryKey)?.isInvalidated).toBe(false);
 });
 
-test("an organizing transport failure still re-reads the page, since Rust may have recorded it", async () => {
+test("an organizing transport failure still re-reads the list, since Rust may have recorded it", async () => {
   handle = async (command) => {
     if (command === "organize_message") {
       throw new Error("connection reset");
     }
-    return { messages: [], total: 0 };
+    return noConversations;
   };
   const queryClient = createQueryClient();
-  const unsubscribe = await showFirstPage(queryClient);
+  const unsubscribe = await showInbox(queryClient);
 
   await expect(archiveMessage(queryClient)).rejects.toBeInstanceOf(DesktopTransportError);
   unsubscribe();
 
-  expect(calls).toEqual(["organize_message", "inbox"]);
+  expect(calls).toEqual(["organize_message", "conversation_page"]);
 });

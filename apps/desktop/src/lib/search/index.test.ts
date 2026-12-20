@@ -49,7 +49,7 @@ test("only the boolean true switches the unread filter on", () => {
   }
 });
 
-test("a search asks Rust for that account's text and presents results as one unpaged list", async () => {
+test("a search asks Rust for that account's text and returns the matches with their coverage", async () => {
   handle = async () => ({
     messages: [{ id: 3 }, { id: 2 }],
     coverage: "history",
@@ -71,8 +71,6 @@ test("a search asks Rust for that account's text and presents results as one unp
   ]);
   expect(listing).toMatchObject({
     total: 2,
-    older: null,
-    newer: null,
     coverage: "history",
     search: { complete: false, moreAvailable: true, coverage: "history" },
   });

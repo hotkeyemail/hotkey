@@ -2,19 +2,13 @@ import { queryOptions } from "@tanstack/react-query";
 import type { UnifiedRole } from "../conversations";
 import { describeCommandError } from "../error";
 import { categoryTitles, type FolderCategory, folderTitle } from "../folders";
-import { INBOX_PAGE_SIZE, inboxQuery, mailKeys, pageCachePolicy } from "../mail";
-import {
-  commands,
-  type Mailbox_Serialize,
-  type MailboxRole,
-  type PagePosition,
-} from "../tauri/generated/bindings";
+import { mailKeys } from "../mail";
+import { commands, type Mailbox_Serialize, type MailboxRole } from "../tauri/generated/bindings";
 import { readCommand } from "../tauri/result";
 
 /**
  * Mailboxes are Gmail labels or IMAP folders. Rust lists them with their fixed roles;
- * this module caches those lists, reads pages of any mailbox, and decides how the
- * navigation presents them.
+ * this module caches those lists and decides how the navigation presents them.
  */
 
 export function mailboxesQuery(accountId: number) {
@@ -23,48 +17,6 @@ export function mailboxesQuery(accountId: number) {
     queryFn: () => readCommand(commands.mailboxes(accountId), describeCommandError),
     staleTime: 30_000,
   });
-}
-
-/** One page of any of the account's mailboxes, found from a cursor Rust returned. */
-export function mailboxPageQuery(
-  accountId: number,
-  mailboxId: number,
-  position: PagePosition,
-  unreadOnly = false,
-) {
-  return queryOptions({
-    queryKey: [
-      ...mailKeys.account(accountId),
-      "mailbox",
-      mailboxId,
-      { position, limit: INBOX_PAGE_SIZE, unreadOnly },
-    ],
-    queryFn: () =>
-      readCommand(
-        commands.mailboxPage({
-          accountId,
-          mailboxId,
-          position,
-          limit: INBOX_PAGE_SIZE,
-          unreadOnly,
-        }),
-        describeCommandError,
-      ),
-    ...pageCachePolicy,
-  });
-}
-
-/** The Inbox when no mailbox is chosen, otherwise that mailbox. */
-export function mailPageQuery(
-  accountId: number,
-  mailboxId: number | undefined,
-  position: PagePosition,
-  unreadOnly = false,
-) {
-  if (mailboxId === undefined) {
-    return inboxQuery(accountId, position, unreadOnly);
-  }
-  return mailboxPageQuery(accountId, mailboxId, position, unreadOnly);
 }
 
 /** Reads a mailbox ID from untrusted URL state. Rust still checks that it exists. */

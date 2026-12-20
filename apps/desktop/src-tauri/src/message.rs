@@ -1,9 +1,9 @@
-//! Transport for reading one message: its body and recipients, and asking for a body
-//! that has not downloaded yet.
+//! The transport form of one whole message, and asking for a body that has not
+//! downloaded yet.
 //!
-//! List rows (`commands::Message`) never carry the body; the reader asks for the
-//! open message here. Opening a message does not mark it read: the interface sends
-//! the ordinary `organize_message` read-state change.
+//! List rows (`commands::Message`) never carry the body; the reader gets it with the
+//! thread. Opening a message does not mark it read: the interface sends the ordinary
+//! `organize_message` read-state change.
 use std::sync::Arc;
 
 use hotkey_engine::{AccountId, Engine, MessageId};
@@ -31,7 +31,7 @@ pub struct MessageDetail {
     subject: String,
     /// Plain text. Empty while `body_complete` is false.
     body: String,
-    pub(crate) html: Option<String>,
+    html: Option<String>,
     body_complete: bool,
     /// Unix milliseconds, carried as a string to preserve the engine's integer.
     received_at: String,
@@ -40,8 +40,9 @@ pub struct MessageDetail {
     mailbox_ids: Vec<u32>,
 }
 
-impl From<hotkey_engine::Message> for MessageDetail {
-    fn from(message: hotkey_engine::Message) -> Self {
+impl MessageDetail {
+    /// `html` is the sanitized HTML of the same message, when it has any.
+    pub(crate) fn new(message: hotkey_engine::Message, html: Option<String>) -> Self {
         Self {
             id: message.id.0,
             sender: message.sender.into(),
@@ -49,7 +50,7 @@ impl From<hotkey_engine::Message> for MessageDetail {
             cc: message.cc.into_iter().map(EmailAddress::from).collect(),
             subject: message.subject,
             body: message.body,
-            html: None,
+            html,
             body_complete: message.body_complete,
             received_at: message.received_at.to_string(),
             unread: message.state.unread,
@@ -57,31 +58,6 @@ impl From<hotkey_engine::Message> for MessageDetail {
             mailbox_ids: message.mailboxes.iter().map(|mailbox| mailbox.0).collect(),
         }
     }
-}
-
-/// Reads one message from the account's local database. Never touches the network.
-#[tauri::command]
-#[specta::specta]
-pub async fn message(
-    request: MessageRequest,
-    mail: tauri::State<'_, Arc<MailRuntime>>,
-) -> Result<MessageDetail, CommandError> {
-    let engine = mail.engine();
-    read_message(engine, request).await
-}
-
-async fn read_message(
-    engine: &Engine,
-    request: MessageRequest,
-) -> Result<MessageDetail, CommandError> {
-    let message = engine
-        .message(AccountId(request.account_id), MessageId(request.message_id))
-        .await?;
-    let mut detail = MessageDetail::from(message);
-    detail.html = engine
-        .message_html(AccountId(request.account_id), MessageId(request.message_id))
-        .await?;
-    Ok(detail)
 }
 
 /// Asks for a message's missing body now. The download runs in the background;
@@ -92,7 +68,10 @@ pub async fn request_message_body(
     request: MessageRequest,
     mail: tauri::State<'_, Arc<MailRuntime>>,
 ) -> Result<(), CommandError> {
-    let engine = mail.engine();
+    request_body(mail.engine(), request).await
+}
+
+async fn request_body(engine: &Engine, request: MessageRequest) -> Result<(), CommandError> {
     engine
         .request_body(AccountId(request.account_id), MessageId(request.message_id))
         .await?;
@@ -104,31 +83,57 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn the_reader_reads_one_message_and_unknown_ones_fail_safely()
+    async fn the_reader_gets_the_whole_message_with_its_html()
     -> Result<(), Box<dyn std::error::Error>> {
-        let mail = crate::test_mail::engine_with_mail(&[(1, 3)]).await?;
-        let found = read_message(
-            &mail.engine,
-            MessageRequest {
-                account_id: 1,
-                message_id: 1,
-            },
-        )
-        .await
-        .map_err(|_| "the message")?;
-        assert_eq!(found.subject, "Subject 1");
-        assert_eq!(found.body, "Synthetic body");
-        assert!(found.body_complete);
+        let mail = crate::test_mail::engine_with_mail(&[(1, 1)]).await?;
+        let message = mail.engine.message(AccountId(1), MessageId(1)).await?;
 
-        let missing = read_message(
-            &mail.engine,
-            MessageRequest {
-                account_id: 1,
-                message_id: 999,
-            },
-        )
-        .await;
-        assert!(matches!(missing, Err(CommandError::MessageNotFound)));
+        let detail = MessageDetail::new(message, Some("<p>Synthetic</p>".into()));
+
+        assert_eq!(
+            serde_json::to_value(detail)?,
+            serde_json::json!({
+                "id": 1,
+                "sender": { "name": "Sender 1", "address": "sender1@example.test" },
+                "to": [],
+                "cc": [],
+                "subject": "Subject 1",
+                "body": "Synthetic body",
+                "html": "<p>Synthetic</p>",
+                "bodyComplete": true,
+                "receivedAt": "-1",
+                "unread": true,
+                "starred": false,
+                "mailboxIds": [1],
+            })
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn asking_for_a_body_names_a_message_that_exists()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mail = crate::test_mail::engine_with_mail(&[(1, 1)]).await?;
+        let ask = |account_id, message_id| {
+            request_body(
+                &mail.engine,
+                MessageRequest {
+                    account_id,
+                    message_id,
+                },
+            )
+        };
+
+        // A body that is already stored needs no download, and asking is no error.
+        assert!(ask(1, 1).await.is_ok());
+        assert!(matches!(
+            ask(1, 999).await,
+            Err(CommandError::MessageNotFound)
+        ));
+        assert!(matches!(
+            ask(99, 1).await,
+            Err(CommandError::UnknownAccount)
+        ));
         Ok(())
     }
 }
