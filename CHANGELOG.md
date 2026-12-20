@@ -6,6 +6,10 @@ Pending PR notes live in `.changes/` until the approved version bump. Declare br
 `bun run release:bump -- --breaking`; Conventional Commit subjects alone are not
 authoritative.
 
+## 0.25.3
+
+- Fixed links to a removed account opening mail that could not load.
+
 ## 0.25.2
 
 - Fixed Gmail downloads that could save the wrong attachment. Hotkey also repairs damaged attachment downloads when it can retrieve a clean copy.

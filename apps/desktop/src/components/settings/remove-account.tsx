@@ -22,7 +22,7 @@ type Props = {
   account: AccountStatus;
   action: AccountAction;
   /** Called when the dialog closes, whether or not the action ran. */
-  onClose: (completed: boolean) => void;
+  onClose: () => void;
 };
 
 /**
@@ -79,7 +79,7 @@ export function AccountActionDialog({ account, action, onClose }: Props) {
 
   function close() {
     if (!operation.isPending && !resolving) {
-      onClose(finished);
+      onClose();
     }
   }
 
