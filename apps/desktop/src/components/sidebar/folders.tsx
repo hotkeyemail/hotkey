@@ -32,6 +32,7 @@ import type {
   ExpandedFolder,
   MailboxUnreadCount,
 } from "../../lib/tauri/generated/bindings";
+import { isMergedList } from "../../lib/viewed-list";
 import { useAccountStatus } from "../accounts/hooks/use-account-status";
 import { folderTargetPage } from "../dialogs/helpers/folder-target-page";
 import type { FolderDestination } from "../preferences/context";
@@ -208,14 +209,17 @@ type FolderItemsProps = {
   folderAction: (action: FolderAction, destination: FolderDestination) => void;
 };
 
-/** Whether the list on screen is this folder's, by its mailbox or, without one, by its path. */
+/**
+ * Whether the list on screen is this folder's, by its mailbox or, without one, by its path.
+ * Two accounts can give their mailboxes the same ID, so the account always has to match.
+ */
 function isViewedFolder(node: FolderNode, accountId: number, list: ListScope | null): boolean {
-  if (node.mailbox) {
-    return list?.kind === "mailbox" && list.mailboxId === node.mailbox.id;
+  if (list === null || isMergedList(list) || list.accountId !== accountId) {
+    return false;
   }
-  return (
-    list?.kind === "folder" && list.accountId === accountId && list.path.toLowerCase() === node.key
-  );
+  return node.mailbox
+    ? list.kind === "mailbox" && list.mailboxId === node.mailbox.id
+    : list.kind === "folder" && list.path.toLowerCase() === node.key;
 }
 
 /** The folders above the one on screen, outermost first, for the account that holds it. */

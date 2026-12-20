@@ -44,9 +44,21 @@ export function viewedList(
     : { kind: "mailbox", accountId, mailboxId };
 }
 
+/** A list that takes conversations from every account, so it names none. */
+type MergedList = Exclude<ListScope, { accountId: number }>;
+
 /** Whether the list takes conversations from every account. */
-export function isMergedList(list: ListScope): boolean {
-  return list.kind !== "mailbox" && list.kind !== "folder";
+export function isMergedList(list: ListScope): list is MergedList {
+  switch (list.kind) {
+    case "unifiedInbox":
+    case "unifiedRole":
+    case "unifiedCategory":
+    case "reminders":
+      return true;
+    case "mailbox":
+    case "folder":
+      return false;
+  }
 }
 
 /** The role a list merges across accounts, if it merges one. */

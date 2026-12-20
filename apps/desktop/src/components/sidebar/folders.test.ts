@@ -14,6 +14,10 @@ test("a folder reveal stays unresolved until the selected mailbox has loaded", (
   expect(ancestorsOfView(tree, 1, receipts)?.map((node) => node.path)).toEqual(["Work"]);
 });
 
+test("a mailbox with the same ID in another account is another folder", () => {
+  expect(ancestorsOfView(tree, 2, receipts)).toBeNull();
+});
+
 test("revealing a selected parent never forces that parent itself open", () => {
   expect(ancestorsOfView(tree, 1, { ...receipts, mailboxId: 1 })).toEqual([]);
 });

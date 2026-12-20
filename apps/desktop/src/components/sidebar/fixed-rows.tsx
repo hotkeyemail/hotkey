@@ -81,6 +81,7 @@ export function SidebarFixedRows({ accounts, scope, view }: FixedRowsProps) {
               active =
                 mailbox !== undefined &&
                 view.list?.kind === "mailbox" &&
+                view.list.accountId === single?.id &&
                 view.list.mailboxId === mailbox.id;
               unread = unreadCountOf(singleCounts, mailbox?.id);
             }
