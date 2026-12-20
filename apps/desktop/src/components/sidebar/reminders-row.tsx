@@ -6,7 +6,7 @@ import { remindersQuery } from "../../lib/reminders";
 import type { SidebarView } from "./view-state";
 
 export function SidebarRemindersRow({ view }: { view: SidebarView }) {
-  const list = useQuery(remindersQuery).data;
+  const list = useQuery(remindersQuery(false)).data;
   const due = list?.due ?? 0;
   const viewing = view.list?.kind === "reminders";
   const shown = viewing || (list?.total ?? 0) > 0;

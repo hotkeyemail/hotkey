@@ -574,7 +574,8 @@ passes `now`, so the engine reads no clock.
 
 - **Hiding.** A conversation with a reminder is left out of the Inbox list and its count,
   including an inbox category. Other mailboxes and search still show it. The Reminded and Remind
-  Me lists come from `reminders`, soonest first, capped at 200, across readable accounts.
+  Me lists come from `reminders`, soonest first, capped at 200, across readable accounts. The
+  unread filter applies before the cap, and the list's total counts past it.
 - **Ending.** A database trigger removes the reminder when a message arrives in its thread at or
   after the time the reminder was set, so a reply returns the conversation to the Inbox
   whichever path inserted it. Recording a change that takes a message out of the Inbox

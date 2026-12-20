@@ -3,7 +3,10 @@
 //! A reminder belongs to one account's thread and lives in that account's database.
 //! The Inbox hides a reminded conversation; the reminder ends when the conversation
 //! leaves the Inbox, when a newer message arrives, or when it is cleared.
-use crate::conversations::{Conversation, conversation_of};
+use std::sync::Arc;
+
+use crate::conversations::{Conversation, ConversationPage, conversation_of};
+use crate::store::AccountStore;
 use crate::{AccountId, Engine, Error, ThreadId};
 
 const LIST_LIMIT: i64 = 200;
@@ -71,31 +74,43 @@ impl Engine {
         }
     }
 
-    /// Reminders of every readable account, soonest first. With `due_by`, only those
-    /// due at or before it.
+    /// The reminded conversations of every readable account, soonest first: a single page
+    /// of at most 200. `total` also counts the ones beyond it. With `unread_only`, the page
+    /// and its total cover only conversations with unread mail.
     ///
     /// An account whose storage did not open is left out, as in every unified list.
     ///
     /// # Errors
     /// Returns `SourceUnavailable` when an open account's database cannot be read.
-    pub async fn reminders(&self, due_by: Option<i64>) -> Result<Vec<Reminder>, Error> {
-        let mut reminders = Vec::new();
-        for (account, store) in self.readable_stores() {
-            for record in store.reminders(due_by, LIST_LIMIT).await? {
-                reminders.push(Reminder {
-                    due_at: record.due_at,
-                    conversation: conversation_of(account, record.conversation),
-                });
-            }
-        }
-        reminders.sort_by_key(|reminder| {
-            (
-                reminder.due_at,
-                reminder.conversation.account_id,
-                reminder.conversation.thread_id,
-            )
-        });
-        reminders.truncate(usize::try_from(LIST_LIMIT).unwrap_or(usize::MAX));
+    pub async fn reminder_page(&self, unread_only: bool) -> Result<ConversationPage, Error> {
+        let stores = self.readable_stores();
+        let (reminders, total) = soonest_reminders(&stores, None, unread_only).await?;
+        Ok(ConversationPage {
+            conversations: reminders
+                .into_iter()
+                .map(|reminder| reminder.conversation)
+                .collect(),
+            total,
+            older: None,
+            newer: None,
+        })
+    }
+
+    /// Reminders of every readable account, soonest first. With `due_by`, only those
+    /// due at or before it; with `unread_only`, only conversations with unread mail. The
+    /// list holds at most 200 of the matching reminders.
+    ///
+    /// An account whose storage did not open is left out, as in every unified list.
+    ///
+    /// # Errors
+    /// Returns `SourceUnavailable` when an open account's database cannot be read.
+    pub async fn reminders(
+        &self,
+        due_by: Option<i64>,
+        unread_only: bool,
+    ) -> Result<Vec<Reminder>, Error> {
+        let stores = self.readable_stores();
+        let (reminders, _) = soonest_reminders(&stores, due_by, unread_only).await?;
         Ok(reminders)
     }
 
@@ -125,10 +140,10 @@ impl Engine {
         for (_, store) in self.readable_stores() {
             counts.total = counts
                 .total
-                .saturating_add(store.reminder_count(None).await?);
+                .saturating_add(store.reminder_count(None, false).await?);
             counts.due = counts
                 .due
-                .saturating_add(store.reminder_count(Some(now)).await?);
+                .saturating_add(store.reminder_count(Some(now), false).await?);
         }
         Ok(counts)
     }
@@ -138,4 +153,32 @@ impl Engine {
 pub struct ReminderCounts {
     pub total: u32,
     pub due: u32,
+}
+
+/// The soonest matching reminders of these accounts, up to the list's limit, and how many
+/// match in all.
+async fn soonest_reminders(
+    stores: &[(AccountId, Arc<AccountStore>)],
+    due_by: Option<i64>,
+    unread_only: bool,
+) -> Result<(Vec<Reminder>, u32), Error> {
+    let mut reminders = Vec::new();
+    let mut total: u32 = 0;
+    for (account, store) in stores {
+        let slice = store.reminders(due_by, unread_only, LIST_LIMIT).await?;
+        total = total.saturating_add(slice.total);
+        reminders.extend(slice.records.into_iter().map(|record| Reminder {
+            due_at: record.due_at,
+            conversation: conversation_of(*account, record.conversation),
+        }));
+    }
+    reminders.sort_by_key(|reminder| {
+        (
+            reminder.due_at,
+            reminder.conversation.account_id,
+            reminder.conversation.thread_id,
+        )
+    });
+    reminders.truncate(usize::try_from(LIST_LIMIT).unwrap_or(usize::MAX));
+    Ok((reminders, total))
 }

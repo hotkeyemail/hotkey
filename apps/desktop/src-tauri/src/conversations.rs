@@ -308,21 +308,7 @@ async fn query_conversation_page(
             let scope = hotkey_engine::ConversationScope::UnifiedCategory((*category).into());
             engine.conversation_page(scope, page_request).await?
         }
-        ConversationScope::Reminders => {
-            let conversations: Vec<_> = engine
-                .reminders(None)
-                .await?
-                .into_iter()
-                .map(|reminder| reminder.conversation)
-                .filter(|conversation| !request.unread_only || conversation.unread_count > 0)
-                .collect();
-            hotkey_engine::ConversationPage {
-                total: u32::try_from(conversations.len()).unwrap_or(u32::MAX),
-                conversations,
-                older: None,
-                newer: None,
-            }
-        }
+        ConversationScope::Reminders => engine.reminder_page(request.unread_only).await?,
     };
     let coverage = scope_coverage(engine, &request.scope).await?;
     Ok(ConversationPage {
@@ -667,14 +653,9 @@ mod tests {
             .map_err(|_| "the reminders")?;
 
         assert_eq!(page.total, 2);
-        assert_eq!(
-            page.conversations[0].latest.thread_id,
-            sooner.latest.thread_id
-        );
-        assert_eq!(
-            page.conversations[1].latest.thread_id,
-            later.latest.thread_id
-        );
+        let row = |listed: &Conversation| (listed.account_id, listed.latest.thread_id);
+        assert_eq!(row(&page.conversations[0]), row(sooner));
+        assert_eq!(row(&page.conversations[1]), row(later));
         assert!(page.older.is_none());
         Ok(())
     }

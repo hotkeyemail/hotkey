@@ -6,6 +6,10 @@ Pending PR notes live in `.changes/` until the approved version bump. Declare br
 `bun run release:bump -- --breaking`; Conventional Commit subjects alone are not
 authoritative.
 
+## 0.25.8
+
+- Fixed the Remind Me count stopping at 200, and unread conversations past the first 200 not showing in its unread filter.
+
 ## 0.25.4
 
 - Fixed Drafts and the viewed account in settings opening the first account instead of the one shown in the sidebar.

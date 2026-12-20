@@ -294,7 +294,7 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
     !unreadOnly &&
     (list.kind === "unifiedInbox" || (list.kind === "mailbox" && list.mailboxId === undefined));
   const reminders = useQuery({
-    ...remindersQuery,
+    ...remindersQuery(unreadOnly),
     enabled: inReminders || showsReminded,
   });
   const remindedEntries = useMemo(() => {
