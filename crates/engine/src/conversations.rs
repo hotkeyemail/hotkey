@@ -11,8 +11,8 @@ use crate::store::{
     AccountStore, ConversationRecord, ConversationWalk, ListedMailbox, MailboxUnread,
 };
 use crate::{
-    AccountId, Category, Engine, Error, MailboxId, MailboxKind, MessageSummary, PageCursor,
-    PagePosition, PageRequest, Role, SyncCoverage, ThreadId,
+    AccountId, Category, Engine, Error, Mailbox, MailboxId, MailboxKind, MessageSummary,
+    PageCursor, PagePosition, PageRequest, Role, SyncCoverage, ThreadId,
 };
 
 /// A thread as a list row shows it. Message content: no `Debug`.
@@ -54,7 +54,7 @@ pub struct ConversationPage {
 
 /// What a conversation list covers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ConversationScope {
+pub enum ConversationScope<'a> {
     /// One account's mailbox; the Inbox when `mailbox` is `None`. A label also lists
     /// the labels nested under it (`a` lists `a/b`), and an inbox category lists only
     /// the Inbox mail that carries it.
@@ -62,12 +62,19 @@ pub enum ConversationScope {
         account: AccountId,
         mailbox: Option<MailboxId>,
     },
+    /// One account's label by path, such as `Clients` for a folder that exists only
+    /// because `Clients/Acme` does: everything in the label and in the labels below it.
+    Folder { account: AccountId, path: &'a str },
     /// One inbox category from every readable account that has it, merged.
     UnifiedCategory(Category),
     /// The Inbox of every account that can be read, merged.
     UnifiedInbox,
     /// The same role from every readable account, omitting accounts without it.
     UnifiedRole(Role),
+    /// The reminded conversations of every readable account, soonest due first. The list
+    /// is a single page of at most 200 rows, whatever page is asked for; its total counts
+    /// every one.
+    Reminders,
 }
 
 /// How many conversations of one mailbox have unread mail.
@@ -85,99 +92,41 @@ struct Source {
 }
 
 impl Engine {
-    /// One page of conversations, newest first.
+    /// One page of conversations, newest first unless the scope says otherwise.
     ///
     /// An account whose mail cannot be opened, or that cannot read mail, is left
     /// out of a unified page; a single-account page reports why instead.
     ///
     /// # Errors
-    /// Returns `UnknownAccount`, `ReadUnavailable`, `MailboxNotFound`,
-    /// `InvalidPage` for a cursor from another account on a single-account list, or
-    /// `SourceUnavailable`.
+    /// Returns `UnknownAccount`, `ReadUnavailable`, `MailboxNotFound` when the mailbox
+    /// does not exist or no label has the path or sits below it, `InvalidPage` for a
+    /// cursor from another account on a single-account list, or `SourceUnavailable`.
     pub async fn conversation_page(
         &self,
-        scope: ConversationScope,
+        scope: ConversationScope<'_>,
         request: PageRequest,
     ) -> Result<ConversationPage, Error> {
         let sources = match scope {
             ConversationScope::Mailbox { account, mailbox } => {
-                if request
-                    .cursor_account()
-                    .is_some_and(|cursor| cursor != account)
-                {
-                    return Err(Error::InvalidPage);
-                }
                 let listed = mailbox.map_or(ListedMailbox::Inbox, ListedMailbox::Specific);
-                vec![Source {
-                    account,
-                    store: self.readable(account)?,
-                    listed,
-                }]
+                vec![self.only_source(account, listed, request)?]
             }
-            ConversationScope::UnifiedCategory(category) => {
-                let mut sources = self.readable_inboxes();
-                let mut selected = Vec::new();
-                for mut source in sources.drain(..) {
-                    let Ok(mailboxes) = source.store.mailboxes().await else {
-                        continue;
-                    };
-                    if let Some(mailbox) = mailboxes
-                        .iter()
-                        .find(|mailbox| mailbox.kind == MailboxKind::Category(category))
-                    {
-                        source.listed = ListedMailbox::Specific(mailbox.id);
-                        selected.push(source);
-                    }
-                }
-                selected
+            ConversationScope::Folder { account, path } => {
+                vec![self.only_source(account, ListedMailbox::Folder(path.to_owned()), request)?]
             }
             ConversationScope::UnifiedInbox => self.readable_inboxes(),
+            ConversationScope::UnifiedCategory(category) => {
+                let kind = MailboxKind::Category(category);
+                self.sources_with(|mailbox| mailbox.kind == kind).await
+            }
             ConversationScope::UnifiedRole(role) => {
-                let mut sources = self.readable_inboxes();
-                let mut selected = Vec::new();
-                for mut source in sources.drain(..) {
-                    // An account that cannot read its mailboxes is left out of the page,
-                    // like one that cannot read mail at all.
-                    let Ok(mailboxes) = source.store.mailboxes().await else {
-                        continue;
-                    };
-                    if let Some(mailbox) =
-                        mailboxes.iter().find(|mailbox| mailbox.role == Some(role))
-                    {
-                        source.listed = ListedMailbox::Specific(mailbox.id);
-                        selected.push(source);
-                    }
-                }
-                selected
+                self.sources_with(|mailbox| mailbox.role == Some(role))
+                    .await
+            }
+            ConversationScope::Reminders => {
+                return self.reminder_page(request.is_unread_only()).await;
             }
         };
-        assemble_page(&sources, request).await
-    }
-
-    /// One page of one account's label by path, such as `Clients` for a folder that
-    /// exists only because `Clients/Acme` does: everything in the label and in the
-    /// labels below it, newest first.
-    ///
-    /// # Errors
-    /// Returns `UnknownAccount`, `ReadUnavailable`, `MailboxNotFound` when no label
-    /// has that path or sits below it, `InvalidPage` or `SourceUnavailable`.
-    pub async fn folder_conversation_page(
-        &self,
-        account: AccountId,
-        path: &str,
-        request: PageRequest,
-    ) -> Result<ConversationPage, Error> {
-        if request
-            .cursor_account()
-            .is_some_and(|cursor| cursor != account)
-        {
-            return Err(Error::InvalidPage);
-        }
-        let sources = vec![Source {
-            account,
-            store: self.readable(account)?,
-            listed: ListedMailbox::Folder(path.to_owned()),
-        }];
         assemble_page(&sources, request).await
     }
 
@@ -214,6 +163,44 @@ impl Engine {
                 },
             )
             .collect())
+    }
+
+    /// The source of a list that covers one account. A cursor from another account is
+    /// refused before the account is looked up.
+    fn only_source(
+        &self,
+        account: AccountId,
+        listed: ListedMailbox,
+        request: PageRequest,
+    ) -> Result<Source, Error> {
+        if request
+            .cursor_account()
+            .is_some_and(|cursor| cursor != account)
+        {
+            return Err(Error::InvalidPage);
+        }
+        Ok(Source {
+            account,
+            store: self.readable(account)?,
+            listed,
+        })
+    }
+
+    /// Every readable account's first mailbox that `is_listed` accepts. An account
+    /// without one is left out, and so is one that cannot read its mailboxes, like one
+    /// that cannot read mail at all.
+    async fn sources_with(&self, is_listed: impl Fn(&Mailbox) -> bool) -> Vec<Source> {
+        let mut selected = Vec::new();
+        for mut source in self.readable_inboxes() {
+            let Ok(mailboxes) = source.store.mailboxes().await else {
+                continue;
+            };
+            if let Some(mailbox) = mailboxes.iter().find(|mailbox| is_listed(mailbox)) {
+                source.listed = ListedMailbox::Specific(mailbox.id);
+                selected.push(source);
+            }
+        }
+        selected
     }
 
     fn readable_inboxes(&self) -> Vec<Source> {

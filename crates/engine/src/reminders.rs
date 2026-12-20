@@ -82,7 +82,7 @@ impl Engine {
     ///
     /// # Errors
     /// Returns `SourceUnavailable` when an open account's database cannot be read.
-    pub async fn reminder_page(&self, unread_only: bool) -> Result<ConversationPage, Error> {
+    pub(crate) async fn reminder_page(&self, unread_only: bool) -> Result<ConversationPage, Error> {
         let stores = self.readable_stores();
         let (reminders, total) = soonest_reminders(&stores, None, unread_only).await?;
         let coverage = least_coverage(stores.iter().map(|(_, store)| store)).await?;

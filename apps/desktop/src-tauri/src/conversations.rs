@@ -281,37 +281,9 @@ async fn query_conversation_page(
 ) -> Result<ConversationPage, CommandError> {
     let position = decode_position(request.position)?;
     let page_request = PageRequest::new(position, request.limit)?.unread_only(request.unread_only);
-    let page = match &request.scope {
-        ConversationScope::Folder { account_id, path } => {
-            engine
-                .folder_conversation_page(AccountId(*account_id), path, page_request)
-                .await?
-        }
-        ConversationScope::Mailbox {
-            account_id,
-            mailbox_id,
-        } => {
-            let scope = hotkey_engine::ConversationScope::Mailbox {
-                account: AccountId(*account_id),
-                mailbox: mailbox_id.map(MailboxId),
-            };
-            engine.conversation_page(scope, page_request).await?
-        }
-        ConversationScope::UnifiedInbox => {
-            engine
-                .conversation_page(hotkey_engine::ConversationScope::UnifiedInbox, page_request)
-                .await?
-        }
-        ConversationScope::UnifiedRole { role } => {
-            let scope = hotkey_engine::ConversationScope::UnifiedRole((*role).into());
-            engine.conversation_page(scope, page_request).await?
-        }
-        ConversationScope::UnifiedCategory { category } => {
-            let scope = hotkey_engine::ConversationScope::UnifiedCategory((*category).into());
-            engine.conversation_page(scope, page_request).await?
-        }
-        ConversationScope::Reminders => engine.reminder_page(request.unread_only).await?,
-    };
+    let page = engine
+        .conversation_page((&request.scope).into(), page_request)
+        .await?;
     Ok(ConversationPage {
         total: page.total,
         coverage: page.coverage.into(),
@@ -323,6 +295,30 @@ async fn query_conversation_page(
             .map(Conversation::from)
             .collect(),
     })
+}
+
+impl<'a> From<&'a ConversationScope> for hotkey_engine::ConversationScope<'a> {
+    fn from(scope: &'a ConversationScope) -> Self {
+        match scope {
+            ConversationScope::Mailbox {
+                account_id,
+                mailbox_id,
+            } => Self::Mailbox {
+                account: AccountId(*account_id),
+                mailbox: mailbox_id.map(MailboxId),
+            },
+            ConversationScope::Folder { account_id, path } => Self::Folder {
+                account: AccountId(*account_id),
+                path,
+            },
+            ConversationScope::UnifiedInbox => Self::UnifiedInbox,
+            ConversationScope::UnifiedCategory { category } => {
+                Self::UnifiedCategory((*category).into())
+            }
+            ConversationScope::UnifiedRole { role } => Self::UnifiedRole((*role).into()),
+            ConversationScope::Reminders => Self::Reminders,
+        }
+    }
 }
 
 impl From<hotkey_engine::Conversation> for Conversation {
