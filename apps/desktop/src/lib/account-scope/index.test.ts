@@ -1,5 +1,14 @@
 import { describe, expect, it } from "bun:test";
-import { type AccountChoices, resolveScope, resolveViewedAccount, showsMergedInbox } from "./index";
+import { accountStatusQuery, accountsQuery } from "../mail";
+import { preferencesQuery } from "../preferences";
+import { createQueryClient } from "../query";
+import {
+  type AccountChoices,
+  loadViewedAccount,
+  resolveScope,
+  resolveViewedAccount,
+  showsMergedInbox,
+} from "./index";
 
 describe("resolveScope", () => {
   it("lists every account until one is chosen", () => {
@@ -45,6 +54,28 @@ describe("resolveViewedAccount", () => {
   it("keeps the sidebar's scope when the address names another account", () => {
     expect(resolveViewedAccount({ accountIds: [1, 2], ...none, named: 1 }).scope).toEqual({
       kind: "all",
+    });
+  });
+});
+
+describe("loadViewedAccount", () => {
+  it("falls back to the first account in the order the sidebar shows them", async () => {
+    const queryClient = createQueryClient();
+    const account = (id: number) => ({
+      id,
+      email: `account-${id}@example.com`,
+      appearance: { name: `Account ${id}`, color: null, icon: null },
+    });
+    queryClient.setQueryData<unknown>(accountsQuery.queryKey, [account(1), account(2)]);
+    queryClient.setQueryData<unknown>(accountStatusQuery.queryKey, {
+      accounts: [account(2), account(1)],
+    });
+    queryClient.setQueryData<unknown>(preferencesQuery.queryKey, {
+      values: { lastViewedAccountId: null },
+    });
+    expect(await loadViewedAccount(queryClient, undefined)).toEqual({
+      scope: { kind: "all" },
+      accountId: 2,
     });
   });
 });

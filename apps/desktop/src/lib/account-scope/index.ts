@@ -1,5 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { orderedAccounts } from "../account-profile/order";
+import { orderedAccounts } from "../account-profile";
 import { accountStatusQuery, accountsQuery } from "../mail";
 import { preferencesQuery } from "../preferences";
 import { commands } from "../tauri/generated/bindings";
