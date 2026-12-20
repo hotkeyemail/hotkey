@@ -27,19 +27,15 @@ import {
   listEntryOf,
   listingFromSearch,
   listingFromUnifiedSearch,
-  type OrganizedThreads,
   threadKey,
 } from "../../lib/conversations";
-import { describeCommandError, describeError } from "../../lib/error";
+import { describeError } from "../../lib/error";
 import { starColorOf, starColors } from "../../lib/folders";
 import { analyzeThreadQuery, openIntentLink, threadIntentQuery } from "../../lib/intelligence";
 import { modelRows } from "../../lib/intelligence/boost";
 import {
   allHave,
-  collapsed,
   isSelecting,
-  keysKeptUnread,
-  landingAfterRemoval,
   selectedKeys as selectedKeysOf,
   unselected,
 } from "../../lib/list-selection";
@@ -49,7 +45,6 @@ import {
   announceUndone,
   beginLastChangeUndo,
   hasPendingUndo,
-  organizeIcon,
   settleUndo,
 } from "../../lib/organize-undo";
 import { chosen, neighbourhood, readerTarget } from "../../lib/reader-swap";
@@ -70,12 +65,7 @@ import {
   meetingSuggestions,
   threadSignalsQuery,
 } from "../../lib/signals";
-import type {
-  Change,
-  Mailbox_Serialize,
-  OrganizeThreadOutcome,
-  ReplyMode,
-} from "../../lib/tauri/generated/bindings";
+import type { Change, Mailbox_Serialize, ReplyMode } from "../../lib/tauri/generated/bindings";
 import { appToasts } from "../../lib/toasts";
 import { threadUnsubscribeQuery, unsubscribe, unsubscribeSuggestion } from "../../lib/unsubscribe";
 import { isMergedList, listTitle, moveSource } from "../../lib/viewed-list";
@@ -95,7 +85,13 @@ import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 import { ResizeHandle } from "../shell/resize-handle";
 import { useShortcutActions } from "../shortcuts/hooks/use-shortcut-actions";
 import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
-import { type InboxSelection, landIfCurrent, selectOnly } from "./helpers/landing";
+import {
+  type ConversationAction,
+  type InboxPorts,
+  type InboxSnapshot,
+  runConversationAction,
+} from "./helpers/conversation-actions";
+import { type InboxSelection, selectOnly } from "./helpers/landing";
 import { senderSearchSuggestion } from "./helpers/sender-search";
 import { useAttachmentActions } from "./hooks/use-attachment-actions";
 import { useConversationList } from "./hooks/use-conversation-list";
@@ -540,194 +536,38 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
     }
   }
 
-  async function sendThreadChange(
-    request: Parameters<typeof organizeThread.mutateAsync>[0],
-  ): Promise<OrganizeThreadOutcome | null> {
-    setActionError("");
-    try {
-      return await organizeThread.mutateAsync(request);
-    } catch (error) {
-      setActionError(describeError(error));
-      return null;
-    }
-  }
-
-  function leavesView(change: Change): boolean {
-    const source = moveSource(list, mailboxes);
-    if (unreadOnly && change.kind === "setUnread" && !change.unread) {
-      return true;
-    }
-    return (
-      source !== undefined &&
-      ((change.kind === "move" && change.folder !== source) || change.kind === "moveToMailbox")
-    );
-  }
-
-  async function organizeSelection(change: Change, summary: string): Promise<boolean> {
-    const snapshot = selection;
-    setActionError("");
-    let outcome: OrganizedThreads;
-    try {
-      outcome = await organizeThreads.mutateAsync({
-        threads: targets.map((entry) => ({
-          accountId: entry.accountId,
-          threadId: entry.message.threadId,
-        })),
-        change,
-      });
-    } catch (error) {
-      setActionError(describeError(error));
-      return false;
-    }
-    const uncertain = outcome.interrupted?.uncertain ?? [];
-    const unsent = outcome.interrupted?.unsent ?? [];
-    const [firstFailure] = outcome.failed;
-    const problems: string[] = [];
-    if (outcome.interrupted) {
-      const clauses = [];
-      if (uncertain.length > 0) {
-        clauses.push(`${uncertain.length} may not have changed because their request failed`);
-      }
-      if (unsent.length > 0) {
-        clauses.push(`${unsent.length} were not changed`);
-      }
-      problems.push(
-        `Of ${targets.length} conversations, ${clauses.join(" and ")}. ${describeError(outcome.interrupted.error)}`,
-      );
-    }
-    if (firstFailure) {
-      problems.push(
-        `${outcome.failed.length} conversations could not be changed. ${describeCommandError(firstFailure.error)}`,
-      );
-    }
-    if (problems.length > 0) {
-      setActionError(problems.join(" "));
-    }
-    const cursorKey = selected?.key ?? null;
-    if (outcome.undo.length > 0) {
-      setLastChange({
-        summary: `${summary} (${targets.length - outcome.failed.length - uncertain.length - unsent.length} conversations)`,
-        icon: organizeIcon(change),
-        undo: outcome.undo,
-        threadKey: cursorKey ?? targets[0].key,
-      });
-    }
-    const failedKeys = new Set(
-      [...outcome.failed, ...uncertain, ...unsent].map((thread) =>
-        threadKey(thread.accountId, thread.threadId),
-      ),
-    );
-    const applied = chosenKeys.filter((key) => !failedKeys.has(key));
-    for (const key of keysKeptUnread(change, applied)) {
-      keepUnread(key);
-    }
-    const removed = leavesView(change) ? applied : [];
-    const landing =
-      removed.length > 0 ? (landingAfterRemoval(entryKeys, removed) ?? null) : cursorKey;
-    if (removed.length > 0) {
-      setOpenedEntry(null);
-      if (inReminders && landing === null) {
-        leaveReminders();
-      }
-    }
-    setSelection((previous) => landIfCurrent(previous, snapshot, landing));
-    return true;
-  }
+  const snapshot: InboxSnapshot = {
+    order: entryKeys,
+    cursor: selected?.key ?? null,
+    selection,
+    inReminders,
+    unreadOnly,
+    moveSource: moveSource(list, mailboxes),
+  };
+  const ports: InboxPorts = {
+    organizeThread: organizeThread.mutateAsync,
+    organizeThreads: organizeThreads.mutateAsync,
+    setReminder: ({ accountId, threadId }, at) => setReminder(queryClient, accountId, threadId, at),
+    clearReminder: ({ accountId, threadId }) => clearReminder(queryClient, accountId, threadId),
+    report: setActionError,
+    record: setLastChange,
+    keepUnread,
+    releaseOpened: (key) =>
+      setOpenedEntry((opened) => (key === undefined || opened?.key === key ? null : opened)),
+    select: setSelection,
+    leaveReminders: () => void navigate({ to: "/", search: {}, replace: true }),
+  };
+  const run = (action: ConversationAction) => runConversationAction(ports, snapshot, action);
 
   async function organizeSelected(change: Change, summary: string): Promise<boolean> {
-    if (multiple) {
-      return organizeSelection(change, summary);
-    }
     if (!subject) {
       return false;
     }
-    return organizeEntry(subject, change, summary);
-  }
-
-  async function organizeEntry(
-    entry: ListEntry,
-    change: Change,
-    summary: string,
-  ): Promise<boolean> {
-    const neighbor = landingAfterRemoval(entryKeys, [entry.key]);
-    const snapshot = selection;
-    const outcome = await sendThreadChange({
-      accountId: entry.accountId,
-      threadId: entry.message.threadId,
-      change,
-    });
-    if (outcome === null) {
-      return false;
-    }
-    for (const key of keysKeptUnread(change, [entry.key])) {
-      keepUnread(key);
-    }
-    if (outcome.kind === "recorded") {
-      setLastChange({
-        summary,
-        icon: organizeIcon(change),
-        undo: outcome.undo,
-        threadKey: entry.key,
-      });
-    }
-    if (entry.key !== selected?.key) {
-      return true;
-    }
-    const removed = outcome.kind === "recorded" && leavesView(change);
-    const landing = removed ? neighbor : undefined;
-    if (removed) {
-      setOpenedEntry((opened) => (opened?.key === entry.key ? null : opened));
-      if (inReminders && landing === undefined) {
-        leaveReminders();
-      }
-    }
-    setSelection((previous) => {
-      if (landing !== undefined) {
-        return landIfCurrent(previous, snapshot, landing);
-      }
-      return previous === snapshot && isSelecting(previous.list)
-        ? { ...previous, key: entry.key, list: collapsed(entry.key) }
-        : previous;
-    });
-    return true;
-  }
-
-  function leaveReminders() {
-    void navigate({ to: "/", search: {}, replace: true });
+    return run({ kind: "organize", entries: multiple ? targets : [subject], change, summary });
   }
 
   async function clearSelectedReminder(): Promise<boolean> {
-    if (!subject) {
-      return false;
-    }
-    setActionError("");
-    const neighbor = landingAfterRemoval(entryKeys, [subject.key]);
-    const snapshot = selection;
-    try {
-      const undo = await clearReminder(queryClient, subject.accountId, subject.message.threadId);
-      setLastChange({
-        summary: "Reminder removed and conversation moved to the Inbox",
-        icon: "reminder",
-        undo: [],
-        reminder: {
-          accountId: subject.accountId,
-          threadId: subject.message.threadId,
-          previousDueAt: undo.previousDueAt ?? null,
-        },
-        threadKey: subject.key,
-      });
-    } catch (error) {
-      setActionError(describeError(error));
-      return false;
-    }
-    if (inReminders) {
-      if (neighbor !== undefined) {
-        setSelection((previous) => landIfCurrent(previous, snapshot, neighbor));
-      } else {
-        leaveReminders();
-      }
-    }
-    return true;
+    return subject ? run({ kind: "clearReminder", entry: subject }) : false;
   }
 
   function openEntry(key: string) {
@@ -742,36 +582,8 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
   }
 
   async function remindSelected(at: Date): Promise<boolean> {
-    if (!subject) {
-      return false;
-    }
-    setActionError("");
-    const neighbor = landingAfterRemoval(entryKeys, [subject.key]);
-    const snapshot = selection;
-    try {
-      const undo = await setReminder(queryClient, subject.accountId, subject.message.threadId, at);
-      setLastChange({
-        summary: `Reminder set for ${reminderTime.format(at)}`,
-        icon: "reminder",
-        undo: [],
-        reminder: {
-          accountId: subject.accountId,
-          threadId: subject.message.threadId,
-          previousDueAt: undo.previousDueAt ?? null,
-        },
-        threadKey: subject.key,
-      });
-    } catch (error) {
-      setActionError(describeError(error));
-      return false;
-    }
-    if (moveSource(list, mailboxes) === "inbox" && !inReminders) {
-      setOpenedEntry((opened) => (opened?.key === subject.key ? null : opened));
-      if (neighbor !== undefined) {
-        setSelection((previous) => landIfCurrent(previous, snapshot, neighbor));
-      }
-    }
-    return true;
+    const summary = `Reminder set for ${reminderTime.format(at)}`;
+    return subject ? run({ kind: "remind", entry: subject, at, summary }) : false;
   }
 
   async function undoLastChange() {
@@ -913,11 +725,7 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
           if (hasPendingUndo()) {
             return;
           }
-          if (useSelection) {
-            void organizeSelection(change, summary);
-          } else {
-            void organizeEntry(entry, change, summary);
-          }
+          void run({ kind: "organize", entries: menuTargets, change, summary });
         },
       };
     }
