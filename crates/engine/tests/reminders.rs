@@ -108,17 +108,17 @@ async fn setting_a_reminder_reports_the_previous_time_and_undoes_to_it() -> Test
     assert_eq!(first.previous_due_at, None);
     let moved = engine.set_reminder(ACCOUNT, threads[0], 9_000, NOW).await?;
     assert_eq!(moved.previous_due_at, Some(2_000));
-    assert_eq!(engine.reminders(None).await?[0].due_at, 9_000);
+    assert_eq!(engine.reminders(None, false).await?[0].due_at, 9_000);
 
     engine
         .restore_reminder(ACCOUNT, threads[0], moved, NOW)
         .await?;
-    assert_eq!(engine.reminders(None).await?[0].due_at, 2_000);
+    assert_eq!(engine.reminders(None, false).await?[0].due_at, 2_000);
 
     engine
         .restore_reminder(ACCOUNT, threads[0], first, NOW)
         .await?;
-    assert!(engine.reminders(None).await?.is_empty());
+    assert!(engine.reminders(None, false).await?.is_empty());
     assert_eq!(
         engine.clear_reminder(ACCOUNT, threads[0]).await?,
         ReminderChange {
@@ -136,19 +136,85 @@ async fn reminders_list_soonest_first_and_count_the_due_ones() -> TestResult {
     engine.set_reminder(ACCOUNT, threads[1], 500, NOW).await?;
     engine.set_reminder(ACCOUNT, threads[2], 900, NOW).await?;
 
-    let all = engine.reminders(None).await?;
+    let all = engine.reminders(None, false).await?;
     assert_eq!(
         all.iter()
             .map(|reminder| reminder.due_at)
             .collect::<Vec<_>>(),
         [500, 900, 3_000]
     );
-    let due = engine.reminders(Some(NOW)).await?;
+    let due = engine.reminders(Some(NOW), false).await?;
     assert_eq!(due.len(), 2);
     assert_eq!(due[0].conversation.latest.subject, "Subject second");
 
     let counts = engine.reminder_counts(NOW).await?;
     assert_eq!((counts.total, counts.due), (3, 2));
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_reminder_page_counts_and_filters_beyond_the_listed_rows() -> TestResult {
+    let Fixture { test, inbox, .. } = fixture().await?;
+    let engine = &test.engine;
+    let mail: Vec<NewMessage> = (0..201)
+        .map(|index| NewMessage {
+            unread: index == 200,
+            ..message(100 + index, &format!("bulk-{index}"), inbox)
+        })
+        .collect();
+    let ids = engine.add_messages(ACCOUNT, &mail).await?;
+    for (due_at, id) in (2_000..).zip(ids) {
+        let thread = engine.message(ACCOUNT, id).await?.thread_id;
+        engine.set_reminder(ACCOUNT, thread, due_at, NOW).await?;
+    }
+
+    let every = engine.reminder_page(false).await?;
+    assert_eq!((every.conversations.len(), every.total), (200, 201));
+
+    // The only unread conversation is the last one due, so it is not among the rows above.
+    let unread = engine.reminder_page(true).await?;
+    assert_eq!((unread.conversations.len(), unread.total), (1, 1));
+    assert_eq!(engine.reminders(None, true).await?[0].due_at, 2_200);
+    assert_eq!(unread.conversations[0].latest.subject, "Subject bulk-200");
+    Ok(())
+}
+
+#[tokio::test]
+async fn reminders_of_every_account_share_one_order_and_one_count() -> TestResult {
+    const OTHER_ACCOUNT: AccountId = AccountId(2);
+    let Fixture { test, threads, .. } = fixture().await?;
+    let engine = &test.engine;
+    engine
+        .open_account(OTHER_ACCOUNT, profile("Other", FULL_ACCESS))
+        .await?;
+    let inbox = engine
+        .add_mailboxes(OTHER_ACCOUNT, &label_mailboxes())
+        .await?[0];
+    let ids = engine
+        .add_messages(OTHER_ACCOUNT, &[message(40, "other", inbox)])
+        .await?;
+    let other = engine.message(OTHER_ACCOUNT, ids[0]).await?.thread_id;
+    engine.set_reminder(ACCOUNT, threads[0], 2_000, NOW).await?;
+    engine
+        .set_reminder(OTHER_ACCOUNT, other, 3_000, NOW)
+        .await?;
+    engine.set_reminder(ACCOUNT, threads[1], 4_000, NOW).await?;
+
+    let page = engine.reminder_page(false).await?;
+    let listed: Vec<_> = page
+        .conversations
+        .iter()
+        .map(|conversation| (conversation.account_id, conversation.thread_id))
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            (ACCOUNT, threads[0]),
+            (OTHER_ACCOUNT, other),
+            (ACCOUNT, threads[1])
+        ]
+    );
+    assert_eq!(page.total, 3);
     Ok(())
 }
 
@@ -177,12 +243,12 @@ async fn a_newer_message_ends_the_reminder_and_an_older_one_does_not() -> TestRe
     engine
         .add_messages(ACCOUNT, &[message(50, "first", inbox)])
         .await?;
-    assert_eq!(engine.reminders(None).await?.len(), 1);
+    assert_eq!(engine.reminders(None, false).await?.len(), 1);
 
     engine
         .add_messages(ACCOUNT, &[message(150, "first", inbox)])
         .await?;
-    assert!(engine.reminders(None).await?.is_empty());
+    assert!(engine.reminders(None, false).await?.is_empty());
     assert_eq!(inbox_subjects(engine).await?.len(), 3);
     Ok(())
 }
@@ -197,14 +263,14 @@ async fn leaving_the_inbox_ends_the_reminder() -> TestResult {
     let _ = engine
         .execute_thread(ACCOUNT, threads[0], Change::Move(Folder::Archive))
         .await?;
-    let remaining = engine.reminders(None).await?;
+    let remaining = engine.reminders(None, false).await?;
     assert_eq!(remaining.len(), 1);
     assert_eq!(remaining[0].conversation.thread_id, threads[1]);
 
     let _ = engine
         .execute_thread(ACCOUNT, threads[1], Change::SetUnread(false))
         .await?;
-    assert_eq!(engine.reminders(None).await?.len(), 1);
+    assert_eq!(engine.reminders(None, false).await?.len(), 1);
     Ok(())
 }
 
@@ -255,12 +321,12 @@ async fn archiving_one_inbox_message_keeps_the_reminder_while_another_remains() 
             change: Change::Move(Folder::Archive),
         })
         .await?;
-    assert_eq!(engine.reminders(None).await?.len(), 1);
+    assert_eq!(engine.reminders(None, false).await?.len(), 1);
 
     let _ = engine
         .execute_thread(ACCOUNT, threads[0], Change::Move(Folder::Archive))
         .await?;
-    assert!(engine.reminders(None).await?.is_empty());
+    assert!(engine.reminders(None, false).await?.is_empty());
     Ok(())
 }
 

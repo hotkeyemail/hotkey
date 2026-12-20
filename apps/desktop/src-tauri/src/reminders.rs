@@ -35,6 +35,12 @@ pub struct RestoreReminderRequest {
     previous_due_at: Option<String>,
 }
 
+#[derive(Deserialize, Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RemindersRequest {
+    unread_only: bool,
+}
+
 #[derive(Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ReminderUndo {
@@ -130,17 +136,19 @@ pub async fn restore_reminder(
     Ok(change.into())
 }
 
-/// Every reminder soonest first, with how many exist and how many are due now.
+/// The matching reminders soonest first, with how many exist and how many are due now,
+/// whether or not they match.
 #[tauri::command]
 #[specta::specta]
 pub async fn reminders(
+    request: RemindersRequest,
     mail: tauri::State<'_, Arc<MailRuntime>>,
 ) -> Result<ReminderList, CommandError> {
     let engine = mail.engine();
     let now = now_millis();
     let counts = engine.reminder_counts(now).await?;
     let reminders = engine
-        .reminders(None)
+        .reminders(None, request.unread_only)
         .await?
         .into_iter()
         .map(|reminder| Reminder {

@@ -1,4 +1,4 @@
-use sqlx::Connection;
+use sqlx::{Connection, SqliteConnection};
 
 use super::conversations::{ConversationRecord, conversation_record_of_thread};
 use super::{AccountStore, StoreError, open_writer};
@@ -7,6 +7,12 @@ use crate::{Error, ThreadId};
 pub(crate) struct ReminderRecord {
     pub(crate) due_at: i64,
     pub(crate) conversation: ConversationRecord,
+}
+
+/// The reminders that were asked for, and how many match in the whole account.
+pub(crate) struct ReminderSlice {
+    pub(crate) records: Vec<ReminderRecord>,
+    pub(crate) total: u32,
 }
 
 impl AccountStore {
@@ -92,31 +98,35 @@ impl AccountStore {
         Ok(previous)
     }
 
-    pub(crate) async fn reminder_count(&self, due_by: Option<i64>) -> Result<u32, StoreError> {
-        let count: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM reminders
-             WHERE (?1 IS NULL OR due_at <= ?1)
-               AND EXISTS (SELECT 1 FROM messages WHERE messages.thread_id = reminders.thread_id)",
-        )
-        .bind(due_by)
-        .fetch_one(&self.readers)
-        .await?;
-        u32::try_from(count).map_err(|_| StoreError::Corrupt)
+    pub(crate) async fn reminder_count(
+        &self,
+        due_by: Option<i64>,
+        unread_only: bool,
+    ) -> Result<u32, StoreError> {
+        let mut reader = self.readers.acquire().await?;
+        count_reminders(&mut reader, due_by, unread_only).await
     }
 
+    /// Up to `limit` matching reminders, soonest first, and how many match, from one
+    /// snapshot.
     pub(crate) async fn reminders(
         &self,
         due_by: Option<i64>,
+        unread_only: bool,
         limit: i64,
-    ) -> Result<Vec<ReminderRecord>, StoreError> {
+    ) -> Result<ReminderSlice, StoreError> {
         let mut reader = self.readers.begin().await?;
         let rows: Vec<(i64, i64)> = sqlx::query_as(
             "SELECT thread_id, due_at FROM reminders
              WHERE (?1 IS NULL OR due_at <= ?1)
                AND EXISTS (SELECT 1 FROM messages WHERE messages.thread_id = reminders.thread_id)
-             ORDER BY due_at, thread_id LIMIT ?2",
+               AND (NOT ?2 OR EXISTS
+                   (SELECT 1 FROM messages
+                    WHERE messages.thread_id = reminders.thread_id AND messages.unread))
+             ORDER BY due_at, thread_id LIMIT ?3",
         )
         .bind(due_by)
+        .bind(unread_only)
         .bind(limit)
         .fetch_all(&mut *reader)
         .await?;
@@ -132,7 +142,28 @@ impl AccountStore {
                 });
             }
         }
+        let total = count_reminders(&mut reader, due_by, unread_only).await?;
         reader.commit().await?;
-        Ok(records)
+        Ok(ReminderSlice { records, total })
     }
+}
+
+async fn count_reminders(
+    reader: &mut SqliteConnection,
+    due_by: Option<i64>,
+    unread_only: bool,
+) -> Result<u32, StoreError> {
+    let count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM reminders
+         WHERE (?1 IS NULL OR due_at <= ?1)
+           AND EXISTS (SELECT 1 FROM messages WHERE messages.thread_id = reminders.thread_id)
+           AND (NOT ?2 OR EXISTS
+               (SELECT 1 FROM messages
+                WHERE messages.thread_id = reminders.thread_id AND messages.unread))",
+    )
+    .bind(due_by)
+    .bind(unread_only)
+    .fetch_one(reader)
+    .await?;
+    u32::try_from(count).map_err(|_| StoreError::Corrupt)
 }

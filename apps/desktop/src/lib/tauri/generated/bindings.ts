@@ -87,8 +87,11 @@ export const commands = {
 	setReminder: (request: SetReminderRequest, options?: InvokeOptions) => typedError<ReminderUndo_Serialize, CommandError>(__TAURI_INVOKE("set_reminder", { request }, options)),
 	clearReminder: (request: ClearReminderRequest, options?: InvokeOptions) => typedError<ReminderUndo_Serialize, CommandError>(__TAURI_INVOKE("clear_reminder", { request }, options)),
 	restoreReminder: (request: RestoreReminderRequest_Deserialize, options?: InvokeOptions) => typedError<ReminderUndo_Serialize, CommandError>(__TAURI_INVOKE("restore_reminder", { request }, options)),
-	/**  Every reminder soonest first, with how many exist and how many are due now. */
-	reminders: (options?: InvokeOptions) => typedError<ReminderList_Serialize, CommandError>(__TAURI_INVOKE("reminders", undefined, options)),
+	/**
+	 *  The matching reminders soonest first, with how many exist and how many are due now,
+	 *  whether or not they match.
+	 */
+	reminders: (request: RemindersRequest, options?: InvokeOptions) => typedError<ReminderList_Serialize, CommandError>(__TAURI_INVOKE("reminders", { request }, options)),
 	/**  The people the account has exchanged mail with, best first. */
 	recipientSuggestions: (accountId: number, options?: InvokeOptions) => typedError<RecipientSuggestion_Serialize[], CommandError>(__TAURI_INVOKE("recipient_suggestions", { accountId }, options)),
 	threadSignals: (request: ThreadSignalsRequest, options?: InvokeOptions) => typedError<SignalSummary[], CommandError>(__TAURI_INVOKE("thread_signals", { request }, options)),
@@ -1449,6 +1452,10 @@ export type Reminder_Deserialize = {
 export type Reminder_Serialize = {
 	dueAt: string,
 	conversation: Conversation_Serialize,
+};
+
+export type RemindersRequest = {
+	unreadOnly: boolean,
 };
 
 export type RemoteRevocation = "notNeeded" | "revoked" | 

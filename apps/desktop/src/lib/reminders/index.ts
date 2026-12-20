@@ -24,10 +24,13 @@ export type { ReminderList, ReminderUndo };
 
 export const remindersKey = [...mailKeys.unified, "reminders"];
 
-export const remindersQuery = queryOptions({
-  queryKey: remindersKey,
-  queryFn: () => readCommand(commands.reminders(), describeCommandError),
-});
+/** The soonest reminders, or with `unreadOnly` the soonest of those with unread mail. */
+export function remindersQuery(unreadOnly: boolean) {
+  return queryOptions({
+    queryKey: [...remindersKey, { unreadOnly }],
+    queryFn: () => readCommand(commands.reminders({ unreadOnly }), describeCommandError),
+  });
+}
 
 function refreshMail(queryClient: QueryClient, accountId: number): Promise<unknown> {
   return Promise.all([
