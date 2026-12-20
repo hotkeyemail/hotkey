@@ -1,7 +1,6 @@
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
-import { getRouteApi, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
+import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { resolveScope, resolveViewAccount } from "../../lib/account-scope";
 import {
   COMPOSER_UNSAVED_MESSAGE,
   type ComposerSnapshot,
@@ -14,8 +13,7 @@ import { describeOutgoingError, draftReply } from "../../lib/outgoing";
 import type { Draft_Serialize } from "../../lib/tauri/generated/bindings";
 import { appToasts } from "../../lib/toasts";
 import { observeUpdateRestart } from "../../lib/updater";
-import { readViewedAccount } from "../../lib/viewed-account";
-import { useAccounts } from "../accounts/hooks/use-accounts";
+import { useViewedAccount } from "../accounts/hooks/use-viewed-account";
 import { useDiscardDraft } from "../drafts/hooks/use-discard-draft";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 import {
@@ -27,8 +25,6 @@ import {
 import { ComposerImageRead } from "./helpers/image-read";
 import { viewSignature } from "./helpers/placement";
 import { useTakeBack } from "./hooks/use-take-back";
-
-const appRoute = getRouteApi("/_app");
 
 declare module "@tanstack/history" {
   interface HistoryState {
@@ -50,21 +46,9 @@ type Start = { accountId: number; draftId: string | null; draft: Draft_Serialize
 export function ComposerProvider({ children }: { children: ReactNode }) {
   const ui = useUiPreferences();
   const queryClient = useQueryClient();
-  const { accounts } = useAccounts();
   const takeBackMessage = useTakeBack();
   const discardStoredDraft = useDiscardDraft();
-  const accountIds = accounts.map((account) => account.id);
-  const accountScope = resolveScope(accountIds, ui.stored.values.lastViewedAccountId);
-  const namedAccountId = appRoute.useSearch().account;
-  const viewedAccountId =
-    resolveViewAccount(
-      accountIds,
-      accountScope,
-      namedAccountId !== undefined && accountIds.includes(namedAccountId)
-        ? namedAccountId
-        : undefined,
-      readViewedAccount(queryClient),
-    ) ?? null;
+  const viewedAccountId = useViewedAccount().accountId ?? null;
   const [composer, setComposer] = useState<ComposerSnapshot | null>(null);
   const [reply, setReply] = useState<ComposerReply | null>(null);
   const sendToastRef = useRef<string | null>(null);

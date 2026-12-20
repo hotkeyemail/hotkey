@@ -37,21 +37,3 @@ export function readViewedAccount(queryClient: QueryClient): number | null {
     null
   );
 }
-
-/**
- * The account a view shows: the one named in the address, else the one viewed last if it is
- * still connected, else the first.
- */
-export function resolveAccountId(
-  accountIds: readonly number[],
-  named: number | undefined,
-  viewed: number | null,
-): number | undefined {
-  if (named !== undefined) {
-    return named;
-  }
-  if (viewed !== null && accountIds.includes(viewed)) {
-    return viewed;
-  }
-  return accountIds[0];
-}

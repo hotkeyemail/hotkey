@@ -410,6 +410,18 @@ test("the drafts view lists the stored drafts of the chosen account, not a mailb
   expect(requests).toEqual([]);
 });
 
+test("the drafts view opens the sidebar's account, or the last viewed one under All Accounts", async () => {
+  selectedAccount = 2;
+  await routerAt("/drafts").load();
+  expect(draftRequests).toEqual([{ accountId: 2 }]);
+
+  selectedAccount = null;
+  const router = routerAt("/?account=2");
+  await router.load();
+  await router.navigate({ to: "/drafts", search: {} });
+  expect(router.state.matches.at(-1)?.loaderData).toEqual({ accountId: 2 });
+});
+
 test("the drafts view uses the first Rust account by default and tolerates having none", async () => {
   const router = routerAt("/drafts?account=invalid");
   await router.load();

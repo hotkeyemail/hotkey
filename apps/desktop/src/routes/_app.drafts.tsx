@@ -1,13 +1,13 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { DraftsRoute } from "../components/drafts";
+import { loadViewedAccount } from "../lib/account-scope";
 import { draftsQuery } from "../lib/drafts";
-import { accountsQuery } from "../lib/mail";
 
 /** The viewed account's stored drafts. The account comes from the layout's search. */
 export const Route = createFileRoute("/_app/drafts")({
   loaderDeps: ({ search }) => ({ account: search.account }),
   loader: async ({ deps, context: { queryClient } }) => {
-    const accountId = deps.account ?? (await queryClient.ensureQueryData(accountsQuery))[0]?.id;
+    const { accountId } = await loadViewedAccount(queryClient, deps.account);
     if (accountId === undefined) {
       return null;
     }
