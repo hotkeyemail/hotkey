@@ -1,7 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 import { describeCommandError } from "../error";
 import { mailKeys, pageCachePolicy } from "../mail";
-import { commands, type MailCoverage, type Message, type Page } from "../tauri/generated/bindings";
+import { commands, type MailCoverage, type Message } from "../tauri/generated/bindings";
 import { readCommand } from "../tauri/result";
 
 /**
@@ -76,11 +76,13 @@ async function readSearchPages<Response extends { next?: string | null }>(
   return responses;
 }
 
-/**
- * What the message list shows: a page of a mailbox, or search results. Results have
- * no older or newer pages, and `total` is the number shown.
- */
-export type MailListing = Page & { search?: SearchSummary };
+/** The messages one account's search found. `total` is the number shown. */
+export type AccountSearchResults = {
+  messages: Message[];
+  total: number;
+  coverage: MailCoverage;
+  search: SearchSummary;
+};
 
 /** Reads the search text from untrusted URL state; blank or oversized text is no search. */
 export function searchTextFromParam(value: unknown): string | undefined {
@@ -107,7 +109,7 @@ export function unreadOnlyFromParam(value: unknown): true | undefined {
 export function searchQuery(accountId: number, text: string, unreadOnly: boolean, pages = 1) {
   return queryOptions({
     queryKey: [...mailKeys.account(accountId), "search", { text, unreadOnly, pages }],
-    queryFn: async (): Promise<MailListing> => {
+    queryFn: async (): Promise<AccountSearchResults> => {
       const responses = await readSearchPages(pages, (after) =>
         readCommand(
           commands.searchMail({
@@ -126,8 +128,6 @@ export function searchQuery(accountId: number, text: string, unreadOnly: boolean
         messages,
         total: messages.length,
         coverage: last.coverage,
-        older: null,
-        newer: null,
         search: {
           coverage: last.coverage,
           complete: last.complete,

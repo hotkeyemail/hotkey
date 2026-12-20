@@ -1,12 +1,12 @@
-//! Transport for reading one message: its body and recipients, and asking for a body
-//! that has not downloaded yet.
+//! The transport form of one whole message, and asking for a body that has not
+//! downloaded yet.
 //!
-//! List rows (`commands::Message`) never carry the body; the reader asks for the
-//! open message here. Opening a message does not mark it read: the interface sends
-//! the ordinary `organize_message` read-state change.
+//! List rows (`commands::Message`) never carry the body; the reader gets it with the
+//! thread. Opening a message does not mark it read: the interface sends the ordinary
+//! `organize_message` read-state change.
 use std::sync::Arc;
 
-use hotkey_engine::{AccountId, Engine, MessageId};
+use hotkey_engine::{AccountId, MessageId};
 use hotkey_mail::MailRuntime;
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -59,31 +59,6 @@ impl From<hotkey_engine::Message> for MessageDetail {
     }
 }
 
-/// Reads one message from the account's local database. Never touches the network.
-#[tauri::command]
-#[specta::specta]
-pub async fn message(
-    request: MessageRequest,
-    mail: tauri::State<'_, Arc<MailRuntime>>,
-) -> Result<MessageDetail, CommandError> {
-    let engine = mail.engine();
-    read_message(engine, request).await
-}
-
-async fn read_message(
-    engine: &Engine,
-    request: MessageRequest,
-) -> Result<MessageDetail, CommandError> {
-    let message = engine
-        .message(AccountId(request.account_id), MessageId(request.message_id))
-        .await?;
-    let mut detail = MessageDetail::from(message);
-    detail.html = engine
-        .message_html(AccountId(request.account_id), MessageId(request.message_id))
-        .await?;
-    Ok(detail)
-}
-
 /// Asks for a message's missing body now. The download runs in the background;
 /// the reader sees the body when the mail-changed event arrives.
 #[tauri::command]
@@ -97,38 +72,4 @@ pub async fn request_message_body(
         .request_body(AccountId(request.account_id), MessageId(request.message_id))
         .await?;
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn the_reader_reads_one_message_and_unknown_ones_fail_safely()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let mail = crate::test_mail::engine_with_mail(&[(1, 3)]).await?;
-        let found = read_message(
-            &mail.engine,
-            MessageRequest {
-                account_id: 1,
-                message_id: 1,
-            },
-        )
-        .await
-        .map_err(|_| "the message")?;
-        assert_eq!(found.subject, "Subject 1");
-        assert_eq!(found.body, "Synthetic body");
-        assert!(found.body_complete);
-
-        let missing = read_message(
-            &mail.engine,
-            MessageRequest {
-                account_id: 1,
-                message_id: 999,
-            },
-        )
-        .await;
-        assert!(matches!(missing, Err(CommandError::MessageNotFound)));
-        Ok(())
-    }
 }

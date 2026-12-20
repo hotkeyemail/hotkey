@@ -39,12 +39,6 @@ export const mailKeys = {
   /** Lists merging several accounts; any account's change event invalidates them. */
   unified: ["mail", "unified"],
   account: (accountId: number) => ["mail", accountId],
-  inbox: (accountId: number, position: PagePosition, unreadOnly: boolean) => [
-    "mail",
-    accountId,
-    "inbox",
-    { position, limit: INBOX_PAGE_SIZE, unreadOnly },
-  ],
 } as const;
 
 export const accountsQuery = queryOptions({
@@ -103,43 +97,12 @@ export function observeAccountStatus(
 export const NEWEST_PAGE: PagePosition = { kind: "newest" };
 
 /**
- * How long a page snapshot stays cached, shared by the inbox and every other mailbox.
+ * How long a page snapshot stays cached, shared by every list and thread.
  * Native change events invalidate the affected account; the freshness limit lets
  * returning to a page recover after a missed event. Pages nobody shows are dropped
  * to keep mail from accumulating in webview memory.
  */
 export const pageCachePolicy = { staleTime: 30_000, gcTime: 60_000 };
-
-/**
- * One inbox page. Pages are found from a message position Rust returned, not counted.
- * With `unreadOnly`, Rust lists and counts only unread messages.
- */
-export function inboxQuery(accountId: number, position: PagePosition, unreadOnly = false) {
-  return queryOptions({
-    queryKey: mailKeys.inbox(accountId, position, unreadOnly),
-    queryFn: () =>
-      readCommand(
-        commands.inbox({ accountId, position, limit: INBOX_PAGE_SIZE, unreadOnly }),
-        describeCommandError,
-      ),
-    ...pageCachePolicy,
-  });
-}
-
-/**
- * One whole message for the reader: its body and recipients. List rows carry only a
- * snippet, so the body is read here when a message is opened. It sits under the
- * account's key, so a native change event (the body finished downloading, read state
- * changed) refetches it.
- */
-export function messageQuery(accountId: number, messageId: number) {
-  return queryOptions({
-    queryKey: [...mailKeys.account(accountId), "message", messageId],
-    queryFn: () => readCommand(commands.message({ accountId, messageId }), describeCommandError),
-    staleTime: pageCachePolicy.staleTime,
-    gcTime: pageCachePolicy.gcTime,
-  });
-}
 
 /**
  * Asks Rust to download a message's missing body now. The body arrives later through

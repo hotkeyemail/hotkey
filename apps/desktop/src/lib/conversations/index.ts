@@ -13,7 +13,7 @@ import {
   organizeMutationScope,
   pageCachePolicy,
 } from "../mail";
-import type { MailListing, SearchSummary, UnifiedSearchResults } from "../search";
+import type { AccountSearchResults, SearchSummary, UnifiedSearchResults } from "../search";
 import {
   type Change,
   type Conversation_Serialize,
@@ -247,7 +247,7 @@ export function listingFromPages(pages: readonly Listing[]): Listing | undefined
 }
 
 /** Search results as list rows. Each row is a message; its thread is what actions apply to. */
-export function listingFromSearch(accountId: number, results: MailListing): Listing {
+export function listingFromSearch(accountId: number, results: AccountSearchResults): Listing {
   return {
     entries: results.messages.map((message) => ({
       key: threadKey(accountId, message.threadId),

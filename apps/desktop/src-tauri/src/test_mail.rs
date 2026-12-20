@@ -12,9 +12,7 @@ use hotkey_engine::{
 pub const INBOX: MailboxId = MailboxId(1);
 /// The Trash mailbox of every seeded account.
 pub const TRASH: MailboxId = MailboxId(2);
-/// The Starred mailbox of every seeded account, stored after Inbox and Trash.
-pub const STARRED: MailboxId = MailboxId(3);
-/// An account label ("Receipts") that no seeded message carries.
+/// An account label ("Receipts") that no seeded message carries, stored after Starred.
 pub const LABEL: MailboxId = MailboxId(4);
 
 /// An engine whose accounts directory is deleted when this is dropped.

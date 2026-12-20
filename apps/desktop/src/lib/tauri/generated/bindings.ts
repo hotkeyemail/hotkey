@@ -77,7 +77,6 @@ export const commands = {
 	restartToUpdate: (options?: InvokeOptions) => __TAURI_INVOKE<void>("restart_to_update", undefined, options),
 	finishUpdatePrepare: (attempt: number, saved: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("finish_update_prepare", { attempt, saved }, options),
 	openDeveloperTools: (options?: InvokeOptions) => typedError<null, DeveloperError>(__TAURI_INVOKE("open_developer_tools", undefined, options)),
-	inbox: (request: InboxRequest, options?: InvokeOptions) => typedError<Page_Serialize, CommandError>(__TAURI_INVOKE("inbox", { request }, options)),
 	/**  Requests an early poll from each running worker. */
 	requestMailSync: (options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("request_mail_sync", undefined, options)),
 	/**  A bounded page read from the local databases; it never touches the network. */
@@ -117,8 +116,6 @@ export const commands = {
 	organizeThreads: (request: OrganizeThreadsRequest, options?: InvokeOptions) => typedError<OrganizeThreadsOutcome, CommandError>(__TAURI_INVOKE("organize_threads", { request }, options)),
 	/**  For each mailbox of an account with unread mail, the conversations that have some. */
 	unreadCounts: (accountId: number, options?: InvokeOptions) => typedError<MailboxUnreadCount[], CommandError>(__TAURI_INVOKE("unread_counts", { accountId }, options)),
-	/**  Reads one message from the account's local database. Never touches the network. */
-	message: (request: MessageRequest, options?: InvokeOptions) => typedError<MessageDetail_Serialize, CommandError>(__TAURI_INVOKE("message", { request }, options)),
 	/**
 	 *  Asks for a message's missing body now. The download runs in the background;
 	 *  the reader sees the body when the mail-changed event arrives.
@@ -156,7 +153,6 @@ export const commands = {
 	/**  Removes a file from the draft. */
 	removeDraftAttachment: (accountId: number, draftId: string, attachmentId: string, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("remove_draft_attachment", { accountId, draftId, attachmentId }, options)),
 	mailboxes: (accountId: number, options?: InvokeOptions) => typedError<Mailbox_Serialize[], CommandError>(__TAURI_INVOKE("mailboxes", { accountId }, options)),
-	mailboxPage: (request: MailboxPageRequest, options?: InvokeOptions) => typedError<Page_Serialize, CommandError>(__TAURI_INVOKE("mailbox_page", { request }, options)),
 	/**  Creates a folder and returns its mailbox ID. */
 	createFolder: (request: CreateFolderRequest, options?: InvokeOptions) => typedError<number, CommandError>(__TAURI_INVOKE("create_folder", { request }, options)),
 	renameFolder: (request: RenameFolderRequest, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("rename_folder", { request }, options)),
@@ -842,14 +838,6 @@ export type Folder = "inbox" | "archive" | "trash" |
 /**  Moving to Spam; moving to the Inbox marks a message as not spam. */
 "spam";
 
-export type InboxRequest = {
-	accountId: number,
-	position: PagePosition,
-	limit: number,
-	/**  List only unread messages; the page's total then counts only those. */
-	unreadOnly: boolean,
-};
-
 export type IntegrationError = { kind: "installedAppRequired" } | { kind: "startupUnavailable" } | { kind: "startupUpdateFailed" } | { kind: "startupUnconfirmed" } | { kind: "notificationSettingsUnavailable" } | { kind: "testNotificationFailed" } | { kind: "alertLimitReached" } | 
 /**  The address is not a web link, so it is not handed to the system. */
 { kind: "linkNotOpenable" } | { kind: "browserUnavailable" };
@@ -941,19 +929,6 @@ export type MailboxCategory = "personal" | "social" | "promotions" | "updates" |
  */
 export type MailboxKind = { kind: "label" } | { kind: "category"; category: MailboxCategory } | { kind: "star"; color: MailboxStarColor } | { kind: "important" } | { kind: "chat" };
 
-/**
- *  Which page of which mailbox to read. Like inbox pages, cursors are opaque strings
- *  Rust returned with an earlier page of the same account.
- */
-export type MailboxPageRequest = {
-	accountId: number,
-	mailboxId: number,
-	position: PagePosition,
-	limit: number,
-	/**  List only unread messages; the page's total then counts only those. */
-	unreadOnly: boolean,
-};
-
 export type MailboxRole = "inbox" | "sent" | "drafts" | "trash" | "spam" | "archive" | 
 /**  Every message, such as Gmail's "All Mail". */
 "all" | "starred";
@@ -989,7 +964,7 @@ export type Mailbox_Serialize = {
 	color: string | null,
 };
 
-/**  A list row. It never carries the body: the reader asks for one message by ID. */
+/**  A list row. It never carries the body: the reader asks for the whole thread. */
 export type Message = Message_Serialize | Message_Deserialize;
 
 /**  One whole message for the reader. Message content: no `Debug`. */
@@ -1036,7 +1011,7 @@ export type MessageRequest = {
 	messageId: number,
 };
 
-/**  A list row. It never carries the body: the reader asks for one message by ID. */
+/**  A list row. It never carries the body: the reader asks for the whole thread. */
 export type Message_Deserialize = {
 	id: number,
 	/**  The conversation the message belongs to, within its account. */
@@ -1054,7 +1029,7 @@ export type Message_Deserialize = {
 	mailboxIds: number[],
 };
 
-/**  A list row. It never carries the body: the reader asks for one message by ID. */
+/**  A list row. It never carries the body: the reader asks for the whole thread. */
 export type Message_Serialize = {
 	id: number,
 	/**  The conversation the message belongs to, within its account. */
@@ -1194,8 +1169,6 @@ export type OutgoingStatus =
 /**  It may or may not have been sent. Only the person can decide what happens next. */
 "uncertain";
 
-export type Page = Page_Serialize | Page_Deserialize;
-
 /**
  *  Which page to read. Cursors are opaque strings that Rust returned with an
  *  earlier page of the same account; the frontend never builds or parses them.
@@ -1205,26 +1178,6 @@ export type PagePosition = { kind: "newest" } |
 { kind: "olderThan"; cursor: string } | 
 /**  The previous page: messages newer than the cursor. */
 { kind: "newerThan"; cursor: string };
-
-export type Page_Deserialize = {
-	messages: Message_Deserialize[],
-	total: number,
-	coverage: MailCoverage,
-	/**  The cursor for the next (older) page; `null` on the last page. */
-	older?: string | null,
-	/**  The cursor for the previous (newer) page; `null` on the first page. */
-	newer?: string | null,
-};
-
-export type Page_Serialize = {
-	messages: Message_Serialize[],
-	total: number,
-	coverage: MailCoverage,
-	/**  The cursor for the next (older) page; `null` on the last page. */
-	older: string | null,
-	/**  The cursor for the previous (newer) page; `null` on the first page. */
-	newer: string | null,
-};
 
 /**
  *  The accepted range of every engine setting, sent to the interface so it only
