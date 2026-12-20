@@ -6,6 +6,11 @@ Pending PR notes live in `.changes/` until the approved version bump. Declare br
 `bun run release:bump -- --breaking`; Conventional Commit subjects alone are not
 authoritative.
 
+## 0.25.2
+
+- Fixed Gmail downloads that could save the wrong attachment. Hotkey also repairs damaged attachment downloads when it can retrieve a clean copy.
+- Fixed setting or removing a reminder pulling you back after you had already moved to another conversation.
+
 ## 0.25.1
 
 - The command palette now gives the on-device model up to 5 seconds to read a message instead of 2.
