@@ -104,13 +104,19 @@ async function attempt<T extends object>(
 
 /** Whether the list on screen loses a conversation to this change. */
 function leavesList({ unreadOnly, moveSource }: InboxSnapshot, change: Change): boolean {
-  if (unreadOnly && change.kind === "setUnread" && !change.unread) {
-    return true;
+  switch (change.kind) {
+    case "move":
+      return moveSource !== undefined && change.folder !== moveSource;
+    case "moveToMailbox":
+      return moveSource !== undefined;
+    case "setUnread":
+      return unreadOnly && !change.unread;
+    case "setStarred":
+    case "addLabel":
+    case "removeLabel":
+    case "undo":
+      return false;
   }
-  return (
-    moveSource !== undefined &&
-    ((change.kind === "move" && change.folder !== moveSource) || change.kind === "moveToMailbox")
-  );
 }
 
 async function organizeOne(

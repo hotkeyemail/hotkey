@@ -49,12 +49,26 @@ function inboxOn(start: InboxSelection) {
     keptUnread: [] as string[],
     released: [] as (string | undefined)[],
     leftReminders: false,
+    /** Every request the engine received, in order. */
+    sent: [] as unknown[],
   };
   const ports: InboxPorts = {
-    organizeThread: async () => ({ kind: "recorded", undo: [reversal] }),
-    organizeThreads: async () => ({ undo: [reversal], failed: [], interrupted: null }),
-    setReminder: async () => ({ previousDueAt: "5000" }),
-    clearReminder: async () => ({ previousDueAt: "5000" }),
+    organizeThread: async (request) => {
+      screen.sent.push(request);
+      return { kind: "recorded", undo: [reversal] };
+    },
+    organizeThreads: async (request) => {
+      screen.sent.push(request);
+      return { undo: [reversal], failed: [], interrupted: null };
+    },
+    setReminder: async (thread, at) => {
+      screen.sent.push({ ...thread, at });
+      return { previousDueAt: "5000" };
+    },
+    clearReminder: async (thread) => {
+      screen.sent.push(thread);
+      return { previousDueAt: "5000" };
+    },
     report: (problem) => {
       screen.problem = problem;
     },
@@ -102,6 +116,7 @@ describe("organizing one conversation", () => {
     expect(inbox.screen).toMatchObject({
       selection: selectOnly(c.key, view),
       problem: "",
+      sent: [{ accountId: 1, threadId: 2, change: archive }],
       recorded: [{ summary: "Archived", icon: "archive", undo: [reversal], threadKey: b.key }],
       released: [b.key],
     });
@@ -163,6 +178,20 @@ describe("organizing one conversation", () => {
     expect(inbox.screen.selection).toBe(onB);
   });
 
+  test("stays after a move to the folder it is in, and moves on after one to a mailbox", async () => {
+    const organize = { kind: "organize", entries: [b], summary: "" } as const;
+    await runConversationAction(inbox.ports, inbox.snapshot, {
+      ...organize,
+      change: { kind: "move", folder: "inbox" },
+    });
+    expect(inbox.screen.selection).toBe(onB);
+    await runConversationAction(inbox.ports, inbox.snapshot, {
+      ...organize,
+      change: { kind: "moveToMailbox", mailboxId: 7 },
+    });
+    expect(inbox.screen.selection).toEqual(selectOnly(c.key, view));
+  });
+
   test("keeps a conversation unread, and reading it leaves the unread filter", async () => {
     const organize = { kind: "organize", entries: [b], summary: "" } as const;
     const unreadOnly = { ...inbox.snapshot, unreadOnly: true };
@@ -211,6 +240,42 @@ describe("organizing a selection", () => {
       recorded: [{ summary: "Archived (2 conversations)", threadKey: b.key }],
       released: [undefined],
     });
+  });
+
+  test("asks for every chosen conversation at once", async () => {
+    const { screen, ports, snapshot } = inboxOn(range);
+    await runConversationAction(ports, snapshot, archiveAB);
+    expect(screen.sent).toEqual([
+      {
+        threads: [
+          { accountId: 1, threadId: 1 },
+          { accountId: 1, threadId: 2 },
+        ],
+        change: archive,
+      },
+    ]);
+  });
+
+  test("keeps unread only the conversations that changed", async () => {
+    const { screen, ports, snapshot } = inboxOn(range);
+    const organizeThreads: InboxPorts["organizeThreads"] = async () => ({
+      undo: [reversal],
+      failed: [{ accountId: 1, threadId: 2, error: { kind: "sourceUnavailable" } }],
+      interrupted: null,
+    });
+    await runConversationAction({ ...ports, organizeThreads }, snapshot, {
+      ...archiveAB,
+      change: { kind: "setUnread", unread: true },
+    });
+    expect(screen.keptUnread).toEqual([a.key]);
+  });
+
+  test("leaves Reminders when the selection was all of it", async () => {
+    const { screen, ports, snapshot } = inboxOn(range);
+    const all = { ...snapshot, inReminders: true, order: [a.key, b.key] };
+    await runConversationAction(ports, all, archiveAB);
+    expect(screen.leftReminders).toBe(true);
+    expect(screen.selection.key).toBeNull();
   });
 
   test("counts and lands around the conversations that failed", async () => {
@@ -271,6 +336,7 @@ describe("reminders", () => {
     expect(inbox.screen).toMatchObject({
       selection: selectOnly(c.key, view),
       released: [b.key],
+      sent: [{ accountId: 1, threadId: 2, at: new Date(9000) }],
       recorded: [
         {
           summary: "Reminder set",
@@ -306,6 +372,7 @@ describe("reminders", () => {
     const clearB = { kind: "clearReminder", entry: b } as const;
     await runConversationAction(inbox.ports, reminders, clearB);
     expect(inbox.screen).toMatchObject({
+      sent: [{ accountId: 1, threadId: 2 }],
       selection: selectOnly(c.key, view),
       leftReminders: false,
     });
