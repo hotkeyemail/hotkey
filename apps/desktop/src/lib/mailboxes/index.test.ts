@@ -2,17 +2,11 @@ import { beforeEach, expect, mock, test } from "bun:test";
 
 type Handler = (command: string, args?: Record<string, unknown>) => Promise<unknown>;
 
-let calls: string[] = [];
-let requests: unknown[] = [];
 let handle: Handler = async () => null;
 const tauriCore = { ...(await import("@tauri-apps/api/core")) };
 mock.module("@tauri-apps/api/core", () => ({
   ...tauriCore,
-  invoke: (command: string, args?: Record<string, unknown>) => {
-    calls.push(command);
-    requests.push(args);
-    return handle(command, args);
-  },
+  invoke: (command: string, args?: Record<string, unknown>) => handle(command, args),
 }));
 const { createQueryClient } = await import("../query");
 const { conversationListQuery } = await import("../conversations");
@@ -29,9 +23,7 @@ type Mailbox = Parameters<typeof mailboxTitle>[0];
 type NavigationPlace = ReturnType<typeof mailboxNavigation>["places"][number];
 
 beforeEach(() => {
-  calls = [];
-  requests = [];
-  handle = async () => ({ messages: [], total: 0 });
+  handle = async () => null;
 });
 
 const inbox: Mailbox = {

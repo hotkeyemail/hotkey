@@ -155,7 +155,13 @@ pub async fn thread_messages(
     request: ThreadRequest,
     mail: tauri::State<'_, Arc<MailRuntime>>,
 ) -> Result<Vec<MessageDetail>, CommandError> {
-    let engine = mail.engine();
+    read_thread(mail.engine(), request).await
+}
+
+async fn read_thread(
+    engine: &Engine,
+    request: ThreadRequest,
+) -> Result<Vec<MessageDetail>, CommandError> {
     let messages = engine
         .thread(AccountId(request.account_id), ThreadId(request.thread_id))
         .await?;
@@ -164,9 +170,7 @@ pub async fn thread_messages(
         let html = engine
             .message_html(AccountId(request.account_id), message.id)
             .await?;
-        let mut detail = MessageDetail::from(message);
-        detail.html = html;
-        details.push(detail);
+        details.push(MessageDetail::new(message, html));
     }
     Ok(details)
 }
@@ -467,6 +471,87 @@ mod tests {
             scope: ConversationScope::UnifiedInbox,
             ..inbox_request(0, limit)
         }
+    }
+
+    #[tokio::test]
+    async fn a_list_refuses_oversized_pages_and_unknown_accounts()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mail = engine_with_mail(&[(1, 1)]).await?;
+
+        assert!(matches!(
+            query_conversation_page(&mail.engine, inbox_request(1, 101)).await,
+            Err(CommandError::InvalidPage)
+        ));
+        assert!(matches!(
+            query_conversation_page(&mail.engine, inbox_request(99, 10)).await,
+            Err(CommandError::UnknownAccount)
+        ));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn the_unread_filter_changes_the_pages_total_not_just_its_rows()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mail = engine_with_mail(&[(1, 5)]).await?;
+        let mark_read = hotkey_engine::Command {
+            target: hotkey_engine::MessageTarget {
+                account_id: AccountId(1),
+                message_id: MessageId(1),
+            },
+            change: hotkey_engine::Change::SetUnread(false),
+        };
+        assert!(matches!(
+            mail.engine.execute(mark_read).await?,
+            hotkey_engine::Outcome::Recorded { .. }
+        ));
+
+        let unread = query_conversation_page(
+            &mail.engine,
+            ConversationPageRequest {
+                unread_only: true,
+                ..inbox_request(1, 3)
+            },
+        )
+        .await
+        .map_err(|_| "the unread page")?;
+
+        assert_eq!((unread.total, unread.conversations.len()), (4, 3));
+        assert!(
+            unread
+                .conversations
+                .iter()
+                .all(|conversation| conversation.unread_count > 0)
+        );
+        assert!(unread.older.is_some());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn the_reader_reads_one_thread_and_unknown_ones_fail_safely()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mail = engine_with_mail(&[(1, 2)]).await?;
+        let thread_id = inbox_thread_ids(&mail.engine, 1).await?[0];
+        let read = |thread_id| {
+            read_thread(
+                &mail.engine,
+                ThreadRequest {
+                    account_id: 1,
+                    thread_id,
+                },
+            )
+        };
+
+        let found = serde_json::to_value(read(thread_id).await.map_err(|_| "the thread")?)?;
+        assert_eq!(found.as_array().map(Vec::len), Some(1));
+        assert_eq!(found[0]["subject"], "Subject 1");
+        assert_eq!(found[0]["body"], "Synthetic body");
+        assert_eq!(found[0]["bodyComplete"], true);
+
+        assert!(matches!(
+            read(999).await,
+            Err(CommandError::MessageNotFound)
+        ));
+        Ok(())
     }
 
     /// Adds a nested label, a virtual-parent pair and the Social category to account 1,

@@ -187,8 +187,7 @@ test("search results become rows keyed by their thread, with unknown thread size
     messages: [message(1, 8, false), message(2, 9, true)],
     total: 2,
     coverage: "complete",
-    older: null,
-    newer: null,
+    search: { coverage: "complete", complete: true, moreAvailable: false },
   });
 
   expect(
@@ -380,6 +379,26 @@ test("a conversation that moved between page reads is listed once, at its newer 
   // The newest page speaks for the whole list; the oldest page says whether more remains.
   expect(listing).toMatchObject({ total: 9, coverage: "history", older: null });
   expect(listingFromPages([])).toBeUndefined();
+});
+
+test("the unread filter is sent with the request and cached apart from the whole list", async () => {
+  handle = async () => ({
+    conversations: [],
+    total: 0,
+    coverage: "complete",
+    older: null,
+    newer: null,
+  });
+  const queryClient = createQueryClient();
+  const scope = { kind: "unifiedInbox" } as const;
+
+  await queryClient.fetchInfiniteQuery(conversationListQuery(scope, false));
+  await queryClient.fetchInfiniteQuery(conversationListQuery(scope, true));
+
+  expect(requests.map((request) => request.args)).toMatchObject([
+    { request: { unreadOnly: false } },
+    { request: { unreadOnly: true } },
+  ]);
 });
 
 test("a list is cached under its account or the unified key, so change events reach it", async () => {
