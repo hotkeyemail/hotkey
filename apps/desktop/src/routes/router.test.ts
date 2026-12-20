@@ -149,6 +149,7 @@ mock.module("@tauri-apps/api/core", () => ({
 const { createAppRouter } = await import("./router");
 const { createQueryClient } = await import("../lib/query");
 const { accountsQuery } = await import("../lib/mail");
+const { preferencesQuery } = await import("../lib/preferences");
 const { completeOnboarding, resetOnboarding } = await import("../lib/onboarding");
 
 beforeEach(() => {
@@ -408,6 +409,30 @@ test("the drafts view lists the stored drafts of the chosen account, not a mailb
   expect(draftRequests).toEqual([{ accountId: 2 }]);
   expect(mailboxRequests).toEqual([]);
   expect(requests).toEqual([]);
+});
+
+test("the drafts view opens the sidebar's account, or the last viewed one under All Accounts", async () => {
+  selectedAccount = 2;
+  await routerAt("/drafts").load();
+  expect(draftRequests).toEqual([{ accountId: 2 }]);
+
+  selectedAccount = null;
+  const router = routerAt("/?account=2");
+  await router.load();
+  await router.navigate({ to: "/drafts", search: {} });
+  expect(router.state.matches.at(-1)?.loaderData).toEqual({ accountId: 2 });
+});
+
+test("returning to Drafts opens the account the sidebar lists now, not the one it opened before", async () => {
+  const router = routerAt("/drafts");
+  await router.load();
+  expect(router.state.matches.at(-1)?.loaderData).toEqual({ accountId: 1 });
+
+  selectedAccount = 2;
+  await router.options.context.queryClient.refetchQueries({ queryKey: preferencesQuery.queryKey });
+  await router.navigate({ to: "/", search: { account: 2 } });
+  await router.navigate({ to: "/drafts", search: {} });
+  expect(router.state.matches.at(-1)?.loaderData).toEqual({ accountId: 2 });
 });
 
 test("the drafts view uses the first Rust account by default and tolerates having none", async () => {

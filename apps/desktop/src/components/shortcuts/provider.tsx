@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, useLocation, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useCallback, useEffect, useReducer, useRef, useState } from "react";
-import { resolveScope, resolveViewAccount } from "../../lib/account-scope";
 import {
   DesktopTransportError,
   describeDeveloperError,
@@ -31,7 +30,6 @@ import {
 } from "../../lib/shortcuts";
 import { commands } from "../../lib/tauri/generated/bindings";
 import { appToasts } from "../../lib/toasts";
-import { useAccounts } from "../accounts/hooks/use-accounts";
 import { useViewedAccount } from "../accounts/hooks/use-viewed-account";
 import { useComposerControls } from "../composer/hooks/use-composer-controls";
 import { useComposerPlacement } from "../composer/hooks/use-composer-placement";
@@ -49,14 +47,10 @@ const PENDING_TOAST_ID = "shortcut-pending";
 export function ShortcutsProvider({ children }: { children: ReactNode }) {
   const ui = useUiPreferences();
   const composer = useComposerControls();
-  const { accounts } = useAccounts();
   const storedShortcuts = useQuery(shortcutConfigQuery);
   const search = appRoute.useSearch();
-  const viewedAccountId = useViewedAccount();
-  const accountIds = accounts.map((account) => account.id);
-  const scope = resolveScope(accountIds, ui.stored.values.lastViewedAccountId);
-  const namedAccountId = accountIds.includes(search.account ?? -1) ? search.account : undefined;
-  const accountId = resolveViewAccount(accountIds, scope, namedAccountId, viewedAccountId) ?? null;
+  const { scope, accountId: shownAccountId } = useViewedAccount();
+  const accountId = shownAccountId ?? null;
   const navigate = useNavigate();
   const navigation = useMailNavigation(accountId, scope);
   const location = useLocation();

@@ -10,7 +10,7 @@ import { PencilIcon as Pencil } from "@hotkey/ui/icons";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Outlet, useLocation } from "@tanstack/react-router";
 import { type CSSProperties, useEffect, useRef, useState } from "react";
-import { resolveScope, resolveViewAccount, showsMergedInbox } from "../../lib/account-scope";
+import { showsMergedInbox } from "../../lib/account-scope";
 import { appInfoQuery } from "../../lib/preferences";
 import { isFirstSync, syncSnapshotQuery } from "../../lib/sync";
 import { useAccountStatus } from "../accounts/hooks/use-account-status";
@@ -58,20 +58,13 @@ export function AppShell() {
   }, []);
   const hidden = sidebarHidden;
   const toggleSidebar = () => setSidebarHidden((previous) => !previous);
-  const { developerMetrics, stored } = useUiPreferences();
+  const { developerMetrics } = useUiPreferences();
   const appInfo = useQuery(appInfoQuery);
   const composer = useComposerControls();
   const { accounts } = useAccounts();
   const search = Route.useSearch();
-  const viewedAccountId = useViewedAccount();
-  const namedAccountId = accounts.some((item) => item.id === search.account)
-    ? search.account
-    : undefined;
-  const accountIds = accounts.map((item) => item.id);
-  const scope = resolveScope(accountIds, stored.values.lastViewedAccountId);
-  const shownAccountId = resolveViewAccount(accountIds, scope, namedAccountId, viewedAccountId);
-  const account = accounts.find((item) => item.id === shownAccountId);
-  const accountId = account?.id ?? null;
+  const { scope, accountId: shownAccountId } = useViewedAccount();
+  const accountId = shownAccountId ?? null;
   const shortcuts = useShortcuts();
   useShortcutActions([["toggleSidebar", { run: toggleSidebar }]]);
   const syncNow = useSyncNow();

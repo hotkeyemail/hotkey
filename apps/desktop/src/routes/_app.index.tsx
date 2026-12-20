@@ -1,12 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { InboxRoute } from "../components/inbox";
-import {
-  readSelectedAccount,
-  resolveScope,
-  resolveViewAccount,
-  showsMergedInbox,
-} from "../lib/account-scope";
+import { loadViewedAccount, showsMergedInbox } from "../lib/account-scope";
 import {
   categoryScope,
   conversationListQuery,
@@ -15,16 +10,14 @@ import {
   unifiedScope,
 } from "../lib/conversations";
 import { isMailboxUnavailable } from "../lib/error";
-import { accountsQuery } from "../lib/mail";
 import { mailboxesQuery } from "../lib/mailboxes";
-import { preferencesQuery } from "../lib/preferences";
 import {
   searchQuery,
   searchTextFromParam,
   unifiedSearchQuery,
   unreadOnlyFromParam,
 } from "../lib/search";
-import { readViewedAccount, rememberViewedAccount } from "../lib/viewed-account";
+import { rememberViewedAccount } from "../lib/viewed-account";
 
 declare module "@tanstack/history" {
   interface HistoryState {
@@ -95,17 +88,7 @@ export const Route = createFileRoute("/_app/")({
         },
       });
     }
-    const accounts = await queryClient.ensureQueryData(accountsQuery);
-    // The remembered account comes from the stored preferences; without them the first one opens.
-    await queryClient.ensureQueryData(preferencesQuery).catch(() => undefined);
-    const accountIds = accounts.map((account) => account.id);
-    const accountScope = resolveScope(accountIds, readSelectedAccount(queryClient));
-    const accountId = resolveViewAccount(
-      accountIds,
-      accountScope,
-      deps.account,
-      readViewedAccount(queryClient),
-    );
+    const { scope: accountScope, accountId } = await loadViewedAccount(queryClient, deps.account);
     if (accountId === undefined) {
       return null;
     }

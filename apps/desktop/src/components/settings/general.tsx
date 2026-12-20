@@ -14,20 +14,19 @@ import {
   undoWindowPresets,
 } from "../../lib/preferences";
 import { useAccounts } from "../accounts/hooks/use-accounts";
+import { useViewedAccount } from "../accounts/hooks/use-viewed-account";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 import { DesktopIntegrationSettings } from "./desktop-integration";
 import { SecondsSelect } from "./seconds-select";
 import { UpdateSettings } from "./updates";
 
-const AppRoute = getRouteApi("/_app");
 const Route = getRouteApi("/_app/settings");
 
 export function GeneralSettings() {
   const app = useUiPreferences();
   const { values, limits } = app.stored;
   const { accounts } = useAccounts();
-  const { account } = AppRoute.useSearch();
-  const accountId = account ?? accounts[0]?.id ?? null;
+  const accountId = useViewedAccount().accountId ?? null;
   const navigate = Route.useNavigate();
   return (
     <>
@@ -49,7 +48,15 @@ export function GeneralSettings() {
             value={accountId}
             onValueChange={(value) => {
               if (value !== null) {
-                void navigate({ search: (previous) => ({ ...previous, account: value }) });
+                void navigate({
+                  // The mailbox and folder belong to the account shown until now.
+                  search: (previous) => ({
+                    ...previous,
+                    account: value,
+                    mailbox: undefined,
+                    folder: undefined,
+                  }),
+                });
               }
             }}
           >

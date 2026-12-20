@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { preferencesQuery } from "../preferences";
 import { createQueryClient } from "../query";
-import { readViewedAccount, rememberViewedAccount, resolveAccountId } from "./index";
+import { readViewedAccount, rememberViewedAccount } from "./index";
 
 test("no account is remembered until a view resolves one", () => {
   const queryClient = createQueryClient();
@@ -20,17 +20,6 @@ test("a remembered account survives invalidating and removing mail snapshots", a
   queryClient.removeQueries({ queryKey: ["mail", 2] });
 
   expect(readViewedAccount(queryClient)).toBe(2);
-});
-
-test("the address wins, then the account viewed last, then the first", () => {
-  expect(resolveAccountId([1, 2, 3], 3, 2)).toBe(3);
-  expect(resolveAccountId([1, 2, 3], undefined, 2)).toBe(2);
-  expect(resolveAccountId([1, 2, 3], undefined, null)).toBe(1);
-  expect(resolveAccountId([], undefined, null)).toBeUndefined();
-});
-
-test("an account that is no longer connected is not returned to", () => {
-  expect(resolveAccountId([1, 3], undefined, 2)).toBe(1);
 });
 
 test("the account Rust remembered is used until this session views another, without changing the scope", () => {
