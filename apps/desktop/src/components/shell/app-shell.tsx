@@ -10,9 +10,9 @@ import { PencilIcon as Pencil } from "@hotkey/ui/icons";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Outlet, useLocation } from "@tanstack/react-router";
 import { type CSSProperties, useEffect, useRef, useState } from "react";
-import { showsMergedInbox } from "../../lib/account-scope";
 import { appInfoQuery } from "../../lib/preferences";
 import { isFirstSync, syncSnapshotQuery } from "../../lib/sync";
+import { viewedList } from "../../lib/viewed-list";
 import { useAccountStatus } from "../accounts/hooks/use-account-status";
 import { useAccounts } from "../accounts/hooks/use-accounts";
 import { useViewedAccount } from "../accounts/hooks/use-viewed-account";
@@ -63,8 +63,9 @@ export function AppShell() {
   const composer = useComposerControls();
   const { accounts } = useAccounts();
   const search = Route.useSearch();
-  const { scope, accountId: shownAccountId } = useViewedAccount();
-  const accountId = shownAccountId ?? null;
+  const viewed = useViewedAccount();
+  const { scope } = viewed;
+  const accountId = viewed.accountId ?? null;
   const shortcuts = useShortcuts();
   useShortcutActions([["toggleSidebar", { run: toggleSidebar }]]);
   const syncNow = useSyncNow();
@@ -109,23 +110,11 @@ export function AppShell() {
     ],
   ]);
   const pathname = useLocation().pathname;
-  const inInbox = pathname === "/";
-  const inDrafts = pathname === "/drafts";
-  const named = search.mailbox !== undefined || search.folder !== undefined;
-  const mergedInbox = inInbox && showsMergedInbox(scope, search);
-  const unified =
-    inInbox && !named ? (search.unified ?? (mergedInbox ? "inbox" : undefined)) : undefined;
-  const category = inInbox && !named && unified === undefined ? search.category : undefined;
-  const folder = search.mailbox === undefined ? search.folder : undefined;
   const view: SidebarView = {
     accountId,
-    inInbox,
-    inDrafts,
+    list: pathname === "/" ? viewedList(viewed, search) : null,
+    inDrafts: pathname === "/drafts",
     inOutbox: pathname === "/outbox",
-    mailboxId: search.mailbox,
-    folder,
-    unified,
-    category,
   };
   return (
     <div

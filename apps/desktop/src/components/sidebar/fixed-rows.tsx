@@ -11,6 +11,7 @@ import {
 } from "../../lib/conversations";
 import { mailboxesQuery, showsUnreadCount } from "../../lib/mailboxes";
 import type { Account, MailboxRole } from "../../lib/tauri/generated/bindings";
+import { mergedRoleOf } from "../../lib/viewed-list";
 import { SidebarOutboxRow } from "./outbox-row";
 import { SidebarRemindersRow } from "./reminders-row";
 import { type FixedRole, fixedRoles, rows } from "./role-icons";
@@ -64,23 +65,24 @@ export function SidebarFixedRows({ accounts, scope, view }: FixedRowsProps) {
               active = view.inDrafts;
             } else if (scope.kind === "all" && merged) {
               link = <Link to="/" search={merged === "inbox" ? {} : { unified: merged }} />;
-              active = view.unified === merged;
+              active = view.list !== null && mergedRoleOf(view.list) === merged;
             } else if (role === "inbox") {
               link = <Link to="/" search={{ account: single?.id }} />;
               active =
-                view.inInbox &&
-                view.unified === undefined &&
-                view.category === undefined &&
-                view.folder === undefined &&
-                view.mailboxId === undefined &&
-                view.accountId === single?.id;
+                view.list?.kind === "mailbox" &&
+                view.list.mailboxId === undefined &&
+                view.list.accountId === single?.id;
               unread = unreadCountOf(
                 singleCounts,
                 singleMailboxes?.find((candidate) => candidate.role === "inbox")?.id,
               );
             } else {
               link = <Link to="/" search={{ account: single?.id, mailbox: mailbox?.id }} />;
-              active = view.inInbox && mailbox !== undefined && view.mailboxId === mailbox.id;
+              active =
+                mailbox !== undefined &&
+                view.list?.kind === "mailbox" &&
+                view.list.accountId === single?.id &&
+                view.list.mailboxId === mailbox.id;
               unread = unreadCountOf(singleCounts, mailbox?.id);
             }
             return (

@@ -559,7 +559,7 @@ test("the unified inbox reads every account's Inbox and ignores a mailbox beside
   expect(searchRequests).toHaveLength(searchesBefore);
   expect(unifiedSearchRequests).toMatchObject([{ query: "invoice", unreadOnly: false }]);
   expect(unified.state.matches.at(-1)?.loaderData).toMatchObject({
-    unified: "inbox",
+    list: { kind: "unifiedInbox" },
     searchText: "invoice",
   });
 });
@@ -568,13 +568,15 @@ test("under All Accounts the Inbox lists every account together, and a named acc
   selectedAccount = null;
   const merged = routerAt("/");
   await merged.load();
-  expect(merged.state.matches.at(-1)?.loaderData).toMatchObject({ unified: "inbox" });
+  expect(merged.state.matches.at(-1)?.loaderData).toMatchObject({ list: { kind: "unifiedInbox" } });
   expect(unifiedRequests).toBe(1);
 
   const anchored = routerAt("/?account=2");
   await anchored.load();
   expect(anchored.state.matches.at(-1)?.loaderData).toMatchObject({ accountId: 2 });
-  expect(anchored.state.matches.at(-1)?.loaderData).not.toMatchObject({ unified: "inbox" });
+  expect(anchored.state.matches.at(-1)?.loaderData).not.toMatchObject({
+    list: { kind: "unifiedInbox" },
+  });
 });
 
 test("a stored account filters the sidebar's Inbox to that account", async () => {
@@ -592,7 +594,9 @@ test("another role of every account is read as its own merged view", async () =>
   expect(router.state.matches.at(-1)?.status).toBe("success");
   expect(unifiedRoleRequests).toEqual(["sent"]);
   expect(unifiedRequests).toBe(0);
-  expect(router.state.matches.at(-1)?.loaderData).toMatchObject({ unified: "sent" });
+  expect(router.state.matches.at(-1)?.loaderData).toMatchObject({
+    list: { kind: "unifiedRole", role: "sent" },
+  });
 });
 
 test("viewing another account does not change which account the sidebar lists", async () => {
@@ -632,7 +636,7 @@ test("an unnamed search under All Accounts searches every account", async () => 
   await router.load();
   expect(router.state.matches.at(-1)?.loaderData).toMatchObject({
     searchText: "invoice",
-    unified: "inbox",
+    list: { kind: "unifiedInbox" },
   });
   expect(unifiedSearchRequests).toMatchObject([{ query: "invoice", unreadOnly: true }]);
   expect(searchRequests).toHaveLength(0);
@@ -653,8 +657,8 @@ test("choosing All Accounts reloads an already unnamed Inbox", async () => {
   await router.load();
   expect(router.state.matches.at(-1)?.loaderData).toMatchObject({
     accountId: 2,
-    unified: undefined,
+    list: { kind: "mailbox", accountId: 2, mailboxId: undefined },
   });
   await navigateAccountScope(router.options.context.queryClient, null, router);
-  expect(router.state.matches.at(-1)?.loaderData).toMatchObject({ unified: "inbox" });
+  expect(router.state.matches.at(-1)?.loaderData).toMatchObject({ list: { kind: "unifiedInbox" } });
 });
