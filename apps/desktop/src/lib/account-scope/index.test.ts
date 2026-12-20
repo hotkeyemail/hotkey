@@ -7,7 +7,6 @@ import {
   loadViewedAccount,
   resolveScope,
   resolveViewedAccount,
-  showsMergedInbox,
 } from "./index";
 
 describe("resolveScope", () => {
@@ -77,14 +76,5 @@ describe("loadViewedAccount", () => {
       scope: { kind: "all" },
       accountId: 2,
     });
-  });
-});
-
-describe("showsMergedInbox", () => {
-  it("merges the Inbox only under All with nothing more specific named", () => {
-    expect(showsMergedInbox({ kind: "all" }, {})).toBe(true);
-    expect(showsMergedInbox({ kind: "all" }, { account: 1 })).toBe(false);
-    expect(showsMergedInbox({ kind: "all" }, { mailbox: 5 })).toBe(false);
-    expect(showsMergedInbox({ kind: "account", accountId: 1 }, {})).toBe(false);
   });
 });

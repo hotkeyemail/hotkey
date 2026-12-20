@@ -120,30 +120,6 @@ export function setAccountScope(
     }, restore);
 }
 
-/** What the address says about the view: the pieces that name a mailbox, folder or merged list. */
-export type ViewSearch = {
-  account?: number;
-  mailbox?: number;
-  folder?: string;
-  category?: string;
-  unified?: string;
-};
-
-/**
- * Whether the Inbox with no account named lists every account together: the scope is All and
- * the address names nothing more specific. Mailboxes and folders belong to one account, and an
- * account named in the address anchors the view to it.
- */
-export function showsMergedInbox(scope: AccountScope, search: ViewSearch): boolean {
-  return (
-    scope.kind === "all" &&
-    search.account === undefined &&
-    search.mailbox === undefined &&
-    search.folder === undefined &&
-    search.category === undefined
-  );
-}
-
 export type AccountScopeRouter = {
   navigate: (options: { to: "/"; search: { account?: number } }) => Promise<void>;
   invalidate: () => Promise<unknown>;

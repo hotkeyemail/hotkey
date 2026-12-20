@@ -21,7 +21,6 @@ import {
   threadInviteQuery,
 } from "../../lib/calendar";
 import {
-  categoryScope,
   type ListEntry,
   type Listing,
   type ListScope,
@@ -30,11 +29,9 @@ import {
   listingFromUnifiedSearch,
   type OrganizedThreads,
   threadKey,
-  type UnifiedRole,
-  unifiedScope,
 } from "../../lib/conversations";
 import { describeCommandError, describeError } from "../../lib/error";
-import { categoryTitles, type FolderCategory, starColorOf, starColors } from "../../lib/folders";
+import { starColorOf, starColors } from "../../lib/folders";
 import { analyzeThreadQuery, openIntentLink, threadIntentQuery } from "../../lib/intelligence";
 import { modelRows } from "../../lib/intelligence/boost";
 import {
@@ -46,7 +43,7 @@ import {
   selectedKeys as selectedKeysOf,
   unselected,
 } from "../../lib/list-selection";
-import { mailboxesQuery, unifiedTitle, viewTitle } from "../../lib/mailboxes";
+import { mailboxesQuery } from "../../lib/mailboxes";
 import { type NativeMenuItem, popUpMenu } from "../../lib/native-menu";
 import {
   announceUndone,
@@ -75,13 +72,13 @@ import {
 } from "../../lib/signals";
 import type {
   Change,
-  Folder,
   Mailbox_Serialize,
   OrganizeThreadOutcome,
   ReplyMode,
 } from "../../lib/tauri/generated/bindings";
 import { appToasts } from "../../lib/toasts";
 import { threadUnsubscribeQuery, unsubscribe, unsubscribeSuggestion } from "../../lib/unsubscribe";
+import { isMergedList, listTitle, moveSource } from "../../lib/viewed-list";
 import { useAccounts } from "../accounts/hooks/use-accounts";
 import { useComposerControls } from "../composer/hooks/use-composer-controls";
 import { useComposerPlacement } from "../composer/hooks/use-composer-placement";
@@ -137,19 +134,10 @@ export function InboxRoute() {
   }
   return (
     <Inbox
-      key={
-        page.unified
-          ? `unified:${page.unified}`
-          : page.category
-            ? `category:${page.category}`
-            : `${page.accountId}:${page.mailboxId}:${page.folder}`
-      }
+      key={JSON.stringify(page.list)}
       alert={alert}
       accountId={page.accountId}
-      mailboxId={page.mailboxId}
-      folder={page.folder}
-      category={page.category}
-      unified={page.unified}
+      list={page.list}
       searchText={page.searchText}
       unreadOnly={page.unreadOnly}
     />
@@ -163,14 +151,8 @@ type InboxProps = {
    * searches every account instead. Every conversation still acts on its own account.
    */
   accountId: number;
-  /** The mailbox being shown, or `undefined` for the Inbox. */
-  mailboxId: number | undefined;
-  /** A folder named by path, with the labels below it, instead of a mailbox of its own. */
-  folder: string | undefined;
-  /** Shows this inbox category of every account together instead of one account's mailbox. */
-  category: FolderCategory | undefined;
-  /** Shows this role of every account together instead of one account's mailbox. */
-  unified: UnifiedRole | undefined;
+  /** The list being shown. Search covers its account, or every account when it merges them. */
+  list: ListScope;
   /** Search text. While set, the list shows results from the whole account, or every account in a merged view. */
   searchText: string | undefined;
   /** Rust lists only unread messages. */
@@ -186,32 +168,6 @@ const emptyListing: Listing = {
   newer: null,
 };
 
-/**
- * The folder a move can take a conversation out of: the Inbox or Spam, whether one account's
- * or merged across accounts. Any other view does not lose a conversation to a move.
- */
-function viewedMoveFolder(
-  unified: UnifiedRole | undefined,
-  mailboxId: number | undefined,
-  spamMailboxId: number | undefined,
-  inCategory: boolean,
-  inFolder: boolean,
-): Folder | false {
-  if (unified !== undefined) {
-    if (unified === "reminders") {
-      return "inbox";
-    }
-    return unified === "inbox" || unified === "spam" ? unified : false;
-  }
-  if (inCategory) {
-    return "inbox";
-  }
-  if (inFolder) {
-    return false;
-  }
-  return mailboxId === undefined ? "inbox" : mailboxId === spamMailboxId && "spam";
-}
-
 const reminderTime = new Intl.DateTimeFormat(undefined, {
   weekday: "short",
   hour: "numeric",
@@ -225,47 +181,21 @@ const handledAlertRequests = new Set<string>();
 /** The next older page is requested when the selection is this close to the loaded end. */
 const LOAD_AHEAD_ROWS = 10;
 
-function Inbox({
-  alert,
-  accountId,
-  mailboxId,
-  folder,
-  category,
-  unified,
-  searchText,
-  unreadOnly,
-}: InboxProps) {
+function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
   const ui = useUiPreferences();
   const queryClient = useQueryClient();
   const composer = useComposerControls();
   const { accounts } = useAccounts();
   const mailboxes = useQuery(mailboxesQuery(accountId)).data ?? noMailboxes;
-  const merged = unified !== undefined || category !== undefined;
+  const merged = isMergedList(list);
+  const inReminders = list.kind === "reminders";
   const searching = searchText !== undefined;
-  let title = "Search";
-  if (!searching) {
-    if (unified !== undefined) {
-      title = unifiedTitle(unified);
-    } else if (category !== undefined) {
-      title = categoryTitles[category];
-    } else {
-      title =
-        folder !== undefined && mailboxId === undefined ? folder : viewTitle(mailboxes, mailboxId);
-    }
-  }
+  const title = searching ? "Search" : listTitle(list, mailboxes);
   const accountScope = resolveScope(
     accounts.map((item) => item.id),
     ui.stored.values.lastViewedAccountId,
   );
-  let scope: ListScope = { kind: "mailbox", accountId, mailboxId };
-  if (unified !== undefined) {
-    scope = unifiedScope(unified);
-  } else if (category !== undefined) {
-    scope = categoryScope(category);
-  } else if (folder !== undefined && mailboxId === undefined) {
-    scope = { kind: "folder", accountId, path: folder };
-  }
-  const conversationList = useConversationList(scope, unreadOnly, !searching);
+  const conversationList = useConversationList(list, unreadOnly, !searching);
   const [searchPages, setSearchPages] = useState({ key: "", pages: 1 });
   const searchKey = `${merged ? "all" : accountId}/${searchText ?? ""}/${unreadOnly}`;
   const shownSearchPages = searchPages.key === searchKey ? searchPages.pages : 1;
@@ -370,13 +300,10 @@ function Inbox({
   const showsReminded =
     !searching &&
     !unreadOnly &&
-    category === undefined &&
-    folder === undefined &&
-    mailboxId === undefined &&
-    (unified === undefined || unified === "inbox");
+    (list.kind === "unifiedInbox" || (list.kind === "mailbox" && list.mailboxId === undefined));
   const reminders = useQuery({
     ...remindersQuery,
-    enabled: unified === "reminders" || showsReminded,
+    enabled: inReminders || showsReminded,
   });
   const remindedEntries = useMemo(() => {
     if (!showsReminded) {
@@ -387,10 +314,10 @@ function Inbox({
       .filter(
         (reminder) =>
           Number(reminder.dueAt) <= now &&
-          (unified === "inbox" || reminder.conversation.accountId === accountId),
+          (merged || reminder.conversation.accountId === accountId),
       )
       .map((reminder) => listEntryOf(reminder.conversation));
-  }, [showsReminded, reminders.data, unified, accountId]);
+  }, [showsReminded, reminders.data, merged, accountId]);
   const remindedKeys = useMemo(
     () => new Set(remindedEntries.map((entry) => entry.key)),
     [remindedEntries],
@@ -406,11 +333,9 @@ function Inbox({
     [reminders.data],
   );
   const dueFor =
-    unified === "reminders" || remindedKeys.size > 0
+    inReminders || remindedKeys.size > 0
       ? (entry: ListEntry) =>
-          unified === "reminders" || remindedKeys.has(entry.key)
-            ? dueByKey.get(entry.key)
-            : undefined
+          inReminders || remindedKeys.has(entry.key) ? dueByKey.get(entry.key) : undefined
       : undefined;
   const [openedEntry, setOpenedEntry] = useState<ListEntry | null>(null);
   const entries = useMemo(
@@ -628,21 +553,13 @@ function Inbox({
   }
 
   function leavesView(change: Change): boolean {
-    const viewedFolder = viewedMoveFolder(
-      unified,
-      mailboxId,
-      spamMailboxId,
-      category !== undefined ||
-        mailboxes.find((item) => item.id === mailboxId)?.kind.kind === "category",
-      folder !== undefined && mailboxId === undefined,
-    );
+    const source = moveSource(list, mailboxes);
     if (unreadOnly && change.kind === "setUnread" && !change.unread) {
       return true;
     }
     return (
-      viewedFolder !== false &&
-      ((change.kind === "move" && change.folder !== viewedFolder) ||
-        change.kind === "moveToMailbox")
+      source !== undefined &&
+      ((change.kind === "move" && change.folder !== source) || change.kind === "moveToMailbox")
     );
   }
 
@@ -709,7 +626,7 @@ function Inbox({
       removed.length > 0 ? (landingAfterRemoval(entryKeys, removed) ?? null) : cursorKey;
     if (removed.length > 0) {
       setOpenedEntry(null);
-      if (unified === "reminders" && landing === null) {
+      if (inReminders && landing === null) {
         leaveReminders();
       }
     }
@@ -760,7 +677,7 @@ function Inbox({
     const landing = removed ? neighbor : undefined;
     if (removed) {
       setOpenedEntry((opened) => (opened?.key === entry.key ? null : opened));
-      if (unified === "reminders" && landing === undefined) {
+      if (inReminders && landing === undefined) {
         leaveReminders();
       }
     }
@@ -803,7 +720,7 @@ function Inbox({
       setActionError(describeError(error));
       return false;
     }
-    if (unified === "reminders") {
+    if (inReminders) {
       if (neighbor !== undefined) {
         setSelection((previous) => landIfCurrent(previous, snapshot, neighbor));
       } else {
@@ -848,16 +765,7 @@ function Inbox({
       setActionError(describeError(error));
       return false;
     }
-    const inInbox =
-      viewedMoveFolder(
-        unified,
-        mailboxId,
-        spamMailboxId,
-        category !== undefined ||
-          mailboxes.find((item) => item.id === mailboxId)?.kind.kind === "category",
-        folder !== undefined && mailboxId === undefined,
-      ) === "inbox";
-    if (inInbox && unified !== "reminders") {
+    if (moveSource(list, mailboxes) === "inbox" && !inReminders) {
       setOpenedEntry((opened) => (opened?.key === subject.key ? null : opened));
       if (neighbor !== undefined) {
         setSelection((previous) => landIfCurrent(previous, snapshot, neighbor));

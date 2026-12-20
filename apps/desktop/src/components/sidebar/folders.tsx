@@ -13,7 +13,7 @@ import { Link } from "@tanstack/react-router";
 import { type CSSProperties, type ReactElement, useEffect, useRef } from "react";
 import { accountColorValue } from "../../lib/account-profile";
 import type { AccountScope } from "../../lib/account-scope";
-import { unreadCountOf, unreadCountsQuery } from "../../lib/conversations";
+import { type ListScope, unreadCountOf, unreadCountsQuery } from "../../lib/conversations";
 import { folderManagementUnavailable } from "../../lib/folder-actions";
 import {
   allFolders,
@@ -66,7 +66,7 @@ export function SidebarFolders({ accounts, scope, view }: SidebarFoldersProps) {
   const queryClient = useQueryClient();
   const revealed = useRef<{ target: string; done: boolean } | null>(null);
   useEffect(() => {
-    const target = JSON.stringify([view.inInbox, view.accountId, view.mailboxId, view.folder]);
+    const target = JSON.stringify([view.accountId, view.list]);
     if (revealed.current?.target !== target) {
       revealed.current = { target, done: false };
     }
@@ -81,7 +81,7 @@ export function SidebarFolders({ accounts, scope, view }: SidebarFoldersProps) {
     if (!account) {
       return;
     }
-    const ancestors = ancestorsOfView(trees[index] ?? [], account.id, view);
+    const ancestors = ancestorsOfView(trees[index] ?? [], account.id, view.list);
     if (ancestors === null) {
       return;
     }
@@ -105,11 +105,8 @@ export function SidebarFolders({ accounts, scope, view }: SidebarFoldersProps) {
       ? allFolders(trees[index] ?? []).map((node) => ({ account, node }))
       : [],
   );
-  const activeFolder = destinations.find(
-    ({ account, node }) =>
-      view.inInbox &&
-      view.accountId === account.id &&
-      (node.mailbox ? node.mailbox.id === view.mailboxId : node.key === view.folder?.toLowerCase()),
+  const activeFolder = destinations.find(({ account, node }) =>
+    isViewedFolder(node, account.id, view.list),
   );
 
   function newFolder() {
@@ -211,20 +208,25 @@ type FolderItemsProps = {
   folderAction: (action: FolderAction, destination: FolderDestination) => void;
 };
 
+/** Whether the list on screen is this folder's, by its mailbox or, without one, by its path. */
+function isViewedFolder(node: FolderNode, accountId: number, list: ListScope | null): boolean {
+  if (node.mailbox) {
+    return list?.kind === "mailbox" && list.mailboxId === node.mailbox.id;
+  }
+  return (
+    list?.kind === "folder" && list.accountId === accountId && list.path.toLowerCase() === node.key
+  );
+}
+
 /** The folders above the one on screen, outermost first, for the account that holds it. */
 export function ancestorsOfView(
   nodes: FolderNode[],
   accountId: number,
-  view: SidebarView,
+  list: ListScope | null,
 ): FolderNode[] | null {
-  if (view.accountId !== accountId || !view.inInbox) {
-    return null;
-  }
-  const isViewed = (node: FolderNode) =>
-    node.mailbox ? view.mailboxId === node.mailbox.id : view.folder?.toLowerCase() === node.key;
   const search = (level: FolderNode[], above: FolderNode[]): FolderNode[] | null => {
     for (const node of level) {
-      if (isViewed(node)) {
+      if (isViewedFolder(node, accountId, list)) {
         return above;
       }
       const found = search(node.children, [...above, node]);
@@ -287,10 +289,7 @@ function FolderItems(props: FolderItemsProps) {
   return nodes.map((node) => {
     const hasChildren = node.children.length > 0;
     const open = hasChildren && isFolderExpanded(expanded, account.id, node.key);
-    const active =
-      view.inInbox &&
-      view.accountId === account.id &&
-      (node.mailbox ? view.mailboxId === node.mailbox.id : view.folder?.toLowerCase() === node.key);
+    const active = isViewedFolder(node, account.id, view.list);
     const ownColor = node.mailbox?.color ?? undefined;
     const color = ownColor ?? accountColorValue(account.appearance.color);
     const glyph = open ? (

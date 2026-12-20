@@ -1,14 +1,8 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { InboxRoute } from "../components/inbox";
-import { loadViewedAccount, showsMergedInbox } from "../lib/account-scope";
-import {
-  categoryScope,
-  conversationListQuery,
-  type ListScope,
-  threadKey,
-  unifiedScope,
-} from "../lib/conversations";
+import { loadViewedAccount } from "../lib/account-scope";
+import { conversationListQuery, type ListScope, threadKey } from "../lib/conversations";
 import { isMailboxUnavailable } from "../lib/error";
 import { mailboxesQuery } from "../lib/mailboxes";
 import {
@@ -18,6 +12,7 @@ import {
   unreadOnlyFromParam,
 } from "../lib/search";
 import { rememberViewedAccount } from "../lib/viewed-account";
+import { isMergedList, viewedList } from "../lib/viewed-list";
 
 declare module "@tanstack/history" {
   interface HistoryState {
@@ -88,28 +83,17 @@ export const Route = createFileRoute("/_app/")({
         },
       });
     }
-    const { scope: accountScope, accountId } = await loadViewedAccount(queryClient, deps.account);
-    if (accountId === undefined) {
+    const viewed = await loadViewedAccount(queryClient, deps.account);
+    const { accountId } = viewed;
+    const list = viewedList(viewed, deps);
+    if (accountId === undefined || list === null) {
       return null;
     }
-    const named = deps.mailbox !== undefined || deps.folder !== undefined;
-    const mergedInbox = !named && showsMergedInbox(accountScope, deps);
-    const unified = named ? undefined : (deps.unified ?? (mergedInbox ? "inbox" : undefined));
-    const category = named || unified !== undefined ? undefined : deps.category;
-    const folder = deps.mailbox === undefined ? deps.folder : undefined;
-    if (unified === undefined && category === undefined) {
+    const merged = isMergedList(list);
+    if (!merged) {
       rememberViewedAccount(queryClient, accountId);
     }
     const mailboxes = queryClient.prefetchQuery(mailboxesQuery(accountId));
-    let scope: ListScope = { kind: "mailbox", accountId, mailboxId: deps.mailbox };
-    if (unified !== undefined) {
-      scope = unifiedScope(unified);
-    } else if (category !== undefined) {
-      scope = categoryScope(category);
-    } else if (folder !== undefined) {
-      scope = { kind: "folder", accountId, path: folder };
-    }
-    const merged = unified !== undefined || category !== undefined;
     let mailAvailable = true;
     if (deps.q !== undefined) {
       await Promise.all([
@@ -120,17 +104,14 @@ export const Route = createFileRoute("/_app/")({
       ]);
     } else {
       const [available] = await Promise.all([
-        readListUnlessUnavailable(queryClient, scope, deps.unread),
+        readListUnlessUnavailable(queryClient, list, deps.unread),
         mailboxes,
       ]);
       mailAvailable = available;
     }
     return {
       accountId,
-      mailboxId: deps.mailbox,
-      folder,
-      category,
-      unified,
+      list,
       searchText: deps.q,
       unreadOnly: deps.unread,
       mailUnavailable: !mailAvailable,
