@@ -15,21 +15,19 @@ import { invalidateSyncSnapshots } from "../lib/sync";
 import { enterAppWindow } from "../lib/window";
 
 /**
- * Whether the address names an account that is not connected. The list is read again before
- * saying so, because the account may have been added since it was cached. A failed read does
- * not count as disconnected.
+ * Whether the address names an account Hotkey does not have. The list is read again before
+ * saying so, because the account may have been added since it was cached, and a list that a
+ * removal has made out of date is not trusted either. A failed read does not count as missing.
  */
-async function isAccountDisconnected(
-  queryClient: QueryClient,
-  accountId: number,
-): Promise<boolean> {
-  const names = (accounts: readonly { id: number }[]) =>
-    accounts.some((account) => account.id === accountId);
+async function isAccountMissing(queryClient: QueryClient, accountId: number): Promise<boolean> {
+  const names = (accounts: readonly { id: number }[] | undefined) =>
+    accounts?.some((account) => account.id === accountId) === true;
+  const cached = queryClient.getQueryState(accountsQuery.queryKey);
+  if (cached && !cached.isInvalidated && names(cached.data)) {
+    return false;
+  }
   try {
-    return (
-      !names(await queryClient.ensureQueryData(accountsQuery)) &&
-      !names(await queryClient.fetchQuery({ ...accountsQuery, staleTime: 0 }))
-    );
+    return !names(await queryClient.fetchQuery({ ...accountsQuery, staleTime: 0 }));
   } catch {
     return false;
   }
@@ -64,10 +62,7 @@ export const Route = createFileRoute("/_app")({
         throw redirect({ to: "/onboarding" });
       }
     }
-    if (
-      search.account !== undefined &&
-      (await isAccountDisconnected(queryClient, search.account))
-    ) {
+    if (search.account !== undefined && (await isAccountMissing(queryClient, search.account))) {
       // The mailbox, folder and conversation belong to the missing account, so they go with it.
       throw redirect({
         to: location.pathname,

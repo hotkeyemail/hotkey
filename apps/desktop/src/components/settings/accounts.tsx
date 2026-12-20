@@ -9,7 +9,6 @@ import {
   TooltipTrigger,
 } from "@hotkey/ui";
 import { GripIcon, TrashIcon, UserAddIcon, UsersIcon as Users } from "@hotkey/ui/icons";
-import { getRouteApi } from "@tanstack/react-router";
 import { useState } from "react";
 import {
   accountNameProblem,
@@ -31,8 +30,6 @@ import type { SortableHandleProps } from "./helpers/sortable";
 import { useReorderAccounts } from "./hooks/use-reorder-accounts";
 import { useSortableList } from "./hooks/use-sortable-list";
 import { type AccountAction, AccountActionDialog } from "./remove-account";
-
-const Route = getRouteApi("/_app/settings");
 
 export function AccountsSettings() {
   const { setOverlay } = useUiPreferences();
@@ -98,7 +95,6 @@ type AccountCardProps = {
 
 function AccountCard({ account, status, standing, handle }: AccountCardProps) {
   const [pendingAction, setPendingAction] = useState<AccountAction | null>(null);
-  const navigate = Route.useNavigate();
   const connect = useConnectAccount();
   const save = useSetAccountAppearance();
   const { openAccountIconPicker } = useUiPreferences();
@@ -109,14 +105,6 @@ function AccountCard({ account, status, standing, handle }: AccountCardProps) {
   const name = account.appearance.name;
   const [draft, setDraft] = useState(name);
   const [nameProblem, setNameProblem] = useState<string | null>(null);
-
-  function finishAction(completed: boolean) {
-    const removed = completed && pendingAction === "remove";
-    setPendingAction(null);
-    if (removed) {
-      void navigate({ search: (previous) => ({ ...previous, account: undefined }) });
-    }
-  }
 
   function commitName(next: string) {
     const trimmed = next.trim();
@@ -243,7 +231,11 @@ function AccountCard({ account, status, standing, handle }: AccountCardProps) {
         )}
       </div>
       {pendingAction && (
-        <AccountActionDialog account={status} action={pendingAction} onClose={finishAction} />
+        <AccountActionDialog
+          account={status}
+          action={pendingAction}
+          onClose={() => setPendingAction(null)}
+        />
       )}
     </>
   );

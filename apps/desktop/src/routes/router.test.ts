@@ -11,11 +11,13 @@ let searchRequests: unknown[] = [];
 let unifiedSearchRequests: unknown[] = [];
 let searchFails = false;
 let mailboxRequests: unknown[] = [];
+let folderRequests: unknown[] = [];
 let unifiedRequests = 0;
 let unifiedRoleRequests: string[] = [];
 type ConversationRequest = {
   scope:
     | { kind: "mailbox"; accountId: number; mailboxId: number | null }
+    | { kind: "folder"; accountId: number; path: string }
     | { kind: "unifiedInbox" }
     | { kind: "unifiedRole"; role: string };
   position: unknown;
@@ -29,6 +31,8 @@ let draftRequests: unknown[] = [];
 let commandCalls: string[] = [];
 let unavailable = false;
 let noAccounts = false;
+let accountsFail = false;
+let secondAccountRemoved = false;
 let shortcutsUnavailable = false;
 /** The account the sidebar is filtered to; `null` is All Accounts. */
 let selectedAccount: number | null = 1;
@@ -43,13 +47,15 @@ mock.module("@tauri-apps/api/core", () => ({
   ) => {
     commandCalls.push(command);
     if (command === "accounts") {
+      if (accountsFail) {
+        throw { kind: "unavailable" };
+      }
       if (noAccounts) {
         return [];
       }
-      return [
-        { id: 1, label: "Fixture", providerLabel: "Synthetic", canReadInbox: true },
-        { id: 2, label: "Second", providerLabel: "Synthetic", canReadInbox: true },
-      ];
+      const first = { id: 1, label: "Fixture", providerLabel: "Synthetic", canReadInbox: true };
+      const second = { id: 2, label: "Second", providerLabel: "Synthetic", canReadInbox: true };
+      return secondAccountRemoved ? [first] : [first, second];
     }
     if (command === "load_shortcuts") {
       if (shortcutsUnavailable) {
@@ -118,6 +124,9 @@ mock.module("@tauri-apps/api/core", () => ({
         });
         return emptyConversations(0);
       }
+      if (scope.kind === "folder") {
+        folderRequests.push(scope);
+      }
       unifiedRequests += scope.kind === "unifiedInbox" ? 1 : 0;
       if (scope.kind === "unifiedRole") {
         unifiedRoleRequests.push(scope.role);
@@ -139,6 +148,7 @@ mock.module("@tauri-apps/api/core", () => ({
 }));
 const { createAppRouter } = await import("./router");
 const { createQueryClient } = await import("../lib/query");
+const { accountsQuery } = await import("../lib/mail");
 const { completeOnboarding, resetOnboarding } = await import("../lib/onboarding");
 
 beforeEach(() => {
@@ -155,6 +165,9 @@ beforeEach(() => {
   commandCalls = [];
   unavailable = false;
   noAccounts = false;
+  accountsFail = false;
+  secondAccountRemoved = false;
+  folderRequests = [];
   shortcutsUnavailable = false;
   selectedAccount = 1;
   inboxGate = null;
@@ -178,7 +191,7 @@ test("inbox loader validates URL state and uses the first Rust account by defaul
   ]);
 });
 
-test("a link to an account that is no longer connected opens a connected one", async () => {
+test("a link to a removed account opens one Hotkey has", async () => {
   const router = routerAt("/?account=9");
   await router.load();
 
@@ -187,7 +200,7 @@ test("a link to an account that is no longer connected opens a connected one", a
   expect(requests.map((request) => request.accountId)).toEqual([1]);
 });
 
-test("a mailbox or folder of a disconnected account is not looked up in another account", async () => {
+test("a mailbox or folder of a missing account is not looked up in another account", async () => {
   for (const place of ["mailbox=7", "folder=Clients"]) {
     const router = routerAt(`/?account=9&${place}`);
     await router.load();
@@ -197,9 +210,53 @@ test("a mailbox or folder of a disconnected account is not looked up in another 
     expect(router.state.location.search).not.toHaveProperty("folder", "Clients");
   }
   expect(mailboxRequests).toEqual([]);
+  expect(folderRequests).toEqual([]);
 });
 
-test("drafts and the outbox also drop an account that is no longer connected", async () => {
+test("dropping a removed account keeps the rest of the address and opens no conversation", async () => {
+  const router = routerAt("/?account=9&thread=17&q=invoice&unread=true");
+  await router.load();
+
+  expect(router.state.location.search).toMatchObject({ q: "invoice", unread: true });
+  expect(router.state.location.search.thread).toBeUndefined();
+  expect(router.state.location.state.inboxAlert).toBeUndefined();
+});
+
+test("removing the account in the address drops it and its mailbox", async () => {
+  const queryClient = createQueryClient();
+  const router = createAppRouter(
+    createMemoryHistory({ initialEntries: ["/settings?account=2&mailbox=7&section=accounts"] }),
+    queryClient,
+    "http://localhost",
+  );
+  await router.load();
+  expect(router.state.location.search).toMatchObject({ account: 2, mailbox: 7 });
+
+  secondAccountRemoved = true;
+  await queryClient.invalidateQueries({ queryKey: accountsQuery.queryKey });
+  await router.invalidate();
+
+  expect(router.state.location.pathname).toBe("/settings");
+  expect(router.state.location.search).toMatchObject({ section: "accounts" });
+  expect(router.state.location.search.account).toBeUndefined();
+  expect(router.state.location.search.mailbox).toBeUndefined();
+});
+
+test("a failed account read leaves the account in the address", async () => {
+  accountsFail = true;
+  const cold = routerAt("/?account=2");
+  await cold.load();
+  expect(cold.state.location.search.account).toBe(2);
+
+  accountsFail = false;
+  const warm = routerAt("/");
+  await warm.load();
+  accountsFail = true;
+  await warm.navigate({ to: "/", search: { account: 9 } });
+  expect(warm.state.location.search.account).toBe(9);
+});
+
+test("drafts and the outbox also drop a removed account", async () => {
   for (const path of ["/drafts", "/outbox"]) {
     const router = routerAt(`${path}?account=9`);
     await router.load();
