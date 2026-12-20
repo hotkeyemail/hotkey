@@ -5,7 +5,7 @@
 //! leaves the Inbox, when a newer message arrives, or when it is cleared.
 use std::sync::Arc;
 
-use crate::conversations::{Conversation, ConversationPage, conversation_of};
+use crate::conversations::{Conversation, ConversationPage, conversation_of, least_coverage};
 use crate::store::AccountStore;
 use crate::{AccountId, Engine, Error, ThreadId};
 
@@ -85,12 +85,14 @@ impl Engine {
     pub async fn reminder_page(&self, unread_only: bool) -> Result<ConversationPage, Error> {
         let stores = self.readable_stores();
         let (reminders, total) = soonest_reminders(&stores, None, unread_only).await?;
+        let coverage = least_coverage(stores.iter().map(|(_, store)| store)).await?;
         Ok(ConversationPage {
             conversations: reminders
                 .into_iter()
                 .map(|reminder| reminder.conversation)
                 .collect(),
             total,
+            coverage,
             older: None,
             newer: None,
         })

@@ -1,14 +1,20 @@
 //! Conversation lists, thread reading, thread organizing and unread counts.
 mod common;
 
+use std::sync::Arc;
+
+use common::fake_provider::{FakeProvider, Shape};
 use common::{FULL_ACCESS, TestEngine, TestResult, label_mailboxes, profile, synthetic_message};
+use hotkey_engine::provider::MailProvider;
 use hotkey_engine::{
-    AccountId, Change, ConversationPage, ConversationScope, Engine, Error, Folder, MailboxId,
-    MessageId, NewMessage, PageCursor, PagePosition, PageRequest, ThreadId,
+    AccountId, Category, Change, ConversationPage, ConversationScope, Engine, Error, Folder,
+    MailboxId, MailboxKind, MessageId, NewMailbox, NewMessage, PageCursor, PagePosition,
+    PageRequest, Role, SyncCoverage, SyncSettings, ThreadId,
 };
 
 const ACCOUNT: AccountId = AccountId(1);
 const OTHER_ACCOUNT: AccountId = AccountId(2);
+const BROKEN_ACCOUNT: AccountId = AccountId(3);
 
 /// An account with an Inbox (mailbox 1) and Trash (mailbox 2), and no mail yet.
 async fn open_account(test: &TestEngine, account: AccountId) -> Result<[MailboxId; 2], Error> {
@@ -545,22 +551,130 @@ async fn unified_roles_omit_accounts_without_the_role() -> TestResult {
         .await?;
     let page = test
         .engine
-        .conversation_page(
-            ConversationScope::UnifiedRole(hotkey_engine::Role::Trash),
-            newest(10)?,
-        )
+        .conversation_page(ConversationScope::UnifiedRole(Role::Trash), newest(10)?)
         .await?;
     assert_eq!(page.total, 1);
     assert_eq!(page.conversations[0].account_id, ACCOUNT);
     assert!(
         test.engine
-            .conversation_page(
-                ConversationScope::UnifiedRole(hotkey_engine::Role::Sent),
-                newest(10)?
-            )
+            .conversation_page(ConversationScope::UnifiedRole(Role::Sent), newest(10)?)
             .await?
             .conversations
             .is_empty()
     );
+    Ok(())
+}
+
+/// Opens an account and downloads all of its mail: one message.
+async fn open_downloaded_account(test: &TestEngine, account: AccountId) -> TestResult {
+    let provider = Arc::new(FakeProvider::new(Shape::Labels));
+    provider.deliver("m1", "Downloaded", 10);
+    test.engine
+        .open_account(account, profile("Downloaded", provider.capabilities()))
+        .await?;
+    // Recent headers, then history, until nothing is left to download.
+    for _ in 0..4 {
+        test.engine
+            .synchronize_once(account, &provider, SyncSettings::default())
+            .await?;
+    }
+    Ok(())
+}
+
+fn category_mailbox(name: &str, category: Category) -> NewMailbox {
+    NewMailbox {
+        name: name.into(),
+        kind: MailboxKind::Category(category),
+        provider_ref: Some(name.into()),
+        ..NewMailbox::default()
+    }
+}
+
+#[tokio::test]
+async fn a_page_carries_the_least_complete_coverage_of_the_accounts_it_lists() -> TestResult {
+    const LAST_ACCOUNT: AccountId = AccountId(4);
+    let test = TestEngine::new();
+    // The account that has not started is neither the first nor the last one read.
+    open_downloaded_account(&test, ACCOUNT).await?;
+    open_account(&test, OTHER_ACCOUNT).await?;
+    open_downloaded_account(&test, LAST_ACCOUNT).await?;
+    // Starred comes from the provider of the downloaded accounts.
+    test.engine
+        .add_mailboxes(ACCOUNT, &[category_mailbox("social", Category::Social)])
+        .await?;
+    let drafts = NewMailbox {
+        name: "Drafts".into(),
+        role: Some(Role::Drafts),
+        provider_ref: Some("only-drafts".into()),
+        ..NewMailbox::default()
+    };
+    test.engine
+        .add_mailboxes(
+            OTHER_ACCOUNT,
+            &[drafts, category_mailbox("updates", Category::Updates)],
+        )
+        .await?;
+
+    let expected = [
+        (inbox_of(ACCOUNT), SyncCoverage::Complete),
+        (inbox_of(OTHER_ACCOUNT), SyncCoverage::NotStarted),
+        (ConversationScope::UnifiedInbox, SyncCoverage::NotStarted),
+        // Only downloaded accounts have these, so the one that has not started does not count.
+        (
+            ConversationScope::UnifiedRole(Role::Starred),
+            SyncCoverage::Complete,
+        ),
+        (
+            ConversationScope::UnifiedCategory(Category::Social),
+            SyncCoverage::Complete,
+        ),
+        // Only the account that has not started has these.
+        (
+            ConversationScope::UnifiedRole(Role::Drafts),
+            SyncCoverage::NotStarted,
+        ),
+        (
+            ConversationScope::UnifiedCategory(Category::Updates),
+            SyncCoverage::NotStarted,
+        ),
+        // No account has this one.
+        (
+            ConversationScope::UnifiedCategory(Category::Forums),
+            SyncCoverage::Complete,
+        ),
+    ];
+    for (scope, coverage) in expected {
+        let page = test.engine.conversation_page(scope, newest(10)?).await?;
+        assert_eq!(page.coverage, coverage, "{scope:?}");
+    }
+    assert_eq!(
+        test.engine.reminder_page(false).await?.coverage,
+        SyncCoverage::NotStarted
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_account_whose_storage_cannot_open_is_reported_only_by_its_own_list() -> TestResult {
+    let test = TestEngine::new();
+    open_downloaded_account(&test, ACCOUNT).await?;
+    std::fs::write(test.accounts_directory.join("3"), b"not a directory")?;
+    let broken = test
+        .engine
+        .open_account(BROKEN_ACCOUNT, profile("Broken", FULL_ACCESS))
+        .await;
+    assert!(matches!(broken, Err(Error::SourceUnavailable)));
+
+    let own = test
+        .engine
+        .conversation_page(inbox_of(BROKEN_ACCOUNT), newest(10)?)
+        .await;
+    assert!(matches!(own, Err(Error::SourceUnavailable)));
+    let merged = test
+        .engine
+        .conversation_page(ConversationScope::UnifiedInbox, newest(10)?)
+        .await?;
+    assert_eq!(merged.total, 1);
+    assert_eq!(merged.coverage, SyncCoverage::Complete);
     Ok(())
 }

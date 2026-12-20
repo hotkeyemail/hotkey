@@ -12,7 +12,7 @@ use crate::store::{
 };
 use crate::{
     AccountId, Category, Engine, Error, MailboxId, MailboxKind, MessageSummary, PageCursor,
-    PagePosition, PageRequest, Role, ThreadId,
+    PagePosition, PageRequest, Role, SyncCoverage, ThreadId,
 };
 
 /// A thread as a list row shows it. Message content: no `Debug`.
@@ -43,6 +43,9 @@ pub struct ConversationPage {
     pub conversations: Vec<Conversation>,
     /// Conversations in the whole list, all pages together.
     pub total: u32,
+    /// How much of the listed accounts' mail is downloaded: the least complete one of a
+    /// unified list. A list that covers no account is complete.
+    pub coverage: SyncCoverage,
     /// The cursor for the next (older) page, if there is one.
     pub older: Option<PageCursor>,
     /// The cursor for the previous (newer) page, if there is one.
@@ -280,12 +283,25 @@ async fn assemble_page(
         .first()
         .filter(|_| has_newer)
         .map(Conversation::cursor);
+    let coverage = least_coverage(sources.iter().map(|source| &source.store)).await?;
     Ok(ConversationPage {
         conversations,
         total: candidates.total,
+        coverage,
         older,
         newer,
     })
+}
+
+/// The least complete coverage among the stores, or `Complete` when there are none.
+pub(crate) async fn least_coverage(
+    stores: impl Iterator<Item = &Arc<AccountStore>>,
+) -> Result<SyncCoverage, Error> {
+    let mut least = SyncCoverage::Complete;
+    for store in stores {
+        least = least.min(store.sync_coverage().await?);
+    }
+    Ok(least)
 }
 
 /// Rows from every source beyond one position, and the lists' total.
