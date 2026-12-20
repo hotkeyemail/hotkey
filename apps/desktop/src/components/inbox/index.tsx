@@ -41,12 +41,7 @@ import {
 } from "../../lib/list-selection";
 import { mailboxesQuery } from "../../lib/mailboxes";
 import { type NativeMenuItem, popUpMenu } from "../../lib/native-menu";
-import {
-  announceUndone,
-  beginLastChangeUndo,
-  hasPendingUndo,
-  settleUndo,
-} from "../../lib/organize-undo";
+import { hasPendingUndo } from "../../lib/organize-undo";
 import { chosen, neighbourhood, readerTarget } from "../../lib/reader-swap";
 import {
   clearReminder,
@@ -93,6 +88,7 @@ import {
 } from "./helpers/conversation-actions";
 import { type InboxSelection, selectOnly } from "./helpers/landing";
 import { senderSearchSuggestion } from "./helpers/sender-search";
+import { undoChange } from "./helpers/undo-change";
 import { useAttachmentActions } from "./hooks/use-attachment-actions";
 import { useConversationList } from "./hooks/use-conversation-list";
 import { useLastChange } from "./hooks/use-last-change";
@@ -586,59 +582,19 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
     return subject ? run({ kind: "remind", entry: subject, at, summary }) : false;
   }
 
-  async function undoLastChange() {
+  async function undoLastChange(): Promise<void> {
     if (!lastChange) {
       return;
     }
-    const finishUndo = beginLastChangeUndo(lastChange);
-    if (!finishUndo) {
-      return;
-    }
-    setActionError("");
-    if (lastChange.reminder) {
-      try {
-        await restoreReminder(queryClient, lastChange.reminder);
-      } catch (error) {
-        setActionError(describeError(error));
-        finishUndo();
-        return;
-      }
-      finishUndo();
-      if (settleUndo(lastChange, 0) === "superseded") {
-        return;
-      }
-      setLastChange(null);
-      setSelectedKey(lastChange.threadKey);
-      return;
-    }
-    const remaining: typeof lastChange.undo = [];
-    let firstError: unknown;
-    for (const request of lastChange.undo) {
-      try {
-        await organizeMutation.mutateAsync(request);
-      } catch (error) {
-        firstError ??= error;
-        remaining.push(request);
-      }
-    }
-    finishUndo();
-    if (remaining.length > 0) {
-      setActionError(
-        `${remaining.length} of ${lastChange.undo.length} changes could not be undone. ${describeError(firstError)}`,
-      );
-    } else {
-      announceUndone(lastChange);
-    }
-    const settlement = settleUndo(lastChange, remaining.length);
-    if (settlement === "superseded") {
-      return;
-    }
-    if (settlement === "retry") {
-      setLastChange({ ...lastChange, undo: remaining });
-      return;
-    }
-    setLastChange(null);
-    setSelectedKey(lastChange.threadKey);
+    await undoChange(
+      {
+        ...ports,
+        organizeMessage: organizeMutation.mutateAsync,
+        restoreReminder: (request) => restoreReminder(queryClient, request),
+        record: setLastChange,
+      },
+      lastChange,
+    );
   }
 
   const allInSpam = multiple && targets.every(isInSpam);
