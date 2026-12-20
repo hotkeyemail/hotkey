@@ -168,11 +168,17 @@ async fn the_reminder_page_counts_and_filters_beyond_the_listed_rows() -> TestRe
         engine.set_reminder(ACCOUNT, thread, due_at, NOW).await?;
     }
 
-    let every = engine.reminder_page(false).await?;
+    // The list is one page, whatever size is asked for.
+    let newest = PageRequest::newest(10)?;
+    let every = engine
+        .conversation_page(ConversationScope::Reminders, newest)
+        .await?;
     assert_eq!((every.conversations.len(), every.total), (200, 201));
 
     // The only unread conversation is the last one due, so it is not among the rows above.
-    let unread = engine.reminder_page(true).await?;
+    let unread = engine
+        .conversation_page(ConversationScope::Reminders, newest.unread_only(true))
+        .await?;
     assert_eq!((unread.conversations.len(), unread.total), (1, 1));
     assert_eq!(engine.reminders(None, true).await?[0].due_at, 2_200);
     assert_eq!(unread.conversations[0].latest.subject, "Subject bulk-200");
@@ -200,7 +206,9 @@ async fn reminders_of_every_account_share_one_order_and_one_count() -> TestResul
         .await?;
     engine.set_reminder(ACCOUNT, threads[1], 4_000, NOW).await?;
 
-    let page = engine.reminder_page(false).await?;
+    let page = engine
+        .conversation_page(ConversationScope::Reminders, PageRequest::newest(10)?)
+        .await?;
     let listed: Vec<_> = page
         .conversations
         .iter()

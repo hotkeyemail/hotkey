@@ -41,7 +41,7 @@ fn newest(limit: u32) -> Result<PageRequest, Error> {
     PageRequest::newest(limit)
 }
 
-fn inbox_of(account: AccountId) -> ConversationScope {
+fn inbox_of(account: AccountId) -> ConversationScope<'static> {
     ConversationScope::Mailbox {
         account,
         mailbox: None,
@@ -619,6 +619,7 @@ async fn a_page_carries_the_least_complete_coverage_of_the_accounts_it_lists() -
         (inbox_of(ACCOUNT), SyncCoverage::Complete),
         (inbox_of(OTHER_ACCOUNT), SyncCoverage::NotStarted),
         (ConversationScope::UnifiedInbox, SyncCoverage::NotStarted),
+        (ConversationScope::Reminders, SyncCoverage::NotStarted),
         // Only downloaded accounts have these, so the one that has not started does not count.
         (
             ConversationScope::UnifiedRole(Role::Starred),
@@ -647,10 +648,6 @@ async fn a_page_carries_the_least_complete_coverage_of_the_accounts_it_lists() -
         let page = test.engine.conversation_page(scope, newest(10)?).await?;
         assert_eq!(page.coverage, coverage, "{scope:?}");
     }
-    assert_eq!(
-        test.engine.reminder_page(false).await?.coverage,
-        SyncCoverage::NotStarted
-    );
     Ok(())
 }
 

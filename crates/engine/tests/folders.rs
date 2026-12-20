@@ -5,7 +5,8 @@ mod common;
 use common::{FULL_ACCESS, TestEngine, TestResult, label_mailboxes, profile, synthetic_message};
 use hotkey_engine::{
     AccountId, Category, Change, Command, ConversationPage, ConversationScope, Engine, Error,
-    MailboxId, MailboxKind, MessageTarget, NewMailbox, NewMessage, Outcome, PageRequest, StarColor,
+    MailboxId, MailboxKind, MessageTarget, NewMailbox, NewMessage, Outcome, PagePosition,
+    PageRequest, StarColor,
 };
 
 const ACCOUNT: AccountId = AccountId(1);
@@ -43,13 +44,13 @@ fn arrivals(page: &ConversationPage) -> Vec<i64> {
         .collect()
 }
 
-async fn list(engine: &Engine, scope: ConversationScope) -> Result<ConversationPage, Error> {
+async fn list(engine: &Engine, scope: ConversationScope<'_>) -> Result<ConversationPage, Error> {
     engine
         .conversation_page(scope, PageRequest::newest(20)?)
         .await
 }
 
-fn mailbox_scope(account: AccountId, mailbox: MailboxId) -> ConversationScope {
+fn mailbox_scope(account: AccountId, mailbox: MailboxId) -> ConversationScope<'static> {
     ConversationScope::Mailbox {
         account,
         mailbox: Some(mailbox),
@@ -164,16 +165,24 @@ async fn a_path_without_a_label_of_its_own_lists_its_descendants() -> TestResult
         )
         .await?;
 
-    let folder = test
-        .engine
-        .folder_conversation_page(ACCOUNT, "Clients", PageRequest::newest(20)?)
-        .await?;
-    assert_eq!(arrivals(&folder), [20, 10]);
-    let missing = test
-        .engine
-        .folder_conversation_page(ACCOUNT, "Nowhere", PageRequest::newest(20)?)
-        .await;
+    let folder = |account, path| ConversationScope::Folder { account, path };
+    let clients = folder(ACCOUNT, "Clients");
+    assert_eq!(arrivals(&list(&test.engine, clients).await?), [20, 10]);
+    let missing = list(&test.engine, folder(ACCOUNT, "Nowhere")).await;
     assert!(matches!(missing, Err(Error::MailboxNotFound)));
+
+    let first = test
+        .engine
+        .conversation_page(clients, PageRequest::newest(1)?)
+        .await?;
+    let older = PagePosition::OlderThan(first.older.ok_or("an older page")?);
+    let request = PageRequest::new(older, 1)?;
+    let second = test.engine.conversation_page(clients, request).await?;
+    assert_eq!(arrivals(&second), [10]);
+    // Another account's cursor is refused, even for an account that does not exist.
+    let foreign = folder(OTHER_ACCOUNT, "Clients");
+    let refused = test.engine.conversation_page(foreign, request).await;
+    assert!(matches!(refused, Err(Error::InvalidPage)));
     Ok(())
 }
 
