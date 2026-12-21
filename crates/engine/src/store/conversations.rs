@@ -208,19 +208,19 @@ pub(crate) struct MailboxUnread {
     pub conversations: u32,
 }
 
-struct ConversationRow {
-    message_id: i64,
-    thread_id: i64,
-    received_at: i64,
-    sender_name: String,
-    sender_address: String,
-    subject: String,
-    snippet: String,
-    body_complete: i64,
-    unread: i64,
-    mailbox_ids: Option<String>,
-    message_count: i64,
-    unread_count: i64,
+pub(super) struct ConversationRow {
+    pub(super) message_id: i64,
+    pub(super) thread_id: i64,
+    pub(super) received_at: i64,
+    pub(super) sender_name: String,
+    pub(super) sender_address: String,
+    pub(super) subject: String,
+    pub(super) snippet: String,
+    pub(super) body_complete: i64,
+    pub(super) unread: i64,
+    pub(super) mailbox_ids: Option<String>,
+    pub(super) message_count: i64,
+    pub(super) unread_count: i64,
 }
 
 impl AccountStore {
@@ -307,7 +307,7 @@ impl AccountStore {
     }
 }
 
-fn record_from_row(
+pub(super) fn record_from_row(
     row: ConversationRow,
     roles: &RoleMailboxes,
 ) -> Result<ConversationRecord, StoreError> {

@@ -29,8 +29,8 @@ use hotkey_engine::provider::{
     Changes, ListedPage, MailProvider, ProviderError, ProviderFuture, RemoteMailbox, RemoteState,
 };
 use hotkey_engine::{
-    AccountId, Change, Command as MailCommand, Engine, MessageId, MessageTarget, Outcome,
-    PageRequest, SyncCoverage, SyncEvent, SyncSettings,
+    AccountId, Change, Command as MailCommand, ConversationSearchResults, Engine, MessageId,
+    MessageTarget, Outcome, PageRequest, SearchScope, SyncCoverage, SyncEvent, SyncSettings,
 };
 use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
 
@@ -631,6 +631,16 @@ fn resident_kilobytes() -> u64 {
         .unwrap_or(0)
 }
 
+/// The search the gate measures: a page of 25 conversations of one account.
+async fn search_conversations(
+    engine: &Engine,
+    text: &str,
+) -> Result<ConversationSearchResults, hotkey_engine::Error> {
+    engine
+        .search_conversations(SearchScope::Account(ACCOUNT), text, 25, false, None)
+        .await
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "opt-in measurement; see the module documentation"]
 async fn measure_mixed_load() -> TestResult {
@@ -674,7 +684,7 @@ async fn measure_mixed_load() -> TestResult {
         inbox.record(timer);
 
         let timer = Instant::now();
-        engine.search(ACCOUNT, "report", 25).await?;
+        search_conversations(&engine, "report").await?;
         search.record(timer);
 
         if let Some(newest) = page.messages.first() {
@@ -727,10 +737,10 @@ async fn measure_mixed_load() -> TestResult {
     let first_page = relaunched.inbox(ACCOUNT, PageRequest::newest(50)?).await?;
     let cold_inbox = timer.elapsed();
     let timer = Instant::now();
-    let found = relaunched.search(ACCOUNT, "account_id", 25).await?;
+    let found = search_conversations(&relaunched, "account_id").await?;
     let cold_search = timer.elapsed();
     let timer = Instant::now();
-    relaunched.search(ACCOUNT, "account_id", 25).await?;
+    search_conversations(&relaunched, "account_id").await?;
     let warm_search = timer.elapsed();
 
     let mut conversations = Samples::default();
@@ -803,7 +813,7 @@ async fn measure_mixed_load() -> TestResult {
         cold_inbox,
         cold_search,
         warm_search,
-        found.messages.len()
+        found.conversations.len()
     );
     println!("targets (provisional): inbox usable < 2000ms, key feedback < 50ms, search < 200ms");
     let misses = [
@@ -825,7 +835,7 @@ async fn measure_mixed_load() -> TestResult {
         "closing folds the log into the database"
     );
     assert!(
-        !found.messages.is_empty(),
+        !found.conversations.is_empty(),
         "code-like identifiers are searchable"
     );
     assert_database_is_sound(&database).await
@@ -889,10 +899,9 @@ async fn measure_completed_gate_queries() -> TestResult {
         unread.record(started);
         let started = Instant::now();
         assert!(
-            !engine
-                .search(ACCOUNT, "report", 25)
+            !search_conversations(&engine, "report")
                 .await?
-                .messages
+                .conversations
                 .is_empty()
         );
         search.record(started);

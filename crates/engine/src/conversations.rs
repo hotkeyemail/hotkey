@@ -29,7 +29,7 @@ pub struct Conversation {
 }
 
 impl Conversation {
-    fn cursor(&self) -> PageCursor {
+    pub(crate) fn cursor(&self) -> PageCursor {
         PageCursor {
             received_at: self.latest.received_at,
             account_id: self.account_id,
@@ -85,9 +85,9 @@ pub struct MailboxUnreadCount {
 }
 
 /// One account whose conversations are being listed.
-struct Source {
-    account: AccountId,
-    store: Arc<AccountStore>,
+pub(crate) struct Source {
+    pub(crate) account: AccountId,
+    pub(crate) store: Arc<AccountStore>,
     listed: ListedMailbox,
 }
 
@@ -203,7 +203,7 @@ impl Engine {
         selected
     }
 
-    fn readable_inboxes(&self) -> Vec<Source> {
+    pub(crate) fn readable_inboxes(&self) -> Vec<Source> {
         let Ok(accounts) = self.accounts.read() else {
             return Vec::new();
         };
@@ -240,8 +240,8 @@ async fn assemble_page(
         }
     }
     let mut conversations = candidates.rows;
-    // Newest first. After a newer-than read this is a reversal.
-    conversations.sort_by_key(|conversation| std::cmp::Reverse(conversation.cursor()));
+    // After a newer-than read this is a reversal.
+    sort_newest_first(&mut conversations);
     let beyond_page = conversations.len() > page_size;
 
     let (has_older, has_newer) = match position {
@@ -280,15 +280,26 @@ async fn assemble_page(
     })
 }
 
+/// The one order of every conversation list and search: arrival time, then account,
+/// then message ID, newest first.
+pub(crate) fn sort_newest_first(conversations: &mut [Conversation]) {
+    conversations.sort_by_key(|conversation| std::cmp::Reverse(conversation.cursor()));
+}
+
+/// The least complete of `coverages`, or `Complete` when there are none.
+pub(crate) fn least_complete(coverages: impl Iterator<Item = SyncCoverage>) -> SyncCoverage {
+    coverages.min().unwrap_or(SyncCoverage::Complete)
+}
+
 /// The least complete coverage among the stores, or `Complete` when there are none.
 pub(crate) async fn least_coverage(
     stores: impl Iterator<Item = &Arc<AccountStore>>,
 ) -> Result<SyncCoverage, Error> {
-    let mut least = SyncCoverage::Complete;
+    let mut coverages = Vec::new();
     for store in stores {
-        least = least.min(store.sync_coverage().await?);
+        coverages.push(store.sync_coverage().await?);
     }
-    Ok(least)
+    Ok(least_complete(coverages.into_iter()))
 }
 
 /// Rows from every source beyond one position, and the lists' total.
@@ -345,30 +356,38 @@ pub(crate) fn conversation_of(account: AccountId, record: ConversationRecord) ->
     }
 }
 
-/// The walk one account performs for a page position of the merged order.
+/// The `(arrival time, message ID)` position in one account below which its rows are
+/// older than `after` in the merged order; above every row when `after` is `None`.
 ///
 /// An account stores no other account's mail, so its own ordering is by arrival
 /// time and message ID. Conversations of different accounts that arrived at the
 /// same instant are ordered by account, so against another account's cursor the
 /// whole instant is either beyond the cursor or not, and the message ID bound says
 /// which.
+pub(crate) fn older_than(account: AccountId, after: Option<PageCursor>) -> (i64, i64) {
+    let Some(cursor) = after else {
+        return (i64::MAX, i64::MAX);
+    };
+    let message_id = match account.cmp(&cursor.account_id) {
+        std::cmp::Ordering::Less => i64::MAX,
+        std::cmp::Ordering::Equal => i64::from(cursor.message_id.0),
+        std::cmp::Ordering::Greater => 0,
+    };
+    (cursor.received_at, message_id)
+}
+
+/// The walk one account performs for a page position of the merged order.
 fn walk_for(account: AccountId, position: PagePosition) -> ConversationWalk {
-    match position {
-        PagePosition::Newest => ConversationWalk::OlderThan {
-            received_at: i64::MAX,
-            message_id: i64::MAX,
-        },
-        PagePosition::OlderThan(cursor) => {
-            let message_id = match account.cmp(&cursor.account_id) {
-                std::cmp::Ordering::Less => i64::MAX,
-                std::cmp::Ordering::Equal => i64::from(cursor.message_id.0),
-                std::cmp::Ordering::Greater => 0,
-            };
-            ConversationWalk::OlderThan {
-                received_at: cursor.received_at,
-                message_id,
-            }
+    let older = |after| {
+        let (received_at, message_id) = older_than(account, after);
+        ConversationWalk::OlderThan {
+            received_at,
+            message_id,
         }
+    };
+    match position {
+        PagePosition::Newest => older(None),
+        PagePosition::OlderThan(cursor) => older(Some(cursor)),
         PagePosition::NewerThan(cursor) => {
             let message_id = match account.cmp(&cursor.account_id) {
                 std::cmp::Ordering::Greater => 0,

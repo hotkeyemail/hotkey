@@ -64,7 +64,8 @@ pub use registry::{AccountProfile, NeedsAttention, UnsentWork};
 pub use reminders::{Reminder, ReminderChange, ReminderCounts};
 pub use reply::ReplyMode;
 pub use search::{
-    MAX_SEARCH_RESULTS, SearchCursor, SearchFilters, SearchHit, SearchResults, UnifiedSearchResults,
+    ConversationSearchResults, MAX_SEARCH_RESULTS, SearchCursor, SearchFilters, SearchHit,
+    SearchResults, SearchScope, UnifiedSearchResults,
 };
 pub use signals::{Signal, SignalKind};
 pub use storage_events::{StorageEvent, StorageProblem};
