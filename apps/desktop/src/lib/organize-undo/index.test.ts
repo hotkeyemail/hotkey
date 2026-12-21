@@ -13,6 +13,7 @@ import {
   readLastChange,
   rememberLastChange,
   settleUndo,
+  subscribePendingUndo,
 } from "./index";
 
 const change: RecordedChange = {
@@ -168,6 +169,20 @@ test("one record is reversed by one undo at a time", () => {
   const retry = beginLastChangeUndo(attempted);
   expect(retry).toBeDefined();
   retry?.();
+});
+
+test("subscribers hear an undo start and finish", () => {
+  const queryClient = createQueryClient();
+  rememberLastChange(queryClient, change, () => () => {});
+  const heard: boolean[] = [];
+  const unsubscribe = subscribePendingUndo(() => heard.push(hasPendingUndo()));
+
+  const finish = beginLastChangeUndo(readLastChange(queryClient) as LastChange);
+  finish?.();
+  unsubscribe();
+  beginLastChangeUndo(readLastChange(queryClient) as LastChange)?.();
+
+  expect(heard).toEqual([true, false]);
 });
 
 test("each organizing action gets the icon that matches it", () => {
