@@ -119,15 +119,3 @@ test("action boosts and boosted rows are published, change the snapshot and clea
   second();
   expect(store.actionBoosts()).toEqual({});
 });
-
-test("the working flag is published with the registration and cleared with it", () => {
-  const store = createSuggestionStore();
-  const notified = counting(store);
-  store.register([], {}, true);
-  expect(store.working()).toBe(true);
-  expect(notified()).toBe(1);
-  const release = store.register([], {}, true);
-  expect(notified()).toBe(1);
-  release();
-  expect(store.working()).toBe(false);
-});

@@ -12,7 +12,7 @@ The contract, validation, budgets, cancellation, a conformance runner and a scri
 backend, plus two providers: [Apple Foundation Models](apple.md) and a [loopback OpenAI-compatible endpoint](openai-compat.md). The engine
 reads a conversation's newest message: a cleaned text, the intent task, a deterministic link
 extractor, a per-message cache and cancelable analysis (`Engine::set_intelligence`,
-`analyze_thread`, `thread_intent`). The desktop app maps the `ai*` settings to a backend (`intelligence.rs`), exposes `ai_status`, `analyze_thread` and `thread_intent` over IPC and shows an Intelligence section in Settings. The palette applies the boost described below. There is no working indicator yet, and no API key field: loopback servers are used without one.
+`analyze_thread`, `thread_intent`). The desktop app maps the `ai*` settings to a backend (`intelligence.rs`), exposes `ai_status`, `analyze_thread` and `thread_intent` over IPC and shows an Intelligence section in Settings. The palette applies the boost described below and reads silently: it shows no progress banner. There is no API key field: loopback servers are used without one.
 
 ## Boundary
 
@@ -71,7 +71,7 @@ extractor, a per-message cache and cancelable analysis (`Engine::set_intelligenc
   and model. Changing the model recomputes lazily; turning the feature off purges the cache.
 - Scheduling: one request at a time for the selected conversation plus a small prefetch,
   400 ms after the selection settles, cancelled when it moves.
-- Palette (built): the inbox asks the engine to read the selected conversation and reads the result back. A payload row (Open link, or the detected code) gets +300; remind and forward are raised by 30 but never past 99, so Mark done (100) and Undo (110) stay above them. The ceiling stands in for "a command the user already uses" until usage ranking exists. The palette fixes the model's choices when it opens. Planned rules: payload intents boost only when deterministic code also finds a valid payload;
+- Palette (built): the inbox asks the engine to read the selected conversation and reads the result back. A payload row (Open link, or the detected code) gets +300; remind and forward are raised by 30 but never past 99, so Mark done (100) and Undo (110) stay above them. The ceiling stands in for "a command the user already uses" until usage ranking exists. The palette fixes the model's choices when it opens. A row the model boosted shows a small bard mark with a "Recommended by your local model" tooltip; rows that need no model show nothing. Planned rules: payload intents boost only when deterministic code also finds a valid payload;
   judgment intents (remind to reply, forward) boost on the model alone, are capped and
   never outrank a command the user already uses in that state. The order stays stable while
   the palette is open; a late result applies the next time it opens.

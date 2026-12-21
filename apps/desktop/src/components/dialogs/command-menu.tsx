@@ -53,6 +53,7 @@ import { useDebugBuild } from "../shell/hooks/use-debug-build";
 import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
 import { folderLook, iconStyle } from "../sidebar/folder-icons";
 import { useFolderResults } from "./hooks/use-folder-results";
+import { ModelBadge } from "./model-badge";
 import { PaletteCommand } from "./palette-command";
 
 const suggestionIcons = {
@@ -140,6 +141,7 @@ const actionIcons: Record<ActionId, ComponentType<IconProps>> = {
 export function CommandMenu() {
   const shortcuts = useShortcuts();
   const [query, setQuery] = useState("");
+  const [overlayHost, setOverlayHost] = useState<HTMLElement | null>(null);
   const folders = useFolderResults(query);
   const navigate = useNavigate();
   const { setOverlay } = useUiPreferences();
@@ -160,10 +162,6 @@ export function CommandMenu() {
   const live = useSyncExternalStore(
     shortcuts.suggestionStore.subscribe,
     shortcuts.suggestionStore.snapshot,
-  );
-  const reading = useSyncExternalStore(
-    shortcuts.suggestionStore.subscribe,
-    shortcuts.suggestionStore.working,
   );
   const [opened] = useState(() => ({
     suggestions: shortcuts.suggestionStore.snapshot(),
@@ -189,17 +187,12 @@ export function CommandMenu() {
       icon={<SearchIcon size={20} className="size-5" />}
       input={{ placeholder: "What would you like to do?", value: query, onValueChange: setQuery }}
       hint="↵ to run · Esc to close"
+      overlayRef={setOverlayHost}
       notice={
-        shortcuts.notice ? (
+        shortcuts.notice && (
           <p className="palette-notice" role="alert">
             {shortcuts.notice}
           </p>
-        ) : (
-          reading && (
-            <p className="palette-notice" role="status">
-              Reading this message on your device…
-            </p>
-          )
         )
       }
     >
@@ -226,6 +219,9 @@ export function CommandMenu() {
                     </span>
                   )}
                 </span>
+                {(item.suggestion.fromModel || (item.suggestion.boost ?? 0) > 0) && (
+                  <ModelBadge host={overlayHost} />
+                )}
               </CommandItem>
             );
           }
@@ -248,6 +244,7 @@ export function CommandMenu() {
                 )}
                 {reason && <small className="command-reason">{reason}</small>}
               </span>
+              {(opened.actionBoosts[action.id] ?? 0) > 0 && <ModelBadge host={overlayHost} />}
               {shortcuts.hint(action.id) && (
                 <CommandShortcut>{shortcuts.hint(action.id)}</CommandShortcut>
               )}

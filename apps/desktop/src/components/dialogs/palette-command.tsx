@@ -6,6 +6,7 @@ type PaletteCommandProps = {
   icon: ReactNode;
   input: ComponentProps<typeof CommandInput>;
   notice?: ReactNode;
+  overlayRef?: (element: HTMLDivElement | null) => void;
   hint?: string;
   children: ReactNode;
 };
@@ -15,6 +16,7 @@ export function PaletteCommand({
   icon,
   input,
   notice,
+  overlayRef,
   hint = "↵ to select · Esc to go back",
   children,
 }: PaletteCommandProps) {
@@ -41,6 +43,7 @@ export function PaletteCommand({
       <footer className="dialog-foot">
         ↑ ↓ to navigate <span>{hint}</span>
       </footer>
+      {overlayRef && <div ref={overlayRef} />}
     </Command>
   );
 }

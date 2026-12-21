@@ -416,7 +416,6 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
     enabled: oneSelected && bodyComplete,
   });
   const selectedIntent = useQuery({ ...threadIntentQuery(...intentKey), enabled: oneSelected });
-  const readingMessage = oneSelected && selectedIntent.data?.pending === true;
   const fromModel = useMemo(
     () => modelRows(oneSelected ? selectedIntent.data?.intent : undefined),
     [oneSelected, selectedIntent.data?.intent],
@@ -770,10 +769,8 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
             : []),
         ],
         fromModel.actionBoosts,
-        readingMessage,
       ),
     [
-      readingMessage,
       fromModel,
       codes,
       meetings,
