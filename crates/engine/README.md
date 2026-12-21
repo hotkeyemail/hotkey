@@ -45,13 +45,8 @@ recorded command restoring only the changed property. Desktop exposes it as the
 
 `Engine::add_messages` seeds local messages. Connected accounts synchronize through
 `MailProvider` and the engine worker; provider-specific behavior stays in adapters.
-Search supports `from:`, `to:`, `after:YYYY-MM-DD`, `before:YYYY-MM-DD`,
-`in:Mailbox` (one-word mailbox names) and `has:attachment`. Predicates combine
-with AND, date bounds use UTC (inclusive after, exclusive before), and unknown
-operators remain literal text. `Engine::search_conversations` is the one search
-read, for one account or all of them: it lists conversations, each shown as its
-newest matching message with the whole conversation's message and unread counts,
-with per-account coverage.
+`Engine::search_conversations` searches downloaded mail; its behavior and query
+syntax are in the [design](../../docs/engine/README.md#search).
 
 The `account` module holds pure account rules: provider-verified identity, stored
 and displayed authentication state, and the recovery decision for interrupted

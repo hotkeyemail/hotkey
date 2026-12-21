@@ -465,6 +465,11 @@ Local only: word-based FTS5 with sender, recipient, date, mailbox and
 attachment filters, showing coverage while backfill runs. Provider-side search
 for not-yet-downloaded history is deferred and not designed.
 
+The query takes search words and `from:`, `to:`, `after:YYYY-MM-DD`,
+`before:YYYY-MM-DD`, `in:Mailbox` (one-word mailbox names) and `has:attachment`.
+Predicates combine with AND, date bounds use UTC (inclusive after, exclusive
+before), and unknown operators remain literal text.
+
 The engine has one search read, over one account or every readable account. It
 lists conversations like the other conversation lists, in the same order and with
 the same page position:
