@@ -77,9 +77,11 @@ import { ResizeHandle } from "../shell/resize-handle";
 import { useShortcutActions } from "../shortcuts/hooks/use-shortcut-actions";
 import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
 import {
+  type ActionFacts,
   type ConversationAction,
   type DescribedAction,
   describeConversationActions,
+  describeRowMenu,
   type InboxPorts,
   type InboxSnapshot,
   runConversationAction,
@@ -447,33 +449,15 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
   const accountMailboxes = useQueries({
     queries: rowAccounts.map((id) => mailboxesQuery(id)),
   });
-  const rowMailboxDetails = new Map(
-    rowAccounts.map((id, index) => {
-      const mailboxes = accountMailboxes[index]?.data ?? noMailboxes;
-      return [
-        id,
-        {
-          mailboxes,
-          colors: starColors(mailboxes),
-          spamId: mailboxes.find((mailbox) => mailbox.role === "spam")?.id,
-        },
-      ] as const;
-    }),
+  const rowMailboxes = new Map(
+    rowAccounts.map((id, index) => [id, accountMailboxes[index]?.data ?? noMailboxes]),
   );
+  const rowStarColors = new Map([...rowMailboxes].map(([id, boxes]) => [id, starColors(boxes)]));
   const starColorFor = (entry: ListEntry) => {
-    const colors = rowMailboxDetails.get(entry.accountId)?.colors;
+    const colors = rowStarColors.get(entry.accountId);
     return colors ? starColorOf(entry.message.mailboxIds, colors) : undefined;
   };
   const subject = selecting ? targets[0] : selected;
-  const accountOf = (id: number) => accounts.find((item) => item.id === id);
-  const isStarred = (entry: ListEntry) =>
-    entry.message.starred || starColorFor(entry) !== undefined;
-  const isInSpam = (entry: ListEntry) => {
-    const spamId = rowMailboxDetails.get(entry.accountId)?.spamId;
-    return spamId !== undefined && entry.message.mailboxIds.includes(spamId);
-  };
-  const hasSpamMailbox = (entry: ListEntry) =>
-    rowMailboxDetails.get(entry.accountId)?.spamId !== undefined;
   const organizeMutation = useOrganizeMessage();
   const organizeThread = useOrganizeThread();
   const organizeThreads = useOrganizeThreads();
@@ -491,15 +475,23 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
         : `There are no messages to read in ${title}.`;
   }
   const undoRunning = useSyncExternalStore(subscribePendingUndo, hasPendingUndo);
-  const actions = describeConversationActions({
+  const facts: ActionFacts = {
     targets,
     selecting,
     accounts,
-    mailboxes: new Map([...rowMailboxDetails].map(([id, details]) => [id, details.mailboxes])),
+    mailboxes: rowMailboxes,
     replying,
     undoRunning,
     saving: organizeThread.isPending || organizeThreads.isPending,
     surface: "keyboard",
+  };
+  const actions = describeConversationActions(facts);
+  // The selection panel waits for a change still being saved.
+  const panelActions = describeConversationActions({ ...facts, surface: "pointer" });
+  // A native row menu stays open across renders, so it reads the facts from here.
+  const latestFacts = useRef(facts);
+  useLayoutEffect(() => {
+    latestFacts.current = facts;
   });
 
   const snapshot: InboxSnapshot = {
@@ -599,52 +591,33 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
     }
   };
   function openRowMenu(entry: ListEntry, anchor?: HTMLElement) {
-    const useSelection = multiple && chosenKeySet.has(entry.key);
-    const menuTargets = useSelection ? targets : [entry];
-    const canOrganize =
-      !hasPendingUndo() &&
-      !organizeThread.isPending &&
-      !organizeThreads.isPending &&
-      menuTargets.every((target) => accountOf(target.accountId)?.canOrganize);
-    const unread = menuTargets.some((target) => target.unreadCount > 0);
-    const starred = menuTargets.every(isStarred);
-    const inSpam = menuTargets.every(isInSpam);
+    const menu = describeRowMenu(entry, () => ({
+      ...latestFacts.current,
+      undoRunning: hasPendingUndo(),
+    }));
 
-    function item(text: string, change: Change, summary: string, enabled = true): NativeMenuItem {
+    function item(name: Parameters<typeof menu.choose>[0]) {
+      const { title, unavailable } = menu.actions[name];
       return {
         kind: "item",
-        text,
-        enabled: canOrganize && enabled,
+        text: title,
+        enabled: unavailable === undefined,
         action: () => {
-          if (hasPendingUndo()) {
-            return;
+          const chosenAction = menu.choose(name);
+          if (chosenAction) {
+            void run(chosenAction);
           }
-          void run({ kind: "organize", entries: menuTargets, change, summary });
         },
-      };
+      } satisfies NativeMenuItem;
     }
 
     const items: NativeMenuItem[] = [
-      item(
-        unread ? "Mark as read" : "Mark as unread",
-        { kind: "setUnread", unread: !unread },
-        unread ? "Marked as read" : "Marked as unread",
-      ),
-      item(
-        starred ? "Unstar" : "Star",
-        { kind: "setStarred", starred: !starred },
-        starred ? "Removed the star" : "Starred",
-        menuTargets.every((target) => accountOf(target.accountId)?.supportsStars),
-      ),
+      item("toggleRead"),
+      item("star"),
       { kind: "separator" },
-      item("Archive", { kind: "move", folder: "archive" }, "Archived"),
-      item(
-        inSpam ? "Not spam" : "Report spam",
-        { kind: "move", folder: inSpam ? "inbox" : "spam" },
-        inSpam ? "Marked as not spam" : "Reported as spam",
-        menuTargets.every(hasSpamMailbox),
-      ),
-      item("Move to trash", { kind: "move", folder: "trash" }, "Moved to trash"),
+      item("archive"),
+      item("spam"),
+      item("trash"),
     ];
     void popUpMenu(items, anchor).catch(() => undefined);
   }
@@ -942,15 +915,10 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
       {multiple && !pinnedReply ? (
         <SelectionSummary
           count={targets.length}
-          organizeUnavailable={actions.archive.unavailable}
-          spamUnavailable={actions.spam.unavailable}
-          organizing={organizeThreads.isPending}
-          allRead={actions.toggleRead === actions.markUnread}
-          allInSpam={actions.spam.change.kind === "move" && actions.spam.change.folder === "inbox"}
-          archive={() => void perform(actions.archive)}
-          trash={() => void perform(actions.trash)}
-          reportSpam={() => void perform(actions.spam)}
-          toggleRead={() => void perform(actions.toggleRead)}
+          actions={panelActions}
+          // A change still being saved disables the buttons without a note.
+          reasons={{ organize: actions.archive.unavailable, spam: actions.spam.unavailable }}
+          perform={(described) => void perform(described)}
           clear={() => setSelectedKey(selected?.key ?? null)}
         />
       ) : (

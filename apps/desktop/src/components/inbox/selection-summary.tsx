@@ -4,18 +4,15 @@ import type { CSSProperties } from "react";
 import type { CommandId } from "../../lib/shortcuts";
 import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
 import { ShortcutKeys } from "../shortcuts/shortcut-keys";
+import type { ActionDescriptions, DescribedAction } from "./helpers/conversation-actions";
 
 type SelectionSummaryProps = {
   count: number;
-  organizeUnavailable: string | undefined;
-  spamUnavailable: string | undefined;
-  organizing: boolean;
-  allRead: boolean;
-  allInSpam: boolean;
-  archive: () => void;
-  trash: () => void;
-  reportSpam: () => void;
-  toggleRead: () => void;
+  /** What each button shows and runs. */
+  actions: Pick<ActionDescriptions, "archive" | "trash" | "spam" | "toggleRead">;
+  /** The reasons worth spelling out, when the buttons cannot be used. */
+  reasons: { organize: string | undefined; spam: string | undefined };
+  perform: (described: DescribedAction) => void;
   clear: () => void;
 };
 
@@ -23,35 +20,23 @@ const stepOf = (step: number) => ({ "--step": step }) as CSSProperties;
 
 export function SelectionSummary({
   count,
-  organizeUnavailable,
-  spamUnavailable,
-  organizing,
-  allRead,
-  allInSpam,
-  archive,
-  trash,
-  reportSpam,
-  toggleRead,
+  actions,
+  reasons,
+  perform,
   clear,
 }: SelectionSummaryProps) {
   const shortcuts = useShortcuts();
-  const disabled = organizing || organizeUnavailable !== undefined;
-  const readFallback: CommandId = allRead ? "markUnread" : "markRead";
-  const actions = [
-    { name: "Archive", icon: ArchiveIcon, keys: shortcuts.label("archive"), run: archive },
-    { name: "Move to trash", icon: TrashIcon, keys: shortcuts.label("trash"), run: trash },
+  const { archive, trash, spam, toggleRead } = actions;
+  const marksUnread = toggleRead.change.kind === "setUnread" && toggleRead.change.unread;
+  const readFallback: CommandId = marksUnread ? "markUnread" : "markRead";
+  const buttons = [
+    { action: archive, icon: ArchiveIcon, keys: shortcuts.label("archive") },
+    { action: trash, icon: TrashIcon, keys: shortcuts.label("trash") },
+    { action: spam, icon: SpamIcon, keys: shortcuts.label("spam"), reason: reasons.spam },
     {
-      name: allInSpam ? "Not spam" : "Report spam",
-      icon: SpamIcon,
-      keys: shortcuts.label("spam"),
-      run: reportSpam,
-      unavailable: spamUnavailable,
-    },
-    {
-      name: allRead ? "Mark as unread" : "Mark as read",
-      icon: allRead ? CircleIcon : CheckIcon,
+      action: toggleRead,
+      icon: marksUnread ? CircleIcon : CheckIcon,
       keys: shortcuts.label("toggleRead") || shortcuts.label(readFallback),
-      run: toggleRead,
     },
   ];
   return (
@@ -67,27 +52,27 @@ export function SelectionSummary({
       </header>
       <div className="selection-body">
         <div className="selection-panel">
-          {organizeUnavailable && (
+          {reasons.organize && (
             <p className="selection-note" style={stepOf(0)}>
-              {organizeUnavailable}
+              {reasons.organize}
             </p>
           )}
           <h3 className="selection-heading" style={stepOf(0)}>
             Apply to all
           </h3>
           <ul className="selection-actions" style={stepOf(1)}>
-            {actions.map((action) => (
-              <li className="selection-item" key={action.name}>
+            {buttons.map(({ action, icon: Icon, keys, reason }) => (
+              <li className="selection-item" key={action.title}>
                 <Button
                   className="selection-action h-10 w-full justify-start gap-3 rounded-none px-5 font-normal"
                   variant="ghost"
-                  disabled={disabled || action.unavailable !== undefined}
-                  title={action.unavailable}
-                  onClick={action.run}
+                  disabled={action.unavailable !== undefined}
+                  title={reason}
+                  onClick={() => perform(action)}
                 >
-                  <action.icon aria-hidden="true" />
-                  <span className="selection-action-name">{action.name}</span>
-                  <ShortcutKeys label={action.keys} />
+                  <Icon aria-hidden="true" />
+                  <span className="selection-action-name">{action.title}</span>
+                  <ShortcutKeys label={keys} />
                 </Button>
               </li>
             ))}
