@@ -12,7 +12,7 @@ use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use hotkey_mail::{
     CredentialStore, GoogleProvider, IdentityProvider, KeychainCredentialStore, LifecycleConfig,
     MailRuntime, UnavailableProvider,
-    engine::{AccountId, ConversationScope, MessageId, PageRequest, SearchFilters},
+    engine::{AccountId, ConversationScope, MessageId, PageRequest, SearchScope},
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -189,17 +189,21 @@ async fn execute(
         }
         Command::Search(query) => {
             let found = engine
-                .search_unified(&query, &SearchFilters::default(), 50, false, None)
+                .search_conversations(SearchScope::AllAccounts, &query, 50, false, None)
                 .await?;
             Ok(json!(
                 found
-                    .hits
+                    .conversations
                     .iter()
-                    .map(|hit| json!({
-                        "accountId": hit.account_id.0,
-                        "messageId": hit.message.id.0,
-                        "subject": hit.message.subject,
-                        "snippet": hit.message.snippet,
+                    .map(|row| json!({
+                        "accountId": row.account_id.0,
+                        "threadId": row.thread_id.0,
+                        "messageId": row.latest.id.0,
+                        "subject": row.latest.subject,
+                        "snippet": row.latest.snippet,
+                        "receivedAt": row.latest.received_at,
+                        "messageCount": row.message_count,
+                        "unreadCount": row.unread_count,
                     }))
                     .collect::<Vec<_>>()
             ))
