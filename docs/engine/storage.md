@@ -343,6 +343,23 @@ these are distinct measurement receipts, not evidence of a code regression. No
 latency budget or native performance acceptance is adopted. Final receipt:
 `target/phase1-final-query.log`.
 
+## Conversation search measurement — 2026-12-21
+
+Search now lists conversations with whole-conversation counts
+([#222](https://github.com/hotkeyemail/hotkey/issues/222)), and the gate measures that
+read: 25 conversations of one account. Setup: Intel i5-4440 (4 cores), Linux, release
+build, SQLite 3.51.3, 100,050 synthetic messages, other work running on the machine.
+For comparison, a temporary uncommitted change timed the previous message search
+beside it.
+
+| Search `report` (25) | New p95 | Previous p95 |
+| --- | --- | --- |
+| During import (2,680 samples each) | 163.3 ms | 160.8 ms |
+| Completed database (100 samples each) | 268.7 ms | 271.9 ms |
+
+The two reads cost the same. The 200 ms target was met during import in this run and
+missed at 230.3 ms p95 in an earlier, more heavily loaded one. It is missed on the
+completed database by both reads, so this machine does not establish the target there.
 
 ## Raw MIME and attachment files — 2026-11-19
 
