@@ -1,5 +1,5 @@
 import { Button } from "@hotkey/ui";
-import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, useLocation } from "@tanstack/react-router";
 import {
   type CSSProperties,
@@ -9,6 +9,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { resolveScope } from "../../lib/account-scope";
 import { type AttachmentSuggestion, attachmentSuggestions } from "../../lib/attachments";
@@ -21,6 +22,7 @@ import {
   threadInviteQuery,
 } from "../../lib/calendar";
 import {
+  chosenChangeKey,
   type ListEntry,
   type Listing,
   type ListScope,
@@ -33,15 +35,10 @@ import { describeError } from "../../lib/error";
 import { starColorOf, starColors } from "../../lib/folders";
 import { analyzeThreadQuery, openIntentLink, threadIntentQuery } from "../../lib/intelligence";
 import { modelRows } from "../../lib/intelligence/boost";
-import {
-  allHave,
-  isSelecting,
-  selectedKeys as selectedKeysOf,
-  unselected,
-} from "../../lib/list-selection";
+import { isSelecting, selectedKeys as selectedKeysOf, unselected } from "../../lib/list-selection";
 import { mailboxesQuery } from "../../lib/mailboxes";
 import { type NativeMenuItem, popUpMenu } from "../../lib/native-menu";
-import { hasPendingUndo } from "../../lib/organize-undo";
+import { hasPendingUndo, subscribePendingUndo } from "../../lib/organize-undo";
 import { chosen, neighbourhood, readerTarget } from "../../lib/reader-swap";
 import {
   clearReminder,
@@ -60,7 +57,7 @@ import {
   meetingSuggestions,
   threadSignalsQuery,
 } from "../../lib/signals";
-import type { Change, Mailbox_Serialize, ReplyMode } from "../../lib/tauri/generated/bindings";
+import type { Mailbox_Serialize, ReplyMode } from "../../lib/tauri/generated/bindings";
 import { appToasts } from "../../lib/toasts";
 import { threadUnsubscribeQuery, unsubscribe, unsubscribeSuggestion } from "../../lib/unsubscribe";
 import { isMergedList, listTitle, moveSource } from "../../lib/viewed-list";
@@ -81,9 +78,14 @@ import { ResizeHandle } from "../shell/resize-handle";
 import { useShortcutActions } from "../shortcuts/hooks/use-shortcut-actions";
 import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
 import {
+  type ActionFacts,
   type ConversationAction,
+  describeConversationActions,
+  describeRowMenu,
+  describeSelectionPanel,
   type InboxPorts,
   type InboxSnapshot,
+  type RowAction,
   runConversationAction,
 } from "./helpers/conversation-actions";
 import { type InboxSelection, selectOnly } from "./helpers/landing";
@@ -445,37 +447,19 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
       ? (id: number) => accounts.find((item) => item.id === id)?.appearance
       : undefined;
   const account = accounts.find((item) => item.id === selectedAccountId);
-  const selectedMailboxes = useQuery(mailboxesQuery(selectedAccountId)).data ?? noMailboxes;
   const rowAccounts = [...new Set(entries.map((entry) => entry.accountId))];
   const accountMailboxes = useQueries({
     queries: rowAccounts.map((id) => mailboxesQuery(id)),
   });
-  const rowMailboxDetails = new Map(
-    rowAccounts.map((id, index) => {
-      const mailboxes = accountMailboxes[index]?.data ?? noMailboxes;
-      return [
-        id,
-        {
-          colors: starColors(mailboxes),
-          spamId: mailboxes.find((mailbox) => mailbox.role === "spam")?.id,
-        },
-      ] as const;
-    }),
+  const rowMailboxes = new Map(
+    rowAccounts.map((id, index) => [id, accountMailboxes[index]?.data ?? noMailboxes]),
   );
+  const rowStarColors = new Map([...rowMailboxes].map(([id, boxes]) => [id, starColors(boxes)]));
   const starColorFor = (entry: ListEntry) => {
-    const colors = rowMailboxDetails.get(entry.accountId)?.colors;
+    const colors = rowStarColors.get(entry.accountId);
     return colors ? starColorOf(entry.message.mailboxIds, colors) : undefined;
   };
   const subject = selecting ? targets[0] : selected;
-  const accountOf = (id: number) => accounts.find((item) => item.id === id);
-  const isStarred = (entry: ListEntry) =>
-    entry.message.starred || starColorFor(entry) !== undefined;
-  const isInSpam = (entry: ListEntry) => {
-    const spamId = rowMailboxDetails.get(entry.accountId)?.spamId;
-    return spamId !== undefined && entry.message.mailboxIds.includes(spamId);
-  };
-  const hasSpamMailbox = (entry: ListEntry) =>
-    rowMailboxDetails.get(entry.accountId)?.spamId !== undefined;
   const organizeMutation = useOrganizeMessage();
   const organizeThread = useOrganizeThread();
   const organizeThreads = useOrganizeThreads();
@@ -492,45 +476,25 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
         ? "Mail is still downloading. Messages appear here as they arrive."
         : `There are no messages to read in ${title}.`;
   }
-  let organizeUnavailable: string | undefined;
-  if (replying) {
-    organizeUnavailable = "Close the message you are writing first.";
-  } else if (multiple) {
-    if (targets.some((entry) => !accountOf(entry.accountId)?.canOrganize)) {
-      organizeUnavailable = "An account of the selected conversations cannot be organized.";
-    }
-  } else if (selecting && targets.length === 0) {
-    organizeUnavailable = "None of the selected conversations is listed any more.";
-  } else if (!subject) {
-    organizeUnavailable = "No conversation is selected.";
-  } else if (!accountOf(subject.accountId)?.canOrganize) {
-    organizeUnavailable = "This account does not support organizing messages.";
-  }
-  let starUnavailable = organizeUnavailable;
-  if (
-    starUnavailable === undefined &&
-    !(multiple ? targets : [subject]).every(
-      (entry) => accountOf(entry?.accountId ?? -1)?.supportsStars,
-    )
-  ) {
-    starUnavailable = "Stars are not available for this account yet.";
-  }
-
-  const spamMailboxId = selectedMailboxes.find((mailbox) => mailbox.role === "spam")?.id;
-  const inboxMailboxId = selectedMailboxes.find((mailbox) => mailbox.role === "inbox")?.id;
-  const subjectInInbox =
-    inboxMailboxId !== undefined && subject?.message.mailboxIds.includes(inboxMailboxId);
-  const messageInSpam = spamMailboxId !== undefined && message?.mailboxIds.includes(spamMailboxId);
-  let spamUnavailable = organizeUnavailable;
-  if (spamUnavailable === undefined) {
-    if (multiple) {
-      if (!targets.every(hasSpamMailbox)) {
-        spamUnavailable = "An account of the selected conversations has no Spam mailbox.";
-      }
-    } else if (spamMailboxId === undefined) {
-      spamUnavailable = "This account has no Spam mailbox.";
-    }
-  }
+  const undoRunning = useSyncExternalStore(subscribePendingUndo, hasPendingUndo);
+  // Counted across screens: changing the list remounts this one while a change is still saving.
+  const saving = useIsMutating({ mutationKey: chosenChangeKey }) > 0;
+  const facts: ActionFacts = {
+    targets,
+    selecting,
+    accounts,
+    mailboxes: rowMailboxes,
+    replying,
+    undoRunning,
+    saving,
+    waitsForSave: false,
+  };
+  const actions = describeConversationActions(facts);
+  // A native row menu stays open across renders, so it reads the facts from here.
+  const latestFacts = useRef(facts);
+  useLayoutEffect(() => {
+    latestFacts.current = facts;
+  });
 
   const snapshot: InboxSnapshot = {
     order: entryKeys,
@@ -541,6 +505,7 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
     moveSource: moveSource(list, mailboxes),
   };
   const ports: InboxPorts = {
+    undoRunning: hasPendingUndo,
     organizeThread: organizeThread.mutateAsync,
     organizeThreads: organizeThreads.mutateAsync,
     setReminder: ({ accountId, threadId }, at) => setReminder(queryClient, accountId, threadId, at),
@@ -554,13 +519,6 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
     leaveReminders: () => void navigate({ to: "/", search: {}, replace: true }),
   };
   const run = (action: ConversationAction) => runConversationAction(ports, snapshot, action);
-
-  async function organizeSelected(change: Change, summary: string): Promise<boolean> {
-    if (!subject) {
-      return false;
-    }
-    return run({ kind: "organize", entries: multiple ? targets : [subject], change, summary });
-  }
 
   async function clearSelectedReminder(): Promise<boolean> {
     return subject ? run({ kind: "clearReminder", entry: subject }) : false;
@@ -597,45 +555,15 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
     );
   }
 
-  const allInSpam = multiple && targets.every(isInSpam);
-  const reportSpam = () => {
-    if (multiple ? allInSpam : messageInSpam) {
-      return organizeSelected({ kind: "move", folder: "inbox" }, "Marked as not spam");
-    }
-    return organizeSelected({ kind: "move", folder: "spam" }, "Reported as spam");
-  };
-  const archive = () => organizeSelected({ kind: "move", folder: "archive" }, "Archived");
-  const trash = () => organizeSelected({ kind: "move", folder: "trash" }, "Moved to trash");
-  const markRead = () => organizeSelected({ kind: "setUnread", unread: false }, "Marked as read");
-  const markUnread = () =>
-    organizeSelected({ kind: "setUnread", unread: true }, "Marked as unread");
-  const allRead = allHave(targets.map((entry) => entry.unreadCount === 0));
-  const toggleRead = () => {
-    if (multiple ? !allRead : (subject?.unreadCount ?? 0) > 0) {
-      return markRead();
-    }
-    return markUnread();
-  };
-  const messageStarred = Boolean(
-    subject && (subject.message.starred || starColorFor(subject) !== undefined),
-  );
-  const toggleStar = () => {
-    if (!subject) {
-      return;
-    }
-    const starred = multiple ? !allHave(targets.map(isStarred)) : !messageStarred;
-    return organizeSelected(
-      { kind: "setStarred", starred },
-      starred ? "Starred" : "Removed the star",
-    );
-  };
   const createFolderFor = (name: string) =>
     createFolder.mutateAsync({ accountId: selectedAccountId, name });
   function moveToFolder(folder: Pick<Mailbox_Serialize, "id" | "name">): Promise<boolean> {
-    return organizeSelected(
-      { kind: "moveToMailbox", mailboxId: folder.id },
-      `Moved to ${folder.name}`,
-    );
+    return run({
+      kind: "organize",
+      entries: targets,
+      change: { kind: "moveToMailbox", mailboxId: folder.id },
+      summary: `Moved to ${folder.name}`,
+    });
   }
   const reply = async (mode: ReplyMode) => {
     const original =
@@ -661,52 +589,33 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
     }
   };
   function openRowMenu(entry: ListEntry, anchor?: HTMLElement) {
-    const useSelection = multiple && chosenKeySet.has(entry.key);
-    const menuTargets = useSelection ? targets : [entry];
-    const canOrganize =
-      !hasPendingUndo() &&
-      !organizeThread.isPending &&
-      !organizeThreads.isPending &&
-      menuTargets.every((target) => accountOf(target.accountId)?.canOrganize);
-    const unread = menuTargets.some((target) => target.unreadCount > 0);
-    const starred = menuTargets.every(isStarred);
-    const inSpam = menuTargets.every(isInSpam);
+    const menu = describeRowMenu(entry, () => ({
+      ...latestFacts.current,
+      undoRunning: hasPendingUndo(),
+    }));
 
-    function item(text: string, change: Change, summary: string, enabled = true): NativeMenuItem {
+    function item(name: RowAction) {
+      const { title, unavailable } = menu.actions[name];
       return {
         kind: "item",
-        text,
-        enabled: canOrganize && enabled,
+        text: title,
+        enabled: unavailable === undefined,
         action: () => {
-          if (hasPendingUndo()) {
-            return;
+          const chosenAction = menu.choose(name);
+          if (chosenAction) {
+            void run(chosenAction);
           }
-          void run({ kind: "organize", entries: menuTargets, change, summary });
         },
-      };
+      } satisfies NativeMenuItem;
     }
 
     const items: NativeMenuItem[] = [
-      item(
-        unread ? "Mark as read" : "Mark as unread",
-        { kind: "setUnread", unread: !unread },
-        unread ? "Marked as read" : "Marked as unread",
-      ),
-      item(
-        starred ? "Unstar" : "Star",
-        { kind: "setStarred", starred: !starred },
-        starred ? "Removed the star" : "Starred",
-        menuTargets.every((target) => accountOf(target.accountId)?.supportsStars),
-      ),
+      item("toggleRead"),
+      item("star"),
       { kind: "separator" },
-      item("Archive", { kind: "move", folder: "archive" }, "Archived"),
-      item(
-        inSpam ? "Not spam" : "Report spam",
-        { kind: "move", folder: inSpam ? "inbox" : "spam" },
-        inSpam ? "Marked as not spam" : "Reported as spam",
-        menuTargets.every(hasSpamMailbox),
-      ),
-      item("Move to trash", { kind: "move", folder: "trash" }, "Moved to trash"),
+      item("archive"),
+      item("spam"),
+      item("trash"),
     ];
     void popUpMenu(items, anchor).catch(() => undefined);
   }
@@ -752,32 +661,21 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
     ["replyAll", () => reply("all")],
     ["forward", () => reply("forward")],
   ];
-  const organizeEntries: [CommandId, () => void][] = [
-    ["archive", () => void archive()],
-    ["trash", () => void trash()],
-    ["toggleRead", () => void toggleRead()],
-    ["markRead", () => void markRead()],
-    ["markUnread", () => void markUnread()],
-  ];
-  const unreadSelected = multiple ? !allRead : (subject?.unreadCount ?? 0) > 0;
-  const starredSelected = multiple ? allHave(targets.map(isStarred)) : messageStarred;
-  const inSpamSelected = multiple ? allInSpam : messageInSpam;
+  const describedEntries = [
+    ["archive", actions.archive],
+    ["trash", actions.trash],
+    ["toggleRead", actions.toggleRead],
+    ["markRead", actions.markRead],
+    ["markUnread", actions.markUnread],
+    ["spam", actions.spam],
+    ["star", actions.star],
+  ] as const;
+  // The catalog names the other commands. These three are named after what they would do now.
   const stateTitles: Partial<Record<CommandId, string>> = {
-    toggleRead: unreadSelected ? "Mark as read" : "Mark as unread",
-    star: starredSelected ? "Unstar" : "Star",
-    spam: inSpamSelected ? "Not spam" : "Report spam",
+    toggleRead: actions.toggleRead.title,
+    spam: actions.spam.title,
+    star: actions.star.title,
   };
-  const remindUnavailable = replying
-    ? organizeUnavailable
-    : multiple
-      ? "Remind me works on one conversation at a time."
-      : !subject
-        ? "No conversation is selected."
-        : subjectInInbox
-          ? undefined
-          : "Only Inbox conversations can be reminded.";
-  const spamEntries: [CommandId, () => void][] = [["spam", () => void reportSpam()]];
-  const starEntries: [CommandId, () => void][] = [["star", () => void toggleStar()]];
   const answerInvitation = useCallback(
     async (accountId: number, threadId: number, answer: RsvpAnswer): Promise<string> => {
       const conversation = `${accountId}:${threadId}`;
@@ -838,7 +736,7 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
                   answerInvitation(selected.accountId, selected.message.threadId, row.answer),
               }))
             : []),
-          ...(remindUnavailable === undefined
+          ...(actions.remind.unavailable === undefined
             ? detectedDates.map((detected) => ({
                 ...detected,
                 run: async () => {
@@ -889,7 +787,7 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
       searchFor,
       attachmentRows,
       detectedDates,
-      remindUnavailable,
+      actions.remind.unavailable,
       subject,
     ],
   );
@@ -904,24 +802,17 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
           },
         ] as const,
     ),
-    ...organizeEntries.map(
-      ([id, run]) =>
+    ...describedEntries.map(
+      ([id, described]) =>
         [
           id,
           {
-            run,
-            unavailable: organizeUnavailable,
+            run: () => void run(described.action),
+            unavailable: described.unavailable,
             title: stateTitles[id],
-            fallbackShortcut:
-              id === "toggleRead" ? (unreadSelected ? "markRead" : "markUnread") : undefined,
+            fallbackShortcut: id === "toggleRead" ? actions.toggleRead.direction : undefined,
           },
         ] as const,
-    ),
-    ...spamEntries.map(
-      ([id, run]) => [id, { run, unavailable: spamUnavailable, title: stateTitles[id] }] as const,
-    ),
-    ...starEntries.map(
-      ([id, run]) => [id, { run, unavailable: starUnavailable, title: stateTitles[id] }] as const,
     ),
     [
       "remind",
@@ -932,7 +823,7 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
             onRemind: remindSelected,
             onClear: subject && dueFor?.(subject) ? clearSelectedReminder : undefined,
           }),
-        unavailable: remindUnavailable,
+        unavailable: actions.remind.unavailable,
       },
     ],
     [
@@ -1017,15 +908,8 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
       {multiple && !pinnedReply ? (
         <SelectionSummary
           count={targets.length}
-          organizeUnavailable={organizeUnavailable}
-          spamUnavailable={spamUnavailable}
-          organizing={organizeThreads.isPending}
-          allRead={allRead}
-          allInSpam={allInSpam}
-          archive={() => void archive()}
-          trash={() => void trash()}
-          reportSpam={() => void reportSpam()}
-          toggleRead={() => void toggleRead()}
+          panel={describeSelectionPanel(facts)}
+          perform={(action) => void run(action)}
           clear={() => setSelectedKey(selected?.key ?? null)}
         />
       ) : (
@@ -1036,8 +920,7 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
           stepping={!pinnedReply && arrival.kind === "stepped"}
           accountId={selectedAccountId}
           emptyMessage={readerEmptyMessage}
-          organizeUnavailable={organizeUnavailable}
-          organizing={organizeThread.isPending || organizeMutation.isPending}
+          moveUnavailable={actions.move.unavailable}
           createFolder={createFolderFor}
           moveToFolder={moveToFolder}
           reply={(mode) => void reply(mode)}

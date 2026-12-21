@@ -8,6 +8,7 @@ import {
 import { Fragment } from "react";
 import type { AccountScope } from "../../lib/account-scope";
 import type { ListEntry, Listing } from "../../lib/conversations";
+import { hasStar } from "../../lib/folders";
 import { isContextMenuKey } from "../../lib/native-menu";
 import { formatReminderTime, reminderUrgency } from "../../lib/reminders";
 import { describeSearchCoverage, MAX_SEARCH_TEXT_LENGTH } from "../../lib/search";
@@ -336,8 +337,7 @@ function MessageRow({
       </div>
       <div className="row-subject">
         {item.subject}
-        {/* A colored star shows even if the provider did not also mark the message starred. */}
-        {(item.starred || starColor) && (
+        {hasStar(item.starred, starColor) && (
           <>
             <Star
               size={12}

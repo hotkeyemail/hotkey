@@ -83,19 +83,36 @@ export function rememberLastChange(
 }
 
 const pendingUndos = new Set<number>();
+const pendingUndoListeners = new Set<() => void>();
 
-/** Claims a record for one reversal at a time. Returns the release, or nothing if claimed. */
 export function hasPendingUndo(): boolean {
   return pendingUndos.size > 0;
 }
 
+/** Calls `listener` whenever an undo starts or finishes. Returns the way to stop. */
+export function subscribePendingUndo(listener: () => void): () => void {
+  pendingUndoListeners.add(listener);
+  return () => {
+    pendingUndoListeners.delete(listener);
+  };
+}
+
+function announcePendingUndo(): void {
+  for (const listener of pendingUndoListeners) {
+    listener();
+  }
+}
+
+/** Claims a record for one reversal at a time. Returns the release, or nothing if claimed. */
 export function beginLastChangeUndo({ id }: LastChange): (() => void) | undefined {
   if (pendingUndos.has(id)) {
     return undefined;
   }
   pendingUndos.add(id);
+  announcePendingUndo();
   return () => {
     pendingUndos.delete(id);
+    announcePendingUndo();
   };
 }
 

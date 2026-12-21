@@ -27,6 +27,11 @@ queue (see the [decision record](adr/0004-sending-drafts-and-uncertain-send-reco
 and stars are engine organizing changes. "Check for new mail" (`syncNow`, default
 `Mod+Shift+S`, global) wakes the viewed account's sync worker.
 
+While an undo runs, organizing actions are unavailable on every surface, including
+keys and the command menu. While a change is still being saved, only the row menu and
+the selection panel wait for it; keys, the command menu and the reader stay available,
+so quick repeated actions are not lost.
+
 Navigation commands are part of the Rust-owned schema (`goStarred`, `goSent`,
 `goDrafts`, `goTrash`, `switchAccount`, `showAllAccounts`, `showAccount1` to `showAccount9`)
 and run in `components/shortcuts/navigation.ts`. Each is only a router navigation: under one

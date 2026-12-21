@@ -29,9 +29,7 @@ type ReaderProps = {
   /** What the reader says when no message is open. */
   emptyMessage: string;
   /** Why moving the conversation is disabled, if it is. */
-  organizeUnavailable: string | undefined;
-  /** A change to the selected message is being recorded. */
-  organizing: boolean;
+  moveUnavailable: string | undefined;
   createFolder: (name: string) => Promise<number>;
   /** Moves the conversation into the folder. */
   moveToFolder: (folder: FolderChoice) => Promise<boolean>;
@@ -46,8 +44,7 @@ export function MessageReader({
   pinnedReply,
   accountId,
   emptyMessage,
-  organizeUnavailable,
-  organizing,
+  moveUnavailable,
   createFolder,
   moveToFolder,
   reply,
@@ -103,11 +100,7 @@ export function MessageReader({
       "moveToFolder",
       {
         run: openMovePalette,
-        unavailable: !message
-          ? "No message is selected."
-          : organizing
-            ? "A message change is in progress."
-            : organizeUnavailable,
+        unavailable: message ? moveUnavailable : "No message is selected.",
       },
     ],
   ]);
