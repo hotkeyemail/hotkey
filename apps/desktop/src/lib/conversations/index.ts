@@ -223,9 +223,23 @@ export function conversationListQuery(
 }
 
 /**
- * Joins the loaded pages into the one list the screen shows. A conversation whose newest
- * message moved while later pages were being read can appear in two pages; its first row,
- * the newer one, is kept. The total and coverage are the newest page's.
+ * The rows of several pages as one list. A conversation whose newest message moved while
+ * later pages were being read can appear in two pages; its first row, the newer one, is kept.
+ */
+export function joinEntries(pages: readonly (readonly ListEntry[])[]): ListEntry[] {
+  const seen = new Set<string>();
+  return pages.flat().filter((entry) => {
+    if (seen.has(entry.key)) {
+      return false;
+    }
+    seen.add(entry.key);
+    return true;
+  });
+}
+
+/**
+ * Joins the loaded pages into the one list the screen shows. The total and coverage are the
+ * newest page's.
  */
 export function listingFromPages(pages: readonly Listing[]): Listing | undefined {
   const first = pages[0];
@@ -233,16 +247,7 @@ export function listingFromPages(pages: readonly Listing[]): Listing | undefined
   if (first === undefined || last === undefined) {
     return undefined;
   }
-  const seen = new Set<string>();
-  const entries = pages
-    .flatMap((page) => page.entries)
-    .filter((entry) => {
-      if (seen.has(entry.key)) {
-        return false;
-      }
-      seen.add(entry.key);
-      return true;
-    });
+  const entries = joinEntries(pages.map((page) => page.entries));
   return { entries, total: first.total, coverage: first.coverage, older: last.older, newer: null };
 }
 

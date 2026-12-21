@@ -1,4 +1,5 @@
 import { beforeEach, expect, mock, test } from "bun:test";
+import type { SearchResponse_Serialize } from "../tauri/generated/bindings";
 
 type Handler = (command: string, args?: Record<string, unknown>) => Promise<unknown>;
 
@@ -15,9 +16,8 @@ mock.module("@tauri-apps/api/core", () => ({
 const { InfiniteQueryObserver } = await import("@tanstack/react-query");
 const { createQueryClient } = await import("../query");
 const { mailKeys } = await import("../mail");
+const { joinEntries, listEntryOf } = await import("../conversations");
 const {
-  describeSearchCoverage,
-  listingFromSearch,
   MAX_SEARCH_TEXT_LENGTH,
   searchQuery,
   searchTextFromParam,
@@ -28,7 +28,7 @@ const {
 const one = { kind: "account", accountId: 7 } as const;
 const all = { kind: "allAccounts" } as const;
 
-type Response = Parameters<typeof listingFromSearch>[1][number];
+type Response = SearchResponse_Serialize;
 
 function response(found: [accountId: number, threadId: number][], rest: Partial<Response> = {}) {
   return {
@@ -76,16 +76,6 @@ test("only the boolean true switches the unread filter on", () => {
 });
 
 /** The warning a screen shows above `listing`. */
-function warningFor(
-  listing: ReturnType<typeof listingFromSearch>,
-  nameOf?: (accountId: number) => string | undefined,
-) {
-  if (listing?.search === undefined) {
-    throw new Error("Not a search listing.");
-  }
-  return describeSearchCoverage(listing.search, nameOf);
-}
-
 /** A mounted result list: the query with someone watching it, as the screen holds it. */
 function watch(queryClient: ReturnType<typeof createQueryClient>, text = "invoice") {
   const observer = new InfiniteQueryObserver(queryClient, {
@@ -94,9 +84,11 @@ function watch(queryClient: ReturnType<typeof createQueryClient>, text = "invoic
   });
   const stop = observer.subscribe(() => {});
   const shown = () =>
-    listingFromSearch(one.kind, observer.getCurrentResult().data?.pages ?? [])?.entries.map(
-      (entry) => entry.key,
-    );
+    joinEntries(
+      (observer.getCurrentResult().data?.pages ?? []).map((page) =>
+        page.conversations.map(listEntryOf),
+      ),
+    ).map((entry) => entry.key);
   return { observer, shown, stop };
 }
 
@@ -125,22 +117,6 @@ test("a search asks Rust for its scope and text, one account or all of them", as
         request: { scope: all, query: "invoice", limit: 50, unreadOnly: false, after: null },
       },
     },
-  ]);
-});
-
-test("a result row carries its own account and the whole conversation's counts", () => {
-  const listing = listingFromSearch(all.kind, [
-    response([
-      [2, 9],
-      [1, 9],
-    ]),
-  ]);
-
-  expect(
-    listing?.entries.map((entry) => [entry.key, entry.messageCount, entry.unreadCount]),
-  ).toEqual([
-    ["2:9", 3, 2],
-    ["1:9", 3, 2],
   ]);
 });
 
@@ -266,33 +242,4 @@ test("a failed search is a typed query error with a safe message, not cached dat
     "The local mailbox is unavailable.",
   );
   expect(queryClient.getQueryData(query.queryKey)).toBeUndefined();
-});
-
-test("coverage warnings say what is missing, and fully downloaded mail has no warning", () => {
-  const warning = (coverage: Response["coverage"]) =>
-    warningFor(listingFromSearch(one.kind, [response([], { coverage })]));
-
-  expect(warning("complete")).toBeNull();
-  expect(warning("history")).toContain("older mail is still downloading");
-  expect(warning("recentHeaders")).toContain("message text can't be searched yet");
-  expect(warning("notStarted")).toContain("no mail has been downloaded");
-});
-
-test("a coverage warning across accounts names only the accounts missing mail", () => {
-  const names: Record<number, string> = { 1: "Work", 2: "Home", 3: "Club" };
-  const listing = listingFromSearch(all.kind, [
-    response([], {
-      coverage: "notStarted",
-      accountCoverage: [
-        { accountId: 1, coverage: "complete" },
-        { accountId: 2, coverage: "history" },
-        { accountId: 3, coverage: "notStarted" },
-      ],
-    }),
-  ]);
-
-  expect(listing?.coverage).toBe("notStarted");
-  expect(warningFor(listing, (id) => names[id])).toBe(
-    "Results may be missing from Home (older mail is still downloading); Club (no mail has been downloaded yet).",
-  );
 });

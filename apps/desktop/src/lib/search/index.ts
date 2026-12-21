@@ -3,14 +3,12 @@ import {
   infiniteQueryOptions,
   type QueryClient,
 } from "@tanstack/react-query";
-import { type Listing, listEntryOf, listingFromPages } from "../conversations";
 import { describeCommandError } from "../error";
 import { mailKeys, pageCachePolicy } from "../mail";
 import {
   type AccountCoverage,
   commands,
   type MailCoverage,
-  type SearchResponse_Serialize,
   type SearchScope,
 } from "../tauri/generated/bindings";
 import { readCommand } from "../tauri/result";
@@ -107,39 +105,6 @@ export async function showMoreResults(
   do {
     result = await observer.fetchNextPage();
   } while (!result.isError && result.hasNextPage && (result.data?.pages.length ?? 0) <= loaded);
-}
-
-/**
- * The loaded pages of a search as list rows. `total` is the number shown, and coverage is
- * the most recently read page's.
- */
-export function listingFromSearch(
-  kind: SearchScope["kind"],
-  pages: readonly SearchResponse_Serialize[],
-): Listing | undefined {
-  const last = pages.at(-1);
-  const joined = listingFromPages(
-    pages.map((page) => ({
-      entries: page.conversations.map(listEntryOf),
-      total: 0,
-      coverage: page.coverage,
-      older: page.older,
-      newer: null,
-    })),
-  );
-  if (last === undefined || joined === undefined) {
-    return undefined;
-  }
-  return {
-    ...joined,
-    total: joined.entries.length,
-    coverage: last.coverage,
-    search: {
-      coverage: last.coverage,
-      moreAvailable: last.older !== null,
-      accounts: kind === "allAccounts" ? last.accountCoverage : undefined,
-    },
-  };
 }
 
 const ACCOUNT_COVERAGE_REASONS: Record<MailCoverage, string> = {

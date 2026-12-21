@@ -6,8 +6,9 @@ import {
 } from "@tanstack/react-query";
 import { useMemo } from "react";
 import type { Listing } from "../../../lib/conversations";
-import { listingFromSearch, searchQuery, showMoreResults } from "../../../lib/search";
+import { searchQuery, showMoreResults } from "../../../lib/search";
 import type { SearchResponse_Serialize, SearchScope } from "../../../lib/tauri/generated/bindings";
+import { listingFromSearch } from "../helpers/search-listing";
 
 /**
  * The conversations a search of `scope` has loaded so far as one listing, its query, and
