@@ -1,25 +1,35 @@
-import { useInfiniteQuery } from "@tanstack/react-query";
+import {
+  type InfiniteData,
+  type UseInfiniteQueryResult,
+  useInfiniteQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useMemo } from "react";
-import { listingFromSearch, searchQuery } from "../../../lib/search";
-import type { SearchScope } from "../../../lib/tauri/generated/bindings";
+import type { Listing } from "../../../lib/conversations";
+import { listingFromSearch, searchQuery, showMoreResults } from "../../../lib/search";
+import type { SearchResponse_Serialize, SearchScope } from "../../../lib/tauri/generated/bindings";
 
 /**
- * The conversations a search of `scope` has loaded so far as one listing, and the query that
- * loads the next page when asked. Nothing is requested while there is no `text`.
+ * The conversations a search of `scope` has loaded so far as one listing, its query, and
+ * `showMore` to load the next page. Nothing is requested while there is no `text`.
  */
 export function useSearchResults(
   scope: SearchScope,
   text: string | undefined,
   unreadOnly: boolean,
-) {
-  const query = useInfiniteQuery({
-    ...searchQuery(scope, text ?? "", unreadOnly),
-    enabled: text !== undefined,
-  });
+): {
+  query: UseInfiniteQueryResult<InfiniteData<SearchResponse_Serialize>>;
+  listing: Listing | undefined;
+  showMore: () => void;
+} {
+  const queryClient = useQueryClient();
+  const search = searchQuery(scope, text ?? "", unreadOnly);
+  const query = useInfiniteQuery({ ...search, enabled: text !== undefined });
   const { kind } = scope;
   const listing = useMemo(
     () => (query.data ? listingFromSearch(kind, query.data.pages) : undefined),
     [kind, query.data],
   );
-  return { query, listing };
+  const showMore = () => void showMoreResults(queryClient, search);
+  return { query, listing, showMore };
 }

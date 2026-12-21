@@ -1,4 +1,8 @@
-import { infiniteQueryOptions } from "@tanstack/react-query";
+import {
+  InfiniteQueryObserver,
+  infiniteQueryOptions,
+  type QueryClient,
+} from "@tanstack/react-query";
 import { type Listing, listEntryOf, listingFromPages } from "../conversations";
 import { describeCommandError } from "../error";
 import { mailKeys, pageCachePolicy } from "../mail";
@@ -82,6 +86,24 @@ export function searchQuery(scope: SearchScope, text: string, unreadOnly: boolea
     getNextPageParam: (last) => last.older ?? undefined,
     ...pageCachePolicy,
   });
+}
+
+/**
+ * Loads the next older page of a search, because the person asked for it. A mail change
+ * cancels a page load in flight to read the loaded pages again, so the page is asked for
+ * again after that refresh, until it arrives or a read fails.
+ */
+export async function showMoreResults(
+  queryClient: QueryClient,
+  search: ReturnType<typeof searchQuery>,
+): Promise<void> {
+  // Watches this search only, so typing another one meanwhile does not redirect the loads.
+  const observer = new InfiniteQueryObserver(queryClient, search);
+  const loaded = observer.getCurrentResult().data?.pages.length ?? 0;
+  let result = observer.getCurrentResult();
+  do {
+    result = await observer.fetchNextPage();
+  } while (!result.isError && result.hasNextPage && (result.data?.pages.length ?? 0) <= loaded);
 }
 
 /**

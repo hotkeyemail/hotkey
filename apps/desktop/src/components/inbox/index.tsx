@@ -866,7 +866,7 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
             retry={() => void inbox.refetch()}
             unreadOnly={unreadOnly}
             loadOlder={loadOlder}
-            showMoreResults={() => void search.query.fetchNextPage()}
+            showMoreResults={search.showMore}
             focusRow={listNavigation.focusRow}
             chooseRow={chooseRow}
             openRowMenu={openRowMenu}

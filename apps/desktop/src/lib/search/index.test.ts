@@ -21,6 +21,7 @@ const {
   MAX_SEARCH_TEXT_LENGTH,
   searchQuery,
   searchTextFromParam,
+  showMoreResults,
   unreadOnlyFromParam,
 } = await import("./index");
 
@@ -167,6 +168,29 @@ test("showing more reads only the next page and keeps the results already shown"
   expect(requests).toMatchObject([{ args: { request: { after: "2.7.20" } } }]);
   expect(shown()).toEqual(["7:3", "7:2", "7:1"]);
   expect(observer.getCurrentResult().hasNextPage).toBe(false);
+  stop();
+});
+
+test("show more still delivers its page when mail changes while it loads", async () => {
+  servePages({
+    newest: response([[7, 3]], { older: "3.7.30" }),
+    "3.7.30": response([[7, 2]], { older: "2.7.20" }),
+    "2.7.20": response([[7, 1]]),
+  });
+  const queryClient = createQueryClient();
+  const { observer, shown, stop } = watch(queryClient);
+  await observer.refetch();
+  requests = [];
+
+  const showingMore = showMoreResults(queryClient, searchQuery(one, "invoice", false));
+  const mailChange = queryClient.invalidateQueries({ queryKey: mailKeys.account(7) });
+  await Promise.all([showingMore, mailChange]);
+
+  expect(shown()).toEqual(["7:3", "7:2"]);
+  // The cancelled load, the refresh of what was shown, then the page that was asked for.
+  expect(requests).toMatchObject(
+    ["3.7.30", null, "3.7.30"].map((after) => ({ args: { request: { after } } })),
+  );
   stop();
 });
 
