@@ -303,19 +303,16 @@ async fn an_unread_search_leaves_out_messages_already_read() -> TestResult {
 #[tokio::test]
 async fn pages_continue_after_the_last_result_without_gaps_or_repeats() -> TestResult {
     let test = searchable().await?;
-    let mut seen = Vec::new();
-    let mut after = None;
-    loop {
-        let page = test
-            .engine
-            .search_conversations(SearchScope::Account(ACCOUNT), "example", 3, false, after)
-            .await?;
-        seen.extend(page.conversations.into_iter().map(|row| row.latest.subject));
-        after = page.older;
-        if after.is_none() {
-            break;
-        }
-    }
+
+    let rows = pages(
+        &test.engine,
+        SearchScope::Account(ACCOUNT),
+        "example",
+        false,
+    )
+    .await?;
+
+    let seen: Vec<&str> = rows.iter().map(|row| row.1.as_str()).collect();
     assert_eq!(
         seen,
         [
@@ -331,13 +328,6 @@ async fn pages_continue_after_the_last_result_without_gaps_or_repeats() -> TestR
 #[tokio::test]
 async fn messages_that_arrived_together_are_split_by_id_across_pages() -> TestResult {
     let test = TestEngine::new();
-    let engine = &test.engine;
-    engine
-        .open_account(ACCOUNT, profile("Search", common::FULL_ACCESS))
-        .await?;
-    engine
-        .add_mailboxes(ACCOUNT, &common::label_mailboxes())
-        .await?;
     let same_moment: Vec<NewMessage> = (0..5)
         .map(|index| NewMessage {
             received_at: 1_000,
@@ -345,21 +335,16 @@ async fn messages_that_arrived_together_are_split_by_id_across_pages() -> TestRe
             ..message(1, "Twin · twin@example.test", "", "same moment")
         })
         .collect();
-    engine.add_messages(ACCOUNT, &same_moment).await?;
+    open_with(&test, ACCOUNT, &same_moment).await?;
 
-    let mut ids = Vec::new();
-    let mut after = None;
-    for _ in 0..10 {
-        let page = engine
-            .search_conversations(SearchScope::Account(ACCOUNT), "twin", 2, false, after)
-            .await?;
-        ids.extend(page.conversations.iter().map(|row| row.latest.id.0));
-        after = page.older;
-        if after.is_none() {
-            break;
-        }
-    }
-    assert_eq!(ids, [5, 4, 3, 2, 1], "newest first, each exactly once");
+    let rows = pages(&test.engine, SearchScope::Account(ACCOUNT), "twin", false).await?;
+
+    let subjects: Vec<&str> = rows.iter().map(|row| row.1.as_str()).collect();
+    assert_eq!(
+        subjects,
+        ["Twin 4", "Twin 3", "Twin 2", "Twin 1", "Twin 0"],
+        "newest first, each exactly once"
+    );
     Ok(())
 }
 
