@@ -4,63 +4,16 @@ use super::mailboxes::role_mailboxes;
 use sqlx::Connection;
 
 use super::{AccountStore, ConversationRecord, StoreError, open_writer};
-use crate::{MessageSummary, SearchCursor, SearchFilters};
+use crate::search::SearchFilters;
 
 /// Messages indexed per step of a rebuild.
 const REBUILD_CHUNK: i64 = 2_000;
 
 impl AccountStore {
-    /// Messages matching the FTS5 `expression`, newest first, leaving out Trash
-    /// and messages with no mailbox (copies the provider no longer has).
-    #[cfg(test)]
-    pub(crate) async fn search(
-        &self,
-        expression: &str,
-        limit: u32,
-        unread_only: bool,
-    ) -> Result<Vec<MessageSummary>, StoreError> {
-        self.search_page(expression, limit, unread_only, None).await
-    }
-
-    /// Like [`AccountStore::search`], continuing with the matches older than `after`.
-    #[cfg(test)]
-    pub(crate) async fn search_page(
-        &self,
-        expression: &str,
-        limit: u32,
-        unread_only: bool,
-        after: Option<SearchCursor>,
-    ) -> Result<Vec<MessageSummary>, StoreError> {
-        self.search_with_filters(
-            Some(expression),
-            &SearchFilters::default(),
-            limit,
-            unread_only,
-            after,
-        )
-        .await
-    }
-
-    pub(crate) async fn search_with_filters(
-        &self,
-        expression: Option<&str>,
-        filters: &SearchFilters,
-        limit: u32,
-        unread_only: bool,
-        after: Option<SearchCursor>,
-    ) -> Result<Vec<MessageSummary>, StoreError> {
-        let before = after.map_or((i64::MAX, i64::MAX), |cursor| {
-            (cursor.received_at, i64::from(cursor.message_id.0))
-        });
-        let records = self
-            .matching(expression, filters, i64::from(limit), unread_only, before)
-            .await?;
-        Ok(records.into_iter().map(|record| record.latest).collect())
-    }
-
-    /// Up to `limit` matching messages older than the `(arrival time, message ID)`
-    /// position `older_than`, newest first, each with the counts of its whole
-    /// conversation.
+    /// Up to `limit` conversations with a match older than the `(arrival time, message
+    /// ID)` position `older_than`, newest first: each one's newest matching message,
+    /// with the counts of its whole conversation. Trash and messages with no mailbox
+    /// (copies the provider no longer has) never match.
     pub(crate) async fn matching(
         &self,
         expression: Option<&str>,
@@ -75,7 +28,6 @@ impl AccountStore {
         let before = filters.received_before;
         let mailbox = filters.mailbox.map(|id| i64::from(id.0));
         let attachment = i64::from(filters.has_attachment);
-        let conversations = i64::from(filters.conversations);
         let mut reader = self.readers.acquire().await?;
         let roles = role_mailboxes(&mut reader).await?;
         // No Trash mailbox yet: no message can be in it. IDs start at 1.
@@ -126,7 +78,7 @@ impl AccountStore {
                      AND (?12 = 0 OR EXISTS (SELECT 1 FROM message_attachments AS attachment
                           WHERE attachment.message_id = found.message_id AND attachment.inline = 0))
                    )
-                   WHERE (?13 = 0 OR rank = 1)
+                   WHERE rank = 1
                      AND (received_at, message_id) < (?5, ?6)
                    ORDER BY received_at DESC, message_id DESC
                    LIMIT ?3)
@@ -137,7 +89,7 @@ impl AccountStore {
             unread_only,
             after_received_at,
             after_message_id,
-            sender, recipient, since, before, mailbox, attachment, conversations
+            sender, recipient, since, before, mailbox, attachment
         )
         .fetch_all(&mut *reader)
         .await?;

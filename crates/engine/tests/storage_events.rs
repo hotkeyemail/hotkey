@@ -4,7 +4,8 @@ mod common;
 
 use common::{FULL_ACCESS, TestEngine, TestResult, label_mailboxes, profile, synthetic_message};
 use hotkey_engine::{
-    AccountId, Engine, Error, MessageId, NewMessage, PageRequest, StorageEvent, StorageProblem,
+    AccountId, Engine, Error, MessageId, NewMessage, PageRequest, SearchScope, StorageEvent,
+    StorageProblem,
 };
 use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
 
@@ -59,16 +60,14 @@ async fn rebuilding_the_index_reports_progress_and_search_works_afterwards() -> 
         events.last(),
         Some(&StorageEvent::SearchIndexRebuilt { account: ACCOUNT })
     );
-    let found = test.engine.search(ACCOUNT, "Subject 4321", 10).await?;
-    assert_eq!(found.messages.len(), 1);
-    assert_eq!(
+    let found = async |text, limit| {
         test.engine
-            .search(ACCOUNT, "Subject", 100)
-            .await?
-            .messages
-            .len(),
-        100
-    );
+            .search_conversations(SearchScope::Account(ACCOUNT), text, limit, false, None)
+            .await
+            .map(|results| results.conversations.len())
+    };
+    assert_eq!(found("Subject 4321", 10).await?, 1);
+    assert_eq!(found("Subject", 100).await?, 100);
     Ok(())
 }
 

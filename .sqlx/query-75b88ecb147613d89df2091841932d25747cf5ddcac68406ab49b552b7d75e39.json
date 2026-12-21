@@ -1,0 +1,143 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT messages.message_id AS \"message_id!\", messages.thread_id,\n                      messages.received_at, messages.sender_name,\n                      messages.sender_address, messages.subject, messages.snippet,\n                      messages.body_complete, messages.unread,\n                      (SELECT group_concat(mailbox_id) FROM message_mailboxes AS membership\n                       WHERE membership.message_id = messages.message_id)\n                          AS \"mailbox_ids?: String\",\n                      (SELECT COUNT(*) FROM messages AS sibling\n                       WHERE sibling.thread_id = messages.thread_id)\n                          AS \"message_count!: i64\",\n                      (SELECT COUNT(*) FROM messages AS sibling\n                       WHERE sibling.thread_id = messages.thread_id AND sibling.unread)\n                          AS \"unread_count!: i64\"\n               FROM messages\n               WHERE messages.message_id IN (\n                   SELECT message_id FROM (\n                   SELECT found.message_id, found.received_at,\n                          ROW_NUMBER() OVER (PARTITION BY found.thread_id\n                              ORDER BY found.received_at DESC, found.message_id DESC) AS rank\n                   FROM messages AS found\n                   WHERE (?1 IS NULL OR found.message_id IN\n                          (SELECT rowid FROM mail_search WHERE mail_search MATCH ?1))\n                     AND EXISTS (SELECT 1 FROM message_mailboxes AS member\n                                 WHERE member.message_id = found.message_id)\n                     AND NOT EXISTS (SELECT 1 FROM message_mailboxes AS trashed\n                                     WHERE trashed.message_id = found.message_id\n                                       AND trashed.mailbox_id = ?2)\n                     AND (?4 = 0 OR found.unread)\n                     AND (?7 IS NULL OR instr(lower(found.sender), lower(?7)) > 0)\n                     AND (?8 IS NULL OR instr(lower(found.to_recipients), lower(?8)) > 0\n                          OR instr(lower(found.cc_recipients), lower(?8)) > 0)\n                     AND (?9 IS NULL OR found.received_at >= ?9)\n                     AND (?10 IS NULL OR found.received_at < ?10)\n                     AND (?11 IS NULL OR EXISTS (SELECT 1 FROM message_mailboxes AS filtered\n                          WHERE filtered.message_id = found.message_id AND filtered.mailbox_id = ?11))\n                     AND (?12 = 0 OR EXISTS (SELECT 1 FROM message_attachments AS attachment\n                          WHERE attachment.message_id = found.message_id AND attachment.inline = 0))\n                   )\n                   WHERE rank = 1\n                     AND (received_at, message_id) < (?5, ?6)\n                   ORDER BY received_at DESC, message_id DESC\n                   LIMIT ?3)\n               ORDER BY messages.received_at DESC, messages.message_id DESC",
+  "describe": {
+    "columns": [
+      {
+        "name": "message_id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "message_id"
+          }
+        }
+      },
+      {
+        "name": "thread_id",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "thread_id"
+          }
+        }
+      },
+      {
+        "name": "received_at",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "received_at"
+          }
+        }
+      },
+      {
+        "name": "sender_name",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "sender_name"
+          }
+        }
+      },
+      {
+        "name": "sender_address",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "sender_address"
+          }
+        }
+      },
+      {
+        "name": "subject",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "subject"
+          }
+        }
+      },
+      {
+        "name": "snippet",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "snippet"
+          }
+        }
+      },
+      {
+        "name": "body_complete",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "body_complete"
+          }
+        }
+      },
+      {
+        "name": "unread",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "unread"
+          }
+        }
+      },
+      {
+        "name": "mailbox_ids?: String",
+        "ordinal": 9,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "message_count!: i64",
+        "ordinal": 10,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "unread_count!: i64",
+        "ordinal": 11,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 12
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "75b88ecb147613d89df2091841932d25747cf5ddcac68406ab49b552b7d75e39"
+}
