@@ -421,7 +421,7 @@ function factsFor(targets: readonly ListEntry[], overrides: Partial<ActionFacts>
     replying: false,
     undoRunning: false,
     saving: false,
-    surface: "keyboard",
+    waitsForSave: false,
     ...overrides,
   });
 }
@@ -615,9 +615,9 @@ describe("availability", () => {
 
   test("makes every action wait while an undo runs, on every surface", () => {
     const reason = "Wait for the undo to finish.";
-    for (const surface of ["keyboard", "pointer"] as const) {
+    for (const waitsForSave of [false, true]) {
       for (const targets of [[a], [a, b]]) {
-        expect(reasons(factsFor(targets, { undoRunning: true, surface }))).toEqual({
+        expect(reasons(factsFor(targets, { undoRunning: true, waitsForSave }))).toEqual({
           ...all(reason),
           remind: reason,
         });
@@ -632,9 +632,9 @@ describe("availability", () => {
     });
   });
 
-  test("makes pointer surfaces wait while a change is being saved", () => {
+  test("makes the row menu and panel wait while a change is being saved", () => {
     const reason = "A message change is in progress.";
-    expect(reasons(factsFor([a], { saving: true, surface: "pointer" }))).toEqual({
+    expect(reasons(factsFor([a], { saving: true, waitsForSave: true }))).toEqual({
       ...all(reason),
       remind: reason,
     });
@@ -654,7 +654,7 @@ describe("a row menu", () => {
       replying: false,
       undoRunning: false,
       saving: false,
-      surface: "keyboard",
+      waitsForSave: false,
       ...overrides,
     };
   }

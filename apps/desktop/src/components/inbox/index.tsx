@@ -85,6 +85,7 @@ import {
   describeRowMenu,
   type InboxPorts,
   type InboxSnapshot,
+  type RowAction,
   runConversationAction,
 } from "./helpers/conversation-actions";
 import { type InboxSelection, selectOnly } from "./helpers/landing";
@@ -486,11 +487,11 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
     replying,
     undoRunning,
     saving,
-    surface: "keyboard",
+    waitsForSave: false,
   };
   const actions = describeConversationActions(facts);
   // The selection panel waits for a change still being saved.
-  const panelActions = describeConversationActions({ ...facts, surface: "pointer" });
+  const panelActions = describeConversationActions({ ...facts, waitsForSave: true });
   // A native row menu stays open across renders, so it reads the facts from here.
   const latestFacts = useRef(facts);
   useLayoutEffect(() => {
@@ -599,7 +600,7 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
       undoRunning: hasPendingUndo(),
     }));
 
-    function item(name: Parameters<typeof menu.choose>[0]) {
+    function item(name: RowAction) {
       const { title, unavailable } = menu.actions[name];
       return {
         kind: "item",

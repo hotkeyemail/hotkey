@@ -55,11 +55,10 @@ export type ActionFacts = {
   /** A change is still being saved. */
   saving: boolean;
   /**
-   * Where the action is offered: `keyboard` covers keys, the palette and the reader, `pointer`
-   * the row menu and selection panel. Only `pointer` waits for a change still being saved, so
-   * quick repeated keys are not lost.
+   * The surface is unavailable while a change is still being saved. The row menu and selection
+   * panel wait; keys, the palette and the reader do not, so quick repeated keys are not lost.
    */
-  surface: "keyboard" | "pointer";
+  waitsForSave: boolean;
 };
 
 /** One action as a person sees it, and what running it asks for. */
@@ -172,7 +171,13 @@ export function describeConversationActions(facts: ActionFacts): ActionDescripti
 }
 
 /** The actions a row menu offers: those that need no folder or time. */
-type RowAction = Exclude<keyof ActionDescriptions, "move" | "remind">;
+export type RowAction = Exclude<keyof ActionDescriptions, "move" | "remind">;
+
+export type RowMenu = {
+  actions: ActionDescriptions;
+  /** What to run for the chosen item, or nothing if it is no longer available. */
+  choose: (name: RowAction) => ConversationAction | null;
+};
 
 /**
  * A row menu opened on a conversation. It acts on the selection when the row is part of it, and on
@@ -180,16 +185,16 @@ type RowAction = Exclude<keyof ActionDescriptions, "move" | "remind">;
  * latest facts and gives nothing to run if the action is no longer available. What it gives does
  * what the item said, on the conversations the menu was opened on.
  */
-export function describeRowMenu(entry: ListEntry, latest: () => ActionFacts) {
+export function describeRowMenu(entry: ListEntry, latest: () => ActionFacts): RowMenu {
   const facts = latest();
   const selected = facts.targets.some((target) => target.key === entry.key);
   const targets = selected && facts.targets.length > 1 ? facts.targets : [entry];
   const describe = (current: ActionFacts) =>
-    describeConversationActions({ ...current, targets, surface: "pointer" });
+    describeConversationActions({ ...current, targets, waitsForSave: true });
   const actions = describe(facts);
   return {
     actions,
-    choose(name: RowAction): ConversationAction | null {
+    choose(name) {
       if (describe(latest())[name].unavailable !== undefined) {
         return null;
       }
@@ -200,11 +205,11 @@ export function describeRowMenu(entry: ListEntry, latest: () => ActionFacts) {
 }
 
 /** Why no action can run whatever it is, or nothing. */
-function blocked({ replying, undoRunning, saving, surface }: ActionFacts): string | undefined {
+function blocked({ replying, undoRunning, saving, waitsForSave }: ActionFacts): string | undefined {
   if (undoRunning) {
     return UNDO_RUNNING;
   }
-  if (saving && surface === "pointer") {
+  if (saving && waitsForSave) {
     return "A message change is in progress.";
   }
   return replying ? "Close the message you are writing first." : undefined;
@@ -270,9 +275,9 @@ export type InboxPorts = {
 };
 
 /**
- * Runs an action, unless an undo is running: changes the mail, offers Undo, reports what failed and moves the selection to
- * a conversation that is still listed. A selection made while it ran stays. Resolves to whether
- * the action went through, at least for some of its conversations.
+ * Runs an action, unless an undo is running: changes the mail, offers Undo, reports what failed
+ * and moves the selection to a conversation that is still listed. A selection made while it ran
+ * stays. Resolves to whether the action went through, at least for some of its conversations.
  */
 export function runConversationAction(
   ports: InboxPorts,
