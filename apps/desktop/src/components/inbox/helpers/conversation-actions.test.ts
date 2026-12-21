@@ -13,6 +13,7 @@ import {
   type ActionFacts,
   describeConversationActions,
   describeRowMenu,
+  describeSelectionPanel,
   type InboxPorts,
   type InboxSnapshot,
   runConversationAction,
@@ -412,8 +413,8 @@ function mailbox(
   return { id, name: `Mailbox ${id}`, role, kind, color: null };
 }
 
-function factsFor(targets: readonly ListEntry[], overrides: Partial<ActionFacts> = {}) {
-  return describeConversationActions({
+function factsOn(targets: readonly ListEntry[], overrides: Partial<ActionFacts> = {}): ActionFacts {
+  return {
     targets,
     selecting: false,
     accounts: [{ id: 1, canOrganize: true, supportsStars: true }],
@@ -423,7 +424,11 @@ function factsFor(targets: readonly ListEntry[], overrides: Partial<ActionFacts>
     saving: false,
     waitsForSave: false,
     ...overrides,
-  });
+  };
+}
+
+function describedFor(targets: readonly ListEntry[], overrides: Partial<ActionFacts> = {}) {
+  return describeConversationActions(factsOn(targets, overrides));
 }
 
 function withMessage(
@@ -441,78 +446,68 @@ const spamA = withMessage(a, { mailboxIds: [2] });
 const spamB = withMessage(b, { mailboxIds: [2] });
 
 describe("describing actions", () => {
-  test("names each action, its change and what Undo will say", () => {
-    const { archive: archived, trash, markRead, markUnread } = factsFor([a]);
-    expect([archived, trash, markRead, markUnread]).toEqual([
-      { title: "Archive", change: archive, summary: "Archived", unavailable: undefined },
-      {
-        title: "Move to trash",
-        change: { kind: "move", folder: "trash" },
-        summary: "Moved to trash",
-        unavailable: undefined,
-      },
-      {
-        title: "Mark as read",
-        change: { kind: "setUnread", unread: false },
-        summary: "Marked as read",
-        unavailable: undefined,
-      },
-      {
-        title: "Mark as unread",
-        change: { kind: "setUnread", unread: true },
-        summary: "Marked as unread",
-        unavailable: undefined,
-      },
-    ]);
+  test("hands the keyboard, the panel and a row menu the same change and summary", () => {
+    const targets = [a, b];
+    const expected = {
+      archive: { change: archive, summary: "Archived" },
+      trash: { change: { kind: "move", folder: "trash" }, summary: "Moved to trash" },
+      spam: { change: { kind: "move", folder: "spam" }, summary: "Reported as spam" },
+      toggleRead: { change: { kind: "setUnread", unread: true }, summary: "Marked as unread" },
+    } as const;
+    const keyboard = describedFor(targets);
+    const panel = describeSelectionPanel(factsOn(targets));
+    const menu = describeRowMenu(a, () => factsOn(targets));
+    for (const name of ["archive", "trash", "spam", "toggleRead"] as const) {
+      const run = { kind: "organize", entries: targets, ...expected[name] } as const;
+      expect(keyboard[name].action).toEqual(run);
+      expect(panel.actions[name].action).toEqual(run);
+      expect(menu.choose(name)).toEqual(run);
+    }
   });
 
   test("marks as read until every chosen conversation is read", () => {
     for (const targets of [[unreadA], [unreadA, b]]) {
-      expect(factsFor(targets).toggleRead).toMatchObject({
+      expect(describedFor(targets).toggleRead).toMatchObject({
+        direction: "markRead",
         title: "Mark as read",
-        change: { kind: "setUnread", unread: false },
-        summary: "Marked as read",
+        action: { change: { kind: "setUnread", unread: false }, summary: "Marked as read" },
       });
     }
     for (const targets of [[a], [a, b]]) {
-      expect(factsFor(targets).toggleRead).toMatchObject({
+      expect(describedFor(targets).toggleRead).toMatchObject({
+        direction: "markUnread",
         title: "Mark as unread",
-        change: { kind: "setUnread", unread: true },
-        summary: "Marked as unread",
+        action: { change: { kind: "setUnread", unread: true }, summary: "Marked as unread" },
       });
     }
   });
 
   test("stars until every chosen conversation has a star, plain or colored", () => {
     for (const targets of [[a], [starredA, c]]) {
-      expect(factsFor(targets).star).toMatchObject({
+      expect(describedFor(targets).star).toMatchObject({
         title: "Star",
-        change: { kind: "setStarred", starred: true },
-        summary: "Starred",
+        action: { change: { kind: "setStarred", starred: true }, summary: "Starred" },
       });
     }
     for (const targets of [[starredA], [redStarredB], [starredA, redStarredB]]) {
-      expect(factsFor(targets).star).toMatchObject({
+      expect(describedFor(targets).star).toMatchObject({
         title: "Unstar",
-        change: { kind: "setStarred", starred: false },
-        summary: "Removed the star",
+        action: { change: { kind: "setStarred", starred: false }, summary: "Removed the star" },
       });
     }
   });
 
   test("reports spam until every chosen conversation is in Spam", () => {
     for (const targets of [[a], [spamA, b]]) {
-      expect(factsFor(targets).spam).toMatchObject({
+      expect(describedFor(targets).spam).toMatchObject({
         title: "Report spam",
-        change: { kind: "move", folder: "spam" },
-        summary: "Reported as spam",
+        action: { change: { kind: "move", folder: "spam" }, summary: "Reported as spam" },
       });
     }
     for (const targets of [[spamA], [spamA, spamB]]) {
-      expect(factsFor(targets).spam).toMatchObject({
+      expect(describedFor(targets).spam).toMatchObject({
         title: "Not spam",
-        change: { kind: "move", folder: "inbox" },
-        summary: "Marked as not spam",
+        action: { change: { kind: "move", folder: "inbox" }, summary: "Marked as not spam" },
       });
     }
   });
@@ -533,7 +528,7 @@ describe("availability", () => {
     "move",
   ] as const;
 
-  function reasons(described: ReturnType<typeof factsFor>) {
+  function reasons(described: ReturnType<typeof describedFor>) {
     return Object.fromEntries(
       [...organizing, "remind" as const].map((name) => [name, described[name].unavailable]),
     );
@@ -542,22 +537,22 @@ describe("availability", () => {
     Object.fromEntries(organizing.map((name) => [name, reason]));
 
   test("offers everything for one Inbox conversation of an able account", () => {
-    expect(reasons(factsFor([a]))).toEqual({ ...all(undefined), remind: undefined });
+    expect(reasons(describedFor([a]))).toEqual({ ...all(undefined), remind: undefined });
   });
 
   test("offers everything but a reminder for several", () => {
-    expect(reasons(factsFor([a, b]))).toEqual({
+    expect(reasons(describedFor([a, b]))).toEqual({
       ...all(undefined),
       remind: "Remind me works on one conversation at a time.",
     });
   });
 
   test("needs a conversation", () => {
-    expect(reasons(factsFor([]))).toEqual({
+    expect(reasons(describedFor([]))).toEqual({
       ...all("No conversation is selected."),
       remind: "No conversation is selected.",
     });
-    expect(reasons(factsFor([], { selecting: true }))).toEqual({
+    expect(reasons(describedFor([], { selecting: true }))).toEqual({
       ...all("None of the selected conversations is listed any more."),
       remind: "No conversation is selected.",
     });
@@ -566,7 +561,7 @@ describe("availability", () => {
   test("waits for a reply to be closed", () => {
     const reason = "Close the message you are writing first.";
     for (const targets of [[a], [a, b], []]) {
-      expect(reasons(factsFor(targets, { replying: true }))).toEqual({
+      expect(reasons(describedFor(targets, { replying: true }))).toEqual({
         ...all(reason),
         remind: reason,
       });
@@ -575,11 +570,11 @@ describe("availability", () => {
 
   test("needs every chosen account to organize, but not to set a reminder", () => {
     const accounts = [{ ...account, canOrganize: false }];
-    expect(reasons(factsFor([a], { accounts }))).toEqual({
+    expect(reasons(describedFor([a], { accounts }))).toEqual({
       ...all("This account does not support organizing messages."),
       remind: undefined,
     });
-    const mixed = factsFor([a, onSecond], {
+    const mixed = describedFor([a, onSecond], {
       accounts: [account, { ...second, canOrganize: false }],
     });
     expect(mixed.archive.unavailable).toBe(
@@ -589,8 +584,8 @@ describe("availability", () => {
 
   test("needs every chosen account to have stars for Star", () => {
     const reason = "Stars are not available for this account yet.";
-    const one = factsFor([a], { accounts: [{ ...account, supportsStars: false }] });
-    const several = factsFor([a, onSecond], {
+    const one = describedFor([a], { accounts: [{ ...account, supportsStars: false }] });
+    const several = describedFor([a, onSecond], {
       accounts: [account, { ...second, supportsStars: false }],
     });
     for (const described of [one, several]) {
@@ -600,24 +595,26 @@ describe("availability", () => {
   });
 
   test("needs every chosen account to have a Spam mailbox for Report spam", () => {
-    const one = factsFor([a], { mailboxes: new Map([[1, [inboxBox]]]) });
+    const one = describedFor([a], { mailboxes: new Map([[1, [inboxBox]]]) });
     expect(one.spam.unavailable).toBe("This account has no Spam mailbox.");
     expect(one.archive.unavailable).toBeUndefined();
-    const several = factsFor([a, onSecond], { accounts: [account, second] });
+    const several = describedFor([a, onSecond], { accounts: [account, second] });
     expect(several.spam.unavailable).toBe(
       "An account of the selected conversations has no Spam mailbox.",
     );
   });
 
   test("reminds only Inbox conversations", () => {
-    expect(factsFor([spamA]).remind.unavailable).toBe("Only Inbox conversations can be reminded.");
+    expect(describedFor([spamA]).remind.unavailable).toBe(
+      "Only Inbox conversations can be reminded.",
+    );
   });
 
   test("makes every action wait while an undo runs, on every surface", () => {
     const reason = "Wait for the undo to finish.";
     for (const waitsForSave of [false, true]) {
       for (const targets of [[a], [a, b]]) {
-        expect(reasons(factsFor(targets, { undoRunning: true, waitsForSave }))).toEqual({
+        expect(reasons(describedFor(targets, { undoRunning: true, waitsForSave }))).toEqual({
           ...all(reason),
           remind: reason,
         });
@@ -626,7 +623,7 @@ describe("availability", () => {
   });
 
   test("keeps the keyboard available while a change is being saved", () => {
-    expect(reasons(factsFor([a], { saving: true }))).toEqual({
+    expect(reasons(describedFor([a], { saving: true }))).toEqual({
       ...all(undefined),
       remind: undefined,
     });
@@ -634,31 +631,34 @@ describe("availability", () => {
 
   test("makes the row menu and panel wait while a change is being saved", () => {
     const reason = "A message change is in progress.";
-    expect(reasons(factsFor([a], { saving: true, waitsForSave: true }))).toEqual({
+    expect(reasons(describedFor([a], { saving: true, waitsForSave: true }))).toEqual({
       ...all(reason),
       remind: reason,
     });
   });
 });
 
-describe("a row menu", () => {
-  function factsOn(
-    targets: readonly ListEntry[],
-    overrides: Partial<ActionFacts> = {},
-  ): ActionFacts {
-    return {
-      targets,
-      selecting: targets.length > 1,
-      accounts: [{ id: 1, canOrganize: true, supportsStars: true }],
-      mailboxes: new Map([[1, [inboxBox, spamBox, redStarBox]]]),
-      replying: false,
-      undoRunning: false,
-      saving: false,
-      waitsForSave: false,
-      ...overrides,
-    };
-  }
+describe("the selection panel", () => {
+  test("waits for a change still being saved without a note", () => {
+    const panel = describeSelectionPanel(factsOn([a, b], { saving: true }));
+    expect(panel.actions.archive.unavailable).toBe("A message change is in progress.");
+    expect(panel.actions.spam.unavailable).toBe("A message change is in progress.");
+    expect(panel.note).toBeUndefined();
+    expect(panel.spamNote).toBeUndefined();
+  });
 
+  test("says why nothing, or only Report spam, can be used", () => {
+    const undoing = describeSelectionPanel(factsOn([a, b], { undoRunning: true, saving: true }));
+    expect(undoing.note).toBe("Wait for the undo to finish.");
+    const noSpam = describeSelectionPanel(
+      factsOn([a, b], { mailboxes: new Map([[1, [inboxBox]]]) }),
+    );
+    expect(noSpam.note).toBeUndefined();
+    expect(noSpam.spamNote).toBe("An account of the selected conversations has no Spam mailbox.");
+  });
+});
+
+describe("a row menu", () => {
   test("acts on the selection when opened on a selected row", () => {
     const menu = describeRowMenu(a, () => factsOn([a, b]));
     expect(menu.choose("archive")).toEqual({

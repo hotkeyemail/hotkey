@@ -57,7 +57,7 @@ import {
   meetingSuggestions,
   threadSignalsQuery,
 } from "../../lib/signals";
-import type { Change, Mailbox_Serialize, ReplyMode } from "../../lib/tauri/generated/bindings";
+import type { Mailbox_Serialize, ReplyMode } from "../../lib/tauri/generated/bindings";
 import { appToasts } from "../../lib/toasts";
 import { threadUnsubscribeQuery, unsubscribe, unsubscribeSuggestion } from "../../lib/unsubscribe";
 import { isMergedList, listTitle, moveSource } from "../../lib/viewed-list";
@@ -80,9 +80,9 @@ import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
 import {
   type ActionFacts,
   type ConversationAction,
-  type DescribedAction,
   describeConversationActions,
   describeRowMenu,
+  describeSelectionPanel,
   type InboxPorts,
   type InboxSnapshot,
   type RowAction,
@@ -490,8 +490,6 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
     waitsForSave: false,
   };
   const actions = describeConversationActions(facts);
-  // The selection panel waits for a change still being saved.
-  const panelActions = describeConversationActions({ ...facts, waitsForSave: true });
   // A native row menu stays open across renders, so it reads the facts from here.
   const latestFacts = useRef(facts);
   useLayoutEffect(() => {
@@ -521,12 +519,6 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
     leaveReminders: () => void navigate({ to: "/", search: {}, replace: true }),
   };
   const run = (action: ConversationAction) => runConversationAction(ports, snapshot, action);
-
-  async function organizeSelected(change: Change, summary: string): Promise<boolean> {
-    return run({ kind: "organize", entries: targets, change, summary });
-  }
-
-  const perform = ({ change, summary }: DescribedAction) => organizeSelected(change, summary);
 
   async function clearSelectedReminder(): Promise<boolean> {
     return subject ? run({ kind: "clearReminder", entry: subject }) : false;
@@ -566,10 +558,12 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
   const createFolderFor = (name: string) =>
     createFolder.mutateAsync({ accountId: selectedAccountId, name });
   function moveToFolder(folder: Pick<Mailbox_Serialize, "id" | "name">): Promise<boolean> {
-    return organizeSelected(
-      { kind: "moveToMailbox", mailboxId: folder.id },
-      `Moved to ${folder.name}`,
-    );
+    return run({
+      kind: "organize",
+      entries: targets,
+      change: { kind: "moveToMailbox", mailboxId: folder.id },
+      summary: `Moved to ${folder.name}`,
+    });
   }
   const reply = async (mode: ReplyMode) => {
     const original =
@@ -813,15 +807,10 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
         [
           id,
           {
-            run: () => void perform(described),
+            run: () => void run(described.action),
             unavailable: described.unavailable,
             title: stateTitles[id],
-            fallbackShortcut:
-              id === "toggleRead"
-                ? actions.toggleRead === actions.markRead
-                  ? "markRead"
-                  : "markUnread"
-                : undefined,
+            fallbackShortcut: id === "toggleRead" ? actions.toggleRead.direction : undefined,
           },
         ] as const,
     ),
@@ -919,10 +908,8 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
       {multiple && !pinnedReply ? (
         <SelectionSummary
           count={targets.length}
-          actions={panelActions}
-          // A change still being saved disables the buttons without a note.
-          reasons={{ organize: actions.archive.unavailable, spam: actions.spam.unavailable }}
-          perform={(described) => void perform(described)}
+          panel={describeSelectionPanel(facts)}
+          perform={(action) => void run(action)}
           clear={() => setSelectedKey(selected?.key ?? null)}
         />
       ) : (

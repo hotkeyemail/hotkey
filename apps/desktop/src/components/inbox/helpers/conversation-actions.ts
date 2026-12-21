@@ -64,18 +64,18 @@ export type ActionFacts = {
 /** One action as a person sees it, and what running it asks for. */
 export type DescribedAction = {
   title: string;
-  change: Change;
-  /** What Undo will say. */
-  summary: string;
+  /** What every surface runs for it. */
+  action: Extract<ConversationAction, { kind: "organize" }>;
   /** Why it cannot run, or nothing when it can. */
   unavailable: string | undefined;
 };
 
-/** `toggleRead` is the very `markRead` or `markUnread` that it would run. */
 export type ActionDescriptions = Record<
-  "archive" | "trash" | "markRead" | "markUnread" | "toggleRead" | "star" | "spam",
+  "archive" | "trash" | "markRead" | "markUnread" | "star" | "spam",
   DescribedAction
 > & {
+  /** `direction` names which of `markRead` and `markUnread` the toggle would run now. */
+  toggleRead: DescribedAction & { direction: "markRead" | "markUnread" };
   /** Moving to a folder, which keeps its own destination and summary. */
   move: Pick<DescribedAction, "unavailable">;
   /** Setting or removing a reminder, which keeps its own time and summary. */
@@ -106,7 +106,11 @@ export function describeConversationActions(facts: ActionFacts): ActionDescripti
     change: Change,
     summary: string,
     unavailable = organize,
-  ): DescribedAction => ({ title, change, summary, unavailable });
+  ): DescribedAction => ({
+    title,
+    action: { kind: "organize", entries: targets, change, summary },
+    unavailable,
+  });
 
   const markRead = described(
     "Mark as read",
@@ -145,7 +149,9 @@ export function describeConversationActions(facts: ActionFacts): ActionDescripti
     trash: described("Move to trash", { kind: "move", folder: "trash" }, "Moved to trash"),
     markRead,
     markUnread,
-    toggleRead: targets.some((entry) => entry.unreadCount > 0) ? markRead : markUnread,
+    toggleRead: targets.some((entry) => entry.unreadCount > 0)
+      ? { ...markRead, direction: "markRead" }
+      : { ...markUnread, direction: "markUnread" },
     star: described(
       starred ? "Unstar" : "Star",
       { kind: "setStarred", starred: !starred },
@@ -168,6 +174,22 @@ export function describeConversationActions(facts: ActionFacts): ActionDescripti
     move: { unavailable: organize },
     remind: { unavailable: remindUnavailable(facts, inInbox) },
   };
+}
+
+/** The panel shown while several conversations are selected. */
+export type SelectionPanel = {
+  actions: Pick<ActionDescriptions, "archive" | "trash" | "spam" | "toggleRead">;
+  /** Why none of the actions can be used, when that is worth spelling out. */
+  note: string | undefined;
+  /** Why Report spam cannot be used, when that is worth spelling out. */
+  spamNote: string | undefined;
+};
+
+/** A change still being saved disables the panel without a note: it passes by itself. */
+export function describeSelectionPanel(facts: ActionFacts): SelectionPanel {
+  const actions = describeConversationActions({ ...facts, waitsForSave: true });
+  const lasting = describeConversationActions({ ...facts, waitsForSave: false });
+  return { actions, note: lasting.archive.unavailable, spamNote: lasting.spam.unavailable };
 }
 
 /** The actions a row menu offers: those that need no folder or time. */
@@ -195,11 +217,7 @@ export function describeRowMenu(entry: ListEntry, latest: () => ActionFacts): Ro
   return {
     actions,
     choose(name) {
-      if (describe(latest())[name].unavailable !== undefined) {
-        return null;
-      }
-      const { change, summary } = actions[name];
-      return { kind: "organize", entries: targets, change, summary };
+      return describe(latest())[name].unavailable === undefined ? actions[name].action : null;
     },
   };
 }
