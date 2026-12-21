@@ -12,6 +12,7 @@ import type {
 import {
   type ActionFacts,
   describeConversationActions,
+  describeRowMenu,
   type InboxPorts,
   type InboxSnapshot,
   runConversationAction,
@@ -636,6 +637,80 @@ describe("availability", () => {
     expect(reasons(factsFor([a], { saving: true, surface: "pointer" }))).toEqual({
       ...all(reason),
       remind: reason,
+    });
+  });
+});
+
+describe("a row menu", () => {
+  function factsOn(
+    targets: readonly ListEntry[],
+    overrides: Partial<ActionFacts> = {},
+  ): ActionFacts {
+    return {
+      targets,
+      selecting: targets.length > 1,
+      accounts: [{ id: 1, canOrganize: true, supportsStars: true }],
+      mailboxes: new Map([[1, [inboxBox, spamBox, redStarBox]]]),
+      replying: false,
+      undoRunning: false,
+      saving: false,
+      surface: "keyboard",
+      ...overrides,
+    };
+  }
+
+  test("acts on the selection when opened on a selected row", () => {
+    const menu = describeRowMenu(a, () => factsOn([a, b]));
+    expect(menu.choose("archive")).toEqual({
+      kind: "organize",
+      entries: [a, b],
+      change: archive,
+      summary: "Archived",
+    });
+  });
+
+  test("acts on that row alone when opened on any other row", () => {
+    const menu = describeRowMenu(spamB, () => factsOn([a, c]));
+    expect(menu.actions.spam.title).toBe("Not spam");
+    expect(menu.choose("spam")).toEqual({
+      kind: "organize",
+      entries: [spamB],
+      change: { kind: "move", folder: "inbox" },
+      summary: "Marked as not spam",
+    });
+  });
+
+  test("waits for a change still being saved", () => {
+    const menu = describeRowMenu(a, () => factsOn([a], { saving: true }));
+    expect(menu.actions.archive.unavailable).toBe("A message change is in progress.");
+    expect(menu.choose("archive")).toBeNull();
+  });
+
+  test("checks an item again when it is chosen", () => {
+    const changes: Partial<ActionFacts>[] = [
+      { undoRunning: true },
+      { saving: true },
+      { replying: true },
+      { accounts: [{ id: 1, canOrganize: false, supportsStars: true }] },
+    ];
+    for (const change of changes) {
+      let facts = factsOn([a]);
+      const menu = describeRowMenu(a, () => facts);
+      expect(menu.actions.archive.unavailable).toBeUndefined();
+      facts = factsOn([a], change);
+      expect(menu.choose("archive")).toBeNull();
+    }
+  });
+
+  test("does what the item said, on the conversations it was opened on", () => {
+    let facts = factsOn([unreadA, b]);
+    const menu = describeRowMenu(unreadA, () => facts);
+    facts = factsOn([c]);
+    expect(menu.choose("toggleRead")).toEqual({
+      kind: "organize",
+      entries: [unreadA, b],
+      change: { kind: "setUnread", unread: false },
+      summary: "Marked as read",
     });
   });
 });

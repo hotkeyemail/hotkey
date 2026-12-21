@@ -335,6 +335,11 @@ export function starColorOf(
   return starColorOrder.find((color) => present.has(color));
 }
 
+/** A colored star counts even if the provider did not also mark the message starred. */
+export function hasStar(starred: boolean, color: MailboxStarColor | undefined): boolean {
+  return starred || color !== undefined;
+}
+
 /** Whether a folder of the tree was left open. Folders start closed. */
 export function isFolderExpanded(
   expanded: readonly ExpandedFolder[],
