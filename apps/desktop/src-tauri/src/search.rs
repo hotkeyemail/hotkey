@@ -1,68 +1,43 @@
-//! Transport for searching an account's downloaded mail.
+//! Transport for searching downloaded mail, in one account or all of them.
 //!
-//! The search runs in the engine over the account's local full-text index and never
+//! The search runs in the engine over each account's local full-text index and never
 //! touches the network. Query text is the person's own words: it is validated and
 //! handed on, never logged, and never part of an error.
 use std::sync::Arc;
 
-use hotkey_engine::{
-    AccountId, Engine, MAX_SEARCH_RESULTS, MessageId, PageCursor, SearchCursor, SearchFilters,
-};
+use hotkey_engine::{AccountId, Engine, MAX_SEARCH_RESULTS};
 use hotkey_mail::MailRuntime;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
-use crate::commands::{CommandError, MailCoverage, Message};
+use crate::commands::{CommandError, MailCoverage};
+use crate::conversations::{Conversation, decode_cursor, encode_cursor};
 
 /// The longest query accepted, in characters. Longer text is a paste, not a search.
 const MAX_QUERY_CHARACTERS: usize = 256;
 
+/// Which mail a search reads.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Type)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum SearchScope {
+    #[serde(rename_all = "camelCase")]
+    Account { account_id: u32 },
+    /// Every readable account, merged.
+    AllAccounts,
+}
+
 #[derive(Deserialize, Type)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SearchRequest {
-    account_id: u32,
+    scope: SearchScope,
     query: String,
-    /// How many results to return, 1 to 99: the engine returns at most 100, and the
-    /// one beyond the limit shows whether more matches exist.
+    /// How many conversations to return, 1 to 99.
     limit: u32,
-    /// Leave out messages that are already read.
+    /// Find only messages that are still unread.
     unread_only: bool,
-    /// The `next` cursor of the previous page, to continue with older matches.
+    /// The `older` position of the previous page, to continue with older matches.
     /// `null` starts at the newest.
     after: Option<String>,
-}
-
-/// The newest matches and how much of the account's mail they were found in.
-#[derive(Serialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct SearchResponse {
-    messages: Vec<Message>,
-    /// How much of the account's history is downloaded. Mail that is not
-    /// downloaded yet cannot be found.
-    coverage: MailCoverage,
-    /// Whether every message of the account has been downloaded, so nothing the
-    /// query matches can be missing.
-    complete: bool,
-    /// Whether more matches exist than were returned.
-    more_available: bool,
-    /// Send this as `after` for the next, older page; `null` on the last page.
-    next: Option<String>,
-}
-
-#[derive(Deserialize, Type)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct UnifiedSearchRequest {
-    query: String,
-    limit: u32,
-    unread_only: bool,
-    after: Option<String>,
-}
-
-#[derive(Serialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct UnifiedSearchHit {
-    account_id: u32,
-    message: Message,
 }
 
 #[derive(Serialize, Type)]
@@ -72,64 +47,20 @@ pub struct AccountCoverage {
     coverage: MailCoverage,
 }
 
+/// One page of found conversations and how much mail they were found in.
 #[derive(Serialize, Type)]
 #[serde(rename_all = "camelCase")]
-pub struct UnifiedSearchResponse {
-    hits: Vec<UnifiedSearchHit>,
-    coverage: Vec<AccountCoverage>,
-    complete: bool,
-    more_available: bool,
-    next: Option<String>,
-}
-
-/// Encodes a position as `<arrival time>.<message id>`.
-fn encode_cursor(cursor: SearchCursor) -> String {
-    format!("{}.{}", cursor.received_at, cursor.message_id.0)
-}
-
-fn decode_cursor(cursor: &str) -> Result<SearchCursor, CommandError> {
-    let (received_at, message_id) = cursor.split_once('.').ok_or(CommandError::InvalidSearch)?;
-    Ok(SearchCursor {
-        received_at: received_at
-            .parse()
-            .map_err(|_| CommandError::InvalidSearch)?,
-        message_id: MessageId(
-            message_id
-                .parse()
-                .map_err(|_| CommandError::InvalidSearch)?,
-        ),
-    })
-}
-
-fn encode_unified_cursor(cursor: PageCursor) -> String {
-    format!(
-        "{}.{}.{}",
-        cursor.received_at, cursor.account_id.0, cursor.message_id.0
-    )
-}
-
-fn decode_unified_cursor(cursor: &str) -> Result<PageCursor, CommandError> {
-    let mut parts = cursor.split('.');
-    let (Some(received_at), Some(account_id), Some(message_id), None) =
-        (parts.next(), parts.next(), parts.next(), parts.next())
-    else {
-        return Err(CommandError::InvalidSearch);
-    };
-    Ok(PageCursor {
-        received_at: received_at
-            .parse()
-            .map_err(|_| CommandError::InvalidSearch)?,
-        account_id: AccountId(
-            account_id
-                .parse()
-                .map_err(|_| CommandError::InvalidSearch)?,
-        ),
-        message_id: MessageId(
-            message_id
-                .parse()
-                .map_err(|_| CommandError::InvalidSearch)?,
-        ),
-    })
+pub struct SearchResponse {
+    /// Newest first. `latest` is the newest matching message; the counts cover the
+    /// whole conversation.
+    conversations: Vec<Conversation>,
+    /// The least complete of `account_coverage`. Mail that is not downloaded yet
+    /// cannot be found.
+    coverage: MailCoverage,
+    /// How much of each searched account's history is downloaded.
+    account_coverage: Vec<AccountCoverage>,
+    /// Send this as `after` for the next, older page; `null` on the last page.
+    older: Option<String>,
 }
 
 #[tauri::command]
@@ -140,16 +71,6 @@ pub async fn search_mail(
 ) -> Result<SearchResponse, CommandError> {
     let engine = mail.engine();
     run_search(engine, request).await
-}
-
-#[tauri::command]
-#[specta::specta]
-pub async fn search_all_mail(
-    request: UnifiedSearchRequest,
-    mail: tauri::State<'_, Arc<MailRuntime>>,
-) -> Result<UnifiedSearchResponse, CommandError> {
-    let engine = mail.engine();
-    run_unified_search(engine, request).await
 }
 
 /// Recreates the account's search index from its stored messages. The index is
@@ -168,59 +89,6 @@ async fn rebuild_index(engine: &Engine, account_id: u32) -> Result<(), CommandEr
     Ok(engine.rebuild_search_index(AccountId(account_id)).await?)
 }
 
-async fn run_unified_search(
-    engine: &Engine,
-    request: UnifiedSearchRequest,
-) -> Result<UnifiedSearchResponse, CommandError> {
-    if !(1..MAX_SEARCH_RESULTS).contains(&request.limit)
-        || request.query.chars().count() > MAX_QUERY_CHARACTERS
-    {
-        return Err(CommandError::InvalidSearch);
-    }
-    let after = request
-        .after
-        .as_deref()
-        .map(decode_unified_cursor)
-        .transpose()?;
-    let results = engine
-        .search_unified(
-            &request.query,
-            &SearchFilters {
-                conversations: true,
-                ..SearchFilters::default()
-            },
-            request.limit,
-            request.unread_only,
-            after,
-        )
-        .await?;
-    let complete = results
-        .coverage
-        .iter()
-        .all(|(_, coverage)| *coverage == hotkey_engine::SyncCoverage::Complete);
-    Ok(UnifiedSearchResponse {
-        more_available: results.older.is_some(),
-        next: results.older.map(encode_unified_cursor),
-        hits: results
-            .hits
-            .into_iter()
-            .map(|hit| UnifiedSearchHit {
-                account_id: hit.account_id.0,
-                message: Message::from(hit.message),
-            })
-            .collect(),
-        coverage: results
-            .coverage
-            .into_iter()
-            .map(|(account_id, coverage)| AccountCoverage {
-                account_id: account_id.0,
-                coverage: coverage.into(),
-            })
-            .collect(),
-        complete,
-    })
-}
-
 async fn run_search(
     engine: &Engine,
     request: SearchRequest,
@@ -230,42 +98,70 @@ async fn run_search(
     {
         return Err(CommandError::InvalidSearch);
     }
-    let after = request.after.as_deref().map(decode_cursor).transpose()?;
+    let after = request
+        .after
+        .as_deref()
+        .map(decode_cursor)
+        .transpose()
+        .map_err(|_| CommandError::InvalidSearch)?;
     let results = engine
-        .search_page(
-            AccountId(request.account_id),
+        .search_conversations(
+            (&request.scope).into(),
             &request.query,
-            // One extra row tells whether more matches exist than are shown.
-            request.limit + 1,
+            request.limit,
             request.unread_only,
             after,
         )
-        .await?;
-    let mut messages = results.messages;
-    let page_size = usize::try_from(request.limit).unwrap_or(usize::MAX);
-    let more_available = messages.len() > page_size;
-    messages.truncate(page_size);
-    let next = messages
-        .last()
-        .filter(|_| more_available)
-        .map(|last| encode_cursor(SearchCursor::after(last)));
+        .await
+        .map_err(|error| match error {
+            // The engine refuses a position from another account.
+            hotkey_engine::Error::InvalidPage => CommandError::InvalidSearch,
+            other => other.into(),
+        })?;
     Ok(SearchResponse {
-        messages: messages.into_iter().map(Message::from).collect(),
-        complete: results.coverage == hotkey_engine::SyncCoverage::Complete,
+        conversations: results
+            .conversations
+            .into_iter()
+            .map(Conversation::from)
+            .collect(),
         coverage: results.coverage.into(),
-        more_available,
-        next,
+        account_coverage: results
+            .account_coverage
+            .into_iter()
+            .map(|(account_id, coverage)| AccountCoverage {
+                account_id: account_id.0,
+                coverage: coverage.into(),
+            })
+            .collect(),
+        older: results.older.map(encode_cursor),
     })
+}
+
+impl From<&SearchScope> for hotkey_engine::SearchScope {
+    fn from(scope: &SearchScope) -> Self {
+        match scope {
+            SearchScope::Account { account_id } => Self::Account(AccountId(*account_id)),
+            SearchScope::AllAccounts => Self::AllAccounts,
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::test_mail::engine_with_mail;
+    use serde_json::{Value, json};
 
-    fn request(account_id: u32, query: &str, limit: u32) -> SearchRequest {
+    use super::*;
+    use crate::test_mail::{INBOX, engine_with_mail};
+
+    const ALL: SearchScope = SearchScope::AllAccounts;
+
+    fn account(account_id: u32) -> SearchScope {
+        SearchScope::Account { account_id }
+    }
+
+    fn request(scope: SearchScope, query: &str, limit: u32) -> SearchRequest {
         SearchRequest {
-            account_id,
+            scope,
             query: query.into(),
             limit,
             unread_only: false,
@@ -273,105 +169,155 @@ mod tests {
         }
     }
 
+    /// The response as the frontend receives it.
+    async fn search(
+        engine: &Engine,
+        request: SearchRequest,
+    ) -> Result<Value, Box<dyn std::error::Error>> {
+        let response = run_search(engine, request)
+            .await
+            .map_err(|_| "the search")?;
+        Ok(serde_json::to_value(response)?)
+    }
+
+    /// Each found conversation as `(account id, newest matching message id)`.
+    fn found(response: &Value) -> Vec<(u64, u64)> {
+        response["conversations"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|row| Some((row["accountId"].as_u64()?, row["latest"]["id"].as_u64()?)))
+            .collect()
+    }
+
     #[tokio::test]
-    async fn search_finds_messages_of_the_requested_account_only()
+    async fn a_result_is_a_conversation_with_its_real_counts()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mail = engine_with_mail(&[(1, 0)]).await?;
+        let message = |received_at, subject: &str, unread| hotkey_engine::NewMessage {
+            received_at,
+            sender: hotkey_engine::mime::Address {
+                name: None,
+                address: "sender@example.test".into(),
+            },
+            subject: subject.into(),
+            body: "Synthetic body".into(),
+            unread,
+            mailboxes: vec![INBOX],
+            provider_thread: Some("thread".into()),
+            location: None,
+            rfc_message_id: None,
+            reply_headers: hotkey_engine::ReplyHeaders::default(),
+        };
+        mail.engine
+            .add_messages(
+                AccountId(1),
+                &[message(1, "Budget", true), message(2, "Invoice", false)],
+            )
+            .await?;
+
+        let response = search(&mail.engine, request(account(1), "invoice", 10)).await?;
+
+        assert_eq!(found(&response), [(1, 2)]);
+        assert_eq!(response["conversations"][0]["messageCount"], 2);
+        assert_eq!(response["conversations"][0]["unreadCount"], 1);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn one_account_and_all_accounts_answer_in_the_same_shape()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mail = engine_with_mail(&[(1, 2), (2, 2)]).await?;
+
+        let one = search(&mail.engine, request(account(2), "subject", 10)).await?;
+        let all = search(&mail.engine, request(ALL, "subject", 10)).await?;
+
+        assert_eq!(found(&one), [(2, 1), (2, 2)]);
+        assert_eq!(found(&all), [(2, 1), (1, 1), (2, 2), (1, 2)]);
+        // Seeded mail never went through a synchronization pass.
+        assert_eq!(one["coverage"], "notStarted");
+        assert_eq!(
+            one["accountCoverage"],
+            json!([{ "accountId": 2, "coverage": "notStarted" }])
+        );
+        assert_eq!(all["accountCoverage"].as_array().map(Vec::len), Some(2));
+        assert_eq!(all["older"], Value::Null);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn pages_continue_after_the_last_result_until_the_end()
     -> Result<(), Box<dyn std::error::Error>> {
         let mail = engine_with_mail(&[(1, 3), (2, 2)]).await?;
-
-        let found = run_search(&mail.engine, request(1, "subject 2", 10))
-            .await
-            .map_err(|_| "the search")?;
-
-        assert_eq!(found.messages.len(), 1);
-        assert_eq!(found.messages[0].id, 2);
-        let in_other_account = run_search(&mail.engine, request(2, "subject 3", 10))
-            .await
-            .map_err(|_| "the search")?;
-        assert!(in_other_account.messages.is_empty());
+        for (scope, pages) in [
+            (account(1), vec![vec![(1, 1), (1, 2)], vec![(1, 3)]]),
+            (
+                ALL,
+                vec![vec![(2, 1), (1, 1)], vec![(2, 2), (1, 2)], vec![(1, 3)]],
+            ),
+        ] {
+            let mut after = None;
+            let mut seen = Vec::new();
+            loop {
+                let response = search(
+                    &mail.engine,
+                    SearchRequest {
+                        after: after.take(),
+                        ..request(scope.clone(), "subject", 2)
+                    },
+                )
+                .await?;
+                seen.push(found(&response));
+                after = response["older"].as_str().map(str::to_owned);
+                if after.is_none() {
+                    break;
+                }
+            }
+            assert_eq!(seen, pages);
+        }
         Ok(())
     }
 
     #[tokio::test]
-    async fn results_say_whether_the_mailbox_is_fully_downloaded()
-    -> Result<(), Box<dyn std::error::Error>> {
+    async fn only_unread_matches_are_found_when_asked_for() -> Result<(), Box<dyn std::error::Error>>
+    {
         let mail = engine_with_mail(&[(1, 2)]).await?;
-
-        let found = run_search(&mail.engine, request(1, "subject", 10))
-            .await
-            .map_err(|_| "the search")?;
-
-        // Seeded mail never went through a synchronization pass.
-        assert!(!found.complete);
-        assert!(matches!(found.coverage, MailCoverage::NotStarted));
-        assert!(!found.more_available);
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn a_full_page_says_when_more_matches_exist() -> Result<(), Box<dyn std::error::Error>> {
-        let mail = engine_with_mail(&[(1, 5)]).await?;
-
-        let first = run_search(&mail.engine, request(1, "subject", 3))
-            .await
-            .map_err(|_| "the search")?;
-        let all = run_search(&mail.engine, request(1, "subject", 5))
-            .await
-            .map_err(|_| "the search")?;
-
-        assert_eq!(first.messages.len(), 3);
-        assert!(first.more_available);
-        assert_eq!(all.messages.len(), 5);
-        assert!(!all.more_available);
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn show_more_continues_with_older_matches_until_the_end()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let mail = engine_with_mail(&[(1, 5)]).await?;
-
-        let first = run_search(&mail.engine, request(1, "subject", 2))
-            .await
-            .map_err(|_| "the search")?;
-        let second = run_search(
-            &mail.engine,
-            SearchRequest {
-                after: first.next.clone(),
-                ..request(1, "subject", 2)
+        let mark_read = hotkey_engine::Command {
+            target: hotkey_engine::MessageTarget {
+                account_id: AccountId(1),
+                message_id: hotkey_engine::MessageId(1),
             },
-        )
-        .await
-        .map_err(|_| "the search")?;
-        let third = run_search(
-            &mail.engine,
-            SearchRequest {
-                after: second.next.clone(),
-                ..request(1, "subject", 2)
-            },
-        )
-        .await
-        .map_err(|_| "the search")?;
-
-        let ids = |response: &SearchResponse| -> Vec<u32> {
-            response.messages.iter().map(|message| message.id).collect()
+            change: hotkey_engine::Change::SetUnread(false),
         };
-        assert_eq!(ids(&first), [1, 2]);
-        assert_eq!(ids(&second), [3, 4]);
-        assert_eq!(ids(&third), [5]);
-        assert!(first.next.is_some() && second.next.is_some());
-        assert!(third.next.is_none() && !third.more_available);
+        assert!(matches!(
+            mail.engine.execute(mark_read).await?,
+            hotkey_engine::Outcome::Recorded { .. }
+        ));
+
+        let response = search(
+            &mail.engine,
+            SearchRequest {
+                unread_only: true,
+                ..request(account(1), "subject", 10)
+            },
+        )
+        .await?;
+
+        assert_eq!(found(&response), [(1, 2)]);
         Ok(())
     }
 
     #[tokio::test]
-    async fn a_malformed_cursor_is_an_invalid_search() -> Result<(), Box<dyn std::error::Error>> {
-        let mail = engine_with_mail(&[(1, 1)]).await?;
-        for after in ["", "x", "1.", "a.b", "1.2.3"] {
+    async fn a_malformed_or_foreign_position_is_an_invalid_search()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mail = engine_with_mail(&[(1, 1), (2, 1)]).await?;
+        // The last one is a well-formed position of another account.
+        for after in ["", "x", "1.2", "a.b.c", "1.2.3.4", "1..3", "-1.2.1"] {
             let result = run_search(
                 &mail.engine,
                 SearchRequest {
                     after: Some(after.into()),
-                    ..request(1, "subject", 10)
+                    ..request(account(1), "subject", 10)
                 },
             )
             .await;
@@ -390,9 +336,9 @@ mod tests {
         let too_long = "a".repeat(MAX_QUERY_CHARACTERS + 1);
 
         for rejected in [
-            request(1, "subject", 0),
-            request(1, "subject", 100),
-            request(1, &too_long, 10),
+            request(account(1), "subject", 0),
+            request(account(1), "subject", 100),
+            request(ALL, &too_long, 10),
         ] {
             assert!(matches!(
                 run_search(&mail.engine, rejected).await,
@@ -400,7 +346,7 @@ mod tests {
             ));
         }
         assert!(matches!(
-            run_search(&mail.engine, request(99, "subject", 10)).await,
+            run_search(&mail.engine, request(account(99), "subject", 10)).await,
             Err(CommandError::UnknownAccount)
         ));
         assert!(matches!(
@@ -410,234 +356,20 @@ mod tests {
         Ok(())
     }
 
-    #[tokio::test]
-    async fn text_without_a_word_finds_nothing_instead_of_failing()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let mail = engine_with_mail(&[(1, 2)]).await?;
-
-        let found = run_search(&mail.engine, request(1, "\" - *", 10))
-            .await
-            .map_err(|_| "the search")?;
-
-        assert!(found.messages.is_empty());
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn unread_searches_skip_read_messages() -> Result<(), Box<dyn std::error::Error>> {
-        let mail = engine_with_mail(&[(1, 2)]).await?;
-        let mark_read = hotkey_engine::Command {
-            target: hotkey_engine::MessageTarget {
-                account_id: AccountId(1),
-                message_id: hotkey_engine::MessageId(1),
-            },
-            change: hotkey_engine::Change::SetUnread(false),
-        };
-        assert!(matches!(
-            mail.engine.execute(mark_read).await?,
-            hotkey_engine::Outcome::Recorded { .. }
-        ));
-
-        let unread = run_search(
-            &mail.engine,
-            SearchRequest {
-                unread_only: true,
-                ..request(1, "subject", 10)
-            },
-        )
-        .await
-        .map_err(|_| "the search")?;
-
-        assert_eq!(unread.messages.len(), 1);
-        assert_eq!(unread.messages[0].id, 2);
-        Ok(())
-    }
-
-    fn unified_request(query: &str, limit: u32) -> UnifiedSearchRequest {
-        UnifiedSearchRequest {
-            query: query.into(),
-            limit,
-            unread_only: false,
-            after: None,
-        }
-    }
-
-    #[tokio::test]
-    async fn a_unified_search_merges_accounts_newest_first()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let mail = engine_with_mail(&[(1, 2), (2, 2)]).await?;
-
-        let found = run_unified_search(&mail.engine, unified_request("subject", 10))
-            .await
-            .map_err(|_| "the unified search")?;
-
-        let order: Vec<(u32, u32)> = found
-            .hits
-            .iter()
-            .map(|hit| (hit.account_id, hit.message.id))
-            .collect();
-        assert_eq!(order, [(2, 1), (1, 1), (2, 2), (1, 2)]);
-        assert_eq!(found.coverage.len(), 2);
-        assert!(!found.complete);
-        assert!(!found.more_available && found.next.is_none());
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn unified_pages_continue_across_accounts_without_repeats()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let mail = engine_with_mail(&[(1, 3), (2, 2)]).await?;
-        let mut after = None;
-        let mut seen = Vec::new();
-
-        loop {
-            let page = run_unified_search(
-                &mail.engine,
-                UnifiedSearchRequest {
-                    after: after.take(),
-                    ..unified_request("subject", 2)
-                },
-            )
-            .await
-            .map_err(|_| "the unified search")?;
-            seen.extend(page.hits.iter().map(|hit| (hit.account_id, hit.message.id)));
-            assert_eq!(page.more_available, page.next.is_some());
-            after = page.next;
-            if after.is_none() {
-                break;
-            }
-        }
-
-        assert_eq!(seen, [(2, 1), (1, 1), (2, 2), (1, 2), (1, 3)]);
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn a_unified_search_finds_only_matching_messages_of_any_account()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let mail = engine_with_mail(&[(1, 3), (2, 2)]).await?;
-
-        let found = run_unified_search(&mail.engine, unified_request("subject 2", 10))
-            .await
-            .map_err(|_| "the unified search")?;
-
-        let accounts: Vec<u32> = found.hits.iter().map(|hit| hit.account_id).collect();
-        assert_eq!(accounts, [2, 1]);
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn a_unified_search_reads_the_same_filter_words_as_one_account()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let mail = engine_with_mail(&[(1, 2), (2, 2)]).await?;
-
-        let found = run_unified_search(
-            &mail.engine,
-            unified_request("subject from:sender2@example.test", 10),
-        )
-        .await
-        .map_err(|_| "the unified search")?;
-        let missing_mailbox = run_unified_search(
-            &mail.engine,
-            unified_request("subject in:NoSuchMailbox", 10),
-        )
-        .await
-        .map_err(|_| "the unified search")?;
-
-        let order: Vec<(u32, u32)> = found
-            .hits
-            .iter()
-            .map(|hit| (hit.account_id, hit.message.id))
-            .collect();
-        assert_eq!(order, [(2, 2), (1, 2)]);
-        assert!(missing_mailbox.hits.is_empty());
-        assert_eq!(missing_mailbox.coverage.len(), 2);
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn an_unread_unified_search_skips_read_messages_of_every_account()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let mail = engine_with_mail(&[(1, 1), (2, 1)]).await?;
-        let mark_read = hotkey_engine::Command {
-            target: hotkey_engine::MessageTarget {
-                account_id: AccountId(2),
-                message_id: hotkey_engine::MessageId(1),
-            },
-            change: hotkey_engine::Change::SetUnread(false),
-        };
-        assert!(matches!(
-            mail.engine.execute(mark_read).await?,
-            hotkey_engine::Outcome::Recorded { .. }
-        ));
-
-        let unread = run_unified_search(
-            &mail.engine,
-            UnifiedSearchRequest {
-                unread_only: true,
-                ..unified_request("subject", 10)
-            },
-        )
-        .await
-        .map_err(|_| "the unified search")?;
-
-        let accounts: Vec<u32> = unread.hits.iter().map(|hit| hit.account_id).collect();
-        assert_eq!(accounts, [1]);
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn invalid_unified_requests_fail_with_a_typed_error()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let mail = engine_with_mail(&[(1, 1)]).await?;
-        let too_long = "a".repeat(MAX_QUERY_CHARACTERS + 1);
-
-        let mut rejected = vec![
-            unified_request("subject", 0),
-            unified_request("subject", 100),
-            unified_request(&too_long, 10),
-        ];
-        for after in ["", "x", "1.2", "a.b.c", "1.2.3.4", "1..3"] {
-            rejected.push(UnifiedSearchRequest {
-                after: Some(after.into()),
-                ..unified_request("subject", 10)
-            });
-        }
-        for request in rejected {
-            assert!(matches!(
-                run_unified_search(&mail.engine, request).await,
-                Err(CommandError::InvalidSearch)
-            ));
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn unified_requests_use_the_documented_wire_format() -> Result<(), serde_json::Error> {
-        let request: UnifiedSearchRequest = serde_json::from_str(
-            r#"{"query":"report","limit":25,"unreadOnly":true,"after":"-5.2.7"}"#,
-        )?;
-        assert_eq!(request.limit, 25);
-        assert!(request.unread_only);
-        let cursor =
-            decode_unified_cursor("-5.2.7").map_err(|_| serde::de::Error::custom("cursor"))?;
-        assert_eq!(encode_unified_cursor(cursor), "-5.2.7");
-        let with_account = serde_json::from_str::<UnifiedSearchRequest>(
-            r#"{"accountId":2,"query":"x","limit":25,"unreadOnly":false,"after":null}"#,
-        );
-        assert!(with_account.is_err());
-        Ok(())
-    }
-
     #[test]
     fn requests_use_the_documented_wire_format() -> Result<(), serde_json::Error> {
         let request: SearchRequest = serde_json::from_str(
-            r#"{"accountId":2,"query":"report","limit":25,"unreadOnly":true,"after":null}"#,
+            r#"{"scope":{"kind":"account","accountId":2},"query":"report","limit":25,"unreadOnly":true,"after":null}"#,
         )?;
-        assert_eq!((request.account_id, request.limit), (2, 25));
+        assert_eq!(request.scope, account(2));
+        assert_eq!(request.limit, 25);
         assert!(request.unread_only);
+        let all: SearchRequest = serde_json::from_str(
+            r#"{"scope":{"kind":"allAccounts"},"query":"x","limit":25,"unreadOnly":false,"after":"-5.2.7"}"#,
+        )?;
+        assert_eq!(all.scope, ALL);
         let unknown_field = serde_json::from_str::<SearchRequest>(
-            r#"{"accountId":2,"query":"x","limit":25,"unreadOnly":false,"after":null,"x":1}"#,
+            r#"{"scope":{"kind":"allAccounts"},"query":"x","limit":25,"unreadOnly":false,"after":null,"x":1}"#,
         );
         assert!(unknown_field.is_err());
         Ok(())

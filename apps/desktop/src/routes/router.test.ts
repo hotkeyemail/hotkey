@@ -8,7 +8,6 @@ let requests: {
   unreadOnly: boolean;
 }[] = [];
 let searchRequests: unknown[] = [];
-let unifiedSearchRequests: unknown[] = [];
 let searchFails = false;
 let mailboxRequests: unknown[] = [];
 let folderRequests: unknown[] = [];
@@ -105,11 +104,7 @@ mock.module("@tauri-apps/api/core", () => ({
       if (searchFails) {
         throw { kind: "sourceUnavailable" };
       }
-      return { messages: [], coverage: "history", complete: false, moreAvailable: false };
-    }
-    if (command === "search_all_mail" && args) {
-      unifiedSearchRequests.push(args.request);
-      return { hits: [], coverage: [], complete: true, moreAvailable: false, next: null };
+      return { conversations: [], coverage: "history", accountCoverage: [], older: null };
     }
     if (command === "conversation_page" && args) {
       // The list asks for conversations; these tests follow which account and mailbox it names.
@@ -161,7 +156,6 @@ beforeEach(() => {
   unifiedRoleRequests = [];
   draftRequests = [];
   searchRequests = [];
-  unifiedSearchRequests = [];
   searchFails = false;
   commandCalls = [];
   unavailable = false;
@@ -526,7 +520,13 @@ test("search text in the address asks Rust to search and replaces the mailbox pa
   expect(router.state.matches.at(-1)?.status).toBe("success");
   expect(router.state.matches.at(-1)?.search.q).toBe("invoice");
   expect(searchRequests).toEqual([
-    { accountId: 1, query: "invoice", limit: 50, unreadOnly: false, after: null },
+    {
+      scope: { kind: "account", accountId: 1 },
+      query: "invoice",
+      limit: 50,
+      unreadOnly: false,
+      after: null,
+    },
   ]);
   expect(requests).toHaveLength(0);
 });
@@ -552,12 +552,12 @@ test("the unified inbox reads every account's Inbox and ignores a mailbox beside
   expect(unifiedRequests).toBe(0);
   expect(mailboxRequests).toHaveLength(1);
 
-  const searchesBefore = searchRequests.length;
   const unified = routerAt("/?unified=true&q=invoice");
   await unified.load();
   expect(unifiedRequests).toBe(0);
-  expect(searchRequests).toHaveLength(searchesBefore);
-  expect(unifiedSearchRequests).toMatchObject([{ query: "invoice", unreadOnly: false }]);
+  expect(searchRequests).toMatchObject([
+    { scope: { kind: "allAccounts" }, query: "invoice", unreadOnly: false },
+  ]);
   expect(unified.state.matches.at(-1)?.loaderData).toMatchObject({
     list: { kind: "unifiedInbox" },
     searchText: "invoice",
@@ -638,16 +638,18 @@ test("an unnamed search under All Accounts searches every account", async () => 
     searchText: "invoice",
     list: { kind: "unifiedInbox" },
   });
-  expect(unifiedSearchRequests).toMatchObject([{ query: "invoice", unreadOnly: true }]);
-  expect(searchRequests).toHaveLength(0);
+  expect(searchRequests).toMatchObject([
+    { scope: { kind: "allAccounts" }, query: "invoice", unreadOnly: true },
+  ]);
 });
 
 test("a search that names an account searches only that account", async () => {
   selectedAccount = null;
   const router = routerAt("/?account=2&q=invoice");
   await router.load();
-  expect(unifiedSearchRequests).toHaveLength(0);
-  expect(searchRequests.at(-1)).toMatchObject({ accountId: 2, query: "invoice" });
+  expect(searchRequests).toMatchObject([
+    { scope: { kind: "account", accountId: 2 }, query: "invoice" },
+  ]);
 });
 
 test("choosing All Accounts reloads an already unnamed Inbox", async () => {
