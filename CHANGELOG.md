@@ -6,6 +6,10 @@ Pending PR notes live in `.changes/` until the approved version bump. Declare br
 `bun run release:bump -- --breaking`; Conventional Commit subjects alone are not
 authoritative.
 
+## 0.25.12
+
+- Archive, trash, read, star, spam and move now wait for a running undo everywhere and say so, not only in the row menu.
+
 ## 0.25.8
 
 - Fixed the Remind Me count stopping at 200, and unread conversations past the first 200 not showing in its unread filter.
