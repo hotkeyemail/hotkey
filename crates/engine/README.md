@@ -48,11 +48,10 @@ recorded command restoring only the changed property. Desktop exposes it as the
 Search supports `from:`, `to:`, `after:YYYY-MM-DD`, `before:YYYY-MM-DD`,
 `in:Mailbox` (one-word mailbox names) and `has:attachment`. Predicates combine
 with AND, date bounds use UTC (inclusive after, exclusive before), and unknown
-operators remain literal text. Search pages show one newest matching message per
-thread. Structured `SearchFilters` also support mailbox IDs and optional grouping.
-`search_unified` merges accounts with per-account coverage; `UnifiedRole` lists the
-same mailbox role across accounts. These unified extensions are engine APIs;
-desktop navigation currently exposes the unified Inbox only.
+operators remain literal text. `Engine::search_conversations` is the one search
+read, for one account or all of them: it lists conversations, each shown as its
+newest matching message with the whole conversation's message and unread counts,
+with per-account coverage.
 
 The `account` module holds pure account rules: provider-verified identity, stored
 and displayed authentication state, and the recovery decision for interrupted
