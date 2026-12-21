@@ -23,7 +23,6 @@ const {
   expansionFor,
   inBatches,
   listingFromPages,
-  listingFromSearch,
   markOpenedReadMutation,
   MAX_BATCH_THREADS,
   organizeInBatches,
@@ -184,22 +183,6 @@ test("a failed thread read throws a safe message and caches nothing", async () =
 
   await expect(queryClient.fetchQuery(threadQuery(1, 7))).rejects.toThrow();
   expect(queryClient.getQueryData(threadQuery(1, 7).queryKey)).toBeUndefined();
-});
-
-test("search results become rows keyed by their thread, with unknown thread size as one", () => {
-  const listing = listingFromSearch(3, {
-    messages: [message(1, 8, false), message(2, 9, true)],
-    total: 2,
-    coverage: "complete",
-    search: { coverage: "complete", complete: true, moreAvailable: false },
-  });
-
-  expect(
-    listing.entries.map((entry) => [entry.key, entry.messageCount, entry.unreadCount]),
-  ).toEqual([
-    ["3:8", 1, 0],
-    ["3:9", 1, 1],
-  ]);
 });
 
 test("a thread change invalidates the account and the unified lists even when it fails", async () => {

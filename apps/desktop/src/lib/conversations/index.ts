@@ -13,7 +13,7 @@ import {
   organizeMutationScope,
   pageCachePolicy,
 } from "../mail";
-import type { AccountSearchResults, SearchSummary, UnifiedSearchResults } from "../search";
+import type { SearchSummary } from "../search";
 import {
   type Change,
   type Conversation_Serialize,
@@ -68,7 +68,7 @@ export type ListEntry = {
   accountId: number;
   /** The newest message of the conversation in the listed mailbox. */
   message: Message;
-  /** Messages in the whole thread. Search results do not know it and say 1. */
+  /** Messages in the whole thread. */
   messageCount: number;
   /** Unread messages in the whole thread. */
   unreadCount: number;
@@ -244,41 +244,6 @@ export function listingFromPages(pages: readonly Listing[]): Listing | undefined
       return true;
     });
   return { entries, total: first.total, coverage: first.coverage, older: last.older, newer: null };
-}
-
-/** Search results as list rows. Each row is a message; its thread is what actions apply to. */
-export function listingFromSearch(accountId: number, results: AccountSearchResults): Listing {
-  return {
-    entries: results.messages.map((message) => ({
-      key: threadKey(accountId, message.threadId),
-      accountId,
-      message,
-      messageCount: 1,
-      unreadCount: message.unread ? 1 : 0,
-    })),
-    total: results.total,
-    coverage: results.coverage,
-    older: null,
-    newer: null,
-    search: results.search,
-  };
-}
-
-export function listingFromUnifiedSearch(results: UnifiedSearchResults): Listing {
-  return {
-    entries: results.hits.map(({ accountId, message }) => ({
-      key: threadKey(accountId, message.threadId),
-      accountId,
-      message,
-      messageCount: 1,
-      unreadCount: message.unread ? 1 : 0,
-    })),
-    total: results.hits.length,
-    coverage: results.coverage,
-    older: null,
-    newer: null,
-    search: results.search,
-  };
 }
 
 /**

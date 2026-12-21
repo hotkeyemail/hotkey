@@ -9,8 +9,8 @@ use common::fake_provider::{FakeProvider, Shape};
 use common::{TestEngine, TestResult, profile, synthetic_message, target};
 use hotkey_engine::provider::MailProvider;
 use hotkey_engine::{
-    AccountId, Change, Command, Engine, Error, Folder, MailboxId, MessageId, NewMessage,
-    PageCursor, SearchCursor, SearchScope, SyncCoverage, SyncSettings,
+    AccountId, Change, Command, Engine, Error, Folder, MailboxId, MessageId, NewMailbox,
+    NewMessage, PageCursor, SearchCursor, SearchScope, SyncCoverage, SyncSettings,
 };
 use sqlx::Connection;
 
@@ -887,5 +887,64 @@ async fn coverage_is_reported_per_searched_account_and_as_the_least_complete() -
     assert_eq!(all.coverage, SyncCoverage::NotStarted);
     assert_eq!(one.account_coverage, [(ACCOUNT, SyncCoverage::Complete)]);
     assert_eq!(one.coverage, SyncCoverage::Complete);
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_account_without_the_in_mailbox_has_no_matches_but_keeps_its_coverage() -> TestResult {
+    let test = TestEngine::new();
+    open_with(&test, ACCOUNT, &[threaded("a", 10, "Zebra elsewhere")]).await?;
+    let other = AccountId(2);
+    open_with(&test, other, &[]).await?;
+    let receipts = test
+        .engine
+        .add_mailboxes(
+            other,
+            &[NewMailbox {
+                name: "Receipts".into(),
+                ..NewMailbox::default()
+            }],
+        )
+        .await?;
+    let filed = NewMessage {
+        mailboxes: receipts,
+        ..threaded("b", 20, "Zebra filed")
+    };
+    test.engine.add_messages(other, &[filed]).await?;
+    let both = [
+        (ACCOUNT, SyncCoverage::NotStarted),
+        (other, SyncCoverage::NotStarted),
+    ];
+
+    let in_one = test
+        .engine
+        .search_conversations(
+            SearchScope::AllAccounts,
+            "zebra in:Receipts",
+            10,
+            false,
+            None,
+        )
+        .await?;
+    let in_neither = test
+        .engine
+        .search_conversations(
+            SearchScope::AllAccounts,
+            "zebra in:Missing",
+            10,
+            false,
+            None,
+        )
+        .await?;
+
+    let rows: Vec<(AccountId, &str)> = in_one
+        .conversations
+        .iter()
+        .map(|row| (row.account_id, row.latest.subject.as_str()))
+        .collect();
+    assert_eq!(rows, [(other, "Zebra filed")]);
+    assert_eq!(in_one.account_coverage, both);
+    assert!(in_neither.conversations.is_empty());
+    assert_eq!(in_neither.account_coverage, both);
     Ok(())
 }

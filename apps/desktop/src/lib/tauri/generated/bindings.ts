@@ -230,7 +230,6 @@ export const commands = {
 	/**  Remembers whether a folder of an account's label tree is open. */
 	setFolderExpanded: (accountId: number, path: string, expanded: boolean, options?: InvokeOptions) => typedError<null, PreferencesError>(__TAURI_INVOKE("set_folder_expanded", { accountId, path, expanded }, options)),
 	searchMail: (request: SearchRequest_Deserialize, options?: InvokeOptions) => typedError<SearchResponse_Serialize, CommandError>(__TAURI_INVOKE("search_mail", { request }, options)),
-	searchAllMail: (request: UnifiedSearchRequest_Deserialize, options?: InvokeOptions) => typedError<UnifiedSearchResponse_Serialize, CommandError>(__TAURI_INVOKE("search_all_mail", { request }, options)),
 	/**
 	 *  Recreates the account's search index from its stored messages. The index is
 	 *  disposable; this repairs one that was lost or damaged.
@@ -1491,79 +1490,76 @@ export type RsvpRequest = {
 export type SearchRequest = SearchRequest_Serialize | SearchRequest_Deserialize;
 
 export type SearchRequest_Deserialize = {
-	accountId: number,
+	scope: SearchScope,
 	query: string,
-	/**
-	 *  How many results to return, 1 to 99: the engine returns at most 100, and the
-	 *  one beyond the limit shows whether more matches exist.
-	 */
+	/**  How many conversations to return, 1 to 99. */
 	limit: number,
-	/**  Leave out messages that are already read. */
+	/**  Find only messages that are still unread. */
 	unreadOnly: boolean,
 	/**
-	 *  The `next` cursor of the previous page, to continue with older matches.
+	 *  The `older` position of the previous page, to continue with older matches.
 	 *  `null` starts at the newest.
 	 */
 	after?: string | null,
 };
 
 export type SearchRequest_Serialize = {
-	accountId: number,
+	scope: SearchScope,
 	query: string,
-	/**
-	 *  How many results to return, 1 to 99: the engine returns at most 100, and the
-	 *  one beyond the limit shows whether more matches exist.
-	 */
+	/**  How many conversations to return, 1 to 99. */
 	limit: number,
-	/**  Leave out messages that are already read. */
+	/**  Find only messages that are still unread. */
 	unreadOnly: boolean,
 	/**
-	 *  The `next` cursor of the previous page, to continue with older matches.
+	 *  The `older` position of the previous page, to continue with older matches.
 	 *  `null` starts at the newest.
 	 */
 	after: string | null,
 };
 
-/**  The newest matches and how much of the account's mail they were found in. */
+/**  One page of found conversations and how much mail they were found in. */
 export type SearchResponse = SearchResponse_Serialize | SearchResponse_Deserialize;
 
-/**  The newest matches and how much of the account's mail they were found in. */
+/**  One page of found conversations and how much mail they were found in. */
 export type SearchResponse_Deserialize = {
-	messages: Message_Deserialize[],
 	/**
-	 *  How much of the account's history is downloaded. Mail that is not
-	 *  downloaded yet cannot be found.
+	 *  Newest first. `latest` is the newest matching message; the counts cover the
+	 *  whole conversation.
+	 */
+	conversations: Conversation_Deserialize[],
+	/**
+	 *  The least complete of `account_coverage`. Mail that is not downloaded yet
+	 *  cannot be found.
 	 */
 	coverage: MailCoverage,
-	/**
-	 *  Whether every message of the account has been downloaded, so nothing the
-	 *  query matches can be missing.
-	 */
-	complete: boolean,
-	/**  Whether more matches exist than were returned. */
-	moreAvailable: boolean,
+	/**  How much of each searched account's history is downloaded. */
+	accountCoverage: AccountCoverage[],
 	/**  Send this as `after` for the next, older page; `null` on the last page. */
-	next?: string | null,
+	older?: string | null,
 };
 
-/**  The newest matches and how much of the account's mail they were found in. */
+/**  One page of found conversations and how much mail they were found in. */
 export type SearchResponse_Serialize = {
-	messages: Message_Serialize[],
 	/**
-	 *  How much of the account's history is downloaded. Mail that is not
-	 *  downloaded yet cannot be found.
+	 *  Newest first. `latest` is the newest matching message; the counts cover the
+	 *  whole conversation.
+	 */
+	conversations: Conversation_Serialize[],
+	/**
+	 *  The least complete of `account_coverage`. Mail that is not downloaded yet
+	 *  cannot be found.
 	 */
 	coverage: MailCoverage,
-	/**
-	 *  Whether every message of the account has been downloaded, so nothing the
-	 *  query matches can be missing.
-	 */
-	complete: boolean,
-	/**  Whether more matches exist than were returned. */
-	moreAvailable: boolean,
+	/**  How much of each searched account's history is downloaded. */
+	accountCoverage: AccountCoverage[],
 	/**  Send this as `after` for the next, older page; `null` on the last page. */
-	next: string | null,
+	older: string | null,
 };
+
+/**  Which mail a search reads. */
+export type SearchScope = { kind: "account"; accountId: number } | 
+/**  Every readable account, merged. */
+{ kind: "allAccounts" };
 
 /**  An inclusive range of whole seconds a setting may take. */
 export type SecondsRange = {
@@ -1774,52 +1770,6 @@ export type ThreadRequest = {
 export type ThreadSignalsRequest = {
 	accountId: number,
 	threadId: number,
-};
-
-export type UnifiedSearchHit = UnifiedSearchHit_Serialize | UnifiedSearchHit_Deserialize;
-
-export type UnifiedSearchHit_Deserialize = {
-	accountId: number,
-	message: Message_Deserialize,
-};
-
-export type UnifiedSearchHit_Serialize = {
-	accountId: number,
-	message: Message_Serialize,
-};
-
-export type UnifiedSearchRequest = UnifiedSearchRequest_Serialize | UnifiedSearchRequest_Deserialize;
-
-export type UnifiedSearchRequest_Deserialize = {
-	query: string,
-	limit: number,
-	unreadOnly: boolean,
-	after?: string | null,
-};
-
-export type UnifiedSearchRequest_Serialize = {
-	query: string,
-	limit: number,
-	unreadOnly: boolean,
-	after: string | null,
-};
-
-export type UnifiedSearchResponse = UnifiedSearchResponse_Serialize | UnifiedSearchResponse_Deserialize;
-
-export type UnifiedSearchResponse_Deserialize = {
-	hits: UnifiedSearchHit_Deserialize[],
-	coverage: AccountCoverage[],
-	complete: boolean,
-	moreAvailable: boolean,
-	next?: string | null,
-};
-
-export type UnifiedSearchResponse_Serialize = {
-	hits: UnifiedSearchHit_Serialize[],
-	coverage: AccountCoverage[],
-	complete: boolean,
-	moreAvailable: boolean,
-	next: string | null,
 };
 
 /**  Local work that removing an account would destroy. */

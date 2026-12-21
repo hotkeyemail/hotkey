@@ -334,14 +334,14 @@ impl From<hotkey_engine::Conversation> for Conversation {
 
 /// Encodes an engine cursor as `<arrival time>.<account id>.<message id>`. Unlike a
 /// message page's cursor it names the account, because a unified list mixes them.
-fn encode_cursor(cursor: hotkey_engine::PageCursor) -> String {
+pub(crate) fn encode_cursor(cursor: hotkey_engine::PageCursor) -> String {
     format!(
         "{}.{}.{}",
         cursor.received_at, cursor.account_id.0, cursor.message_id.0
     )
 }
 
-fn decode_cursor(cursor: &str) -> Result<hotkey_engine::PageCursor, CommandError> {
+pub(crate) fn decode_cursor(cursor: &str) -> Result<hotkey_engine::PageCursor, CommandError> {
     let mut parts = cursor.split('.');
     let (Some(received_at), Some(account_id), Some(message_id), None) =
         (parts.next(), parts.next(), parts.next(), parts.next())

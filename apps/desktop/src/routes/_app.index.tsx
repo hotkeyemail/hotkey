@@ -5,12 +5,7 @@ import { loadViewedAccount } from "../lib/account-scope";
 import { conversationListQuery, type ListScope, threadKey } from "../lib/conversations";
 import { isMailboxUnavailable } from "../lib/error";
 import { mailboxesQuery } from "../lib/mailboxes";
-import {
-  searchQuery,
-  searchTextFromParam,
-  unifiedSearchQuery,
-  unreadOnlyFromParam,
-} from "../lib/search";
+import { searchQuery, searchScope, searchTextFromParam, unreadOnlyFromParam } from "../lib/search";
 import { rememberViewedAccount } from "../lib/viewed-account";
 import { isMergedList, viewedList } from "../lib/viewed-list";
 
@@ -97,9 +92,9 @@ export const Route = createFileRoute("/_app/")({
     let mailAvailable = true;
     if (deps.q !== undefined) {
       await Promise.all([
-        merged
-          ? queryClient.prefetchQuery(unifiedSearchQuery(deps.q, deps.unread))
-          : queryClient.prefetchQuery(searchQuery(accountId, deps.q, deps.unread)),
+        queryClient.prefetchInfiniteQuery(
+          searchQuery(searchScope(merged, accountId), deps.q, deps.unread),
+        ),
         mailboxes,
       ]);
     } else {

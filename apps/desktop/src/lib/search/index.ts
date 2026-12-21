@@ -1,16 +1,23 @@
-import { queryOptions } from "@tanstack/react-query";
+import { infiniteQueryOptions } from "@tanstack/react-query";
+import { type Listing, listEntryOf, listingFromPages } from "../conversations";
 import { describeCommandError } from "../error";
 import { mailKeys, pageCachePolicy } from "../mail";
-import { commands, type MailCoverage, type Message } from "../tauri/generated/bindings";
+import {
+  type AccountCoverage,
+  commands,
+  type MailCoverage,
+  type SearchResponse_Serialize,
+  type SearchScope,
+} from "../tauri/generated/bindings";
 import { readCommand } from "../tauri/result";
 
 /**
- * Searching an account's downloaded mail. Rust runs the search over its local index
- * and reports how much of the account was available to it; this module caches the
- * result and turns that coverage into words the person can act on.
+ * Searching downloaded mail, in one account or all of them. Rust runs the search over its
+ * local indexes and reports how much mail was available to it; this module caches the
+ * pages and turns that coverage into words the person can act on.
  */
 
-/** How many matches one page of a search shows. Rust returns at most 99. */
+/** How many conversations one page of a search shows. Rust returns at most 99. */
 export const SEARCH_RESULT_LIMIT = 50;
 
 /** Longer text is a paste, not a search. Rust enforces the same limit. */
@@ -19,69 +26,14 @@ export const MAX_SEARCH_TEXT_LENGTH = 256;
 /** How long typing must pause before the search runs. */
 export const SEARCH_DEBOUNCE_MS = 250;
 
-export type AccountSearchCoverage = { accountId: number; coverage: MailCoverage };
-
-/** What a search found beyond the messages themselves. */
+/** What a search found beyond the rows themselves. */
 export type SearchSummary = {
+  /** The least downloaded of the searched accounts. */
   coverage: MailCoverage;
-  /** Every message of the account is downloaded, so no match can be missing. */
-  complete: boolean;
-  /** More messages match than are shown. */
+  /** More conversations match than are shown. */
   moreAvailable: boolean;
-  accounts?: AccountSearchCoverage[];
-};
-
-export type SearchHit = { accountId: number; message: Message };
-
-export type UnifiedSearchResults = {
-  hits: SearchHit[];
-  coverage: MailCoverage;
-  search: SearchSummary;
-};
-
-const COVERAGE_ORDER: readonly MailCoverage[] = [
-  "notStarted",
-  "recentHeaders",
-  "history",
-  "complete",
-];
-
-function leastDownloaded(accounts: readonly AccountSearchCoverage[]): MailCoverage {
-  let least: MailCoverage = "complete";
-  for (const { coverage } of accounts) {
-    if (COVERAGE_ORDER.indexOf(coverage) < COVERAGE_ORDER.indexOf(least)) {
-      least = coverage;
-    }
-  }
-  return least;
-}
-
-async function readSearchPages<Response extends { next?: string | null }>(
-  pages: number,
-  read: (after: string | null) => Promise<Response>,
-): Promise<Response[]> {
-  const responses: Response[] = [];
-  let after: string | null = null;
-  for (let page = 0; page < pages; page += 1) {
-    const response = await read(after);
-    responses.push(response);
-    after = response.next ?? null;
-    if (after === null) {
-      break;
-    }
-  }
-  if (responses.length === 0) {
-    throw new Error("A search reads at least one page.");
-  }
-  return responses;
-}
-
-/** The messages one account's search found. `total` is the number shown. */
-export type AccountSearchResults = {
-  messages: Message[];
-  total: number;
-  coverage: MailCoverage;
-  search: SearchSummary;
+  /** Each searched account's coverage, when the search covers every account. */
+  accounts?: AccountCoverage[];
 };
 
 /** Reads the search text from untrusted URL state; blank or oversized text is no search. */
@@ -101,74 +53,68 @@ export function unreadOnlyFromParam(value: unknown): true | undefined {
   return value === true ? true : undefined;
 }
 
+/** A merged view searches every account; any other searches the one it is anchored to. */
+export function searchScope(merged: boolean, accountId: number): SearchScope {
+  return merged ? { kind: "allAccounts" } : { kind: "account", accountId };
+}
+
 /**
- * The newest matches of `text` in one account's downloaded mail: `pages` pages of
- * {@link SEARCH_RESULT_LIMIT}, each found after the last result of the one before. "Show more"
- * asks for one page more; a refresh reads the same number of pages again.
+ * The conversations matching `text` in `scope`, newest first: one page of
+ * {@link SEARCH_RESULT_LIMIT}, then each older page from the position the previous one
+ * returned. A refresh reads every loaded page again.
  */
-export function searchQuery(accountId: number, text: string, unreadOnly: boolean, pages = 1) {
-  return queryOptions({
-    queryKey: [...mailKeys.account(accountId), "search", { text, unreadOnly, pages }],
-    queryFn: async (): Promise<AccountSearchResults> => {
-      const responses = await readSearchPages(pages, (after) =>
-        readCommand(
-          commands.searchMail({
-            accountId,
-            query: text,
-            limit: SEARCH_RESULT_LIMIT,
-            unreadOnly,
-            after,
-          }),
-          describeCommandError,
-        ),
-      );
-      const last = responses[responses.length - 1];
-      const messages: Message[] = responses.flatMap((response) => response.messages);
-      return {
-        messages,
-        total: messages.length,
-        coverage: last.coverage,
-        search: {
-          coverage: last.coverage,
-          complete: last.complete,
-          moreAvailable: last.moreAvailable,
-        },
-      };
-    },
+export function searchQuery(scope: SearchScope, text: string, unreadOnly: boolean) {
+  const owner = scope.kind === "account" ? mailKeys.account(scope.accountId) : mailKeys.unified;
+  return infiniteQueryOptions({
+    queryKey: [...owner, "search", { text, unreadOnly }],
+    queryFn: ({ pageParam }) =>
+      readCommand(
+        commands.searchMail({
+          scope,
+          query: text,
+          limit: SEARCH_RESULT_LIMIT,
+          unreadOnly,
+          after: pageParam,
+        }),
+        describeCommandError,
+      ),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.older ?? undefined,
     ...pageCachePolicy,
   });
 }
 
-export function unifiedSearchQuery(text: string, unreadOnly: boolean, pages = 1) {
-  return queryOptions({
-    queryKey: [...mailKeys.unified, "search", { text, unreadOnly, pages }],
-    queryFn: async (): Promise<UnifiedSearchResults> => {
-      const responses = await readSearchPages(pages, (after) =>
-        readCommand(
-          commands.searchAllMail({
-            query: text,
-            limit: SEARCH_RESULT_LIMIT,
-            unreadOnly,
-            after,
-          }),
-          describeCommandError,
-        ),
-      );
-      const last = responses[responses.length - 1];
-      const coverage = leastDownloaded(last.coverage);
-      return {
-        hits: responses.flatMap((response) => response.hits),
-        coverage,
-        search: {
-          coverage,
-          complete: last.complete,
-          moreAvailable: last.moreAvailable,
-          accounts: last.coverage,
-        },
-      };
+/**
+ * The loaded pages of a search as list rows. `total` is the number shown, and coverage is
+ * the most recently read page's.
+ */
+export function listingFromSearch(
+  kind: SearchScope["kind"],
+  pages: readonly SearchResponse_Serialize[],
+): Listing | undefined {
+  const last = pages.at(-1);
+  const joined = listingFromPages(
+    pages.map((page) => ({
+      entries: page.conversations.map(listEntryOf),
+      total: 0,
+      coverage: page.coverage,
+      older: page.older,
+      newer: null,
+    })),
+  );
+  if (last === undefined || joined === undefined) {
+    return undefined;
+  }
+  return {
+    ...joined,
+    total: joined.entries.length,
+    coverage: last.coverage,
+    search: {
+      coverage: last.coverage,
+      moreAvailable: last.older !== null,
+      accounts: kind === "allAccounts" ? last.accountCoverage : undefined,
     },
-    ...pageCachePolicy,
-  });
+  };
 }
 
 const ACCOUNT_COVERAGE_REASONS: Record<MailCoverage, string> = {
@@ -180,18 +126,13 @@ const ACCOUNT_COVERAGE_REASONS: Record<MailCoverage, string> = {
 };
 
 /**
- */
-/**
- * The warning shown above search results, or `null` when the account's mail is
+ * The warning shown above search results, or `null` when the searched mail is
  * fully downloaded and nothing the text matches can be missing.
  */
 export function describeSearchCoverage(
   summary: SearchSummary,
   nameOf: (accountId: number) => string | undefined = () => undefined,
 ): string | null {
-  if (summary.complete) {
-    return null;
-  }
   if (summary.accounts !== undefined) {
     const missing = summary.accounts
       .filter((account) => account.coverage !== "complete")
