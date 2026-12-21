@@ -554,8 +554,14 @@ async fn accounts_syncing_together_stay_independent_even_when_one_fails() -> Tes
         .any(|event| event == (failing, SyncEvent::Failed));
     assert!(failed, "the failure was reported for its own account");
     // Content never crosses accounts: message 600 exists only in the larger one.
-    assert_eq!(engine.search(a, "600", 5).await?.messages.len(), 1);
-    assert!(engine.search(b, "600", 5).await?.messages.is_empty());
+    let found = async |account| {
+        engine
+            .search_conversations(SearchScope::Account(account), "600", 5, false, None)
+            .await
+            .map(|results| results.conversations.len())
+    };
+    assert_eq!(found(a).await?, 1);
+    assert_eq!(found(b).await?, 0);
 
     // Removing one account mid-flight leaves the others syncing normally.
     engine.remove_account(a).await?;

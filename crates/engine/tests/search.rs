@@ -9,8 +9,8 @@ use common::fake_provider::{FakeProvider, Shape};
 use common::{TestEngine, TestResult, profile, synthetic_message, target};
 use hotkey_engine::provider::MailProvider;
 use hotkey_engine::{
-    AccountId, Change, Command, Engine, Error, Folder, MailboxId, MessageId, NewMailbox,
-    NewMessage, PageCursor, SearchCursor, SearchScope, SyncCoverage, SyncSettings,
+    AccountId, Change, Command, ConversationSearchResults, Engine, Error, Folder, MailboxId,
+    MessageId, NewMailbox, NewMessage, PageCursor, SearchScope, SyncCoverage, SyncSettings,
 };
 use sqlx::Connection;
 
@@ -75,9 +75,24 @@ async fn searchable() -> Result<TestEngine, Box<dyn std::error::Error>> {
     Ok(test)
 }
 
+/// The newest page of a search of the one account.
+async fn search(
+    engine: &Engine,
+    text: &str,
+    limit: u32,
+) -> Result<ConversationSearchResults, Error> {
+    engine
+        .search_conversations(SearchScope::Account(ACCOUNT), text, limit, false, None)
+        .await
+}
+
 async fn subjects(engine: &Engine, text: &str) -> Result<Vec<String>, Box<dyn std::error::Error>> {
-    let results = engine.search(ACCOUNT, text, 50).await?;
-    Ok(results.messages.into_iter().map(|m| m.subject).collect())
+    let results = search(engine, text, 50).await?;
+    Ok(results
+        .conversations
+        .into_iter()
+        .map(|row| row.latest.subject)
+        .collect())
 }
 
 #[tokio::test]
@@ -156,7 +171,7 @@ async fn hostile_input_never_fails_and_finds_nothing_it_should_not() -> TestResu
         "   ",
         "",
     ] {
-        let results = test.engine.search(ACCOUNT, text, 10).await;
+        let results = search(&test.engine, text, 10).await;
         assert!(results.is_ok(), "{text:?} must not fail");
     }
     // Operators are words, not syntax: this does not mean "ana OR nothing".
@@ -193,15 +208,9 @@ async fn trashed_mail_is_not_searchable_and_returns_when_undone() -> TestResult 
 async fn the_limit_is_respected_and_clamped() -> TestResult {
     let test = searchable().await?;
     let engine = &test.engine;
-    assert_eq!(
-        engine.search(ACCOUNT, "example", 2).await?.messages.len(),
-        2
-    );
+    assert_eq!(search(engine, "example", 2).await?.conversations.len(), 2);
     // Zero is treated as one, not as "no limit".
-    assert_eq!(
-        engine.search(ACCOUNT, "example", 0).await?.messages.len(),
-        1
-    );
+    assert_eq!(search(engine, "example", 0).await?.conversations.len(), 1);
     Ok(())
 }
 
@@ -215,7 +224,7 @@ async fn deleting_mail_on_the_provider_removes_it_from_search_and_coverage_is_re
         .open_account(ACCOUNT, profile("Synced", provider.capabilities()))
         .await?;
     assert_eq!(
-        test.engine.search(ACCOUNT, "tracking", 10).await?.coverage,
+        search(&test.engine, "tracking", 10).await?.coverage,
         SyncCoverage::NotStarted
     );
     let settings = SyncSettings {
@@ -232,21 +241,15 @@ async fn deleting_mail_on_the_provider_removes_it_from_search_and_coverage_is_re
             .await?;
     }
 
-    let found = test.engine.search(ACCOUNT, "tracking 4711", 10).await?;
-    assert_eq!(found.messages.len(), 1);
+    let found = search(&test.engine, "tracking 4711", 10).await?;
+    assert_eq!(found.conversations.len(), 1);
     assert_eq!(found.coverage, SyncCoverage::Complete);
 
     provider.delete("m1");
     test.engine
         .synchronize_once(ACCOUNT, &provider, settings)
         .await?;
-    assert!(
-        test.engine
-            .search(ACCOUNT, "tracking", 10)
-            .await?
-            .messages
-            .is_empty()
-    );
+    assert!(subjects(&test.engine, "tracking").await?.is_empty());
     Ok(())
 }
 
@@ -281,33 +284,37 @@ async fn an_unread_search_leaves_out_messages_already_read() -> TestResult {
     engine.add_messages(ACCOUNT, &[read]).await?;
 
     let unread = engine
-        .search_filtered(ACCOUNT, "example", 50, true)
+        .search_conversations(SearchScope::Account(ACCOUNT), "example", 50, true, None)
         .await?
-        .messages;
-    let everything = engine.search(ACCOUNT, "example", 50).await?.messages;
+        .conversations;
+    let everything = search(engine, "example", 50).await?.conversations;
 
     assert_eq!(everything.len(), 5);
     assert_eq!(unread.len(), 4);
-    assert!(unread.iter().all(|found| found.state.unread));
-    assert!(unread.iter().all(|found| found.subject != "Read receipt"));
+    assert!(unread.iter().all(|found| found.latest.state.unread));
+    assert!(
+        unread
+            .iter()
+            .all(|found| found.latest.subject != "Read receipt")
+    );
     Ok(())
 }
 
 #[tokio::test]
 async fn pages_continue_after_the_last_result_without_gaps_or_repeats() -> TestResult {
     let test = searchable().await?;
-    let engine = &test.engine;
     let mut seen = Vec::new();
     let mut after = None;
     loop {
-        let page = engine
-            .search_page(ACCOUNT, "example", 3, false, after)
+        let page = test
+            .engine
+            .search_conversations(SearchScope::Account(ACCOUNT), "example", 3, false, after)
             .await?;
-        let Some(last) = page.messages.last() else {
+        seen.extend(page.conversations.into_iter().map(|row| row.latest.subject));
+        after = page.older;
+        if after.is_none() {
             break;
-        };
-        after = Some(SearchCursor::after(last));
-        seen.extend(page.messages.into_iter().map(|message| message.subject));
+        }
     }
     assert_eq!(
         seen,
@@ -343,12 +350,14 @@ async fn messages_that_arrived_together_are_split_by_id_across_pages() -> TestRe
     let mut ids = Vec::new();
     let mut after = None;
     for _ in 0..10 {
-        let page = engine.search_page(ACCOUNT, "twin", 2, false, after).await?;
-        let Some(last) = page.messages.last() else {
+        let page = engine
+            .search_conversations(SearchScope::Account(ACCOUNT), "twin", 2, false, after)
+            .await?;
+        ids.extend(page.conversations.iter().map(|row| row.latest.id.0));
+        after = page.older;
+        if after.is_none() {
             break;
-        };
-        after = Some(SearchCursor::after(last));
-        ids.extend(page.messages.iter().map(|message| message.id.0));
+        }
     }
     assert_eq!(ids, [5, 4, 3, 2, 1], "newest first, each exactly once");
     Ok(())
@@ -356,78 +365,64 @@ async fn messages_that_arrived_together_are_split_by_id_across_pages() -> TestRe
 
 #[tokio::test]
 async fn filters_work_without_text_and_conversation_pages_do_not_repeat() -> TestResult {
-    use hotkey_engine::SearchFilters;
+    // Midnight UTC at the start of 1970-01-02 and of 1970-01-03, where `after:` and
+    // `before:` draw their bounds.
+    const SECOND_DAY: i64 = 86_400_000;
+    const THIRD_DAY: i64 = 2 * SECOND_DAY;
     let test = searchable().await?;
-    let found = test
-        .engine
-        .search(ACCOUNT, "from:ANA@example.test", 20)
-        .await?;
-    assert_eq!(found.messages.len(), 1);
-    assert_eq!(found.messages[0].subject, "Quarterly report");
-    assert!(
-        test.engine
-            .search(ACCOUNT, "in:Missing", 20)
-            .await?
-            .messages
-            .is_empty()
-    );
-    assert!(
-        test.engine
-            .search(ACCOUNT, "has:attachment", 20)
-            .await?
-            .messages
-            .is_empty()
-    );
+    let found = search(&test.engine, "from:ANA@example.test", 20).await?;
+    assert_eq!(found.conversations.len(), 1);
+    assert_eq!(found.conversations[0].latest.subject, "Quarterly report");
+    assert!(subjects(&test.engine, "in:Missing").await?.is_empty());
+    assert!(subjects(&test.engine, "has:attachment").await?.is_empty());
     let mut first = message(10, "Thread", "Shared", "matching");
     first.provider_thread = Some("shared-thread".into());
-    first.received_at = 10;
+    first.received_at = SECOND_DAY;
     first.reply_headers.to = vec![hotkey_engine::mime::Address {
         name: None,
         address: "reader@example.test".into(),
     }];
     let mut second = first.clone();
-    second.received_at = 20;
+    second.received_at = THIRD_DAY;
     test.engine.add_messages(ACCOUNT, &[first, second]).await?;
-    let filters = SearchFilters {
-        recipient: Some("READER@example.test".into()),
-        conversations: true,
-        ..Default::default()
+
+    let to_reader = "matching to:READER@example.test";
+    let page = search(&test.engine, to_reader, 1).await?;
+    assert_eq!(page.conversations.len(), 1);
+    let shown = &page.conversations[0].latest;
+    assert_eq!(shown.received_at, THIRD_DAY);
+    assert!(page.older.is_none());
+    // The conversation's older match does not come back after its newest one.
+    let after_shown = PageCursor {
+        received_at: shown.received_at,
+        account_id: ACCOUNT,
+        message_id: shown.id,
     };
-    let page = test
-        .engine
-        .search_with_filters(ACCOUNT, "matching", &filters, 1, false, None)
-        .await?;
-    assert_eq!(page.messages.len(), 1);
-    assert_eq!(page.messages[0].received_at, 20);
     let next = test
         .engine
-        .search_with_filters(
-            ACCOUNT,
-            "matching",
-            &filters,
+        .search_conversations(
+            SearchScope::Account(ACCOUNT),
+            to_reader,
             1,
             false,
-            Some(SearchCursor::after(&page.messages[0])),
+            Some(after_shown),
         )
         .await?;
-    assert!(next.messages.is_empty());
-    let bounded = SearchFilters {
-        received_after: Some(10),
-        received_before: Some(20),
-        ..Default::default()
-    };
-    let page = test
-        .engine
-        .search_with_filters(ACCOUNT, "matching", &bounded, 20, false, None)
-        .await?;
-    assert_eq!(page.messages.len(), 1);
-    assert_eq!(page.messages[0].received_at, 10);
+    assert!(next.conversations.is_empty());
+
+    let page = search(
+        &test.engine,
+        "matching after:1970-01-02 before:1970-01-03",
+        20,
+    )
+    .await?;
+    assert_eq!(page.conversations.len(), 1);
+    assert_eq!(page.conversations[0].latest.received_at, SECOND_DAY);
     Ok(())
 }
 
 #[tokio::test]
-async fn unified_search_pages_equal_timestamps_across_accounts() -> TestResult {
-    use hotkey_engine::SearchFilters;
+async fn all_accounts_pages_equal_timestamps_across_accounts() -> TestResult {
     let test = searchable().await?;
     let other = AccountId(2);
     test.engine
@@ -444,10 +439,14 @@ async fn unified_search_pages_equal_timestamps_across_accounts() -> TestResult {
     loop {
         let page = test
             .engine
-            .search_unified("Quarterly", &SearchFilters::default(), 1, false, after)
+            .search_conversations(SearchScope::AllAccounts, "Quarterly", 1, false, after)
             .await?;
-        assert_eq!(page.coverage.len(), 2);
-        seen.extend(page.hits.iter().map(|hit| (hit.account_id, hit.message.id)));
+        assert_eq!(page.account_coverage.len(), 2);
+        seen.extend(
+            page.conversations
+                .iter()
+                .map(|row| (row.account_id, row.latest.id)),
+        );
         after = page.older;
         if after.is_none() {
             break;
@@ -460,8 +459,7 @@ async fn unified_search_pages_equal_timestamps_across_accounts() -> TestResult {
 }
 
 #[tokio::test]
-async fn unified_search_reads_filter_words_and_groups_conversations() -> TestResult {
-    use hotkey_engine::SearchFilters;
+async fn all_accounts_search_reads_filter_words_and_groups_conversations() -> TestResult {
     let test = searchable().await?;
     let other = AccountId(2);
     test.engine
@@ -484,44 +482,40 @@ async fn unified_search_reads_filter_words_and_groups_conversations() -> TestRes
             ],
         )
         .await?;
-    let unified = |text: &'static str| {
-        let engine = &test.engine;
-        async move {
-            let filters = SearchFilters {
-                conversations: true,
-                ..Default::default()
-            };
-            let found = engine
-                .search_unified(text, &filters, 20, false, None)
-                .await?;
-            Ok::<_, hotkey_engine::Error>(found)
-        }
+    let all = |text: &'static str| {
+        test.engine
+            .search_conversations(SearchScope::AllAccounts, text, 20, false, None)
     };
 
-    let from_ana = unified("quarterly from:ANA@example.test").await?;
-    let accounts: Vec<AccountId> = from_ana.hits.iter().map(|hit| hit.account_id).collect();
+    let from_ana = all("quarterly from:ANA@example.test").await?;
+    let accounts: Vec<AccountId> = from_ana
+        .conversations
+        .iter()
+        .map(|row| row.account_id)
+        .collect();
     assert_eq!(accounts, [other, ACCOUNT]);
 
-    let everything = unified("quarterly").await?;
+    let everything = all("quarterly").await?;
     let in_other = everything
-        .hits
+        .conversations
         .iter()
-        .filter(|hit| hit.account_id == other)
+        .filter(|row| row.account_id == other)
         .count();
     assert_eq!(in_other, 2);
 
-    let ungrouped = test
-        .engine
-        .search_unified("plan", &SearchFilters::default(), 20, false, None)
-        .await?;
-    assert_eq!(ungrouped.hits.len(), 2);
-    assert_eq!(unified("plan").await?.hits.len(), 1);
+    let plan = all("plan").await?;
+    let counts: Vec<u32> = plan
+        .conversations
+        .iter()
+        .map(|row| row.message_count)
+        .collect();
+    assert_eq!(counts, [2], "both matches are one conversation");
 
-    let in_inbox = unified("quarterly in:inbox").await?;
-    assert_eq!(in_inbox.hits.len(), everything.hits.len());
-    let in_missing = unified("quarterly in:Missing").await?;
-    assert!(in_missing.hits.is_empty());
-    assert_eq!(in_missing.coverage.len(), 2);
+    let in_inbox = all("quarterly in:inbox").await?;
+    assert_eq!(in_inbox.conversations.len(), everything.conversations.len());
+    let in_missing = all("quarterly in:Missing").await?;
+    assert!(in_missing.conversations.is_empty());
+    assert_eq!(in_missing.account_coverage.len(), 2);
     Ok(())
 }
 
@@ -537,16 +531,11 @@ async fn attachment_and_mailbox_filters_use_stored_metadata() -> TestResult {
     test.engine
         .synchronize_once(ACCOUNT, &provider, SyncSettings::default())
         .await?;
-    let found = test
-        .engine
-        .search(ACCOUNT, "has:attachment in:Inbox", 20)
-        .await?;
-    assert_eq!(found.messages.len(), 1);
+    let found = search(&test.engine, "has:attachment in:Inbox", 20).await?;
+    assert_eq!(found.conversations.len(), 1);
     assert!(
-        test.engine
-            .search(ACCOUNT, "has:attachment in:Trash", 20)
+        subjects(&test.engine, "has:attachment in:Trash")
             .await?
-            .messages
             .is_empty()
     );
     Ok(())

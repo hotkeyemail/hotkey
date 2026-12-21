@@ -63,10 +63,7 @@ pub use page::{Page, PageCursor, PagePosition, PageRequest};
 pub use registry::{AccountProfile, NeedsAttention, UnsentWork};
 pub use reminders::{Reminder, ReminderChange, ReminderCounts};
 pub use reply::ReplyMode;
-pub use search::{
-    ConversationSearchResults, MAX_SEARCH_RESULTS, SearchCursor, SearchFilters, SearchHit,
-    SearchResults, SearchScope, UnifiedSearchResults,
-};
+pub use search::{ConversationSearchResults, MAX_SEARCH_RESULTS, SearchScope};
 pub use signals::{Signal, SignalKind};
 pub use storage_events::{StorageEvent, StorageProblem};
 pub use store::database;
