@@ -1,6 +1,6 @@
 import { type ListEntry, type OrganizedThreads, threadKey } from "../../../lib/conversations";
 import { describeCommandError, describeError } from "../../../lib/error";
-import { starColorOf, starColors } from "../../../lib/folders";
+import { hasStar, starColorOf, starColors } from "../../../lib/folders";
 import {
   allHave,
   collapsed,
@@ -93,8 +93,10 @@ export function describeConversationActions(facts: ActionFacts): ActionDescripti
   const { targets } = facts;
   const mailboxesOf = (entry: ListEntry) => facts.mailboxes.get(entry.accountId) ?? [];
   const isStarred = (entry: ListEntry) =>
-    entry.message.starred ||
-    starColorOf(entry.message.mailboxIds, starColors(mailboxesOf(entry))) !== undefined;
+    hasStar(
+      entry.message.starred,
+      starColorOf(entry.message.mailboxIds, starColors(mailboxesOf(entry))),
+    );
   const isInSpam = (entry: ListEntry) => {
     const spam = mailboxesOf(entry).find((mailbox) => mailbox.role === "spam");
     return spam !== undefined && entry.message.mailboxIds.includes(spam.id);
@@ -166,6 +168,34 @@ export function describeConversationActions(facts: ActionFacts): ActionDescripti
         ),
     move: { unavailable: organize },
     remind: { unavailable: remindUnavailable(facts, inInbox) },
+  };
+}
+
+/** The actions a row menu offers: those that need no folder or time. */
+type RowAction = Exclude<keyof ActionDescriptions, "move" | "remind">;
+
+/**
+ * A row menu opened on a conversation. It acts on the selection when the row is part of it, and on
+ * that row alone otherwise. A native menu can stay open while things change, so `choose` checks the
+ * latest facts and gives nothing to run if the action is no longer available. What it gives does
+ * what the item said, on the conversations the menu was opened on.
+ */
+export function describeRowMenu(entry: ListEntry, latest: () => ActionFacts) {
+  const facts = latest();
+  const selected = facts.targets.some((target) => target.key === entry.key);
+  const targets = selected && facts.targets.length > 1 ? facts.targets : [entry];
+  const describe = (current: ActionFacts) =>
+    describeConversationActions({ ...current, targets, surface: "pointer" });
+  const actions = describe(facts);
+  return {
+    actions,
+    choose(name: RowAction): ConversationAction | null {
+      if (describe(latest())[name].unavailable !== undefined) {
+        return null;
+      }
+      const { change, summary } = actions[name];
+      return { kind: "organize", entries: targets, change, summary };
+    },
   };
 }
 
