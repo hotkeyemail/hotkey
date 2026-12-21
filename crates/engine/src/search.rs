@@ -4,9 +4,7 @@
 //! same transactions as the messages, so it never lags behind stored mail. Mail
 //! not downloaded yet cannot be found: results carry the account's sync coverage
 //! so the interface can say the search is incomplete while history backfills.
-use crate::conversations::{
-    Source, conversation_of, least_complete, older_than, sort_newest_first,
-};
+use crate::conversations::{conversation_of, least_complete, older_than, sort_newest_first};
 use crate::{
     AccountId, Conversation, Engine, Error, MailboxId, PageCursor, StorageEvent, SyncCoverage,
 };
@@ -194,11 +192,7 @@ impl Engine {
                 }
                 vec![(account, self.readable(account)?)]
             }
-            SearchScope::AllAccounts => self
-                .readable_inboxes()
-                .into_iter()
-                .map(|Source { account, store, .. }| (account, store))
-                .collect(),
+            SearchScope::AllAccounts => self.try_readable_stores()?,
         };
         let parsed = parse_query(text);
         let expression = match_expression(&parsed.words);
@@ -280,7 +274,30 @@ impl Engine {
 
 #[cfg(test)]
 mod tests {
-    use super::{match_expression, search_date};
+    use super::{SearchScope, match_expression, search_date};
+    use crate::{Engine, Error};
+
+    #[tokio::test]
+    async fn a_search_of_all_accounts_fails_when_the_accounts_cannot_be_listed() {
+        let engine = Engine::new(std::env::temp_dir().join("hotkey-unlisted-accounts"));
+        // A panic while the lock is held for writing poisons it.
+        let poisoning = std::thread::scope(|scope| {
+            scope
+                .spawn(|| {
+                    let _accounts = engine.accounts.write();
+                    panic!("poison the accounts lock");
+                })
+                .join()
+        });
+        assert!(poisoning.is_err());
+
+        let found = engine
+            .search_conversations(SearchScope::AllAccounts, "zebra", 10, false, None)
+            .await;
+
+        assert!(matches!(found, Err(Error::SourceUnavailable)));
+    }
+
     #[test]
     fn dates_are_real_calendar_days_at_utc_midnight() {
         assert_eq!(search_date("1970-01-01"), Some(0));

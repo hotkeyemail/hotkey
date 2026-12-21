@@ -482,15 +482,20 @@ impl Engine {
         accounts.get(&id).cloned().ok_or(Error::UnknownAccount)
     }
 
+    /// Every account whose mail can be read, or none when the accounts cannot be listed.
     fn readable_stores(&self) -> Vec<(AccountId, Arc<AccountStore>)> {
-        let Ok(accounts) = self.accounts.read() else {
-            return Vec::new();
-        };
-        accounts
+        self.try_readable_stores().unwrap_or_default()
+    }
+
+    /// Every account whose mail can be read, or `SourceUnavailable` when the accounts
+    /// cannot be listed.
+    fn try_readable_stores(&self) -> Result<Vec<(AccountId, Arc<AccountStore>)>, Error> {
+        let accounts = self.accounts.read().map_err(|_| Error::SourceUnavailable)?;
+        Ok(accounts
             .values()
             .filter(|open| open.account.capabilities.read_inbox)
             .filter_map(|open| Some((open.account.id, open.store.clone()?)))
-            .collect()
+            .collect())
     }
 
     fn readable(&self, id: AccountId) -> Result<Arc<AccountStore>, Error> {
