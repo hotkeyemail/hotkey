@@ -4,23 +4,24 @@ use super::mailboxes::role_mailboxes;
 use sqlx::Connection;
 
 use super::{AccountStore, ConversationRecord, StoreError, open_writer};
+use crate::PageCursor;
 use crate::search::SearchFilters;
 
 /// Messages indexed per step of a rebuild.
 const REBUILD_CHUNK: i64 = 2_000;
 
 impl AccountStore {
-    /// Up to `limit` conversations with a match older than the `(arrival time, message
-    /// ID)` position `older_than`, newest first: each one's newest matching message,
+    /// Up to `limit` conversations with a match older than this account's position
+    /// `older_than`, newest first: each one's newest matching message,
     /// with the counts of its whole conversation. Trash and messages with no mailbox
     /// (copies the provider no longer has) never match.
-    pub(crate) async fn matching(
+    pub(crate) async fn matching_conversations(
         &self,
         expression: Option<&str>,
         filters: &SearchFilters,
         limit: i64,
         unread_only: bool,
-        older_than: (i64, i64),
+        older_than: PageCursor,
     ) -> Result<Vec<ConversationRecord>, StoreError> {
         let sender = filters.sender.as_deref();
         let recipient = filters.recipient.as_deref();
@@ -33,7 +34,8 @@ impl AccountStore {
         // No Trash mailbox yet: no message can be in it. IDs start at 1.
         let trash = roles.trash.map_or(0, |trash| i64::from(trash.0));
         let unread_only = i64::from(unread_only);
-        let (after_received_at, after_message_id) = older_than;
+        let after_received_at = older_than.received_at;
+        let after_message_id = i64::from(older_than.message_id.0);
         // Two steps: pick the newest matches by ID alone, then read whole messages
         // for just those. Sorting full rows would drag every match's body, up to
         // tens of kilobytes each, through the sorter before the limit applies:

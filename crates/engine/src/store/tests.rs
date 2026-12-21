@@ -664,9 +664,9 @@ async fn search(
     store: &AccountStore,
     expression: &str,
 ) -> Result<Vec<super::ConversationRecord>, super::StoreError> {
-    let newest = (i64::MAX, i64::MAX);
+    let newest = crate::conversations::older_than(crate::AccountId(1), None);
     store
-        .matching(Some(expression), &Default::default(), 10, false, newest)
+        .matching_conversations(Some(expression), &Default::default(), 10, false, newest)
         .await
 }
 

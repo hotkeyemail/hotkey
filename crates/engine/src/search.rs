@@ -38,6 +38,7 @@ impl SearchFilters {
 /// Which mail a conversation search reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SearchScope {
+    /// One account's mail.
     Account(AccountId),
     /// Every readable account, merged.
     AllAccounts,
@@ -187,10 +188,8 @@ impl Engine {
     ) -> Result<ConversationSearchResults, Error> {
         let sources: Vec<(AccountId, _)> = match scope {
             SearchScope::Account(account) => {
-                if after.is_some_and(|cursor| cursor.account_id != account) {
-                    return Err(Error::InvalidPage);
-                }
-                vec![(account, self.readable(account)?)]
+                let position_account = after.map(|cursor| cursor.account_id);
+                vec![(account, self.readable_at(account, position_account)?)]
             }
             SearchScope::AllAccounts => self.try_readable_stores()?,
         };
@@ -215,7 +214,7 @@ impl Engine {
             }
             // One extra per account proves whether an older page exists.
             let records = store
-                .matching(
+                .matching_conversations(
                     expression.as_deref(),
                     &filters,
                     i64::from(limit) + 1,

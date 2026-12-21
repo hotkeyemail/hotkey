@@ -11,7 +11,7 @@ use crate::store::{
     AccountStore, ConversationRecord, ConversationWalk, ListedMailbox, MailboxUnread,
 };
 use crate::{
-    AccountId, Category, Engine, Error, Mailbox, MailboxId, MailboxKind, MessageSummary,
+    AccountId, Category, Engine, Error, Mailbox, MailboxId, MailboxKind, MessageId, MessageSummary,
     PageCursor, PagePosition, PageRequest, Role, SyncCoverage, ThreadId,
 };
 
@@ -85,9 +85,9 @@ pub struct MailboxUnreadCount {
 }
 
 /// One account whose conversations are being listed.
-pub(crate) struct Source {
-    pub(crate) account: AccountId,
-    pub(crate) store: Arc<AccountStore>,
+struct Source {
+    account: AccountId,
+    store: Arc<AccountStore>,
     listed: ListedMailbox,
 }
 
@@ -165,23 +165,29 @@ impl Engine {
             .collect())
     }
 
-    /// The source of a list that covers one account. A cursor from another account is
-    /// refused before the account is looked up.
+    /// The mail of the one account a list or search covers. A position from another
+    /// account is refused before the account is looked up.
+    pub(crate) fn readable_at(
+        &self,
+        account: AccountId,
+        position_account: Option<AccountId>,
+    ) -> Result<Arc<AccountStore>, Error> {
+        if position_account.is_some_and(|position| position != account) {
+            return Err(Error::InvalidPage);
+        }
+        self.readable(account)
+    }
+
+    /// The source of a list that covers one account.
     fn only_source(
         &self,
         account: AccountId,
         listed: ListedMailbox,
         request: PageRequest,
     ) -> Result<Source, Error> {
-        if request
-            .cursor_account()
-            .is_some_and(|cursor| cursor != account)
-        {
-            return Err(Error::InvalidPage);
-        }
         Ok(Source {
             account,
-            store: self.readable(account)?,
+            store: self.readable_at(account, request.cursor_account())?,
             listed,
         })
     }
@@ -203,7 +209,7 @@ impl Engine {
         selected
     }
 
-    pub(crate) fn readable_inboxes(&self) -> Vec<Source> {
+    fn readable_inboxes(&self) -> Vec<Source> {
         let Ok(accounts) = self.accounts.read() else {
             return Vec::new();
         };
@@ -356,33 +362,40 @@ pub(crate) fn conversation_of(account: AccountId, record: ConversationRecord) ->
     }
 }
 
-/// The `(arrival time, message ID)` position in one account below which its rows are
-/// older than `after` in the merged order; above every row when `after` is `None`.
+/// The position in one account below which its rows are older than `after` in the
+/// merged order; above every row when `after` is `None`.
 ///
 /// An account stores no other account's mail, so its own ordering is by arrival
 /// time and message ID. Conversations of different accounts that arrived at the
 /// same instant are ordered by account, so against another account's cursor the
 /// whole instant is either beyond the cursor or not, and the message ID bound says
 /// which.
-pub(crate) fn older_than(account: AccountId, after: Option<PageCursor>) -> (i64, i64) {
-    let Some(cursor) = after else {
-        return (i64::MAX, i64::MAX);
+pub(crate) fn older_than(account: AccountId, after: Option<PageCursor>) -> PageCursor {
+    let (received_at, message_id) = match after {
+        None => (i64::MAX, MessageId(u32::MAX)),
+        Some(cursor) => {
+            let message_id = match account.cmp(&cursor.account_id) {
+                std::cmp::Ordering::Less => MessageId(u32::MAX),
+                std::cmp::Ordering::Equal => cursor.message_id,
+                std::cmp::Ordering::Greater => MessageId(0),
+            };
+            (cursor.received_at, message_id)
+        }
     };
-    let message_id = match account.cmp(&cursor.account_id) {
-        std::cmp::Ordering::Less => i64::MAX,
-        std::cmp::Ordering::Equal => i64::from(cursor.message_id.0),
-        std::cmp::Ordering::Greater => 0,
-    };
-    (cursor.received_at, message_id)
+    PageCursor {
+        received_at,
+        account_id: account,
+        message_id,
+    }
 }
 
 /// The walk one account performs for a page position of the merged order.
 fn walk_for(account: AccountId, position: PagePosition) -> ConversationWalk {
     let older = |after| {
-        let (received_at, message_id) = older_than(account, after);
+        let position = older_than(account, after);
         ConversationWalk::OlderThan {
-            received_at,
-            message_id,
+            received_at: position.received_at,
+            message_id: i64::from(position.message_id.0),
         }
     };
     match position {
