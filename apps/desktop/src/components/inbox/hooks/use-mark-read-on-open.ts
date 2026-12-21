@@ -1,6 +1,6 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef } from "react";
-import type { ListEntry } from "../../../lib/conversations";
-import { useOrganizeThread } from "./use-organize-thread";
+import { type ListEntry, markOpenedReadMutation } from "../../../lib/conversations";
 
 /**
  * How long a conversation stays selected before it counts as opened. Moving through the
@@ -22,7 +22,8 @@ export function useMarkReadOnOpen(
   entry: ListEntry | undefined,
   canOrganize: boolean,
 ): { keepUnread: (key: string) => void } {
-  const { mutate: organize } = useOrganizeThread();
+  const queryClient = useQueryClient();
+  const { mutate: organize } = useMutation(markOpenedReadMutation(queryClient));
   const alreadyMarked = useRef(new Set<string>());
   const key = entry?.key;
   const accountId = entry?.accountId;

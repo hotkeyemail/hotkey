@@ -324,10 +324,17 @@ export function unifiedUnreadQuery(role: UnifiedRole = "inbox") {
 
 export type OrganizeThreadRequest = { accountId: number; threadId: number; change: Change };
 
+/**
+ * Marks changes a person chose, so a screen can see one still being saved even if another
+ * instance of it started the change.
+ */
+export const chosenChangeKey = ["organize-chosen"] as const;
+
 export function organizeThreadMutation(
   queryClient: QueryClient,
 ): MutationOptions<OrganizeThreadOutcome, Error, OrganizeThreadRequest> {
   return {
+    mutationKey: chosenChangeKey,
     mutationFn: (request) => readCommand(commands.organizeThread(request), describeCommandError),
     scope: organizeMutationScope,
     onSettled: (_outcome, _error, request) =>
@@ -336,6 +343,14 @@ export function organizeThreadMutation(
         queryClient.invalidateQueries({ queryKey: mailKeys.unified }),
       ]),
   };
+}
+
+/** Marking an opened conversation read is not a change the person chose, so nothing waits for it. */
+export function markOpenedReadMutation(
+  queryClient: QueryClient,
+): MutationOptions<OrganizeThreadOutcome, Error, OrganizeThreadRequest> {
+  const { mutationKey: _chosen, ...options } = organizeThreadMutation(queryClient);
+  return options;
 }
 
 export const MAX_BATCH_THREADS = 500;
@@ -391,6 +406,7 @@ export function organizeThreadsMutation(
   queryClient: QueryClient,
 ): MutationOptions<OrganizedThreads, Error, OrganizeThreadsRequest> {
   return {
+    mutationKey: chosenChangeKey,
     mutationFn: (request) =>
       organizeInBatches(
         (batch) => readCommand(commands.organizeThreads(batch), describeCommandError),

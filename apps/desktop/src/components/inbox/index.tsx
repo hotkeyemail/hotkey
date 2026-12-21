@@ -1,5 +1,5 @@
 import { Button } from "@hotkey/ui";
-import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, useLocation } from "@tanstack/react-router";
 import {
   type CSSProperties,
@@ -22,6 +22,7 @@ import {
   threadInviteQuery,
 } from "../../lib/calendar";
 import {
+  chosenChangeKey,
   type ListEntry,
   type Listing,
   type ListScope,
@@ -475,6 +476,8 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
         : `There are no messages to read in ${title}.`;
   }
   const undoRunning = useSyncExternalStore(subscribePendingUndo, hasPendingUndo);
+  // Counted across screens: changing the list remounts this one while a change is still saving.
+  const saving = useIsMutating({ mutationKey: chosenChangeKey }) > 0;
   const facts: ActionFacts = {
     targets,
     selecting,
@@ -482,7 +485,7 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
     mailboxes: rowMailboxes,
     replying,
     undoRunning,
-    saving: organizeThread.isPending || organizeThreads.isPending,
+    saving,
     surface: "keyboard",
   };
   const actions = describeConversationActions(facts);

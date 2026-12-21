@@ -15,16 +15,20 @@ mock.module("@tauri-apps/api/core", () => ({
 const { createQueryClient } = await import("../query");
 const { DesktopRequestError, DesktopTransportError } = await import("../error");
 const { mailKeys } = await import("../mail");
+const { MutationObserver } = await import("@tanstack/react-query");
 const {
+  chosenChangeKey,
   conversationListQuery,
   conversationPageQuery,
   expansionFor,
   inBatches,
   listingFromPages,
   listingFromSearch,
+  markOpenedReadMutation,
   MAX_BATCH_THREADS,
   organizeInBatches,
   organizeThreadMutation,
+  organizeThreadsMutation,
   threadKey,
   threadQuery,
   unifiedFromParam,
@@ -227,6 +231,38 @@ test("a thread change invalidates the account and the unified lists even when it
   );
 
   expect(queryClient.getQueryState(unified.queryKey)?.isInvalidated).toBe(true);
+});
+
+test("a chosen change is counted while it saves, without the screen that started it", () => {
+  handle = () => new Promise(() => {});
+  const change = { kind: "move", folder: "archive" } as const;
+  const one = createQueryClient();
+  void new MutationObserver(one, organizeThreadMutation(one)).mutate({
+    accountId: 1,
+    threadId: 2,
+    change,
+  });
+  const several = createQueryClient();
+  void new MutationObserver(several, organizeThreadsMutation(several)).mutate({
+    threads: [{ accountId: 1, threadId: 2 }],
+    change,
+  });
+
+  expect(one.isMutating({ mutationKey: chosenChangeKey })).toBe(1);
+  expect(several.isMutating({ mutationKey: chosenChangeKey })).toBe(1);
+});
+
+test("marking an opened conversation read is not counted as a chosen change", () => {
+  handle = () => new Promise(() => {});
+  const queryClient = createQueryClient();
+  void new MutationObserver(queryClient, markOpenedReadMutation(queryClient)).mutate({
+    accountId: 1,
+    threadId: 2,
+    change: { kind: "setUnread", unread: false },
+  });
+
+  expect(queryClient.isMutating()).toBe(1);
+  expect(queryClient.isMutating({ mutationKey: chosenChangeKey })).toBe(0);
 });
 
 test("the newest and unread messages start open, and a choice survives reading", () => {
