@@ -1,9 +1,9 @@
 //! The full-text index over stored messages.
+use super::conversations::{ConversationRow, record_from_row};
 use super::mailboxes::role_mailboxes;
-use super::messages::{SummaryRow, summary_from_row};
 use sqlx::Connection;
 
-use super::{AccountStore, StoreError, open_writer};
+use super::{AccountStore, ConversationRecord, StoreError, open_writer};
 use crate::{MessageSummary, SearchCursor, SearchFilters};
 
 /// Messages indexed per step of a rebuild.
@@ -49,6 +49,26 @@ impl AccountStore {
         unread_only: bool,
         after: Option<SearchCursor>,
     ) -> Result<Vec<MessageSummary>, StoreError> {
+        let before = after.map_or((i64::MAX, i64::MAX), |cursor| {
+            (cursor.received_at, i64::from(cursor.message_id.0))
+        });
+        let records = self
+            .matching(expression, filters, i64::from(limit), unread_only, before)
+            .await?;
+        Ok(records.into_iter().map(|record| record.latest).collect())
+    }
+
+    /// Up to `limit` matching messages older than the `(arrival time, message ID)`
+    /// position `older_than`, newest first, each with the counts of its whole
+    /// conversation.
+    pub(crate) async fn matching(
+        &self,
+        expression: Option<&str>,
+        filters: &SearchFilters,
+        limit: i64,
+        unread_only: bool,
+        older_than: (i64, i64),
+    ) -> Result<Vec<ConversationRecord>, StoreError> {
         let sender = filters.sender.as_deref();
         let recipient = filters.recipient.as_deref();
         let since = filters.received_after;
@@ -60,25 +80,27 @@ impl AccountStore {
         let roles = role_mailboxes(&mut reader).await?;
         // No Trash mailbox yet: no message can be in it. IDs start at 1.
         let trash = roles.trash.map_or(0, |trash| i64::from(trash.0));
-        let limit = i64::from(limit);
         let unread_only = i64::from(unread_only);
-        // The first page has no position; otherwise only older matches qualify.
-        let from_start = i64::from(after.is_none());
-        let after_received_at = after.map_or(0, |cursor| cursor.received_at);
-        let after_message_id = after.map_or(0, |cursor| i64::from(cursor.message_id.0));
+        let (after_received_at, after_message_id) = older_than;
         // Two steps: pick the newest matches by ID alone, then read whole messages
         // for just those. Sorting full rows would drag every match's body, up to
         // tens of kilobytes each, through the sorter before the limit applies:
         // 330 ms against 2,000 matches at 100,000 messages.
         let rows = sqlx::query_as!(
-            SummaryRow,
+            ConversationRow,
             r#"SELECT messages.message_id AS "message_id!", messages.thread_id,
                       messages.received_at, messages.sender_name,
                       messages.sender_address, messages.subject, messages.snippet,
                       messages.body_complete, messages.unread,
                       (SELECT group_concat(mailbox_id) FROM message_mailboxes AS membership
                        WHERE membership.message_id = messages.message_id)
-                          AS "mailbox_ids?: String"
+                          AS "mailbox_ids?: String",
+                      (SELECT COUNT(*) FROM messages AS sibling
+                       WHERE sibling.thread_id = messages.thread_id)
+                          AS "message_count!: i64",
+                      (SELECT COUNT(*) FROM messages AS sibling
+                       WHERE sibling.thread_id = messages.thread_id AND sibling.unread)
+                          AS "unread_count!: i64"
                FROM messages
                WHERE messages.message_id IN (
                    SELECT message_id FROM (
@@ -94,19 +116,18 @@ impl AccountStore {
                                      WHERE trashed.message_id = found.message_id
                                        AND trashed.mailbox_id = ?2)
                      AND (?4 = 0 OR found.unread)
-                     AND (?8 IS NULL OR instr(lower(found.sender), lower(?8)) > 0)
-                     AND (?9 IS NULL OR instr(lower(found.to_recipients), lower(?9)) > 0
-                          OR instr(lower(found.cc_recipients), lower(?9)) > 0)
-                     AND (?10 IS NULL OR found.received_at >= ?10)
-                     AND (?11 IS NULL OR found.received_at < ?11)
-                     AND (?12 IS NULL OR EXISTS (SELECT 1 FROM message_mailboxes AS filtered
-                          WHERE filtered.message_id = found.message_id AND filtered.mailbox_id = ?12))
-                     AND (?13 = 0 OR EXISTS (SELECT 1 FROM message_attachments AS attachment
+                     AND (?7 IS NULL OR instr(lower(found.sender), lower(?7)) > 0)
+                     AND (?8 IS NULL OR instr(lower(found.to_recipients), lower(?8)) > 0
+                          OR instr(lower(found.cc_recipients), lower(?8)) > 0)
+                     AND (?9 IS NULL OR found.received_at >= ?9)
+                     AND (?10 IS NULL OR found.received_at < ?10)
+                     AND (?11 IS NULL OR EXISTS (SELECT 1 FROM message_mailboxes AS filtered
+                          WHERE filtered.message_id = found.message_id AND filtered.mailbox_id = ?11))
+                     AND (?12 = 0 OR EXISTS (SELECT 1 FROM message_attachments AS attachment
                           WHERE attachment.message_id = found.message_id AND attachment.inline = 0))
                    )
-                   WHERE (?14 = 0 OR rank = 1)
-                     AND (?5 = 1 OR received_at < ?6
-                          OR (received_at = ?6 AND message_id < ?7))
+                   WHERE (?13 = 0 OR rank = 1)
+                     AND (received_at, message_id) < (?5, ?6)
                    ORDER BY received_at DESC, message_id DESC
                    LIMIT ?3)
                ORDER BY messages.received_at DESC, messages.message_id DESC"#,
@@ -114,7 +135,6 @@ impl AccountStore {
             trash,
             limit,
             unread_only,
-            from_start,
             after_received_at,
             after_message_id,
             sender, recipient, since, before, mailbox, attachment, conversations
@@ -122,7 +142,7 @@ impl AccountStore {
         .fetch_all(&mut *reader)
         .await?;
         rows.into_iter()
-            .map(|row| summary_from_row(row, &roles))
+            .map(|row| record_from_row(row, &roles))
             .collect()
     }
 

@@ -4,8 +4,12 @@
 //! same transactions as the messages, so it never lags behind stored mail. Mail
 //! not downloaded yet cannot be found: results carry the account's sync coverage
 //! so the interface can say the search is incomplete while history backfills.
+use crate::conversations::{
+    Source, conversation_of, least_complete, older_than, sort_newest_first,
+};
 use crate::{
-    AccountId, Engine, Error, MailboxId, MessageId, MessageSummary, StorageEvent, SyncCoverage,
+    AccountId, Conversation, Engine, Error, MailboxId, MessageId, MessageSummary, PageCursor,
+    StorageEvent, SyncCoverage,
 };
 
 /// The most results one search returns.
@@ -40,6 +44,27 @@ impl SearchFilters {
 pub struct SearchResults {
     pub messages: Vec<MessageSummary>,
     pub coverage: SyncCoverage,
+}
+
+/// Which mail a conversation search reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SearchScope {
+    Account(AccountId),
+    /// Every readable account, merged.
+    AllAccounts,
+}
+
+/// One page of conversations found by a search, newest first.
+pub struct ConversationSearchResults {
+    /// Each conversation's `latest` is its newest matching message; its counts
+    /// cover the whole conversation.
+    pub conversations: Vec<Conversation>,
+    /// How much of each searched account's mail is downloaded.
+    pub account_coverage: Vec<(AccountId, SyncCoverage)>,
+    /// The least complete of `account_coverage`; `Complete` when no account was searched.
+    pub coverage: SyncCoverage,
+    /// The position of the next older page, if there is one.
+    pub older: Option<PageCursor>,
 }
 
 /// Where a page of results ends: the last message it showed. The next page holds
@@ -180,6 +205,93 @@ impl Engine {
             .iter()
             .find(|mailbox| mailbox.name.eq_ignore_ascii_case(name))
             .map(|mailbox| mailbox.id))
+    }
+
+    /// Searches downloaded mail and lists the matching conversations, newest first:
+    /// up to `limit` (clamped to 1..=[`MAX_SEARCH_RESULTS`]) older than `after`.
+    ///
+    /// The text takes search words and `from:`, `to:`, `has:attachment`, `after:`,
+    /// `before:` and `in:`. An `in:` name is looked up in each account, and an account
+    /// without such a mailbox has no matches. Trash and mail the provider no longer
+    /// has are left out. With `unread_only`, the matching message must be unread.
+    /// Text with no searchable word and no filter finds nothing.
+    ///
+    /// A search of all accounts covers those that can be read.
+    ///
+    /// # Errors
+    /// Returns `InvalidPage` for a position from another account on a one-account
+    /// search, `UnknownAccount`, `ReadUnavailable` or `SourceUnavailable`.
+    pub async fn search_conversations(
+        &self,
+        scope: SearchScope,
+        text: &str,
+        limit: u32,
+        unread_only: bool,
+        after: Option<PageCursor>,
+    ) -> Result<ConversationSearchResults, Error> {
+        let sources: Vec<(AccountId, _)> = match scope {
+            SearchScope::Account(account) => {
+                if after.is_some_and(|cursor| cursor.account_id != account) {
+                    return Err(Error::InvalidPage);
+                }
+                vec![(account, self.readable(account)?)]
+            }
+            SearchScope::AllAccounts => self
+                .readable_inboxes()
+                .into_iter()
+                .map(|Source { account, store, .. }| (account, store))
+                .collect(),
+        };
+        let parsed = parse_query(text, SearchFilters::default());
+        let expression = match_expression(&parsed.words);
+        let limit = limit.clamp(1, MAX_SEARCH_RESULTS);
+        let page_size = usize::try_from(limit).map_err(|_| Error::InvalidPage)?;
+
+        let mut conversations = Vec::new();
+        let mut account_coverage = Vec::with_capacity(sources.len());
+        for (account, store) in sources {
+            account_coverage.push((account, store.sync_coverage().await?));
+            let mut filters = parsed.filters.clone();
+            filters.conversations = true;
+            if let Some(name) = &parsed.mailbox_name {
+                let Some(mailbox) = self.mailbox_named(account, name).await? else {
+                    continue;
+                };
+                filters.mailbox = Some(mailbox);
+            }
+            if expression.is_none() && filters.is_empty() {
+                continue;
+            }
+            // One extra per account proves whether an older page exists.
+            let records = store
+                .matching(
+                    expression.as_deref(),
+                    &filters,
+                    i64::from(limit) + 1,
+                    unread_only,
+                    older_than(account, after),
+                )
+                .await?;
+            conversations.extend(
+                records
+                    .into_iter()
+                    .map(|record| conversation_of(account, record)),
+            );
+        }
+        sort_newest_first(&mut conversations);
+        let more = conversations.len() > page_size;
+        conversations.truncate(page_size);
+        let older = conversations
+            .last()
+            .filter(|_| more)
+            .map(Conversation::cursor);
+        let coverage = least_complete(account_coverage.iter().map(|(_, coverage)| *coverage));
+        Ok(ConversationSearchResults {
+            conversations,
+            account_coverage,
+            coverage,
+            older,
+        })
     }
 
     /// Searches the account's downloaded mail, once per matching conversation, excluding Trash and mail the
