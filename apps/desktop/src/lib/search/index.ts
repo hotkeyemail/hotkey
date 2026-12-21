@@ -30,6 +30,9 @@ export const MAX_SEARCH_TEXT_LENGTH = 256;
 /** How long typing must pause before the search runs. */
 export const SEARCH_DEBOUNCE_MS = 250;
 
+/** The page position of a search's first request: no earlier page to continue from. */
+const NEWEST_RESULTS: string | null = null;
+
 /** What a search found beyond the rows themselves. */
 export type SearchSummary = {
   /** The least downloaded of the searched accounts. */
@@ -82,7 +85,7 @@ export function searchQuery(scope: SearchScope, text: string, unreadOnly: boolea
         }),
         describeCommandError,
       ),
-    initialPageParam: null as string | null,
+    initialPageParam: NEWEST_RESULTS,
     getNextPageParam: (last) => last.older ?? undefined,
     ...pageCachePolicy,
   });
