@@ -20,12 +20,14 @@ const MAX_QUERY_CHARACTERS: usize = 256;
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Type)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum SearchScope {
+    /// One account's mail.
     #[serde(rename_all = "camelCase")]
     Account { account_id: u32 },
     /// Every readable account, merged.
     AllAccounts,
 }
 
+/// What to search for, and which page of the matches.
 #[derive(Deserialize, Type)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SearchRequest {
@@ -40,6 +42,7 @@ pub struct SearchRequest {
     after: Option<String>,
 }
 
+/// How much of one searched account's mail is downloaded.
 #[derive(Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct AccountCoverage {

@@ -295,6 +295,7 @@ export type AccountAttention = {
 /**  A swatch from the fixed account palette. */
 export type AccountColor = "red" | "blue" | "green" | "orange" | "purple" | "teal" | "pink" | "yellow" | "indigo" | "gray";
 
+/**  How much of one searched account's mail is downloaded. */
 export type AccountCoverage = {
 	accountId: number,
 	coverage: MailCoverage,
@@ -1487,8 +1488,10 @@ export type RsvpRequest = {
 	answer: RsvpAnswer,
 };
 
+/**  What to search for, and which page of the matches. */
 export type SearchRequest = SearchRequest_Serialize | SearchRequest_Deserialize;
 
+/**  What to search for, and which page of the matches. */
 export type SearchRequest_Deserialize = {
 	scope: SearchScope,
 	query: string,
@@ -1503,6 +1506,7 @@ export type SearchRequest_Deserialize = {
 	after?: string | null,
 };
 
+/**  What to search for, and which page of the matches. */
 export type SearchRequest_Serialize = {
 	scope: SearchScope,
 	query: string,
@@ -1557,7 +1561,9 @@ export type SearchResponse_Serialize = {
 };
 
 /**  Which mail a search reads. */
-export type SearchScope = { kind: "account"; accountId: number } | 
+export type SearchScope = 
+/**  One account's mail. */
+{ kind: "account"; accountId: number } | 
 /**  Every readable account, merged. */
 { kind: "allAccounts" };
 
