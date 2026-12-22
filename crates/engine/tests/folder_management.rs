@@ -10,8 +10,8 @@ use common::{
 };
 use hotkey_engine::provider::{MailProvider, ProviderError};
 use hotkey_engine::{
-    AccountId, Change, Command, Engine, Error, Folder, Mailbox, MailboxId, MessageTarget, Outcome,
-    PageRequest, SyncSettings,
+    AccountId, Change, Command, ConversationScope, Engine, Error, Folder, Mailbox, MailboxId,
+    MessageTarget, Outcome, PageRequest, SyncSettings,
 };
 
 const ACCOUNT: AccountId = AccountId(1);
@@ -168,8 +168,12 @@ async fn deleting_a_label_keeps_its_messages() -> TestResult {
     let message = engine.message(ACCOUNT, target.message_id).await?;
     assert!(!message.mailboxes.contains(&created));
     assert_eq!(message.state.folder, Folder::Inbox, "the message is kept");
+    let scope = ConversationScope::Mailbox {
+        account: ACCOUNT,
+        mailbox: Some(created),
+    };
     let page = engine
-        .mailbox_page(ACCOUNT, created, PageRequest::newest(1)?)
+        .conversation_page(scope, PageRequest::newest(1)?)
         .await;
     assert!(matches!(page, Err(Error::MailboxNotFound)));
     Ok(())
