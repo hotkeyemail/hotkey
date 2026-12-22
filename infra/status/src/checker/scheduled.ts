@@ -1,5 +1,6 @@
-import { PartialRunError, type RecordedChange, runChecks } from "./run-checks";
+import { PartialRunError, runChecks } from "./run-checks";
 import type { StatusStore } from "./store";
+import type { RecordedChange } from "./transition";
 import type { Clock, Monitor, Probe } from "./types";
 import type { ChangeNotifier } from "./webhook";
 
@@ -20,9 +21,7 @@ export async function handleScheduled(
   dependencies: ScheduledDependencies,
 ): Promise<void> {
   if (cron === PRUNE_CRON) {
-    const at = Math.floor(dependencies.now() / 1000);
-    await dependencies.store.prune(at);
-    await dependencies.store.markCompleted("prune", at);
+    await dependencies.store.prune(Math.floor(dependencies.now() / 1000));
     return;
   }
   let changes: RecordedChange[];

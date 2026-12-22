@@ -1,4 +1,4 @@
-import type { RecordedChange } from "./run-checks";
+import type { RecordedChange } from "./transition";
 
 export const WEBHOOK_ATTEMPTS = 3;
 export const WEBHOOK_TIMEOUT_MS = 5_000;

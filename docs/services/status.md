@@ -69,7 +69,10 @@ declared in the repo config, so publishing one needs a deploy. This is accepted 
 ## Storage and retention
 
 D1 holds raw results for 7 days, hourly rollups (up, degraded and down counts and p50 and p95
-latency) for 90 days, and incidents without expiry. A daily cron prunes. Webhook delivery failures
+latency) for 90 days, and incidents without expiry. A daily cron prunes. One status store records each
+check in order: result, rollup, incident, then monitor state. A failed incident write leaves the state
+unchanged, so the next check retries the transition. A run that could not record every monitor keeps
+and notifies what it recorded, but is not marked complete. Webhook delivery failures
 are logged in D1.
 
 ## Read path
@@ -114,7 +117,7 @@ uses Wrangler's local emulation of Workers and D1.
 ## Tests
 
 Tests are `bun test`, as in the rest of the repository. The checker, state machine and rollups
-take an injected probe, clock and store, so tests use fakes and an in-memory SQLite adapter, and
+run against an injected probe, clock, notifier and in-memory SQLite database, so tests
 never reach a live endpoint. Live checks are opt-in. The D1 adapter is checked in local Wrangler
 development.
 

@@ -1,6 +1,5 @@
-import { hourStart } from "./rollup";
 import type { StatusStore } from "./store";
-import { nextState, type StateChange } from "./transition";
+import type { RecordedChange } from "./transition";
 import type { Clock, Monitor, Probe } from "./types";
 
 export const PROBE_CONCURRENCY = 8;
@@ -11,11 +10,6 @@ export interface RunChecksOptions {
   store: StatusStore;
   now: Clock;
   location: string;
-}
-
-export interface RecordedChange extends StateChange {
-  monitorId: string;
-  incidentId: number | null;
 }
 
 export class PartialRunError extends AggregateError {
@@ -48,7 +42,7 @@ export async function runChecks(options: RunChecksOptions): Promise<RecordedChan
     throw new PartialRunError(failures, changes);
   }
   try {
-    await options.store.markCompleted("check", Math.floor(options.now() / 1000));
+    await options.store.completeCheck(Math.floor(options.now() / 1000));
   } catch (error) {
     throw new PartialRunError([error], changes);
   }
@@ -56,40 +50,14 @@ export async function runChecks(options: RunChecksOptions): Promise<RecordedChan
 }
 
 async function checkMonitor(
-  options: RunChecksOptions,
+  { probe, store, now, location }: RunChecksOptions,
   monitor: Monitor,
 ): Promise<RecordedChange | null> {
-  const { store, location } = options;
-  const result = await options.probe(monitor);
-  const checkedAt = Math.floor(options.now() / 1000);
-  await store.recordCheck({
+  const result = await probe(monitor);
+  return store.recordCheck({
     monitorId: monitor.id,
     location,
-    checkedAt,
-    outcome: result.outcome,
-    latencyMs: result.latencyMs,
+    checkedAt: Math.floor(now() / 1000),
+    result,
   });
-  await store.refreshRollup(monitor.id, location, hourStart(checkedAt));
-  const previous = await store.readState(monitor.id);
-  const transition = nextState(previous, result.outcome, checkedAt);
-  const incidentId = await applyIncidentChange(store, monitor.id, transition.change, checkedAt);
-  await store.writeState(monitor.id, transition.state);
-  return transition.change === null
-    ? null
-    : { ...transition.change, monitorId: monitor.id, incidentId };
-}
-
-async function applyIncidentChange(
-  store: StatusStore,
-  monitorId: string,
-  change: StateChange | null,
-  at: number,
-): Promise<number | null> {
-  if (change?.opensIncident) {
-    return store.openIncident(monitorId, at);
-  }
-  if (change?.closesIncident) {
-    return store.closeIncident(monitorId, at);
-  }
-  return null;
 }
