@@ -501,6 +501,28 @@ mod tests {
     }
 
     #[test]
+    fn a_model_is_verified_only_while_the_selection_holds() {
+        let dir = TestDirectory::new();
+        let store = open(&dir);
+        let model = Some("openai:http://127.0.0.1:1:m".to_owned());
+        assert_eq!(
+            store.set_ai_verified_model_if(model.clone(), |_| false),
+            Ok(false)
+        );
+        assert_eq!(store.ai_verified_model(), None);
+        assert!(!dir.path().join("state.json").exists());
+
+        assert_eq!(
+            store.set_ai_verified_model_if(model.clone(), |current| current.ai_enabled),
+            Ok(true)
+        );
+        assert_eq!(open(&dir).ai_verified_model(), model);
+
+        assert_eq!(store.set_ai_verified_model_if(None, |_| false), Ok(false));
+        assert_eq!(open(&dir).ai_verified_model(), model);
+    }
+
+    #[test]
     fn a_missing_file_starts_from_the_defaults_and_the_default_file_is_written_on_request() {
         let dir = TestDirectory::new();
         let store = open(&dir);
