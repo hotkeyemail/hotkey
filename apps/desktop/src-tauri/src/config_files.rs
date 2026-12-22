@@ -555,6 +555,33 @@ mod workflows {
     }
 
     #[tokio::test]
+    async fn denying_a_failed_key_leaves_another_verified_model_available()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mail = crate::test_mail::engine_with_mail(&[]).await?;
+        let store = local_store(
+            &mail.directory.join("config.toml"),
+            &mail.directory.join("state.json"),
+        );
+        let runtime = Runtime::default();
+        Configuration::check_model(&store, &runtime, passing)
+            .await
+            .expect("verify");
+        let verified = store.ai_verified_model().expect("verified key");
+        let configuration = Configuration(&store);
+        configuration
+            .install_without(&runtime, Some("another key"))
+            .await?;
+        configuration
+            .install_without(&runtime, Some(&verified))
+            .await?;
+        assert_eq!(
+            *runtime.models.lock().expect("model history"),
+            [true, true, false]
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn startup_restores_only_the_verified_local_model()
     -> Result<(), Box<dyn std::error::Error>> {
         let mail = crate::test_mail::engine_with_mail(&[]).await?;

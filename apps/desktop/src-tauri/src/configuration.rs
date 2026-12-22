@@ -27,14 +27,32 @@ impl Configuration<'_> {
 
     /// Returns the model allowed by the saved verification state.
     pub fn model(&self) -> intelligence::Selection {
-        intelligence::gated(&self.0.current(), self.0.ai_verified_model().as_deref())
+        self.model_without(None)
+    }
+
+    fn model_without(&self, denied: Option<&str>) -> intelligence::Selection {
+        let verified = self.0.ai_verified_model();
+        intelligence::gated(
+            &self.0.current(),
+            verified.as_deref().filter(|key| Some(*key) != denied),
+        )
     }
 
     /// Installs the selected model or clears it, propagating cache cleanup failures.
     pub async fn apply_model(&self, engine: &impl Target) -> Result<(), Error> {
+        self.install_without(engine, None).await
+    }
+
+    pub(crate) async fn install_without(
+        &self,
+        engine: &impl Target,
+        denied: Option<&str>,
+    ) -> Result<(), Error> {
         static INSTALLS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
         let _install = INSTALLS.lock().await;
-        engine.install(self.model().intelligence).await
+        engine
+            .install(self.model_without(denied).intelligence)
+            .await
     }
 
     pub(crate) async fn check_model<F: Future<Output = hotkey_engine::ModelCheck>>(
@@ -58,10 +76,11 @@ impl Configuration<'_> {
         };
         let result = check(model).await;
         let preferences = Arc::clone(store);
+        let written = key.clone();
         let write = tauri::async_runtime::spawn_blocking(move || {
             preferences
-                .set_ai_verified_model_if(result.accepted().then(|| key.clone()), |current| {
-                    intelligence::local_key(current).as_ref() == Some(&key)
+                .set_ai_verified_model_if(result.accepted().then(|| written.clone()), |current| {
+                    intelligence::local_key(current).as_ref() == Some(&written)
                 })
         })
         .await
@@ -70,8 +89,8 @@ impl Configuration<'_> {
         let current = match write {
             Ok(current) => current,
             Err(error) => {
-                engine
-                    .install(intelligence::gated(&store.current(), None).intelligence)
+                Configuration(store)
+                    .install_without(engine, Some(&key))
                     .await
                     .map_err(|_| PreferencesError::Unavailable)?;
                 return Err(error);
