@@ -25,7 +25,7 @@ tauri = { version = "=2.12.6", features = ["macos-private-api"] }
 # Approved native integrations (docs/dependency-records.md).
 tauri-plugin-notification = "=2.8.1"
 tauri-plugin-autostart = "=2.7.0"
-serde_json = "=1.0.154"
+serde_json = "=1.0.157"
 serde = { version = "=1.0.229", features = ["derive"] }
 specta = { version = "=2.0.0-rc.28", features = ["derive", "function"] }
 specta-typescript = "=0.0.15"
