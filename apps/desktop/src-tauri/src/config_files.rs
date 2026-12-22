@@ -406,9 +406,9 @@ mod workflows {
             ..other_model.clone()
         };
         for (next, status) in [
-            (other_model, AiStatus::NotChecked),
+            (other_model.clone(), AiStatus::NotChecked),
             (other_endpoint, AiStatus::NotChecked),
-            (original, AiStatus::Ready),
+            (original.clone(), AiStatus::Ready),
         ] {
             let stale = Configuration::check_model(&store, &runtime, |model| async {
                 preference_storage::save(next, store.current(), &store, &runtime)
@@ -426,6 +426,28 @@ mod workflows {
                 Some(&(status == AiStatus::Ready))
             );
         }
+        preference_storage::save(other_model, store.current(), &store, &runtime)
+            .await
+            .expect("select an unverified model");
+        let stale = Configuration::check_model(&store, &runtime, |_| async {
+            preference_storage::save(original, store.current(), &store, &runtime)
+                .await
+                .expect("switch back to the verified model");
+            hotkey_engine::ModelCheck {
+                passed: 8,
+                total: 10,
+                safe: false,
+            }
+        })
+        .await
+        .expect("stale failing check");
+        assert_eq!((stale.passed, stale.total, stale.accepted), (8, 10, false));
+        let reopened = PreferencesStore::open(path, state);
+        assert_eq!(Configuration(&reopened).model().status, AiStatus::Ready);
+        assert_eq!(
+            runtime.models.lock().expect("model history").last(),
+            Some(&true)
+        );
         Ok(())
     }
 
