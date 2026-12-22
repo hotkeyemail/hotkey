@@ -83,7 +83,7 @@ export function createOverlays<Page extends { kind: string }>(): Overlays<Page> 
         return;
       }
       const [first, ...rest] = current.pages;
-      show({ kind: "palette", pages: [first, ...rest, page] });
+      replace({ kind: "palette", pages: [first, ...rest, page] });
     },
     back: () => {
       if (current?.kind !== "palette" || current.pages.length === 1) {

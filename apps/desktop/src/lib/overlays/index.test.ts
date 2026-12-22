@@ -94,6 +94,21 @@ test("nothing but its own finish closes an overlay while a change runs", async (
   expect(overlays.snapshot()).toBeNull();
 });
 
+test("no page covers a running change, and pages open again once it settles", async () => {
+  const overlays = createOverlays<TestPage>();
+  const change = Promise.withResolvers<void>();
+  overlays.addPage(name);
+  const held = overlays.holdOpen(() => change.promise);
+
+  overlays.addPage(choose);
+  expect(overlays.snapshot()).toEqual({ kind: "palette", pages: [name] });
+
+  change.resolve();
+  await held;
+  overlays.addPage(choose);
+  expect(overlays.snapshot()).toEqual({ kind: "palette", pages: [name, choose] });
+});
+
 test("closing works again after a change fails", async () => {
   const overlays = createOverlays<TestPage>();
   overlays.addPage(choose);
