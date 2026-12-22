@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useUiPreferences } from "../../preferences/hooks/use-ui-preferences";
+import { useOpenDialog } from "../../dialogs/hooks/use-open-dialog";
 import { useShortcuts } from "../../shortcuts/hooks/use-shortcuts";
 import {
   choiceForPalette,
@@ -13,7 +13,7 @@ import {
 /** Offers the palette what suits the chosen conversation, until the screen goes away. */
 export function useConversationSuggestions(screen: SuggestionScreen, canRemind: boolean): void {
   const { suggestionStore } = useShortcuts();
-  const paletteOpen = useUiPreferences().overlay === "commands";
+  const paletteOpen = useOpenDialog() === "palette";
   const [previous, setPrevious] = useState(nothingChosen);
   const choice = choiceForPalette(previous, { targets: screen.targets, canRemind }, paletteOpen);
   if (choice !== previous) {

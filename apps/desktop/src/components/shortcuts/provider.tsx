@@ -7,6 +7,7 @@ import {
   describeError,
   describeTransportError,
 } from "../../lib/error";
+import type { OverlayDialog } from "../../lib/overlays";
 import {
   type ActionId,
   actionCatalog,
@@ -28,7 +29,8 @@ import { useAccounts } from "../accounts/hooks/use-accounts";
 import { useViewedAccount } from "../accounts/hooks/use-viewed-account";
 import { useComposerControls } from "../composer/hooks/use-composer-controls";
 import { useComposerPlacement } from "../composer/hooks/use-composer-placement";
-import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
+import { useOpenDialog } from "../dialogs/hooks/use-open-dialog";
+import { useOverlays } from "../dialogs/hooks/use-overlays";
 import { useDebugBuild } from "../shell/hooks/use-debug-build";
 import { ShortcutContext } from "./context";
 import { type CommandFacts, createCommandRuntime } from "./helpers/command-runtime";
@@ -41,7 +43,8 @@ const NOTICE_TOAST_ID = "shortcut-notice";
 const PENDING_TOAST_ID = "shortcut-pending";
 
 export function ShortcutsProvider({ children }: { children: ReactNode }) {
-  const ui = useUiPreferences();
+  const overlays = useOverlays();
+  const openDialog = useOpenDialog();
   const composer = useComposerControls();
   const storedShortcuts = useQuery(shortcutConfigQuery);
   const search = appRoute.useSearch();
@@ -119,7 +122,7 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
     if (!result) {
       return;
     }
-    ui.setOverlay(null);
+    overlays.close();
     void result.then(setNotice).catch(() => setNotice("That could not be completed."));
   };
   const execute = (id: ActionId) => {
@@ -137,7 +140,7 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
     }
     setNotice("");
     if (id === "checkForUpdates") {
-      ui.setOverlay(null);
+      overlays.close();
       void commands
         .checkForUpdates()
         .then(() =>
@@ -161,7 +164,7 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
             setNotice(describeDeveloperError(result.error));
             return;
           }
-          ui.setOverlay(null);
+          overlays.close();
         })
         .catch(() => setNotice(describeTransportError()))
         .finally(() => {
@@ -170,8 +173,8 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
       return;
     }
     const entry = actionCatalog.find((command) => command.id === id);
-    if (ui.overlay === "commands" && !entry?.opensPalettePage) {
-      ui.setOverlay(null);
+    if (openDialog === "palette" && !entry?.opensPalettePage) {
+      overlays.close();
     }
     switch (id) {
       case "exitSettings":
@@ -181,20 +184,20 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
         });
         break;
       case "commands":
-        ui.setOverlay("commands");
+        overlays.open({ kind: "palette", pages: ["commands"] });
         break;
       case "compose":
         composer.startNewMessage();
         break;
       case "settings":
-        ui.setOverlay(null);
+        overlays.close();
         void navigate({
           to: "/settings",
           search: { account: accountId ?? undefined, mailbox: search.mailbox },
         });
         break;
       case "shortcuts":
-        ui.setOverlay("shortcuts");
+        overlays.open({ kind: "shortcutHelp" });
         break;
       case "inbox":
       case "goStarred":
@@ -214,7 +217,7 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
       case "showAccount7":
       case "showAccount8":
       case "showAccount9":
-        ui.setOverlay(null);
+        overlays.close();
         void navigation.run(id).then((failure) => {
           if (failure) {
             setNotice(failure);
@@ -228,14 +231,14 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
   const current = useRef({
     config,
     execute,
-    overlay: ui.overlay,
+    openDialog,
     pathname: location.pathname,
     composing,
   });
   current.current = {
     config,
     execute,
-    overlay: ui.overlay,
+    openDialog,
     pathname: location.pathname,
     composing,
   };
@@ -272,7 +275,7 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
       );
       const context = keyboardContext(
         target,
-        current.current.overlay,
+        current.current.openDialog,
         current.current.pathname,
         current.current.composing,
       );
@@ -328,7 +331,7 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     cancelSequence.current();
     setNotice("");
-  }, [location.pathname, ui.overlay, config, accountId]);
+  }, [location.pathname, openDialog, config, accountId]);
   const save = async (next: Config, baseline: Config, removals: ShortcutOverrideRemoval[] = []) => {
     if (saving.current) {
       return null;
@@ -391,11 +394,11 @@ function showPendingSequence(pending: string[]): void {
 
 function keyboardContext(
   target: HTMLElement | null,
-  overlay: "commands" | "shortcuts" | "connect" | null,
+  openDialog: OverlayDialog | null,
   pathname: string,
   composing: boolean,
 ): Context {
-  if (overlay || target?.closest("dialog[open]")) {
+  if (openDialog || target?.closest("dialog[open]")) {
     return "modal";
   }
   if (pathname === "/drafts" && target?.closest(".inbox-list")) {

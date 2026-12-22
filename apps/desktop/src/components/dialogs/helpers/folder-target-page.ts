@@ -1,5 +1,5 @@
 import type { FolderAction } from "../../../lib/shortcuts";
-import type { FolderDestination, FolderPalettePage } from "../../preferences/context";
+import type { FolderDestination, FolderPalettePage } from "../palette-page";
 
 export const folderActionTitles: Record<FolderAction, string> = {
   createSubfolder: "New subfolder",

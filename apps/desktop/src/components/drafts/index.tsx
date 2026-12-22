@@ -14,8 +14,8 @@ import { useComposerControls } from "../composer/hooks/use-composer-controls";
 import { useComposerState } from "../composer/hooks/use-composer-state";
 import { useSendDraft } from "../composer/hooks/use-send-draft";
 import { ComposerPanel } from "../composer/panel";
+import { useOverlays } from "../dialogs/hooks/use-overlays";
 import { messageTime } from "../inbox/presentation";
-import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
 import { useDiscardDraft } from "./hooks/use-discard-draft";
 import { useDraftListNavigation } from "./hooks/use-draft-list-navigation";
@@ -24,13 +24,13 @@ const Route = getRouteApi("/_app/drafts");
 
 export function DraftsRoute() {
   const loaded = Route.useLoaderData();
-  const { setOverlay } = useUiPreferences();
+  const overlays = useOverlays();
   if (loaded === null) {
     return (
       <main className="empty-state">
         <h1>No account connected</h1>
         <p>Connect Gmail to write and keep drafts.</p>
-        <Button onClick={() => setOverlay("connect")}>Connect Gmail</Button>
+        <Button onClick={() => overlays.open({ kind: "connectAccount" })}>Connect Gmail</Button>
       </main>
     );
   }

@@ -35,7 +35,8 @@ import type {
 import { isMergedList } from "../../lib/viewed-list";
 import { useAccountStatus } from "../accounts/hooks/use-account-status";
 import { folderTargetPage } from "../dialogs/helpers/folder-target-page";
-import type { FolderDestination } from "../preferences/context";
+import { useOverlays } from "../dialogs/hooks/use-overlays";
+import type { FolderDestination } from "../dialogs/palette-page";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 import { useShortcutActions } from "../shortcuts/hooks/use-shortcut-actions";
 import { UnreadCount } from "./unread-count";
@@ -60,7 +61,8 @@ export function SidebarFolders({ accounts, scope, view }: SidebarFoldersProps) {
   const mailboxes = useQueries({ queries: listed.map((account) => mailboxesQuery(account.id)) });
   const counts = useQueries({ queries: listed.map((account) => unreadCountsQuery(account.id)) });
   const status = useAccountStatus();
-  const { stored, openPalettePage } = useUiPreferences();
+  const { stored } = useUiPreferences();
+  const overlays = useOverlays();
   const expanded = stored.values.expandedFolders ?? [];
   const trees = mailboxes.map((query) => folderTree(query.data ?? []));
   const showAccount = scope.kind === "all" && accounts.length > 1;
@@ -115,20 +117,18 @@ export function SidebarFolders({ accounts, scope, view }: SidebarFoldersProps) {
     if (!account) {
       return;
     }
-    openPalettePage(
+    overlays.addPage(
       manageable.length === 1
         ? { kind: "folderName", account, parent: null }
         : { kind: "folderAccount", accounts: manageable, preferredAccountId: view.accountId },
-      true,
     );
   }
 
   function folderAction(action: FolderAction, destination?: FolderDestination) {
-    openPalettePage(
+    overlays.addPage(
       destination
         ? folderTargetPage(action, destination)
         : { kind: "folderTarget", action, destinations },
-      true,
     );
   }
 

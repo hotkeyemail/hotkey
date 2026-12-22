@@ -6,10 +6,10 @@ import { type FolderChoice, MOVE_SELECTION_CHANGED } from "../../lib/folder-acti
 import { pickerFolders } from "../../lib/folders";
 import { searchBy } from "../../lib/fuzzy";
 import { mailboxesQuery } from "../../lib/mailboxes";
-import type { FolderPalettePage } from "../preferences/context";
-import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 import { FolderNameStep, type FolderTask } from "./folder-name-step";
+import { useOverlays } from "./hooks/use-overlays";
 import { PaletteCommand } from "./palette-command";
+import type { FolderPalettePage } from "./palette-page";
 
 type MoveFolderStepsProps = {
   page: Extract<FolderPalettePage, { kind: "folderMove" | "folderCreateAndMove" }>;
@@ -18,7 +18,7 @@ type MoveFolderStepsProps = {
 };
 
 export function MoveFolderSteps({ page, finish, runTask }: MoveFolderStepsProps) {
-  const { openPalettePage } = useUiPreferences();
+  const overlays = useOverlays();
   const { accountId, isCurrent, onMove, onCreate } = page.request;
   const mailboxes = useQuery(mailboxesQuery(accountId));
   const [query, setQuery] = useState("");
@@ -156,14 +156,11 @@ export function MoveFolderSteps({ page, finish, runTask }: MoveFolderStepsProps)
         value="create-and-move"
         disabled={pending}
         onSelect={() =>
-          openPalettePage(
-            {
-              kind: "folderCreateAndMove",
-              request: page.request,
-              onCreated: setCreated,
-            },
-            true,
-          )
+          overlays.addPage({
+            kind: "folderCreateAndMove",
+            request: page.request,
+            onCreated: setCreated,
+          })
         }
       >
         <FolderAddIcon />

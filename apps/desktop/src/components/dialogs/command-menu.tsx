@@ -39,10 +39,10 @@ import {
 import { useNavigate } from "@tanstack/react-router";
 import { type ComponentType, useState, useSyncExternalStore } from "react";
 import { type ActionId, settleModelRows } from "../../lib/shortcuts";
-import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
 import { folderLook, iconStyle } from "../sidebar/folder-icons";
 import { useFolderResults } from "./hooks/use-folder-results";
+import { useOverlays } from "./hooks/use-overlays";
 import { PaletteCommand } from "./palette-command";
 
 const suggestionIcons = {
@@ -132,7 +132,7 @@ export function CommandMenu() {
   const [query, setQuery] = useState("");
   const folders = useFolderResults(query);
   const navigate = useNavigate();
-  const { setOverlay } = useUiPreferences();
+  const overlays = useOverlays();
   const live = useSyncExternalStore(
     shortcuts.suggestionStore.subscribe,
     shortcuts.suggestionStore.snapshot,
@@ -227,7 +227,7 @@ export function CommandMenu() {
                 key={folder.key}
                 value={`folder:${folder.key}`}
                 onSelect={() => {
-                  setOverlay(null);
+                  overlays.close();
                   void navigate({
                     to: "/",
                     search: { account: folder.accountId, ...folder.target },

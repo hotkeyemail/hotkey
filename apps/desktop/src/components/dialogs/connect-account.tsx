@@ -8,10 +8,10 @@ import { accountsQuery, cancelConnectAccount } from "../../lib/mail";
 import { useAccounts } from "../accounts/hooks/use-accounts";
 import { useConnectAccount } from "../accounts/hooks/use-connect-account";
 import { AccountIdentityDialog } from "../accounts/identity-dialog";
-import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
+import { useOverlays } from "./hooks/use-overlays";
 
 export function ConnectAccount() {
-  const { setOverlay } = useUiPreferences();
+  const overlays = useOverlays();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const connect = useConnectAccount();
@@ -32,7 +32,7 @@ export function ConnectAccount() {
   }
 
   function finish(accountId: number) {
-    setOverlay(null);
+    overlays.close();
     void navigate({ to: "/", search: { account: accountId } });
   }
 
@@ -40,7 +40,7 @@ export function ConnectAccount() {
     if (connect.isPending) {
       void cancelConnectAccount();
     }
-    setOverlay(null);
+    overlays.close();
   }
 
   const named = accounts.find((account) => account.id === naming);

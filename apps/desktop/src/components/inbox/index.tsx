@@ -45,6 +45,7 @@ import { useComposerPlacement } from "../composer/hooks/use-composer-placement";
 import { useComposerState } from "../composer/hooks/use-composer-state";
 import { ComposerPanel } from "../composer/panel";
 import { useCreateFolder } from "../dialogs/hooks/use-create-folder";
+import { useOverlays } from "../dialogs/hooks/use-overlays";
 import type { ListMove } from "../list-navigation/helpers/row-after-move";
 import {
   type ListPosition,
@@ -91,13 +92,13 @@ const noMailboxes: Mailbox_Serialize[] = [];
 export function InboxRoute() {
   const page = Route.useLoaderData();
   const alert = useLocation({ select: (location) => location.state.inboxAlert });
-  const { setOverlay } = useUiPreferences();
+  const overlays = useOverlays();
   if (page === null) {
     return (
       <main className="empty-state">
         <h1>No account connected</h1>
         <p>Connect Gmail to download and read your mail.</p>
-        <Button onClick={() => setOverlay("connect")}>Connect Gmail</Button>
+        <Button onClick={() => overlays.open({ kind: "connectAccount" })}>Connect Gmail</Button>
       </main>
     );
   }
@@ -148,7 +149,8 @@ const handledAlertRequests = new Set<string>();
 const LOAD_AHEAD_ROWS = 10;
 
 function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
-  const ui = useUiPreferences();
+  const { stored } = useUiPreferences();
+  const overlays = useOverlays();
   const queryClient = useQueryClient();
   const composer = useComposerControls();
   const { accounts } = useAccounts();
@@ -159,7 +161,7 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
   const title = searching ? "Search" : listTitle(list, mailboxes);
   const accountScope = resolveScope(
     accounts.map((item) => item.id),
-    ui.stored.values.lastViewedAccountId,
+    stored.values.lastViewedAccountId,
   );
   const conversationList = useConversationList(list, unreadOnly, !searching);
   const search = useSearchResults(searchScope(merged, accountId), searchText, unreadOnly);
@@ -593,7 +595,7 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
       "remind",
       {
         run: () =>
-          ui.openPalettePage({
+          overlays.addPage({
             kind: "remind",
             onRemind: remindSelected,
             onClear: subject && dueFor?.(subject) ? clearSelectedReminder : undefined,

@@ -6,8 +6,8 @@ import { draftReply } from "../../lib/outgoing";
 import { sendHandoff } from "../../lib/send-handoff";
 import { observeUpdateRestart } from "../../lib/updater";
 import { useViewedAccount } from "../accounts/hooks/use-viewed-account";
+import { useOverlays } from "../dialogs/hooks/use-overlays";
 import { useDiscardDraft } from "../drafts/hooks/use-discard-draft";
-import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 import { type ComposerState, ControlsContext, NOTHING_OPEN, StateContext } from "./context";
 import { viewSignature } from "./helpers/placement";
 import { useSendDraft } from "./hooks/use-send-draft";
@@ -21,7 +21,7 @@ declare module "@tanstack/history" {
 }
 
 export function ComposerProvider({ children }: { children: ReactNode }) {
-  const ui = useUiPreferences();
+  const overlays = useOverlays();
   const queryClient = useQueryClient();
   const sendStoredDraft = useSendDraft();
   const takeBackMessage = useTakeBack();
@@ -37,7 +37,6 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
     navigate,
     router,
     viewedAccountId,
-    setOverlay: ui.setOverlay,
     send: sendStoredDraft.mutateAsync,
     takeBack: takeBackMessage.mutateAsync,
     discard: discardStoredDraft.mutateAsync,
@@ -46,7 +45,7 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
   latest.current = adapters;
   const [controls] = useState(() => {
     function showInDrafts(accountId: number, keepsReturn = false) {
-      latest.current.setOverlay(null);
+      overlays.close();
       const { pathname, state } = latest.current.location;
       const within = pathname === "/drafts";
       const returnsOnClose = within ? keepsReturn && state.returnsOnClose === true : true;
@@ -72,8 +71,8 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
       getDraft,
       draftReply,
       account: () => latest.current.viewedAccountId,
-      connect: () => latest.current.setOverlay("connect"),
-      showReply: () => latest.current.setOverlay(null),
+      connect: () => overlays.open({ kind: "connectAccount" }),
+      showReply: () => overlays.close(),
       replyView: () => {
         const { location } = latest.current;
         return location.pathname === "/" ? viewSignature(location) : null;

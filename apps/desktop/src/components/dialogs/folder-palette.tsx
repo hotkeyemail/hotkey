@@ -5,16 +5,16 @@ import { describeError } from "../../lib/error";
 import { deletionOrder, renamedFolders } from "../../lib/folder-actions";
 import { searchBy } from "../../lib/fuzzy";
 import { useAccounts } from "../accounts/hooks/use-accounts";
-import type { FolderPalettePage } from "../preferences/context";
-import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 import { AccountMark } from "../shell/account-mark";
 import { FolderNameStep, type FolderTask } from "./folder-name-step";
 import { folderActionTitles, folderTargetPage } from "./helpers/folder-target-page";
 import { useCreateFolder } from "./hooks/use-create-folder";
 import { useDeleteFolderTree } from "./hooks/use-delete-folder-tree";
+import { useOverlays } from "./hooks/use-overlays";
 import { useRenameFolderTree } from "./hooks/use-rename-folder-tree";
 import { MoveFolderSteps } from "./move-folder-steps";
 import { PaletteCommand } from "./palette-command";
+import type { FolderPalettePage } from "./palette-page";
 
 type FolderPaletteProps = {
   page: FolderPalettePage;
@@ -22,17 +22,17 @@ type FolderPaletteProps = {
 };
 
 export function FolderPalette({ page, runTask }: FolderPaletteProps) {
-  const { openPalettePage, backPalettePage, closePalettePage } = useUiPreferences();
-  const finish = () => closePalettePage(page);
+  const overlays = useOverlays();
+  const finish = () => overlays.finish(page);
   switch (page.kind) {
     case "folderAccount":
     case "folderTarget":
-      return <FolderChoices page={page} open={(next) => openPalettePage(next, true)} />;
+      return <FolderChoices page={page} open={overlays.addPage} />;
     case "folderName":
     case "folderRename":
       return <NameFolder page={page} finish={finish} runTask={runTask} />;
     case "folderDelete":
-      return <DeleteFolder page={page} back={backPalettePage} finish={finish} runTask={runTask} />;
+      return <DeleteFolder page={page} back={overlays.back} finish={finish} runTask={runTask} />;
     case "folderMove":
     case "folderCreateAndMove":
       return <MoveFolderSteps page={page} finish={finish} runTask={runTask} />;

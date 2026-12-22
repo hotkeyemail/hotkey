@@ -10,7 +10,7 @@ import { createAndMoveFolder, type FolderChoice } from "../../lib/folder-actions
 import { type ReaderTarget, readerTarget } from "../../lib/reader-swap";
 import type { Message, ReplyMode } from "../../lib/tauri/generated/bindings";
 import type { ReplyTarget } from "../composer/context";
-import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
+import { useOverlays } from "../dialogs/hooks/use-overlays";
 import { useShortcutActions } from "../shortcuts/hooks/use-shortcut-actions";
 import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
 import { useReaderLayers } from "./hooks/use-reader-layers";
@@ -52,7 +52,7 @@ export function MessageReader({
   stepping,
 }: ReaderProps) {
   const shortcuts = useShortcuts();
-  const { openPalettePage } = useUiPreferences();
+  const overlays = useOverlays();
   const threadId = pinnedReply?.threadId ?? message?.threadId;
   const subject = pinnedReply?.subject ?? message?.subject;
   const readerAccountId = pinnedReply?.accountId ?? accountId;
@@ -81,18 +81,15 @@ export function MessageReader({
       return;
     }
     const isCurrent = () => moveSelection.current === origin;
-    openPalettePage(
-      {
-        kind: "folderMove",
-        request: {
-          accountId,
-          isCurrent,
-          onCreate: (name) => createAndMoveFolder(name, createFolder, moveToFolder, isCurrent),
-          onMove: moveToFolder,
-        },
+    overlays.addPage({
+      kind: "folderMove",
+      request: {
+        accountId,
+        isCurrent,
+        onCreate: (name) => createAndMoveFolder(name, createFolder, moveToFolder, isCurrent),
+        onMove: moveToFolder,
       },
-      true,
-    );
+    });
   }
 
   useShortcutActions([
