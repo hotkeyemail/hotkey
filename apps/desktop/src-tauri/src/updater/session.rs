@@ -1,6 +1,6 @@
 //! Testable offer/download lifecycle; the production adapter alone performs crypto.
 use super::{MAX_DOWNLOAD, UpdateSnapshot, plain_version};
-use crate::update_restart::RestartSafety;
+use crate::update_restart::{RestartAttempt, RestartSafety};
 use crate::update_schedule::Schedule;
 use std::time::SystemTime;
 use std::{future::Future, time::Duration};
@@ -42,6 +42,12 @@ pub(super) enum Request {
 pub(super) enum InstallError {
     Failed,
     RecoveryRequired { previous_app: String },
+}
+
+enum Abort {
+    Blocked,
+    Unconfirmed,
+    Install(InstallError),
 }
 
 pub(super) struct Session<S: Source> {
@@ -104,26 +110,38 @@ impl<S: Source> Session<S> {
             return;
         };
         self.state.send_replace(UpdateSnapshot::PreparingRestart);
-        if !prepare.await {
-            self.state.send_replace(UpdateSnapshot::RestartBlocked);
-            return;
-        }
-        let Some((offer, bytes)) = self.confirmed_package().await else {
-            self.completed(now(), false);
-            return;
-        };
-        match install(offer, bytes).await {
-            Ok(()) => {
-                attempt.commit();
-                request_restart();
+        match self.install_confirmed(attempt, prepare, install).await {
+            Ok(()) => request_restart(),
+            Err(Abort::Blocked) => {
+                self.state.send_replace(UpdateSnapshot::RestartBlocked);
             }
-            Err(InstallError::RecoveryRequired { previous_app }) => {
+            Err(Abort::Unconfirmed | Abort::Install(InstallError::Failed)) => {
+                self.completed(now(), false);
+            }
+            Err(Abort::Install(InstallError::RecoveryRequired { previous_app })) => {
                 self.disabled = true;
                 self.state
                     .send_replace(UpdateSnapshot::InstallRecoveryRequired { previous_app });
             }
-            Err(InstallError::Failed) => self.completed(now(), false),
         }
+    }
+
+    async fn install_confirmed<F>(
+        &mut self,
+        attempt: RestartAttempt<'_>,
+        prepare: impl Future<Output = bool>,
+        install: impl FnOnce(S::Offer, Vec<u8>) -> F,
+    ) -> Result<(), Abort>
+    where
+        F: Future<Output = Result<(), InstallError>>,
+    {
+        if !prepare.await {
+            return Err(Abort::Blocked);
+        }
+        let (offer, bytes) = self.confirmed_package().await.ok_or(Abort::Unconfirmed)?;
+        install(offer, bytes).await.map_err(Abort::Install)?;
+        attempt.commit();
+        Ok(())
     }
 
     async fn confirmed_package(&mut self) -> Option<(S::Offer, Vec<u8>)> {
@@ -261,10 +279,12 @@ impl Offer for tauri_plugin_updater::Update {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::pin::Pin;
     use std::sync::{
-        Arc, Mutex,
+        Arc, Mutex, OnceLock,
         atomic::{AtomicU32, Ordering},
     };
+    use std::task::{Context, Wake, Waker};
     const AUTO: Request = Request::Check {
         automatic_download: true,
     };
@@ -328,6 +348,71 @@ mod tests {
         assert!(session.refresh(AUTO, SystemTime::now).await);
         assert!(matches!(*state.borrow(), UpdateSnapshot::Ready { .. }));
         (session, state)
+    }
+
+    #[derive(Default)]
+    struct PublicationProbe {
+        safety: RestartSafety,
+        sends_open: OnceLock<bool>,
+    }
+    impl Wake for PublicationProbe {
+        fn wake(self: Arc<Self>) {
+            let _ = self.sends_open.set(self.safety.begin_send().is_some());
+        }
+    }
+
+    fn probe_next_publication(
+        probe: &Arc<PublicationProbe>,
+        mut state: watch::Receiver<UpdateSnapshot>,
+    ) -> Pin<Box<dyn Future<Output = ()>>> {
+        state.borrow_and_update();
+        let mut published = Box::pin(async move {
+            let _ = state.changed().await;
+        });
+        let waker = Waker::from(Arc::clone(probe));
+        assert!(
+            published
+                .as_mut()
+                .poll(&mut Context::from_waker(&waker))
+                .is_pending()
+        );
+        published
+    }
+
+    #[tokio::test]
+    async fn every_failure_is_published_after_sends_reopen() {
+        for (prepared, offered, installed) in [
+            (false, true, Ok(())),
+            (true, false, Ok(())),
+            (true, true, Err(InstallError::Failed)),
+            (
+                true,
+                true,
+                Err(InstallError::RecoveryRequired {
+                    previous_app: "/previous.app".into(),
+                }),
+            ),
+        ] {
+            let (mut session, state) = ready_session().await;
+            if !offered {
+                *session.source.0.lock().expect("fake") = Ok(None);
+            }
+            let probe = Arc::new(PublicationProbe::default());
+            let mut published = None;
+            session
+                .restart(
+                    &probe.safety,
+                    || SystemTime::UNIX_EPOCH,
+                    async {
+                        published = Some(probe_next_publication(&probe, state.clone()));
+                        prepared
+                    },
+                    |_, _| async { installed },
+                    || panic!("restart"),
+                )
+                .await;
+            assert_eq!(probe.sends_open.get(), Some(&true), "{:?}", *state.borrow());
+        }
     }
 
     #[tokio::test]
