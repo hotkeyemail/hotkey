@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createTestDatabase } from "../checker/sqlite-database.test-support";
+import { createStore } from "../checker/store";
 import type { Monitor } from "../checker/types";
 import { readIncident, readSnapshot } from "./read-rows";
 
@@ -23,7 +24,7 @@ describe("readSnapshot", () => {
     await database.run("INSERT INTO monitor_state VALUES ('site', 'degraded', 1, 0, 1, 1)", []);
     await database.run("INSERT INTO incidents (monitor_id, opened_at) VALUES ('site', 5)", []);
     await database.run("INSERT INTO cron_runs VALUES ('check', ?)", [NOW - 10]);
-    const snapshot = await readSnapshot(database, monitors, empty, NOW);
+    const snapshot = await readSnapshot(createStore(database), monitors, empty, NOW);
     expect(snapshot.monitors[0]?.health).toBe("degraded");
     expect(snapshot.monitors[0]?.days.at(-1)).toMatchObject({ up: 60, down: 2 });
     expect(snapshot.monitors[0]?.latency[0]).toEqual({ window: "24h", p50Ms: 200, p95Ms: 250 });
@@ -40,14 +41,22 @@ describe("readSnapshot", () => {
         [100 + index, 110 + index],
       );
     }
-    const snapshot = await readSnapshot(database, monitors, empty, NOW);
+    const snapshot = await readSnapshot(createStore(database), monitors, empty, NOW);
     expect(snapshot.incidents.some((incident) => incident.closedAt === null)).toBe(true);
     expect(snapshot.incidents).toHaveLength(21);
+    expect(snapshot.incidents.some(({ id }) => id === 2)).toBe(false);
+    const detail = await readIncident(createStore(database), monitors, empty, 2, NOW);
+    expect(detail?.incident.id).toBe(2);
   });
 
   test("an empty database yields an unknown, stale snapshot", async () => {
-    const snapshot = await readSnapshot(createTestDatabase(), monitors, empty, NOW);
-    expect(snapshot).toMatchObject({ overall: "unknown", stale: true, incidents: [] });
+    const snapshot = await readSnapshot(createStore(createTestDatabase()), monitors, empty, NOW);
+    expect(snapshot).toMatchObject({
+      overall: "unknown",
+      lastCheckAt: null,
+      stale: true,
+      incidents: [],
+    });
   });
 });
 
@@ -70,13 +79,15 @@ describe("readIncident", () => {
       ],
       maintenance: [],
     };
-    const detail = await readIncident(database, monitors, declarations, 1, NOW);
+    const detail = await readIncident(createStore(database), monitors, declarations, 1, NOW);
     expect(detail?.incident).toMatchObject({ id: 1, monitorName: "Site" });
     expect(detail?.generatedAt).toBe(new Date(NOW * 1000).toISOString());
     expect(detail?.reports.map((report) => report.id)).toEqual(["r"]);
   });
 
   test("an unknown id is not found", async () => {
-    expect(await readIncident(createTestDatabase(), monitors, empty, 99, NOW)).toBeNull();
+    expect(
+      await readIncident(createStore(createTestDatabase()), monitors, empty, 99, NOW),
+    ).toBeNull();
   });
 });

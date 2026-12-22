@@ -69,9 +69,10 @@ function harness(monitors: readonly Monitor[], probe: Probe, notifier?: ChangeNo
     advance(by: number) {
       seconds += by;
     },
-    check: () => handleScheduled(CHECK_CRON, dependencies),
+    check: (location = "test") => handleScheduled(CHECK_CRON, { ...dependencies, location }),
     prune: () => handleScheduled(PRUNE_CRON, dependencies),
-    snapshot: () => readSnapshot(migrated, monitors, { reports: [], maintenance: [] }, seconds),
+    snapshot: () =>
+      readSnapshot(dependencies.store, monitors, { reports: [], maintenance: [] }, seconds),
   };
 }
 
@@ -88,7 +89,7 @@ describe("the check schedule", () => {
     const status = harness([site], scripted({}));
     await status.check();
     status.advance(60);
-    await status.check();
+    await status.check("second");
     const snapshot = await status.snapshot();
     expect(snapshot).toMatchObject({
       overall: "operational",

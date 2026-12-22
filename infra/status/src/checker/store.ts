@@ -22,7 +22,52 @@ export interface RecordedCheck {
   result: ProbeResult;
 }
 
-interface StateRow {
+export interface RollupRow {
+  monitorId: string;
+  bucketStart: number;
+  up: number;
+  degraded: number;
+  down: number;
+  p50Ms: number | null;
+  p95Ms: number | null;
+}
+
+export interface StateRow {
+  monitorId: string;
+  state: Outcome;
+}
+
+export interface IncidentRow {
+  id: number;
+  monitorId: string;
+  openedAt: number;
+  closedAt: number | null;
+}
+
+export interface StatusHistory {
+  rollups: readonly RollupRow[];
+  states: readonly StateRow[];
+  incidents: readonly IncidentRow[];
+  lastCheckAt: number | null;
+}
+
+interface IncidentSql {
+  id: number;
+  monitor_id: string;
+  opened_at: number;
+  closed_at: number | null;
+}
+
+function incidentRow(row: IncidentSql): IncidentRow {
+  return {
+    id: row.id,
+    monitorId: row.monitor_id,
+    openedAt: row.opened_at,
+    closedAt: row.closed_at,
+  };
+}
+
+interface MonitorStateSql {
   state: Outcome;
   consecutive_failures: number;
   consecutive_successes: number;
@@ -37,6 +82,8 @@ interface SampleRow {
 
 /** Owns the check history: results, rollups, monitor states, incidents and completed runs. */
 export interface StatusStore {
+  findIncident(id: number): Promise<IncidentRow | null>;
+  readHistory(since: number, closedLimit: number): Promise<StatusHistory>;
   /**
    * Records one probe result and returns the state change it caused, if any. The state is written
    * last, so a failed incident write rejects and the next check retries the transition.
@@ -51,6 +98,16 @@ export interface StatusStore {
 
 export function createStore(database: SqlDatabase): StatusStore {
   return {
+    async findIncident(id) {
+      const [row] = await database.all<IncidentSql>(
+        "SELECT id, monitor_id, opened_at, closed_at FROM incidents WHERE id = ?",
+        [id],
+      );
+      return row === undefined ? null : incidentRow(row);
+    },
+
+    readHistory: (since, closedLimit) => readHistory(database, since, closedLimit),
+
     async recordCheck({ monitorId, location, checkedAt, result }) {
       await insertResult(database, { monitorId, location, checkedAt, result });
       await refreshRollup(database, monitorId, location, hourStart(checkedAt));
@@ -133,7 +190,7 @@ async function refreshRollup(
 }
 
 async function readState(database: SqlDatabase, monitorId: string): Promise<MonitorState | null> {
-  const [row] = await database.all<StateRow>(
+  const [row] = await database.all<MonitorStateSql>(
     "SELECT state, consecutive_failures, consecutive_successes, changed_at, last_checked_at FROM monitor_state WHERE monitor_id = ?",
     [monitorId],
   );
@@ -224,4 +281,40 @@ async function markCompleted(database: SqlDatabase, kind: CronKind, at: number):
      ON CONFLICT (kind) DO UPDATE SET completed_at = excluded.completed_at`,
     [kind, at],
   );
+}
+
+async function readHistory(
+  database: SqlDatabase,
+  since: number,
+  closedLimit: number,
+): Promise<StatusHistory> {
+  const [rollups, states, incidents, runs] = await Promise.all([
+    database.all<RollupRow>(
+      `SELECT monitor_id AS monitorId, bucket_start AS bucketStart, SUM(up) AS up, SUM(degraded) AS degraded,
+              SUM(down) AS down, CAST(AVG(p50_ms) AS INTEGER) AS p50Ms, CAST(AVG(p95_ms) AS INTEGER) AS p95Ms
+       FROM rollups WHERE bucket_start >= ? GROUP BY monitor_id, bucket_start`,
+      [since],
+    ),
+    database.all<StateRow>("SELECT monitor_id AS monitorId, state FROM monitor_state", []),
+    database.all<IncidentSql>(
+      `SELECT id, monitor_id, opened_at, closed_at FROM incidents WHERE closed_at IS NULL
+       UNION ALL
+       SELECT id, monitor_id, opened_at, closed_at FROM (
+         SELECT id, monitor_id, opened_at, closed_at FROM incidents
+         WHERE closed_at IS NOT NULL ORDER BY opened_at DESC LIMIT ?
+       )
+       ORDER BY opened_at DESC`,
+      [closedLimit],
+    ),
+    database.all<{ completed_at: number }>(
+      "SELECT completed_at FROM cron_runs WHERE kind = 'check'",
+      [],
+    ),
+  ]);
+  return {
+    rollups,
+    states,
+    incidents: incidents.map(incidentRow),
+    lastCheckAt: runs[0]?.completed_at ?? null,
+  };
 }
