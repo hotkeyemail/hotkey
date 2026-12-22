@@ -26,7 +26,9 @@ pub struct RestartAttempt<'a> {
 }
 
 impl RestartAttempt<'_> {
-    /// Keeps sends refused for the rest of the process, once an update is installed.
+    /// Keeps sends refused for the rest of the process.
+    ///
+    /// For an installation that finished, or one left running at shutdown.
     pub fn commit(mut self) {
         self.committed = true;
     }

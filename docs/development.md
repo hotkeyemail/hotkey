@@ -873,14 +873,16 @@ unavailable mail storage block it. Timeout/failure keeps the app open. A fresh
 check must still offer exactly the same version, URL and signature; plugin
 installation verifies the bytes again with signed-version binding. Installation
 work runs off the UI thread. Updater shutdown cancels preparation or offer
-revalidation, but waits for an installation that has started. A failed restart
-reopens sends before its failure is published; a successful one keeps them
-blocked. Normal mail shutdown still runs on the explicit Tauri restart event.
-If macOS replacement and restoration both fail, update operations stop and the
-UI displays the preserved previous app's filesystem location with manual
-restore/reinstall guidance. This is a structured recovery location, not a raw
-plugin diagnostic. Error chains are not logged because transport errors may
-contain signed URLs or tokens.
+revalidation. It does not wait for an installation that has started, which may
+itself be waiting for the UI thread to request administrator rights. Sends and
+editing stay blocked, no restart is requested, and the process can exit before
+that installation finishes. A failed restart reopens sends before its failure
+is published; a successful one keeps them blocked. Normal mail shutdown still
+runs on the explicit Tauri restart event. If macOS replacement and restoration
+both fail, update operations stop and the UI displays the preserved previous
+app's filesystem location with manual restore/reinstall guidance. This is a
+structured recovery location, not a raw plugin diagnostic. Error chains are not
+logged because transport errors may contain signed URLs or tokens.
 
 Native signing identity, macOS Keychain continuity, a real signed artifact update,
 first manual official nightly, data preservation, keyboard/focus/VoiceOver,

@@ -51,6 +51,7 @@ enum Abort {
     Blocked,
     Unconfirmed,
     Install(InstallError),
+    Abandoned,
 }
 
 pub(super) struct Session<S: Source> {
@@ -103,8 +104,11 @@ impl<S: Source> Session<S> {
     ///
     /// Does nothing without downloaded bytes, on a disabled session or during
     /// another restart. A failure reopens sends and then publishes its snapshot.
-    /// Setting `stopped` cancels preparation and offer revalidation, while a
-    /// started installation runs to completion.
+    ///
+    /// Setting `stopped` cancels preparation and offer revalidation. Once the
+    /// installation has started, this returns without waiting for it, publishing
+    /// nothing and leaving sends refused. Waiting could deadlock, because the
+    /// installation may need the thread that is blocked on this shutdown.
     pub async fn restart<'a, P, F>(
         &mut self,
         safety: &'a RestartSafety,
@@ -140,6 +144,7 @@ impl<S: Source> Session<S> {
                 self.state
                     .send_replace(UpdateSnapshot::InstallRecoveryRequired { previous_app });
             }
+            Err(Abort::Abandoned) => {}
         }
     }
 
@@ -162,7 +167,11 @@ impl<S: Source> Session<S> {
             .await
             .ok_or(Abort::Blocked)?
             .ok_or(Abort::Unconfirmed)?;
-        install(offer, bytes).await.map_err(Abort::Install)?;
+        let Some(installed) = until_stopped(stopped, install(offer, bytes)).await else {
+            attempt.commit();
+            return Err(Abort::Abandoned);
+        };
+        installed.map_err(Abort::Install)?;
         attempt.commit();
         Ok(())
     }
@@ -412,39 +421,34 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn shutdown_waits_for_install_and_retains_failed_restore_location() {
+    #[tokio::test(start_paused = true)]
+    async fn shutdown_leaves_a_started_install_pending_with_sends_blocked() {
         let (mut session, state) = ready_session().await;
         let safety = RestartSafety::default();
         let (stop, mut stopped) = watch::channel(false);
-        let mut installing = stop.subscribe();
-        let (finish, installed) = tokio::sync::oneshot::channel();
+        let (started, installing) = tokio::sync::oneshot::channel();
         let restart = session.restart(
             &safety,
             &mut stopped,
             SystemTime::now,
             |attempt| std::future::ready(Some(attempt)),
             |_, _| async {
-                stop.send(true).expect("worker");
-                installed.await.expect("release installer");
-                Err(InstallError::RecoveryRequired {
-                    previous_app: "/previous.app".into(),
-                })
+                started.send(()).expect("shutdown");
+                std::future::pending().await
             },
             || panic!("restart"),
         );
         let shutdown = async {
-            installing.changed().await.expect("installer started");
-            tokio::task::yield_now().await;
-            assert!(safety.begin_send().is_none());
-            assert!(matches!(*state.borrow(), UpdateSnapshot::PreparingRestart));
-            finish.send(()).expect("installer still attached");
+            installing.await.expect("installer started");
+            stop.send(true).expect("worker");
         };
-        tokio::join!(biased; restart, shutdown);
-        assert!(safety.begin_send().is_some());
-        assert!(
-            matches!(&*state.borrow(), UpdateSnapshot::InstallRecoveryRequired {previous_app} if previous_app == "/previous.app")
-        );
+        tokio::time::timeout(Duration::from_secs(1), async {
+            tokio::join!(biased; restart, shutdown);
+        })
+        .await
+        .expect("shutdown must not wait for the installation");
+        assert!(safety.begin_send().is_none());
+        assert!(matches!(*state.borrow(), UpdateSnapshot::PreparingRestart));
     }
 
     #[derive(Default)]
