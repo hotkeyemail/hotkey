@@ -38,9 +38,12 @@ pub(super) enum Request {
     Download,
 }
 
+/// Why an installation did not complete.
 #[derive(Debug)]
 pub(super) enum InstallError {
+    /// The installation failed without stranding the previous app.
     Failed,
+    /// Replacing and restoring both failed; `previous_app` is where the app was kept.
     RecoveryRequired { previous_app: String },
 }
 
@@ -69,6 +72,9 @@ impl<S: Source> Session<S> {
             disabled: false,
         }
     }
+    /// Starts over with another channel's source, discarding the current offer.
+    ///
+    /// A disabled session ignores the change, so its recovery snapshot stays.
     pub fn change_channel(&mut self, source: S, now: SystemTime) {
         if self.disabled {
             return;
@@ -93,6 +99,12 @@ impl<S: Source> Session<S> {
         self.bytes.is_some()
     }
 
+    /// Installs the downloaded offer and requests a restart, if mail is safe to leave.
+    ///
+    /// Does nothing without downloaded bytes, on a disabled session or during
+    /// another restart. A failure reopens sends and then publishes its snapshot.
+    /// Setting `stopped` cancels preparation and offer revalidation, while a
+    /// started installation runs to completion.
     pub async fn restart<'a, P, F>(
         &mut self,
         safety: &'a RestartSafety,

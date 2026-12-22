@@ -16,6 +16,9 @@ pub struct RestartSafety {
     acknowledgement: Mutex<Option<(u32, oneshot::Sender<bool>)>>,
 }
 
+/// The one restart in progress, which keeps new sends refused while it lives.
+///
+/// Dropping it reopens sends unless it was committed.
 #[must_use = "dropping the attempt reopens sends unless installation committed"]
 pub struct RestartAttempt<'a> {
     safety: &'a RestartSafety,
@@ -23,6 +26,7 @@ pub struct RestartAttempt<'a> {
 }
 
 impl RestartAttempt<'_> {
+    /// Keeps sends refused for the rest of the process, once an update is installed.
     pub fn commit(mut self) {
         self.committed = true;
     }
@@ -36,6 +40,7 @@ impl Drop for RestartAttempt<'_> {
     }
 }
 
+/// One admitted send, which a restart waits for before it asks to save drafts.
 #[must_use = "hold the guard through send submission"]
 pub struct SendGuard<'a>(&'a RestartSafety);
 impl Drop for SendGuard<'_> {
@@ -69,6 +74,9 @@ impl RestartSafety {
             let _ = sender.send(saved);
         }
     }
+    /// Refuses new sends and returns the attempt that holds them refused.
+    ///
+    /// Returns `None` while another attempt holds them.
     pub fn begin_restart(&self) -> Option<RestartAttempt<'_>> {
         (!self.restarting.swap(true, Ordering::SeqCst)).then(|| RestartAttempt {
             safety: self,
@@ -88,6 +96,12 @@ impl RestartSafety {
 }
 
 impl RestartAttempt<'_> {
+    /// Saves drafts and drains sends, returning the attempt if mail is safe to leave.
+    ///
+    /// Returns `None` and reopens sends when `request` cannot ask the webview to
+    /// save, the save is not acknowledged, mail storage has a problem, `outgoing`
+    /// fails, a send is failed or uncertain, or preparation exceeds 30 seconds.
+    /// Dropping the future reopens sends too.
     pub async fn prepare<O: Future<Output = Option<Vec<OutgoingState>>>>(
         self,
         request: impl FnOnce(u32) -> bool,
