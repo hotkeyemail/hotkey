@@ -7,17 +7,38 @@ import {
 import type { getDraft } from "../../lib/drafts";
 import { describeError } from "../../lib/error";
 import { describeOutgoingError, type draftReply, type TakeBackRequest } from "../../lib/outgoing";
-import type { Draft_Serialize, RestoredDraft_Serialize } from "../../lib/tauri/generated/bindings";
-import type { ComposerControls, ComposerReply, ComposerState } from "./context";
+import type { SendHandoff } from "../../lib/send-handoff";
+import type {
+  Draft_Serialize,
+  OutgoingMessage,
+  RestoredDraft_Serialize,
+} from "../../lib/tauri/generated/bindings";
+import {
+  type ComposerControls,
+  type ComposerOperation,
+  type ComposerReply,
+  type ComposerState,
+  IMAGES_LOADING_MESSAGE,
+  MESSAGE_HANDLED_MESSAGE,
+  NOTHING_OPEN,
+  whySendWaits,
+} from "./context";
 import { ComposerImageRead } from "./helpers/image-read";
 
 type Start = { accountId: number; draftId: string | null; draft: Draft_Serialize };
+type OpenMessage = {
+  saver: DraftSaver;
+  reply: ComposerReply | null;
+  operation: ComposerOperation | null;
+  failure: string;
+};
 export type SessionPorts = Pick<DraftSaverOptions, "save" | "schedule"> & {
   discard: (accountId: number, draftId: string) => Promise<void>;
   getDraft: typeof getDraft;
   draftReply: typeof draftReply;
   takeBack: (request: TakeBackRequest) => Promise<RestoredDraft_Serialize>;
-  notifySend: ComposerControls["completeSend"];
+  send: (request: { accountId: number; draftId: string }) => Promise<OutgoingMessage>;
+  handoff: SendHandoff;
   account: () => number | null;
   connect: () => void;
   replyView: () => string | null;
@@ -32,16 +53,66 @@ export type ComposerSession = Omit<ComposerControls, "startNewMessage"> & {
 };
 
 export function createComposerSession(ports: SessionPorts): ComposerSession {
-  let current: DraftSaver | null = null;
+  let current: OpenMessage | null = null;
   const imageRead = new ComposerImageRead();
+  /** Messages being sent, discarded or moved, which another message may have replaced since. */
+  const handled = new Set<OpenMessage>();
+  /** Failures of messages that were no longer open, shown when their draft is opened again. */
+  const lateFailures = new Map<string, string>();
+
+  function stateOf({ saver, reply, operation, failure }: OpenMessage): ComposerState {
+    const composer = saver.snapshot();
+    return {
+      composer,
+      reply,
+      operation,
+      failure,
+      imagesLoading: imageRead.pending(composer.key),
+    };
+  }
+
+  function publish(message: OpenMessage) {
+    if (current === message) {
+      ports.publish(stateOf(message));
+    }
+  }
+
+  /**
+   * Runs one operation on a message. Its progress and failure stay with that message, so
+   * they outlive the panel and never reach a message opened meanwhile.
+   */
+  async function handle(
+    message: OpenMessage,
+    operation: ComposerOperation,
+    work: () => Promise<string | null>,
+    describeFailure: (error: unknown) => string,
+  ): Promise<string | null> {
+    if (message.operation !== null) {
+      return MESSAGE_HANDLED_MESSAGE;
+    }
+    message.operation = operation;
+    message.failure = "";
+    handled.add(message);
+    publish(message);
+    const failure = await work().catch(describeFailure);
+    message.operation = null;
+    message.failure = failure ?? "";
+    handled.delete(message);
+    const { accountId, draftId } = message.saver.snapshot();
+    if (failure !== null && current !== message && draftId !== null) {
+      lateFailures.set(draftKey(accountId, draftId), failure);
+    }
+    publish(message);
+    return failure;
+  }
 
   async function flush(): Promise<boolean> {
-    const saver = current;
+    const message = current;
     const saved = await imageRead.flush(
-      saver?.snapshot().key,
-      async () => (await saver?.flush()) ?? true,
+      message?.saver.snapshot().key,
+      async () => (await message?.saver.flush()) ?? true,
     );
-    return saved && current === saver;
+    return saved && current === message;
   }
 
   function install(start: Start, reply: ComposerReply | null) {
@@ -50,15 +121,17 @@ export function createComposerSession(ports: SessionPorts): ComposerSession {
       save: ports.save,
       discard: ports.discard,
       schedule: ports.schedule,
-      onChange: (composer) => {
-        if (current === saver) {
-          ports.publish({ composer, reply });
-        }
-      },
+      onChange: () => publish(message),
     });
-    current?.dispose();
-    current = saver;
-    ports.publish({ composer: saver.snapshot(), reply });
+    const message: OpenMessage = { saver, reply, operation: null, failure: "" };
+    if (start.draftId !== null) {
+      const key = draftKey(start.accountId, start.draftId);
+      message.failure = lateFailures.get(key) ?? "";
+      lateFailures.delete(key);
+    }
+    current?.saver.dispose();
+    current = message;
+    publish(message);
     if (reply === null) {
       ports.showInDrafts(start.accountId, start.draftId === null);
     } else {
@@ -67,15 +140,15 @@ export function createComposerSession(ports: SessionPorts): ComposerSession {
   }
 
   function forget() {
-    current?.dispose();
+    current?.saver.dispose();
     current = null;
-    ports.publish({ composer: null, reply: null });
+    ports.publish(NOTHING_OPEN);
   }
 
   async function saveCurrent(): Promise<string | null> {
     const settled = await flush();
-    if (imageRead.pending(current?.snapshot().key)) {
-      return "Wait for the images to finish loading.";
+    if (imageRead.pending(current?.saver.snapshot().key)) {
+      return IMAGES_LOADING_MESSAGE;
     }
     return settled ? null : COMPOSER_UNSAVED_MESSAGE;
   }
@@ -113,8 +186,9 @@ export function createComposerSession(ports: SessionPorts): ComposerSession {
   return {
     flush,
     setImageReadPending(key, pending) {
-      if (current?.snapshot().key === key) {
+      if (current?.saver.snapshot().key === key) {
         imageRead.set(key, pending);
+        publish(current);
       }
     },
 
@@ -130,7 +204,7 @@ export function createComposerSession(ports: SessionPorts): ComposerSession {
         describeError,
       );
       if (failure === COMPOSER_UNSAVED_MESSAGE && open && current === open) {
-        ports.showInDrafts(open.snapshot().accountId, true);
+        ports.showInDrafts(open.saver.snapshot().accountId, true);
       }
     },
     startMessage(fields) {
@@ -162,10 +236,16 @@ export function createComposerSession(ports: SessionPorts): ComposerSession {
     },
 
     async openDraft(accountId, draftId) {
-      const open = current?.snapshot();
+      const open = current?.saver.snapshot();
       if (open?.accountId === accountId && open.draftId === draftId) {
         ports.showInDrafts(accountId);
         return null;
+      }
+      for (const { saver } of handled) {
+        const busy = saver.snapshot();
+        if (busy.accountId === accountId && busy.draftId === draftId) {
+          return MESSAGE_HANDLED_MESSAGE;
+        }
       }
       return startFrom(
         async () => ({ accountId, draftId, draft: await ports.getDraft(accountId, draftId) }),
@@ -176,41 +256,80 @@ export function createComposerSession(ports: SessionPorts): ComposerSession {
     takeBack(accountId, outgoingId, action) {
       return startFrom(async () => {
         const restored = await ports.takeBack({ accountId, outgoingId, action });
-
+        ports.handoff.takenBack();
         return { accountId, draftId: restored.id, draft: restored.draft };
       }, describeOutgoingError);
     },
 
     edit(changes) {
-      const saver = current;
+      const saver = current?.saver;
       if (saver) {
         saver.edit({ ...saver.snapshot().draft, ...changes });
       }
     },
 
     async changeSender(accountId) {
-      const saver = current;
-      if (!saver) {
+      const message = current;
+      if (!message) {
         return null;
       }
-      if (saver.snapshot().draft.inReplyTo !== null) {
-        return "A reply is sent from the account it answers.";
-      }
-      return saver.changeAccount(accountId);
+      const { saver } = message;
+      return handle(
+        message,
+        "changingSender",
+        async () =>
+          saver.snapshot().draft.inReplyTo === null
+            ? saver.changeAccount(accountId)
+            : "A reply is sent from the account it answers.",
+        describeError,
+      );
     },
 
     async saveNow() {
-      return (await current?.flush()) ?? true;
+      return (await current?.saver.flush()) ?? true;
     },
 
-    async prepareToSend() {
-      return (await current?.ensureStored()) ?? null;
+    async ensureStored() {
+      return (await current?.saver.ensureStored()) ?? null;
+    },
+
+    async send() {
+      const message = current;
+      if (!message || whySendWaits(stateOf(message)) !== undefined) {
+        return;
+      }
+      const { saver } = message;
+      await handle(
+        message,
+        "sending",
+        async () => {
+          const draftId = await saver.ensureStored();
+          if (draftId === null) {
+            return "Nothing was sent: the message could not be saved first.";
+          }
+          const { key, accountId } = saver.snapshot();
+          if (imageRead.pending(key)) {
+            return IMAGES_LOADING_MESSAGE;
+          }
+          const queued = await ports.send({ accountId, draftId });
+          if (current === message) {
+            forget();
+            ports.leaveDrafts();
+          }
+          ports.handoff.show({ accountId, queued, replacesEarlier: true });
+          return null;
+        },
+        describeOutgoingError,
+      );
     },
 
     async close() {
-      const saver = current;
+      const message = current;
+      if (message && message.operation !== null) {
+        return;
+      }
       const unsaved = await saveCurrent();
-      if (unsaved === null && current === saver) {
+      if (unsaved === null && current === message) {
         forget();
         ports.leaveDrafts();
       }
@@ -222,31 +341,33 @@ export function createComposerSession(ports: SessionPorts): ComposerSession {
     },
 
     async discard({ stay = false } = {}) {
-      const saver = current;
-      const draftId = (await saver?.settle()) ?? null;
-      if (saver && draftId !== null) {
-        try {
-          await ports.discard(saver.snapshot().accountId, draftId);
-        } catch (error) {
-          return describeError(error);
-        }
+      const message = current;
+      if (!message) {
+        return null;
       }
-      if (current === saver) {
-        forget();
-        if (!stay) {
-          ports.leaveDrafts();
-        }
-      }
-      return null;
-    },
-
-    completeSend(queued, origin) {
-      if (current?.snapshot().key === origin.key) {
-        forget();
-        ports.leaveDrafts();
-      }
-
-      ports.notifySend(queued, origin);
+      const { saver } = message;
+      return handle(
+        message,
+        "discarding",
+        async () => {
+          const draftId = await saver.settle();
+          if (draftId !== null) {
+            await ports.discard(saver.snapshot().accountId, draftId);
+          }
+          if (current === message) {
+            forget();
+            if (!stay) {
+              ports.leaveDrafts();
+            }
+          }
+          return null;
+        },
+        describeError,
+      );
     },
   };
+}
+
+function draftKey(accountId: number, draftId: string): string {
+  return `${accountId}/${draftId}`;
 }

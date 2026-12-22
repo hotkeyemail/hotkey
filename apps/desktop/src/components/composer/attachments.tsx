@@ -45,7 +45,7 @@ export function ComposerAttachments({ composer, busy, before, after }: ComposerA
     setError("");
     setAttaching(true);
     try {
-      const draftId = await controls.prepareToSend();
+      const draftId = await controls.ensureStored();
       if (draftId === null) {
         setError("Nothing was attached: the message could not be saved first.");
         return;

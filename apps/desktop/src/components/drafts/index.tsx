@@ -9,6 +9,7 @@ import { describeOutgoingError } from "../../lib/outgoing";
 import { sendHandoff } from "../../lib/send-handoff";
 import type { DraftSummary } from "../../lib/tauri/generated/bindings";
 import { useAccounts } from "../accounts/hooks/use-accounts";
+import { whySendWaits } from "../composer/context";
 import { useComposerControls } from "../composer/hooks/use-composer-controls";
 import { useComposerState } from "../composer/hooks/use-composer-state";
 import { useSendDraft } from "../composer/hooks/use-send-draft";
@@ -42,7 +43,8 @@ export function DraftsRoute() {
  */
 function Drafts({ accountId }: { accountId: number }) {
   const composer = useComposerControls();
-  const { composer: writing } = useComposerState();
+  const composerState = useComposerState();
+  const writing = composerState.composer;
   const writingHere = writing?.accountId === accountId ? writing.draftId : null;
   const { accounts } = useAccounts();
   const drafts = useSuspenseQuery(draftsQuery(accountId)).data;
@@ -87,12 +89,12 @@ function Drafts({ accountId }: { accountId: number }) {
   }
 
   function sendOpenMessage(): string {
-    const unavailable = shortcuts.unavailable("send");
-    if (unavailable) {
-      setError(unavailable);
-      return unavailable;
+    const waits = whySendWaits(composerState);
+    if (waits) {
+      setError(waits);
+      return waits;
     }
-    shortcuts.execute("send");
+    void composer.send();
     return "";
   }
 
@@ -246,7 +248,7 @@ function Drafts({ accountId }: { accountId: number }) {
           </div>
           <p className="sr-only">{account?.label ?? "Your workspace"}</p>
         </header>
-        {error && <p role="alert">{error}</p>}
+        {error && error !== composerState.failure && <p role="alert">{error}</p>}
         {drafts.length === 0 ? (
           <div className="empty-state">
             <DraftIcon />

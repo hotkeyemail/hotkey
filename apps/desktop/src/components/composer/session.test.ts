@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
 import { COMPOSER_UNSAVED_MESSAGE, EMPTY_DRAFT } from "../../lib/composer";
-import type { ComposerState } from "./context";
+import { type ComposerState, NOTHING_OPEN } from "./context";
 import { createComposerSession, type SessionPorts } from "./session";
 
 function setup(overrides: Partial<SessionPorts> = {}) {
-  let state: ComposerState = { composer: null, reply: null };
+  let state: ComposerState = NOTHING_OPEN;
   const visits: number[] = [];
   const session = createComposerSession({
     account: () => 1,
@@ -19,7 +19,8 @@ function setup(overrides: Partial<SessionPorts> = {}) {
     getDraft: async () => EMPTY_DRAFT,
     draftReply: async () => EMPTY_DRAFT,
     takeBack: async () => ({ id: "restored", draft: EMPTY_DRAFT }),
-    notifySend: () => {},
+    send: fail,
+    handoff: { show: () => {}, takenBack: () => {} },
     publish: (next) => {
       state = next;
     },
@@ -172,7 +173,7 @@ test("replies keep their view and account and can be stored untouched", async ()
   expect(state().reply).toEqual({ view: "inbox", target });
   expect(visits).toEqual([]);
   expect(await session.changeSender(1)).toBe("A reply is sent from the account it answers.");
-  expect(await session.prepareToSend()).toBe("saved");
+  expect(await session.ensureStored()).toBe("saved");
 });
 
 test("late discard leaves the replacement open", async () => {

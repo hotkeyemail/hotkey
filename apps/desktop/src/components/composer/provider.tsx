@@ -8,8 +8,9 @@ import { observeUpdateRestart } from "../../lib/updater";
 import { useViewedAccount } from "../accounts/hooks/use-viewed-account";
 import { useDiscardDraft } from "../drafts/hooks/use-discard-draft";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
-import { type ComposerState, ControlsContext, StateContext } from "./context";
+import { type ComposerState, ControlsContext, NOTHING_OPEN, StateContext } from "./context";
 import { viewSignature } from "./helpers/placement";
+import { useSendDraft } from "./hooks/use-send-draft";
 import { useTakeBack } from "./hooks/use-take-back";
 import { createComposerSession } from "./session";
 
@@ -22,11 +23,12 @@ declare module "@tanstack/history" {
 export function ComposerProvider({ children }: { children: ReactNode }) {
   const ui = useUiPreferences();
   const queryClient = useQueryClient();
+  const sendStoredDraft = useSendDraft();
   const takeBackMessage = useTakeBack();
   const discardStoredDraft = useDiscardDraft();
   const viewedAccountId = useViewedAccount().accountId ?? null;
 
-  const [state, publish] = useState<ComposerState>({ composer: null, reply: null });
+  const [state, publish] = useState<ComposerState>(NOTHING_OPEN);
   const navigate = useNavigate();
   const router = useRouter();
   const location = useLocation();
@@ -36,6 +38,7 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
     router,
     viewedAccountId,
     setOverlay: ui.setOverlay,
+    send: sendStoredDraft.mutateAsync,
     takeBack: takeBackMessage.mutateAsync,
     discard: discardStoredDraft.mutateAsync,
   };
@@ -83,15 +86,9 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
       discard: async (accountId, draftId) => {
         await latest.current.discard({ accountId, draftId });
       },
-
-      async takeBack(request) {
-        const restored = await latest.current.takeBack(request);
-        sendHandoff.takenBack();
-        return restored;
-      },
-      notifySend(queued, origin) {
-        sendHandoff.show({ accountId: origin.accountId, queued, replacesEarlier: true });
-      },
+      send: (request) => latest.current.send(request),
+      takeBack: (request) => latest.current.takeBack(request),
+      handoff: sendHandoff,
     });
   });
   const flushDraft = controls.flush;
