@@ -6,6 +6,10 @@ Pending PR notes live in `.changes/` until the approved version bump. Declare br
 `bun run release:bump -- --breaking`; Conventional Commit subjects alone are not
 authoritative.
 
+## 0.26.1
+
+- Updated the library Hotkey uses to read JSON data, for its latest security fixes.
+
 ## 0.26.0
 
 - Fixed search results looking read when their conversation still had unread messages. Results now show how many messages each conversation has, and marking read works from search as it does in the Inbox.
