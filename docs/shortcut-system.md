@@ -78,6 +78,11 @@ before an outcome is reported, so closing never removes a new outcome.
 The sidebar's Compose button starts a message directly, because it also works while a reply is open,
 where the New message command is not available.
 
+The runtime also decides what a key press means. `helpers/key-press.ts` turns the browser event into
+facts: the stroke, the part of the screen, whether it would type, and whether a recorder, input
+method, menu or focused control owns it. The runtime then leaves the key alone, waits for the rest of
+a sequence or runs a command. The provider keeps browser events, subscriptions and saving.
+
 Two known exceptions remain. With a message open beside Drafts, a palette search can find mail
 commands that are then refused as not available in the current context. Help says Dismiss
 notification is unavailable in the current view, although its key works.

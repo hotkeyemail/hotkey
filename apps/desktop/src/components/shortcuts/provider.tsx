@@ -2,17 +2,14 @@ import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, useLocation, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { DesktopTransportError, describeDeveloperError, describeError } from "../../lib/error";
-import { dialogOf, type OverlayDialog } from "../../lib/overlays";
+import { dialogOf } from "../../lib/overlays";
 import {
   type Config,
-  type Context,
   configurationIssues,
   createSuggestionStore,
   defaults,
-  eventStroke,
   formatBinding,
   isMac,
-  Resolver,
   type ShortcutOverrideRemoval,
   shortcutConfigQuery,
 } from "../../lib/shortcuts";
@@ -31,6 +28,7 @@ import {
   type CommandPorts,
   createCommandRuntime,
 } from "./helpers/command-runtime";
+import { focusedArea, readKeyPress } from "./helpers/key-press";
 import { useDeveloperToolsUnavailableReason } from "./hooks/use-developer-tools-unavailable-reason";
 import { useMailNavigation } from "./hooks/use-mail-navigation";
 import { useSaveShortcuts } from "./hooks/use-save-shortcuts";
@@ -75,29 +73,13 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
     }
   };
   const [suggestionStore] = useState(createSuggestionStore);
-  const resolver = useRef(new Resolver());
   const saving = useRef(false);
   const saveShortcuts = useSaveShortcuts();
-  const cancelSequence = useRef<() => void>(() => {});
   const composing = useComposerPlacement() !== null;
   const [lastFocus, setLastFocus] = useState<CommandFacts["lastFocus"]>("inbox");
   const { accounts } = useAccounts();
   const debugBuild = useDebugBuild();
   const developerToolsReason = useDeveloperToolsUnavailableReason();
-  useEffect(() => {
-    const rememberContext = (event: FocusEvent) => {
-      const target = event.target instanceof HTMLElement ? event.target : null;
-      if (target?.closest("dialog")) {
-        return;
-      }
-      const nextContext = keyboardContext(target, null, location.pathname, false);
-      if (nextContext === "list" || nextContext === "reader") {
-        setLastFocus(nextContext);
-      }
-    };
-    window.addEventListener("focusin", rememberContext);
-    return () => window.removeEventListener("focusin", rememberContext);
-  }, [location.pathname]);
   const facts: Omit<CommandFacts, "dialog"> = {
     pathname: location.pathname,
     lastFocus,
@@ -143,6 +125,7 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
       }
     },
     report: setNotice,
+    showContinuations,
   };
   const currentPorts = useRef(ports);
   currentPorts.current = ports;
@@ -151,110 +134,38 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
       facts: () => ({ ...currentFacts.current, dialog: dialogOf(overlays.snapshot()) }),
       ports: () => currentPorts.current,
       suggestions: suggestionStore,
+      schedule: scheduleWithTimeout,
       mac: isMac(),
     }),
   );
   useSyncExternalStore(runtime.subscribe, runtime.revision);
-  const current = useRef({
-    config,
-    openDialog,
-    pathname: location.pathname,
-    composing,
-  });
-  current.current = {
-    config,
-    openDialog,
-    pathname: location.pathname,
-    composing,
-  };
   useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const reset = () => {
-      resolver.current.reset();
-      showPendingSequence([]);
-      clearTimeout(timer);
-      timer = undefined;
-    };
-    cancelSequence.current = reset;
-    const handler = (event: KeyboardEvent) => {
-      if (
-        event.defaultPrevented ||
-        event.isComposing ||
-        event.keyCode === 229 ||
-        document.querySelector('[data-shortcut-recording="true"]')
-      ) {
-        reset();
-        return;
-      }
-      if (event.repeat && timer !== undefined) {
-        event.preventDefault();
-        return;
-      }
-      const target = event.target instanceof HTMLElement ? event.target : null;
-      if (target?.closest("[data-slot=select-trigger],[data-slot=select-content]")) {
-        reset();
-        return;
-      }
-      const editing = !!target?.closest(
-        'input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"]',
-      );
-      const context = keyboardContext(
-        target,
-        current.current.openDialog,
-        current.current.pathname,
-        current.current.composing,
-      );
-      if (
-        event.key === "Enter" &&
-        !event.metaKey &&
-        !event.ctrlKey &&
-        !event.altKey &&
-        !event.shiftKey &&
-        target?.closest('button,a,select,input,textarea,[role="button"]')
-      ) {
-        reset();
-        return;
-      }
-      const stroke = eventStroke(event, isMac());
-      if (!stroke) {
-        if (!["Shift", "Control", "Meta", "Alt"].includes(event.key)) {
-          reset();
-        }
-        return;
-      }
-      const result = resolver.current.handle(
-        stroke,
-        { context, editing, repeat: event.repeat, singleKeys: current.current.config.singleKeys },
-        current.current.config,
-      );
-      clearTimeout(timer);
-      timer = undefined;
-      showPendingSequence(result.pending ?? []);
-      if (result.consumed) {
+    const handleKey = (event: KeyboardEvent) => {
+      if (runtime.press(readKeyPress(event))) {
         event.preventDefault();
       }
-      if (result.command) {
-        runtime.run(result.command);
-      }
-      if (result.pending?.length) {
-        timer = setTimeout(reset, 1000);
+    };
+    const handleFocus = (event: FocusEvent) => {
+      runtime.interrupt();
+      const area = focusedArea(event);
+      if (area && currentFacts.current.pathname !== "/settings") {
+        setLastFocus(area);
       }
     };
-    window.addEventListener("keydown", handler);
-    window.addEventListener("focusin", reset);
-    window.addEventListener("blur", reset);
-    window.addEventListener("compositionstart", reset);
+    window.addEventListener("keydown", handleKey);
+    window.addEventListener("focusin", handleFocus);
+    window.addEventListener("blur", runtime.interrupt);
+    window.addEventListener("compositionstart", runtime.interrupt);
     return () => {
-      clearTimeout(timer);
-      window.removeEventListener("keydown", handler);
-      window.removeEventListener("focusin", reset);
-      window.removeEventListener("blur", reset);
-      window.removeEventListener("compositionstart", reset);
+      runtime.interrupt();
+      window.removeEventListener("keydown", handleKey);
+      window.removeEventListener("focusin", handleFocus);
+      window.removeEventListener("blur", runtime.interrupt);
+      window.removeEventListener("compositionstart", runtime.interrupt);
     };
   }, [runtime]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: This dependency intentionally triggers a reset or reload when the owning UI context changes.
   useEffect(() => {
-    cancelSequence.current();
     runtime.placeChanged();
   }, [location.pathname, openDialog, config, accountId]);
   const save = async (next: Config, baseline: Config, removals: ShortcutOverrideRemoval[] = []) => {
@@ -303,7 +214,12 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
   );
 }
 
-function showPendingSequence(pending: string[]): void {
+function scheduleWithTimeout(callback: () => void, delayMs: number): () => void {
+  const timer = setTimeout(callback, delayMs);
+  return () => clearTimeout(timer);
+}
+
+function showContinuations(pending: readonly string[]): void {
   if (pending.length === 0) {
     appToasts.close(PENDING_TOAST_ID);
     return;
@@ -315,31 +231,4 @@ function showPendingSequence(pending: string[]): void {
     timeout: 0,
     data: { icon: "keyboard", keyHint: true },
   });
-}
-
-function keyboardContext(
-  target: HTMLElement | null,
-  openDialog: OverlayDialog | null,
-  pathname: string,
-  composing: boolean,
-): Context {
-  if (openDialog || target?.closest("dialog[open]")) {
-    return "modal";
-  }
-  if (pathname === "/drafts" && target?.closest(".inbox-list")) {
-    return "list";
-  }
-  if (composing) {
-    return "compose";
-  }
-  if (pathname === "/settings") {
-    return "settings";
-  }
-  if (target?.closest(".inbox-list")) {
-    return "list";
-  }
-  if (target?.closest(".reader")) {
-    return "reader";
-  }
-  return "inbox";
 }

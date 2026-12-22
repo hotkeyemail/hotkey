@@ -17,6 +17,7 @@ import {
   type PaletteAction,
   type PaletteSuggestion,
   type RegisteredMetadata,
+  Resolver,
   rankItems,
   type SuggestionStore,
 } from "../../../lib/shortcuts";
@@ -60,6 +61,24 @@ export type CommandPorts = {
   dismissNotification: () => void;
   /** Replaces the notice, or removes it when given an empty string. */
   report: (notice: string) => void;
+  /** Shows the bindings that can finish the sequence, or nothing when there are none. */
+  showContinuations: (bindings: readonly string[]) => void;
+};
+
+/** What a key press was and where it happened. */
+export type KeyPress = {
+  /** The key as a binding writes it, or null when no binding can name it. */
+  stroke: string | null;
+  /** Whether only a modifier went down. */
+  modifier: boolean;
+  repeat: boolean;
+  /** The part of the mail screen that has the key. */
+  area: Extract<Context, "list" | "reader"> | null;
+  inDialog: boolean;
+  /** Whether the key would type into a field. */
+  editing: boolean;
+  /** Who the key belongs to instead of Hotkey. */
+  claimedBy: "handled" | "composition" | "recording" | "menu" | "control" | null;
 };
 
 export type CommandDescription = {
@@ -102,6 +121,10 @@ export type CommandRuntime = {
   run: (id: ActionId) => void;
   /** Closes the palette, runs the suggestion and reports its outcome. */
   runSuggestion: (id: string) => void;
+  /** Runs what the key means here. Returns whether the browser must leave the key alone. */
+  press: (key: KeyPress) => boolean;
+  /** Cancels a sequence that waits for its next key. */
+  interrupt: () => void;
   /** Drops what belonged to another screen, dialog, account or configuration. */
   placeChanged: () => void;
   /** Takes over a command for the current screen until the returned function is called. */
@@ -118,6 +141,8 @@ type CommandRuntimeOptions = {
   /** Reads the current effects, as the facts are read. */
   ports: () => CommandPorts;
   suggestions: SuggestionStore;
+  /** Runs a callback after a delay and returns a function that cancels it. */
+  schedule: (callback: () => void, delayMs: number) => () => void;
   /** Whether keys are written the way a Mac shows them. */
   mac: boolean;
 };
@@ -145,6 +170,19 @@ function executionContext(action: PaletteAction, facts: CommandFacts): Context {
   const draftListAction =
     facts.pathname === "/drafts" && context === "list" && applicable(action, "list");
   return facts.composing && !draftListAction ? "compose" : context;
+}
+
+function keyContext({ area, inDialog }: KeyPress, facts: CommandFacts): Context {
+  if (facts.dialog !== null || inDialog) {
+    return "modal";
+  }
+  if (facts.pathname === "/drafts" && area === "list") {
+    return "list";
+  }
+  if (facts.composing) {
+    return "compose";
+  }
+  return facts.pathname === "/settings" ? "settings" : (area ?? "inbox");
 }
 
 /** The number of the account a command shows, or undefined for any other command. */
@@ -194,6 +232,8 @@ function navigationUnavailable(
   return undefined;
 }
 
+const SEQUENCE_DELAY_MS = 1000;
+
 type Place = Pick<CommandFacts, "pathname" | "dialog" | "config" | "accountId">;
 
 function samePlace(first: Place, second: Place): boolean {
@@ -210,11 +250,14 @@ export function createCommandRuntime({
   facts: readFacts,
   ports,
   suggestions: suggestionStore,
+  schedule,
   mac,
 }: CommandRuntimeOptions): CommandRuntime {
   const registered = new Map<ActionId, Action>();
   const lastMetadata = new Map<ActionId, RegisteredMetadata>();
   const listeners = new Set<() => void>();
+  const resolver = new Resolver();
+  let cancelPause: (() => void) | undefined;
   let revision = 0;
   let place: Place | undefined;
   let openingDeveloperTools = false;
@@ -275,12 +318,62 @@ export function createCommandRuntime({
     return reason ? { admitted: false, reason } : { admitted: true, action: registered.get(id) };
   }
 
+  function stopWaiting(): void {
+    if (cancelPause) {
+      cancelPause();
+      cancelPause = undefined;
+      ports().showContinuations([]);
+    }
+  }
+
+  function interrupt(): void {
+    resolver.reset();
+    stopWaiting();
+  }
+
+  function press(key: KeyPress): boolean {
+    if (key.claimedBy !== null) {
+      interrupt();
+      return false;
+    }
+    if (key.repeat && cancelPause) {
+      return true;
+    }
+    if (key.stroke === null) {
+      if (!key.modifier) {
+        interrupt();
+      }
+      return false;
+    }
+    const facts = readFacts();
+    const { command, pending, consumed } = resolver.handle(
+      key.stroke,
+      {
+        context: keyContext(key, facts),
+        editing: key.editing,
+        repeat: key.repeat,
+        singleKeys: facts.config.singleKeys,
+      },
+      facts.config,
+    );
+    stopWaiting();
+    if (pending?.length) {
+      cancelPause = schedule(interrupt, SEQUENCE_DELAY_MS);
+      ports().showContinuations(pending);
+    }
+    if (command) {
+      run(command);
+    }
+    return consumed;
+  }
+
   function placeChanged(): void {
     const next = readFacts();
     if (place && samePlace(place, next)) {
       return;
     }
     place = next;
+    interrupt();
     ports().report("");
   }
 
@@ -435,6 +528,8 @@ export function createCommandRuntime({
     runSuggestion: (id) => {
       void runSuggestion(id);
     },
+    press,
+    interrupt,
     placeChanged,
     describe: (id, shown = []) => describe(catalogAction(id), readFacts(), shown),
     paletteRows: ({ query, suggestions = [], actionBoosts }) => {

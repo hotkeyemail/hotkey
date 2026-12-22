@@ -11,6 +11,7 @@ import {
   type CommandPorts,
   type CommandRuntime,
   createCommandRuntime,
+  type KeyPress,
   type PaletteRow,
 } from "./command-runtime";
 
@@ -25,10 +26,21 @@ const inList: CommandFacts = {
   developerTools: { debugBuild: true, unavailable: undefined },
 };
 
+const plainKey: KeyPress = {
+  stroke: null,
+  area: "list",
+  inDialog: false,
+  editing: false,
+  repeat: false,
+  modifier: false,
+  claimedBy: null,
+};
+
 function runtimeAt(facts: Partial<CommandFacts> = {}, ports: Partial<CommandPorts> = {}) {
   let current = { ...inList, ...facts };
   const requested: string[] = [];
-  const shown = { notice: "" };
+  const shown = { notice: "", continuations: [] as readonly string[] };
+  const pause = { delayMs: 0, end: () => {}, waiting: false };
   const suggestions = createSuggestionStore();
   const move = (next: Partial<CommandFacts>) => {
     current = { ...current, ...next };
@@ -72,6 +84,9 @@ function runtimeAt(facts: Partial<CommandFacts> = {}, ports: Partial<CommandPort
     report: (notice) => {
       shown.notice = notice;
     },
+    showContinuations: (bindings) => {
+      shown.continuations = bindings;
+    },
     ...ports,
   };
   const runtime = createCommandRuntime({
@@ -79,6 +94,17 @@ function runtimeAt(facts: Partial<CommandFacts> = {}, ports: Partial<CommandPort
     ports: () => working,
     suggestions,
     mac: true,
+    schedule: (callback, delayMs) => {
+      pause.delayMs = delayMs;
+      pause.waiting = true;
+      pause.end = () => {
+        pause.waiting = false;
+        callback();
+      };
+      return () => {
+        pause.waiting = false;
+      };
+    },
   });
   runtime.placeChanged();
   const refusal = (id: ActionId) => {
@@ -86,7 +112,9 @@ function runtimeAt(facts: Partial<CommandFacts> = {}, ports: Partial<CommandPort
     runtime.run(id);
     return shown.notice || undefined;
   };
-  return { runtime, move, requested, shown, suggestions, refusal };
+  const press = (stroke: string | null, key: Partial<KeyPress> = {}) =>
+    runtime.press({ ...plainKey, stroke, ...key });
+  return { runtime, move, requested, shown, suggestions, refusal, press, pause };
 }
 
 const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -558,4 +586,150 @@ test("a notice goes away when the screen, dialog, account or configuration chang
     runtime.placeChanged();
     expect(shown.notice, JSON.stringify(Object.keys(change))).toBe("");
   }
+});
+
+test("a key runs its command and is kept from the browser", () => {
+  const { requested, press } = runtimeAt();
+  expect(press("c")).toBe(true);
+  expect(requested).toEqual(["start message"]);
+  expect(press("q")).toBe(false);
+  expect(press("d")).toBe(true);
+  expect(requested).toEqual(["start message", "dismiss notification"]);
+});
+
+test("typing never runs a command, while the commands allowed in fields still do", () => {
+  const { requested, press } = runtimeAt();
+  expect(press("c", { editing: true })).toBe(false);
+  expect(press("g", { editing: true })).toBe(false);
+  expect(requested).toEqual([]);
+  expect(press("Mod+k", { editing: true })).toBe(true);
+  expect(requested).toEqual(["open palette"]);
+});
+
+test("a key that belongs to composition, recording, a menu or a control runs nothing", () => {
+  const { requested, press } = runtimeAt();
+  for (const claimedBy of ["handled", "composition", "recording", "menu", "control"] as const) {
+    expect(press("c", { claimedBy }), claimedBy).toBe(false);
+  }
+  expect(requested).toEqual([]);
+});
+
+test("an open dialog holds application keys back", () => {
+  const { move, requested, press } = runtimeAt();
+  expect(press("c", { inDialog: true })).toBe(false);
+  move({ dialog: "shortcutHelp" });
+  expect(press("c")).toBe(false);
+  expect(requested).toEqual([]);
+});
+
+test("a message being written keeps mail keys, except in the Drafts list beside it", () => {
+  const { runtime, move, press } = runtimeAt({ composing: true, lastFocus: "reader" });
+  let sent = 0;
+  let moved = 0;
+  runtime.register("send", {
+    run: () => {
+      sent += 1;
+    },
+  });
+  runtime.register("next", {
+    run: () => {
+      moved += 1;
+    },
+  });
+  expect(press("j", { area: "list" })).toBe(false);
+  expect(press("Mod+Enter", { area: "reader", editing: true })).toBe(true);
+  expect(sent).toBe(1);
+
+  move({ pathname: "/drafts", lastFocus: "list" });
+  expect(press("j", { area: "list" })).toBe(true);
+  expect(moved).toBe(1);
+});
+
+test("Settings keeps mail keys out and lets its own run", () => {
+  const { requested, runtime, press } = runtimeAt({ pathname: "/settings" });
+  runtime.register("archive", { run: () => requested.push("archive") });
+  expect(press("e", { area: null })).toBe(false);
+  expect(press("Escape", { area: null, editing: true })).toBe(true);
+  expect(requested).toEqual(["leave settings"]);
+});
+
+test("a sequence shows its continuations and runs on its last key", () => {
+  const { requested, shown, press, pause } = runtimeAt();
+  expect(press("g")).toBe(true);
+  expect(shown.continuations).toContain("g d");
+  expect(pause).toMatchObject({ waiting: true, delayMs: 1000 });
+  expect(requested).toEqual([]);
+
+  expect(press(null, { modifier: true })).toBe(false);
+  expect(press("g", { repeat: true })).toBe(true);
+  expect(shown.continuations).toContain("g d");
+
+  expect(press("d")).toBe(true);
+  expect(shown.continuations).toEqual([]);
+  expect(pause.waiting).toBe(false);
+  expect(requested).toEqual(["close overlay", "navigate goDrafts"]);
+});
+
+test("a sequence is cancelled by a pause, Escape, an interruption, another owner or a new place", () => {
+  type Started = ReturnType<typeof runtimeAt>;
+  const cancellations: [string, (started: Started) => void][] = [
+    ["a pause", ({ pause }) => pause.end()],
+    ["Escape", ({ press }) => expect(press("Escape")).toBe(true)],
+    ["an interruption", ({ runtime }) => runtime.interrupt()],
+    ["composition", ({ press }) => press(null, { claimedBy: "composition" })],
+    ["a menu", ({ press }) => press("x", { claimedBy: "menu" })],
+    ["Enter on a control", ({ press }) => press("Enter", { claimedBy: "control" })],
+    ["a key without a stroke", ({ press }) => press(null)],
+  ];
+  const places: Partial<CommandFacts>[] = [
+    { pathname: "/outbox" },
+    { dialog: "palette" },
+    { accountId: 2 },
+    { config: { ...defaults } },
+  ];
+  for (const facts of places) {
+    cancellations.push([
+      `a new ${Object.keys(facts)}`,
+      ({ runtime, move }) => {
+        move(facts);
+        runtime.placeChanged();
+        move({ dialog: null });
+      },
+    ]);
+  }
+  for (const [name, cancel] of cancellations) {
+    const started = runtimeAt();
+    started.press("g");
+    cancel(started);
+    expect(started.shown.continuations, name).toEqual([]);
+    expect(started.pause.waiting, name).toBe(false);
+    started.press("d");
+    expect(started.requested, name).toEqual(["dismiss notification"]);
+  }
+});
+
+test("only movement repeats while a key is held", () => {
+  const { runtime, requested, press } = runtimeAt();
+  runtime.register("next", { run: () => requested.push("next") });
+  runtime.register("archive", { run: () => requested.push("archive") });
+  press("j");
+  press("j", { repeat: true });
+  press("e");
+  expect(press("e", { repeat: true })).toBe(true);
+  expect(requested).toEqual(["next", "next", "archive"]);
+});
+
+test("with single keys off, only modified keys run commands", () => {
+  const { requested, press } = runtimeAt({ config: { ...defaults, singleKeys: false } });
+  expect(press("c")).toBe(false);
+  expect(press("g")).toBe(false);
+  expect(press("Mod+k")).toBe(true);
+  expect(requested).toEqual(["open palette"]);
+});
+
+test("a key whose command cannot run says why", () => {
+  const { runtime, shown, press } = runtimeAt();
+  runtime.register("archive", { run: () => {}, unavailable: "No message is selected." });
+  expect(press("e")).toBe(true);
+  expect(shown.notice).toBe("No message is selected.");
 });
