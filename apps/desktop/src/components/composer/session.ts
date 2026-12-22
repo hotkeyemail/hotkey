@@ -27,6 +27,7 @@ import {
 import { ComposerImageRead } from "./helpers/image-read";
 
 type Start = { accountId: number; draftId: string | null; draft: Draft_Serialize };
+type StartOptions = { reply?: ComposerReply | null; mustPrepare?: boolean };
 type OpenMessage = {
   saver: DraftSaver;
   reply: ComposerReply | null;
@@ -171,13 +172,13 @@ export function createComposerSession(ports: SessionPorts): ComposerSession {
     ports.publish(NOTHING_OPEN);
   }
 
-  async function saveCurrent(): Promise<string | null> {
+  async function saveCurrent(superseded: () => boolean): Promise<string | null> {
     let message: OpenMessage | null;
     let settled: boolean;
     do {
       message = current;
       settled = await flush();
-    } while (current !== message);
+    } while (current !== message && !superseded());
     if (imageRead.pending(current?.saver.snapshot().key)) {
       return IMAGES_LOADING_MESSAGE;
     }
@@ -187,11 +188,14 @@ export function createComposerSession(ports: SessionPorts): ComposerSession {
   async function startFrom(
     prepare: () => Promise<Start>,
     describeFailure: (error: unknown) => string,
-    reply: ComposerReply | null = null,
+    { reply = null, mustPrepare = false }: StartOptions = {},
   ): Promise<string | null> {
     const superseded = supersedeEarlierOpens();
-    const unsaved = await saveCurrent();
+    const unsaved = await saveCurrent(superseded);
     // A superseded open replaces nothing, but its preparation may be an Undo that has to run.
+    if (superseded() && !mustPrepare) {
+      return null;
+    }
     if (unsaved !== null && !superseded()) {
       return unsaved;
     }
@@ -199,9 +203,12 @@ export function createComposerSession(ports: SessionPorts): ComposerSession {
     try {
       start = await prepare();
     } catch (error) {
-      return describeFailure(error);
+      return superseded() && !mustPrepare ? null : describeFailure(error);
     }
-    const unsavedNow = await saveCurrent();
+    if (superseded()) {
+      return null;
+    }
+    const unsavedNow = await saveCurrent(superseded);
     if (superseded()) {
       return null;
     }
@@ -261,7 +268,7 @@ export function createComposerSession(ports: SessionPorts): ComposerSession {
           draft: await ports.draftReply(accountId, messageId, mode),
         }),
         describeOutgoingError,
-        reply,
+        { reply },
       );
     },
 
@@ -281,11 +288,15 @@ export function createComposerSession(ports: SessionPorts): ComposerSession {
     },
 
     takeBack(accountId, outgoingId, action) {
-      return startFrom(async () => {
-        const restored = await ports.takeBack({ accountId, outgoingId, action });
-        ports.handoff.takenBack();
-        return { accountId, draftId: restored.id, draft: restored.draft };
-      }, describeOutgoingError);
+      return startFrom(
+        async () => {
+          const restored = await ports.takeBack({ accountId, outgoingId, action });
+          ports.handoff.takenBack();
+          return { accountId, draftId: restored.id, draft: restored.draft };
+        },
+        describeOutgoingError,
+        { mustPrepare: true },
+      );
     },
 
     edit(changes) {
@@ -356,8 +367,8 @@ export function createComposerSession(ports: SessionPorts): ComposerSession {
       if (message && message.operation !== null) {
         return;
       }
-      supersedeEarlierOpens();
-      const unsaved = await saveCurrent();
+      const superseded = supersedeEarlierOpens();
+      const unsaved = await saveCurrent(superseded);
       if (unsaved === null && current === message) {
         forget();
         ports.leaveDrafts();

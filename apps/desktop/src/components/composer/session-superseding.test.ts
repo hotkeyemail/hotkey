@@ -192,6 +192,113 @@ test("Undo still takes the message back when a newer message opens during its sa
   expect(state().composer?.draft.subject).toBe("newer");
 });
 
+const REPLIED = { accountId: 1, threadId: 1, messageId: 1, subject: "" };
+
+const ORDINARY_OPENS: [string, (session: ComposerSession) => Promise<string | null>][] = [
+  ["draft", (session) => session.openDraft(1, "late")],
+  ["reply", (session) => session.startReply(REPLIED, "reply")],
+];
+
+test.each(ORDINARY_OPENS)(
+  "a %s superseded while the open message is saved is never loaded",
+  async (_kind, open) => {
+    const saving = Promise.withResolvers<string>();
+    let loads = 0;
+    const load = async () => {
+      loads += 1;
+      return EMPTY_DRAFT;
+    };
+    const { session, state } = setup({
+      save: () => saving.promise,
+      getDraft: load,
+      draftReply: load,
+    });
+    await session.startNewMessage();
+    session.edit({ subject: "original" });
+    const late = open(session);
+    const newer = session.startMessage({ subject: "newer" });
+    saving.resolve("stored");
+
+    expect([await late, await newer]).toEqual([null, null]);
+    expect(loads).toBe(0);
+    expect(state().composer?.draft.subject).toBe("newer");
+  },
+);
+
+test.each(ORDINARY_OPENS)("a superseded %s that fails to load is not reported", async (_, open) => {
+  const started = Promise.withResolvers<void>();
+  const loading = Promise.withResolvers<never>();
+  const load = () => {
+    started.resolve();
+    return loading.promise;
+  };
+  const { session, state } = setup({ getDraft: load, draftReply: load });
+  const late = open(session);
+  await started.promise;
+  await session.startMessage({ subject: "newer" });
+  loading.reject({ kind: "operationUnavailable" });
+
+  expect(await late).toBeNull();
+  expect(state().composer?.draft.subject).toBe("newer");
+});
+
+test.each<[string, (session: ComposerSession) => Promise<string | null>]>([
+  ...ORDINARY_OPENS,
+  ["Undo", (session) => session.takeBack(1, "out", "undo")],
+])("a superseded %s does not save the newer message once it loads", async (_, open) => {
+  const started = Promise.withResolvers<void>();
+  const loading = Promise.withResolvers<void>();
+  const saved: string[] = [];
+  const load = async () => {
+    started.resolve();
+    await loading.promise;
+    return EMPTY_DRAFT;
+  };
+  const { session, state } = setup({
+    save: async (_draftId, draft) => {
+      saved.push(draft.subject);
+      return "stored";
+    },
+    getDraft: load,
+    draftReply: load,
+    takeBack: async () => ({ id: "restored", draft: await load() }),
+  });
+  const late = open(session);
+  await started.promise;
+  await session.startNewMessage();
+  session.edit({ subject: "newer" });
+  loading.resolve();
+
+  expect(await late).toBeNull();
+  expect(saved).toEqual([]);
+  expect(state().composer?.draft.subject).toBe("newer");
+});
+
+test("a superseded open does not save a newer message that replaced the one being saved", async () => {
+  const started = Promise.withResolvers<void>();
+  const saving = Promise.withResolvers<string>();
+  const saved: string[] = [];
+  const { session, state } = setup({
+    save: (_draftId, draft) => {
+      saved.push(draft.subject);
+      started.resolve();
+      return saving.promise;
+    },
+  });
+  await session.startNewMessage();
+  session.edit({ subject: "original" });
+  const late = session.openDraft(1, "late");
+  await started.promise;
+  session.closeWithoutSaving();
+  await session.startNewMessage();
+  session.edit({ subject: "newer" });
+  saving.resolve("stored");
+
+  expect(await late).toBeNull();
+  expect(saved).toEqual(["original"]);
+  expect(state().composer?.draft.subject).toBe("newer");
+});
+
 test("a late Undo failure is still reported while the newer message stays open", async () => {
   const undoing = Promise.withResolvers<never>();
   const { session, state } = setup({ takeBack: () => undoing.promise });
