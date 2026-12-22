@@ -8,6 +8,8 @@ mod calendar;
 mod clipboard;
 mod commands;
 mod config_files;
+/// Applies validated preferences to desktop mail workers and model selection.
+mod configuration;
 mod conversations;
 mod desktop_integration;
 mod developer;
@@ -337,16 +339,16 @@ pub fn run() -> Result<(), &'static str> {
             // Startup is the one place that waits for storage: the window needs the
             // account and mailbox snapshots, and opening plus migrating takes
             // milliseconds per database.
+            let configuration = configuration::Configuration(&preferences);
             let mail = tauri::async_runtime::block_on(start_accounts(
                 data_directory,
                 credentials,
                 provider_from_environment(),
                 // Running workers receive changed intervals when preferences are
                 // saved; these are the settings they start with.
-                preference_storage::sync_settings(&preferences.current()),
+                configuration.sync(),
             ))?;
-            let _ =
-                tauri::async_runtime::block_on(intelligence::apply(&preferences, mail.engine()));
+            let _ = tauri::async_runtime::block_on(configuration.apply_model(mail.engine()));
             forward_mail_changes(app.handle().clone(), mail.engine());
             storage_events::forward_storage_events(app.handle().clone(), mail.engine());
             let integration = std::sync::Arc::new(desktop_integration::DesktopIntegration::new());

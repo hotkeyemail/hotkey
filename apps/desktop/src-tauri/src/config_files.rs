@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use crate::{
+    configuration::{Configuration, Target},
     preference_storage::{self, PreferencesState, PreferencesStore},
     shortcuts::ShortcutsState,
 };
@@ -54,11 +55,16 @@ pub async fn reload_config(
     shortcuts: tauri::State<'_, Arc<ShortcutStore>>,
     mail: tauri::State<'_, Arc<MailRuntime>>,
 ) -> Result<ConfigReload, ConfigFileError> {
-    let engine = mail.engine();
-    let (preference_store, shortcut_store) = (
-        Arc::clone(preferences.inner()),
-        Arc::clone(shortcuts.inner()),
-    );
+    reload(preferences.inner(), shortcuts.inner(), mail.engine()).await
+}
+
+async fn reload(
+    preferences: &Arc<PreferencesStore>,
+    shortcuts: &Arc<ShortcutStore>,
+    engine: &impl Target,
+) -> Result<ConfigReload, ConfigFileError> {
+    let preference_store = Arc::clone(preferences);
+    let shortcut_store = Arc::clone(shortcuts);
     let reloaded = tauri::async_runtime::spawn_blocking(move || {
         (preference_store.reload(), shortcut_store.reload())
     })
@@ -66,17 +72,16 @@ pub async fn reload_config(
     // A failed worker means nothing was taken in; the next focus tries again.
     let (preferences_changed, shortcuts_changed) =
         reloaded.map_err(|_| ConfigFileError::Unavailable)?;
-    if preferences_changed {
-        // A changed interval applies to the running workers without a restart.
-        preference_storage::apply_sync_settings(&preferences, engine).await;
-    }
-    // The reload is already in the stores, so it must reach the interface even when
-    // the model could not be applied; the next reload applies it again.
-    let _ = crate::intelligence::apply(&preferences, engine).await;
+    let configuration = Configuration(preferences);
+    let _ = if preferences_changed {
+        configuration.apply(engine).await
+    } else {
+        configuration.apply_model(engine).await
+    };
     Ok(ConfigReload {
         preferences: preferences_changed
-            .then(|| preference_storage::preferences_state(&preferences)),
-        shortcuts: shortcuts_changed.then(|| crate::shortcuts::shortcuts_state(&shortcuts)),
+            .then(|| preference_storage::preferences_state(preferences)),
+        shortcuts: shortcuts_changed.then(|| crate::shortcuts::shortcuts_state(shortcuts)),
     })
 }
 
@@ -124,11 +129,17 @@ pub async fn reset_config_file(
     shortcuts: tauri::State<'_, Arc<ShortcutStore>>,
     mail: tauri::State<'_, Arc<MailRuntime>>,
 ) -> Result<(), ConfigFileError> {
-    let engine = mail.engine();
-    let (preference_store, shortcut_store) = (
-        Arc::clone(preferences.inner()),
-        Arc::clone(shortcuts.inner()),
-    );
+    reset(file, preferences.inner(), shortcuts.inner(), mail.engine()).await
+}
+
+async fn reset(
+    file: ConfigFileKind,
+    preferences: &Arc<PreferencesStore>,
+    shortcuts: &Arc<ShortcutStore>,
+    engine: &impl Target,
+) -> Result<(), ConfigFileError> {
+    let preference_store = Arc::clone(preferences);
+    let shortcut_store = Arc::clone(shortcuts);
     tauri::async_runtime::spawn_blocking(move || match file {
         ConfigFileKind::Settings => preference_store.reset(),
         ConfigFileKind::Shortcuts => shortcut_store.reset(),
@@ -136,8 +147,8 @@ pub async fn reset_config_file(
     .await
     .map_err(|_| ConfigFileError::CommitUncertain)??;
     if file == ConfigFileKind::Settings {
-        preference_storage::apply_sync_settings(&preferences, engine).await;
-        crate::intelligence::apply(&preferences, engine)
+        Configuration(preferences)
+            .apply(engine)
             .await
             .map_err(|_| ConfigFileError::WriteFailed)?;
     }
@@ -178,5 +189,177 @@ mod tests {
             ConfigFileError::from(ConfigError::CommitUncertain),
             ConfigFileError::CommitUncertain
         );
+    }
+}
+
+#[cfg(test)]
+mod workflows {
+    use super::*;
+
+    use crate::intelligence::{self, AiStatus};
+    use hotkey_dotfiles::preferences::{AiBackend, Preferences};
+    use hotkey_engine::{Error, Intelligence, SyncSettings};
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    #[derive(Default)]
+    struct Runtime {
+        interval: AtomicU64,
+        models: std::sync::Mutex<Vec<bool>>,
+        fail_model: bool,
+    }
+
+    impl Target for Runtime {
+        async fn update_intervals(&self, settings: SyncSettings) {
+            self.interval
+                .store(settings.poll_interval.as_secs(), Ordering::Relaxed);
+        }
+
+        async fn install(&self, model: Option<Intelligence>) -> Result<(), Error> {
+            self.models
+                .lock()
+                .expect("model history")
+                .push(model.is_some());
+            if self.fail_model {
+                return Err(Error::SourceUnavailable);
+            }
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn reload_reports_both_files_even_when_disabling_the_model_fails()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mail = crate::test_mail::engine_with_mail(&[]).await?;
+        std::fs::create_dir_all(&mail.directory)?;
+        let preferences = Arc::new(PreferencesStore::open(
+            mail.directory.join("config.toml"),
+            mail.directory.join("state.json"),
+        ));
+        let shortcuts = Arc::new(ShortcutStore::open(mail.directory.join("shortcuts.toml")));
+        let runtime = Runtime {
+            fail_model: true,
+            ..Runtime::default()
+        };
+        std::fs::write(
+            preferences.config_path(),
+            "version = 1\npollIntervalSeconds = 180\naiEnabled = false\n",
+        )?;
+        std::fs::write(shortcuts.path(), "[")?;
+        let changes = reload(&preferences, &shortcuts, &runtime)
+            .await
+            .expect("reload file statuses");
+        assert!(changes.preferences.is_some());
+        assert!(changes.shortcuts.is_some());
+        assert_eq!(runtime.interval.load(Ordering::Relaxed), 180);
+        assert!(shortcuts.status().problem.is_some());
+        assert_eq!(*runtime.models.lock().expect("model history"), [false]);
+
+        std::fs::write(shortcuts.path(), "version = 1\n")?;
+        let changes = reload(&preferences, &shortcuts, &runtime)
+            .await
+            .expect("reload file statuses");
+        assert!(changes.preferences.is_none());
+        assert!(changes.shortcuts.is_some());
+        assert_eq!(preferences.current().poll_interval_seconds, 180);
+        assert_eq!(
+            *runtime.models.lock().expect("model history"),
+            [false, false]
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn save_and_selective_reset_protect_invalid_settings()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mail = crate::test_mail::engine_with_mail(&[]).await?;
+        let preferences = Arc::new(PreferencesStore::open(
+            mail.directory.join("config.toml"),
+            mail.directory.join("state.json"),
+        ));
+        let shortcuts = Arc::new(ShortcutStore::open(mail.directory.join("shortcuts.toml")));
+        let runtime = Runtime::default();
+        let baseline = preferences.current();
+        let mut saved = baseline.clone();
+        saved.poll_interval_seconds = 240;
+        saved.ai_enabled = false;
+        preference_storage::save(saved.clone(), baseline, &preferences, &runtime)
+            .await
+            .expect("save preferences");
+        assert_eq!(runtime.interval.load(Ordering::Relaxed), 240);
+        reset(
+            ConfigFileKind::Shortcuts,
+            &preferences,
+            &shortcuts,
+            &runtime,
+        )
+        .await
+        .expect("reset shortcuts");
+        assert_eq!(preferences.current(), saved);
+        assert_eq!(*runtime.models.lock().expect("model history"), [false]);
+        assert_eq!(runtime.interval.load(Ordering::Relaxed), 240);
+
+        std::fs::write(preferences.config_path(), "[")?;
+        let error = preference_storage::save(saved.clone(), saved, &preferences, &runtime)
+            .await
+            .expect_err("invalid settings must block saving");
+        assert_eq!(error, preference_storage::PreferencesError::FileInvalid);
+        assert_eq!(std::fs::read_to_string(preferences.config_path())?, "[");
+        reset(ConfigFileKind::Settings, &preferences, &shortcuts, &runtime)
+            .await
+            .expect("reset settings");
+        assert_eq!(runtime.interval.load(Ordering::Relaxed), 60);
+        assert_eq!(runtime.models.lock().expect("model history").len(), 2);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn startup_restores_only_the_verified_local_model()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mail = crate::test_mail::engine_with_mail(&[]).await?;
+        let path = mail.directory.join("config.toml");
+        let state = mail.directory.join("state.json");
+        let store = PreferencesStore::open(path.clone(), state.clone());
+        let baseline = store.current();
+        let saved = Preferences {
+            poll_interval_seconds: 300,
+            ai_enabled: true,
+            ai_backend: AiBackend::OpenAiCompatible,
+            ai_endpoint: "http://127.0.0.1:11434".into(),
+            ai_model: "local".into(),
+            ..baseline.clone()
+        };
+        store
+            .replace(saved, &baseline)
+            .expect("save startup preferences");
+        let unchecked = Configuration(&store).model();
+        assert_eq!(unchecked.status, AiStatus::NotChecked);
+        assert!(unchecked.intelligence.is_none());
+        store
+            .set_ai_verified_model(intelligence::select(&store.current()).fingerprint)
+            .expect("record a passing check for the saved model");
+
+        let reopened = Arc::new(PreferencesStore::open(path, state));
+        let startup = Configuration(&reopened);
+        let runtime = Runtime::default();
+        runtime.update_intervals(startup.sync()).await;
+        startup.apply_model(&runtime).await?;
+        assert_eq!(runtime.interval.load(Ordering::Relaxed), 300);
+        assert_eq!(startup.model().status, AiStatus::Ready);
+        assert_eq!(*runtime.models.lock().expect("model history"), [true]);
+
+        let baseline = reopened.current();
+        let changed = Preferences {
+            ai_model: "another".into(),
+            ..baseline.clone()
+        };
+        preference_storage::save(changed, baseline, &reopened, &runtime)
+            .await
+            .expect("change the selected model");
+        assert_eq!(startup.model().status, AiStatus::NotChecked);
+        assert_eq!(
+            *runtime.models.lock().expect("model history"),
+            [true, false]
+        );
+        Ok(())
     }
 }

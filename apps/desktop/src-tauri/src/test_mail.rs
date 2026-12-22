@@ -18,7 +18,8 @@ pub const LABEL: MailboxId = MailboxId(4);
 /// An engine whose accounts directory is deleted when this is dropped.
 pub struct TestMail {
     pub engine: Engine,
-    directory: PathBuf,
+    /// Disposable root shared by the engine and test configuration files.
+    pub directory: PathBuf,
 }
 
 impl Drop for TestMail {

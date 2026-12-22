@@ -136,12 +136,6 @@ pub fn gated(preferences: &Preferences, verified: Option<&str>) -> Selection {
     selection
 }
 
-/// Gives the engine the selected model, or turns it off. Turning it off reports a failure
-/// to delete cached readings; asking again retries.
-pub async fn apply(store: &PreferencesStore, engine: &Engine) -> Result<(), hotkey_engine::Error> {
-    apply_verified(store, engine, store.ai_verified_model()).await
-}
-
 async fn apply_verified(
     store: &PreferencesStore,
     engine: &Engine,
@@ -154,7 +148,7 @@ async fn apply_verified(
 #[tauri::command]
 #[specta::specta]
 pub fn ai_status(store: tauri::State<'_, Arc<PreferencesStore>>) -> AiStatus {
-    gated(&store.current(), store.ai_verified_model().as_deref()).status
+    crate::configuration::Configuration(&store).model().status
 }
 
 #[derive(Serialize, Type)]
