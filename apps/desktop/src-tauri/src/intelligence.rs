@@ -84,8 +84,16 @@ fn openai_fingerprint(endpoint: &str, model: &str) -> String {
 }
 
 pub(crate) fn local_key(preferences: &Preferences) -> Option<String> {
-    (preferences.ai_enabled && matches!(preferences.ai_backend, AiBackend::OpenAiCompatible))
-        .then(|| openai_fingerprint(&preferences.ai_endpoint, &preferences.ai_model))
+    if !preferences.ai_enabled {
+        return None;
+    }
+    match preferences.ai_backend {
+        AiBackend::OpenAiCompatible => Some(openai_fingerprint(
+            &preferences.ai_endpoint,
+            &preferences.ai_model,
+        )),
+        AiBackend::Auto | AiBackend::Apple => None,
+    }
 }
 
 pub fn select(preferences: &Preferences) -> Selection {
