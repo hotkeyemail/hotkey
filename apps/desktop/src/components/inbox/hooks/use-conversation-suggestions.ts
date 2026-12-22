@@ -28,8 +28,14 @@ export function useConversationSuggestions(screen: SuggestionScreen, canRemind: 
     now: () => new Date(),
     screen: () => latest.current,
   });
-  useEffect(
-    () => suggestionStore.register(offered.suggestions, offered.actionBoosts, offered.reading),
-    [suggestionStore, offered],
-  );
+  const release = useRef<() => void>(undefined);
+  useEffect(() => {
+    // The new list takes the old one's place. Releasing the old one first would publish an empty list.
+    release.current = suggestionStore.register(
+      offered.suggestions,
+      offered.actionBoosts,
+      offered.reading,
+    );
+  }, [suggestionStore, offered]);
+  useEffect(() => () => release.current?.(), []);
 }
