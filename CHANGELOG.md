@@ -6,6 +6,10 @@ Pending PR notes live in `.changes/` until the approved version bump. Declare br
 `bun run release:bump -- --breaking`; Conventional Commit subjects alone are not
 authoritative.
 
+## 0.26.0
+
+- Fixed search results looking read when their conversation still had unread messages. Results now show how many messages each conversation has, and marking read works from search as it does in the Inbox.
+
 ## 0.25.12
 
 - Archive, trash, read, star, spam and move now wait for a running undo everywhere and say so, not only in the row menu.

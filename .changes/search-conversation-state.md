@@ -1,1 +1,0 @@
-Fixed search results looking read when their conversation still had unread messages. Results now show how many messages each conversation has, and marking read works from search as it does in the Inbox.
