@@ -95,3 +95,14 @@ test("only a successful save acknowledges the requested attempt", async () => {
     [9, true],
   ]);
 });
+
+test("a lost draft reply waits for Rust to confirm the restart outcome", async () => {
+  const outcome = await acknowledgeDrafts(
+    10,
+    async () => true,
+    async () => {
+      throw new Error("IPC unavailable");
+    },
+  );
+  expect(outcome).toBe("deliveryUnknown");
+});

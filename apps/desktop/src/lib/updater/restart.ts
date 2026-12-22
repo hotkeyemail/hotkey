@@ -36,12 +36,17 @@ export async function acknowledgeDrafts(
   attempt: number,
   save: () => Promise<boolean>,
   reply: (attempt: number, saved: boolean) => Promise<void>,
-): Promise<void> {
+): Promise<"delivered" | "deliveryUnknown"> {
   let saved = false;
   try {
     saved = await save();
   } catch {
     saved = false;
   }
-  await reply(attempt, saved).catch(() => undefined);
+  try {
+    await reply(attempt, saved);
+    return "delivered";
+  } catch {
+    return "deliveryUnknown";
+  }
 }

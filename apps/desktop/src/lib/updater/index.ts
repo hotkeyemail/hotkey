@@ -42,7 +42,15 @@ export function observeUpdateRestart(save: () => Promise<boolean>): () => void {
     document.body.append(modal);
     modal.showModal();
     stopMonitoring = monitorRestart(() => commands.updateSnapshot(), close);
-    await acknowledgeDrafts(event.payload.attempt, save, commands.finishUpdatePrepare);
+    const dialog = modal;
+    const outcome = await acknowledgeDrafts(
+      event.payload.attempt,
+      save,
+      commands.finishUpdatePrepare,
+    );
+    if (outcome === "deliveryUnknown" && modal === dialog) {
+      dialog.textContent = "Couldn’t confirm draft delivery. Waiting for restart status…";
+    }
   });
   return () => {
     active = false;
