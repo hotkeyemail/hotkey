@@ -54,11 +54,23 @@ export type ComposerSession = Omit<ComposerControls, "startNewMessage"> & {
 
 export function createComposerSession(ports: SessionPorts): ComposerSession {
   let current: OpenMessage | null = null;
+  let latestRequest = 0;
   const imageRead = new ComposerImageRead();
   /** Messages being sent, discarded or moved, which another message may have replaced since. */
   const handled = new Set<OpenMessage>();
   /** Failures of messages that were no longer open, shown when their draft is opened again. */
   const lateFailures = new Map<string, string>();
+
+  /**
+   * Starts a request to open or finish a message, so an earlier open still being prepared
+   * no longer replaces anything. Requests are numbered because comparing the open message
+   * misses one that was opened and closed again meanwhile.
+   */
+  function supersedeEarlierOpens(): () => boolean {
+    latestRequest += 1;
+    const request = latestRequest;
+    return () => request !== latestRequest;
+  }
 
   function stateOf({ saver, reply, operation, failure }: OpenMessage): ComposerState {
     const composer = saver.snapshot();
@@ -146,7 +158,12 @@ export function createComposerSession(ports: SessionPorts): ComposerSession {
   }
 
   async function saveCurrent(): Promise<string | null> {
-    const settled = await flush();
+    let message: OpenMessage | null;
+    let settled: boolean;
+    do {
+      message = current;
+      settled = await flush();
+    } while (current !== message);
     if (imageRead.pending(current?.saver.snapshot().key)) {
       return IMAGES_LOADING_MESSAGE;
     }
@@ -158,9 +175,10 @@ export function createComposerSession(ports: SessionPorts): ComposerSession {
     describeFailure: (error: unknown) => string,
     reply: ComposerReply | null = null,
   ): Promise<string | null> {
-    const original = current;
+    const superseded = supersedeEarlierOpens();
     const unsaved = await saveCurrent();
-    if (unsaved !== null) {
+    // A superseded open replaces nothing, but its preparation may be an Undo that has to run.
+    if (unsaved !== null && !superseded()) {
       return unsaved;
     }
     let start: Start;
@@ -169,15 +187,12 @@ export function createComposerSession(ports: SessionPorts): ComposerSession {
     } catch (error) {
       return describeFailure(error);
     }
-    if (current !== original) {
-      return COMPOSER_UNSAVED_MESSAGE;
-    }
     const unsavedNow = await saveCurrent();
+    if (superseded()) {
+      return null;
+    }
     if (unsavedNow !== null) {
       return unsavedNow;
-    }
-    if (current !== original) {
-      return COMPOSER_UNSAVED_MESSAGE;
     }
     install(start, reply);
     return null;
@@ -238,6 +253,7 @@ export function createComposerSession(ports: SessionPorts): ComposerSession {
     async openDraft(accountId, draftId) {
       const open = current?.saver.snapshot();
       if (open?.accountId === accountId && open.draftId === draftId) {
+        supersedeEarlierOpens();
         ports.showInDrafts(accountId);
         return null;
       }
@@ -298,6 +314,7 @@ export function createComposerSession(ports: SessionPorts): ComposerSession {
       if (!message || whySendWaits(stateOf(message)) !== undefined) {
         return;
       }
+      supersedeEarlierOpens();
       const { saver } = message;
       await handle(
         message,
@@ -328,6 +345,7 @@ export function createComposerSession(ports: SessionPorts): ComposerSession {
       if (message && message.operation !== null) {
         return;
       }
+      supersedeEarlierOpens();
       const unsaved = await saveCurrent();
       if (unsaved === null && current === message) {
         forget();
@@ -336,6 +354,7 @@ export function createComposerSession(ports: SessionPorts): ComposerSession {
     },
 
     closeWithoutSaving() {
+      supersedeEarlierOpens();
       forget();
       ports.leaveDrafts();
     },
@@ -350,6 +369,7 @@ export function createComposerSession(ports: SessionPorts): ComposerSession {
         message,
         "discarding",
         async () => {
+          supersedeEarlierOpens();
           const draftId = await saver.settle();
           if (draftId !== null) {
             await ports.discard(saver.snapshot().accountId, draftId);

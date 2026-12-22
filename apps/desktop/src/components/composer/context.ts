@@ -50,8 +50,9 @@ export function whySendWaits({ imagesLoading, operation }: ComposerState): strin
  * Operations that start, change or finish a message. They are stable between renders so
  * the inbox and settings do not re-render on every keystroke in the composer.
  *
- * The starting operations resolve with a safe explanation when they could not start,
- * or `null` when the composer is now open.
+ * The starting operations resolve with a safe explanation when they could not start, or
+ * `null` when the composer is now open or a later request to open, close, discard or send a
+ * message took their place.
  */
 export type ComposerControls = {
   setImageReadPending: (key: number, pending: boolean) => void;
