@@ -1,3 +1,4 @@
+import type { QueryObserverOptions } from "@tanstack/react-query";
 import {
   type AttachmentRequest,
   attachmentSuggestions,
@@ -132,8 +133,20 @@ function sameTargets(
   );
 }
 
+type FactQuery<Fact> = QueryObserverOptions<Fact, Error, Fact, Fact, (string | number)[]>;
+
+export type ConversationFactQueries = {
+  signals: FactQuery<SignalSummary[]>;
+  unsubscribe: FactQuery<UnsubscribeKind | null>;
+  invite: FactQuery<InviteSummary | null>;
+  intent: FactQuery<IntentResult_Serialize>;
+  attachments: FactQuery<AttachmentSummary[]>;
+  /** Asks the model to read the message. The intent is where its answer appears. */
+  analysis: QueryObserverOptions<boolean, Error, boolean, boolean, (string | number | boolean)[]>;
+};
+
 /** The facts to read for the chosen conversations. All are disabled unless suggestions apply. */
-export function conversationFactQueries(targets: readonly ListEntry[]) {
+export function conversationFactQueries(targets: readonly ListEntry[]): ConversationFactQueries {
   const conversation = onlyConversation(targets);
   const accountId = conversation?.accountId ?? 0;
   const threadId = conversation?.message.threadId ?? 0;
@@ -146,7 +159,6 @@ export function conversationFactQueries(targets: readonly ListEntry[]) {
     invite: { ...threadInviteQuery(accountId, threadId), enabled },
     intent: { ...threadIntentQuery(accountId, threadId, messageId), enabled },
     attachments: { ...messageAttachmentsQuery(accountId, messageId), enabled: bodyComplete },
-    /** Asks the model to read the message. The intent is where its answer appears. */
     analysis: {
       ...analyzeThreadQuery(accountId, threadId, messageId, bodyComplete),
       enabled: bodyComplete,
