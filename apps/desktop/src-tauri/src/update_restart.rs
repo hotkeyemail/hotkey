@@ -1,8 +1,10 @@
 //! A fail-closed restart handshake, separate from the ordinary quit timeout.
+use hotkey_engine::OutgoingState;
 use std::sync::{
     Mutex,
     atomic::{AtomicBool, AtomicU32, Ordering},
 };
+use std::time::Duration;
 use tauri_specta::Event;
 use tokio::sync::oneshot;
 
@@ -12,6 +14,25 @@ pub struct RestartSafety {
     active_sends: AtomicU32,
     attempts: AtomicU32,
     acknowledgement: Mutex<Option<(u32, oneshot::Sender<bool>)>>,
+}
+
+pub struct RestartAttempt<'a> {
+    safety: &'a RestartSafety,
+    committed: bool,
+}
+
+impl RestartAttempt<'_> {
+    pub fn commit(mut self) {
+        self.committed = true;
+    }
+}
+
+impl Drop for RestartAttempt<'_> {
+    fn drop(&mut self) {
+        if !self.committed {
+            self.safety.cancel();
+        }
+    }
 }
 
 pub struct SendGuard<'a>(&'a RestartSafety);
@@ -46,10 +67,13 @@ impl RestartSafety {
             let _ = sender.send(saved);
         }
     }
-    pub fn begin_restart(&self) -> bool {
-        !self.restarting.swap(true, Ordering::SeqCst)
+    pub fn begin_restart(&self) -> Option<RestartAttempt<'_>> {
+        (!self.restarting.swap(true, Ordering::SeqCst)).then(|| RestartAttempt {
+            safety: self,
+            committed: false,
+        })
     }
-    pub fn cancel(&self) {
+    fn cancel(&self) {
         self.acknowledgement
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -60,44 +84,63 @@ impl RestartSafety {
         self.restarting.load(Ordering::SeqCst)
     }
     pub async fn prepare(&self, app: &tauri::AppHandle, mail: &hotkey_mail::MailRuntime) -> bool {
-        while self.active_sends.load(Ordering::SeqCst) != 0 {
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        }
-        let attempt = self.attempts.fetch_add(1, Ordering::SeqCst).wrapping_add(1);
-        let (sender, receiver) = oneshot::channel();
-        *self
-            .acknowledgement
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((attempt, sender));
-        if (UpdateRestartRequested { attempt }).emit(app).is_err() || receiver.await != Ok(true) {
-            return false;
-        }
-        // Scheduled work is already durable, but may become Sending during the scan.
-        // Conservatively wait until no scheduled/in-flight work exists. Refused and
-        // uncertain sends need recovery and block replacement as well.
-        loop {
-            let mut waiting = false;
-            for account in mail.engine().accounts() {
-                if mail.engine().storage_problem(account.id).ok() != Some(None) {
-                    return false;
+        self.prepare_with(
+            |attempt| (UpdateRestartRequested { attempt }).emit(app).is_ok(),
+            || async {
+                let mut states = Vec::new();
+                for account in mail.engine().accounts() {
+                    if mail.engine().storage_problem(account.id).ok() != Some(None) {
+                        return None;
+                    }
+                    let entries = mail.engine().outgoing(account.id).await.ok()?;
+                    states.extend(entries.into_iter().map(|entry| entry.state));
                 }
-                let Ok(outgoing) = mail.engine().outgoing(account.id).await else {
+                Some(states)
+            },
+            Duration::from_secs(30),
+        )
+        .await
+    }
+
+    async fn prepare_with<F: Future<Output = Option<Vec<OutgoingState>>>>(
+        &self,
+        request: impl FnOnce(u32) -> bool,
+        mut outgoing: impl FnMut() -> F,
+        deadline: Duration,
+    ) -> bool {
+        tokio::time::timeout(deadline, async {
+            while self.active_sends.load(Ordering::SeqCst) != 0 {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            let attempt = self.attempts.fetch_add(1, Ordering::SeqCst).wrapping_add(1);
+            let (sender, receiver) = oneshot::channel();
+            *self
+                .acknowledgement
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((attempt, sender));
+            if !request(attempt) || receiver.await != Ok(true) {
+                return false;
+            }
+            loop {
+                let Some(states) = outgoing().await else {
                     return false;
                 };
-                for entry in outgoing {
-                    use hotkey_engine::OutgoingState;
-                    match entry.state {
+                let mut waiting = false;
+                for state in states {
+                    match state {
                         OutgoingState::Sending | OutgoingState::Scheduled => waiting = true,
                         OutgoingState::Uncertain | OutgoingState::Failed => return false,
                         OutgoingState::Sent => {}
                     }
                 }
+                if !waiting {
+                    return true;
+                }
+                tokio::time::sleep(Duration::from_millis(200)).await;
             }
-            if !waiting {
-                return true;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-        }
+        })
+        .await
+        .unwrap_or(false)
     }
 }
 
@@ -119,29 +162,85 @@ pub fn finish_update_prepare(attempt: u32, saved: bool, safety: tauri::State<'_,
 mod tests {
     use super::*;
     #[tokio::test]
-    async fn stale_acknowledgement_cannot_approve_later_restart() {
+    async fn stale_or_failed_draft_acknowledgements_never_approve_restart() {
         let safety = RestartSafety::default();
-        let (sender, mut receiver) = oneshot::channel();
-        *safety.acknowledgement.lock().expect("lock") = Some((2, sender));
-        safety.acknowledge(1, true);
-        assert!(matches!(
-            receiver.try_recv(),
-            Err(oneshot::error::TryRecvError::Empty)
-        ));
-        safety.acknowledge(2, false);
-        assert_eq!(receiver.await, Ok(false));
+        let mut stale = 0;
+        for saved in [None, Some(false), Some(true)] {
+            let attempt = safety.begin_restart().expect("restart");
+            let prepared = safety
+                .prepare_with(
+                    |id| {
+                        safety.acknowledge(stale, true);
+                        stale = id;
+                        if let Some(value) = saved {
+                            safety.acknowledge(id, value);
+                        }
+                        true
+                    },
+                    || async { Some(vec![]) },
+                    Duration::ZERO,
+                )
+                .await;
+            assert_eq!(prepared, saved == Some(true));
+            drop(attempt);
+            assert!(safety.begin_send().is_some());
+        }
+    }
+
+    #[tokio::test]
+    async fn unavailable_storage_and_outstanding_mail_block_restart() {
+        use OutgoingState::{Failed, Scheduled, Sending, Sent, Uncertain};
+        let safety = RestartSafety::default();
+        for state in [
+            None,
+            Some(Failed),
+            Some(Uncertain),
+            Some(Scheduled),
+            Some(Sending),
+            Some(Sent),
+        ] {
+            let attempt = safety.begin_restart().expect("restart");
+            let prepared = safety
+                .prepare_with(
+                    |id| {
+                        safety.acknowledge(id, true);
+                        true
+                    },
+                    || std::future::ready(state.map(|value| vec![value])),
+                    Duration::ZERO,
+                )
+                .await;
+            assert_eq!(prepared, matches!(state, Some(Sent)));
+            drop(attempt);
+            assert!(safety.begin_send().is_some());
+        }
+    }
+
+    #[tokio::test]
+    async fn active_send_prevents_draft_handshake() {
+        let safety = RestartSafety::default();
+        let _send = safety.begin_send().expect("send");
+        let attempt = safety.begin_restart().expect("restart");
+        assert!(
+            !safety
+                .prepare_with(
+                    |_| panic!("active send"),
+                    || async { Some(vec![]) },
+                    Duration::ZERO
+                )
+                .await
+        );
+        drop(attempt);
+        assert!(safety.begin_send().is_some());
     }
 
     #[test]
-    fn restart_prevents_new_sends_and_failure_reopens_them() {
+    fn abandoned_restart_reopens_sends() {
         let safety = RestartSafety::default();
-        let send = safety.begin_send().expect("send");
-        assert!(safety.begin_restart());
-        assert!(safety.begin_send().is_none());
-        assert_eq!(safety.active_sends.load(Ordering::SeqCst), 1);
-        drop(send);
-        assert_eq!(safety.active_sends.load(Ordering::SeqCst), 0);
-        safety.cancel();
+        {
+            let _attempt = safety.begin_restart();
+            assert!(safety.begin_send().is_none());
+        }
         assert!(safety.begin_send().is_some());
     }
 }

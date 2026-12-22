@@ -1,5 +1,6 @@
 //! Testable offer/download lifecycle; the production adapter alone performs crypto.
 use super::{MAX_DOWNLOAD, UpdateSnapshot, plain_version};
+use crate::update_restart::RestartSafety;
 use crate::update_schedule::Schedule;
 use std::time::SystemTime;
 use std::{future::Future, time::Duration};
@@ -73,18 +74,55 @@ impl<S: Source> Session<S> {
         !self.disabled && self.schedule.due(now, automatic)
     }
 
-    pub fn ready(&self) -> bool {
+    fn ready(&self) -> bool {
         self.bytes.is_some()
     }
 
-    pub async fn confirmed_package(&mut self) -> Option<(S::Offer, Vec<u8>)> {
+    pub async fn restart<F>(
+        &mut self,
+        safety: &RestartSafety,
+        prepare: impl Future<Output = bool>,
+        install: impl FnOnce(S::Offer, Vec<u8>) -> F,
+        request_restart: impl FnOnce(),
+    ) where
+        F: Future<Output = Result<(), UpdateSnapshot>>,
+    {
+        if self.disabled || !self.ready() {
+            return;
+        }
+        let Some(attempt) = safety.begin_restart() else {
+            return;
+        };
+        self.state.send_replace(UpdateSnapshot::PreparingRestart);
+        if !prepare.await {
+            self.state.send_replace(UpdateSnapshot::RestartBlocked);
+            return;
+        }
+        let Some((offer, bytes)) = self.confirmed_package().await else {
+            self.completed(SystemTime::now(), false);
+            return;
+        };
+        match install(offer, bytes).await {
+            Ok(()) => {
+                attempt.commit();
+                request_restart();
+            }
+            Err(recovery @ UpdateSnapshot::InstallRecoveryRequired { .. }) => {
+                self.disabled = true;
+                self.state.send_replace(recovery);
+            }
+            Err(_) => self.completed(SystemTime::now(), false),
+        }
+    }
+
+    async fn confirmed_package(&mut self) -> Option<(S::Offer, Vec<u8>)> {
         let bytes = self.bytes.take()?;
         let current = self.offer.take()?;
         let fresh = self.source.check().await.ok()??;
         current.same(&fresh).then_some((current, bytes))
     }
 
-    pub fn completed(&mut self, now: SystemTime, success: bool) {
+    fn completed(&mut self, now: SystemTime, success: bool) {
         self.schedule.completed(now, success);
         if !success {
             self.state.send_replace(UpdateSnapshot::Failed);
@@ -263,6 +301,103 @@ mod tests {
             self.0.lock().expect("fake").clone()
         }
     }
+
+    async fn ready_session() -> (Session<FakeSource>, watch::Receiver<UpdateSnapshot>) {
+        let (sender, state) = watch::channel(UpdateSnapshot::Idle);
+        let mut session = Session::new(
+            FakeSource(Mutex::new(Ok(Some(FakeOffer {
+                version: "0.1.1".into(),
+                signature_ok: true,
+                oversized: false,
+                downloads: Arc::default(),
+            })))),
+            sender,
+            SystemTime::now(),
+        );
+        assert!(session.refresh(AUTO, SystemTime::now).await);
+        assert!(matches!(*state.borrow(), UpdateSnapshot::Ready { .. }));
+        (session, state)
+    }
+
+    #[tokio::test]
+    async fn blocked_preparation_can_retry_but_failed_install_consumes_the_package() {
+        let (mut session, state) = ready_session().await;
+        let safety = RestartSafety::default();
+        session
+            .restart(
+                &safety,
+                async { false },
+                |_, _| async { panic!("blocked") },
+                || panic!("restart"),
+            )
+            .await;
+        assert!(matches!(*state.borrow(), UpdateSnapshot::RestartBlocked));
+        assert!(safety.begin_send().is_some());
+        session
+            .restart(
+                &safety,
+                async { true },
+                |_, _| async { Err(UpdateSnapshot::Failed) },
+                || panic!("restart"),
+            )
+            .await;
+        assert!(matches!(*state.borrow(), UpdateSnapshot::Failed));
+        assert!(safety.begin_send().is_some());
+        session
+            .restart(
+                &safety,
+                async { true },
+                |_, _| async { panic!("reused package") },
+                || panic!("restart"),
+            )
+            .await;
+    }
+
+    #[tokio::test]
+    async fn failed_restore_preserves_recovery_across_background_checks() {
+        let (mut session, state) = ready_session().await;
+        let safety = RestartSafety::default();
+        session
+            .restart(
+                &safety,
+                async { true },
+                |_, _| async {
+                    Err(UpdateSnapshot::InstallRecoveryRequired {
+                        previous_app: "/previous.app".into(),
+                    })
+                },
+                || panic!("restart"),
+            )
+            .await;
+        assert!(safety.begin_send().is_some());
+        assert!(!session.refresh(AUTO, SystemTime::now).await);
+        assert!(
+            matches!(&*state.borrow(), UpdateSnapshot::InstallRecoveryRequired {previous_app} if previous_app == "/previous.app")
+        );
+    }
+
+    #[tokio::test]
+    async fn explicit_restart_installs_verified_bytes_once() {
+        let (mut session, _state) = ready_session().await;
+        let safety = &RestartSafety::default();
+        let actions = &std::cell::RefCell::new(Vec::new());
+        session
+            .restart(
+                safety,
+                async { true },
+                |offer, bytes| async move {
+                    assert_eq!(offer.version, "0.1.1");
+                    assert_eq!(bytes, [1, 2, 3]);
+                    assert!(safety.begin_send().is_none());
+                    actions.borrow_mut().push("install");
+                    Ok(())
+                },
+                || actions.borrow_mut().push("restart"),
+            )
+            .await;
+        assert_eq!(*actions.borrow(), ["install", "restart"]);
+        assert!(safety.begin_send().is_none());
+    }
     #[tokio::test]
     async fn launch_manual_retry_and_channel_change_share_one_schedule() {
         let start = SystemTime::UNIX_EPOCH;
@@ -426,33 +561,27 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn only_a_freshly_confirmed_identical_offer_releases_verified_bytes() {
-        let downloads = Arc::new(AtomicU32::new(0));
-        let offer = |version: &str| FakeOffer {
-            version: version.into(),
+    async fn changed_withdrawn_or_unavailable_metadata_aborts_before_installation() {
+        let changed = FakeOffer {
+            version: "0.1.2".into(),
             signature_ok: true,
             oversized: false,
-            downloads: downloads.clone(),
+            downloads: Arc::default(),
         };
-        let (sender, _state) = watch::channel(UpdateSnapshot::Idle);
-        let mut session = Session::new(
-            FakeSource(Mutex::new(Ok(Some(offer("0.1.1"))))),
-            sender,
-            SystemTime::UNIX_EPOCH,
-        );
-        assert!(session.refresh(AUTO, SystemTime::now).await);
-        let (confirmed, bytes) = session.confirmed_package().await.expect("identical offer");
-        assert_eq!(confirmed.version, "0.1.1");
-        assert_eq!(bytes, [1, 2, 3]);
-        assert!(!session.ready());
-
-        for fresh in [Ok(Some(offer("0.1.2"))), Ok(None), Err(())] {
-            *session.source.0.lock().expect("fake") = Ok(Some(offer("0.1.1")));
-            assert!(session.refresh(AUTO, SystemTime::now).await);
-            assert!(session.ready());
+        for fresh in [Ok(Some(changed)), Ok(None), Err(())] {
+            let (mut session, state) = ready_session().await;
+            let safety = RestartSafety::default();
             *session.source.0.lock().expect("fake") = fresh;
-            assert!(session.confirmed_package().await.is_none());
-            assert!(!session.ready());
+            session
+                .restart(
+                    &safety,
+                    async { true },
+                    |_, _| async { panic!("unconfirmed offer") },
+                    || panic!("restart"),
+                )
+                .await;
+            assert!(matches!(*state.borrow(), UpdateSnapshot::Failed));
+            assert!(safety.begin_send().is_some());
         }
     }
 

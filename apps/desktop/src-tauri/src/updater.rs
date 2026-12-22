@@ -210,42 +210,11 @@ async fn run_worker(
             if matches!(action, Action::Restart) {
                 let safety = app.state::<crate::update_restart::RestartSafety>();
                 let mail = app.state::<Arc<hotkey_mail::MailRuntime>>();
-                if !session.ready() || !safety.begin_restart() {
-                    state_tx.send_replace(UpdateSnapshot::Failed);
-                    return;
-                }
-                state_tx.send_replace(UpdateSnapshot::PreparingRestart);
-                let prepared =
-                    tokio::time::timeout(Duration::from_secs(30), safety.prepare(&app, &mail))
-                        .await
-                        == Ok(true);
-                if !prepared {
-                    safety.cancel();
-                    state_tx.send_replace(UpdateSnapshot::RestartBlocked);
-                    return;
-                }
-
-                let Some((update, downloaded)) = session.confirmed_package().await else {
-                    safety.cancel();
-                    session.completed(SystemTime::now(), false);
-                    return;
-                };
-                // install verifies the signature/version again before extraction.
-                let installed =
-                    tauri::async_runtime::spawn_blocking(move || update.install(downloaded)).await;
-                if let Ok(Err(error)) = &installed
-                    && let Some(recovery) = install_recovery_snapshot(error)
-                {
-                    safety.cancel();
-                    state_tx.send_replace(recovery);
-                    return;
-                }
-                if matches!(installed, Ok(Ok(()))) {
-                    app.request_restart();
-                    return;
-                }
-                safety.cancel();
-                session.completed(SystemTime::now(), false);
+                session
+                    .restart(&safety, safety.prepare(&app, &mail), install_update, || {
+                        app.request_restart()
+                    })
+                    .await;
                 return;
             }
 
@@ -265,6 +234,13 @@ async fn run_worker(
             break;
         }
     }
+}
+
+async fn install_update(update: Update, bytes: Vec<u8>) -> Result<(), UpdateSnapshot> {
+    tauri::async_runtime::spawn_blocking(move || update.install(bytes))
+        .await
+        .map_err(|_| UpdateSnapshot::Failed)?
+        .map_err(|error| install_recovery_snapshot(&error).unwrap_or(UpdateSnapshot::Failed))
 }
 
 fn install_recovery_snapshot(error: &tauri_plugin_updater::Error) -> Option<UpdateSnapshot> {
