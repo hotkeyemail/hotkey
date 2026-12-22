@@ -96,6 +96,7 @@ impl<S: Source> Session<S> {
     pub async fn restart<'a, P, F>(
         &mut self,
         safety: &'a RestartSafety,
+        stopped: &mut watch::Receiver<bool>,
         now: impl FnOnce() -> SystemTime,
         prepare: impl FnOnce(RestartAttempt<'a>) -> P,
         install: impl FnOnce(S::Offer, Vec<u8>) -> F,
@@ -111,7 +112,10 @@ impl<S: Source> Session<S> {
             return;
         };
         self.state.send_replace(UpdateSnapshot::PreparingRestart);
-        match self.install_confirmed(attempt, prepare, install).await {
+        match self
+            .install_confirmed(attempt, stopped, prepare, install)
+            .await
+        {
             Ok(()) => request_restart(),
             Err(Abort::Blocked) => {
                 self.state.send_replace(UpdateSnapshot::RestartBlocked);
@@ -130,6 +134,7 @@ impl<S: Source> Session<S> {
     async fn install_confirmed<'a, P, F>(
         &mut self,
         attempt: RestartAttempt<'a>,
+        stopped: &mut watch::Receiver<bool>,
         prepare: impl FnOnce(RestartAttempt<'a>) -> P,
         install: impl FnOnce(S::Offer, Vec<u8>) -> F,
     ) -> Result<(), Abort>
@@ -137,17 +142,27 @@ impl<S: Source> Session<S> {
         P: Future<Output = Option<RestartAttempt<'a>>>,
         F: Future<Output = Result<(), InstallError>>,
     {
-        let attempt = prepare(attempt).await.ok_or(Abort::Blocked)?;
-        let (offer, bytes) = self.confirmed_package().await.ok_or(Abort::Unconfirmed)?;
+        let attempt = until_stopped(stopped, prepare(attempt))
+            .await
+            .flatten()
+            .ok_or(Abort::Blocked)?;
+        let (offer, bytes) = until_stopped(stopped, self.confirmed_package())
+            .await
+            .ok_or(Abort::Blocked)?
+            .ok_or(Abort::Unconfirmed)?;
         install(offer, bytes).await.map_err(Abort::Install)?;
         attempt.commit();
         Ok(())
     }
 
     async fn confirmed_package(&mut self) -> Option<(S::Offer, Vec<u8>)> {
+        if !self.ready() {
+            return None;
+        }
+        let checked = self.source.check().await;
         let bytes = self.bytes.take()?;
         let current = self.offer.take()?;
-        let fresh = self.source.check().await.ok()??;
+        let fresh = checked.ok()??;
         current.same(&fresh).then_some((current, bytes))
     }
 
@@ -329,6 +344,7 @@ mod tests {
     impl Source for FakeSource {
         type Offer = FakeOffer;
         async fn check(&self) -> Result<Option<FakeOffer>, ()> {
+            tokio::task::yield_now().await;
             self.0.lock().expect("fake").clone()
         }
     }
@@ -348,6 +364,75 @@ mod tests {
         assert!(session.refresh(AUTO, SystemTime::now).await);
         assert!(matches!(*state.borrow(), UpdateSnapshot::Ready { .. }));
         (session, state)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn shutdown_during_preparation_or_revalidation_reopens_sends_without_installing() {
+        for stall_preparation in [true, false] {
+            let (mut session, state) = ready_session().await;
+            let safety = RestartSafety::default();
+            let (stop, mut stopped) = watch::channel(false);
+            let restart = session.restart(
+                &safety,
+                &mut stopped,
+                SystemTime::now,
+                |attempt| async move {
+                    if stall_preparation {
+                        std::future::pending::<()>().await;
+                    }
+                    Some(attempt)
+                },
+                |_, _| async { panic!("installation after shutdown") },
+                || panic!("restart"),
+            );
+            let shutdown = async {
+                assert!(safety.begin_send().is_none());
+                stop.send(true).expect("worker");
+            };
+            tokio::time::timeout(Duration::from_secs(1), async {
+                tokio::join!(biased; restart, shutdown);
+            })
+            .await
+            .expect("shutdown must cancel pending work");
+            assert!(safety.begin_send().is_some());
+            assert!(matches!(*state.borrow(), UpdateSnapshot::RestartBlocked));
+            assert!(session.ready());
+        }
+    }
+
+    #[tokio::test]
+    async fn shutdown_waits_for_install_and_retains_failed_restore_location() {
+        let (mut session, state) = ready_session().await;
+        let safety = RestartSafety::default();
+        let (stop, mut stopped) = watch::channel(false);
+        let mut installing = stop.subscribe();
+        let (finish, installed) = tokio::sync::oneshot::channel();
+        let restart = session.restart(
+            &safety,
+            &mut stopped,
+            SystemTime::now,
+            |attempt| std::future::ready(Some(attempt)),
+            |_, _| async {
+                stop.send(true).expect("worker");
+                installed.await.expect("release installer");
+                Err(InstallError::RecoveryRequired {
+                    previous_app: "/previous.app".into(),
+                })
+            },
+            || panic!("restart"),
+        );
+        let shutdown = async {
+            installing.changed().await.expect("installer started");
+            tokio::task::yield_now().await;
+            assert!(safety.begin_send().is_none());
+            assert!(matches!(*state.borrow(), UpdateSnapshot::PreparingRestart));
+            finish.send(()).expect("installer still attached");
+        };
+        tokio::join!(biased; restart, shutdown);
+        assert!(safety.begin_send().is_some());
+        assert!(
+            matches!(&*state.borrow(), UpdateSnapshot::InstallRecoveryRequired {previous_app} if previous_app == "/previous.app")
+        );
     }
 
     #[derive(Default)]
@@ -402,6 +487,7 @@ mod tests {
             session
                 .restart(
                     &probe.safety,
+                    &mut watch::channel(false).1,
                     || SystemTime::UNIX_EPOCH,
                     |attempt| {
                         published = Some(probe_next_publication(&probe, state.clone()));
@@ -422,6 +508,7 @@ mod tests {
         session
             .restart(
                 &safety,
+                &mut watch::channel(false).1,
                 || SystemTime::UNIX_EPOCH,
                 |_| std::future::ready(None),
                 |_, _| async { panic!("blocked") },
@@ -433,6 +520,7 @@ mod tests {
         session
             .restart(
                 &safety,
+                &mut watch::channel(false).1,
                 || SystemTime::UNIX_EPOCH,
                 |attempt| std::future::ready(Some(attempt)),
                 |_, _| async { Err(InstallError::Failed) },
@@ -446,6 +534,7 @@ mod tests {
         session
             .restart(
                 &safety,
+                &mut watch::channel(false).1,
                 || SystemTime::UNIX_EPOCH,
                 |attempt| std::future::ready(Some(attempt)),
                 |_, _| async { panic!("reused package") },
@@ -461,6 +550,7 @@ mod tests {
         session
             .restart(
                 &safety,
+                &mut watch::channel(false).1,
                 || SystemTime::UNIX_EPOCH,
                 |attempt| std::future::ready(Some(attempt)),
                 |_, _| async {
@@ -487,6 +577,7 @@ mod tests {
         session
             .restart(
                 safety,
+                &mut watch::channel(false).1,
                 || SystemTime::UNIX_EPOCH,
                 |attempt| std::future::ready(Some(attempt)),
                 |offer, bytes| async move {
@@ -679,6 +770,7 @@ mod tests {
             session
                 .restart(
                     &safety,
+                    &mut watch::channel(false).1,
                     || SystemTime::UNIX_EPOCH,
                     |attempt| std::future::ready(Some(attempt)),
                     |_, _| async { panic!("unconfirmed offer") },

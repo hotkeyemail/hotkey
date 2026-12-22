@@ -185,9 +185,23 @@ async fn run_worker(
         ) {
             continue;
         }
-        let work = async {
-            match action {
-                Action::Channel(channel, reply) => {
+        let finished = match action {
+            Action::Restart => {
+                let safety = app.state::<RestartSafety>();
+                session
+                    .restart(
+                        &safety,
+                        &mut stopped,
+                        SystemTime::now,
+                        |attempt| prepare_restart(&app, attempt),
+                        install_update,
+                        || app.request_restart(),
+                    )
+                    .await;
+                (!*stopped.borrow()).then_some(())
+            }
+            Action::Channel(channel, reply) => {
+                let change = async {
                     let Some(config) = build_config(channel) else {
                         let _ = reply.send(Err(PreferencesError::Unavailable));
                         return;
@@ -210,33 +224,24 @@ async fn run_worker(
                         session.disable();
                     }
                     let _ = reply.send(result);
-                }
-                Action::Restart => {
-                    let safety = app.state::<RestartSafety>();
-                    session
-                        .restart(
-                            &safety,
-                            SystemTime::now,
-                            |attempt| prepare_restart(&app, attempt),
-                            install_update,
-                            || app.request_restart(),
-                        )
-                        .await;
-                }
-                Action::Download => {
-                    session
-                        .refresh(session::Request::Download, SystemTime::now)
-                        .await;
-                }
-                Action::Check => {
-                    let request = session::Request::Check {
-                        automatic_download: preferences.current().automatic_update_downloads,
-                    };
-                    session.refresh(request, SystemTime::now).await;
-                }
+                };
+                session::until_stopped(&mut stopped, change).await
+            }
+            Action::Download => {
+                let download = session.refresh(session::Request::Download, SystemTime::now);
+                session::until_stopped(&mut stopped, download)
+                    .await
+                    .map(drop)
+            }
+            Action::Check => {
+                let request = session::Request::Check {
+                    automatic_download: preferences.current().automatic_update_downloads,
+                };
+                let check = session.refresh(request, SystemTime::now);
+                session::until_stopped(&mut stopped, check).await.map(drop)
             }
         };
-        let Some(()) = session::until_stopped(&mut stopped, work).await else {
+        let Some(()) = finished else {
             break;
         };
         if matches!(*state_tx.borrow(), UpdateSnapshot::ChannelRecoveryRequired) {
