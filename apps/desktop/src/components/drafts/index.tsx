@@ -237,7 +237,7 @@ function Drafts({ accountId }: { accountId: number }) {
           </div>
           <p className="sr-only">{account?.label ?? "Your workspace"}</p>
         </header>
-        {error && error !== composerState.failure && <p role="alert">{error}</p>}
+        {error && <p role="alert">{error}</p>}
         {drafts.length === 0 ? (
           <div className="empty-state">
             <DraftIcon />

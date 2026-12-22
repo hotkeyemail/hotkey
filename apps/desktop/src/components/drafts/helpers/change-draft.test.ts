@@ -143,3 +143,25 @@ test("discarding a draft that was open leaves the message that replaced it", asy
   expect(asked).toEqual(["discard 1/a"]);
   expect(state().composer?.draft.subject).toBe("newer");
 });
+
+test("a failed discard of the open message is told by the composer and not by the list", async () => {
+  const { reported, engine, session, change, state } = setup();
+  engine.discard = () => Promise.reject(new Error("connection reset"));
+  await session.openDraft(1, "a");
+
+  expect(await change("discard", "a")).not.toBe("");
+  expect(state().failure).not.toBe("");
+  await session.close();
+  expect(state()).toEqual(NOTHING_OPEN);
+  expect(reported).toEqual([]);
+});
+
+test("a failed discard of a draft the composer does not hold is told by the list", async () => {
+  const { reported, engine, change, state } = setup();
+  engine.discard = () => Promise.reject(new Error("connection reset"));
+
+  const failure = await change("discard", "a");
+  expect(failure).not.toBe("");
+  expect(reported).toEqual([failure]);
+  expect(state().failure).toBe("");
+});

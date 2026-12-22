@@ -13,7 +13,7 @@ export type ChangeDraftPorts = {
   send: (draft: StoredDraft) => Promise<OutgoingMessage>;
   discard: (draft: StoredDraft) => Promise<unknown>;
   handoff: Pick<SendHandoff, "show">;
-  /** Shows a failure above the Drafts list. */
+  /** Shows a failure above the Drafts list. The composer shows those of its open message. */
   report: (failure: string) => void;
 };
 
@@ -30,14 +30,10 @@ export async function changeDraft(
     case "handled":
       report(MESSAGE_HANDLED_MESSAGE);
       return MESSAGE_HANDLED_MESSAGE;
-    case "open": {
-      if (action === "send") {
-        return sendOpenMessage();
-      }
-      const failure = (await composer.discard({ stay: true })) ?? "";
-      report(failure);
-      return failure;
-    }
+    case "open":
+      return action === "send"
+        ? sendOpenMessage()
+        : ((await composer.discard({ stay: true })) ?? "");
     case "stored":
       try {
         if (action === "send") {
