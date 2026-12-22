@@ -1,30 +1,17 @@
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import {
-  COMPOSER_UNSAVED_MESSAGE,
-  type ComposerSnapshot,
-  DraftSaver,
-  EMPTY_DRAFT,
-} from "../../lib/composer";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { getDraft, observeQuitRequests, reloadDrafts, saveDraft } from "../../lib/drafts";
-import { describeError } from "../../lib/error";
-import { describeOutgoingError, draftReply } from "../../lib/outgoing";
-import type { Draft_Serialize } from "../../lib/tauri/generated/bindings";
+import { draftReply } from "../../lib/outgoing";
 import { appToasts } from "../../lib/toasts";
 import { observeUpdateRestart } from "../../lib/updater";
 import { useViewedAccount } from "../accounts/hooks/use-viewed-account";
 import { useDiscardDraft } from "../drafts/hooks/use-discard-draft";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
-import {
-  type ComposerControls,
-  type ComposerReply,
-  ControlsContext,
-  StateContext,
-} from "./context";
-import { ComposerImageRead } from "./helpers/image-read";
+import { type ComposerState, ControlsContext, StateContext } from "./context";
 import { viewSignature } from "./helpers/placement";
 import { useTakeBack } from "./hooks/use-take-back";
+import { createComposerSession } from "./session";
 
 declare module "@tanstack/history" {
   interface HistoryState {
@@ -32,48 +19,95 @@ declare module "@tanstack/history" {
   }
 }
 
-/** A message the composer can open: a new one, a reply, or a stored draft. */
-type Start = { accountId: number; draftId: string | null; draft: Draft_Serialize };
-
-/**
- * Holds the composer's editing buffer for the mail shell and keeps it saved.
- *
- * Rust owns the stored draft and everything that happens once a message is sent. The
- * buffer is what the person is typing: a `DraftSaver` saves it shortly after each edit
- * and reports honestly whether Rust has acknowledged it. Closing the composer saves
- * first, so closing never loses text.
- */
 export function ComposerProvider({ children }: { children: ReactNode }) {
   const ui = useUiPreferences();
   const queryClient = useQueryClient();
   const takeBackMessage = useTakeBack();
   const discardStoredDraft = useDiscardDraft();
   const viewedAccountId = useViewedAccount().accountId ?? null;
-  const [composer, setComposer] = useState<ComposerSnapshot | null>(null);
-  const [reply, setReply] = useState<ComposerReply | null>(null);
-  const sendToastRef = useRef<string | null>(null);
+
+  const [state, publish] = useState<ComposerState>({ composer: null, reply: null });
   const navigate = useNavigate();
   const router = useRouter();
   const location = useLocation();
-  const latestLocation = useRef(location);
-  latestLocation.current = location;
+  const adapters = {
+    location,
+    navigate,
+    router,
+    viewedAccountId,
+    setOverlay: ui.setOverlay,
+    takeBack: takeBackMessage.mutateAsync,
+    discard: discardStoredDraft.mutateAsync,
+  };
+  const latest = useRef(adapters);
+  latest.current = adapters;
+  const [controls] = useState(() => {
+    let sendToast: string | null = null;
+    function closeSendToast() {
+      if (sendToast !== null) {
+        appToasts.close(sendToast);
+        sendToast = null;
+      }
+    }
 
-  const saverRef = useRef<DraftSaver | null>(null);
-  const [imageRead] = useState(() => new ComposerImageRead());
-  const flushDraft = useMemo(
-    () => async () => {
-      const saver = saverRef.current;
-      const saved = await imageRead.flush(
-        saver?.snapshot().key,
-        async () => (await saver?.flush()) ?? true,
-      );
-      return saved && saverRef.current === saver;
-    },
-    [imageRead],
-  );
-  const latestViewedAccount = useRef(viewedAccountId);
-  latestViewedAccount.current = viewedAccountId;
+    function showInDrafts(accountId: number, keepsReturn = false) {
+      latest.current.setOverlay(null);
+      const { pathname, state } = latest.current.location;
+      const within = pathname === "/drafts";
+      const returnsOnClose = within ? keepsReturn && state.returnsOnClose === true : true;
+      void latest.current.navigate({
+        to: "/drafts",
+        search: { account: accountId },
+        replace: within,
+        state: { returnsOnClose },
+      });
+    }
 
+    function leaveDrafts() {
+      const { pathname, state } = latest.current.location;
+      if (pathname === "/drafts" && state.returnsOnClose) {
+        latest.current.router.history.back();
+      }
+    }
+
+    return createComposerSession({
+      publish,
+      showInDrafts,
+      leaveDrafts,
+      getDraft,
+      draftReply,
+      account: () => latest.current.viewedAccountId,
+      connect: () => latest.current.setOverlay("connect"),
+      showReply: () => latest.current.setOverlay(null),
+      replyView: () => {
+        const { location } = latest.current;
+        return location.pathname === "/" ? viewSignature(location) : null;
+      },
+      save: async (draftId, draft, accountId) => {
+        const savedId = await saveDraft(accountId, draftId, draft);
+        void reloadDrafts(queryClient, accountId);
+        return savedId;
+      },
+      discard: async (accountId, draftId) => {
+        await latest.current.discard({ accountId, draftId });
+      },
+
+      async takeBack(request) {
+        const restored = await latest.current.takeBack(request);
+        closeSendToast();
+        return restored;
+      },
+      notifySend(queued, origin) {
+        closeSendToast();
+        sendToast = appToasts.add({
+          id: `send-${origin.accountId}-${queued.id}`,
+          timeout: 0,
+          data: { send: { accountId: origin.accountId, queued } },
+        });
+      },
+    });
+  });
+  const flushDraft = controls.flush;
   useEffect(
     () =>
       observeUpdateRestart(async () => {
@@ -86,275 +120,6 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
   );
   useEffect(() => observeQuitRequests(flushDraft), [flushDraft]);
 
-  const { setOverlay } = ui;
-  const { mutateAsync: takeBack } = takeBackMessage;
-  const { mutateAsync: discardDraftById } = discardStoredDraft;
-  const controls = useMemo<ComposerControls>(() => {
-    function closeSendToast() {
-      if (sendToastRef.current !== null) {
-        appToasts.close(sendToastRef.current);
-        sendToastRef.current = null;
-      }
-    }
-
-    function showInDrafts(accountId: number, keepsReturn = false) {
-      setOverlay(null);
-      const { pathname, state } = latestLocation.current;
-      const within = pathname === "/drafts";
-      const returnsOnClose = within ? keepsReturn && state.returnsOnClose === true : true;
-      void navigate({
-        to: "/drafts",
-        search: { account: accountId },
-        replace: within,
-        state: { returnsOnClose },
-      });
-    }
-
-    function leaveDrafts() {
-      const { pathname, state } = latestLocation.current;
-      if (pathname === "/drafts" && state.returnsOnClose) {
-        router.history.back();
-      }
-    }
-
-    /**
-     * Opens `start`, replacing the message on screen; the replaced saver stops saving.
-     * A reply names the view it started from; anything else is written in Drafts.
-     */
-    function install(start: Start, reply: ComposerReply | null = null) {
-      const saver = new DraftSaver({
-        accountId: start.accountId,
-        draftId: start.draftId,
-        draft: start.draft,
-        save: async (draftId, draft, accountId) => {
-          const savedId = await saveDraft(accountId, draftId, draft);
-          void reloadDrafts(queryClient, accountId);
-          return savedId;
-        },
-        discard: async (accountId, draftId) => {
-          await discardDraftById({ accountId, draftId });
-        },
-        onChange: setComposer,
-      });
-      saverRef.current?.dispose();
-      saverRef.current = saver;
-      setComposer(saver.snapshot());
-      setReply(reply);
-      if (reply === null) {
-        showInDrafts(start.accountId, start.draftId === null);
-      } else {
-        setOverlay(null);
-      }
-    }
-
-    function forget() {
-      saverRef.current?.dispose();
-      saverRef.current = null;
-      setComposer(null);
-      setReply(null);
-    }
-
-    /** Saves the message on screen. Resolves with an explanation if it could not be saved. */
-    async function saveCurrent(): Promise<string | null> {
-      const settled = await flushDraft();
-      if (imageRead.pending(saverRef.current?.snapshot().key)) {
-        return "Wait for the images to finish loading.";
-      }
-      return settled ? null : COMPOSER_UNSAVED_MESSAGE;
-    }
-
-    /**
-     * Replaces the message on screen with one `prepare` makes ready. The message being
-     * replaced is saved first, and left alone if that fails.
-     */
-    async function startFrom(
-      prepare: () => Promise<Start>,
-      describeFailure: (error: unknown) => string,
-      reply: ComposerReply | null = null,
-    ): Promise<string | null> {
-      const unsaved = await saveCurrent();
-      if (unsaved !== null) {
-        return unsaved;
-      }
-      let start: Start;
-      try {
-        start = await prepare();
-      } catch (error) {
-        return describeFailure(error);
-      }
-      const unsavedNow = await saveCurrent();
-      if (unsavedNow !== null) {
-        return unsavedNow;
-      }
-      install(start, reply);
-      return null;
-    }
-
-    return {
-      setImageReadPending(key, pending) {
-        if (saverRef.current?.snapshot().key === key) {
-          imageRead.set(key, pending);
-        }
-      },
-
-      startNewMessage() {
-        if (imageRead.pending(saverRef.current?.snapshot().key)) {
-          return;
-        }
-        const accountId = latestViewedAccount.current;
-        if (accountId === null) {
-          setOverlay("connect");
-          return;
-        }
-        const blank = { accountId, draftId: null, draft: EMPTY_DRAFT };
-        const open = saverRef.current;
-        if (open === null) {
-          install(blank);
-          return;
-        }
-        void saveCurrent().then((unsaved) => {
-          if (saverRef.current !== open || imageRead.pending(open.snapshot().key)) {
-            return;
-          }
-          if (unsaved === null) {
-            install(blank);
-          } else {
-            showInDrafts(open.snapshot().accountId, true);
-          }
-        });
-      },
-
-      startMessage(fields) {
-        const accountId = latestViewedAccount.current;
-        if (accountId === null) {
-          setOverlay("connect");
-          return Promise.resolve(null);
-        }
-        return startFrom(
-          async () => ({ accountId, draftId: null, draft: { ...EMPTY_DRAFT, ...fields } }),
-          describeError,
-        );
-      },
-
-      startReply(target, mode) {
-        const { accountId, messageId } = target;
-        const { current } = latestLocation;
-        const reply = current.pathname === "/" ? { view: viewSignature(current), target } : null;
-        return startFrom(
-          async () => ({
-            accountId,
-            draftId: null,
-            draft: await draftReply(accountId, messageId, mode),
-          }),
-          describeOutgoingError,
-          reply,
-        );
-      },
-
-      async openDraft(accountId, draftId) {
-        const open = saverRef.current?.snapshot();
-        if (open?.accountId === accountId && open.draftId === draftId) {
-          showInDrafts(accountId);
-          return null;
-        }
-        return startFrom(
-          async () => ({ accountId, draftId, draft: await getDraft(accountId, draftId) }),
-          describeError,
-        );
-      },
-
-      takeBack(accountId, outgoingId, action) {
-        return startFrom(async () => {
-          const restored = await takeBack({ accountId, outgoingId, action });
-          closeSendToast();
-          return { accountId, draftId: restored.id, draft: restored.draft };
-        }, describeOutgoingError);
-      },
-
-      edit(changes) {
-        const saver = saverRef.current;
-        if (saver) {
-          saver.edit({ ...saver.snapshot().draft, ...changes });
-        }
-      },
-
-      async changeSender(accountId) {
-        const saver = saverRef.current;
-        if (!saver) {
-          return null;
-        }
-        if (saver.snapshot().draft.inReplyTo !== null) {
-          return "A reply is sent from the account it answers.";
-        }
-        return saver.changeAccount(accountId);
-      },
-
-      async saveNow() {
-        return (await saverRef.current?.flush()) ?? true;
-      },
-
-      async prepareToSend() {
-        return (await saverRef.current?.ensureStored()) ?? null;
-      },
-
-      async close() {
-        const saver = saverRef.current;
-        const unsaved = await saveCurrent();
-        if (unsaved === null && saverRef.current === saver) {
-          forget();
-          leaveDrafts();
-        }
-      },
-
-      closeWithoutSaving() {
-        forget();
-        leaveDrafts();
-      },
-
-      async discard({ stay = false } = {}) {
-        const saver = saverRef.current;
-        const draftId = (await saver?.settle()) ?? null;
-        if (saver && draftId !== null) {
-          try {
-            await discardDraftById({ accountId: saver.snapshot().accountId, draftId });
-          } catch (error) {
-            return describeError(error);
-          }
-        }
-        if (saverRef.current === saver) {
-          forget();
-          if (!stay) {
-            leaveDrafts();
-          }
-        }
-        return null;
-      },
-
-      completeSend(queued, origin) {
-        if (saverRef.current?.snapshot().key === origin.key) {
-          forget();
-          leaveDrafts();
-        }
-        closeSendToast();
-        sendToastRef.current = appToasts.add({
-          id: `send-${origin.accountId}-${queued.id}`,
-          timeout: 0,
-          data: { send: { accountId: origin.accountId, queued } },
-        });
-      },
-    };
-  }, [
-    queryClient,
-    navigate,
-    router,
-    setOverlay,
-    takeBack,
-    discardDraftById,
-    imageRead,
-    flushDraft,
-  ]);
-
-  const state = useMemo(() => ({ composer, reply }), [composer, reply]);
   return (
     <ControlsContext.Provider value={controls}>
       <StateContext.Provider value={state}>{children}</StateContext.Provider>

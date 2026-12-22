@@ -11,6 +11,7 @@ Terms used across Hotkey's code, docs and issues. Definitions point to the autho
 - **Role**: a fixed mailbox meaning (Inbox, Sent, Drafts, Trash, Spam, Archive, All) that each adapter maps onto its own mailboxes.
 - **Logical message**: the engine's single message, which may have several **remote locations** (a sync scope plus a provider reference).
 - **Conversation**: the thread-level unit of the interface. Actions apply to the whole conversation by default.
+- **Composer session**: owns the one open message, its pending edits and save state, and the reply context until the message is replaced, closed, discarded or sent.
 - **Capability**: what an account or adapter can do (for example multi-membership or provider drafts). Unsupported operations are refused up front.
 
 ## Engine
