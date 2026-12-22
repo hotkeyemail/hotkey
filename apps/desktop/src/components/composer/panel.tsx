@@ -43,6 +43,7 @@ function Composer({ composer, state }: { composer: ComposerSnapshot; state: Comp
   const focusCcOnOpen = useRef(false);
   const [showCopies, setShowCopies] = useState(draft.cc !== "" || draft.bcc !== "");
   const [initialBody] = useState(() => ({ text: draft.body, html: draft.bodyHtmlV1 }));
+  const sendUnavailable = whySendWaits(state);
   const sendShortcut = shortcuts.label("send");
   const people = useRecipientSuggestions(composer.accountId);
   const sender = accounts.find((account) => account.id === composer.accountId);
@@ -87,7 +88,7 @@ function Composer({ composer, state }: { composer: ComposerSnapshot; state: Comp
       "send",
       {
         run: () => void controls.send(),
-        unavailable: whySendWaits(state),
+        unavailable: sendUnavailable,
       },
     ],
   ]);
@@ -228,8 +229,8 @@ function Composer({ composer, state }: { composer: ComposerSnapshot; state: Comp
           before={
             <Button
               className="compose-send"
-              disabled={busy || imagesLoading}
-              onClick={() => void controls.send()}
+              disabled={sendUnavailable !== undefined}
+              onClick={() => shortcuts.execute("send")}
             >
               <ArrowUpRight />
               {operation === "sending" ? "Sending…" : "Send"}

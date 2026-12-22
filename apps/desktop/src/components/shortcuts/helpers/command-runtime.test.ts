@@ -622,6 +622,28 @@ test("an open dialog holds application keys back", () => {
   expect(requested).toEqual([]);
 });
 
+test("Send rechecks the open message even when the Drafts list has focus", () => {
+  const { runtime, shown } = runtimeAt({ pathname: "/drafts", composing: true });
+  let sends = 0;
+  let unavailable: string | undefined;
+  runtime.register("send", {
+    get unavailable() {
+      return unavailable;
+    },
+    run: () => {
+      sends += 1;
+    },
+  });
+  expect(runtime.describe("send").unavailable).toBeUndefined();
+  unavailable = "Images are loading.";
+  runtime.run("send");
+  expect(shown.notice).toBe("Images are loading.");
+  expect(sends).toBe(0);
+  unavailable = undefined;
+  runtime.run("send");
+  expect(sends).toBe(1);
+});
+
 test("a message being written keeps mail keys, except in the Drafts list beside it", () => {
   const { runtime, move, press } = runtimeAt({ composing: true, lastFocus: "reader" });
   let sent = 0;
