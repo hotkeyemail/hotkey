@@ -183,49 +183,52 @@ async fn run_worker(
             continue;
         }
         let work = async {
-            if let Action::Channel(channel, reply) = action {
-                let Some(config) = build_config(channel) else {
-                    let _ = reply.send(Err(PreferencesError::Unavailable));
-                    return;
-                };
-                let Ok(source) = make_source(&app, config) else {
-                    let _ = reply.send(Err(PreferencesError::Unavailable));
-                    return;
-                };
-                let store = Arc::clone(&preferences);
-                let saved =
-                    tauri::async_runtime::spawn_blocking(move || store.set_update_channel(channel))
-                        .await;
-                let result = saved
-                    .map_err(|_| PreferencesError::CommitUncertain)
-                    .and_then(|r| r.map_err(PreferencesError::from));
-                if result.is_ok() {
-                    session.change_channel(source, SystemTime::now());
-                } else if matches!(result, Err(PreferencesError::CommitUncertain)) {
-                    session.disable();
-                }
-                let _ = reply.send(result);
-                return;
-            }
-            if matches!(action, Action::Restart) {
-                let safety = app.state::<crate::update_restart::RestartSafety>();
-                let mail = app.state::<Arc<hotkey_mail::MailRuntime>>();
-                session
-                    .restart(&safety, safety.prepare(&app, &mail), install_update, || {
-                        app.request_restart()
+            match action {
+                Action::Channel(channel, reply) => {
+                    let Some(config) = build_config(channel) else {
+                        let _ = reply.send(Err(PreferencesError::Unavailable));
+                        return;
+                    };
+                    let Ok(source) = make_source(&app, config) else {
+                        let _ = reply.send(Err(PreferencesError::Unavailable));
+                        return;
+                    };
+                    let store = Arc::clone(&preferences);
+                    let saved = tauri::async_runtime::spawn_blocking(move || {
+                        store.set_update_channel(channel)
                     })
                     .await;
-                return;
-            }
-
-            let request = if matches!(action, Action::Download) {
-                session::Request::Download
-            } else {
-                session::Request::Check {
-                    automatic_download: preferences.current().automatic_update_downloads,
+                    let result = saved
+                        .map_err(|_| PreferencesError::CommitUncertain)
+                        .and_then(|r| r.map_err(PreferencesError::from));
+                    if result.is_ok() {
+                        session.change_channel(source, SystemTime::now());
+                    } else if matches!(result, Err(PreferencesError::CommitUncertain)) {
+                        session.disable();
+                    }
+                    let _ = reply.send(result);
                 }
-            };
-            session.refresh(request, SystemTime::now).await;
+                Action::Restart => {
+                    let safety = app.state::<crate::update_restart::RestartSafety>();
+                    let mail = app.state::<Arc<hotkey_mail::MailRuntime>>();
+                    session
+                        .restart(&safety, safety.prepare(&app, &mail), install_update, || {
+                            app.request_restart()
+                        })
+                        .await;
+                }
+                Action::Download => {
+                    session
+                        .refresh(session::Request::Download, SystemTime::now)
+                        .await;
+                }
+                Action::Check => {
+                    let request = session::Request::Check {
+                        automatic_download: preferences.current().automatic_update_downloads,
+                    };
+                    session.refresh(request, SystemTime::now).await;
+                }
+            }
         };
         let Some(()) = session::until_stopped(&mut stopped, work).await else {
             break;
