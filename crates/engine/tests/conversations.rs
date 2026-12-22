@@ -152,6 +152,103 @@ async fn conversation_pages_walk_older_and_back_without_gaps() -> TestResult {
     Ok(())
 }
 
+/// Checks one page: its rows, the whole list's total, and a cursor at each edge that
+/// has a neighbor.
+fn assert_conversation_page(
+    page: &ConversationPage,
+    expected: &[MessageId],
+    total: usize,
+    (has_newer, has_older): (bool, bool),
+) -> TestResult {
+    let rows: Vec<MessageId> = page.conversations.iter().map(|row| row.latest.id).collect();
+    assert_eq!(rows, expected);
+    assert_eq!(usize::try_from(page.total)?, total);
+    let newer = page.newer.map(|cursor| cursor.message_id);
+    let older = page.older.map(|cursor| cursor.message_id);
+    assert_eq!(newer, expected.first().copied().filter(|_| has_newer));
+    assert_eq!(older, expected.last().copied().filter(|_| has_older));
+    Ok(())
+}
+
+/// Reads every page of the mailbox towards the oldest conversation, then back to the
+/// newest. `expected` holds the message each conversation shows, newest first.
+async fn assert_conversations_walk_both_ways(
+    engine: &Engine,
+    mailbox: MailboxId,
+    page_size: u32,
+    expected: &[MessageId],
+) -> TestResult {
+    let scope = ConversationScope::Mailbox {
+        account: ACCOUNT,
+        mailbox: Some(mailbox),
+    };
+    let pages: Vec<&[MessageId]> = expected.chunks(usize::try_from(page_size)?).collect();
+    let last = pages.len() - 1;
+
+    let mut page = engine.conversation_page(scope, newest(page_size)?).await?;
+    assert_conversation_page(&page, pages[0], expected.len(), (false, last > 0))?;
+    for (index, rows) in pages.iter().enumerate().skip(1) {
+        let position = PagePosition::OlderThan(cursor_of(&page, false)?);
+        page = engine
+            .conversation_page(scope, PageRequest::new(position, page_size)?)
+            .await?;
+        assert_conversation_page(&page, rows, expected.len(), (true, index < last))?;
+    }
+    for (index, rows) in pages.iter().enumerate().rev().skip(1) {
+        let position = PagePosition::NewerThan(cursor_of(&page, true)?);
+        page = engine
+            .conversation_page(scope, PageRequest::new(position, page_size)?)
+            .await?;
+        assert_conversation_page(&page, rows, expected.len(), (index > 0, true))?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn dense_and_sparse_folders_walk_both_ways_across_ties_and_grouped_messages() -> TestResult {
+    let test = TestEngine::new();
+    let [inbox, _] = open_account(&test, ACCOUNT).await?;
+    let label = NewMailbox {
+        name: "Projects".into(),
+        provider_ref: Some("Label_1".into()),
+        ..NewMailbox::default()
+    };
+    let projects = test.engine.add_mailboxes(ACCOUNT, &[label]).await?[0];
+
+    // 240 Inbox conversations, up to seven arriving at once. Every 40th began with two
+    // much older Projects messages that share an arrival time, also across threads.
+    let mut messages = Vec::new();
+    let mut inbox_rows = Vec::new();
+    let mut project_rows = Vec::new();
+    for index in 1..=240 {
+        let thread = format!("thread-{index}");
+        if index % 40 == 0 {
+            messages.push(message(index / 100, Some(&thread), &[projects]));
+            project_rows.push(messages.len());
+            messages.push(message(index / 100, Some(&thread), &[inbox, projects]));
+        }
+        inbox_rows.push(messages.len());
+        messages.push(message(1_000 + index / 7, Some(&thread), &[inbox]));
+    }
+    let ids = test.engine.add_messages(ACCOUNT, &messages).await?;
+    let newest_first =
+        |rows: &[usize]| -> Vec<MessageId> { rows.iter().rev().map(|&row| ids[row]).collect() };
+    let dense = newest_first(&inbox_rows);
+    let sparse = newest_first(&project_rows);
+    assert_eq!((dense.len(), sparse.len()), (240, 6));
+
+    // The first size of each folder fills its last page; the second leaves it partial.
+    for (mailbox, page_size, expected) in [
+        (inbox, 60, &dense),
+        (inbox, 50, &dense),
+        (projects, 3, &sparse),
+        (projects, 5, &sparse),
+    ] {
+        assert_conversations_walk_both_ways(&test.engine, mailbox, page_size, expected).await?;
+    }
+    Ok(())
+}
+
 #[tokio::test]
 async fn the_unread_filter_keeps_conversations_with_unread_mail() -> TestResult {
     let test = TestEngine::new();
