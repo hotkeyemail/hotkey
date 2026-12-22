@@ -32,6 +32,8 @@ impl Configuration<'_> {
 
     /// Installs the selected model or clears it, propagating cache cleanup failures.
     pub async fn apply_model(&self, engine: &impl Target) -> Result<(), Error> {
+        static INSTALLS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+        let _install = INSTALLS.lock().await;
         engine.install(self.model().intelligence).await
     }
 

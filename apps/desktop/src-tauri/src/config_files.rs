@@ -206,6 +206,7 @@ mod workflows {
         interval: AtomicU64,
         models: std::sync::Mutex<Vec<bool>>,
         fail_model: bool,
+        hold: std::sync::Mutex<Option<tokio::sync::oneshot::Receiver<()>>>,
     }
 
     impl Target for Runtime {
@@ -215,6 +216,10 @@ mod workflows {
         }
 
         async fn install(&self, model: Option<Intelligence>) -> Result<(), Error> {
+            let hold = self.hold.lock().expect("held install").take();
+            if let Some(release) = hold {
+                release.await.expect("release the held install");
+            }
             self.models
                 .lock()
                 .expect("model history")
@@ -421,6 +426,49 @@ mod workflows {
                 Some(&(status == AiStatus::Ready))
             );
         }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_superseded_apply_cannot_overwrite_the_newer_selection()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mail = crate::test_mail::engine_with_mail(&[]).await?;
+        let store = local_store(
+            &mail.directory.join("config.toml"),
+            &mail.directory.join("state.json"),
+        );
+        Configuration::check_model(&store, &Runtime::default(), passing)
+            .await
+            .expect("verify");
+        let (release, held) = tokio::sync::oneshot::channel();
+        let runtime = Runtime {
+            hold: std::sync::Mutex::new(Some(held)),
+            ..Runtime::default()
+        };
+        let configuration = Configuration(&store);
+        let (superseded, latest, released) = tokio::join!(
+            biased;
+            configuration.apply_model(&runtime),
+            async {
+                let baseline = store.current();
+                let changed = Preferences {
+                    ai_model: "another".into(),
+                    ..baseline.clone()
+                };
+                store
+                    .replace(changed, &baseline)
+                    .expect("switch selection");
+                configuration.apply(&runtime).await
+            },
+            async { release.send(()) },
+        );
+        superseded?;
+        latest?;
+        released.expect("release the held install");
+        assert_eq!(
+            runtime.models.lock().expect("model history").last(),
+            Some(&false)
+        );
         Ok(())
     }
 
