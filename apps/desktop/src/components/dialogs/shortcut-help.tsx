@@ -12,17 +12,18 @@ export function ShortcutHelp() {
           ? "Single-character shortcuts enabled"
           : "Single-character shortcuts disabled"}
       </p>
-      {catalog.map((command) => (
-        <div className="shortcut-row" key={command.id}>
-          <span>
-            {command.title}
-            <small className="command-reason">
-              {shortcuts.unavailable(command.id) ?? command.contexts.join(", ")}
-            </small>
-          </span>
-          <kbd>{shortcuts.label(command.id) || "Unbound"}</kbd>
-        </div>
-      ))}
+      {catalog.map(({ id, contexts }) => {
+        const command = shortcuts.describe(id);
+        return (
+          <div className="shortcut-row" key={id}>
+            <span>
+              {command.catalogTitle}
+              <small className="command-reason">{command.unavailable ?? contexts.join(", ")}</small>
+            </span>
+            <kbd>{command.keys || "Unbound"}</kbd>
+          </div>
+        );
+      })}
       <div className="shortcut-row">
         <span>Close dialog (native)</span>
         <kbd>Esc</kbd>

@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, useLocation, useNavigate } from "@tanstack/react-router";
-import { type ReactNode, useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   DesktopTransportError,
   describeDeveloperError,
@@ -10,32 +10,28 @@ import {
 import {
   type ActionId,
   actionCatalog,
-  applicable,
-  type CommandId,
   type Config,
   type Context,
   configurationIssues,
   createSuggestionStore,
   defaults,
-  effectiveBindings,
   eventStroke,
   formatBinding,
   isMac,
-  metadataChanged,
-  missingValue,
-  type RegisteredMetadata,
   Resolver,
   type ShortcutOverrideRemoval,
   shortcutConfigQuery,
 } from "../../lib/shortcuts";
 import { commands } from "../../lib/tauri/generated/bindings";
 import { appToasts } from "../../lib/toasts";
+import { useAccounts } from "../accounts/hooks/use-accounts";
 import { useViewedAccount } from "../accounts/hooks/use-viewed-account";
 import { useComposerControls } from "../composer/hooks/use-composer-controls";
 import { useComposerPlacement } from "../composer/hooks/use-composer-placement";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
-import { type Action, ShortcutContext, type Shortcuts } from "./context";
-import { isNavigationCommand } from "./helpers/navigation";
+import { useDebugBuild } from "../shell/hooks/use-debug-build";
+import { ShortcutContext } from "./context";
+import { type CommandFacts, createCommandRuntime } from "./helpers/command-runtime";
 import { useDeveloperToolsUnavailableReason } from "./hooks/use-developer-tools-unavailable-reason";
 import { useMailNavigation } from "./hooks/use-mail-navigation";
 import { useSaveShortcuts } from "./hooks/use-save-shortcuts";
@@ -78,30 +74,16 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
       appToasts.close(NOTICE_TOAST_ID);
     }
   };
-  const actions = useRef(new Map<ActionId, Action>());
-  const registeredMetadata = useRef(new Map<ActionId, RegisteredMetadata>());
   const [suggestionStore] = useState(createSuggestionStore);
-  const [, refreshRegistered] = useReducer((count: number) => count + 1, 0);
   const resolver = useRef(new Resolver());
   const saving = useRef(false);
   const saveShortcuts = useSaveShortcuts();
   const openingDeveloperTools = useRef(false);
   const cancelSequence = useRef<() => void>(() => {});
-  const register = useCallback<Shortcuts["register"]>((id, action) => {
-    actions.current.set(id, action);
-    const metadata = { title: action.title, fallbackShortcut: action.fallbackShortcut };
-    if (metadataChanged(registeredMetadata.current.get(id), metadata)) {
-      registeredMetadata.current.set(id, metadata);
-      refreshRegistered();
-    }
-    return () => {
-      if (actions.current.get(id) === action) {
-        actions.current.delete(id);
-      }
-    };
-  }, []);
   const composing = useComposerPlacement() !== null;
-  const [paletteContext, setPaletteContext] = useState<Context>("inbox");
+  const [lastFocus, setLastFocus] = useState<CommandFacts["lastFocus"]>("inbox");
+  const { accounts } = useAccounts();
+  const debugBuild = useDebugBuild();
   const developerToolsReason = useDeveloperToolsUnavailableReason();
   useEffect(() => {
     const rememberContext = (event: FocusEvent) => {
@@ -111,56 +93,27 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
       }
       const nextContext = keyboardContext(target, null, location.pathname, false);
       if (nextContext === "list" || nextContext === "reader") {
-        setPaletteContext(nextContext);
+        setLastFocus(nextContext);
       }
     };
     window.addEventListener("focusin", rememberContext);
     return () => window.removeEventListener("focusin", rememberContext);
   }, [location.pathname]);
-  let context: Context = paletteContext;
-  if (location.pathname === "/settings") {
-    context = "settings";
-  }
-  const unavailable = (id: ActionId) => {
-    const entry = actionCatalog.find((command) => command.id === id) ?? missingValue();
-    const draftListAction =
-      location.pathname === "/drafts" && context === "list" && applicable(entry, "list");
-    const executionContext = composing && !draftListAction ? "compose" : context;
-    if (
-      !applicable(entry, executionContext) ||
-      (id === "commands" && composing && location.pathname !== "/drafts")
-    ) {
-      return "This command is not available in the current context.";
-    }
-    if (id === "checkForUpdates") {
-      return undefined;
-    }
-    if (id === "openDeveloperTools") {
-      return developerToolsReason;
-    }
-    if (entry.unavailable) {
-      return entry.unavailable;
-    }
-    if (["exitSettings", "commands", "compose", "settings", "shortcuts"].includes(id)) {
-      return undefined;
-    }
-    if (isNavigationCommand(id)) {
-      return navigation.unavailable(id);
-    }
-    const action = actions.current.get(id);
-    return action ? action.unavailable : "This command is unavailable in the current view.";
+  const facts: CommandFacts = {
+    pathname: location.pathname,
+    lastFocus,
+    composing,
+    accountNames: accounts.map((account) => account.appearance.name),
+    accountConnected: accountId !== null,
+    config,
+    developerTools: { debugBuild, unavailable: developerToolsReason },
   };
-  const registeredAction = (id: ActionId) => actions.current.get(id);
-  const labelOf = (id: CommandId) =>
-    effectiveBindings(config, id)
-      .map((binding) => formatBinding(binding, isMac()))
-      .join(" / ");
-  const hint = (id: ActionId) => {
-    const shortcut = actionCatalog.find((command) => command.id === id)?.shortcut;
-    const own = shortcut ? labelOf(shortcut) : "";
-    const fallback = registeredAction(id)?.fallbackShortcut;
-    return own || (fallback ? labelOf(fallback) : "");
-  };
+  const currentFacts = useRef(facts);
+  currentFacts.current = facts;
+  const [runtime] = useState(() =>
+    createCommandRuntime({ facts: () => currentFacts.current, mac: isMac() }),
+  );
+  useSyncExternalStore(runtime.subscribe, runtime.revision);
   const runSuggestion = (id: string) => {
     const result = suggestionStore.run(id);
     if (!result) {
@@ -177,9 +130,9 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
       }
       return;
     }
-    const reason = unavailable(id);
-    if (reason) {
-      setNotice(reason);
+    const admission = runtime.admit(id);
+    if (!admission.admitted) {
+      setNotice(admission.reason);
       return;
     }
     setNotice("");
@@ -269,7 +222,7 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
         });
         break;
       default:
-        actions.current.get(id)?.run();
+        admission.action?.run();
     }
   };
   const current = useRef({
@@ -405,18 +358,16 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
     <ShortcutContext.Provider
       value={{
         config,
-        context,
         notice,
         issues,
         save,
         execute,
-        unavailable,
-        register,
+        describe: runtime.describe,
+        paletteRows: runtime.paletteRows,
+        register: runtime.register,
         suggestionStore,
         runSuggestion,
-        label: labelOf,
-        title: (id) => registeredAction(id)?.title,
-        hint,
+        label: (id) => runtime.describe(id).keys,
       }}
     >
       {children}

@@ -22,8 +22,6 @@ const mailboxRoleForCommand: Partial<
 };
 
 export type MailNavigation = {
-  /** Why a navigation command cannot run now, or `undefined` when it can. */
-  unavailable: (id: CommandId) => string | undefined;
   /** Runs a navigation command. Resolves with a safe explanation when it could not. */
   run: (id: CommandId) => Promise<string | null>;
 };
@@ -42,23 +40,6 @@ export function useMailNavigation(
   const router = useRouter();
   const pathname = useLocation().pathname;
   const { accounts } = useAccounts();
-
-  function unavailable(id: CommandId): string | undefined {
-    if (id === "inbox") {
-      return undefined;
-    }
-    if (viewedAccountId === null && accountNumberOf(id) === undefined && id !== "showAllAccounts") {
-      return "No account is connected.";
-    }
-    if ((id === "switchAccount" || id === "showAllAccounts") && accounts.length < 2) {
-      return "Only one account is connected.";
-    }
-    const number = accountNumberOf(id);
-    if (number !== undefined && accounts[number - 1] === undefined) {
-      return `There is no account ${number}.`;
-    }
-    return undefined;
-  }
 
   async function goToRole(accountId: number, role: MailboxRole): Promise<string | null> {
     try {
@@ -133,5 +114,5 @@ export function useMailNavigation(
     return goToRole(viewedAccountId, role);
   }
 
-  return { unavailable, run };
+  return { run };
 }

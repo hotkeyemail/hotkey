@@ -38,18 +38,8 @@ import {
 } from "@hotkey/ui/icons";
 import { useNavigate } from "@tanstack/react-router";
 import { type ComponentType, useState, useSyncExternalStore } from "react";
-import {
-  type ActionId,
-  accountCommandIds,
-  accountNumberOf,
-  actionCatalog,
-  type CommandId,
-  rankItems,
-  settleModelRows,
-} from "../../lib/shortcuts";
-import { useAccounts } from "../accounts/hooks/use-accounts";
+import { type ActionId, settleModelRows } from "../../lib/shortcuts";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
-import { useDebugBuild } from "../shell/hooks/use-debug-build";
 import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
 import { folderLook, iconStyle } from "../sidebar/folder-icons";
 import { useFolderResults } from "./hooks/use-folder-results";
@@ -143,20 +133,6 @@ export function CommandMenu() {
   const folders = useFolderResults(query);
   const navigate = useNavigate();
   const { setOverlay } = useUiPreferences();
-  const debugBuild = useDebugBuild();
-  const { accounts } = useAccounts();
-  const accountTitles = Object.fromEntries(
-    accountCommandIds.flatMap((id, index) => {
-      const account = accounts[index];
-      return account ? [[id, `Show ${account.appearance.name}`]] : [];
-    }),
-  );
-  const registeredTitles = Object.fromEntries(
-    actionCatalog.flatMap((action) => {
-      const title = shortcuts.title(action.id);
-      return title ? [[action.id, title]] : [];
-    }),
-  );
   const live = useSyncExternalStore(
     shortcuts.suggestionStore.subscribe,
     shortcuts.suggestionStore.snapshot,
@@ -169,19 +145,10 @@ export function CommandMenu() {
     suggestions: shortcuts.suggestionStore.snapshot(),
     actionBoosts: shortcuts.suggestionStore.actionBoosts(),
   }));
-  const suggestions = settleModelRows(live, opened.suggestions);
-  const items = rankItems({
-    actionBoosts: opened.actionBoosts,
-    suggestions,
-    context: shortcuts.context,
+  const rows = shortcuts.paletteRows({
     query,
-    titles: { ...registeredTitles, ...accountTitles },
-    unavailable: shortcuts.unavailable,
-    offered: (action) =>
-      (debugBuild || action.id !== "openDeveloperTools") &&
-      (action.id !== "send" || !suggestions.some(({ icon }) => icon === "send")) &&
-      (action.id !== "trash" || !suggestions.some(({ icon }) => icon === "discard")) &&
-      (accountNumberOf(action.id as CommandId) === undefined || action.id in accountTitles),
+    suggestions: settleModelRows(live, opened.suggestions),
+    actionBoosts: opened.actionBoosts,
   });
   return (
     <PaletteCommand
@@ -205,52 +172,46 @@ export function CommandMenu() {
     >
       <CommandEmpty>No matching commands.</CommandEmpty>
       <CommandGroup>
-        {items.map((item) => {
-          if (item.kind === "suggestion") {
-            const { icon } = item.suggestion;
+        {rows.map((row) => {
+          if (row.kind === "suggestion") {
+            const { icon } = row.suggestion;
             const Icon = icon ? suggestionIcons[icon] : KeyIcon;
             return (
               <CommandItem
-                key={item.suggestion.id}
-                title={item.suggestion.evidence}
-                value={`suggestion:${item.suggestion.id}`}
-                onSelect={() => shortcuts.runSuggestion(item.suggestion.id)}
+                key={row.suggestion.id}
+                title={row.suggestion.evidence}
+                value={`suggestion:${row.suggestion.id}`}
+                onSelect={() => shortcuts.runSuggestion(row.suggestion.id)}
               >
                 <Icon />
                 <span className="command-description">
-                  {item.suggestion.title}
+                  {row.suggestion.title}
                   {icon && (
-                    <span className="command-suggestion-subject">
-                      {" "}
-                      · {item.suggestion.evidence}
-                    </span>
+                    <span className="command-suggestion-subject"> · {row.suggestion.evidence}</span>
                   )}
                 </span>
               </CommandItem>
             );
           }
-          const { action } = item;
-          const reason = shortcuts.unavailable(action.id);
-          const Icon = actionIcons[action.id];
+          const { command, matchedAlias } = row;
+          const Icon = actionIcons[command.id];
           return (
             <CommandItem
-              key={action.id}
-              disabled={!!reason}
-              title={reason}
-              value={action.id}
-              onSelect={() => shortcuts.execute(action.id)}
+              key={command.id}
+              disabled={!!command.unavailable}
+              title={command.unavailable}
+              value={command.id}
+              onSelect={() => shortcuts.execute(command.id)}
             >
               <Icon />
               <span className="command-description">
-                {action.title}
-                {action.matchedAlias && (
-                  <small className="command-alias">({action.matchedAlias})</small>
+                {command.title}
+                {matchedAlias && <small className="command-alias">({matchedAlias})</small>}
+                {command.unavailable && (
+                  <small className="command-reason">{command.unavailable}</small>
                 )}
-                {reason && <small className="command-reason">{reason}</small>}
               </span>
-              {shortcuts.hint(action.id) && (
-                <CommandShortcut>{shortcuts.hint(action.id)}</CommandShortcut>
-              )}
+              {command.hint && <CommandShortcut>{command.hint}</CommandShortcut>}
             </CommandItem>
           );
         })}
