@@ -36,9 +36,12 @@ const { commands } = await import("../../../lib/tauri/generated/bindings");
 const { readCommand } = await import("../../../lib/tauri/result");
 const { describeCommandError } = await import("../../../lib/error");
 const { createQueryClient } = await import("../../../lib/query");
-const { conversationFactQueries, describeConversationSuggestions } = await import(
-  "./conversation-suggestions"
-);
+const {
+  choiceForPalette,
+  conversationFactQueries,
+  describeConversationSuggestions,
+  nothingChosen,
+} = await import("./conversation-suggestions");
 
 const now = new Date(2026, 10, 28, 10);
 
@@ -236,11 +239,11 @@ async function offer(targets: readonly ListEntry[], { canRemind = true } = {}) {
       facts,
       canRemind,
       now: () => latest.now,
-      screen: () => latest.screen,
+      screen: latest.screen,
     });
   const offered = describeOffer();
-  function choose(title: string): Promise<string> {
-    const suggestion = offered.suggestions.find((item) => item.title.startsWith(title));
+  function choose(title: string, { suggestions } = offered): Promise<string> {
+    const suggestion = suggestions.find((item) => item.title.startsWith(title));
     if (!suggestion) {
       throw new Error(`${title} is not offered`);
     }
@@ -285,7 +288,7 @@ describe("when suggestions apply", () => {
       },
       canRemind: true,
       now: () => now,
-      screen: () => screen,
+      screen,
     });
 
     expect(offered).toEqual({ suggestions: [], actionBoosts: {}, reading: false });
@@ -388,10 +391,12 @@ describe("a detected date", () => {
     ["several are selected", [a, b]],
     ["the list is empty", []],
   ])("is refused once %s", async (_, targets) => {
-    const { choose, asked, latest } = await offer([a]);
+    const { choose, asked, latest, describeOffer } = await offer([a]);
     latest.screen = { ...latest.screen, targets };
 
-    expect(await choose("Remind me on")).toBe("Select the conversation again to set that reminder");
+    expect(await choose("Remind me on", describeOffer())).toBe(
+      "Select the conversation again to set that reminder",
+    );
     expect(asked.reminders).toEqual([]);
   });
 
@@ -513,6 +518,126 @@ describe("a suggestion belongs to its conversation", () => {
       { command: "unsubscribe", args: { request: { accountId: 2, threadId: 7 } } },
     ]);
   });
+});
+
+/** An Inbox whose chosen conversations change while the palette opens and closes over it. */
+function inboxBehindPalette() {
+  const store = createSuggestionStore();
+  let choice = nothingChosen;
+  /** Renders the Inbox once its facts have loaded, and returns what the palette then holds. */
+  async function render(
+    palette: "open" | "closed",
+    targets: readonly ListEntry[],
+    { canRemind = true } = {},
+  ) {
+    choice = choiceForPalette(choice, { targets, canRemind }, palette === "open");
+    const offered = await offer(choice.targets, { canRemind: choice.canRemind });
+    offered.latest.screen = { ...offered.latest.screen, targets };
+    const { suggestions, actionBoosts, reading } = offered.describeOffer();
+    store.register(suggestions, actionBoosts, reading);
+    requests = [];
+    return { rows: store.snapshot(), boosts: store.actionBoosts(), reading: store.working() };
+  }
+  function choose(title: string) {
+    const row = store.snapshot().find((item) => item.title.startsWith(title));
+    return row && store.run(row.id);
+  }
+  return { render, choose };
+}
+
+const nothingOffered = { rows: [], boosts: {}, reading: false };
+
+describe("while the palette is open", () => {
+  test("another conversation's Unsubscribe never takes the place of the one shown", async () => {
+    const { render, choose } = inboxBehindPalette();
+    await render("closed", [a]);
+    const shown = await render("open", [a]);
+    engine.unsubscribe = () => ({ kind: "unsubscribed" });
+
+    expect(await render("open", [b])).toEqual(shown);
+    await choose("Unsubscribe");
+
+    expect(requests).toEqual([
+      { command: "unsubscribe", args: { request: { accountId: 1, threadId: 1 } } },
+    ]);
+  });
+
+  test.each([
+    ["another conversation is chosen", [b]],
+    ["several are", [a, b]],
+    ["none is left", []],
+  ])("rows, boosts and reading stay when %s, even as it opens", async (_, targets) => {
+    engine.thread_intent = ({ request }: Record<string, unknown> = {}) =>
+      Bun.deepEquals(request, { accountId: 1, threadId: 1 })
+        ? intent({ kind: "forward", value: null, evidence: "Forward it" }, true)
+        : intent(null);
+    const { render } = inboxBehindPalette();
+    const shown = await render("closed", [a]);
+    expect(shown).toMatchObject({ boosts: { forward: expect.any(Number) }, reading: true });
+
+    expect(await render("open", targets)).toEqual(shown);
+    expect(await render("open", targets)).toEqual(shown);
+  });
+
+  test("the conversation's own rows still arrive as its message downloads", async () => {
+    const { render } = inboxBehindPalette();
+    const titles = ({ rows }: { rows: readonly { title: string }[] }) =>
+      rows.map(({ title }) => title);
+    expect(titles(await render("closed", [entryOf(1, 1, false)]))).not.toContain("Open notes.pdf");
+
+    expect(titles(await render("open", [a]))).toContain("Open notes.pdf");
+  });
+
+  test.each([
+    ["nothing was chosen", []],
+    ["several were chosen", [a, b]],
+  ])("nothing is offered until it opens again when %s", async (_, targets) => {
+    const { render } = inboxBehindPalette();
+    await render("closed", targets);
+    await render("open", targets);
+
+    expect(await render("open", [a])).toEqual(nothingOffered);
+
+    await render("closed", [a]);
+    expect((await render("open", [a])).rows).toHaveLength(12);
+  });
+
+  test("an Inbox that appears behind it offers nothing until it opens again", async () => {
+    const { render } = inboxBehindPalette();
+
+    expect(await render("open", [a])).toEqual(nothingOffered);
+    expect((await render("closed", [a])).rows).toHaveLength(12);
+  });
+
+  test("closing it offers the conversation chosen by then", async () => {
+    const { render, choose } = inboxBehindPalette();
+    await render("closed", [a]);
+    await render("open", [b]);
+    await render("closed", [b]);
+    await render("open", [b]);
+    engine.unsubscribe = () => ({ kind: "unsubscribed" });
+
+    await choose("Unsubscribe");
+
+    expect(requests).toEqual([
+      { command: "unsubscribe", args: { request: { accountId: 2, threadId: 7 } } },
+    ]);
+  });
+
+  test("a reminder stays in its place but is refused once the selection has moved", async () => {
+    const { render, choose } = inboxBehindPalette();
+    await render("closed", [a]);
+    await render("open", [b], { canRemind: false });
+
+    expect(await choose("Remind me on")).toBe("Select the conversation again to set that reminder");
+    expect(requests).toEqual([]);
+  });
+});
+
+test("a render that changes nothing keeps the same choice", () => {
+  const choice = { targets: [a], canRemind: true };
+
+  expect(choiceForPalette(choice, { targets: [a], canRemind: true }, false)).toBe(choice);
 });
 
 test("the open palette hears only of a render that changes what is offered", async () => {

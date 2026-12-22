@@ -369,6 +369,12 @@ unmounts empties the list.
 Each conversation suggestion is identified by its account and conversation, so a row left from one
 conversation never runs for another. A new list takes the old one's place without an empty list in between.
 
+While the palette is open, its suggestions, model boosts and reading indicator stay with the conversation
+chosen when it opened, even if new mail moves the selection or that conversation leaves the list. Its own rows
+can still arrive or change as its facts load. If none or several were chosen when it opened, there are no
+suggestions until it is closed and opened again. A row still acts on its own conversation, and a reminder is
+refused once the selection has moved.
+
 A conversation whose newest message carries a calendar invitation adds "Add to calendar" with the event's summary and
 date. Choosing it opens the invitation's `.ics` attachment with the system's default calendar application, so the
 application, not Hotkey, reads time zones and recurrence. An exact time shows in the viewer's zone; a written or

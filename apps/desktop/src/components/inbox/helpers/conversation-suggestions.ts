@@ -88,6 +88,50 @@ function onlyConversation(targets: readonly ListEntry[]): ListEntry | undefined 
   return targets.length === 1 ? targets[0] : undefined;
 }
 
+/** The conversations suggestions are described for, and what was true of them. */
+export type SuggestionChoice = {
+  targets: readonly ListEntry[];
+  /** Remind me is available for them. */
+  canRemind: boolean;
+};
+
+/** What a screen starts with, so one that appears behind an open palette offers nothing. */
+export const nothingChosen: SuggestionChoice = { targets: [], canRemind: false };
+
+/**
+ * The choice suggestions follow. While the palette is open it stays with the conversations chosen
+ * when it opened, so no other conversation's rows take their place. `previous` is the choice last
+ * rendered: the first open render may already carry new mail, and the palette still shows that one.
+ */
+export function choiceForPalette(
+  previous: SuggestionChoice,
+  current: SuggestionChoice,
+  paletteOpen: boolean,
+): SuggestionChoice {
+  const unchanged =
+    previous.canRemind === current.canRemind &&
+    sameTargets(previous, current, (before, after) => before === after);
+  if (unchanged) {
+    return previous;
+  }
+  const moved = !sameTargets(previous, current, (before, after) => before.key === after.key);
+  return paletteOpen && moved ? previous : current;
+}
+
+function sameTargets(
+  previous: SuggestionChoice,
+  current: SuggestionChoice,
+  same: (before: ListEntry, after: ListEntry) => boolean,
+): boolean {
+  return (
+    previous.targets.length === current.targets.length &&
+    previous.targets.every((before, index) => {
+      const after = current.targets[index];
+      return after !== undefined && same(before, after);
+    })
+  );
+}
+
 /** The facts to read for the chosen conversations. All are disabled unless suggestions apply. */
 export function conversationFactQueries(targets: readonly ListEntry[]) {
   const conversation = onlyConversation(targets);
@@ -123,8 +167,8 @@ export function describeConversationSuggestions({
   /** Remind me is available for the conversation. */
   canRemind: boolean;
   now: () => Date;
-  /** Read when a suggestion is chosen: the palette can be older than the screen. */
-  screen: () => SuggestionScreen;
+  /** The screen now. Its targets can have moved on from the ones described. */
+  screen: SuggestionScreen;
 }): ConversationSuggestions {
   const conversation = onlyConversation(targets);
   if (conversation === undefined) {
@@ -152,7 +196,7 @@ export function describeConversationSuggestions({
     suggestions.push({ ...meeting, run: () => orFailure(() => joinMeeting(meeting.url)) });
   }
   if (unsubscribeRow) {
-    suggestions.push({ ...unsubscribeRow, run: () => runUnsubscribe(screen(), thread) });
+    suggestions.push({ ...unsubscribeRow, run: () => runUnsubscribe(screen, thread) });
   }
   if (invitation) {
     suggestions.push({
@@ -161,7 +205,7 @@ export function describeConversationSuggestions({
     });
   }
   for (const rsvp of rsvpSuggestions(facts.invite)) {
-    suggestions.push({ ...rsvp, run: () => answerInvitation(screen(), thread, rsvp.answer) });
+    suggestions.push({ ...rsvp, run: () => answerInvitation(screen, thread, rsvp.answer) });
   }
   for (const date of dates) {
     suggestions.push({
@@ -170,7 +214,7 @@ export function describeConversationSuggestions({
         if (date.at <= now()) {
           return "That time has already passed";
         }
-        const { targets: current, run } = screen();
+        const { targets: current, run } = screen;
         if (onlyConversation(current)?.key !== conversation.key) {
           return "Select the conversation again to set that reminder";
         }
@@ -186,10 +230,10 @@ export function describeConversationSuggestions({
       run: () =>
         orFailure(async () => {
           if (file.action === "open") {
-            await screen().openFile(request);
+            await screen.openFile(request);
             return "";
           }
-          await screen().downloadFile(request);
+          await screen.downloadFile(request);
           return `Downloaded ${file.fileName}`;
         }),
     });
@@ -198,7 +242,7 @@ export function describeConversationSuggestions({
     suggestions.push({
       ...senderSearch,
       run: async () => {
-        screen().search(senderSearch.query);
+        screen.search(senderSearch.query);
         return "";
       },
     });
