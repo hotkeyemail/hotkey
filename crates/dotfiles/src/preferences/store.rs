@@ -280,7 +280,8 @@ impl PreferencesStore {
     /// and returns whether it did.
     ///
     /// `selected` runs while the settings write lock is held, so it must not
-    /// write settings through this store.
+    /// call `replace`, `reload`, `reset`, `create_missing` or this method on
+    /// this store.
     ///
     /// # Errors
     ///
@@ -521,14 +522,26 @@ mod tests {
         assert_eq!(store.ai_verified_model(), None);
         assert!(!dir.path().join("state.json").exists());
 
+        let baseline = store.current();
+        let saved = Preferences {
+            ai_model: "selected".into(),
+            ..baseline.clone()
+        };
+        store.replace(saved, &baseline).expect("save the selection");
         assert_eq!(
-            store.set_ai_verified_model_if(model.clone(), |current| current.ai_enabled),
+            store.set_ai_verified_model_if(model.clone(), |current| current.ai_model == "selected"),
             Ok(true)
         );
         assert_eq!(open(&dir).ai_verified_model(), model);
 
         assert_eq!(store.set_ai_verified_model_if(None, |_| false), Ok(false));
         assert_eq!(open(&dir).ai_verified_model(), model);
+
+        assert_eq!(
+            store.set_ai_verified_model_if(None, |current| current.ai_model == "selected"),
+            Ok(true)
+        );
+        assert_eq!(open(&dir).ai_verified_model(), None);
     }
 
     #[test]
