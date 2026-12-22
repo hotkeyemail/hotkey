@@ -27,6 +27,17 @@ export type ConversationAction =
   | { kind: "remind"; entry: ListEntry; at: Date; summary: string }
   | { kind: "clearReminder"; entry: ListEntry };
 
+const reminderTime = new Intl.DateTimeFormat(undefined, {
+  weekday: "short",
+  hour: "numeric",
+  minute: "2-digit",
+});
+
+/** Sets a reminder, which Undo names by its time. */
+export function remindAction(entry: ListEntry, at: Date): ConversationAction {
+  return { kind: "remind", entry, at, summary: `Reminder set for ${reminderTime.format(at)}` };
+}
+
 /** The Inbox as it was when the action began. */
 export type InboxSnapshot = {
   /** Every listed conversation, in order. */

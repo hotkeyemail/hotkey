@@ -6,6 +6,10 @@ Pending PR notes live in `.changes/` until the approved version bump. Declare br
 `bun run release:bump -- --breaking`; Conventional Commit subjects alone are not
 authoritative.
 
+## 0.27.0
+
+- Command palette suggestions now appear only when one conversation is chosen, stay with that conversation if new mail arrives while the palette is open, and say why when they fail.
+
 ## 0.26.1
 
 - Updated the library Hotkey uses to read JSON data, for its latest security fixes.

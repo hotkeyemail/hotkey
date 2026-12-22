@@ -12,15 +12,6 @@ import {
   useSyncExternalStore,
 } from "react";
 import { resolveScope } from "../../lib/account-scope";
-import { type AttachmentSuggestion, attachmentSuggestions } from "../../lib/attachments";
-import {
-  calendarSuggestion,
-  openInvite,
-  type RsvpAnswer,
-  rsvpSuggestions,
-  sendRsvp,
-  threadInviteQuery,
-} from "../../lib/calendar";
 import {
   chosenChangeKey,
   type ListEntry,
@@ -31,8 +22,6 @@ import {
 } from "../../lib/conversations";
 import { describeError } from "../../lib/error";
 import { starColorOf, starColors } from "../../lib/folders";
-import { analyzeThreadQuery, openIntentLink, threadIntentQuery } from "../../lib/intelligence";
-import { modelRows } from "../../lib/intelligence/boost";
 import { isSelecting, selectedKeys as selectedKeysOf, unselected } from "../../lib/list-selection";
 import { mailboxesQuery } from "../../lib/mailboxes";
 import { type NativeMenuItem, popUpMenu } from "../../lib/native-menu";
@@ -47,17 +36,8 @@ import {
 } from "../../lib/reminders";
 import { searchScope } from "../../lib/search";
 import type { CommandId } from "../../lib/shortcuts";
-import {
-  codeSuggestions,
-  copyCode,
-  dateSuggestions,
-  joinMeeting,
-  meetingSuggestions,
-  threadSignalsQuery,
-} from "../../lib/signals";
 import type { Mailbox_Serialize, ReplyMode } from "../../lib/tauri/generated/bindings";
 import { appToasts } from "../../lib/toasts";
-import { threadUnsubscribeQuery, unsubscribe, unsubscribeSuggestion } from "../../lib/unsubscribe";
 import { isMergedList, listTitle, moveSource } from "../../lib/viewed-list";
 import { useAccounts } from "../accounts/hooks/use-accounts";
 import { useComposerControls } from "../composer/hooks/use-composer-controls";
@@ -74,7 +54,6 @@ import {
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 import { ResizeHandle } from "../shell/resize-handle";
 import { useShortcutActions } from "../shortcuts/hooks/use-shortcut-actions";
-import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
 import {
   type ActionFacts,
   type ConversationAction,
@@ -84,16 +63,17 @@ import {
   type InboxPorts,
   type InboxSnapshot,
   type RowAction,
+  remindAction,
   runConversationAction,
 } from "./helpers/conversation-actions";
+import type { QueuedSend } from "./helpers/conversation-suggestions";
 import { type InboxSelection, selectOnly } from "./helpers/landing";
-import { senderSearchSuggestion } from "./helpers/sender-search";
 import { undoChange } from "./helpers/undo-change";
 import { useAttachmentActions } from "./hooks/use-attachment-actions";
 import { useConversationList } from "./hooks/use-conversation-list";
+import { useConversationSuggestions } from "./hooks/use-conversation-suggestions";
 import { useLastChange } from "./hooks/use-last-change";
 import { useMarkReadOnOpen } from "./hooks/use-mark-read-on-open";
-import { useMessageAttachments } from "./hooks/use-message-attachments";
 import { useOrganizeMessage } from "./hooks/use-organize-message";
 import { useOrganizeThread } from "./hooks/use-organize-thread";
 import { useOrganizeThreads } from "./hooks/use-organize-threads";
@@ -161,12 +141,6 @@ const emptyListing: Listing = {
   newer: null,
 };
 
-const reminderTime = new Intl.DateTimeFormat(undefined, {
-  weekday: "short",
-  hour: "numeric",
-  minute: "2-digit",
-});
-
 /** A selection that matches no row, for when a requested conversation is not listed. */
 const NO_CONVERSATION = "none";
 const handledAlertRequests = new Set<string>();
@@ -209,10 +183,8 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
     observer.observe(workspace);
     return () => observer.disconnect();
   }, [workspace, clampToWorkspace]);
-  const shortcuts = useShortcuts();
   const replying = useComposerPlacement() === "reply";
   const preparingReply = useRef(false);
-  const answeringInvitations = useRef(new Set<string>());
   const { reply: activeReply } = useComposerState();
   const pinnedReply = replying ? activeReply?.target : undefined;
   const navigate = Route.useNavigate();
@@ -345,68 +317,6 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
     }
   }, [loadOlder, selectedIndex, entries.length]);
   const message = selected?.message;
-  const selectedSignals = useQuery({
-    ...threadSignalsQuery(selected?.accountId ?? 0, selected?.message.threadId ?? 0),
-    enabled: selected !== undefined,
-  });
-  const codes = useMemo(() => codeSuggestions(selectedSignals.data), [selectedSignals.data]);
-  const meetings = useMemo(() => meetingSuggestions(selectedSignals.data), [selectedSignals.data]);
-  const detectedDates =
-    message === undefined
-      ? []
-      : dateSuggestions(selectedSignals.data, new Date(Number(message.receivedAt)), new Date());
-  const { suggestionStore } = shortcuts;
-  const selectedAttachments = useMessageAttachments(
-    selected?.accountId ?? 0,
-    selected?.message.id ?? 0,
-    selected?.message.bodyComplete === true && !multiple,
-  );
-  const attachmentActions = useAttachmentActions();
-  const attachmentActionsRef = useRef(attachmentActions);
-  useLayoutEffect(() => {
-    attachmentActionsRef.current = attachmentActions;
-  });
-  const oneSelected = selected !== undefined && !multiple && (!selecting || targets.length === 1);
-  const unsubscribeOffer = useQuery({
-    ...threadUnsubscribeQuery(selected?.accountId ?? 0, selected?.message.threadId ?? 0),
-    enabled: oneSelected,
-  });
-  const unsubscribeRow = useMemo(
-    () => (oneSelected ? unsubscribeSuggestion(unsubscribeOffer.data) : undefined),
-    [oneSelected, unsubscribeOffer.data],
-  );
-  const intentKey = [
-    selected?.accountId ?? 0,
-    selected?.message.threadId ?? 0,
-    selected?.message.id ?? 0,
-  ] as const;
-  const bodyComplete = selected?.message.bodyComplete === true;
-  useQuery({
-    ...analyzeThreadQuery(...intentKey, bodyComplete),
-    enabled: oneSelected && bodyComplete,
-  });
-  const selectedIntent = useQuery({ ...threadIntentQuery(...intentKey), enabled: oneSelected });
-  const readingMessage = oneSelected && selectedIntent.data?.pending === true;
-  const fromModel = useMemo(
-    () => modelRows(oneSelected ? selectedIntent.data?.intent : undefined),
-    [oneSelected, selectedIntent.data?.intent],
-  );
-  const selectedInvite = useQuery({
-    ...threadInviteQuery(selected?.accountId ?? 0, selected?.message.threadId ?? 0),
-    enabled: oneSelected,
-  });
-  const inviteRow = useMemo(
-    () => (oneSelected ? calendarSuggestion(selectedInvite.data) : undefined),
-    [oneSelected, selectedInvite.data],
-  );
-  const attachmentRows = useMemo(
-    () => (oneSelected ? attachmentSuggestions(selectedAttachments.data) : []),
-    [oneSelected, selectedAttachments.data],
-  );
-  const rsvpRows = useMemo(
-    () => (oneSelected ? rsvpSuggestions(selectedInvite.data) : []),
-    [oneSelected, selectedInvite.data],
-  );
   const selectedAccountId = selected?.accountId ?? accountId;
   const accountLabelFor =
     merged && accounts.length > 1
@@ -506,8 +416,7 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
   }
 
   async function remindSelected(at: Date): Promise<boolean> {
-    const summary = `Reminder set for ${reminderTime.format(at)}`;
-    return subject ? run({ kind: "remind", entry: subject, at, summary }) : false;
+    return subject ? run(remindAction(subject, at)) : false;
   }
 
   async function undoLastChange(): Promise<void> {
@@ -523,6 +432,18 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
       },
       lastChange,
     );
+  }
+
+  function showQueuedSend({ accountId, queued, replacesEarlier }: QueuedSend) {
+    if (replacesEarlier) {
+      composer.completeSend(queued, { key: -1, accountId });
+      return;
+    }
+    appToasts.add({
+      id: `send-${accountId}-${queued.id}`,
+      timeout: 0,
+      data: { send: { accountId, queued } },
+    });
   }
 
   const createFolderFor = (name: string) =>
@@ -646,120 +567,17 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
     spam: actions.spam.title,
     star: actions.star.title,
   };
-  const answerInvitation = useCallback(
-    async (accountId: number, threadId: number, answer: RsvpAnswer): Promise<string> => {
-      const conversation = `${accountId}:${threadId}`;
-      if (answeringInvitations.current.has(conversation)) {
-        return "";
-      }
-      answeringInvitations.current.add(conversation);
-      try {
-        const queued = await sendRsvp(accountId, threadId, answer);
-        composer.completeSend(queued, { key: -1, accountId });
-        return "";
-      } catch (error) {
-        return describeError(error);
-      } finally {
-        answeringInvitations.current.delete(conversation);
-      }
+  const attachmentActions = useAttachmentActions();
+  useConversationSuggestions(
+    {
+      targets,
+      run,
+      search: searchFor,
+      showQueuedSend,
+      openFile: attachmentActions.open.mutateAsync,
+      downloadFile: attachmentActions.download.mutateAsync,
     },
-    [composer],
-  );
-  const remindSelectedRef = useRef({ key: subject?.key, remind: remindSelected });
-  useLayoutEffect(() => {
-    remindSelectedRef.current = { key: subject?.key, remind: remindSelected };
-  });
-  const senderSearch = useMemo(
-    () => (message ? senderSearchSuggestion(message.sender) : undefined),
-    [message],
-  );
-  useEffect(
-    () =>
-      suggestionStore.register(
-        [
-          ...codes.map((code) => ({
-            ...code,
-            ...(fromModel.codeBoost?.value === code.value
-              ? { boost: fromModel.codeBoost.boost }
-              : {}),
-            run: () => copyCode(code.value),
-          })),
-          ...(fromModel.openLink
-            ? [{ ...fromModel.openLink, run: () => openIntentLink(fromModel.openLink?.url ?? "") }]
-            : []),
-          ...meetings.map((meeting) => ({ ...meeting, run: () => joinMeeting(meeting.url) })),
-          ...(unsubscribeRow && selected
-            ? [
-                {
-                  ...unsubscribeRow,
-                  run: () => runUnsubscribe(selected.accountId, selected.message.threadId),
-                },
-              ]
-            : []),
-          ...(inviteRow && selected
-            ? [{ ...inviteRow, run: () => openInvite(selected.accountId, inviteRow.attachmentId) }]
-            : []),
-          ...(selected
-            ? rsvpRows.map((row) => ({
-                ...row,
-                run: () =>
-                  answerInvitation(selected.accountId, selected.message.threadId, row.answer),
-              }))
-            : []),
-          ...(actions.remind.unavailable === undefined
-            ? detectedDates.map((detected) => ({
-                ...detected,
-                run: async () => {
-                  if (detected.at.getTime() <= Date.now()) {
-                    return "That time has already passed";
-                  }
-                  if (remindSelectedRef.current.key !== subject?.key) {
-                    return "Select the conversation again to set that reminder";
-                  }
-                  await remindSelectedRef.current.remind(detected.at);
-                  return "";
-                },
-              }))
-            : []),
-          ...(selected
-            ? attachmentRows.map((row) => ({
-                ...row,
-                run: () => runAttachment(attachmentActionsRef.current, selected.accountId, row),
-              }))
-            : []),
-          ...(senderSearch
-            ? [
-                {
-                  ...senderSearch,
-                  run: async () => {
-                    searchFor(senderSearch.query);
-                    return "";
-                  },
-                },
-              ]
-            : []),
-        ],
-        fromModel.actionBoosts,
-        readingMessage,
-      ),
-    [
-      readingMessage,
-      fromModel,
-      codes,
-      meetings,
-      suggestionStore,
-      unsubscribeRow,
-      inviteRow,
-      rsvpRows,
-      selected,
-      answerInvitation,
-      senderSearch,
-      searchFor,
-      attachmentRows,
-      detectedDates,
-      actions.remind.unavailable,
-      subject,
-    ],
+    actions.remind.unavailable === undefined,
   );
   useShortcutActions([
     ...listEntries.map(
@@ -898,38 +716,4 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
       )}
     </main>
   );
-}
-
-async function runUnsubscribe(accountId: number, threadId: number): Promise<string> {
-  try {
-    const result = await unsubscribe(accountId, threadId);
-    if (result.queued) {
-      appToasts.add({
-        id: `send-${accountId}-${result.queued.id}`,
-        timeout: 0,
-        data: { send: { accountId, queued: result.queued } },
-      });
-    }
-    return result.notice;
-  } catch (error) {
-    return describeError(error);
-  }
-}
-
-async function runAttachment(
-  actions: ReturnType<typeof useAttachmentActions>,
-  accountId: number,
-  row: AttachmentSuggestion,
-): Promise<string> {
-  const request = { accountId, attachmentId: row.attachmentId };
-  try {
-    if (row.action === "open") {
-      await actions.open.mutateAsync(request);
-      return "";
-    }
-    await actions.download.mutateAsync(request);
-    return `Downloaded ${row.fileName}`;
-  } catch (error) {
-    return describeError(error);
-  }
 }
