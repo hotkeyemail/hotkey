@@ -213,9 +213,13 @@ async fn run_worker(
                     let safety = app.state::<crate::update_restart::RestartSafety>();
                     let mail = app.state::<Arc<hotkey_mail::MailRuntime>>();
                     session
-                        .restart(&safety, safety.prepare(&app, &mail), install_update, || {
-                            app.request_restart()
-                        })
+                        .restart(
+                            &safety,
+                            SystemTime::now,
+                            safety.prepare(&app, &mail),
+                            install_update,
+                            || app.request_restart(),
+                        )
                         .await;
                 }
                 Action::Download => {

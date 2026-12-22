@@ -90,6 +90,7 @@ impl<S: Source> Session<S> {
     pub async fn restart<F>(
         &mut self,
         safety: &RestartSafety,
+        now: impl FnOnce() -> SystemTime,
         prepare: impl Future<Output = bool>,
         install: impl FnOnce(S::Offer, Vec<u8>) -> F,
         request_restart: impl FnOnce(),
@@ -108,7 +109,7 @@ impl<S: Source> Session<S> {
             return;
         }
         let Some((offer, bytes)) = self.confirmed_package().await else {
-            self.completed(SystemTime::now(), false);
+            self.completed(now(), false);
             return;
         };
         match install(offer, bytes).await {
@@ -121,7 +122,7 @@ impl<S: Source> Session<S> {
                 self.state
                     .send_replace(UpdateSnapshot::InstallRecoveryRequired { previous_app });
             }
-            Err(InstallError::Failed) => self.completed(SystemTime::now(), false),
+            Err(InstallError::Failed) => self.completed(now(), false),
         }
     }
 
@@ -336,6 +337,7 @@ mod tests {
         session
             .restart(
                 &safety,
+                || SystemTime::UNIX_EPOCH,
                 async { false },
                 |_, _| async { panic!("blocked") },
                 || panic!("restart"),
@@ -346,16 +348,20 @@ mod tests {
         session
             .restart(
                 &safety,
+                || SystemTime::UNIX_EPOCH,
                 async { true },
                 |_, _| async { Err(InstallError::Failed) },
                 || panic!("restart"),
             )
             .await;
         assert!(matches!(*state.borrow(), UpdateSnapshot::Failed));
+        assert!(!session.due(SystemTime::UNIX_EPOCH + Duration::from_secs(119), true));
+        assert!(session.due(SystemTime::UNIX_EPOCH + Duration::from_secs(120), true));
         assert!(safety.begin_send().is_some());
         session
             .restart(
                 &safety,
+                || SystemTime::UNIX_EPOCH,
                 async { true },
                 |_, _| async { panic!("reused package") },
                 || panic!("restart"),
@@ -370,6 +376,7 @@ mod tests {
         session
             .restart(
                 &safety,
+                || SystemTime::UNIX_EPOCH,
                 async { true },
                 |_, _| async {
                     Err(InstallError::RecoveryRequired {
@@ -395,6 +402,7 @@ mod tests {
         session
             .restart(
                 safety,
+                || SystemTime::UNIX_EPOCH,
                 async { true },
                 |offer, bytes| async move {
                     assert_eq!(offer.version, "0.1.1");
@@ -586,12 +594,14 @@ mod tests {
             session
                 .restart(
                     &safety,
+                    || SystemTime::UNIX_EPOCH,
                     async { true },
                     |_, _| async { panic!("unconfirmed offer") },
                     || panic!("restart"),
                 )
                 .await;
             assert!(matches!(*state.borrow(), UpdateSnapshot::Failed));
+            assert!(session.due(SystemTime::UNIX_EPOCH + Duration::from_secs(120), true));
             assert!(safety.begin_send().is_some());
         }
     }
