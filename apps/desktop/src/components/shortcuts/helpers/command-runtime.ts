@@ -1,3 +1,5 @@
+import { describeTransportError } from "../../../lib/error";
+import type { OverlayDialog } from "../../../lib/overlays";
 import {
   type ActionBoosts,
   type ActionId,
@@ -16,8 +18,9 @@ import {
   type PaletteSuggestion,
   type RegisteredMetadata,
   rankItems,
+  type SuggestionStore,
 } from "../../../lib/shortcuts";
-import { isNavigationCommand } from "./navigation";
+import { isNavigationCommand, type NavigationCommand } from "./navigation";
 
 /** What a screen registers for a command it owns. */
 export type Action = {
@@ -32,14 +35,31 @@ export type CommandFacts = {
   pathname: string;
   /** The part of the mail screen that last had focus. An open palette does not change it. */
   lastFocus: Extract<Context, "inbox" | "list" | "reader">;
+  dialog: OverlayDialog | null;
   /** Whether a message is being written in view. */
   composing: boolean;
   /** The accounts' names, in the person's order. */
   accountNames: readonly string[];
-  /** Whether the window shows an account. */
-  accountConnected: boolean;
+  /** The account the window shows. */
+  accountId: number | null;
   config: Config;
   developerTools: { debugBuild: boolean; unavailable: string | undefined };
+};
+
+/** The effects a command can ask for. A promise resolves with why it failed, if it did. */
+export type CommandPorts = {
+  openPalette: () => void;
+  openShortcutHelp: () => void;
+  closeOverlay: () => void;
+  openSettings: () => Promise<void>;
+  leaveSettings: () => Promise<void>;
+  navigateMail: (id: NavigationCommand) => Promise<string | null>;
+  startMessage: () => void;
+  checkForUpdates: () => Promise<void>;
+  openDeveloperTools: () => Promise<string | null>;
+  dismissNotification: () => void;
+  /** Replaces the notice, or removes it when given an empty string. */
+  report: (notice: string) => void;
 };
 
 export type CommandDescription = {
@@ -69,12 +89,8 @@ export type PaletteSearch = {
   actionBoosts?: ActionBoosts;
 };
 
-export type Admission =
-  | {
-      admitted: true;
-      /** What the current screen registered, or undefined for a command no screen owns. */
-      action: Action | undefined;
-    }
+type Admission =
+  | { admitted: true; action: Action | undefined }
   | { admitted: false; reason: string };
 
 export type CommandRuntime = {
@@ -82,8 +98,12 @@ export type CommandRuntime = {
   describe: (id: ActionId, shown?: readonly PaletteSuggestion[]) => CommandDescription;
   /** The rows the palette shows for a search, best first. */
   paletteRows: (search: PaletteSearch) => PaletteRow[];
-  /** Checks a command again just before it runs. */
-  admit: (id: ActionId) => Admission;
+  /** Checks a command again and runs it, or reports why it cannot run. */
+  run: (id: ActionId) => void;
+  /** Closes the palette, runs the suggestion and reports its outcome. */
+  runSuggestion: (id: string) => void;
+  /** Drops what belonged to another screen, dialog, account or configuration. */
+  placeChanged: () => void;
   /** Takes over a command for the current screen until the returned function is called. */
   register: (id: ActionId, action: Action) => () => void;
   /** Tells the listener when a registered title or fallback key changes, not a callback. */
@@ -95,6 +115,9 @@ export type CommandRuntime = {
 type CommandRuntimeOptions = {
   /** Reads the current facts. Every answer calls it again, so none is based on old facts. */
   facts: () => CommandFacts;
+  /** Reads the current effects, as the facts are read. */
+  ports: () => CommandPorts;
+  suggestions: SuggestionStore;
   /** Whether keys are written the way a Mac shows them. */
   mac: boolean;
 };
@@ -153,13 +176,13 @@ function isOffered(
 
 function navigationUnavailable(
   id: CommandId,
-  { accountNames, accountConnected }: CommandFacts,
+  { accountNames, accountId }: CommandFacts,
 ): string | undefined {
   if (id === "inbox") {
     return undefined;
   }
   const number = accountNumberOf(id);
-  if (!accountConnected && number === undefined && id !== "showAllAccounts") {
+  if (accountId === null && number === undefined && id !== "showAllAccounts") {
     return "No account is connected.";
   }
   if ((id === "switchAccount" || id === "showAllAccounts") && accountNames.length < 2) {
@@ -171,15 +194,30 @@ function navigationUnavailable(
   return undefined;
 }
 
-/** Decides what every command is called, whether it is offered and why it cannot run. */
+type Place = Pick<CommandFacts, "pathname" | "dialog" | "config" | "accountId">;
+
+function samePlace(first: Place, second: Place): boolean {
+  return (
+    first.pathname === second.pathname &&
+    first.dialog === second.dialog &&
+    first.config === second.config &&
+    first.accountId === second.accountId
+  );
+}
+
+/** Decides what every command is called, whether it is offered and why it cannot run, and runs it. */
 export function createCommandRuntime({
   facts: readFacts,
+  ports,
+  suggestions: suggestionStore,
   mac,
 }: CommandRuntimeOptions): CommandRuntime {
   const registered = new Map<ActionId, Action>();
   const lastMetadata = new Map<ActionId, RegisteredMetadata>();
   const listeners = new Set<() => void>();
   let revision = 0;
+  let place: Place | undefined;
+  let openingDeveloperTools = false;
 
   function unavailable(action: PaletteAction, facts: CommandFacts): string | undefined {
     const { id } = action;
@@ -232,7 +270,172 @@ export function createCommandRuntime({
     };
   }
 
+  function admit(id: ActionId): Admission {
+    const reason = unavailable(catalogAction(id), readFacts());
+    return reason ? { admitted: false, reason } : { admitted: true, action: registered.get(id) };
+  }
+
+  function placeChanged(): void {
+    const next = readFacts();
+    if (place && samePlace(place, next)) {
+      return;
+    }
+    place = next;
+    ports().report("");
+  }
+
+  function closeOverlay(): void {
+    ports().closeOverlay();
+    placeChanged();
+  }
+
+  async function reportFailure(outcome: Promise<string | null> | Promise<void>): Promise<void> {
+    try {
+      const failure = await outcome;
+      if (failure) {
+        ports().report(failure);
+      }
+    } catch {
+      ports().report(describeTransportError());
+    }
+  }
+
+  async function openDeveloperTools(): Promise<void> {
+    if (openingDeveloperTools) {
+      return;
+    }
+    openingDeveloperTools = true;
+    try {
+      const failure = await ports().openDeveloperTools();
+      if (failure) {
+        ports().report(failure);
+      } else {
+        closeOverlay();
+      }
+    } catch {
+      ports().report(describeTransportError());
+    } finally {
+      openingDeveloperTools = false;
+    }
+  }
+
+  function perform(id: ActionId, action: Action | undefined): void {
+    if (isNavigationCommand(id)) {
+      closeOverlay();
+      void reportFailure(ports().navigateMail(id));
+      return;
+    }
+    switch (id) {
+      case "checkForUpdates":
+        closeOverlay();
+        void reportFailure(ports().checkForUpdates());
+        return;
+      case "openDeveloperTools":
+        void openDeveloperTools();
+        return;
+      case "dismissToast":
+        ports().dismissNotification();
+        return;
+      case "commands":
+        ports().openPalette();
+        return;
+      case "shortcuts":
+        ports().openShortcutHelp();
+        return;
+      case "compose":
+        ports().startMessage();
+        return;
+      case "settings":
+        closeOverlay();
+        void reportFailure(ports().openSettings());
+        return;
+      case "exitSettings":
+        void reportFailure(ports().leaveSettings());
+        return;
+      case "toggleSidebar":
+      case "listTop":
+      case "moveToFolder":
+      case "createFolder":
+      case "createSubfolder":
+      case "renameFolder":
+      case "deleteFolder":
+      case "search":
+      case "next":
+      case "previous":
+      case "first":
+      case "last":
+      case "toggleSelect":
+      case "extendNext":
+      case "extendPrevious":
+      case "selectAll":
+      case "reply":
+      case "replyAll":
+      case "forward":
+      case "star":
+      case "archive":
+      case "trash":
+      case "spam":
+      case "remind":
+      case "toggleRead":
+      case "markRead":
+      case "markUnread":
+      case "undo":
+      case "send":
+      case "syncNow":
+      case "toggleDownloads":
+      case "toggleBold":
+      case "toggleItalic":
+      case "insertLink":
+      case "toggleInlineCode":
+      case "toggleBulletedList":
+      case "toggleNumberedList":
+      case "toggleQuote":
+      case "indentListItem":
+      case "outdentListItem":
+        action?.run();
+        return;
+      default:
+        id satisfies never;
+    }
+  }
+
+  function run(id: ActionId): void {
+    if (id === "dismissToast") {
+      perform(id, undefined);
+      return;
+    }
+    const admission = admit(id);
+    if (!admission.admitted) {
+      ports().report(admission.reason);
+      return;
+    }
+    ports().report("");
+    const { opensPalettePage } = catalogAction(id);
+    if (readFacts().dialog === "palette" && !opensPalettePage && id !== "openDeveloperTools") {
+      closeOverlay();
+    }
+    perform(id, admission.action);
+  }
+
+  async function runSuggestion(id: string): Promise<void> {
+    if (!suggestionStore.snapshot().some((suggestion) => suggestion.id === id)) {
+      return;
+    }
+    ports().report("");
+    closeOverlay();
+    try {
+      ports().report((await suggestionStore.run(id)) ?? "");
+    } catch {
+      ports().report("That could not be completed.");
+    }
+  }
+
   return {
+    run,
+    runSuggestion: (id) => {
+      void runSuggestion(id);
+    },
+    placeChanged,
     describe: (id, shown = []) => describe(catalogAction(id), readFacts(), shown),
     paletteRows: ({ query, suggestions = [], actionBoosts }) => {
       const facts = readFacts();
@@ -257,10 +460,6 @@ export function createCommandRuntime({
               matchedAlias: item.action.matchedAlias,
             },
       );
-    },
-    admit: (id) => {
-      const reason = unavailable(catalogAction(id), readFacts());
-      return reason ? { admitted: false, reason } : { admitted: true, action: registered.get(id) };
     },
     register: (id, action) => {
       registered.set(id, action);

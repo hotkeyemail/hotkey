@@ -3,10 +3,10 @@ import { ArrowUpRightIcon as ArrowUpRight } from "@hotkey/ui/icons";
 import { useQuery } from "@tanstack/react-query";
 import appIcon from "../../../src-tauri/icons/icon.png";
 import { appInfoQuery } from "../../lib/preferences";
-import { useOverlays } from "../dialogs/hooks/use-overlays";
+import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
 
 export function AboutSettings() {
-  const overlays = useOverlays();
+  const shortcuts = useShortcuts();
   const info = useQuery(appInfoQuery);
   return (
     <>
@@ -25,7 +25,7 @@ export function AboutSettings() {
         Undo send cannot recall delivered mail; accessibility, native message isolation and
         performance acceptance checks remain open.
       </p>
-      <Button variant="outline" onClick={() => overlays.open({ kind: "shortcutHelp" })}>
+      <Button variant="outline" onClick={() => shortcuts.execute("shortcuts")}>
         Explore keyboard shortcuts
         <ArrowUpRight />
       </Button>

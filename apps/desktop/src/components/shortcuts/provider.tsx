@@ -1,16 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, useLocation, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { DesktopTransportError, describeDeveloperError, describeError } from "../../lib/error";
+import { dialogOf, type OverlayDialog } from "../../lib/overlays";
 import {
-  DesktopTransportError,
-  describeDeveloperError,
-  describeError,
-  describeTransportError,
-} from "../../lib/error";
-import type { OverlayDialog } from "../../lib/overlays";
-import {
-  type ActionId,
-  actionCatalog,
   type Config,
   type Context,
   configurationIssues,
@@ -33,7 +26,11 @@ import { useOpenDialog } from "../dialogs/hooks/use-open-dialog";
 import { useOverlays } from "../dialogs/hooks/use-overlays";
 import { useDebugBuild } from "../shell/hooks/use-debug-build";
 import { ShortcutContext } from "./context";
-import { type CommandFacts, createCommandRuntime } from "./helpers/command-runtime";
+import {
+  type CommandFacts,
+  type CommandPorts,
+  createCommandRuntime,
+} from "./helpers/command-runtime";
 import { useDeveloperToolsUnavailableReason } from "./hooks/use-developer-tools-unavailable-reason";
 import { useMailNavigation } from "./hooks/use-mail-navigation";
 import { useSaveShortcuts } from "./hooks/use-save-shortcuts";
@@ -81,7 +78,6 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
   const resolver = useRef(new Resolver());
   const saving = useRef(false);
   const saveShortcuts = useSaveShortcuts();
-  const openingDeveloperTools = useRef(false);
   const cancelSequence = useRef<() => void>(() => {});
   const composing = useComposerPlacement() !== null;
   const [lastFocus, setLastFocus] = useState<CommandFacts["lastFocus"]>("inbox");
@@ -102,142 +98,71 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
     window.addEventListener("focusin", rememberContext);
     return () => window.removeEventListener("focusin", rememberContext);
   }, [location.pathname]);
-  const facts: CommandFacts = {
+  const facts: Omit<CommandFacts, "dialog"> = {
     pathname: location.pathname,
     lastFocus,
     composing,
     accountNames: accounts.map((account) => account.appearance.name),
-    accountConnected: accountId !== null,
+    accountId,
     config,
     developerTools: { debugBuild, unavailable: developerToolsReason },
   };
   const currentFacts = useRef(facts);
   currentFacts.current = facts;
-  const [runtime] = useState(() =>
-    createCommandRuntime({ facts: () => currentFacts.current, mac: isMac() }),
-  );
-  useSyncExternalStore(runtime.subscribe, runtime.revision);
-  const runSuggestion = (id: string) => {
-    const result = suggestionStore.run(id);
-    if (!result) {
-      return;
-    }
-    overlays.close();
-    void result.then(setNotice).catch(() => setNotice("That could not be completed."));
-  };
-  const execute = (id: ActionId) => {
-    if (id === "dismissToast") {
+  const ports: CommandPorts = {
+    openPalette: () => overlays.open({ kind: "palette", pages: ["commands"] }),
+    openShortcutHelp: () => overlays.open({ kind: "shortcutHelp" }),
+    closeOverlay: overlays.close,
+    openSettings: () =>
+      navigate({
+        to: "/settings",
+        search: { account: accountId ?? undefined, mailbox: search.mailbox },
+      }),
+    leaveSettings: () =>
+      navigate({
+        to: "/",
+        search: { account: accountId ?? undefined, mailbox: search.mailbox },
+      }),
+    navigateMail: navigation.run,
+    startMessage: composer.startNewMessage,
+    checkForUpdates: async () => {
+      await commands.checkForUpdates();
+      await navigate({
+        to: "/settings",
+        search: { section: "general", account: accountId ?? undefined },
+      });
+    },
+    openDeveloperTools: async () => {
+      const result = await commands.openDeveloperTools();
+      return result.status === "error" ? describeDeveloperError(result.error) : null;
+    },
+    dismissNotification: () => {
       const target = appToasts.keyTarget(location.pathname === "/");
       if (target !== undefined) {
         appToasts.close(target);
       }
-      return;
-    }
-    const admission = runtime.admit(id);
-    if (!admission.admitted) {
-      setNotice(admission.reason);
-      return;
-    }
-    setNotice("");
-    if (id === "checkForUpdates") {
-      overlays.close();
-      void commands
-        .checkForUpdates()
-        .then(() =>
-          navigate({
-            to: "/settings",
-            search: { section: "general", account: accountId ?? undefined },
-          }),
-        )
-        .catch(() => setNotice(describeTransportError()));
-      return;
-    }
-    if (id === "openDeveloperTools") {
-      if (openingDeveloperTools.current) {
-        return;
-      }
-      openingDeveloperTools.current = true;
-      void commands
-        .openDeveloperTools()
-        .then((result) => {
-          if (result.status === "error") {
-            setNotice(describeDeveloperError(result.error));
-            return;
-          }
-          overlays.close();
-        })
-        .catch(() => setNotice(describeTransportError()))
-        .finally(() => {
-          openingDeveloperTools.current = false;
-        });
-      return;
-    }
-    const entry = actionCatalog.find((command) => command.id === id);
-    if (openDialog === "palette" && !entry?.opensPalettePage) {
-      overlays.close();
-    }
-    switch (id) {
-      case "exitSettings":
-        void navigate({
-          to: "/",
-          search: { account: accountId ?? undefined, mailbox: search.mailbox },
-        });
-        break;
-      case "commands":
-        overlays.open({ kind: "palette", pages: ["commands"] });
-        break;
-      case "compose":
-        composer.startNewMessage();
-        break;
-      case "settings":
-        overlays.close();
-        void navigate({
-          to: "/settings",
-          search: { account: accountId ?? undefined, mailbox: search.mailbox },
-        });
-        break;
-      case "shortcuts":
-        overlays.open({ kind: "shortcutHelp" });
-        break;
-      case "inbox":
-      case "goStarred":
-      case "goSent":
-      case "goDrafts":
-      case "goTrash":
-      case "goSpam":
-      case "goReminders":
-      case "switchAccount":
-      case "showAllAccounts":
-      case "showAccount1":
-      case "showAccount2":
-      case "showAccount3":
-      case "showAccount4":
-      case "showAccount5":
-      case "showAccount6":
-      case "showAccount7":
-      case "showAccount8":
-      case "showAccount9":
-        overlays.close();
-        void navigation.run(id).then((failure) => {
-          if (failure) {
-            setNotice(failure);
-          }
-        });
-        break;
-      default:
-        admission.action?.run();
-    }
+    },
+    report: setNotice,
   };
+  const currentPorts = useRef(ports);
+  currentPorts.current = ports;
+  const [runtime] = useState(() =>
+    createCommandRuntime({
+      facts: () => ({ ...currentFacts.current, dialog: dialogOf(overlays.snapshot()) }),
+      ports: () => currentPorts.current,
+      suggestions: suggestionStore,
+      mac: isMac(),
+    }),
+  );
+  useSyncExternalStore(runtime.subscribe, runtime.revision);
   const current = useRef({
     config,
-    execute,
     openDialog,
     pathname: location.pathname,
     composing,
   });
   current.current = {
     config,
-    execute,
     openDialog,
     pathname: location.pathname,
     composing,
@@ -309,7 +234,7 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
         event.preventDefault();
       }
       if (result.command) {
-        current.current.execute(result.command);
+        runtime.run(result.command);
       }
       if (result.pending?.length) {
         timer = setTimeout(reset, 1000);
@@ -326,11 +251,11 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
       window.removeEventListener("blur", reset);
       window.removeEventListener("compositionstart", reset);
     };
-  }, []);
+  }, [runtime]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: This dependency intentionally triggers a reset or reload when the owning UI context changes.
   useEffect(() => {
     cancelSequence.current();
-    setNotice("");
+    runtime.placeChanged();
   }, [location.pathname, openDialog, config, accountId]);
   const save = async (next: Config, baseline: Config, removals: ShortcutOverrideRemoval[] = []) => {
     if (saving.current) {
@@ -364,12 +289,12 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
         notice,
         issues,
         save,
-        execute,
+        execute: runtime.run,
         describe: runtime.describe,
         paletteRows: runtime.paletteRows,
         register: runtime.register,
         suggestionStore,
-        runSuggestion,
+        runSuggestion: runtime.runSuggestion,
         label: (id) => runtime.describe(id).keys,
       }}
     >

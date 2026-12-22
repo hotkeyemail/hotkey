@@ -7,13 +7,19 @@ import {
 } from "../../../lib/account-scope";
 import { describeError } from "../../../lib/error";
 import { mailboxesQuery } from "../../../lib/mailboxes";
-import { accountNumberOf, type CommandId } from "../../../lib/shortcuts";
+import { accountNumberOf } from "../../../lib/shortcuts";
 import type { MailboxRole } from "../../../lib/tauri/generated/bindings";
 import { useAccounts } from "../../accounts/hooks/use-accounts";
+import {
+  isAccountCommand,
+  type MailboxCommand,
+  type NavigationCommand,
+} from "../helpers/navigation";
 
 /** The go-to commands that open a mailbox the provider lists, and the role each one means. */
-const mailboxRoleForCommand: Partial<
-  Record<CommandId, Extract<MailboxRole, "starred" | "sent" | "trash" | "spam">>
+const mailboxRoleForCommand: Record<
+  MailboxCommand,
+  Extract<MailboxRole, "starred" | "sent" | "trash" | "spam">
 > = {
   goStarred: "starred",
   goSent: "sent",
@@ -23,7 +29,7 @@ const mailboxRoleForCommand: Partial<
 
 export type MailNavigation = {
   /** Runs a navigation command. Resolves with a safe explanation when it could not. */
-  run: (id: CommandId) => Promise<string | null>;
+  run: (id: NavigationCommand) => Promise<string | null>;
 };
 
 /**
@@ -76,13 +82,13 @@ export function useMailNavigation(
     return null;
   }
 
-  async function run(id: CommandId): Promise<string | null> {
+  async function run(id: NavigationCommand): Promise<string | null> {
     if (id === "showAllAccounts") {
       return showScope(null);
     }
-    const number = accountNumberOf(id);
-    if (number !== undefined) {
-      const account = accounts[number - 1];
+    if (isAccountCommand(id)) {
+      const number = accountNumberOf(id);
+      const account = number === undefined ? undefined : accounts[number - 1];
       return account ? showScope(account.id) : `There is no account ${number}.`;
     }
     if (id === "inbox") {
@@ -104,9 +110,6 @@ export function useMailNavigation(
       return switchToNextAccount(viewedAccountId);
     }
     const role = mailboxRoleForCommand[id];
-    if (role === undefined) {
-      return null;
-    }
     if (scope.kind === "all" && accounts.length > 1) {
       await navigate({ to: "/", search: { unified: role } });
       return null;

@@ -53,7 +53,7 @@ in Gmail and Outlook, context inbox) opens the palette on its Remind me page (pr
 The Drafts list shares its navigation and selection commands with the mail list, so
 they behave the same in both. Enter opens the focused draft.
 
-## Command eligibility
+## Command runtime
 
 The command runtime, `components/shortcuts/helpers/command-runtime.ts`, owns what each command is
 called, its keys, whether the palette offers it and why it cannot run. It is React-free and reads the
@@ -68,6 +68,15 @@ it again, so a command that stopped being available is refused with its current 
   and a command only while no suggestion shown in the palette takes its place.
 - The newest registration of a command wins, and removing an older one leaves it alone. A command
   no screen registered is unavailable in the current view.
+
+It also performs commands. Keys, palette rows, suggestions and buttons that run a catalog command ask
+it to run one, and it uses the effects the shortcut provider gives it: overlays, navigation, a new
+message, notices, the update check and developer tools. Every catalog command is matched by name, so a
+new one fails the type check until it is handled. The palette closes and the old notice goes away
+before an outcome is reported, so closing never removes a new outcome.
+
+The sidebar's Compose button starts a message directly, because it also works while a reply is open,
+where the New message command is not available.
 
 Two known exceptions remain. With a message open beside Drafts, a palette search can find mail
 commands that are then refused as not available in the current context. Help says Dismiss
@@ -329,8 +338,8 @@ use router search navigation and the same router blocker as route departures.
 
 `lib/shortcuts/core.ts` owns `actionCatalog`, assembled from the existing shortcut
 command definitions and desktop-only actions with optional shortcut IDs. Add labels,
-aliases and contexts there. Desktop execution is in `components/shortcuts/provider.tsx`, and
-availability belongs to the [command runtime](#command-eligibility). Mail behavior remains Rust-owned. Palette-only
+aliases and contexts there. Desktop execution and
+availability belong to the [command runtime](#command-runtime). Mail behavior remains Rust-owned. Palette-only
 actions do not enter the persisted Rust shortcut schema automatically.
 
 `lib/shortcuts/palette` ranks the actions that the shared `applicable` policy offers
@@ -411,7 +420,7 @@ them, and choosing it puts `from:<address>` in the search box of the current vie
 
 The palette uses the underlying route and last focused list/reader, not its modal
 keyboard context. Keyboard interception still isolates dialogs and composer input.
-Discovery and execution both ask the [command runtime](#command-eligibility). Settings-only
+Discovery and execution both ask the [command runtime](#command-runtime). Settings-only
 commands disappear outside Settings. Empty results show an explicit message. Opening
 starts a fresh query.
 

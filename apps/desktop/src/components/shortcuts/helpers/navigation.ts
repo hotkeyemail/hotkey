@@ -1,7 +1,7 @@
 import { type ActionId, accountCommandIds, type CommandId } from "../../../lib/shortcuts";
 
 /** The commands this module runs. Each one only changes what the window shows. */
-export const navigationCommands: CommandId[] = [
+const navigationCommands = [
   "inbox",
   "goStarred",
   "goSent",
@@ -12,8 +12,19 @@ export const navigationCommands: CommandId[] = [
   "switchAccount",
   "showAllAccounts",
   ...accountCommandIds,
-];
+] as const satisfies readonly CommandId[];
 
-export function isNavigationCommand(id: ActionId): id is CommandId {
+export type NavigationCommand = (typeof navigationCommands)[number];
+type AccountCommand = (typeof accountCommandIds)[number];
+export type MailboxCommand = Exclude<
+  NavigationCommand,
+  AccountCommand | "inbox" | "goDrafts" | "goReminders" | "switchAccount" | "showAllAccounts"
+>;
+
+export function isNavigationCommand(id: ActionId): id is NavigationCommand {
   return navigationCommands.some((command) => command === id);
+}
+
+export function isAccountCommand(id: ActionId): id is AccountCommand {
+  return accountCommandIds.some((command) => command === id);
 }

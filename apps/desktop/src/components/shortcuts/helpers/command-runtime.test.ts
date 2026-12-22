@@ -2,11 +2,13 @@ import { describe, expect, test } from "bun:test";
 import {
   type ActionId,
   actionCatalog,
+  createSuggestionStore,
   defaults,
   type PaletteSuggestion,
 } from "../../../lib/shortcuts";
 import {
   type CommandFacts,
+  type CommandPorts,
   type CommandRuntime,
   createCommandRuntime,
   type PaletteRow,
@@ -15,23 +17,79 @@ import {
 const inList: CommandFacts = {
   pathname: "/",
   lastFocus: "list",
+  dialog: null,
   composing: false,
   accountNames: ["Work", "Home"],
-  accountConnected: true,
+  accountId: 1,
   config: defaults,
   developerTools: { debugBuild: true, unavailable: undefined },
 };
 
-function runtimeAt(facts: Partial<CommandFacts> = {}) {
+function runtimeAt(facts: Partial<CommandFacts> = {}, ports: Partial<CommandPorts> = {}) {
   let current = { ...inList, ...facts };
-  const runtime = createCommandRuntime({ facts: () => current, mac: true });
-  return {
-    runtime,
-    move: (next: Partial<CommandFacts>) => {
-      current = { ...current, ...next };
-    },
+  const requested: string[] = [];
+  const shown = { notice: "" };
+  const suggestions = createSuggestionStore();
+  const move = (next: Partial<CommandFacts>) => {
+    current = { ...current, ...next };
   };
+  const working: CommandPorts = {
+    openPalette: () => {
+      requested.push("open palette");
+      move({ dialog: "palette" });
+    },
+    openShortcutHelp: () => {
+      requested.push("open help");
+      move({ dialog: "shortcutHelp" });
+    },
+    closeOverlay: () => {
+      requested.push("close overlay");
+      move({ dialog: null });
+    },
+    openSettings: async () => {
+      requested.push("open settings");
+    },
+    leaveSettings: async () => {
+      requested.push("leave settings");
+    },
+    navigateMail: async (id) => {
+      requested.push(`navigate ${id}`);
+      return null;
+    },
+    startMessage: () => {
+      requested.push("start message");
+    },
+    checkForUpdates: async () => {
+      requested.push("check for updates");
+    },
+    openDeveloperTools: async () => {
+      requested.push("open developer tools");
+      return null;
+    },
+    dismissNotification: () => {
+      requested.push("dismiss notification");
+    },
+    report: (notice) => {
+      shown.notice = notice;
+    },
+    ...ports,
+  };
+  const runtime = createCommandRuntime({
+    facts: () => current,
+    ports: () => working,
+    suggestions,
+    mac: true,
+  });
+  runtime.placeChanged();
+  const refusal = (id: ActionId) => {
+    shown.notice = "";
+    runtime.run(id);
+    return shown.notice || undefined;
+  };
+  return { runtime, move, requested, shown, suggestions, refusal };
 }
+
+const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 test("a screen's command takes its title, key and reason from what the screen registered", () => {
   const { runtime } = runtimeAt();
@@ -199,32 +257,31 @@ test("a boost chosen when the palette opened raises its command", () => {
 });
 
 test("a command that stopped being available after the palette opened is refused with its reason", () => {
-  const { runtime, move } = runtimeAt();
-  const action = { run: () => {}, unavailable: undefined as string | undefined };
+  const { runtime, move, requested, refusal } = runtimeAt({ dialog: "palette" });
+  let archived = 0;
+  const action = {
+    run: () => {
+      archived += 1;
+    },
+    unavailable: undefined as string | undefined,
+  };
   runtime.register("archive", action);
   expect(commandIds(runtime.paletteRows({ query: "" }))).toContain("archive");
-  expect(runtime.admit("archive")).toEqual({ admitted: true, action });
 
   action.unavailable = "Wait for the undo to finish.";
-  expect(runtime.admit("archive")).toEqual({
-    admitted: false,
-    reason: "Wait for the undo to finish.",
-  });
-
-  expect(runtime.admit("showAccount2").admitted).toBe(true);
+  expect(refusal("archive")).toBe("Wait for the undo to finish.");
   move({ accountNames: ["Work"] });
-  expect(runtime.admit("showAccount2")).toEqual({
-    admitted: false,
-    reason: "There is no account 2.",
-  });
+  expect(refusal("showAccount2")).toBe("There is no account 2.");
+  expect(archived).toBe(0);
+  expect(requested).toEqual([]);
+
+  action.unavailable = undefined;
+  expect(refusal("archive")).toBeUndefined();
+  expect(archived).toBe(1);
 });
 
 test("a command no screen registered is refused as unavailable in the current view", () => {
-  const { runtime } = runtimeAt();
-  expect(runtime.admit("archive")).toEqual({
-    admitted: false,
-    reason: "This command is unavailable in the current view.",
-  });
+  expect(runtimeAt().refusal("archive")).toBe("This command is unavailable in the current view.");
 });
 
 const wrongPlace = "This command is not available in the current context.";
@@ -305,20 +362,20 @@ const places: {
 
 describe.each(places)("in $name", ({ facts, runs, refused, hidden, offeredButRefused }) => {
   function everythingRegistered() {
-    const { runtime } = runtimeAt(facts);
+    const place = runtimeAt(facts);
     for (const { id } of actionCatalog) {
-      runtime.register(id, { run: () => {} });
+      place.runtime.register(id, { run: () => {} });
     }
-    return runtime;
+    return place;
   }
 
   test("the commands of this place run and the others are refused", () => {
-    const runtime = everythingRegistered();
+    const { runtime, refusal } = everythingRegistered();
     for (const id of runs) {
-      expect(runtime.admit(id), id).toMatchObject({ admitted: true });
+      expect(refusal(id), id).toBeUndefined();
     }
     for (const id of refused) {
-      expect(runtime.admit(id), id).toEqual({ admitted: false, reason: wrongPlace });
+      expect(refusal(id), id).toBe(wrongPlace);
     }
     for (const id of hidden) {
       expect(runtime.describe(id).offered, id).toBe(false);
@@ -329,7 +386,7 @@ describe.each(places)("in $name", ({ facts, runs, refused, hidden, offeredButRef
   });
 
   test("the palette, help and execution agree on every command", () => {
-    const { runtime } = runtimeAt(facts);
+    const { runtime, refusal } = runtimeAt(facts);
     registerMail(runtime, "No message is selected.");
     const listed = commandIds(runtime.paletteRows({ query: "" }));
     for (const { id } of actionCatalog) {
@@ -341,23 +398,25 @@ describe.each(places)("in $name", ({ facts, runs, refused, hidden, offeredButRef
       if (row?.kind === "command") {
         expect(row.command, id).toEqual(description);
       }
-      const admission = runtime.admit(id);
-      expect(admission.admitted ? undefined : admission.reason, id).toBe(description.unavailable);
+      const reason = refusal(id);
+      expect(reason, id).toBe(id === "dismissToast" ? undefined : description.unavailable);
       if (listed.includes(id)) {
-        expect(admission.admitted, id).toBe(true);
+        expect(reason, id).toBeUndefined();
       }
     }
     expect(listed.length).toBeLessThanOrEqual(6);
   });
 });
 
-test("help calls Dismiss notification unavailable, although its key works", () => {
-  const { runtime } = runtimeAt();
+test("help calls Dismiss notification unavailable, although it runs", () => {
+  const { runtime, requested, refusal } = runtimeAt();
   expect(runtime.describe("dismissToast")).toMatchObject({
     keys: "D",
     offered: false,
     unavailable: "This command is unavailable in the current view.",
   });
+  expect(refusal("dismissToast")).toBeUndefined();
+  expect(requested).toEqual(["dismiss notification"]);
 });
 
 test("help lists a command's own keys, and the palette can borrow those of its fallback", () => {
@@ -371,9 +430,132 @@ test("help lists a command's own keys, and the palette can borrow those of its f
 });
 
 test("every navigation command but the Inbox needs an account", () => {
-  const { runtime } = runtimeAt({ accountNames: [], accountConnected: false });
+  const { runtime } = runtimeAt({ accountNames: [], accountId: null });
   expect(runtime.describe("inbox").unavailable).toBeUndefined();
   expect(runtime.describe("goSent").unavailable).toBe("No account is connected.");
   expect(runtime.describe("switchAccount").unavailable).toBe("No account is connected.");
   expect(runtime.describe("showAllAccounts").unavailable).toBe("Only one account is connected.");
+});
+
+test("each built-in command asks for its own effect", () => {
+  const effects: [ActionId, Partial<CommandFacts>, string[]][] = [
+    ["commands", {}, ["open palette"]],
+    ["shortcuts", {}, ["open help"]],
+    ["compose", {}, ["start message"]],
+    ["settings", {}, ["close overlay", "open settings"]],
+    ["exitSettings", { pathname: "/settings" }, ["leave settings"]],
+    ["goSent", {}, ["close overlay", "navigate goSent"]],
+    ["showAccount2", {}, ["close overlay", "navigate showAccount2"]],
+    ["checkForUpdates", {}, ["close overlay", "check for updates"]],
+    ["openDeveloperTools", {}, ["open developer tools"]],
+  ];
+  for (const [id, facts, expected] of effects) {
+    const { runtime, requested } = runtimeAt(facts);
+    runtime.run(id);
+    expect(requested, id).toEqual(expected);
+  }
+});
+
+test("the palette closes for ordinary commands and stays for those that open another page", () => {
+  const { runtime, requested } = runtimeAt({ dialog: "palette" });
+  runtime.register("moveToFolder", { run: () => requested.push("choose a folder") });
+  runtime.register("archive", { run: () => requested.push("archive") });
+
+  runtime.run("moveToFolder");
+  expect(requested).toEqual(["choose a folder"]);
+  runtime.run("archive");
+  expect(requested).toEqual(["choose a folder", "close overlay", "archive"]);
+});
+
+test("developer tools starts once at a time and explains a failure in the open palette", async () => {
+  const attempts: ((failure: string | null) => void)[] = [];
+  const { runtime, requested, shown } = runtimeAt(
+    { dialog: "palette" },
+    { openDeveloperTools: () => new Promise((resolve) => attempts.push(resolve)) },
+  );
+
+  runtime.run("openDeveloperTools");
+  runtime.run("openDeveloperTools");
+  expect(attempts).toHaveLength(1);
+  attempts[0]?.("The developer tools could not open.");
+  await settled();
+  expect(shown.notice).toBe("The developer tools could not open.");
+  expect(requested).toEqual([]);
+
+  runtime.run("openDeveloperTools");
+  expect(shown.notice).toBe("");
+  expect(attempts).toHaveLength(2);
+  attempts[1]?.(null);
+  await settled();
+  expect(requested).toEqual(["close overlay"]);
+});
+
+test("a failed request is explained, and developer tools can then be tried again", async () => {
+  const unreachable = "The desktop request failed. Retry to reconnect.";
+  const fail = () => Promise.reject(new Error("synthetic"));
+  const { runtime, shown } = runtimeAt(
+    {},
+    {
+      openDeveloperTools: fail,
+      checkForUpdates: fail,
+      openSettings: fail,
+      navigateMail: async () => "This account has no such mailbox.",
+    },
+  );
+  const outcomes: [ActionId, string][] = [
+    ["openDeveloperTools", unreachable],
+    ["openDeveloperTools", unreachable],
+    ["checkForUpdates", unreachable],
+    ["settings", unreachable],
+    ["goSpam", "This account has no such mailbox."],
+  ];
+  for (const [id, notice] of outcomes) {
+    runtime.run(id);
+    expect(shown.notice, id).toBe("");
+    await settled();
+    expect(shown.notice, id).toBe(notice);
+  }
+});
+
+test("closing the palette for a suggestion keeps an outcome that settles at once", async () => {
+  const { runtime, requested, shown, suggestions } = runtimeAt({ dialog: "palette" });
+  shown.notice = "An older notice.";
+  suggestions.register([{ ...sendDraft, run: async () => "The draft was sent." }]);
+
+  runtime.runSuggestion("draft-send:1");
+  expect(requested).toEqual(["close overlay"]);
+  expect(shown.notice).toBe("");
+  await settled();
+  runtime.placeChanged();
+  expect(shown.notice).toBe("The draft was sent.");
+});
+
+test("a suggestion that fails says so, and one that is gone does nothing", async () => {
+  const { runtime, requested, shown, suggestions } = runtimeAt({ dialog: "palette" });
+  suggestions.register([{ ...sendDraft, run: () => Promise.reject(new Error("synthetic")) }]);
+
+  runtime.runSuggestion("draft-discard:1");
+  expect(requested).toEqual([]);
+  runtime.runSuggestion("draft-send:1");
+  await settled();
+  expect(shown.notice).toBe("That could not be completed.");
+});
+
+test("a notice goes away when the screen, dialog, account or configuration changes", () => {
+  const changes: Partial<CommandFacts>[] = [
+    { pathname: "/drafts" },
+    { dialog: "palette" },
+    { accountId: 2 },
+    { config: { ...defaults } },
+  ];
+  const { runtime, move, shown, refusal } = runtimeAt();
+  for (const change of changes) {
+    expect(refusal("archive")).toBe("This command is unavailable in the current view.");
+    move({ lastFocus: "reader" });
+    runtime.placeChanged();
+    expect(shown.notice).not.toBe("");
+    move(change);
+    runtime.placeChanged();
+    expect(shown.notice, JSON.stringify(Object.keys(change))).toBe("");
+  }
 });
