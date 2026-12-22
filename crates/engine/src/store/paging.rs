@@ -41,30 +41,6 @@ impl AccountStore {
         reader.commit().await?;
         Ok(page)
     }
-
-    /// One page of any mailbox, newest first, or `None` when it does not exist.
-    pub(crate) async fn mailbox_page(
-        &self,
-        account: AccountId,
-        mailbox: MailboxId,
-        request: PageRequest,
-    ) -> Result<Option<Page>, StoreError> {
-        let mut reader = self.readers.begin().await?;
-        let mailbox_id = i64::from(mailbox.0);
-        let exists = sqlx::query_scalar!(
-            r#"SELECT EXISTS(SELECT 1 FROM mailboxes WHERE mailbox_id = ?) AS "exists!: bool""#,
-            mailbox_id
-        )
-        .fetch_one(&mut *reader)
-        .await?;
-        if !exists {
-            return Ok(None);
-        }
-        let roles = role_mailboxes(&mut reader).await?;
-        let page = page_of(&mut reader, &roles, account, mailbox, request).await?;
-        reader.commit().await?;
-        Ok(Some(page))
-    }
 }
 
 fn empty_page() -> Page {
