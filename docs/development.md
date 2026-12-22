@@ -864,17 +864,23 @@ changed offer instead of downloading it. A failed check, withdrawal or changed
 offer discards the bytes.
 
 Restart has a dedicated draft-save acknowledgment with an attempt ID, a modal
-editing barrier, and a Rust send-submission barrier. Late acknowledgments cannot
-approve a later attempt. Preparation waits up to 30 seconds for scheduled or
-in-flight sends; failed/uncertain sends and unavailable mail storage block it.
-Timeout/failure keeps the app open. A fresh check must still offer exactly the
-same version, URL and signature; plugin installation verifies the bytes again
-with signed-version binding. Installation work runs off the UI thread. Normal
-mail shutdown still runs on the explicit Tauri restart event. If macOS replacement
-and restoration both fail, update operations stop and the UI displays the preserved
-previous app's filesystem location with manual restore/reinstall guidance. This is
-a structured recovery location, not a raw plugin diagnostic. Error chains are not
-logged because transport errors may contain signed URLs or tokens.
+editing barrier, and a Rust send-submission barrier. Late acknowledgments
+cannot approve a later attempt. If the browser cannot deliver the
+acknowledgment, it keeps editing blocked until Rust reports the outcome, and a
+missing acknowledgment times out without installing. Preparation waits up to 30
+seconds for scheduled or in-flight sends; failed/uncertain sends and
+unavailable mail storage block it. Timeout/failure keeps the app open. A fresh
+check must still offer exactly the same version, URL and signature; plugin
+installation verifies the bytes again with signed-version binding. Installation
+work runs off the UI thread. Updater shutdown cancels preparation or offer
+revalidation, but waits for an installation that has started. A failed restart
+reopens sends before its failure is published; a successful one keeps them
+blocked. Normal mail shutdown still runs on the explicit Tauri restart event.
+If macOS replacement and restoration both fail, update operations stop and the
+UI displays the preserved previous app's filesystem location with manual
+restore/reinstall guidance. This is a structured recovery location, not a raw
+plugin diagnostic. Error chains are not logged because transport errors may
+contain signed URLs or tokens.
 
 Native signing identity, macOS Keychain continuity, a real signed artifact update,
 first manual official nightly, data preservation, keyboard/focus/VoiceOver,
