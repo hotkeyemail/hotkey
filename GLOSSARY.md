@@ -30,6 +30,7 @@ Terms used across Hotkey's code, docs and issues. Definitions point to the autho
 - **Dotfiles**: the user-editable config files and the `dotfiles` crate that owns their schemas and validation.
 - **Shortcut system**: Rust-owned shortcut schema with browser key-event policy in `lib/shortcuts`. See [shortcut system](docs/shortcut-system.md).
 - **Command palette**: the contextual keyboard-driven launcher for commands and folders.
+- **Suggestion**: a command palette row built from the chosen conversation or open draft rather than from the command catalog. It acts only when a person chooses it.
 - **Reader**: the isolated view that renders a message with scripting disabled and remote images blocked by default.
 
 ## Services
