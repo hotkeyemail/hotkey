@@ -276,6 +276,15 @@ impl PreferencesStore {
         self.state.set_ai_verified_model(model)
     }
 
+    /// Records the verified model only if `selected` accepts the current settings,
+    /// and returns whether it did.
+    ///
+    /// `selected` runs while the settings write lock is held, so it must not
+    /// write settings through this store.
+    ///
+    /// # Errors
+    ///
+    /// The failures of the file write.
     pub fn set_ai_verified_model_if(
         &self,
         model: Option<String>,
