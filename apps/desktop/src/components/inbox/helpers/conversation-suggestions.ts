@@ -16,6 +16,7 @@ import { type ListEntry, threadKey } from "../../../lib/conversations";
 import { describeError } from "../../../lib/error";
 import { analyzeThreadQuery, openIntentLink, threadIntentQuery } from "../../../lib/intelligence";
 import { modelRows } from "../../../lib/intelligence/boost";
+import type { QueuedSend } from "../../../lib/send-handoff";
 import type { ActionBoosts } from "../../../lib/shortcuts/palette";
 import type { RegisteredSuggestion } from "../../../lib/shortcuts/suggestions";
 import {
@@ -30,7 +31,6 @@ import type {
   AttachmentSummary,
   IntentResult_Serialize,
   InviteSummary,
-  OutgoingMessage,
   SignalSummary,
   ThreadRequest,
   UnsubscribeKind,
@@ -50,13 +50,6 @@ export type ConversationFacts = {
   invite: InviteSummary | null | undefined;
   intent: IntentResult_Serialize | undefined;
   attachments: readonly AttachmentSummary[] | undefined;
-};
-
-export type QueuedSend = {
-  accountId: number;
-  queued: OutgoingMessage;
-  /** Its toast takes the place of the last send's, instead of joining it. */
-  replacesEarlier: boolean;
 };
 
 /** The Inbox behind the palette, and the actions it owns. */

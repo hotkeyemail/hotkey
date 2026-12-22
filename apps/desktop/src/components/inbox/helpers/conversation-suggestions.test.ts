@@ -3,6 +3,7 @@ import { type QueryKey, QueryObserver, type QueryObserverOptions } from "@tansta
 import { type ListEntry, threadKey } from "../../../lib/conversations";
 import { type ListSelection, selectedKeys, unselected } from "../../../lib/list-selection";
 import type { RecordedChange } from "../../../lib/organize-undo";
+import type { QueuedSend } from "../../../lib/send-handoff";
 import { createSuggestionStore } from "../../../lib/shortcuts/suggestions";
 import type {
   AttachmentSummary,
@@ -12,7 +13,7 @@ import type {
   SignalSummary,
 } from "../../../lib/tauri/generated/bindings";
 import { type InboxPorts, runConversationAction } from "./conversation-actions";
-import type { QueuedSend, SuggestionScreen } from "./conversation-suggestions";
+import type { SuggestionScreen } from "./conversation-suggestions";
 import { selectOnly } from "./landing";
 
 type Handler = (args?: Record<string, unknown>) => unknown;

@@ -3,7 +3,7 @@ import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { getDraft, observeQuitRequests, reloadDrafts, saveDraft } from "../../lib/drafts";
 import { draftReply } from "../../lib/outgoing";
-import { appToasts } from "../../lib/toasts";
+import { sendHandoff } from "../../lib/send-handoff";
 import { observeUpdateRestart } from "../../lib/updater";
 import { useViewedAccount } from "../accounts/hooks/use-viewed-account";
 import { useDiscardDraft } from "../drafts/hooks/use-discard-draft";
@@ -42,14 +42,6 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
   const latest = useRef(adapters);
   latest.current = adapters;
   const [controls] = useState(() => {
-    let sendToast: string | null = null;
-    function closeSendToast() {
-      if (sendToast !== null) {
-        appToasts.close(sendToast);
-        sendToast = null;
-      }
-    }
-
     function showInDrafts(accountId: number, keepsReturn = false) {
       latest.current.setOverlay(null);
       const { pathname, state } = latest.current.location;
@@ -94,16 +86,11 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
 
       async takeBack(request) {
         const restored = await latest.current.takeBack(request);
-        closeSendToast();
+        sendHandoff.takenBack();
         return restored;
       },
       notifySend(queued, origin) {
-        closeSendToast();
-        sendToast = appToasts.add({
-          id: `send-${origin.accountId}-${queued.id}`,
-          timeout: 0,
-          data: { send: { accountId: origin.accountId, queued } },
-        });
+        sendHandoff.show({ accountId: origin.accountId, queued, replacesEarlier: true });
       },
     });
   });

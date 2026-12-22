@@ -12,6 +12,7 @@ Terms used across Hotkey's code, docs and issues. Definitions point to the autho
 - **Logical message**: the engine's single message, which may have several **remote locations** (a sync scope plus a provider reference).
 - **Conversation**: the thread-level unit of the interface. Actions apply to the whole conversation by default.
 - **Composer session**: owns the one open message, its pending edits and save state, and the reply context until the message is replaced, closed, discarded or sent.
+- **Send handoff**: takes each queued message with its account, whichever screen queued it, and shows its delivery and Undo. A message taken back leaves it and opens in the composer session.
 - **Capability**: what an account or adapter can do (for example multi-membership or provider drafts). Unsupported operations are refused up front.
 
 ## Engine

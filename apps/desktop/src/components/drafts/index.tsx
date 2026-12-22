@@ -6,8 +6,8 @@ import { type MouseEvent, useRef, useState } from "react";
 import { draftRecipients, draftsQuery, draftTitle } from "../../lib/drafts";
 import { describeError } from "../../lib/error";
 import { describeOutgoingError } from "../../lib/outgoing";
+import { sendHandoff } from "../../lib/send-handoff";
 import type { DraftSummary } from "../../lib/tauri/generated/bindings";
-import { appToasts } from "../../lib/toasts";
 import { useAccounts } from "../accounts/hooks/use-accounts";
 import { useComposerControls } from "../composer/hooks/use-composer-controls";
 import { useComposerState } from "../composer/hooks/use-composer-state";
@@ -108,11 +108,7 @@ function Drafts({ accountId }: { accountId: number }) {
     try {
       if (action === "send") {
         const queued = await sendDraft.mutateAsync({ accountId, draftId: draft.id });
-        appToasts.add({
-          id: `send-${accountId}-${queued.id}`,
-          timeout: 0,
-          data: { send: { accountId, queued } },
-        });
+        sendHandoff.show({ accountId, queued, replacesEarlier: false });
       } else if (draft.id === writingHere) {
         const failure = await composer.discard({ stay: true });
         setError(failure ?? "");

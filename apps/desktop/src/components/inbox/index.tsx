@@ -35,9 +35,9 @@ import {
   setReminder,
 } from "../../lib/reminders";
 import { searchScope } from "../../lib/search";
+import { sendHandoff } from "../../lib/send-handoff";
 import type { CommandId } from "../../lib/shortcuts";
 import type { Mailbox_Serialize, ReplyMode } from "../../lib/tauri/generated/bindings";
-import { appToasts } from "../../lib/toasts";
 import { isMergedList, listTitle, moveSource } from "../../lib/viewed-list";
 import { useAccounts } from "../accounts/hooks/use-accounts";
 import { useComposerControls } from "../composer/hooks/use-composer-controls";
@@ -66,7 +66,6 @@ import {
   remindAction,
   runConversationAction,
 } from "./helpers/conversation-actions";
-import type { QueuedSend } from "./helpers/conversation-suggestions";
 import { type InboxSelection, selectOnly } from "./helpers/landing";
 import { undoChange } from "./helpers/undo-change";
 import { useAttachmentActions } from "./hooks/use-attachment-actions";
@@ -434,18 +433,6 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
     );
   }
 
-  function showQueuedSend({ accountId, queued, replacesEarlier }: QueuedSend) {
-    if (replacesEarlier) {
-      composer.completeSend(queued, { key: -1, accountId });
-      return;
-    }
-    appToasts.add({
-      id: `send-${accountId}-${queued.id}`,
-      timeout: 0,
-      data: { send: { accountId, queued } },
-    });
-  }
-
   const createFolderFor = (name: string) =>
     createFolder.mutateAsync({ accountId: selectedAccountId, name });
   function moveToFolder(folder: Pick<Mailbox_Serialize, "id" | "name">): Promise<boolean> {
@@ -573,7 +560,7 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
       targets,
       run,
       search: searchFor,
-      showQueuedSend,
+      showQueuedSend: sendHandoff.show,
       openFile: attachmentActions.open.mutateAsync,
       downloadFile: attachmentActions.download.mutateAsync,
     },
