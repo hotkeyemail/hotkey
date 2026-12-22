@@ -44,7 +44,6 @@ import { useComposerControls } from "../composer/hooks/use-composer-controls";
 import { useComposerPlacement } from "../composer/hooks/use-composer-placement";
 import { useComposerState } from "../composer/hooks/use-composer-state";
 import { ComposerPanel } from "../composer/panel";
-import { useCreateFolder } from "../dialogs/hooks/use-create-folder";
 import { useOverlays } from "../dialogs/hooks/use-overlays";
 import type { ListMove } from "../list-navigation/helpers/row-after-move";
 import {
@@ -344,7 +343,6 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
   const organizeMutation = useOrganizeMessage();
   const organizeThread = useOrganizeThread();
   const organizeThreads = useOrganizeThreads();
-  const createFolder = useCreateFolder();
   const { keepUnread } = useMarkReadOnOpen(
     selected,
     Boolean(account?.canOrganize) && !unreadOnly && !selecting && !replying,
@@ -435,8 +433,6 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
     );
   }
 
-  const createFolderFor = (name: string) =>
-    createFolder.mutateAsync({ accountId: selectedAccountId, name });
   function moveToFolder(folder: Pick<Mailbox_Serialize, "id" | "name">): Promise<boolean> {
     return run({
       kind: "organize",
@@ -698,7 +694,6 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
           accountId={selectedAccountId}
           emptyMessage={readerEmptyMessage}
           moveUnavailable={actions.move.unavailable}
-          createFolder={createFolderFor}
           moveToFolder={moveToFolder}
           reply={(mode) => void reply(mode)}
         />

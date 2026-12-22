@@ -6,11 +6,11 @@ import {
   ReplyAllIcon as ReplyAll,
 } from "@hotkey/ui/icons";
 import { useCallback, useMemo, useRef } from "react";
-import { createAndMoveFolder, type FolderChoice } from "../../lib/folder-actions";
+import type { FolderChoice } from "../../lib/folder-actions";
 import { type ReaderTarget, readerTarget } from "../../lib/reader-swap";
 import type { Message, ReplyMode } from "../../lib/tauri/generated/bindings";
 import type { ReplyTarget } from "../composer/context";
-import { useOverlays } from "../dialogs/hooks/use-overlays";
+import { useFolderWorkflow } from "../folders/hooks/use-folder-workflow";
 import { useShortcutActions } from "../shortcuts/hooks/use-shortcut-actions";
 import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
 import { useReaderLayers } from "./hooks/use-reader-layers";
@@ -30,7 +30,6 @@ type ReaderProps = {
   emptyMessage: string;
   /** Why moving the conversation is disabled, if it is. */
   moveUnavailable: string | undefined;
-  createFolder: (name: string) => Promise<number>;
   /** Moves the conversation into the folder. */
   moveToFolder: (folder: FolderChoice) => Promise<boolean>;
   reply: (mode: ReplyMode) => void;
@@ -45,14 +44,13 @@ export function MessageReader({
   accountId,
   emptyMessage,
   moveUnavailable,
-  createFolder,
   moveToFolder,
   reply,
   neighbours,
   stepping,
 }: ReaderProps) {
   const shortcuts = useShortcuts();
-  const overlays = useOverlays();
+  const folderWorkflow = useFolderWorkflow();
   const threadId = pinnedReply?.threadId ?? message?.threadId;
   const subject = pinnedReply?.subject ?? message?.subject;
   const readerAccountId = pinnedReply?.accountId ?? accountId;
@@ -80,15 +78,10 @@ export function MessageReader({
     if (!origin) {
       return;
     }
-    const isCurrent = () => moveSelection.current === origin;
-    overlays.addPage({
-      kind: "folderMove",
-      request: {
-        accountId,
-        isCurrent,
-        onCreate: (name) => createAndMoveFolder(name, createFolder, moveToFolder, isCurrent),
-        onMove: moveToFolder,
-      },
+    folderWorkflow.startMove({
+      accountId,
+      isCurrent: () => moveSelection.current === origin,
+      move: moveToFolder,
     });
   }
 

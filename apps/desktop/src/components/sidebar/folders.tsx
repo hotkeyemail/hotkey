@@ -14,9 +14,7 @@ import { type CSSProperties, type ReactElement, useEffect, useRef } from "react"
 import { accountColorValue } from "../../lib/account-profile";
 import type { AccountScope } from "../../lib/account-scope";
 import { type ListScope, unreadCountOf, unreadCountsQuery } from "../../lib/conversations";
-import { folderManagementUnavailable } from "../../lib/folder-actions";
 import {
-  allFolders,
   type FolderNode,
   folderTarget,
   folderTree,
@@ -32,15 +30,26 @@ import type {
   ExpandedFolder,
   MailboxUnreadCount,
 } from "../../lib/tauri/generated/bindings";
-import { isMergedList } from "../../lib/viewed-list";
 import { useAccountStatus } from "../accounts/hooks/use-account-status";
-import { folderTargetPage } from "../dialogs/helpers/folder-target-page";
-import { useOverlays } from "../dialogs/hooks/use-overlays";
-import type { FolderDestination } from "../dialogs/palette-page";
+import { isViewedFolder } from "../folders/helpers/viewed-folder";
+import { useFolderWorkflow } from "../folders/hooks/use-folder-workflow";
+import {
+  type FolderCommand,
+  type FolderDestination,
+  type FoldersView,
+  folderCommandUnavailable,
+} from "../folders/workflow";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 import { useShortcutActions } from "../shortcuts/hooks/use-shortcut-actions";
 import { UnreadCount } from "./unread-count";
 import type { SidebarView } from "./view-state";
+
+const folderCommands: readonly FolderCommand[] = [
+  "createFolder",
+  "createSubfolder",
+  "renameFolder",
+  "deleteFolder",
+];
 
 type SidebarFoldersProps = {
   accounts: Account[];
@@ -62,7 +71,7 @@ export function SidebarFolders({ accounts, scope, view }: SidebarFoldersProps) {
   const counts = useQueries({ queries: listed.map((account) => unreadCountsQuery(account.id)) });
   const status = useAccountStatus();
   const { stored } = useUiPreferences();
-  const overlays = useOverlays();
+  const workflow = useFolderWorkflow();
   const expanded = stored.values.expandedFolders ?? [];
   const trees = mailboxes.map((query) => folderTree(query.data ?? []));
   const showAccount = scope.kind === "all" && accounts.length > 1;
@@ -93,59 +102,24 @@ export function SidebarFolders({ accounts, scope, view }: SidebarFoldersProps) {
       setFolderExpanded(queryClient, account.id, ancestor.path, true);
     }
   }, [listed, mailboxes, queryClient, trees, view]);
-  const unavailable = (account: Account) =>
-    folderManagementUnavailable(
-      account.appearance.name,
-      account.canOrganize,
-      status.data?.accounts.find((item) => item.id === account.id),
-    );
-  const manageable = listed.filter((account) => unavailable(account) === undefined);
-  const addUnavailable =
-    manageable.length === 0 ? (listed[0] ? unavailable(listed[0]) : "No account.") : undefined;
-
-  const destinations = listed.flatMap((account, index) =>
-    unavailable(account) === undefined
-      ? allFolders(trees[index] ?? []).map((node) => ({ account, node }))
-      : [],
+  const foldersView: FoldersView = {
+    accounts: listed.map((account, index) => ({
+      account,
+      status: status.data?.accounts.find((item) => item.id === account.id),
+      folders: trees[index] ?? [],
+    })),
+    accountId: view.accountId,
+    list: view.list,
+  };
+  const start = (command: FolderCommand, destination?: FolderDestination) =>
+    workflow.start(command, foldersView, destination);
+  const addUnavailable = folderCommandUnavailable("createFolder", foldersView);
+  useShortcutActions(
+    folderCommands.map((command) => [
+      command,
+      { run: () => start(command), unavailable: folderCommandUnavailable(command, foldersView) },
+    ]),
   );
-  const activeFolder = destinations.find(({ account, node }) =>
-    isViewedFolder(node, account.id, view.list),
-  );
-
-  function newFolder() {
-    const [account] = manageable;
-    if (!account) {
-      return;
-    }
-    overlays.addPage(
-      manageable.length === 1
-        ? { kind: "folderName", account, parent: null }
-        : { kind: "folderAccount", accounts: manageable, preferredAccountId: view.accountId },
-    );
-  }
-
-  function folderAction(action: FolderAction, destination?: FolderDestination) {
-    overlays.addPage(
-      destination
-        ? folderTargetPage(action, destination)
-        : { kind: "folderTarget", action, destinations },
-    );
-  }
-
-  const folderUnavailable =
-    addUnavailable ??
-    (destinations.length === 0 ? "There are no folders to change in this view." : undefined);
-  const folderActions: FolderAction[] = ["createSubfolder", "renameFolder", "deleteFolder"];
-  useShortcutActions([
-    ["createFolder", { run: newFolder, unavailable: addUnavailable }],
-    ...folderActions.map(
-      (action) =>
-        [
-          action,
-          { run: () => folderAction(action, activeFolder), unavailable: folderUnavailable },
-        ] as const,
-    ),
-  ]);
 
   return (
     <section className="sidebar-folders" aria-label="Folders">
@@ -162,7 +136,7 @@ export function SidebarFolders({ accounts, scope, view }: SidebarFoldersProps) {
                 disabled={addUnavailable !== undefined}
                 onClick={(event) => {
                   event.currentTarget.focus();
-                  newFolder();
+                  start("createFolder");
                 }}
               />
             }
@@ -185,8 +159,8 @@ export function SidebarFolders({ accounts, scope, view }: SidebarFoldersProps) {
                 counts={counts[index]?.data}
                 view={view}
                 showAccount={showAccount}
-                unavailable={unavailable(account)}
-                folderAction={folderAction}
+                foldersView={foldersView}
+                start={start}
               />
             ))}
           </SidebarMenu>
@@ -204,23 +178,9 @@ type FolderItemsProps = {
   counts: MailboxUnreadCount[] | undefined;
   view: SidebarView;
   showAccount: boolean;
-  /** Why this account's folders cannot be changed now, if they cannot. */
-  unavailable: string | undefined;
-  folderAction: (action: FolderAction, destination: FolderDestination) => void;
+  foldersView: FoldersView;
+  start: (action: FolderAction, destination: FolderDestination) => void;
 };
-
-/**
- * Whether the list on screen is this folder's, by its mailbox or, without one, by its path.
- * Two accounts can give their mailboxes the same ID, so the account always has to match.
- */
-function isViewedFolder(node: FolderNode, accountId: number, list: ListScope | null): boolean {
-  if (list === null || isMergedList(list) || list.accountId !== accountId) {
-    return false;
-  }
-  return node.mailbox
-    ? list.kind === "mailbox" && list.mailboxId === node.mailbox.id
-    : list.kind === "folder" && list.path.toLowerCase() === node.key;
-}
 
 /** The folders above the one on screen, outermost first, for the account that holds it. */
 export function ancestorsOfView(
@@ -245,12 +205,16 @@ export function ancestorsOfView(
 
 /** The native menu of a folder. Changes the provider would have to accept are disabled offline. */
 function folderMenu(
-  node: FolderNode,
-  account: Account,
-  unavailable: string | undefined,
-  folderAction: FolderItemsProps["folderAction"],
+  destination: FolderDestination,
+  view: FoldersView,
+  start: FolderItemsProps["start"],
 ): NativeMenuItem[] {
-  const enabled = unavailable === undefined;
+  const change = (action: FolderAction, text: string): NativeMenuItem => ({
+    kind: "item",
+    text,
+    enabled: folderCommandUnavailable(action, view, destination) === undefined,
+    action: () => start(action, destination),
+  });
   const placeholder = (text: string): NativeMenuItem => ({
     kind: "item",
     text,
@@ -261,34 +225,19 @@ function folderMenu(
     placeholder("Mark all as read"),
     placeholder("Sync this folder"),
     { kind: "separator" },
-    {
-      kind: "item",
-      text: "New subfolder",
-      enabled,
-      action: () => folderAction("createSubfolder", { account, node }),
-    },
-    {
-      kind: "item",
-      text: "Rename",
-      enabled,
-      action: () => folderAction("renameFolder", { account, node }),
-    },
+    change("createSubfolder", "New subfolder"),
+    change("renameFolder", "Rename"),
     placeholder("Change color…"),
     placeholder("Change icon…"),
     placeholder("Move to…"),
     { kind: "separator" },
-    {
-      kind: "item",
-      text: "Delete…",
-      enabled,
-      action: () => folderAction("deleteFolder", { account, node }),
-    },
+    change("deleteFolder", "Delete…"),
   ];
 }
 
 function FolderItems(props: FolderItemsProps) {
-  const { account, nodes, depth, expanded, counts, view, showAccount, unavailable } = props;
-  const { folderAction } = props;
+  const { account, nodes, depth, expanded, counts, view, showAccount } = props;
+  const { foldersView, start } = props;
   const queryClient = useQueryClient();
   return nodes.map((node) => {
     const hasChildren = node.children.length > 0;
@@ -302,7 +251,7 @@ function FolderItems(props: FolderItemsProps) {
       <Folder2FillIcon key="closed" size={15} className="folder-glyph" />
     );
     const openMenu = () =>
-      void popUpMenu(folderMenu(node, account, unavailable, folderAction)).catch(() => undefined);
+      void popUpMenu(folderMenu({ account, node }, foldersView, start)).catch(() => undefined);
     const toggle = () => setFolderExpanded(queryClient, account.id, node.path, !open);
     const onlyToggles = hasChildren && node.mailbox === null;
     const row = (

@@ -3,9 +3,9 @@ import { useSyncExternalStore } from "react";
 import { dialogOf, type PaletteEntry } from "../../lib/overlays";
 import { useAccounts } from "../accounts/hooks/use-accounts";
 import { AccountIconMenu } from "../accounts/icon-menu";
+import { FolderWorkflowPage } from "../folders";
 import { CommandMenu } from "./command-menu";
 import { ConnectAccount } from "./connect-account";
-import { FolderPalette } from "./folder-palette";
 import { useOverlays } from "./hooks/use-overlays";
 import type { PalettePage } from "./palette-page";
 import { RemindMenu } from "./remind-menu";
@@ -84,7 +84,7 @@ function PaletteEntryContent({ page }: { page: PaletteEntry<PalettePage> }) {
     case "folderDelete":
     case "folderMove":
     case "folderCreateAndMove":
-      return <FolderPalette page={page} runTask={overlays.holdOpen} />;
+      return <FolderWorkflowPage page={page} />;
   }
 }
 
