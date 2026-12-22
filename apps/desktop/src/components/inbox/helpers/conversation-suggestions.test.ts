@@ -32,6 +32,9 @@ mock.module("@tauri-apps/api/core", () => ({
     return answer(args);
   },
 }));
+const { commands } = await import("../../../lib/tauri/generated/bindings");
+const { readCommand } = await import("../../../lib/tauri/result");
+const { describeCommandError } = await import("../../../lib/error");
 const { createQueryClient } = await import("../../../lib/query");
 const { conversationFactQueries, describeConversationSuggestions } = await import(
   "./conversation-suggestions"
@@ -136,6 +139,10 @@ beforeEach(() => {
       intent({ kind: "openLink", value: "https://app.example.test/in", evidence: "Sign in" }, true),
     analyze_thread: () => null,
     message_attachments: () => [file("notes")],
+    // What the screen's own actions request.
+    open_attachment: () => null,
+    download_attachment: () => null,
+    set_reminder: () => ({ previousDueAt: "5000" }),
   };
 });
 
@@ -148,6 +155,7 @@ function screenOn(targets: readonly ListEntry[]) {
     downloaded: [] as unknown[],
     reminders: [] as unknown[],
     recorded: [] as RecordedChange[],
+    problems: [] as string[],
   };
   const refuse = () => Promise.reject(new Error("not a suggestion"));
   const inbox: InboxPorts = {
@@ -155,11 +163,12 @@ function screenOn(targets: readonly ListEntry[]) {
     organizeThread: refuse,
     organizeThreads: refuse,
     clearReminder: refuse,
-    setReminder: async (thread, at) => {
+    setReminder: (thread, at) => {
       asked.reminders.push({ ...thread, at });
-      return { previousDueAt: "5000" };
+      const request = { ...thread, dueAt: String(at.getTime()) };
+      return readCommand(commands.setReminder(request), describeCommandError);
     },
-    report: () => undefined,
+    report: (problem) => asked.problems.push(problem),
     record: (change) => asked.recorded.push(change),
     keepUnread: () => undefined,
     releaseOpened: () => undefined,
@@ -184,8 +193,17 @@ function screenOn(targets: readonly ListEntry[]) {
       ),
     search: (text) => asked.searches.push(text),
     showQueuedSend: (send) => asked.sends.push(send),
-    openFile: async (request) => asked.opened.push(request),
-    downloadFile: async (request) => asked.downloaded.push(request),
+    openFile: ({ accountId, attachmentId }) => {
+      asked.opened.push({ accountId, attachmentId });
+      return readCommand(commands.openAttachment(accountId, attachmentId), describeCommandError);
+    },
+    downloadFile: ({ accountId, attachmentId }) => {
+      asked.downloaded.push({ accountId, attachmentId });
+      return readCommand(
+        commands.downloadAttachment(accountId, attachmentId),
+        describeCommandError,
+      );
+    },
   };
   return { screen, asked };
 }
@@ -515,6 +533,87 @@ test("the open palette hears only of a render that changes what is offered", asy
   latest.now = new Date(2026, 11, 3, 9);
   register();
   expect(heard).toEqual([11]);
+});
+
+const transportFailure = () => {
+  throw new Error("ipc: /home/ada/mail.db");
+};
+const fallback = "The desktop request failed. Retry to reconnect.";
+
+describe("a failed suggestion", () => {
+  test.each([
+    [
+      "Copy OTP code",
+      "copy_sensitive_text",
+      "operationUnavailable",
+      "This mail change is no longer available.",
+    ],
+    [
+      "Open link",
+      "open_link",
+      "browserUnavailable",
+      "The link could not be opened in your browser. Try again.",
+    ],
+    [
+      "Join meeting",
+      "open_link",
+      "linkNotOpenable",
+      "Hotkey only opens web links from messages, so this link was not opened.",
+    ],
+    [
+      "Add to calendar",
+      "open_attachment",
+      "attachmentNotFound",
+      "That attachment no longer exists.",
+    ],
+    ["Unsubscribe", "unsubscribe", "messageNotFound", "This message is unavailable."],
+    ["Accept", "rsvp", "sendUnavailable", "This account cannot send mail."],
+    [
+      "Open notes",
+      "open_attachment",
+      "attachmentNotOpenable",
+      "This kind of file can run programs, so Hotkey will not open it. Download it to review it yourself.",
+    ],
+    [
+      "Download notes",
+      "download_attachment",
+      "attachmentUnavailable",
+      "Gmail no longer has this message, so the attachment cannot be downloaded.",
+    ],
+  ])("%s says why, and never shows transport diagnostics", async (title, command, kind, why) => {
+    const { choose } = await offer([a]);
+
+    engine = { [command]: () => Promise.reject({ kind }) };
+    expect(await choose(title)).toBe(why);
+
+    engine = { [command]: transportFailure };
+    expect(await choose(title)).toBe(fallback);
+  });
+
+  test("an unsubscribe page that does not open says why", async () => {
+    const { choose } = await offer([a]);
+    engine.unsubscribe = () => ({ kind: "openLink", url: "https://news.example.test/out" });
+
+    engine.open_link = () => Promise.reject({ kind: "browserUnavailable" });
+    expect(await choose("Unsubscribe")).toBe(
+      "The link could not be opened in your browser. Try again.",
+    );
+
+    engine.open_link = transportFailure;
+    expect(await choose("Unsubscribe")).toBe(fallback);
+  });
+
+  test("a reminder that cannot be set is reported by its action, with nothing more to say", async () => {
+    const { choose, asked } = await offer([a]);
+
+    engine.set_reminder = () => Promise.reject({ kind: "invalidReminder" });
+    expect(await choose("Remind me on")).toBe("");
+    engine.set_reminder = transportFailure;
+    expect(await choose("Remind me on")).toBe("");
+
+    expect(asked.problems.filter(Boolean)).toEqual(["That reminder time is not valid.", fallback]);
+    expect(asked.recorded).toEqual([]);
+  });
 });
 
 describe("answering an invitation", () => {

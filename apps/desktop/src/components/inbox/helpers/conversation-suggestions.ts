@@ -143,13 +143,13 @@ export function describeConversationSuggestions({
   const suggestions: RegisteredSuggestion[] = codeSuggestions(facts.signals).map((code) => ({
     ...code,
     ...(codeBoost?.value === code.value ? { boost: codeBoost.boost } : {}),
-    run: () => copyCode(code.value),
+    run: () => orFailure(() => copyCode(code.value)),
   }));
   if (openLink) {
-    suggestions.push({ ...openLink, run: () => openIntentLink(openLink.url) });
+    suggestions.push({ ...openLink, run: () => orFailure(() => openIntentLink(openLink.url)) });
   }
   for (const meeting of meetingSuggestions(facts.signals)) {
-    suggestions.push({ ...meeting, run: () => joinMeeting(meeting.url) });
+    suggestions.push({ ...meeting, run: () => orFailure(() => joinMeeting(meeting.url)) });
   }
   if (unsubscribeRow) {
     suggestions.push({ ...unsubscribeRow, run: () => runUnsubscribe(screen(), thread) });
@@ -157,7 +157,7 @@ export function describeConversationSuggestions({
   if (invitation) {
     suggestions.push({
       ...invitation,
-      run: () => openInvite(accountId, invitation.attachmentId),
+      run: () => orFailure(() => openInvite(accountId, invitation.attachmentId)),
     });
   }
   for (const rsvp of rsvpSuggestions(facts.invite)) {
