@@ -15,7 +15,7 @@ This index summarizes approved and proposed direct dependencies. The current man
 | CI dependency scan | cargo-audit 0.23.0 | Approved 2026-11-29; CI only; see [decision](adr/0021-server-apps-console-and-status.md) |
 | Glyphs metrics export | opentelemetry, opentelemetry_sdk, opentelemetry-otlp and opentelemetry-http 0.33.1 | Approved 2026-11-29; see [decision](adr/0021-server-apps-console-and-status.md) |
 | Collector test receiver | OpenTelemetry Collector 0.166.0 image | Approved 2026-11-29 for tests only; not linked or deployed |
-| On-device AI | `hotkey-ai` crates; engine adds serde 1.0.229 and serde_json 1.0.154; `ureq` 3.5.2 (no TLS) for the loopback backend; Swift bridge built by `build.rs`, no third-party crate | Approved 2026-11-29; see [on-device AI](ai/README.md) |
+| On-device AI | `hotkey-ai` crates; engine adds serde 1.0.229 and serde_json 1.0.157; `ureq` 3.5.2 (no TLS) for the loopback backend; Swift bridge built by `build.rs`, no third-party crate | Approved 2026-11-29; see [on-device AI](ai/README.md) |
 | Console | TanStack Start 1.170.0, Better Auth 1.7.29, Drizzle ORM 0.45.4, Drizzle Kit 0.31.11, VictoriaMetrics v1.157.0, vmauth v1.157.0 | Approved 2026-11-30, vmauth 2026-12-01; see [record](dependency-records.md#console-proposal--2026-11-30) |
 | Console container image | `oven/bun:1.2.20-slim`, pinned by digest | Approved 2026-12-01 for building and running the console; see [record](dependency-records.md#console-container-image--2026-12-01) |
 | Console charts | Recharts 3.11.3 and react-is 19.3.1 | Approved 2026-11-30 for the shadcn Base Lyra chart in `@hotkey/ui`; see [record](dependency-records.md#console-charts--2026-11-30) |

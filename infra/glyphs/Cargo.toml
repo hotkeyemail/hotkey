@@ -24,7 +24,7 @@ hyper-util = { version = "=0.1.21", default-features = false, features = ["tokio
 http-body-util = "=0.1.5"
 ureq = { version = "=3.5.2", default-features = false, features = ["native-tls"] }
 serde = { version = "=1.0.229", features = ["derive"] }
-serde_json = "=1.0.154"
+serde_json = "=1.0.157"
 url = "=2.5.9"
 idna = "=1.1.0"
 html5ever = "=0.40.1"
