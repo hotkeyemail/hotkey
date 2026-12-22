@@ -4,8 +4,6 @@ import { useSuspenseQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { type MouseEvent, useRef, useState } from "react";
 import { draftRecipients, draftsQuery, draftTitle } from "../../lib/drafts";
-import { describeError } from "../../lib/error";
-import { describeOutgoingError } from "../../lib/outgoing";
 import { sendHandoff } from "../../lib/send-handoff";
 import type { DraftSummary } from "../../lib/tauri/generated/bindings";
 import { useAccounts } from "../accounts/hooks/use-accounts";
@@ -17,6 +15,7 @@ import { ComposerPanel } from "../composer/panel";
 import { useOverlays } from "../dialogs/hooks/use-overlays";
 import { messageTime } from "../inbox/presentation";
 import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
+import { changeDraft } from "./helpers/change-draft";
 import { useDiscardDraft } from "./hooks/use-discard-draft";
 import { useDraftListNavigation } from "./hooks/use-draft-list-navigation";
 
@@ -98,31 +97,21 @@ function Drafts({ accountId }: { accountId: number }) {
     return "";
   }
 
-  async function changeDraft(draft: DraftSummary, action: "send" | "discard"): Promise<string> {
+  async function change(draft: DraftSummary, action: "send" | "discard"): Promise<string> {
     if (pending.current) {
       return draftActionPending();
     }
     setError("");
-    if (action === "send" && draft.id === writingHere) {
-      return sendOpenMessage();
-    }
     pending.current = true;
     try {
-      if (action === "send") {
-        const queued = await sendDraft.mutateAsync({ accountId, draftId: draft.id });
-        sendHandoff.show({ accountId, queued, replacesEarlier: false });
-      } else if (draft.id === writingHere) {
-        const failure = await composer.discard({ stay: true });
-        setError(failure ?? "");
-        return failure ?? "";
-      } else {
-        await discardDraft.mutateAsync({ accountId, draftId: draft.id });
-      }
-      return "";
-    } catch (failure) {
-      const message = action === "send" ? describeOutgoingError(failure) : describeError(failure);
-      setError(message);
-      return message;
+      return await changeDraft({ accountId, draftId: draft.id }, action, {
+        composer,
+        sendOpenMessage,
+        send: sendDraft.mutateAsync,
+        discard: discardDraft.mutateAsync,
+        handoff: sendHandoff,
+        report: setError,
+      });
     } finally {
       pending.current = false;
     }
@@ -136,7 +125,7 @@ function Drafts({ accountId }: { accountId: number }) {
     for (const id of ids) {
       const draft = drafts.find((entry) => entry.id === id);
       if (draft) {
-        failure = await changeDraft(draft, "discard");
+        failure = await change(draft, "discard");
         if (failure) {
           break;
         }
@@ -207,7 +196,7 @@ function Drafts({ accountId }: { accountId: number }) {
         evidence,
         confidence: 80,
         keywords: ["send message"],
-        run: () => changeDraft(target, "send"),
+        run: () => change(target, "send"),
       },
       {
         id: `draft-discard-${target.id}`,
@@ -216,7 +205,7 @@ function Drafts({ accountId }: { accountId: number }) {
         evidence,
         confidence: 70,
         keywords: ["delete draft", "trash draft"],
-        run: () => changeDraft(target, "discard"),
+        run: () => change(target, "discard"),
       },
     ]);
   }
@@ -276,7 +265,7 @@ function Drafts({ accountId }: { accountId: number }) {
                     event.currentTarget.focus({ preventScroll: true });
                   }
                 }}
-                discard={() => void changeDraft(draft, "discard")}
+                discard={() => void change(draft, "discard")}
                 busy={discardDraft.isPending || sendDraft.isPending}
               />
             ))}

@@ -47,6 +47,12 @@ export function whySendWaits({ imagesLoading, operation }: ComposerState): strin
 }
 
 /**
+ * Where a stored draft stands with the composer: it is the open message, or a message being
+ * sent, discarded or moved that may no longer be open, or the composer does not hold it.
+ */
+export type DraftStanding = "open" | "handled" | "stored";
+
+/**
  * Operations that start, change or finish a message. They are stable between renders so
  * the inbox and settings do not re-render on every keystroke in the composer.
  *
@@ -61,6 +67,8 @@ export type ComposerControls = {
   /** Opens a new message from the viewed account with these fields filled in. */
   startMessage: (fields: Partial<Draft_Serialize>) => Promise<string | null>;
   startReply: (target: ReplyTarget, mode: ReplyMode) => Promise<string | null>;
+  /** Where a stored draft stands now, also when it changed since the last render. */
+  draftStanding: (accountId: number, draftId: string) => DraftStanding;
   /** Opens a stored draft in the composer. */
   openDraft: (accountId: number, draftId: string) => Promise<string | null>;
   /** Takes a message back from the outgoing queue and opens its restored draft. */

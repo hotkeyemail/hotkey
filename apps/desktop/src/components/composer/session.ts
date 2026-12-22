@@ -18,6 +18,7 @@ import {
   type ComposerOperation,
   type ComposerReply,
   type ComposerState,
+  type DraftStanding,
   IMAGES_LOADING_MESSAGE,
   MESSAGE_HANDLED_MESSAGE,
   NOTHING_OPEN,
@@ -56,8 +57,11 @@ export function createComposerSession(ports: SessionPorts): ComposerSession {
   let current: OpenMessage | null = null;
   let latestRequest = 0;
   const imageRead = new ComposerImageRead();
-  /** Messages being sent, discarded or moved, which another message may have replaced since. */
-  const handled = new Set<OpenMessage>();
+  /**
+   * Messages being sent, discarded or moved, which another message may have replaced since,
+   * with the draft each began as. A move changes the draft before its earlier copy is gone.
+   */
+  const handled = new Map<OpenMessage, string | null>();
   /** Failures of messages that were no longer open, shown when their draft is opened again. */
   const lateFailures = new Map<string, string>();
 
@@ -83,6 +87,16 @@ export function createComposerSession(ports: SessionPorts): ComposerSession {
     };
   }
 
+  function draftStanding(accountId: number, draftId: string): DraftStanding {
+    const key = draftKey(accountId, draftId);
+    for (const [message, beganAs] of handled) {
+      if (beganAs === key || messageKey(message) === key) {
+        return "handled";
+      }
+    }
+    return current !== null && messageKey(current) === key ? "open" : "stored";
+  }
+
   function publish(message: OpenMessage) {
     if (current === message) {
       ports.publish(stateOf(message));
@@ -104,15 +118,15 @@ export function createComposerSession(ports: SessionPorts): ComposerSession {
     }
     message.operation = operation;
     message.failure = "";
-    handled.add(message);
+    handled.set(message, messageKey(message));
     publish(message);
     const failure = await work().catch(describeFailure);
     message.operation = null;
     message.failure = failure ?? "";
     handled.delete(message);
-    const { accountId, draftId } = message.saver.snapshot();
-    if (failure !== null && current !== message && draftId !== null) {
-      lateFailures.set(draftKey(accountId, draftId), failure);
+    const key = messageKey(message);
+    if (failure !== null && current !== message && key !== null) {
+      lateFailures.set(key, failure);
     }
     publish(message);
     return failure;
@@ -200,6 +214,7 @@ export function createComposerSession(ports: SessionPorts): ComposerSession {
 
   return {
     flush,
+    draftStanding,
     setImageReadPending(key, pending) {
       if (current?.saver.snapshot().key === key) {
         imageRead.set(key, pending);
@@ -251,17 +266,13 @@ export function createComposerSession(ports: SessionPorts): ComposerSession {
     },
 
     async openDraft(accountId, draftId) {
-      const open = current?.saver.snapshot();
-      if (open?.accountId === accountId && open.draftId === draftId) {
+      if (current !== null && messageKey(current) === draftKey(accountId, draftId)) {
         supersedeEarlierOpens();
         ports.showInDrafts(accountId);
         return null;
       }
-      for (const { saver } of handled) {
-        const busy = saver.snapshot();
-        if (busy.accountId === accountId && busy.draftId === draftId) {
-          return MESSAGE_HANDLED_MESSAGE;
-        }
+      if (draftStanding(accountId, draftId) === "handled") {
+        return MESSAGE_HANDLED_MESSAGE;
       }
       return startFrom(
         async () => ({ accountId, draftId, draft: await ports.getDraft(accountId, draftId) }),
@@ -386,6 +397,11 @@ export function createComposerSession(ports: SessionPorts): ComposerSession {
       );
     },
   };
+}
+
+function messageKey({ saver }: OpenMessage): string | null {
+  const { accountId, draftId } = saver.snapshot();
+  return draftId === null ? null : draftKey(accountId, draftId);
 }
 
 function draftKey(accountId: number, draftId: string): string {

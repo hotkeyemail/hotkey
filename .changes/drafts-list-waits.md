@@ -1,0 +1,1 @@
+The Drafts list no longer sends or discards a draft that is still being sent, discarded or moved after you open another message, and discarding several drafts leaves a message you started meanwhile alone.
