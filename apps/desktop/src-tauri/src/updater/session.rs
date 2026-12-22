@@ -58,6 +58,9 @@ impl<S: Source> Session<S> {
         }
     }
     pub fn change_channel(&mut self, source: S, now: SystemTime) {
+        if self.disabled {
+            return;
+        }
         self.state.send_replace(UpdateSnapshot::Idle);
         *self = Self::new(source, self.state.clone(), now);
     }
@@ -354,7 +357,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn failed_restore_preserves_recovery_across_background_checks() {
+    async fn failed_restore_preserves_recovery_across_checks_and_channel_changes() {
         let (mut session, state) = ready_session().await;
         let safety = RestartSafety::default();
         session
@@ -371,6 +374,7 @@ mod tests {
             .await;
         assert!(safety.begin_send().is_some());
         assert!(!session.refresh(AUTO, SystemTime::now).await);
+        session.change_channel(FakeSource(Mutex::new(Ok(None))), SystemTime::now());
         assert!(
             matches!(&*state.borrow(), UpdateSnapshot::InstallRecoveryRequired {previous_app} if previous_app == "/previous.app")
         );
