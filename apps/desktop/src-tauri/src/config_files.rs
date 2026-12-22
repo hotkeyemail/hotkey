@@ -207,6 +207,7 @@ mod workflows {
         models: std::sync::Mutex<Vec<bool>>,
         fail_model: bool,
         hold: std::sync::Mutex<Option<tokio::sync::oneshot::Receiver<()>>>,
+        held: std::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
     }
 
     impl Target for Runtime {
@@ -218,6 +219,9 @@ mod workflows {
         async fn install(&self, model: Option<Intelligence>) -> Result<(), Error> {
             let hold = self.hold.lock().expect("held install").take();
             if let Some(release) = hold {
+                if let Some(held) = self.held.lock().expect("held signal").take() {
+                    held.send(()).expect("report the held install");
+                }
                 release.await.expect("release the held install");
             }
             self.models
@@ -462,9 +466,12 @@ mod workflows {
         Configuration::check_model(&store, &Runtime::default(), passing)
             .await
             .expect("verify");
-        let (release, held) = tokio::sync::oneshot::channel();
+        let (release, hold) = tokio::sync::oneshot::channel();
+        let (held, installing) = tokio::sync::oneshot::channel();
+        let (switched, switching) = tokio::sync::oneshot::channel();
         let runtime = Runtime {
-            hold: std::sync::Mutex::new(Some(held)),
+            hold: std::sync::Mutex::new(Some(hold)),
+            held: std::sync::Mutex::new(Some(held)),
             ..Runtime::default()
         };
         let configuration = Configuration(&store);
@@ -472,6 +479,7 @@ mod workflows {
             biased;
             configuration.apply_model(&runtime),
             async {
+                installing.await.expect("the first install is held");
                 let baseline = store.current();
                 let changed = Preferences {
                     ai_model: "another".into(),
@@ -480,16 +488,20 @@ mod workflows {
                 store
                     .replace(changed, &baseline)
                     .expect("switch selection");
+                switched.send(()).expect("report the switch");
                 configuration.apply(&runtime).await
             },
-            async { release.send(()) },
+            async {
+                switching.await.expect("the selection switched");
+                release.send(())
+            },
         );
         superseded?;
         latest?;
         released.expect("release the held install");
         assert_eq!(
-            runtime.models.lock().expect("model history").last(),
-            Some(&false)
+            *runtime.models.lock().expect("model history"),
+            [true, false]
         );
         Ok(())
     }
