@@ -659,6 +659,17 @@ async fn limit_database_size(
     Ok(())
 }
 
+/// The newest matches of the FTS5 `expression` in the account's index.
+async fn search(
+    store: &AccountStore,
+    expression: &str,
+) -> Result<Vec<super::ConversationRecord>, super::StoreError> {
+    let newest = crate::conversations::older_than(crate::AccountId(1), None);
+    store
+        .matching_conversations(Some(expression), &Default::default(), 10, false, newest)
+        .await
+}
+
 #[tokio::test]
 async fn a_full_disk_refuses_the_write_whole_and_everything_stored_stays_intact() -> TestResult {
     let directory = DisposableDirectory::new("disk-full")?;
@@ -683,7 +694,7 @@ async fn a_full_disk_refuses_the_write_whole_and_everything_stored_stays_intact(
     let page = store.inbox_page(ACCOUNT, first_page()?).await?;
     assert_eq!(page.total, 2, "nothing was partly stored");
     assert_eq!(thread_count(&store).await?, 2);
-    let hits = store.search("\"needle\"*", 10, false).await?;
+    let hits = search(&store, "\"needle\"*").await?;
     assert!(hits.is_empty(), "no search entry without its message");
 
     // Space comes back: the same write now succeeds, and the file is sound.
@@ -694,7 +705,7 @@ async fn a_full_disk_refuses_the_write_whole_and_everything_stored_stays_intact(
     };
     store.add_messages(&[retried]).await?;
     assert_eq!(store.inbox_page(ACCOUNT, first_page()?).await?.total, 3);
-    assert_eq!(store.search("\"needle\"*", 10, false).await?.len(), 1);
+    assert_eq!(search(&store, "\"needle\"*").await?.len(), 1);
     // Raises an error if the index disagrees with the messages it covers.
     let mut guard = store.writer.lock().await;
     let writer = super::open_writer(&mut guard)?;
@@ -782,12 +793,12 @@ async fn a_body_downloaded_later_becomes_searchable_and_the_old_text_is_forgotte
         .add_header(&header_only, Some("Provider preview"))
         .await?;
     assert_eq!(
-        store.search("\"contract\"*", 10, false).await?.len(),
+        search(&store, "\"contract\"*").await?.len(),
         1,
         "the subject is indexed"
     );
     assert!(
-        store.search("\"warranty\"*", 10, false).await?.is_empty(),
+        search(&store, "\"warranty\"*").await?.is_empty(),
         "no body yet"
     );
 
@@ -826,12 +837,12 @@ async fn a_body_downloaded_later_becomes_searchable_and_the_old_text_is_forgotte
         .await?;
 
     assert_eq!(
-        store.search("\"warranty\"*", 10, false).await?.len(),
+        search(&store, "\"warranty\"*").await?.len(),
         1,
         "the body is indexed"
     );
     assert_eq!(
-        store.search("\"renewal\"*", 10, false).await?.len(),
+        search(&store, "\"renewal\"*").await?.len(),
         1,
         "the new subject is indexed"
     );

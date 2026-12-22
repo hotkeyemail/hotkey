@@ -27,8 +27,6 @@ import {
   type Listing,
   type ListScope,
   listEntryOf,
-  listingFromSearch,
-  listingFromUnifiedSearch,
   threadKey,
 } from "../../lib/conversations";
 import { describeError } from "../../lib/error";
@@ -47,7 +45,7 @@ import {
   restoreReminder,
   setReminder,
 } from "../../lib/reminders";
-import { searchQuery, unifiedSearchQuery } from "../../lib/search";
+import { searchScope } from "../../lib/search";
 import type { CommandId } from "../../lib/shortcuts";
 import {
   codeSuggestions,
@@ -100,6 +98,7 @@ import { useOrganizeMessage } from "./hooks/use-organize-message";
 import { useOrganizeThread } from "./hooks/use-organize-thread";
 import { useOrganizeThreads } from "./hooks/use-organize-threads";
 import { usePrefetchSenderLogos } from "./hooks/use-prefetch-sender-logos";
+import { useSearchResults } from "./hooks/use-search-results";
 import { clampListWidth, DEFAULT_LIST_WIDTH, MAX_LIST_WIDTH, MIN_LIST_WIDTH } from "./list-width";
 import { Mailbox } from "./mailbox";
 import { arrivalAfter } from "./presentation";
@@ -190,38 +189,9 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
     ui.stored.values.lastViewedAccountId,
   );
   const conversationList = useConversationList(list, unreadOnly, !searching);
-  const [searchPages, setSearchPages] = useState({ key: "", pages: 1 });
-  const searchKey = `${merged ? "all" : accountId}/${searchText ?? ""}/${unreadOnly}`;
-  const shownSearchPages = searchPages.key === searchKey ? searchPages.pages : 1;
-  const accountSearch = useQuery({
-    ...searchQuery(accountId, searchText ?? "", unreadOnly, shownSearchPages),
-    enabled: searching && !merged,
-    placeholderData: () =>
-      shownSearchPages > 1
-        ? queryClient.getQueryData(
-            searchQuery(accountId, searchText ?? "", unreadOnly, shownSearchPages - 1).queryKey,
-          )
-        : undefined,
-  });
-  const unifiedSearch = useQuery({
-    ...unifiedSearchQuery(searchText ?? "", unreadOnly, shownSearchPages),
-    enabled: searching && merged,
-    placeholderData: () =>
-      shownSearchPages > 1
-        ? queryClient.getQueryData(
-            unifiedSearchQuery(searchText ?? "", unreadOnly, shownSearchPages - 1).queryKey,
-          )
-        : undefined,
-  });
-  const searchListing = useMemo(() => {
-    if (merged) {
-      return unifiedSearch.data ? listingFromUnifiedSearch(unifiedSearch.data) : undefined;
-    }
-    return accountSearch.data ? listingFromSearch(accountId, accountSearch.data) : undefined;
-  }, [merged, accountId, accountSearch.data, unifiedSearch.data]);
-  const searchResults = merged ? unifiedSearch : accountSearch;
-  const inbox = searching ? searchResults : conversationList.query;
-  const loadedListing = searching ? searchListing : conversationList.listing;
+  const search = useSearchResults(searchScope(merged, accountId), searchText, unreadOnly);
+  const inbox = searching ? search.query : conversationList.query;
+  const loadedListing = searching ? search.listing : conversationList.listing;
   const page = loadedListing ?? emptyListing;
   usePrefetchSenderLogos(page.entries);
   const [actionError, setActionError] = useState("");
@@ -896,7 +866,7 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
             retry={() => void inbox.refetch()}
             unreadOnly={unreadOnly}
             loadOlder={loadOlder}
-            showMoreResults={() => setSearchPages({ key: searchKey, pages: shownSearchPages + 1 })}
+            showMoreResults={search.showMore}
             focusRow={listNavigation.focusRow}
             chooseRow={chooseRow}
             openRowMenu={openRowMenu}

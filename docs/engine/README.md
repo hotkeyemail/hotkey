@@ -465,6 +465,26 @@ Local only: word-based FTS5 with sender, recipient, date, mailbox and
 attachment filters, showing coverage while backfill runs. Provider-side search
 for not-yet-downloaded history is deferred and not designed.
 
+The query takes search words and `from:`, `to:`, `after:YYYY-MM-DD`,
+`before:YYYY-MM-DD`, `in:Mailbox` (one-word mailbox names) and `has:attachment`.
+Predicates combine with AND, date bounds use UTC (inclusive after, exclusive
+before), and unknown operators remain literal text.
+
+The engine has one search read, over one account or every readable account. It
+lists conversations like the other conversation lists, in the same order and with
+the same page position:
+
+- A row is represented by the conversation's newest matching message. Its message
+  and unread counts cover the whole conversation, whichever mailbox the messages
+  are in.
+- Trash and messages the provider no longer has never match. The unread filter
+  requires the matching message itself to be unread.
+- `in:` is looked up by name in each account; an account without that mailbox has
+  no matches.
+- A one-account search refuses a position from another account.
+- Each page reports the coverage of every searched account and the least complete
+  of them.
+
 ## Unsubscribe headers
 
 A message that carries `List-Unsubscribe` headers (RFC 2369, RFC 8058) records how it offers to end

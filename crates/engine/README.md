@@ -45,14 +45,8 @@ recorded command restoring only the changed property. Desktop exposes it as the
 
 `Engine::add_messages` seeds local messages. Connected accounts synchronize through
 `MailProvider` and the engine worker; provider-specific behavior stays in adapters.
-Search supports `from:`, `to:`, `after:YYYY-MM-DD`, `before:YYYY-MM-DD`,
-`in:Mailbox` (one-word mailbox names) and `has:attachment`. Predicates combine
-with AND, date bounds use UTC (inclusive after, exclusive before), and unknown
-operators remain literal text. Search pages show one newest matching message per
-thread. Structured `SearchFilters` also support mailbox IDs and optional grouping.
-`search_unified` merges accounts with per-account coverage; `UnifiedRole` lists the
-same mailbox role across accounts. These unified extensions are engine APIs;
-desktop navigation currently exposes the unified Inbox only.
+`Engine::search_conversations` searches downloaded mail; its behavior and query
+syntax are in the [design](../../docs/engine/README.md#search).
 
 The `account` module holds pure account rules: provider-verified identity, stored
 and displayed authentication state, and the recovery decision for interrupted

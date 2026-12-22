@@ -4,8 +4,9 @@
 //! same transactions as the messages, so it never lags behind stored mail. Mail
 //! not downloaded yet cannot be found: results carry the account's sync coverage
 //! so the interface can say the search is incomplete while history backfills.
+use crate::conversations::{conversation_of, least_complete, older_than, sort_newest_first};
 use crate::{
-    AccountId, Engine, Error, MailboxId, MessageId, MessageSummary, StorageEvent, SyncCoverage,
+    AccountId, Conversation, Engine, Error, MailboxId, PageCursor, StorageEvent, SyncCoverage,
 };
 
 /// The most results one search returns.
@@ -14,15 +15,13 @@ pub const MAX_SEARCH_RESULTS: u32 = 100;
 /// Structured predicates combined with AND on a single matching message.
 /// Addresses are literal, case-insensitive substrings; dates are Unix milliseconds.
 #[derive(Default, Clone)]
-pub struct SearchFilters {
-    pub sender: Option<String>,
-    pub recipient: Option<String>,
-    pub received_after: Option<i64>,
-    pub received_before: Option<i64>,
-    pub mailbox: Option<MailboxId>,
-    pub has_attachment: bool,
-    /// Return the newest matching message of each thread, once across all pages.
-    pub conversations: bool,
+pub(crate) struct SearchFilters {
+    pub(crate) sender: Option<String>,
+    pub(crate) recipient: Option<String>,
+    pub(crate) received_after: Option<i64>,
+    pub(crate) received_before: Option<i64>,
+    pub(crate) mailbox: Option<MailboxId>,
+    pub(crate) has_attachment: bool,
 }
 
 impl SearchFilters {
@@ -36,44 +35,26 @@ impl SearchFilters {
     }
 }
 
-/// Matches, newest first, and how much of the account's mail they were found in.
-pub struct SearchResults {
-    pub messages: Vec<MessageSummary>,
-    pub coverage: SyncCoverage,
-}
-
-/// Where a page of results ends: the last message it showed. The next page holds
-/// the matches older than it, found by position rather than by counting, so pages
-/// stay put while synchronization adds mail.
+/// Which mail a conversation search reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SearchCursor {
-    /// Arrival time in milliseconds since the Unix epoch.
-    pub received_at: i64,
-    pub message_id: MessageId,
+pub enum SearchScope {
+    /// One account's mail.
+    Account(AccountId),
+    /// Every readable account, merged.
+    AllAccounts,
 }
 
-/// One match in a cross-account search.
-pub struct SearchHit {
-    pub account_id: AccountId,
-    pub message: MessageSummary,
-}
-
-/// A unified page and per-account coverage (an account still backfilling is incomplete).
-pub struct UnifiedSearchResults {
-    pub hits: Vec<SearchHit>,
-    pub coverage: Vec<(AccountId, SyncCoverage)>,
-    pub older: Option<crate::PageCursor>,
-}
-
-impl SearchCursor {
-    /// The position of `message`, to continue after it.
-    #[must_use]
-    pub fn after(message: &MessageSummary) -> Self {
-        Self {
-            received_at: message.received_at,
-            message_id: message.id,
-        }
-    }
+/// One page of conversations found by a search, newest first.
+pub struct ConversationSearchResults {
+    /// Each conversation's `latest` is its newest matching message; its counts
+    /// cover the whole conversation.
+    pub conversations: Vec<Conversation>,
+    /// How much of each searched account's mail is downloaded.
+    pub account_coverage: Vec<(AccountId, SyncCoverage)>,
+    /// The least complete of `account_coverage`; `Complete` when no account was searched.
+    pub coverage: SyncCoverage,
+    /// The position of the next older page, if there is one.
+    pub older: Option<PageCursor>,
 }
 
 /// Turns what the user typed into an FTS5 expression, or `None` when it holds no
@@ -84,7 +65,7 @@ impl SearchCursor {
 /// `ana@example.test` or `account_id` finds those words in order, and `"` or `-`
 /// cannot make the query fail. All terms must match, and the last one matches as a
 /// prefix so results narrow while the user is still typing.
-pub(crate) fn match_expression(text: &str) -> Option<String> {
+fn match_expression(text: &str) -> Option<String> {
     let terms: Vec<&str> = text
         .split_whitespace()
         .filter(|term| term.chars().any(char::is_alphanumeric))
@@ -130,7 +111,8 @@ struct ParsedQuery {
     mailbox_name: Option<String>,
 }
 
-fn parse_query(text: &str, mut filters: SearchFilters) -> ParsedQuery {
+fn parse_query(text: &str) -> ParsedQuery {
+    let mut filters = SearchFilters::default();
     let mut words = Vec::new();
     let mut mailbox_name = None;
     for word in text.split_whitespace() {
@@ -156,7 +138,7 @@ fn parse_query(text: &str, mut filters: SearchFilters) -> ParsedQuery {
                     words.push(word);
                 }
             }
-            "in" if mailbox_name.is_none() && filters.mailbox.is_none() => {
+            "in" if mailbox_name.is_none() => {
                 mailbox_name = Some(value.to_owned());
             }
             _ => words.push(word),
@@ -182,186 +164,81 @@ impl Engine {
             .map(|mailbox| mailbox.id))
     }
 
-    /// Searches the account's downloaded mail, once per matching conversation, excluding Trash and mail the
-    /// provider no longer has. At most [`MAX_SEARCH_RESULTS`] come back, newest
-    /// first. Text with no searchable word finds nothing.
+    /// Searches downloaded mail and lists the matching conversations, newest first:
+    /// up to `limit` (clamped to 1..=[`MAX_SEARCH_RESULTS`]) older than `after`.
+    ///
+    /// The text takes search words and `from:`, `to:`, `has:attachment`, `after:`,
+    /// `before:` and `in:`. An `in:` name is looked up in each account, and an account
+    /// without such a mailbox has no matches. Trash and mail the provider no longer
+    /// has are left out. With `unread_only`, the matching message must be unread.
+    /// Text with no searchable word and no filter finds nothing.
+    ///
+    /// A search of all accounts covers those that can be read.
     ///
     /// # Errors
-    /// Returns `UnknownAccount`, `ReadUnavailable` or `SourceUnavailable`.
-    pub async fn search(
+    /// Returns `InvalidPage` for a position from another account on a one-account
+    /// search, `UnknownAccount`, `ReadUnavailable` or `SourceUnavailable`.
+    pub async fn search_conversations(
         &self,
-        account: AccountId,
-        text: &str,
-        limit: u32,
-    ) -> Result<SearchResults, Error> {
-        self.search_filtered(account, text, limit, false).await
-    }
-
-    /// Like [`Engine::search`], optionally leaving out messages already read.
-    ///
-    /// # Errors
-    /// Returns `UnknownAccount`, `ReadUnavailable` or `SourceUnavailable`.
-    pub async fn search_filtered(
-        &self,
-        account: AccountId,
+        scope: SearchScope,
         text: &str,
         limit: u32,
         unread_only: bool,
-    ) -> Result<SearchResults, Error> {
-        self.search_page(account, text, limit, unread_only, None)
-            .await
-    }
-
-    /// Like [`Engine::search_filtered`], continuing after `after`: the page of
-    /// matches older than the last one the previous page showed. `None` starts at
-    /// the newest.
-    ///
-    /// # Errors
-    /// Returns `UnknownAccount`, `ReadUnavailable` or `SourceUnavailable`.
-    pub async fn search_page(
-        &self,
-        account: AccountId,
-        text: &str,
-        limit: u32,
-        unread_only: bool,
-        after: Option<SearchCursor>,
-    ) -> Result<SearchResults, Error> {
-        let mut parsed = parse_query(
-            text,
-            SearchFilters {
-                conversations: true,
-                ..Default::default()
-            },
-        );
-        if let Some(name) = &parsed.mailbox_name {
-            let Some(mailbox) = self.mailbox_named(account, name).await? else {
-                return Ok(SearchResults {
-                    messages: Vec::new(),
-                    coverage: self.readable(account)?.sync_coverage().await?,
-                });
-            };
-            parsed.filters.mailbox = Some(mailbox);
-        }
-        self.search_with_filters(
-            account,
-            &parsed.words,
-            &parsed.filters,
-            limit,
-            unread_only,
-            after,
-        )
-        .await
-    }
-
-    /// Search downloaded mail with structured filters and optional conversation grouping.
-    /// An empty text query is allowed when at least one filter is supplied.
-    ///
-    /// # Errors
-    /// Returns account/read/storage errors.
-    pub async fn search_with_filters(
-        &self,
-        account: AccountId,
-        text: &str,
-        filters: &SearchFilters,
-        limit: u32,
-        unread_only: bool,
-        after: Option<SearchCursor>,
-    ) -> Result<SearchResults, Error> {
-        let store = self.readable(account)?;
-        let coverage = store.sync_coverage().await?;
-        let expression = match_expression(text);
-        if expression.is_none() && filters.is_empty() {
-            return Ok(SearchResults {
-                messages: Vec::new(),
-                coverage,
-            });
-        }
+        after: Option<PageCursor>,
+    ) -> Result<ConversationSearchResults, Error> {
+        let sources: Vec<(AccountId, _)> = match scope {
+            SearchScope::Account(account) => {
+                let position_account = after.map(|cursor| cursor.account_id);
+                vec![(account, self.readable_at(account, position_account)?)]
+            }
+            SearchScope::AllAccounts => self.try_readable_stores()?,
+        };
+        let parsed = parse_query(text);
+        let expression = match_expression(&parsed.words);
         let limit = limit.clamp(1, MAX_SEARCH_RESULTS);
-        let messages = store
-            .search_with_filters(expression.as_deref(), filters, limit, unread_only, after)
-            .await?;
-        Ok(SearchResults { messages, coverage })
-    }
+        let page_size = usize::try_from(limit).map_err(|_| Error::InvalidPage)?;
 
-    /// Searches every readable account, with stable arrival/account/message ordering.
-    /// The text takes the same `from:`, `to:`, `has:attachment`, `after:`, `before:` and
-    /// `in:` words as [`Engine::search_page`]; an `in:` name is looked up in each account
-    /// and an account without such a mailbox has no matches. `filters` applies on top and
-    /// cannot name a mailbox, which belongs to one account.
-    ///
-    /// # Errors
-    /// Returns `InvalidPage` for a mailbox filter, or a storage/read error.
-    pub async fn search_unified(
-        &self,
-        text: &str,
-        filters: &SearchFilters,
-        limit: u32,
-        unread_only: bool,
-        after: Option<crate::PageCursor>,
-    ) -> Result<UnifiedSearchResults, Error> {
-        if filters.mailbox.is_some() {
-            return Err(Error::InvalidPage);
-        }
-        let parsed = parse_query(text, filters.clone());
-        let accounts: Vec<AccountId> = self
-            .accounts
-            .read()
-            .map_err(|_| Error::SourceUnavailable)?
-            .values()
-            .filter(|open| open.account.capabilities.read_inbox && open.store.is_some())
-            .map(|open| open.account.id)
-            .collect();
-        // One extra per account proves whether a following page exists.
-        let limit = limit.clamp(1, MAX_SEARCH_RESULTS - 1);
-        let mut hits = Vec::new();
-        let mut coverage = Vec::new();
-        for account in accounts {
-            let cursor = after.map(|cursor| SearchCursor {
-                received_at: cursor.received_at,
-                message_id: if account == cursor.account_id {
-                    cursor.message_id
-                } else if account < cursor.account_id {
-                    MessageId(u32::MAX)
-                } else {
-                    MessageId(0)
-                },
-            });
-            let mut account_filters = parsed.filters.clone();
+        let mut conversations = Vec::new();
+        let mut account_coverage = Vec::with_capacity(sources.len());
+        for (account, store) in sources {
+            account_coverage.push((account, store.sync_coverage().await?));
+            let mut filters = parsed.filters.clone();
             if let Some(name) = &parsed.mailbox_name {
                 let Some(mailbox) = self.mailbox_named(account, name).await? else {
-                    coverage.push((account, self.readable(account)?.sync_coverage().await?));
                     continue;
                 };
-                account_filters.mailbox = Some(mailbox);
+                filters.mailbox = Some(mailbox);
             }
-            let results = self
-                .search_with_filters(
-                    account,
-                    &parsed.words,
-                    &account_filters,
-                    limit + 1,
+            if expression.is_none() && filters.is_empty() {
+                continue;
+            }
+            // One extra per account proves whether an older page exists.
+            let records = store
+                .matching_conversations(
+                    expression.as_deref(),
+                    &filters,
+                    i64::from(limit) + 1,
                     unread_only,
-                    cursor,
+                    older_than(account, after),
                 )
                 .await?;
-            coverage.push((account, results.coverage));
-            hits.extend(results.messages.into_iter().map(|message| SearchHit {
-                account_id: account,
-                message,
-            }));
+            conversations.extend(
+                records
+                    .into_iter()
+                    .map(|record| conversation_of(account, record)),
+            );
         }
-        hits.sort_by_key(|hit| {
-            std::cmp::Reverse((hit.message.received_at, hit.account_id, hit.message.id))
-        });
-        let more = hits.len() > limit as usize;
-        hits.truncate(limit as usize);
-        let older = hits.last().filter(|_| more).map(|hit| crate::PageCursor {
-            received_at: hit.message.received_at,
-            account_id: hit.account_id,
-            message_id: hit.message.id,
-        });
-        Ok(UnifiedSearchResults {
-            hits,
+        sort_newest_first(&mut conversations);
+        let more = conversations.len() > page_size;
+        conversations.truncate(page_size);
+        let older = conversations
+            .last()
+            .filter(|_| more)
+            .map(Conversation::cursor);
+        let coverage = least_complete(account_coverage.iter().map(|(_, coverage)| *coverage));
+        Ok(ConversationSearchResults {
+            conversations,
+            account_coverage,
             coverage,
             older,
         })
@@ -396,7 +273,30 @@ impl Engine {
 
 #[cfg(test)]
 mod tests {
-    use super::{match_expression, search_date};
+    use super::{SearchScope, match_expression, search_date};
+    use crate::{Engine, Error};
+
+    #[tokio::test]
+    async fn a_search_of_all_accounts_fails_when_the_accounts_cannot_be_listed() {
+        let engine = Engine::new(std::env::temp_dir().join("hotkey-unlisted-accounts"));
+        // A panic while the lock is held for writing poisons it.
+        let poisoning = std::thread::scope(|scope| {
+            scope
+                .spawn(|| {
+                    let _accounts = engine.accounts.write();
+                    panic!("poison the accounts lock");
+                })
+                .join()
+        });
+        assert!(poisoning.is_err());
+
+        let found = engine
+            .search_conversations(SearchScope::AllAccounts, "zebra", 10, false, None)
+            .await;
+
+        assert!(matches!(found, Err(Error::SourceUnavailable)));
+    }
+
     #[test]
     fn dates_are_real_calendar_days_at_utc_midnight() {
         assert_eq!(search_date("1970-01-01"), Some(0));
