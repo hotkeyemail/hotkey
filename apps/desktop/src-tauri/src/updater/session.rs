@@ -1,7 +1,20 @@
 //! Testable offer/download lifecycle; the production adapter alone performs crypto.
 use super::{MAX_DOWNLOAD, UpdateSnapshot, plain_version};
+use crate::update_schedule::Schedule;
+use std::time::SystemTime;
 use std::{future::Future, time::Duration};
 use tokio::sync::watch;
+
+pub(super) async fn until_stopped<T>(
+    stopped: &mut watch::Receiver<bool>,
+    work: impl Future<Output = T>,
+) -> Option<T> {
+    tokio::select! {
+        biased;
+        _ = stopped.changed() => None,
+        result = work => Some(result),
+    }
+}
 
 pub(super) trait Offer: Clone + Send + Sync {
     fn version(&self) -> &str;
@@ -18,50 +31,92 @@ pub(super) trait Source: Send + Sync {
     type Offer: Offer;
     fn check(&self) -> impl Future<Output = Result<Option<Self::Offer>, ()>> + Send;
 }
+#[derive(Clone, Copy)]
+pub(super) enum Request {
+    Check { automatic_download: bool },
+    Download,
+}
+
 pub(super) struct Session<S: Source> {
-    pub source: S,
-    pub offer: Option<S::Offer>,
-    pub bytes: Option<Vec<u8>>,
+    source: S,
+    schedule: Schedule,
+    state: watch::Sender<UpdateSnapshot>,
+    offer: Option<S::Offer>,
+    bytes: Option<Vec<u8>>,
     disabled: bool,
 }
 impl<S: Source> Session<S> {
-    pub fn new(source: S) -> Self {
+    pub fn new(source: S, state: watch::Sender<UpdateSnapshot>, now: SystemTime) -> Self {
         Self {
             source,
+            state,
+            schedule: Schedule::new(now),
             offer: None,
             bytes: None,
             disabled: false,
         }
     }
+    pub fn change_channel(&mut self, source: S, now: SystemTime) {
+        self.state.send_replace(UpdateSnapshot::Idle);
+        *self = Self::new(source, self.state.clone(), now);
+    }
+
     pub fn disable(&mut self) {
         self.disabled = true;
         self.offer = None;
         self.bytes = None;
+        self.state
+            .send_replace(UpdateSnapshot::ChannelRecoveryRequired);
     }
-    pub fn is_disabled(&self) -> bool {
-        self.disabled
+
+    pub fn due(&self, now: SystemTime, automatic: bool) -> bool {
+        !self.disabled && self.schedule.due(now, automatic)
     }
-    pub async fn refresh(
-        &mut self,
-        check: bool,
-        download: bool,
-        state: &watch::Sender<UpdateSnapshot>,
-    ) -> bool {
+
+    pub fn ready(&self) -> bool {
+        self.bytes.is_some()
+    }
+
+    pub async fn confirmed_package(&mut self) -> Option<(S::Offer, Vec<u8>)> {
+        let bytes = self.bytes.take()?;
+        let current = self.offer.take()?;
+        let fresh = self.source.check().await.ok()??;
+        current.same(&fresh).then_some((current, bytes))
+    }
+
+    pub fn completed(&mut self, now: SystemTime, success: bool) {
+        self.schedule.completed(now, success);
+        if !success {
+            self.state.send_replace(UpdateSnapshot::Failed);
+        }
+    }
+
+    pub async fn refresh(&mut self, request: Request, now: impl FnOnce() -> SystemTime) -> bool {
         if self.disabled {
             return false;
         }
-        if check {
-            state.send_replace(UpdateSnapshot::Checking);
-            match self.source.check().await {
-                Ok(found) => {
-                    if !matches!((&self.offer, &found), (Some(a), Some(b)) if a.same(b)) {
-                        self.bytes = None;
-                    }
-                    self.offer = found;
-                }
-                Err(()) => return false,
-            }
+        let success = self.fetch(request).await;
+        self.completed(now(), success);
+        success
+    }
+
+    async fn fetch(&mut self, request: Request) -> bool {
+        let state = &self.state;
+        state.send_replace(UpdateSnapshot::Checking);
+        let Ok(found) = self.source.check().await else {
+            self.bytes = None;
+            self.offer = None;
+            return false;
+        };
+        let unchanged = matches!((&self.offer, &found), (Some(a), Some(b)) if a.same(b));
+        if !unchanged {
+            self.bytes = None;
         }
+        self.offer = found;
+        let download = match request {
+            Request::Check { automatic_download } => automatic_download,
+            Request::Download => unchanged,
+        };
         let Some(offer) = self.offer.as_ref() else {
             state.send_replace(UpdateSnapshot::Idle);
             return true;
@@ -161,6 +216,13 @@ mod tests {
         Arc, Mutex,
         atomic::{AtomicU32, Ordering},
     };
+    const AUTO: Request = Request::Check {
+        automatic_download: true,
+    };
+    const MANUAL: Request = Request::Check {
+        automatic_download: false,
+    };
+
     #[derive(Clone)]
     struct FakeOffer {
         version: String,
@@ -202,6 +264,77 @@ mod tests {
         }
     }
     #[tokio::test]
+    async fn launch_manual_retry_and_channel_change_share_one_schedule() {
+        let start = SystemTime::UNIX_EPOCH;
+        let at = |seconds| start + Duration::from_secs(seconds);
+        let (sender, state) = watch::channel(UpdateSnapshot::Idle);
+        let mut session = Session::new(FakeSource(Mutex::new(Err(()))), sender, start);
+        assert!(!session.due(at(9), false));
+        assert!(session.due(at(10), false));
+        assert!(!session.refresh(MANUAL, || at(10)).await);
+        assert!(matches!(*state.borrow(), UpdateSnapshot::Failed));
+        assert!(!session.due(at(129), true));
+        assert!(session.due(at(130), true));
+        assert!(!session.due(at(130), false));
+        *session.source.0.lock().expect("fake") = Ok(None);
+        assert!(session.refresh(MANUAL, || at(130)).await);
+        assert!(matches!(*state.borrow(), UpdateSnapshot::Idle));
+        assert!(!session.due(at(86529), true));
+        assert!(session.due(at(86530), true));
+        session.change_channel(FakeSource(Mutex::new(Ok(None))), at(140));
+        assert!(!session.due(at(149), false));
+        assert!(session.due(at(150), false));
+    }
+
+    #[tokio::test]
+    async fn shutdown_cancels_stalled_source_check() {
+        struct Stalled;
+        impl Source for Stalled {
+            type Offer = FakeOffer;
+            async fn check(&self) -> Result<Option<FakeOffer>, ()> {
+                std::future::pending().await
+            }
+        }
+        let (stop, mut stopped) = watch::channel(false);
+        let (sender, mut state) = watch::channel(UpdateSnapshot::Idle);
+        let mut session = Session::new(Stalled, sender, SystemTime::now());
+        let shutdown = async {
+            state.changed().await.expect("checking");
+            assert!(matches!(*state.borrow(), UpdateSnapshot::Checking));
+            stop.send(true).expect("worker");
+        };
+        let (result, ()) = tokio::join!(
+            until_stopped(&mut stopped, session.refresh(AUTO, SystemTime::now)),
+            shutdown
+        );
+        assert!(result.is_none());
+        assert!(!session.ready());
+    }
+
+    #[tokio::test]
+    async fn switching_channels_discards_verified_bytes_even_for_identical_offers() {
+        let downloads = Arc::new(AtomicU32::new(0));
+        let source = || {
+            FakeSource(Mutex::new(Ok(Some(FakeOffer {
+                version: "0.1.1".into(),
+                signature_ok: true,
+                oversized: false,
+                downloads: downloads.clone(),
+            }))))
+        };
+        let (sender, state) = watch::channel(UpdateSnapshot::Idle);
+        let mut session = Session::new(source(), sender, SystemTime::now());
+        assert!(session.refresh(AUTO, SystemTime::now).await);
+        assert!(session.ready());
+        session.change_channel(source(), SystemTime::now());
+        assert!(matches!(*state.borrow(), UpdateSnapshot::Idle));
+        assert!(session.confirmed_package().await.is_none());
+        assert!(session.refresh(MANUAL, SystemTime::now).await);
+        assert!(matches!(*state.borrow(), UpdateSnapshot::Available { .. }));
+        assert_eq!(downloads.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
     async fn uncertain_channel_save_disables_old_session_even_after_source_changes() {
         let downloads = Arc::new(AtomicU32::new(0));
         let offer = FakeOffer {
@@ -210,15 +343,23 @@ mod tests {
             oversized: false,
             downloads: downloads.clone(),
         };
-        let mut session = Session::new(FakeSource(Mutex::new(Ok(Some(offer.clone())))));
-        let (state, _) = watch::channel(UpdateSnapshot::Idle);
-        assert!(session.refresh(true, true, &state).await);
+        let (sender, state) = watch::channel(UpdateSnapshot::Idle);
+        let mut session = Session::new(
+            FakeSource(Mutex::new(Ok(Some(offer.clone())))),
+            sender,
+            SystemTime::UNIX_EPOCH,
+        );
+        assert!(session.refresh(AUTO, SystemTime::now).await);
         session.disable();
         let mut later = offer;
         later.version = "0.1.2".into();
         *session.source.0.lock().expect("fake") = Ok(Some(later));
-        assert!(!session.refresh(true, true, &state).await);
-        assert!(session.offer.is_none() && session.bytes.is_none());
+        assert!(!session.refresh(AUTO, SystemTime::now).await);
+        assert!(matches!(
+            *state.borrow(),
+            UpdateSnapshot::ChannelRecoveryRequired
+        ));
+        assert!(!session.ready());
         assert_eq!(downloads.load(Ordering::SeqCst), 1);
     }
 
@@ -244,23 +385,28 @@ mod tests {
             oversized: false,
             downloads: downloads.clone(),
         };
-        let mut session = Session::new(FakeSource(Mutex::new(Ok(Some(offer.clone())))));
-        let (state, _) = watch::channel(UpdateSnapshot::Idle);
-        assert!(!session.refresh(true, true, &state).await);
+        let (sender, state) = watch::channel(UpdateSnapshot::Idle);
+        let mut session = Session::new(
+            FakeSource(Mutex::new(Ok(Some(offer.clone())))),
+            sender,
+            SystemTime::UNIX_EPOCH,
+        );
+        assert!(!session.refresh(AUTO, SystemTime::now).await);
         assert_eq!(downloads.load(Ordering::SeqCst), 0);
         offer.version = "0.1.1".into();
         offer.oversized = true;
         *session.source.0.lock().expect("fake") = Ok(Some(offer));
-        assert!(!session.refresh(true, true, &state).await);
-        assert!(session.bytes.is_none());
+        assert!(!session.refresh(AUTO, SystemTime::now).await);
+        assert!(!session.ready());
+        assert!(matches!(*state.borrow(), UpdateSnapshot::Failed));
     }
 
     #[tokio::test]
     async fn check_failure_and_bad_signature_recover_without_installable_bytes() {
         let source = FakeSource(Mutex::new(Err(())));
-        let mut session = Session::new(source);
-        let (state, _) = watch::channel(UpdateSnapshot::Idle);
-        assert!(!session.refresh(true, true, &state).await);
+        let (sender, state) = watch::channel(UpdateSnapshot::Idle);
+        let mut session = Session::new(source, sender, SystemTime::UNIX_EPOCH);
+        assert!(!session.refresh(AUTO, SystemTime::now).await);
         let downloads = Arc::new(AtomicU32::new(0));
         let mut offer = FakeOffer {
             version: "0.1.1".into(),
@@ -269,14 +415,70 @@ mod tests {
             downloads: downloads.clone(),
         };
         *session.source.0.lock().expect("fake") = Ok(Some(offer.clone()));
-        assert!(!session.refresh(true, true, &state).await);
-        assert!(session.bytes.is_none());
+        assert!(!session.refresh(AUTO, SystemTime::now).await);
+        assert!(!session.ready());
+        assert!(matches!(*state.borrow(), UpdateSnapshot::Failed));
         offer.signature_ok = true;
         *session.source.0.lock().expect("fake") = Ok(Some(offer));
-        assert!(session.refresh(true, true, &state).await);
+        assert!(session.refresh(AUTO, SystemTime::now).await);
         assert!(matches!(*state.borrow(), UpdateSnapshot::Ready { .. }));
         assert_eq!(downloads.load(Ordering::SeqCst), 2);
     }
+
+    #[tokio::test]
+    async fn only_a_freshly_confirmed_identical_offer_releases_verified_bytes() {
+        let downloads = Arc::new(AtomicU32::new(0));
+        let offer = |version: &str| FakeOffer {
+            version: version.into(),
+            signature_ok: true,
+            oversized: false,
+            downloads: downloads.clone(),
+        };
+        let (sender, _state) = watch::channel(UpdateSnapshot::Idle);
+        let mut session = Session::new(
+            FakeSource(Mutex::new(Ok(Some(offer("0.1.1"))))),
+            sender,
+            SystemTime::UNIX_EPOCH,
+        );
+        assert!(session.refresh(AUTO, SystemTime::now).await);
+        let (confirmed, bytes) = session.confirmed_package().await.expect("identical offer");
+        assert_eq!(confirmed.version, "0.1.1");
+        assert_eq!(bytes, [1, 2, 3]);
+        assert!(!session.ready());
+
+        for fresh in [Ok(Some(offer("0.1.2"))), Ok(None), Err(())] {
+            *session.source.0.lock().expect("fake") = Ok(Some(offer("0.1.1")));
+            assert!(session.refresh(AUTO, SystemTime::now).await);
+            assert!(session.ready());
+            *session.source.0.lock().expect("fake") = fresh;
+            assert!(session.confirmed_package().await.is_none());
+            assert!(!session.ready());
+        }
+    }
+
+    #[tokio::test]
+    async fn failed_check_discards_a_ready_package() {
+        let downloads = Arc::new(AtomicU32::new(0));
+        let offer = FakeOffer {
+            version: "0.1.1".into(),
+            signature_ok: true,
+            oversized: false,
+            downloads: downloads.clone(),
+        };
+        let (sender, state) = watch::channel(UpdateSnapshot::Idle);
+        let mut session = Session::new(
+            FakeSource(Mutex::new(Ok(Some(offer)))),
+            sender,
+            SystemTime::UNIX_EPOCH,
+        );
+        assert!(session.refresh(AUTO, SystemTime::now).await);
+        assert!(session.ready());
+        *session.source.0.lock().expect("fake") = Err(());
+        assert!(!session.refresh(MANUAL, SystemTime::now).await);
+        assert!(matches!(*state.borrow(), UpdateSnapshot::Failed));
+        assert!(!session.ready());
+    }
+
     #[tokio::test]
     async fn explicit_download_and_offer_withdrawal_control_cached_bytes() {
         let downloads = Arc::new(AtomicU32::new(0));
@@ -286,21 +488,38 @@ mod tests {
             oversized: false,
             downloads: downloads.clone(),
         };
-        let mut session = Session::new(FakeSource(Mutex::new(Ok(Some(offer)))));
-        let (state, _) = watch::channel(UpdateSnapshot::Idle);
-        assert!(session.refresh(true, false, &state).await);
+        let (sender, state) = watch::channel(UpdateSnapshot::Idle);
+        let mut session = Session::new(
+            FakeSource(Mutex::new(Ok(Some(offer)))),
+            sender,
+            SystemTime::UNIX_EPOCH,
+        );
+        assert!(session.refresh(MANUAL, SystemTime::now).await);
         assert_eq!(downloads.load(Ordering::SeqCst), 0);
         assert!(matches!(*state.borrow(), UpdateSnapshot::Available { .. }));
-        assert!(session.refresh(false, true, &state).await);
-        assert!(session.refresh(true, true, &state).await);
+        assert!(session.refresh(Request::Download, SystemTime::now).await);
+        assert!(session.refresh(AUTO, SystemTime::now).await);
         assert_eq!(
             downloads.load(Ordering::SeqCst),
             1,
             "reuse identical verified offer"
         );
+        *session.source.0.lock().expect("fake") = Ok(Some(FakeOffer {
+            version: "0.1.2".into(),
+            signature_ok: true,
+            oversized: false,
+            downloads: downloads.clone(),
+        }));
+        assert!(session.refresh(Request::Download, SystemTime::now).await);
+        assert!(
+            matches!(&*state.borrow(), UpdateSnapshot::Available {version, ..} if version == "0.1.2")
+        );
+        assert_eq!(downloads.load(Ordering::SeqCst), 1);
+        assert!(session.refresh(Request::Download, SystemTime::now).await);
         *session.source.0.lock().expect("fake") = Ok(None);
-        assert!(session.refresh(true, true, &state).await);
-        assert!(session.bytes.is_none(), "withdrawal discards the package");
+        assert!(session.refresh(Request::Download, SystemTime::now).await);
         assert!(matches!(*state.borrow(), UpdateSnapshot::Idle));
+        assert!(!session.ready());
+        assert!(session.confirmed_package().await.is_none());
     }
 }

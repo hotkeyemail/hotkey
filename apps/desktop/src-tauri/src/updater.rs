@@ -161,8 +161,7 @@ async fn run_worker(
         state_tx.send_replace(UpdateSnapshot::Failed);
         return;
     };
-    let mut session = session::Session::new(source);
-    let mut schedule = crate::update_schedule::Schedule::new(SystemTime::now());
+    let mut session = session::Session::new(source, state_tx.clone(), SystemTime::now());
     // Wall time, checked every minute, catches overdue checks after macOS sleep.
     let mut tick = tokio::time::interval(Duration::from_secs(60));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -170,9 +169,9 @@ async fn run_worker(
         let action = tokio::select! {
             _ = stopped.changed() => break,
             request = requests.recv() => match request { Some(action) => action, None => break },
-            _ = tokio::time::sleep(Duration::from_secs(10)), if schedule.due(SystemTime::now() + Duration::from_secs(10), preferences.current().automatic_update_downloads) => Action::Check,
+            _ = tokio::time::sleep(Duration::from_secs(10)), if session.due(SystemTime::now() + Duration::from_secs(10), preferences.current().automatic_update_downloads) => Action::Check,
             _ = tick.tick() => {
-                if !schedule.due(SystemTime::now(), preferences.current().automatic_update_downloads) { continue; }
+                if !session.due(SystemTime::now(), preferences.current().automatic_update_downloads) { continue; }
                 Action::Check
             }
         };
@@ -183,16 +182,15 @@ async fn run_worker(
         ) {
             continue;
         }
-        let mut checked = false;
         let work = async {
             if let Action::Channel(channel, reply) = action {
                 let Some(config) = build_config(channel) else {
                     let _ = reply.send(Err(PreferencesError::Unavailable));
-                    return false;
+                    return;
                 };
                 let Ok(source) = make_source(&app, config) else {
                     let _ = reply.send(Err(PreferencesError::Unavailable));
-                    return false;
+                    return;
                 };
                 let store = Arc::clone(&preferences);
                 let saved =
@@ -202,21 +200,19 @@ async fn run_worker(
                     .map_err(|_| PreferencesError::CommitUncertain)
                     .and_then(|r| r.map_err(PreferencesError::from));
                 if result.is_ok() {
-                    session = session::Session::new(source);
-                    state_tx.send_replace(UpdateSnapshot::Idle);
-                }
-                if matches!(result, Err(PreferencesError::CommitUncertain)) {
+                    session.change_channel(source, SystemTime::now());
+                } else if matches!(result, Err(PreferencesError::CommitUncertain)) {
                     session.disable();
-                    state_tx.send_replace(UpdateSnapshot::ChannelRecoveryRequired);
                 }
                 let _ = reply.send(result);
-                return true;
+                return;
             }
             if matches!(action, Action::Restart) {
                 let safety = app.state::<crate::update_restart::RestartSafety>();
                 let mail = app.state::<Arc<hotkey_mail::MailRuntime>>();
-                if session.bytes.is_none() || !safety.begin_restart() {
-                    return false;
+                if !session.ready() || !safety.begin_restart() {
+                    state_tx.send_replace(UpdateSnapshot::Failed);
+                    return;
                 }
                 state_tx.send_replace(UpdateSnapshot::PreparingRestart);
                 let prepared =
@@ -226,23 +222,13 @@ async fn run_worker(
                 if !prepared {
                     safety.cancel();
                     state_tx.send_replace(UpdateSnapshot::RestartBlocked);
-                    return true;
+                    return;
                 }
-                checked = true;
-                let fresh = session::Source::check(&session.source).await;
-                if !matches!(&fresh, Ok(found) if same_offer(session.offer.as_ref(), found.as_ref()))
-                {
+
+                let Some((update, downloaded)) = session.confirmed_package().await else {
                     safety.cancel();
-                    session.bytes = None;
-                    return false;
-                }
-                let Some(update) = session.offer.clone() else {
-                    safety.cancel();
-                    return false;
-                };
-                let Some(downloaded) = session.bytes.take() else {
-                    safety.cancel();
-                    return false;
+                    session.completed(SystemTime::now(), false);
+                    return;
                 };
                 // install verifies the signature/version again before extraction.
                 let installed =
@@ -252,38 +238,31 @@ async fn run_worker(
                 {
                     safety.cancel();
                     state_tx.send_replace(recovery);
-                    return true;
+                    return;
                 }
                 if matches!(installed, Ok(Ok(()))) {
                     app.request_restart();
-                    return true;
+                    return;
                 }
                 safety.cancel();
-                return false;
+                session.completed(SystemTime::now(), false);
+                return;
             }
 
-            checked = matches!(action, Action::Check);
-            session
-                .refresh(
-                    matches!(action, Action::Check),
-                    matches!(action, Action::Download)
-                        || preferences.current().automatic_update_downloads,
-                    &state_tx,
-                )
-                .await
+            let request = if matches!(action, Action::Download) {
+                session::Request::Download
+            } else {
+                session::Request::Check {
+                    automatic_download: preferences.current().automatic_update_downloads,
+                }
+            };
+            session.refresh(request, SystemTime::now).await;
         };
-        let success = tokio::select! {
-            _ = stopped.changed() => break,
-            success = work => success,
-        };
-        if session.is_disabled() {
+        let Some(()) = session::until_stopped(&mut stopped, work).await else {
             break;
-        }
-        if checked {
-            schedule.completed(SystemTime::now(), success);
-        }
-        if !success {
-            state_tx.send_replace(UpdateSnapshot::Failed);
+        };
+        if matches!(*state_tx.borrow(), UpdateSnapshot::ChannelRecoveryRequired) {
+            break;
         }
     }
 }

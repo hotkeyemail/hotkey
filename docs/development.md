@@ -859,7 +859,9 @@ timeout and outer download deadline are both 15 minutes and a 256 MiB artifact c
 limited to 64 KiB after plugin metadata decoding; the plugin itself does not
 provide a pre-decode metadata byte limit. No full network memory bound is claimed.
 Verified bytes are held only in memory and reused for identical offers this
-session; relaunch re-downloads them.
+session; relaunch re-downloads them. A Download action rechecks first and shows a
+changed offer instead of downloading it. A failed check, withdrawal or changed
+offer discards the bytes.
 
 Restart has a dedicated draft-save acknowledgment with an attempt ID, a modal
 editing barrier, and a Rust send-submission barrier. Late acknowledgments cannot
