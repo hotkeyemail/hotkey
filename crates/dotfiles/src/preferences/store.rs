@@ -276,6 +276,20 @@ impl PreferencesStore {
         self.state.set_ai_verified_model(model)
     }
 
+    pub fn set_ai_verified_model_if(
+        &self,
+        model: Option<String>,
+        selected: impl FnOnce(&Preferences) -> bool,
+    ) -> Result<bool, PreferencesError> {
+        self.config.with_stable_value(|current| {
+            if !selected(current) {
+                return Ok(false);
+            }
+            self.set_ai_verified_model(model)?;
+            Ok(true)
+        })
+    }
+
     /// Remembers the account to open next time. Nothing else changes.
     ///
     /// # Errors

@@ -295,6 +295,11 @@ impl<T: ConfigSchema> ConfigFile<T> {
         locked(&self.snapshot).value.clone()
     }
 
+    pub(crate) fn with_stable_value<R>(&self, work: impl FnOnce(&T) -> R) -> R {
+        let _writing = locked(&self.writing);
+        work(&self.current())
+    }
+
     pub fn status(&self) -> ConfigStatus {
         locked(&self.snapshot).status.clone()
     }
