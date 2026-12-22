@@ -16,6 +16,7 @@ pub struct RestartSafety {
     acknowledgement: Mutex<Option<(u32, oneshot::Sender<bool>)>>,
 }
 
+#[must_use = "dropping the attempt reopens sends unless installation committed"]
 pub struct RestartAttempt<'a> {
     safety: &'a RestartSafety,
     committed: bool,
@@ -35,6 +36,7 @@ impl Drop for RestartAttempt<'_> {
     }
 }
 
+#[must_use = "hold the guard through send submission"]
 pub struct SendGuard<'a>(&'a RestartSafety);
 impl Drop for SendGuard<'_> {
     fn drop(&mut self) {
