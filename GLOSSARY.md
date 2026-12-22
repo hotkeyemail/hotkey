@@ -34,6 +34,7 @@ Terms used across Hotkey's code, docs and issues. Definitions point to the autho
 - **Command runtime**: the React-free desktop module that says what each command in the desktop command catalog is called, which keys run it, whether the palette offers it and why it cannot run now. It is not the engine's **command** registry. See [shortcut system](docs/shortcut-system.md#command-eligibility).
 - **Command palette**: the contextual keyboard-driven launcher for commands and folders.
 - **Overlay**: what is open above the mail shell: the command palette and its pages, the account icon picker, shortcut help or account connection. One is open at a time.
+- **Folder workflow**: creating, renaming or deleting folders, or moving a conversation to one, from the command that starts it through its overlay pages to its result, including what can be retried.
 - **Suggestion**: a command palette row built from the chosen conversation or open draft rather than from the command catalog. It acts only when a person chooses it.
 - **Reader**: the isolated view that renders a message with scripting disabled and remote images blocked by default.
 
