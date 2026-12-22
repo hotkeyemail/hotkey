@@ -93,14 +93,15 @@ impl<S: Source> Session<S> {
         self.bytes.is_some()
     }
 
-    pub async fn restart<F>(
+    pub async fn restart<'a, P, F>(
         &mut self,
-        safety: &RestartSafety,
+        safety: &'a RestartSafety,
         now: impl FnOnce() -> SystemTime,
-        prepare: impl Future<Output = bool>,
+        prepare: impl FnOnce(RestartAttempt<'a>) -> P,
         install: impl FnOnce(S::Offer, Vec<u8>) -> F,
         request_restart: impl FnOnce(),
     ) where
+        P: Future<Output = Option<RestartAttempt<'a>>>,
         F: Future<Output = Result<(), InstallError>>,
     {
         if self.disabled || !self.ready() {
@@ -126,18 +127,17 @@ impl<S: Source> Session<S> {
         }
     }
 
-    async fn install_confirmed<F>(
+    async fn install_confirmed<'a, P, F>(
         &mut self,
-        attempt: RestartAttempt<'_>,
-        prepare: impl Future<Output = bool>,
+        attempt: RestartAttempt<'a>,
+        prepare: impl FnOnce(RestartAttempt<'a>) -> P,
         install: impl FnOnce(S::Offer, Vec<u8>) -> F,
     ) -> Result<(), Abort>
     where
+        P: Future<Output = Option<RestartAttempt<'a>>>,
         F: Future<Output = Result<(), InstallError>>,
     {
-        if !prepare.await {
-            return Err(Abort::Blocked);
-        }
+        let attempt = prepare(attempt).await.ok_or(Abort::Blocked)?;
         let (offer, bytes) = self.confirmed_package().await.ok_or(Abort::Unconfirmed)?;
         install(offer, bytes).await.map_err(Abort::Install)?;
         attempt.commit();
@@ -403,9 +403,9 @@ mod tests {
                 .restart(
                     &probe.safety,
                     || SystemTime::UNIX_EPOCH,
-                    async {
+                    |attempt| {
                         published = Some(probe_next_publication(&probe, state.clone()));
-                        prepared
+                        std::future::ready(prepared.then_some(attempt))
                     },
                     |_, _| async { installed },
                     || panic!("restart"),
@@ -423,7 +423,7 @@ mod tests {
             .restart(
                 &safety,
                 || SystemTime::UNIX_EPOCH,
-                async { false },
+                |_| std::future::ready(None),
                 |_, _| async { panic!("blocked") },
                 || panic!("restart"),
             )
@@ -434,7 +434,7 @@ mod tests {
             .restart(
                 &safety,
                 || SystemTime::UNIX_EPOCH,
-                async { true },
+                |attempt| std::future::ready(Some(attempt)),
                 |_, _| async { Err(InstallError::Failed) },
                 || panic!("restart"),
             )
@@ -447,7 +447,7 @@ mod tests {
             .restart(
                 &safety,
                 || SystemTime::UNIX_EPOCH,
-                async { true },
+                |attempt| std::future::ready(Some(attempt)),
                 |_, _| async { panic!("reused package") },
                 || panic!("restart"),
             )
@@ -462,7 +462,7 @@ mod tests {
             .restart(
                 &safety,
                 || SystemTime::UNIX_EPOCH,
-                async { true },
+                |attempt| std::future::ready(Some(attempt)),
                 |_, _| async {
                     Err(InstallError::RecoveryRequired {
                         previous_app: "/previous.app".into(),
@@ -488,7 +488,7 @@ mod tests {
             .restart(
                 safety,
                 || SystemTime::UNIX_EPOCH,
-                async { true },
+                |attempt| std::future::ready(Some(attempt)),
                 |offer, bytes| async move {
                     assert_eq!(offer.version, "0.1.1");
                     assert_eq!(bytes, [1, 2, 3]);
@@ -680,7 +680,7 @@ mod tests {
                 .restart(
                     &safety,
                     || SystemTime::UNIX_EPOCH,
-                    async { true },
+                    |attempt| std::future::ready(Some(attempt)),
                     |_, _| async { panic!("unconfirmed offer") },
                     || panic!("restart"),
                 )

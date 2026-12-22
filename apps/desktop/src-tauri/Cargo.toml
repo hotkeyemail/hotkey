@@ -41,3 +41,6 @@ hotkey-ai-apple = { path = "../../../crates/ai-apple" }
 
 [build-dependencies]
 tauri-build = { version = "=2.7.5", features = [] }
+
+[dev-dependencies]
+tokio = { version = "=1.54.1", default-features = false, features = ["test-util"] }

@@ -83,38 +83,26 @@ impl RestartSafety {
     pub fn in_progress(&self) -> bool {
         self.restarting.load(Ordering::SeqCst)
     }
-    pub async fn prepare(&self, app: &tauri::AppHandle, mail: &hotkey_mail::MailRuntime) -> bool {
-        self.prepare_with(
-            |attempt| (UpdateRestartRequested { attempt }).emit(app).is_ok(),
-            || async {
-                let mut states = Vec::new();
-                for account in mail.engine().accounts() {
-                    if mail.engine().storage_problem(account.id).ok() != Some(None) {
-                        return None;
-                    }
-                    let entries = mail.engine().outgoing(account.id).await.ok()?;
-                    states.extend(entries.into_iter().map(|entry| entry.state));
-                }
-                Some(states)
-            },
-            Duration::from_secs(30),
-        )
-        .await
-    }
+}
 
-    async fn prepare_with<F: Future<Output = Option<Vec<OutgoingState>>>>(
-        &self,
+impl RestartAttempt<'_> {
+    pub async fn prepare<O: Future<Output = Option<Vec<OutgoingState>>>>(
+        self,
         request: impl FnOnce(u32) -> bool,
-        mut outgoing: impl FnMut() -> F,
-        deadline: Duration,
-    ) -> bool {
-        tokio::time::timeout(deadline, async {
-            while self.active_sends.load(Ordering::SeqCst) != 0 {
+        engine: &hotkey_engine::Engine,
+        mut outgoing: impl FnMut(hotkey_engine::AccountId) -> O,
+    ) -> Option<Self> {
+        let safety = self.safety;
+        let prepared = tokio::time::timeout(Duration::from_secs(30), async {
+            while safety.active_sends.load(Ordering::SeqCst) != 0 {
                 tokio::time::sleep(Duration::from_millis(50)).await;
             }
-            let attempt = self.attempts.fetch_add(1, Ordering::SeqCst).wrapping_add(1);
+            let attempt = safety
+                .attempts
+                .fetch_add(1, Ordering::SeqCst)
+                .wrapping_add(1);
             let (sender, receiver) = oneshot::channel();
-            *self
+            *safety
                 .acknowledgement
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((attempt, sender));
@@ -122,15 +110,20 @@ impl RestartSafety {
                 return false;
             }
             loop {
-                let Some(states) = outgoing().await else {
-                    return false;
-                };
                 let mut waiting = false;
-                for state in states {
-                    match state {
-                        OutgoingState::Sending | OutgoingState::Scheduled => waiting = true,
-                        OutgoingState::Uncertain | OutgoingState::Failed => return false,
-                        OutgoingState::Sent => {}
+                for account in engine.accounts() {
+                    if engine.storage_problem(account.id).ok() != Some(None) {
+                        return false;
+                    }
+                    let Some(states) = outgoing(account.id).await else {
+                        return false;
+                    };
+                    for state in states {
+                        match state {
+                            OutgoingState::Sending | OutgoingState::Scheduled => waiting = true,
+                            OutgoingState::Uncertain | OutgoingState::Failed => return false,
+                            OutgoingState::Sent => {}
+                        }
                     }
                 }
                 if !waiting {
@@ -140,7 +133,8 @@ impl RestartSafety {
             }
         })
         .await
-        .unwrap_or(false)
+        .unwrap_or(false);
+        prepared.then_some(self)
     }
 }
 
@@ -161,14 +155,14 @@ pub fn finish_update_prepare(attempt: u32, saved: bool, safety: tauri::State<'_,
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn stale_or_failed_draft_acknowledgements_never_approve_restart() {
         let safety = RestartSafety::default();
         let mut stale = 0;
         for saved in [None, Some(false), Some(true)] {
             let attempt = safety.begin_restart().expect("restart");
-            let prepared = safety
-                .prepare_with(
+            let prepared = attempt
+                .prepare(
                     |id| {
                         safety.acknowledge(stale, true);
                         stale = id;
@@ -177,60 +171,125 @@ mod tests {
                         }
                         true
                     },
-                    || async { Some(vec![]) },
-                    Duration::ZERO,
+                    &hotkey_engine::Engine::new(Default::default()),
+                    |_| std::future::ready(Some(vec![])),
                 )
                 .await;
-            assert_eq!(prepared, saved == Some(true));
-            drop(attempt);
+            assert_eq!(prepared.is_some(), saved == Some(true));
+            assert_eq!(safety.begin_send().is_none(), saved == Some(true));
+            drop(prepared);
             assert!(safety.begin_send().is_some());
         }
     }
 
     #[tokio::test]
-    async fn unavailable_storage_and_outstanding_mail_block_restart() {
-        use OutgoingState::{Failed, Scheduled, Sending, Sent, Uncertain};
+    async fn failed_storage_blocks_even_an_empty_outbox() {
+        use hotkey_engine::{AccountId, AccountProfile, Capabilities, StorageProblem};
+        let mail = crate::test_mail::engine_with_mail(&[])
+            .await
+            .expect("fixture");
+        std::fs::create_dir_all(&mail.directory).expect("directory");
+        std::fs::write(mail.directory.join("1"), []).expect("obstruct account directory");
+        let account = AccountId(1);
+        let profile = AccountProfile {
+            label: "Test".into(),
+            provider_label: "Test".into(),
+            capabilities: Capabilities {
+                read_inbox: true,
+                organize: true,
+                multi_membership: true,
+            },
+            address: None,
+        };
+        assert!(mail.engine.open_account(account, profile).await.is_err());
+        assert_eq!(
+            mail.engine.storage_problem(account),
+            Ok(Some(StorageProblem::Unavailable))
+        );
         let safety = RestartSafety::default();
-        for state in [
-            None,
-            Some(Failed),
-            Some(Uncertain),
-            Some(Scheduled),
-            Some(Sending),
-            Some(Sent),
-        ] {
-            let attempt = safety.begin_restart().expect("restart");
-            let prepared = safety
-                .prepare_with(
+        let attempt = safety.begin_restart().expect("restart");
+        assert!(
+            attempt
+                .prepare(
                     |id| {
                         safety.acknowledge(id, true);
                         true
                     },
-                    || std::future::ready(state.map(|value| vec![value])),
-                    Duration::ZERO,
+                    &mail.engine,
+                    |_| -> std::future::Ready<_> { panic!("unavailable storage") }
                 )
-                .await;
-            assert_eq!(prepared, matches!(state, Some(Sent)));
-            drop(attempt);
-            assert!(safety.begin_send().is_some());
-        }
+                .await
+                .is_none()
+        );
     }
 
     #[tokio::test]
+    async fn unresolved_mail_blocks_immediately_but_active_mail_can_drain_or_time_out() {
+        use OutgoingState::{Failed, Scheduled, Sending, Sent, Uncertain};
+        let mail = crate::test_mail::engine_with_mail(&[(1, 0)])
+            .await
+            .expect("fixture");
+        tokio::time::pause();
+        let safety = RestartSafety::default();
+        let approve = |id| {
+            safety.acknowledge(id, true);
+            true
+        };
+        for state in [None, Some(Failed), Some(Uncertain)] {
+            let attempt = safety.begin_restart().expect("restart");
+            let start = tokio::time::Instant::now();
+            assert!(
+                attempt
+                    .prepare(approve, &mail.engine, |_| std::future::ready(
+                        state.map(|value| vec![value])
+                    ))
+                    .await
+                    .is_none()
+            );
+            assert_eq!(start.elapsed(), Duration::ZERO);
+        }
+        for state in [Scheduled, Sending] {
+            let attempt = safety.begin_restart().expect("restart");
+            let start = tokio::time::Instant::now();
+            let mut next = state;
+            assert!(
+                attempt
+                    .prepare(approve, &mail.engine, |_| std::future::ready(Some(vec![
+                        std::mem::replace(&mut next, Sent)
+                    ])))
+                    .await
+                    .is_some()
+            );
+            assert!((200..=201).contains(&start.elapsed().as_millis()));
+            let attempt = safety.begin_restart().expect("restart");
+            let start = tokio::time::Instant::now();
+            assert!(
+                attempt
+                    .prepare(approve, &mail.engine, |_| std::future::ready(Some(vec![
+                        state
+                    ])))
+                    .await
+                    .is_none()
+            );
+            assert!((30000..=30001).contains(&start.elapsed().as_millis()));
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn active_send_prevents_draft_handshake() {
         let safety = RestartSafety::default();
         let _send = safety.begin_send().expect("send");
         let attempt = safety.begin_restart().expect("restart");
         assert!(
-            !safety
-                .prepare_with(
+            attempt
+                .prepare(
                     |_| panic!("active send"),
-                    || async { Some(vec![]) },
-                    Duration::ZERO
+                    &hotkey_engine::Engine::new(Default::default()),
+                    |_| std::future::ready(Some(vec![]))
                 )
                 .await
+                .is_none()
         );
-        drop(attempt);
         assert!(safety.begin_send().is_some());
     }
 

@@ -10,9 +10,11 @@ use std::{
     time::{Duration, SystemTime},
 };
 
+use crate::update_restart::{RestartAttempt, RestartSafety, UpdateRestartRequested};
 use session::InstallError;
 use tauri::Manager;
 use tauri_plugin_updater::{Update, UpdaterExt};
+use tauri_specta::Event;
 use tokio::sync::{mpsc, watch};
 
 const MAX_DOWNLOAD: usize = 256 * 1024 * 1024;
@@ -210,13 +212,12 @@ async fn run_worker(
                     let _ = reply.send(result);
                 }
                 Action::Restart => {
-                    let safety = app.state::<crate::update_restart::RestartSafety>();
-                    let mail = app.state::<Arc<hotkey_mail::MailRuntime>>();
+                    let safety = app.state::<RestartSafety>();
                     session
                         .restart(
                             &safety,
                             SystemTime::now,
-                            safety.prepare(&app, &mail),
+                            |attempt| prepare_restart(&app, attempt),
                             install_update,
                             || app.request_restart(),
                         )
@@ -242,6 +243,24 @@ async fn run_worker(
             break;
         }
     }
+}
+
+async fn prepare_restart<'a>(
+    app: &tauri::AppHandle,
+    attempt: RestartAttempt<'a>,
+) -> Option<RestartAttempt<'a>> {
+    let mail = app.state::<Arc<hotkey_mail::MailRuntime>>();
+    let engine = mail.engine();
+    attempt
+        .prepare(
+            |attempt| (UpdateRestartRequested { attempt }).emit(app).is_ok(),
+            engine,
+            |account| async move {
+                let entries = engine.outgoing(account).await.ok()?;
+                Some(entries.into_iter().map(|entry| entry.state).collect())
+            },
+        )
+        .await
 }
 
 async fn install_update(update: Update, bytes: Vec<u8>) -> Result<(), InstallError> {
