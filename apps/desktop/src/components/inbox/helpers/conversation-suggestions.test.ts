@@ -3,6 +3,7 @@ import { type QueryKey, QueryObserver, type QueryObserverOptions } from "@tansta
 import { type ListEntry, threadKey } from "../../../lib/conversations";
 import { type ListSelection, selectedKeys, unselected } from "../../../lib/list-selection";
 import type { RecordedChange } from "../../../lib/organize-undo";
+import { createSuggestionStore } from "../../../lib/shortcuts/suggestions";
 import type {
   AttachmentSummary,
   IntentSummary,
@@ -210,13 +211,16 @@ async function offer(targets: readonly ListEntry[], { canRemind = true } = {}) {
   await read(queries.analysis);
   const shown = screenOn(targets);
   const latest = { screen: shown.screen, now };
-  const offered = describeConversationSuggestions({
-    targets,
-    facts,
-    canRemind,
-    now: () => latest.now,
-    screen: () => latest.screen,
-  });
+  /** Describes the facts read, as each render does. */
+  const describeOffer = () =>
+    describeConversationSuggestions({
+      targets,
+      facts,
+      canRemind,
+      now: () => latest.now,
+      screen: () => latest.screen,
+    });
+  const offered = describeOffer();
   function choose(title: string): Promise<string> {
     const suggestion = offered.suggestions.find((item) => item.title.startsWith(title));
     if (!suggestion) {
@@ -229,6 +233,7 @@ async function offer(targets: readonly ListEntry[], { canRemind = true } = {}) {
     ...offered,
     titles: offered.suggestions.map((item) => item.title),
     choose,
+    describeOffer,
     latest,
     ...shown,
   };
@@ -445,6 +450,71 @@ describe("choosing a suggestion", () => {
     expect(await choose("Unsubscribe")).toBe("The sender did not accept the request.");
     expect(asked.sends).toEqual([]);
   });
+});
+
+describe("a suggestion belongs to its conversation", () => {
+  // The first two share a thread id, which is only unique within an account.
+  const conversations = [entryOf(1, 7), entryOf(2, 7), entryOf(1, 8)];
+
+  test("no two conversations share an identity, whatever they offer", async () => {
+    const offers = await Promise.all(conversations.map((entry) => offer([entry])));
+
+    expect(offers[1]?.titles).toEqual(offers[0]?.titles ?? []);
+    const ids = offers.flatMap(({ suggestions }) => suggestions.map(({ id }) => id));
+    expect(ids).toHaveLength(36);
+    expect(new Set(ids).size).toBe(36);
+  });
+
+  test("Unsubscribe never acts on the conversation that took its place", async () => {
+    const store = createSuggestionStore();
+    const [shown, next] = [await offer([a]), await offer([b])];
+    engine.unsubscribe = () => ({ kind: "unsubscribed" });
+    const unsubscribeId = () => {
+      const row = store.snapshot().find(({ title }) => title === "Unsubscribe");
+      if (!row) {
+        throw new Error("Unsubscribe is not offered");
+      }
+      return row.id;
+    };
+    store.register(shown.suggestions);
+    const shownId = unsubscribeId();
+    requests = [];
+
+    await store.run(shownId);
+    expect(requests).toEqual([
+      { command: "unsubscribe", args: { request: { accountId: 1, threadId: 1 } } },
+    ]);
+
+    store.register(next.suggestions);
+    requests = [];
+    expect(store.run(shownId)).toBeUndefined();
+    expect(requests).toEqual([]);
+
+    await store.run(unsubscribeId());
+    expect(requests).toEqual([
+      { command: "unsubscribe", args: { request: { accountId: 2, threadId: 7 } } },
+    ]);
+  });
+});
+
+test("the open palette hears only of a render that changes what is offered", async () => {
+  const store = createSuggestionStore();
+  const { describeOffer, latest } = await offer([a]);
+  const register = () => {
+    const { suggestions, actionBoosts, reading } = describeOffer();
+    store.register(suggestions, actionBoosts, reading);
+  };
+  register();
+  const heard: number[] = [];
+  store.subscribe(() => heard.push(store.snapshot().length));
+
+  latest.now = new Date(2026, 10, 28, 23, 59);
+  register();
+  expect(heard).toEqual([]);
+
+  latest.now = new Date(2026, 11, 3, 9);
+  register();
+  expect(heard).toEqual([11]);
 });
 
 describe("answering an invitation", () => {

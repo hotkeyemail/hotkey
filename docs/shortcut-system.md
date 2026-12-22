@@ -366,6 +366,9 @@ store that only the open palette subscribes to, so replacing them on every scree
 changes nothing unless a title, excerpt, confidence or keyword changed, and a screen that
 unmounts empties the list.
 
+Each conversation suggestion is identified by its account and conversation, so a row left from one
+conversation never runs for another. A new list takes the old one's place without an empty list in between.
+
 A conversation whose newest message carries a calendar invitation adds "Add to calendar" with the event's summary and
 date. Choosing it opens the invitation's `.ics` attachment with the system's default calendar application, so the
 application, not Hotkey, reads time zones and recurrence. An exact time shows in the viewer's zone; a written or

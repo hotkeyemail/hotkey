@@ -203,7 +203,15 @@ export function describeConversationSuggestions({
       },
     });
   }
-  return { suggestions, actionBoosts, reading: facts.intent?.pending === true };
+  return {
+    // The palette chooses by id, so a row left from another conversation must match nothing.
+    suggestions: suggestions.map((suggestion) => ({
+      ...suggestion,
+      id: `${conversation.key}:${suggestion.id}`,
+    })),
+    actionBoosts,
+    reading: facts.intent?.pending === true,
+  };
 }
 
 /** What a request tells the person, or why it failed. */
