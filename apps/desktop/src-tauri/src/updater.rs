@@ -10,6 +10,7 @@ use std::{
     time::{Duration, SystemTime},
 };
 
+use session::InstallError;
 use tauri::Manager;
 use tauri_plugin_updater::{Update, UpdaterExt};
 use tokio::sync::{mpsc, watch};
@@ -239,21 +240,21 @@ async fn run_worker(
     }
 }
 
-async fn install_update(update: Update, bytes: Vec<u8>) -> Result<(), UpdateSnapshot> {
+async fn install_update(update: Update, bytes: Vec<u8>) -> Result<(), InstallError> {
     tauri::async_runtime::spawn_blocking(move || update.install(bytes))
         .await
-        .map_err(|_| UpdateSnapshot::Failed)?
-        .map_err(|error| install_recovery_snapshot(&error).unwrap_or(UpdateSnapshot::Failed))
+        .map_err(|_| InstallError::Failed)?
+        .map_err(|error| install_error(&error))
 }
 
-fn install_recovery_snapshot(error: &tauri_plugin_updater::Error) -> Option<UpdateSnapshot> {
+fn install_error(error: &tauri_plugin_updater::Error) -> InstallError {
     match error {
         tauri_plugin_updater::Error::PreviousAppNotRestored(path) => {
-            Some(UpdateSnapshot::InstallRecoveryRequired {
+            InstallError::RecoveryRequired {
                 previous_app: path.to_string_lossy().into_owned(),
-            })
+            }
         }
-        _ => None,
+        _ => InstallError::Failed,
     }
 }
 
@@ -365,14 +366,14 @@ mod tests {
     #[test]
     fn failed_restore_preserves_the_actionable_recovery_location() {
         let path = std::path::Path::new("/Applications/Hotkey (previous version).app");
-        assert!(
-            install_recovery_snapshot(&tauri_plugin_updater::Error::InsecureTransportProtocol)
-                .is_none()
-        );
+        assert!(matches!(
+            install_error(&tauri_plugin_updater::Error::InsecureTransportProtocol),
+            InstallError::Failed
+        ));
         let error = tauri_plugin_updater::Error::PreviousAppNotRestored(path.into());
-        let snapshot = install_recovery_snapshot(&error);
+        let failure = install_error(&error);
         assert!(
-            matches!(snapshot, Some(UpdateSnapshot::InstallRecoveryRequired { previous_app }) if previous_app == path.to_string_lossy())
+            matches!(failure, InstallError::RecoveryRequired { previous_app } if previous_app == path.to_string_lossy())
         );
     }
 

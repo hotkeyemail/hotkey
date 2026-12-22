@@ -38,6 +38,12 @@ pub(super) enum Request {
     Download,
 }
 
+#[derive(Debug)]
+pub(super) enum InstallError {
+    Failed,
+    RecoveryRequired { previous_app: String },
+}
+
 pub(super) struct Session<S: Source> {
     source: S,
     schedule: Schedule,
@@ -88,7 +94,7 @@ impl<S: Source> Session<S> {
         install: impl FnOnce(S::Offer, Vec<u8>) -> F,
         request_restart: impl FnOnce(),
     ) where
-        F: Future<Output = Result<(), UpdateSnapshot>>,
+        F: Future<Output = Result<(), InstallError>>,
     {
         if self.disabled || !self.ready() {
             return;
@@ -110,11 +116,12 @@ impl<S: Source> Session<S> {
                 attempt.commit();
                 request_restart();
             }
-            Err(recovery @ UpdateSnapshot::InstallRecoveryRequired { .. }) => {
+            Err(InstallError::RecoveryRequired { previous_app }) => {
                 self.disabled = true;
-                self.state.send_replace(recovery);
+                self.state
+                    .send_replace(UpdateSnapshot::InstallRecoveryRequired { previous_app });
             }
-            Err(_) => self.completed(SystemTime::now(), false),
+            Err(InstallError::Failed) => self.completed(SystemTime::now(), false),
         }
     }
 
@@ -340,7 +347,7 @@ mod tests {
             .restart(
                 &safety,
                 async { true },
-                |_, _| async { Err(UpdateSnapshot::Failed) },
+                |_, _| async { Err(InstallError::Failed) },
                 || panic!("restart"),
             )
             .await;
@@ -365,7 +372,7 @@ mod tests {
                 &safety,
                 async { true },
                 |_, _| async {
-                    Err(UpdateSnapshot::InstallRecoveryRequired {
+                    Err(InstallError::RecoveryRequired {
                         previous_app: "/previous.app".into(),
                     })
                 },
