@@ -336,7 +336,10 @@ are left out of the palette because the one read row covers both. Archive is tit
 done"; when an alias is what matched, it shows beside the title.
 
 Suggestions are rows built from facts the engine found in the selected conversation (see
-[message signals](engine/README.md#message-signals)). A screen registers them like
+[message signals](engine/README.md#message-signals)). The Inbox offers them only when exactly one
+conversation is chosen: the cursor's, or the only listed one of a persistent selection. While
+several are selected, or none is left, there are no suggestions, model boosts or reading indicator,
+and no facts are read. A screen registers them like
 actions, and they rank with the actions: base weight 60 plus their confidence when the query
 is empty, fuzzy title and keyword match plus confidence when typed. A detected verification
 code therefore leads the empty palette as one line, a key icon and "Copy OTP code" with the digits, with the excerpt it
@@ -347,7 +350,7 @@ notice. A suggestion never acts until chosen. "Unsubscribe" is a suggestion for 
 that method at once with no confirmation: a one-click request to the sender, a removal email queued with
 the usual undo window and its send toast, or the sender's page opened in the browser. The result shows
 as a notice. Hotkey states what happened and no more: a sender that accepts the request is reported as accepting it, not as having removed the address,
-and a refusal or failure says so. It is hidden while several conversations are selected.
+and a refusal or failure says so.
 "Join meeting" is one, with a camera icon and the provider
 and host beside it; it opens the link in the browser through the same command as links in a message.
 A detected date becomes "Remind me on <day>", at most two, soonest first, only while Remind me
@@ -356,7 +359,7 @@ in the past, or one without a year that falls more than 180 days after the messa
 The attachments of the selected conversation's newest message are suggestions too: "Open <file>" for each
 file and "Download <file>" while its bytes are not on the device, with its size and state as the excerpt.
 Embedded images are left out and at most four files are listed. They have confidence 10, so they stay
-below the actions until the person types, and they are hidden while several conversations are selected.
+below the actions until the person types.
 Open and Download run the same commands as the reader's attachment list.
 The registered suggestions live in a small
 store that only the open palette subscribes to, so replacing them on every screen render
@@ -366,7 +369,7 @@ unmounts empties the list.
 A conversation whose newest message carries a calendar invitation adds "Add to calendar" with the event's summary and
 date. Choosing it opens the invitation's `.ics` attachment with the system's default calendar application, so the
 application, not Hotkey, reads time zones and recurrence. An exact time shows in the viewer's zone; a written or
-all-day time shows as written. The row is hidden while several conversations are selected.
+all-day time shows as written.
 
 When the account's own address is among those invited and the organizer can be answered, the palette also offers
 "Accept invitation", "Tentatively accept invitation" and "Decline invitation". Choosing one queues a calendar reply
