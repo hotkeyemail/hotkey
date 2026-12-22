@@ -1,6 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 import { commands, events } from "../tauri/generated/bindings";
-import { monitorRestart } from "./restart";
+import { acknowledgeDrafts, monitorRestart } from "./restart";
 
 /** React caches the single Rust snapshot; polling cannot initiate an update request. */
 export const updateQuery = queryOptions({
@@ -42,13 +42,7 @@ export function observeUpdateRestart(save: () => Promise<boolean>): () => void {
     document.body.append(modal);
     modal.showModal();
     stopMonitoring = monitorRestart(() => commands.updateSnapshot(), close);
-    let saved = false;
-    try {
-      saved = await save();
-    } catch {
-      saved = false;
-    }
-    await commands.finishUpdatePrepare(event.payload.attempt, saved).catch(() => undefined);
+    await acknowledgeDrafts(event.payload.attempt, save, commands.finishUpdatePrepare);
   });
   return () => {
     active = false;

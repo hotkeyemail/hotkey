@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { monitorRestart } from "./restart";
+import { acknowledgeDrafts, monitorRestart } from "./restart";
 
 test("IPC failure keeps editing blocked; Rust rollback releases it even if saving is stalled", async () => {
   let poll = async (): Promise<void> => {};
@@ -73,4 +73,25 @@ test("restart polling waits for the current snapshot before reading again", asyn
   await poll();
   expect(reads).toBe(2);
   stop();
+});
+
+test("only a successful save acknowledges the requested attempt", async () => {
+  const replies: [number, boolean][] = [];
+  const reply = async (attempt: number, saved: boolean): Promise<void> => {
+    replies.push([attempt, saved]);
+  };
+  await acknowledgeDrafts(7, async () => false, reply);
+  await acknowledgeDrafts(
+    8,
+    async () => {
+      throw new Error("storage unavailable");
+    },
+    reply,
+  );
+  await acknowledgeDrafts(9, async () => true, reply);
+  expect(replies).toEqual([
+    [7, false],
+    [8, false],
+    [9, true],
+  ]);
 });
