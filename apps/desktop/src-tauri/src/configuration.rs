@@ -1,7 +1,9 @@
 use hotkey_dotfiles::preferences::{Preferences, PreferencesStore};
 use hotkey_engine::{Engine, Error, Intelligence, SyncSettings};
+use std::sync::Arc;
 
-use crate::intelligence;
+use crate::intelligence::{self, ModelCheckResult};
+use crate::preference_storage::PreferencesError;
 
 /// The engine's synchronization settings with these preferences applied. Settings the
 /// person cannot change keep the engine's values.
@@ -31,6 +33,57 @@ impl Configuration<'_> {
     /// Installs the selected model or clears it, propagating cache cleanup failures.
     pub async fn apply_model(&self, engine: &impl Target) -> Result<(), Error> {
         engine.install(self.model().intelligence).await
+    }
+
+    pub(crate) async fn check_model<F: Future<Output = hotkey_engine::ModelCheck>>(
+        store: &Arc<PreferencesStore>,
+        engine: &impl Target,
+        check: impl FnOnce(Intelligence) -> F,
+    ) -> Result<ModelCheckResult, PreferencesError> {
+        static CHECKS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+        let _check = CHECKS.lock().await;
+        let selection = intelligence::select(&store.current());
+        let (Some(model), true, Some(key)) = (
+            selection.intelligence,
+            selection.needs_check,
+            selection.fingerprint,
+        ) else {
+            return Ok(ModelCheckResult {
+                passed: 0,
+                total: 0,
+                accepted: false,
+            });
+        };
+        let result = check(model).await;
+        let preferences = Arc::clone(store);
+        let write = tauri::async_runtime::spawn_blocking(move || {
+            preferences
+                .set_ai_verified_model_if(result.accepted().then(|| key.clone()), |current| {
+                    intelligence::local_key(current).as_ref() == Some(&key)
+                })
+        })
+        .await
+        .map_err(|_| PreferencesError::CommitUncertain)
+        .and_then(|saved| saved.map_err(PreferencesError::from));
+        let current = match write {
+            Ok(current) => current,
+            Err(error) => {
+                engine
+                    .install(intelligence::gated(&store.current(), None).intelligence)
+                    .await
+                    .map_err(|_| PreferencesError::Unavailable)?;
+                return Err(error);
+            }
+        };
+        Configuration(store)
+            .apply_model(engine)
+            .await
+            .map_err(|_| PreferencesError::Unavailable)?;
+        Ok(ModelCheckResult {
+            passed: result.passed,
+            total: result.total,
+            accepted: current && result.accepted(),
+        })
     }
 
     /// Updates running workers before applying the model.

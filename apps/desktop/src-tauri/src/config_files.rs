@@ -196,7 +196,7 @@ mod tests {
 mod workflows {
     use super::*;
 
-    use crate::intelligence::{self, AiStatus};
+    use crate::intelligence::AiStatus;
     use hotkey_dotfiles::preferences::{AiBackend, Preferences};
     use hotkey_engine::{Error, Intelligence, SyncSettings};
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -312,13 +312,16 @@ mod workflows {
         Ok(())
     }
 
-    #[tokio::test]
-    async fn startup_restores_only_the_verified_local_model()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let mail = crate::test_mail::engine_with_mail(&[]).await?;
-        let path = mail.directory.join("config.toml");
-        let state = mail.directory.join("state.json");
-        let store = PreferencesStore::open(path.clone(), state.clone());
+    async fn passing(_: Intelligence) -> hotkey_engine::ModelCheck {
+        hotkey_engine::ModelCheck {
+            passed: 9,
+            total: 10,
+            safe: true,
+        }
+    }
+
+    fn local_store(path: &std::path::Path, state: &std::path::Path) -> Arc<PreferencesStore> {
+        let store = Arc::new(PreferencesStore::open(path.into(), state.into()));
         let baseline = store.current();
         let saved = Preferences {
             poll_interval_seconds: 300,
@@ -331,12 +334,195 @@ mod workflows {
         store
             .replace(saved, &baseline)
             .expect("save startup preferences");
+        store
+    }
+
+    #[tokio::test]
+    async fn checks_serialize_and_a_rejection_revokes_the_previous_pass()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mail = crate::test_mail::engine_with_mail(&[]).await?;
+        let path = mail.directory.join("config.toml");
+        let state = mail.directory.join("state.json");
+        let store = local_store(&path, &state);
+        let runtime = Runtime::default();
+        let entered = std::cell::Cell::new(false);
+        let mut second = std::pin::pin!(Configuration::check_model(&store, &runtime, |_| async {
+            entered.set(true);
+            hotkey_engine::ModelCheck {
+                passed: 8,
+                total: 10,
+                safe: false,
+            }
+        }));
+        let first = Configuration::check_model(&store, &runtime, |model| async {
+            let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+            assert!(second.as_mut().poll(&mut context).is_pending());
+            assert!(!entered.get());
+            passing(model).await
+        })
+        .await
+        .expect("first check");
+        assert!(first.accepted);
+        let rejected = second.await.expect("second check");
+        assert_eq!(
+            (rejected.passed, rejected.total, rejected.accepted),
+            (8, 10, false)
+        );
+        assert_eq!(
+            *runtime.models.lock().expect("model history"),
+            [true, false]
+        );
+        let reopened = PreferencesStore::open(path, state);
+        assert_eq!(
+            Configuration(&reopened).model().status,
+            AiStatus::NotChecked
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn stale_checks_preserve_the_new_selections_availability()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mail = crate::test_mail::engine_with_mail(&[]).await?;
+        let path = mail.directory.join("config.toml");
+        let state = mail.directory.join("state.json");
+        let store = local_store(&path, &state);
+        let runtime = Runtime::default();
+        Configuration::check_model(&store, &runtime, passing)
+            .await
+            .expect("verify original");
+        let original = store.current();
+        let other_model = Preferences {
+            ai_model: "another".into(),
+            ..original.clone()
+        };
+        let other_endpoint = Preferences {
+            ai_endpoint: "http://localhost:9000".into(),
+            ..other_model.clone()
+        };
+        for (next, status) in [
+            (other_model, AiStatus::NotChecked),
+            (other_endpoint, AiStatus::NotChecked),
+            (original, AiStatus::Ready),
+        ] {
+            let stale = Configuration::check_model(&store, &runtime, |model| async {
+                preference_storage::save(next, store.current(), &store, &runtime)
+                    .await
+                    .expect("switch selection");
+                passing(model).await
+            })
+            .await
+            .expect("stale check");
+            assert_eq!((stale.passed, stale.total, stale.accepted), (9, 10, false));
+            let reopened = PreferencesStore::open(path.clone(), state.clone());
+            assert_eq!(Configuration(&reopened).model().status, status);
+            assert_eq!(
+                runtime.models.lock().expect("model history").last(),
+                Some(&(status == AiStatus::Ready))
+            );
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn invalid_selections_never_reach_the_checker() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let mail = crate::test_mail::engine_with_mail(&[]).await?;
+        let store = local_store(
+            &mail.directory.join("config.toml"),
+            &mail.directory.join("state.json"),
+        );
+        let runtime = Runtime::default();
+        for (endpoint, model) in [
+            ("http://example.com", "local"),
+            ("http://localhost:9000", ""),
+        ] {
+            let baseline = store.current();
+            let invalid = Preferences {
+                ai_endpoint: endpoint.into(),
+                ai_model: model.into(),
+                ..baseline.clone()
+            };
+            preference_storage::save(invalid, baseline, &store, &runtime)
+                .await
+                .expect("save selection");
+            let result = Configuration::check_model(&store, &runtime, |_| async {
+                panic!("invalid selection")
+            })
+            .await
+            .expect("skip check");
+            assert_eq!(
+                (result.passed, result.total, result.accepted),
+                (0, 0, false)
+            );
+            assert_eq!(
+                Configuration(&store).model().status,
+                AiStatus::EndpointInvalid
+            );
+        }
+        assert_eq!(
+            *runtime.models.lock().expect("model history"),
+            [false, false]
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn failed_verification_write_keeps_the_model_disabled()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mail = crate::test_mail::engine_with_mail(&[]).await?;
+        let path = mail.directory.join("config.toml");
+        let state = mail.directory.join("state.json");
+        let store = local_store(&path, &state);
+        std::fs::create_dir(&state)?;
+        let runtime = Runtime::default();
+        let error = Configuration::check_model(&store, &runtime, passing)
+            .await
+            .expect_err("state path is a directory");
+        assert_eq!(error, preference_storage::PreferencesError::Unavailable);
+        assert_eq!(*runtime.models.lock().expect("model history"), [false]);
+        assert_eq!(Configuration(&store).model().status, AiStatus::NotChecked);
+
+        std::fs::remove_dir(&state)?;
+        Configuration::check_model(&store, &runtime, passing)
+            .await
+            .expect("verify");
+        std::fs::remove_file(&state)?;
+        std::fs::create_dir(&state)?;
+        let error = Configuration::check_model(&store, &runtime, |_| async {
+            hotkey_engine::ModelCheck {
+                passed: 8,
+                total: 10,
+                safe: false,
+            }
+        })
+        .await
+        .expect_err("revocation cannot be written");
+        assert_eq!(error, preference_storage::PreferencesError::Unavailable);
+        assert_eq!(
+            *runtime.models.lock().expect("model history"),
+            [false, true, false]
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn startup_restores_only_the_verified_local_model()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mail = crate::test_mail::engine_with_mail(&[]).await?;
+        let path = mail.directory.join("config.toml");
+        let state = mail.directory.join("state.json");
+        let store = local_store(&path, &state);
         let unchecked = Configuration(&store).model();
         assert_eq!(unchecked.status, AiStatus::NotChecked);
         assert!(unchecked.intelligence.is_none());
-        store
-            .set_ai_verified_model(intelligence::select(&store.current()).fingerprint)
-            .expect("record a passing check for the saved model");
+        let result = Configuration::check_model(&store, &Runtime::default(), passing)
+            .await
+            .expect("check");
+        assert_eq!(
+            (result.passed, result.total, result.accepted),
+            (9, 10, true)
+        );
 
         let reopened = Arc::new(PreferencesStore::open(path, state));
         let startup = Configuration(&reopened);
