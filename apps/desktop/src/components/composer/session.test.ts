@@ -49,15 +49,16 @@ test("saves edits made while opening a stored draft", async () => {
 });
 
 test("late preparation leaves a newer message open", async () => {
-  const { session, visits } = setup({
+  const { session, visits, state } = setup({
     getDraft: async () => {
       await session.startMessage({ subject: "newer" });
       return EMPTY_DRAFT;
     },
   });
   await session.startNewMessage();
-  await session.openDraft(2, "late");
+  expect(await session.openDraft(2, "late")).toBeNull();
   expect(visits).toEqual([1, 1]);
+  expect(state().composer?.draft.subject).toBe("newer");
 });
 
 async function fail(): Promise<never> {
@@ -135,7 +136,7 @@ test("an image read starting during save blocks flush, switching and close", asy
 });
 
 test("a flush cannot acknowledge a message closed during save", async () => {
-  const { session } = setup({
+  const { session, state } = setup({
     save: async () => {
       session.closeWithoutSaving();
       return "saved";
@@ -144,6 +145,70 @@ test("a flush cannot acknowledge a message closed during save", async () => {
   await session.startNewMessage();
   session.edit({ subject: "pending" });
   expect(await session.flush()).toBe(false);
+  expect(state().composer).toBeNull();
+});
+
+test("quitting saves the pending text and may go on", async () => {
+  const bodies: string[] = [];
+  const { session, state } = setup({
+    save: async (_, draft) => {
+      bodies.push(draft.body);
+      return "stored";
+    },
+  });
+  expect(await session.flush()).toBe(true);
+  await session.startNewMessage();
+  session.edit({ body: "pending" });
+  expect(await session.flush()).toBe(true);
+  expect(bodies).toEqual(["pending"]);
+  expect(state().composer).toMatchObject({ draftId: "stored", status: "stored" });
+});
+
+test("quitting waits when another message replaces the one being saved", async () => {
+  const saving = Promise.withResolvers<string>();
+  const { session, state } = setup({ save: () => saving.promise });
+  await session.startNewMessage();
+  session.edit({ subject: "original" });
+  const flushed = session.flush();
+  session.closeWithoutSaving();
+  const replaced = session.startMessage({ subject: "replacement" });
+  saving.resolve("stored");
+  expect(await flushed).toBe(false);
+  expect(await replaced).toBeNull();
+  expect(state().composer?.draft.subject).toBe("replacement");
+});
+
+test.each([
+  ["succeeds", async () => "stored"],
+  ["fails", fail],
+])("a delayed save that %s late leaves the replacement alone", async (_outcome, answer) => {
+  const started = Promise.withResolvers<void>();
+  const saving = Promise.withResolvers<void>();
+  const delayed: (() => void)[] = [];
+  const { session, state } = setup({
+    save: () => {
+      started.resolve();
+      return saving.promise.then(answer);
+    },
+    schedule: (save) => {
+      delayed.push(save);
+      return () => {};
+    },
+  });
+  await session.startNewMessage();
+  session.edit({ subject: "original" });
+  for (const save of delayed) {
+    save();
+  }
+  await started.promise;
+  session.closeWithoutSaving();
+  await session.startMessage({ subject: "replacement" });
+  const replacement = state();
+  saving.resolve();
+  await Bun.sleep(0);
+
+  expect(replacement.composer?.draft.subject).toBe("replacement");
+  expect(state()).toEqual(replacement);
 });
 
 test("the destination stores the text before the old copy is discarded", async () => {
