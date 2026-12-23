@@ -25,7 +25,6 @@ import { starColorOf, starColors } from "../../lib/folders";
 import { isSelecting, selectedKeys as selectedKeysOf, unselected } from "../../lib/list-selection";
 import { mailboxesQuery } from "../../lib/mailboxes";
 import { type NativeMenuItem, popUpMenu } from "../../lib/native-menu";
-import { hasPendingUndo, subscribePendingUndo } from "../../lib/organize-undo";
 import { chosen, neighbourhood, readerTarget } from "../../lib/reader-swap";
 import {
   clearReminder,
@@ -38,6 +37,7 @@ import { searchScope } from "../../lib/search";
 import { sendHandoff } from "../../lib/send-handoff";
 import type { CommandId } from "../../lib/shortcuts";
 import type { Mailbox_Serialize, ReplyMode } from "../../lib/tauri/generated/bindings";
+import { undoOffer } from "../../lib/undo-offer";
 import { isMergedList, listTitle, moveSource } from "../../lib/viewed-list";
 import { useAccounts } from "../accounts/hooks/use-accounts";
 import { useComposerControls } from "../composer/hooks/use-composer-controls";
@@ -65,13 +65,12 @@ import {
   type RowAction,
   remindAction,
   runConversationAction,
+  UNDO_RUNNING,
 } from "./helpers/conversation-actions";
 import { type InboxSelection, selectOnly } from "./helpers/landing";
-import { undoChange } from "./helpers/undo-change";
 import { useAttachmentActions } from "./hooks/use-attachment-actions";
 import { useConversationList } from "./hooks/use-conversation-list";
 import { useConversationSuggestions } from "./hooks/use-conversation-suggestions";
-import { useLastChange } from "./hooks/use-last-change";
 import { useMarkReadOnOpen } from "./hooks/use-mark-read-on-open";
 import { useOrganizeMessage } from "./hooks/use-organize-message";
 import { useOrganizeThread } from "./hooks/use-organize-thread";
@@ -347,7 +346,7 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
     selected,
     Boolean(account?.canOrganize) && !unreadOnly && !selecting && !replying,
   );
-  const { lastChange, setLastChange } = useLastChange();
+  const hasUndoOffer = useSyncExternalStore(undoOffer.subscribe, undoOffer.hasOffer);
   let readerEmptyMessage = "Choose a conversation from the list to read it.";
   if (entries.length === 0) {
     readerEmptyMessage =
@@ -355,7 +354,11 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
         ? "Mail is still downloading. Messages appear here as they arrive."
         : `There are no messages to read in ${title}.`;
   }
-  const undoRunning = useSyncExternalStore(subscribePendingUndo, hasPendingUndo);
+  const undoRunning = useSyncExternalStore(undoOffer.subscribe, undoOffer.isUndoRunning);
+  let undoUnavailable = hasUndoOffer ? undefined : "There is no change to undo.";
+  if (undoRunning) {
+    undoUnavailable = UNDO_RUNNING;
+  }
   // Counted across screens: changing the list remounts this one while a change is still saving.
   const saving = useIsMutating({ mutationKey: chosenChangeKey }) > 0;
   const facts: ActionFacts = {
@@ -384,13 +387,13 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
     moveSource: moveSource(list, mailboxes),
   };
   const ports: InboxPorts = {
-    undoRunning: hasPendingUndo,
+    undoRunning: undoOffer.isUndoRunning,
     organizeThread: organizeThread.mutateAsync,
     organizeThreads: organizeThreads.mutateAsync,
     setReminder: ({ accountId, threadId }, at) => setReminder(queryClient, accountId, threadId, at),
     clearReminder: ({ accountId, threadId }) => clearReminder(queryClient, accountId, threadId),
     report: setActionError,
-    record: setLastChange,
+    record: undoOffer.offer,
     keepUnread,
     releaseOpened: (key) =>
       setOpenedEntry((opened) => (key === undefined || opened?.key === key ? null : opened)),
@@ -419,18 +422,25 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
   }
 
   async function undoLastChange(): Promise<void> {
-    if (!lastChange) {
+    const undoing = undoOffer.undo({
+      organizeMessage: organizeMutation.mutateAsync,
+      restoreReminder: (request) => restoreReminder(queryClient, request),
+    });
+    if (undoing === undefined) {
       return;
     }
-    await undoChange(
-      {
-        ...ports,
-        organizeMessage: organizeMutation.mutateAsync,
-        restoreReminder: (request) => restoreReminder(queryClient, request),
-        record: setLastChange,
-      },
-      lastChange,
-    );
+    setActionError("");
+    const result = await undoing;
+    switch (result.kind) {
+      case "undone":
+        setSelection((current) => selectOnly(result.threadKey, current.view));
+        return;
+      case "refused":
+      case "replaced":
+        if (result.problem !== undefined) {
+          setActionError(result.problem);
+        }
+    }
   }
 
   function moveToFolder(folder: Pick<Mailbox_Serialize, "id" | "name">): Promise<boolean> {
@@ -467,7 +477,7 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
   function openRowMenu(entry: ListEntry, anchor?: HTMLElement) {
     const menu = describeRowMenu(entry, () => ({
       ...latestFacts.current,
-      undoRunning: hasPendingUndo(),
+      undoRunning: undoOffer.isUndoRunning(),
     }));
 
     function item(name: RowAction) {
@@ -602,8 +612,10 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
     [
       "undo",
       {
-        run: () => void undoLastChange(),
-        unavailable: lastChange ? undefined : "There is no change to undo.",
+        run: () => {
+          undoLastChange().catch((error: unknown) => setActionError(describeError(error)));
+        },
+        unavailable: undoUnavailable,
       },
     ] as const,
   ]);

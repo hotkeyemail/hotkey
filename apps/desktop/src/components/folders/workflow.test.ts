@@ -1,9 +1,9 @@
 import { beforeEach, expect, mock, test } from "bun:test";
 import type { ListEntry } from "../../lib/conversations";
 import type { FolderChoice } from "../../lib/folder-actions";
-import type { RecordedChange } from "../../lib/organize-undo";
 import type { Overlay } from "../../lib/overlays";
 import type { Account, AccountStatus, OrganizeRequest } from "../../lib/tauri/generated/bindings";
+import type { RecordedChange } from "../../lib/undo-offer";
 import type { InboxPorts } from "../inbox/helpers/conversation-actions";
 import type { FolderCommand, FolderDestination, FolderPage, FoldersView } from "./workflow";
 

@@ -8,7 +8,6 @@ import {
   keysKeptUnread,
   landingAfterRemoval,
 } from "../../../lib/list-selection";
-import { organizeIcon, type RecordedChange } from "../../../lib/organize-undo";
 import type { ReminderUndo } from "../../../lib/reminders";
 import type {
   Account_Serialize,
@@ -18,6 +17,7 @@ import type {
   OrganizeThreadOutcome,
   ThreadRequest,
 } from "../../../lib/tauri/generated/bindings";
+import { organizeIcon, type RecordedChange } from "../../../lib/undo-offer";
 import { type InboxSelection, landIfCurrent } from "./landing";
 
 /** Something a person does to the conversations they chose. */
@@ -93,7 +93,8 @@ export type ActionDescriptions = Record<
   remind: Pick<DescribedAction, "unavailable">;
 };
 
-const UNDO_RUNNING = "Wait for the undo to finish.";
+/** Why nothing else can be done, including a second Undo, while an Undo runs. */
+export const UNDO_RUNNING = "Wait for the undo to finish.";
 
 /**
  * Describes every action on the chosen conversations. A toggle reverses a state only when every
