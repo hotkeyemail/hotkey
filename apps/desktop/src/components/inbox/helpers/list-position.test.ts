@@ -9,6 +9,7 @@ import {
   type PositionStep,
   readPosition,
   releaseOpened,
+  rememberAlert,
   startPosition,
   stepPosition,
 } from "./list-position";
@@ -50,6 +51,7 @@ function listingOf(...threadIds: number[]): InboxListing {
     inboxOf: 1,
     loaded: threadIds.map((id) => entryOf(id)),
     reminders: [],
+    alert: undefined,
     now: 1000,
   };
 }
@@ -58,9 +60,14 @@ function listingOf(...threadIds: number[]): InboxListing {
 function inboxListing(...threadIds: number[]) {
   let listed = listingOf(...threadIds);
   let position = startPosition(allMail);
+  let told: string[] = [];
   function read() {
     const answers = readPosition(position, listed);
     position = answers.position;
+    if (answers.alertOutcome) {
+      told = [...told, answers.alertOutcome];
+    }
+    rememberAlert(position);
     return answers;
   }
   read();
@@ -87,6 +94,16 @@ function inboxListing(...threadIds: number[]) {
     },
     release(key?: string) {
       position = releaseOpened(position, key);
+    },
+    /** What became of each alert that acted, in order. */
+    get alerts() {
+      read();
+      return told;
+    },
+    /** Opens another list and comes back to this one, which starts a new position. */
+    reopen() {
+      position = startPosition(allMail);
+      read();
     },
     /** The listed threads, in order. */
     get rows() {
@@ -270,10 +287,17 @@ describe("ending a selection", () => {
   });
 });
 
+let clicks = 0;
+/** A click on a notification about a thread. Every click is a request of its own. */
+const alertFor = (threadId: number, accountId = 1) => {
+  clicks += 1;
+  return { accountId, key: threadKey(accountId, threadId), requestId: `click ${clicks}` };
+};
+
 describe("nothing open", () => {
   function nothingOpen(...threadIds: number[]) {
     const inbox = inboxListing(...threadIds);
-    inbox.do({ kind: "openNothing" });
+    inbox.given({ alert: alertFor(99) });
     return inbox;
   }
 
@@ -343,7 +367,7 @@ describe("what to prepare next", () => {
     expect(inbox.read().needsOlder).toBe(false);
     inbox.do(move("next"));
     expect(inbox.read().needsOlder).toBe(true);
-    inbox.do({ kind: "openNothing" });
+    inbox.given({ alert: alertFor(99) });
     expect(inbox.read().needsOlder).toBe(false);
   });
 });
@@ -468,5 +492,92 @@ describe("an opened reminder", () => {
     expect(inbox.rows).toEqual([1]);
     expect(inbox.read().due).toEqual([]);
     expect(inbox.now.open).toBe(1);
+  });
+});
+
+describe("an alert", () => {
+  test("waits for the list to load, then opens its conversation", () => {
+    const inbox = inboxListing();
+    inbox.given({ loaded: undefined, alert: alertFor(2) });
+    expect(inbox.now.open).toBeUndefined();
+    expect(inbox.alerts).toEqual([]);
+    inbox.list(1, 2, 3);
+    expect(inbox.now).toEqual({ open: 2, targets: [2] });
+    expect(inbox.alerts).toEqual(["opened"]);
+  });
+
+  test("opens its conversation in the first answer that can, so no other shows before it", () => {
+    const listing = { ...listingOf(1, 2, 3), alert: alertFor(3) };
+    const first = readPosition(startPosition(allMail), listing);
+    expect(first.open?.key).toBe(keyOf(3));
+    expect(first.alertOutcome).toBe("opened");
+    // The same render reads again before the position is on screen.
+    const again = readPosition(first.position, listing);
+    expect(again.position).toBe(first.position);
+    expect(again.alertOutcome).toBeUndefined();
+  });
+
+  test("opens nothing when its conversation is not listed, even if it arrives later", () => {
+    const inbox = inboxListing(1, 2);
+    inbox.do(choose(2));
+    inbox.given({ alert: alertFor(7) });
+    expect(inbox.now).toEqual({ open: undefined, targets: [] });
+    expect(inbox.alerts).toEqual(["notListed"]);
+    inbox.list(7, 1, 2);
+    expect(inbox.now.open).toBeUndefined();
+    expect(inbox.alerts).toEqual(["notListed"]);
+  });
+
+  test("ends a selection", () => {
+    const inbox = inboxListing(1, 2, 3);
+    inbox.do({ kind: "selectAll" });
+    inbox.given({ alert: alertFor(2) });
+    expect(inbox.now).toEqual({ open: 2, targets: [2] });
+    expect(inbox.read().selecting).toBe(false);
+  });
+
+  test("acts once, so a later choice stays, even after another list was opened", () => {
+    const inbox = inboxListing(1, 2, 3);
+    inbox.given({ alert: alertFor(2) });
+    inbox.do(choose(3));
+    inbox.list(4, 1, 2, 3);
+    expect(inbox.now.open).toBe(3);
+    inbox.reopen();
+    expect(inbox.now.open).toBe(4);
+    expect(inbox.alerts).toEqual(["opened"]);
+  });
+
+  test("acts again for a second notification about the same conversation, but not a third time", () => {
+    const inbox = inboxListing(1, 2, 3);
+    const first = alertFor(2);
+    inbox.given({ alert: first });
+    inbox.do(choose(3));
+    inbox.given({ alert: alertFor(2) });
+    expect(inbox.now.open).toBe(2);
+    inbox.do(choose(3));
+    inbox.given({ alert: first });
+    expect(inbox.now.open).toBe(3);
+    expect(inbox.alerts).toEqual(["opened", "opened"]);
+  });
+
+  test("waits while the list left behind is still on screen", () => {
+    const inbox = inboxListing(1, 2);
+    inbox.do(choose(2));
+    inbox.given({ inboxOf: 7, alert: alertFor(3) });
+    inbox.given({ inboxOf: "everyAccount" });
+    inbox.given({ inboxOf: undefined });
+    inbox.given({ inboxOf: 1, view: { searchText: "ada", unreadOnly: false } });
+    inbox.given({ view: { searchText: undefined, unreadOnly: true } });
+    expect(inbox.now.open).toBe(2);
+    expect(inbox.alerts).toEqual([]);
+    inbox.show(allMail, 1, 2, 3);
+    expect(inbox.now.open).toBe(3);
+    expect(inbox.alerts).toEqual(["opened"]);
+  });
+
+  test("opens a conversation listed as a due reminder", () => {
+    const inbox = inboxListing(1, 2);
+    inbox.given({ reminders: [reminder(8, 900), reminder(9, 900)], alert: alertFor(9) });
+    expect(inbox.now.open).toBe(9);
   });
 });

@@ -55,10 +55,12 @@ import {
 } from "./helpers/conversation-actions";
 import {
   changeSelection,
+  type InboxAlert,
   type InboxListing,
   type PositionStep,
   readPosition,
   releaseOpened,
+  rememberAlert,
   startPosition,
   stepPosition,
 } from "./helpers/list-position";
@@ -110,7 +112,7 @@ export function InboxRoute() {
 }
 
 type InboxProps = {
-  alert: { key: string; requestId: string } | undefined;
+  alert: InboxAlert | undefined;
   /**
    * The account the view is anchored to: the one whose mailboxes name the view. A merged view
    * searches every account instead. Every conversation still acts on its own account.
@@ -132,8 +134,6 @@ const emptyListing: Listing = {
   older: null,
   newer: null,
 };
-
-const handledAlertRequests = new Set<string>();
 
 function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
   const { stored } = useUiPreferences();
@@ -179,12 +179,7 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
   const refreshError = inbox.isError && loadedListing ? describeError(inbox.error) : "";
   const loadError = inbox.isError && !loadedListing ? describeError(inbox.error) : "";
   const [position, setPosition] = useState(() => startPosition({ searchText, unreadOnly }));
-  const [handledAlert, setHandledAlert] = useState<string>();
-  useLayoutEffect(() => {
-    if (handledAlert !== undefined) {
-      handledAlertRequests.add(handledAlert);
-    }
-  }, [handledAlert]);
+  useLayoutEffect(() => rememberAlert(position), [position]);
   const searchRef = useRef<HTMLInputElement>(null);
   const searchFor = useCallback(
     (text: string) => {
@@ -214,6 +209,7 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
     inboxOf: inInbox ? (merged ? "everyAccount" : accountId) : undefined,
     loaded: loadedListing?.entries,
     reminders: inboxReminders,
+    alert,
     now: Date.now(),
   };
   const step = (taken: PositionStep) =>
@@ -222,6 +218,11 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
   const { rows: entries, due, open, targets, selecting, neighbours, needsOlder } = answers;
   if (answers.position !== position) {
     setPosition(answers.position);
+  }
+  if (answers.alertOutcome) {
+    setActionError(
+      answers.alertOutcome === "opened" ? "" : "That conversation is no longer in the Inbox list.",
+    );
   }
   const dueKeys = new Set(due.map((entry) => entry.key));
   const dueByKey = useMemo(
@@ -233,21 +234,6 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
       ? (entry: ListEntry) =>
           inReminders || dueKeys.has(entry.key) ? dueByKey.get(entry.key) : undefined
       : undefined;
-  if (
-    alert &&
-    alert.requestId !== handledAlert &&
-    !handledAlertRequests.has(alert.requestId) &&
-    loadedListing
-  ) {
-    const found = loadedListing.entries.some((entry) => entry.key === alert.key);
-    setHandledAlert(alert.requestId);
-    step(
-      found
-        ? { kind: "choose", key: alert.key, modifiers: { extend: false, toggle: false } }
-        : { kind: "openNothing" },
-    );
-    setActionError(found ? "" : "That conversation is no longer in the Inbox list.");
-  }
   const entryKeys = useMemo(() => entries.map((entry) => entry.key), [entries]);
   const targetKeys = new Set(targets.map((entry) => entry.key));
   const multiple = targets.length > 1;

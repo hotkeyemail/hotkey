@@ -282,7 +282,7 @@ test("an inbox alert becomes a one-time selection request in the history entry",
 
   expect(router.state.location.search).toMatchObject({ account: 2 });
   expect(router.state.location.search.thread).toBeUndefined();
-  expect(router.state.location.state.inboxAlert?.key).toBe("2:17");
+  expect(router.state.location.state.inboxAlert).toMatchObject({ accountId: 2, key: "2:17" });
   const first = router.state.location.state.inboxAlert?.requestId;
   await router.navigate({ to: "/", search: { account: 2, thread: 17 } });
   expect(router.state.location.state.inboxAlert?.requestId).not.toBe(first);

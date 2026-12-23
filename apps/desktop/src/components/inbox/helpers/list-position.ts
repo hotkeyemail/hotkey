@@ -21,7 +21,10 @@ export type InboxView = { searchText: string | undefined; unreadOnly: boolean };
 /** A conversation someone asked to be reminded of, and when, in milliseconds since 1970. */
 export type InboxReminder = { entry: ListEntry; dueAt: number };
 
-/** What there is to list. */
+/** A clicked notification about one conversation. Every click has its own `requestId`. */
+export type InboxAlert = { accountId: number; key: string; requestId: string };
+
+/** What there is to list, and the alert that led here, if any. */
 export type InboxListing = {
   view: InboxView;
   /** The account whose Inbox this is, or every account's. Any other list is no one's Inbox. */
@@ -30,6 +33,7 @@ export type InboxListing = {
   loaded: readonly ListEntry[] | undefined;
   /** Every reminder, whether due or not, soonest first. */
   reminders: readonly InboxReminder[];
+  alert: InboxAlert | undefined;
   /** The current time, in milliseconds since 1970. */
   now: number;
 };
@@ -55,11 +59,13 @@ export type InboxPosition = {
   lastOpen: LastOpen;
   /** The due reminder opened last. Opening it ends the reminder, so only this keeps it listed. */
   openedReminder: ListEntry | undefined;
+  /** The last alert this position acted on, by its `requestId`. */
+  usedAlert: string | undefined;
   neighbours: readonly ReaderTarget[];
 };
 
 /** Something that moves the list position. */
-export type PositionStep = ListStep | { kind: "endSelection" } | { kind: "openNothing" };
+export type PositionStep = ListStep | { kind: "endSelection" };
 
 /** The list position as one listing shows it. */
 export type PositionAnswers = {
@@ -75,6 +81,8 @@ export type PositionAnswers = {
   rows: readonly ListEntry[];
   /** The due reminders at the top of `rows`. */
   due: readonly ListEntry[];
+  /** Set only in the answers in which an alert acts: whether its conversation was listed. */
+  alertOutcome: "opened" | "notListed" | undefined;
   /** The conversation the reader shows. */
   open: ListEntry | undefined;
   /** The conversations an action would change. */
@@ -95,14 +103,16 @@ export function startPosition(view: InboxView): InboxPosition {
     selection: { key: null, arrival: chosen, list: unselected, view: viewKey(view) },
     lastOpen: { kind: "unread" },
     openedReminder: undefined,
+    usedAlert: undefined,
     neighbours: [],
   };
 }
 
 /** Answers for one listing. Reading the returned position with the same listing gives it back. */
 export function readPosition(previous: InboxPosition, listing: InboxListing): PositionAnswers {
-  const { selection, lastOpen, openedReminder } = inView(previous, listing.view);
   const due = dueReminders(listing);
+  const { position, alertOutcome } = afterAlert(inView(previous, listing.view), listing, due);
+  const { selection, lastOpen, openedReminder, usedAlert } = position;
   const rows = listedRows(listing, due, selection.key, openedReminder);
   const selecting = isSelecting(selection.list);
   const cursor = cursorIn(rows, selection, lastOpen);
@@ -125,10 +135,12 @@ export function readPosition(previous: InboxPosition, listing: InboxListing): Po
       selection,
       lastOpen: openedIn(rows, selection, lastOpen, open),
       openedReminder,
+      usedAlert,
       neighbours,
     }),
     rows,
     due,
+    alertOutcome,
     open,
     targets,
     selecting,
@@ -149,8 +161,7 @@ export function stepPosition(
   if (next === position.selection) {
     return position;
   }
-  const staysClosed =
-    step.kind === "openNothing" || (next.key === null && position.lastOpen.kind === "nothing");
+  const staysClosed = next.key === null && position.lastOpen.kind === "nothing";
   return readPosition(
     {
       ...position,
@@ -171,6 +182,16 @@ export function changeSelection(
   return selection === position.selection
     ? position
     : { ...position, selection, lastOpen: { kind: "unread" } };
+}
+
+/** The alerts used by every position so far: opening another list starts a new position. */
+const usedAlerts = new Set<string>();
+
+/** Keeps later positions from acting on this one's alert again. Call it once it is on screen. */
+export function rememberAlert({ usedAlert }: InboxPosition): void {
+  if (usedAlert !== undefined) {
+    usedAlerts.add(usedAlert);
+  }
 }
 
 /** Stops keeping an opened reminder listed: the named conversation, or any with no key. */
@@ -198,13 +219,46 @@ function inView(position: InboxPosition, view: InboxView): InboxPosition {
   };
 }
 
-/** Reminders belong to an Inbox that nothing narrows. */
-function showsReminders({ view, inboxOf }: InboxListing): boolean {
+/** Whether this is an Inbox that no search or filter narrows, as reminders and alerts need. */
+function isWholeInbox({ view, inboxOf }: InboxListing): boolean {
   return inboxOf !== undefined && view.searchText === undefined && !view.unreadOnly;
 }
 
+/**
+ * The position once a new alert has opened its conversation, or nothing. An alert can arrive
+ * while the list it left is still on screen, so it waits for its own account's Inbox.
+ */
+function afterAlert(
+  position: InboxPosition,
+  listing: InboxListing,
+  due: readonly ListEntry[],
+): Pick<PositionAnswers, "position" | "alertOutcome"> {
+  const { alert, loaded, inboxOf } = listing;
+  if (
+    !alert ||
+    !loaded ||
+    !isWholeInbox(listing) ||
+    alert.accountId !== inboxOf ||
+    alert.requestId === position.usedAlert ||
+    usedAlerts.has(alert.requestId)
+  ) {
+    return { position, alertOutcome: undefined };
+  }
+  const { selection, openedReminder } = position;
+  const found = find(listedRows(listing, due, selection.key, openedReminder), alert.key);
+  return {
+    position: {
+      ...position,
+      selection: selectOnly(found?.key ?? null, selection.view),
+      lastOpen: { kind: found ? "unread" : "nothing" },
+      usedAlert: alert.requestId,
+    },
+    alertOutcome: found ? "opened" : "notListed",
+  };
+}
+
 function dueReminders(listing: InboxListing): readonly ListEntry[] {
-  if (!showsReminders(listing)) {
+  if (!isWholeInbox(listing)) {
     return [];
   }
   const { inboxOf, reminders, now } = listing;
@@ -241,7 +295,7 @@ function listedRows(
   const kept =
     opened !== undefined &&
     opened.key === chosenKey &&
-    showsReminders(listing) &&
+    isWholeInbox(listing) &&
     !find(due, opened.key) &&
     !find(loaded, opened.key);
   const above = kept ? [...due, opened] : due;
@@ -299,6 +353,7 @@ function keep(previous: InboxPosition, next: InboxPosition): InboxPosition {
   return next.selection === previous.selection &&
     next.lastOpen === previous.lastOpen &&
     next.openedReminder === previous.openedReminder &&
+    next.usedAlert === previous.usedAlert &&
     next.neighbours === previous.neighbours
     ? previous
     : next;
@@ -318,9 +373,6 @@ function selectionAfter(
   open: ListEntry | undefined,
   step: PositionStep,
 ): InboxSelection {
-  if (step.kind === "openNothing") {
-    return selectOnly(null, selection.view);
-  }
   if (step.kind === "endSelection") {
     return selectOnly(open?.key ?? null, selection.view);
   }
