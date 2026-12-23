@@ -1,4 +1,5 @@
-import type { Change, OrganizeRequest } from "../tauri/generated/bindings";
+import { describeError } from "../error";
+import type { Change, OrganizeRequest, RestoreReminderRequest } from "../tauri/generated/bindings";
 import { appToasts, type ToastIconName } from "../toasts";
 
 /** A change to mail or a reminder, and what reverses it. */
@@ -15,6 +16,23 @@ export type RecordedChange = {
   /** The conversation to select again once the change is undone. */
   threadKey: string;
 };
+
+/** How Rust is asked to reverse a change. Each call rejects when Rust refuses it. */
+export type Reversals = {
+  /** Reverses one recorded message operation. */
+  organizeMessage: (request: OrganizeRequest) => Promise<unknown>;
+  /** Puts back a reminder's earlier time, or removes the reminder if it had none. */
+  restoreReminder: (request: RestoreReminderRequest) => Promise<unknown>;
+};
+
+/** How an Undo ended. A `problem` is ready to show: how much was refused, and why. */
+export type UndoResult =
+  /** All of it was reversed, and no newer change was made. */
+  | { kind: "undone"; threadKey: string }
+  /** Some or all of it was refused, which is offered again. */
+  | { kind: "refused"; problem: string }
+  /** A newer change was made meanwhile, so nothing is offered again whatever was refused. */
+  | { kind: "replaced"; problem: string | undefined };
 
 /** An Undo that started and has not finished. */
 export type RunningUndo = {
@@ -34,6 +52,11 @@ export type UndoOffer = {
   latest: () => RecordedChange | null;
   /** Starts undoing the latest change. Nothing if there is none, or its Undo already runs. */
   startUndo: () => RunningUndo | undefined;
+  /**
+   * Undoes the latest change, trying every reversal. Nothing if there is no change to undo, or
+   * while any Undo runs.
+   */
+  undo: (reversals: Reversals) => Promise<UndoResult> | undefined;
   isUndoRunning: () => boolean;
   /** Calls `listener` when the offer changes or an Undo starts or finishes. Returns the way to stop. */
   subscribe: (listener: () => void) => () => void;
@@ -49,6 +72,39 @@ const OFFER_LASTS = 8000;
 const CONFIRMATION_LASTS = 5000;
 const CONFIRMATION = "undo-confirmation";
 const relocatingIcons: ReadonlySet<ToastIconName> = new Set(["archive", "trash", "spam", "folder"]);
+
+/** What Rust refused to reverse, and why. */
+type Refusal = { change: RecordedChange; problem: string };
+
+async function reverse(
+  change: RecordedChange,
+  { organizeMessage, restoreReminder }: Reversals,
+): Promise<Refusal | null> {
+  if (change.reminder) {
+    try {
+      await restoreReminder(change.reminder);
+      return null;
+    } catch (error) {
+      return { change, problem: describeError(error) };
+    }
+  }
+  const refused: OrganizeRequest[] = [];
+  let firstError: unknown;
+  for (const request of change.undo) {
+    try {
+      await organizeMessage(request);
+    } catch (error) {
+      firstError ??= error;
+      refused.push(request);
+    }
+  }
+  return refused.length === 0
+    ? null
+    : {
+        change: { ...change, undo: refused },
+        problem: `${refused.length} of ${change.undo.length} changes could not be undone. ${describeError(firstError)}`,
+      };
+}
 
 export function createUndoOffer(
   toasts: Pick<typeof appToasts, "add" | "close">,
@@ -134,8 +190,41 @@ export function createUndoOffer(
     return "latest";
   }
 
+  function settle(offer: Offer, refusal: Refusal | null): UndoResult {
+    const replaced = newest !== offer;
+    if (refusal) {
+      if (replaced) {
+        return { kind: "replaced", problem: refusal.problem };
+      }
+      offerChange(refusal.change);
+      return { kind: "refused", problem: refusal.problem };
+    }
+    if (!replaced) {
+      replaceWith(null);
+    }
+    if (!offer.change.reminder) {
+      confirm(offer.change);
+    }
+    return replaced
+      ? { kind: "replaced", problem: undefined }
+      : { kind: "undone", threadKey: offer.change.threadKey };
+  }
+
+  /** Always ends the Undo, even on an unexpected failure: every action waits while one runs. */
+  async function run(offer: Offer, reversals: Reversals): Promise<UndoResult> {
+    undoing.add(offer);
+    try {
+      announce();
+      return settle(offer, await reverse(offer.change, reversals));
+    } finally {
+      undoing.delete(offer);
+      announce();
+    }
+  }
+
   return {
     offer: offerChange,
+    undo: (reversals) => (open === null || undoing.size > 0 ? undefined : run(open, reversals)),
     startUndo() {
       const offer = open;
       if (offer === null || undoing.has(offer)) {
