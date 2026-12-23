@@ -1,29 +1,15 @@
-import {
-  afterFocus,
-  collapsed,
-  extendTo,
-  isSelecting,
-  type ListSelection,
-  selectAll,
-  selectedKeys,
-  toggleKey,
-  toggleMode,
-} from "../../../lib/list-selection";
 import { motionAllowed } from "../../../lib/motion";
 import type { CommandId } from "../../../lib/shortcuts";
 import { useShortcutActions } from "../../shortcuts/hooks/use-shortcut-actions";
+import type { ListStep, RowModifiers } from "../helpers/list-step";
 import { type ListMove, rowAfterMove } from "../helpers/row-after-move";
 import { cancelActiveScroll, scrollRowIntoView } from "../helpers/scroll";
-
-export type ListPosition = { key: string | null; list: ListSelection };
-
-export type RowModifiers = { extend: boolean; toggle: boolean };
 
 type ListNavigationOptions = {
   keys: readonly string[];
   cursor: string | undefined;
-  selection: ListSelection;
-  update: (apply: (previous: ListPosition) => ListPosition, move?: ListMove) => void;
+  /** Applies what the person did to the list's own position. */
+  step: (step: ListStep) => void;
   rowSelector: (key: string) => string;
   emptyReason: string;
   titles?: Partial<Record<CommandId, string>>;
@@ -32,14 +18,11 @@ type ListNavigationOptions = {
 export function useListNavigation({
   keys,
   cursor,
-  selection,
-  update,
+  step,
   rowSelector,
   emptyReason,
   titles,
 }: ListNavigationOptions) {
-  const selecting = isSelecting(selection);
-
   function reveal(key: string) {
     const row = document.querySelector<HTMLElement>(rowSelector(key));
     const list = row?.closest<HTMLElement>(".inbox-list");
@@ -50,13 +33,12 @@ export function useListNavigation({
     scrollRowIntoView(list, row, motionAllowed());
   }
 
-  function move(direction: ListMove, extend = selecting) {
+  function move(direction: ListMove, extend = false) {
     const target = rowAfterMove(keys, cursor, direction);
     if (target === undefined) {
       return;
     }
-    const list = extend ? extendTo(selection, keys, cursor, target) : collapsed(target);
-    update(() => ({ key: target, list }), direction);
+    step({ kind: "move", move: direction, extend });
     reveal(target);
   }
 
@@ -68,30 +50,13 @@ export function useListNavigation({
     move("first");
   }
 
-  function changeSelection(list: ListSelection) {
-    update((previous) => ({ key: cursor ?? previous.key, list }));
-  }
-
   function focusRow(key: string) {
-    update((previous) => {
-      const list = afterFocus(previous.list, key);
-      return list === previous.list && previous.key === key ? previous : { key, list };
-    });
+    step({ kind: "focus", key });
   }
 
   function chooseRow(key: string, modifiers: RowModifiers) {
     cancelActiveScroll();
-    if (modifiers.extend) {
-      const list = extendTo(selection, keys, cursor, key);
-      update(() => ({ key, list }));
-    } else if (modifiers.toggle) {
-      const list = toggleKey(selection, keys, cursor, key);
-      const remaining = selectedKeys(list, keys, key);
-      const next = remaining.includes(key) ? key : (remaining[0] ?? key);
-      update(() => ({ key: next, list: isSelecting(list) ? list : collapsed(next) }));
-    } else {
-      update(() => ({ key, list: collapsed(key) }));
-    }
+    step({ kind: "choose", key, modifiers });
   }
 
   const commands: [CommandId, () => void][] = [
@@ -102,8 +67,8 @@ export function useListNavigation({
     ["last", () => move("last")],
     ["extendNext", () => move("next", true)],
     ["extendPrevious", () => move("previous", true)],
-    ["toggleSelect", () => changeSelection(toggleMode(selection, cursor))],
-    ["selectAll", () => changeSelection(selectAll(selection, keys, cursor))],
+    ["toggleSelect", () => step({ kind: "toggleMode" })],
+    ["selectAll", () => step({ kind: "selectAll" })],
   ];
   const unavailable = keys.length === 0 ? emptyReason : undefined;
   useShortcutActions(

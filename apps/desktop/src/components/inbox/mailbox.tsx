@@ -17,7 +17,7 @@ import type {
   AccountAppearance,
   MailboxStarColor,
 } from "../../lib/tauri/generated/bindings";
-import type { RowModifiers } from "../list-navigation/hooks/use-list-navigation";
+import type { RowModifiers } from "../list-navigation/helpers/list-step";
 import { AccountDot } from "../shell/account-mark";
 import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
 import { MailboxHeading } from "./heading";

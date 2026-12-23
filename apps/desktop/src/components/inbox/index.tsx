@@ -45,12 +45,8 @@ import { useComposerPlacement } from "../composer/hooks/use-composer-placement";
 import { useComposerState } from "../composer/hooks/use-composer-state";
 import { ComposerPanel } from "../composer/panel";
 import { useOverlays } from "../dialogs/hooks/use-overlays";
-import type { ListMove } from "../list-navigation/helpers/row-after-move";
-import {
-  type ListPosition,
-  type RowModifiers,
-  useListNavigation,
-} from "../list-navigation/hooks/use-list-navigation";
+import { type ListStep, type RowModifiers, stepList } from "../list-navigation/helpers/list-step";
+import { useListNavigation } from "../list-navigation/hooks/use-list-navigation";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 import { ResizeHandle } from "../shell/resize-handle";
 import { useShortcutActions } from "../shortcuts/hooks/use-shortcut-actions";
@@ -496,23 +492,30 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
     void popUpMenu(items, anchor).catch(() => undefined);
   }
 
-  const updatePosition = (apply: (previous: ListPosition) => ListPosition, move?: ListMove) => {
+  const stepPosition = (step: ListStep) => {
     setSelection((previous) => {
-      const next = apply(previous);
+      const next = stepList(
+        previous,
+        { keys: entryKeys, cursor: selected?.key, selection: listSelection },
+        step,
+      );
       if (next === previous) {
         return previous;
       }
       if (next.list === previous.list) {
         return { ...previous, key: next.key };
       }
-      return { ...next, arrival: move ? arrivalAfter(move) : chosen, view: viewKey };
+      return {
+        ...next,
+        arrival: step.kind === "move" ? arrivalAfter(step.move) : chosen,
+        view: viewKey,
+      };
     });
   };
   const listNavigation = useListNavigation({
     keys: entryKeys,
     cursor: selected?.key,
-    selection: listSelection,
-    update: updatePosition,
+    step: stepPosition,
     rowSelector: (key) => `[data-message="${key}"]`,
     emptyReason: "There are no conversations.",
   });
