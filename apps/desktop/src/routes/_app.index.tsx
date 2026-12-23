@@ -11,7 +11,7 @@ import { isMergedList, viewedList } from "../lib/viewed-list";
 
 declare module "@tanstack/history" {
   interface HistoryState {
-    inboxAlert?: { key: string; requestId: string };
+    inboxAlert?: { accountId: number; key: string; requestId: string };
   }
 }
 
@@ -72,6 +72,7 @@ export const Route = createFileRoute("/_app/")({
         search: { ...location.search, thread: undefined },
         state: {
           inboxAlert: {
+            accountId: deps.account,
             key: threadKey(deps.account, deps.thread),
             requestId: location.state.__TSR_key ?? location.href,
           },

@@ -6,6 +6,10 @@ Pending PR notes live in `.changes/` until the approved version bump. Declare br
 `bun run release:bump -- --breaking`; Conventional Commit subjects alone are not
 authoritative.
 
+## 0.29.0
+
+- The Inbox keeps your place more reliably: new mail and reminders no longer move you off the open conversation, a conversation you choose while an Undo runs stays open, and a notification for another account opens the right conversation.
+
 ## 0.28.0
 
 - Pressing Undo again while an earlier Undo is still running now tells you to wait for it to finish.

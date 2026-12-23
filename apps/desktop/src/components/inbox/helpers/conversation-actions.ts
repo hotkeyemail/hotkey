@@ -1,13 +1,7 @@
 import { type ListEntry, type OrganizedThreads, threadKey } from "../../../lib/conversations";
 import { describeCommandError, describeError } from "../../../lib/error";
 import { hasStar, starColorOf, starColors } from "../../../lib/folders";
-import {
-  allHave,
-  collapsed,
-  isSelecting,
-  keysKeptUnread,
-  landingAfterRemoval,
-} from "../../../lib/list-selection";
+import { allHave, keysKeptUnread } from "../../../lib/list-selection";
 import type { ReminderUndo } from "../../../lib/reminders";
 import type {
   Account_Serialize,
@@ -18,7 +12,7 @@ import type {
   ThreadRequest,
 } from "../../../lib/tauri/generated/bindings";
 import { organizeIcon, type RecordedChange } from "../../../lib/undo-offer";
-import { type InboxSelection, landIfCurrent } from "./landing";
+import type { ActionOutcome } from "./list-position";
 
 /** Something a person does to the conversations they chose. */
 export type ConversationAction =
@@ -40,11 +34,10 @@ export function remindAction(entry: ListEntry, at: Date): ConversationAction {
 
 /** The Inbox as it was when the action began. */
 export type InboxSnapshot = {
-  /** Every listed conversation, in order. */
-  order: readonly string[];
-  /** The conversation the reader shows. */
-  cursor: string | null;
-  selection: InboxSelection;
+  /** Where the window was, which names the list, its search and its filter. */
+  address: string;
+  /** The conversation the reader shows, which Undo of a batch opens again. */
+  open: string | undefined;
   inReminders: boolean;
   unreadOnly: boolean;
   /** The folder a move takes a conversation out of, when this list loses it. */
@@ -298,16 +291,19 @@ export type InboxPorts = {
   record: (change: RecordedChange) => void;
   /** Keeps opening a conversation from marking it read again. */
   keepUnread: (key: string) => void;
-  /** Stops holding an opened conversation in the list: the named one, or any with no key. */
-  releaseOpened: (key?: string) => void;
-  select: (update: (current: InboxSelection) => InboxSelection) => void;
-  leaveReminders: () => void;
+  /** Says what became of the conversations, from which the list position lands. */
+  land: (outcome: ActionOutcome) => void;
+  /** Where the window is now. */
+  address: () => string;
+  /** Reads whether Reminders lists nothing any more, under the filter the action began with. */
+  isRemindersEmpty: () => Promise<boolean>;
+  openInbox: () => void;
 };
 
 /**
  * Runs an action, unless an undo is running: changes the mail, offers Undo, reports what failed
- * and moves the selection to a conversation that is still listed. A selection made while it ran
- * stays. Resolves to whether the action went through, at least for some of its conversations.
+ * and says which conversations left the list. Resolves to whether the action went through, at
+ * least for some of its conversations.
  */
 export function runConversationAction(
   ports: InboxPorts,
@@ -332,6 +328,28 @@ export function runConversationAction(
       return remind(ports, inbox, action);
     case "clearReminder":
       return clearReminder(ports, inbox, action.entry);
+  }
+}
+
+/**
+ * Says what became of the conversations. An action that took the last one out of Reminders also
+ * goes back to the Inbox, unless the person went somewhere else meanwhile.
+ */
+async function settle(
+  ports: InboxPorts,
+  inbox: InboxSnapshot,
+  outcome: ActionOutcome,
+): Promise<void> {
+  ports.land(outcome);
+  if (!inbox.inReminders || outcome.left.length === 0) {
+    return;
+  }
+  try {
+    if ((await ports.isRemindersEmpty()) && ports.address() === inbox.address) {
+      ports.openInbox();
+    }
+  } catch (error) {
+    ports.report(describeError(error));
   }
 }
 
@@ -393,26 +411,8 @@ async function organizeOne(
       threadKey: entry.key,
     });
   }
-  // A row menu can act on a conversation the reader does not show; the selection stays.
-  if (entry.key !== inbox.cursor) {
-    return true;
-  }
-  let landing: string | undefined;
-  if (recorded && leavesList(inbox, change)) {
-    landing = landingAfterRemoval(inbox.order, [entry.key]);
-    ports.releaseOpened(entry.key);
-    if (inbox.inReminders && landing === undefined) {
-      ports.leaveReminders();
-    }
-  }
-  ports.select((current) => {
-    if (landing !== undefined) {
-      return landIfCurrent(current, inbox.selection, landing);
-    }
-    return current === inbox.selection && isSelecting(current.list)
-      ? { ...current, key: entry.key, list: collapsed(entry.key) }
-      : current;
-  });
+  const left = recorded && leavesList(inbox, change);
+  await settle(ports, inbox, { acted: [entry.key], left: left ? [entry.key] : [] });
   return true;
 }
 
@@ -441,7 +441,7 @@ async function organizeMany(
     ].map((thread) => threadKey(thread.accountId, thread.threadId)),
   );
   const changed = entries.map((entry) => entry.key).filter((key) => !unchanged.has(key));
-  const target = inbox.cursor ?? entries[0]?.key;
+  const target = inbox.open ?? entries[0]?.key;
   if (outcome.undo.length > 0 && target !== undefined) {
     ports.record({
       summary: `${summary} (${changed.length} conversations)`,
@@ -453,15 +453,10 @@ async function organizeMany(
   for (const key of keysKeptUnread(change, changed)) {
     ports.keepUnread(key);
   }
-  let landing = inbox.cursor;
-  if (changed.length > 0 && leavesList(inbox, change)) {
-    landing = landingAfterRemoval(inbox.order, changed) ?? null;
-    ports.releaseOpened();
-    if (inbox.inReminders && landing === null) {
-      ports.leaveReminders();
-    }
-  }
-  ports.select((current) => landIfCurrent(current, inbox.selection, landing));
+  await settle(ports, inbox, {
+    acted: entries.map((entry) => entry.key),
+    left: leavesList(inbox, change) ? changed : [],
+  });
   return true;
 }
 
@@ -519,8 +514,7 @@ async function remind(
   );
   // The conversation leaves the Inbox until it is due. Reminders keeps it, at its new time.
   if (set && inbox.moveSource === "inbox" && !inbox.inReminders) {
-    ports.releaseOpened(entry.key);
-    landNextTo(ports, inbox, entry);
+    ports.land({ acted: [entry.key], left: [entry.key] });
   }
   return set;
 }
@@ -536,18 +530,8 @@ async function clearReminder(
     "Reminder removed and conversation moved to the Inbox",
     () => ports.clearReminder(threadOf(entry)),
   );
-  if (cleared && inbox.inReminders && !landNextTo(ports, inbox, entry)) {
-    ports.leaveReminders();
+  if (cleared && inbox.inReminders) {
+    await settle(ports, inbox, { acted: [entry.key], left: [entry.key] });
   }
   return cleared;
-}
-
-/** Selects the conversation next to one that left the list. Returns whether there is one. */
-function landNextTo(ports: InboxPorts, inbox: InboxSnapshot, entry: ListEntry): boolean {
-  const landing = landingAfterRemoval(inbox.order, [entry.key]);
-  if (landing === undefined) {
-    return false;
-  }
-  ports.select((current) => landIfCurrent(current, inbox.selection, landing));
-  return true;
 }

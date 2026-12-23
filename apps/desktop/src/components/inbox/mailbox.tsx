@@ -9,6 +9,7 @@ import { Fragment } from "react";
 import type { AccountScope } from "../../lib/account-scope";
 import type { ListEntry, Listing } from "../../lib/conversations";
 import { hasStar } from "../../lib/folders";
+import type { RowModifiers } from "../../lib/list-step";
 import { isContextMenuKey } from "../../lib/native-menu";
 import { formatReminderTime, reminderUrgency } from "../../lib/reminders";
 import { describeSearchCoverage, MAX_SEARCH_TEXT_LENGTH } from "../../lib/search";
@@ -17,7 +18,6 @@ import type {
   AccountAppearance,
   MailboxStarColor,
 } from "../../lib/tauri/generated/bindings";
-import type { RowModifiers } from "../list-navigation/hooks/use-list-navigation";
 import { AccountDot } from "../shell/account-mark";
 import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
 import { MailboxHeading } from "./heading";
@@ -35,7 +35,7 @@ type MailboxProps = {
   scope: AccountScope;
   account: { label: string } | undefined;
   /** One row per conversation. */
-  entries: ListEntry[];
+  entries: readonly ListEntry[];
   selected: ListEntry | undefined;
   selectedKeys: ReadonlySet<string>;
   selecting: boolean;

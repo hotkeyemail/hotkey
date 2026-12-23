@@ -1,13 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { type ListEntry, type OrganizedThreads, threadKey } from "../../../lib/conversations";
 import { DesktopRequestError, DesktopTransportError } from "../../../lib/error";
-import { extendTo } from "../../../lib/list-selection";
-import type { ReminderUndo } from "../../../lib/reminders";
-import type {
-  Mailbox_Serialize,
-  OrganizeRequest,
-  OrganizeThreadOutcome,
-} from "../../../lib/tauri/generated/bindings";
+import type { Mailbox_Serialize, OrganizeRequest } from "../../../lib/tauri/generated/bindings";
 import type { RecordedChange } from "../../../lib/undo-offer";
 import {
   type ActionFacts,
@@ -18,9 +12,9 @@ import {
   type InboxSnapshot,
   runConversationAction,
 } from "./conversation-actions";
-import { type InboxSelection, selectOnly } from "./landing";
+import { entryOf } from "./list-entry.fixture";
+import type { ActionOutcome } from "./list-position";
 
-const view = "/false";
 const reversal: OrganizeRequest = {
   accountId: 1,
   messageId: 10,
@@ -28,39 +22,16 @@ const reversal: OrganizeRequest = {
 };
 const archive = { kind: "move", folder: "archive" } as const;
 
-function entryOf(threadId: number): ListEntry {
-  return {
-    key: threadKey(1, threadId),
-    accountId: 1,
-    messageCount: 1,
-    unreadCount: 0,
-    message: {
-      id: threadId * 10,
-      threadId,
-      sender: { name: "Ada", address: "ada@example.com" },
-      subject: `Subject ${threadId}`,
-      snippet: "",
-      bodyComplete: true,
-      receivedAt: "0",
-      unread: false,
-      starred: false,
-      mailboxIds: [1],
-    },
-  };
-}
-
 const [a, b, c] = [entryOf(1), entryOf(2), entryOf(3)];
-const order = [a.key, b.key, c.key];
 
-/** An Inbox listing a, b and c with the cursor on b. Engine replies are set by each test. */
-function inboxOn(start: InboxSelection) {
+/** An Inbox with b open. Engine replies are set by each test. */
+function inboxOnB() {
   const screen = {
-    selection: start,
     problem: "an earlier problem",
     recorded: [] as RecordedChange[],
     keptUnread: [] as string[],
-    released: [] as (string | undefined)[],
-    leftReminders: false,
+    /** What the list position was told, in order. */
+    outcomes: [] as ActionOutcome[],
     /** Every request the engine received, in order. */
     sent: [] as unknown[],
   };
@@ -87,18 +58,14 @@ function inboxOn(start: InboxSelection) {
     },
     record: (change) => screen.recorded.push(change),
     keepUnread: (key) => screen.keptUnread.push(key),
-    releaseOpened: (key) => screen.released.push(key),
-    select: (update) => {
-      screen.selection = update(screen.selection);
-    },
-    leaveReminders: () => {
-      screen.leftReminders = true;
-    },
+    land: (outcome) => screen.outcomes.push(outcome),
+    address: () => "/",
+    isRemindersEmpty: async () => false,
+    openInbox: () => undefined,
   };
   const snapshot: InboxSnapshot = {
-    order,
-    cursor: start.key,
-    selection: start,
+    address: "/",
+    open: b.key,
     inReminders: false,
     unreadOnly: false,
     moveSource: "inbox",
@@ -106,14 +73,12 @@ function inboxOn(start: InboxSelection) {
   return { screen, ports, snapshot };
 }
 
-const onB = selectOnly(b.key, view);
-const range: InboxSelection = {
-  ...onB,
-  list: extendTo(selectOnly(a.key, view).list, order, a.key, b.key),
-};
-let inbox = inboxOn(onB);
+/** What the list position hears when b was acted on and left the list, or stayed in it. */
+const bLeft: ActionOutcome = { acted: [b.key], left: [b.key] };
+const bStayed: ActionOutcome = { acted: [b.key], left: [] };
+let inbox = inboxOnB();
 beforeEach(() => {
-  inbox = inboxOn(onB);
+  inbox = inboxOnB();
 });
 
 describe("organizing one conversation", () => {
@@ -124,30 +89,14 @@ describe("organizing one conversation", () => {
     summary: "Archived",
   } as const;
 
-  test("offers Undo, clears the last problem and selects the next row", async () => {
+  test("offers Undo, clears the last problem and says it left", async () => {
     expect(await runConversationAction(inbox.ports, inbox.snapshot, archiveB)).toBe(true);
     expect(inbox.screen).toMatchObject({
-      selection: selectOnly(c.key, view),
       problem: "",
       sent: [{ accountId: 1, threadId: 2, change: archive }],
       recorded: [{ summary: "Archived", icon: "archive", undo: [reversal], threadKey: b.key }],
-      released: [b.key],
+      outcomes: [bLeft],
     });
-  });
-
-  test("keeps a conversation selected while it was saving", async () => {
-    const saving = Promise.withResolvers<OrganizeThreadOutcome>();
-    const running = runConversationAction(
-      { ...inbox.ports, organizeThread: () => saving.promise },
-      inbox.snapshot,
-      archiveB,
-    );
-    const newer = selectOnly(a.key, view);
-    inbox.screen.selection = newer;
-    saving.resolve({ kind: "recorded", undo: [reversal] });
-    expect(await running).toBe(true);
-    expect(inbox.screen.selection).toBe(newer);
-    expect(inbox.screen.recorded).toHaveLength(1);
   });
 
   test("reports a failure and changes nothing else", async () => {
@@ -157,29 +106,19 @@ describe("organizing one conversation", () => {
     };
     expect(await runConversationAction(ports, inbox.snapshot, archiveB)).toBe(false);
     expect(inbox.screen).toMatchObject({
-      selection: onB,
       problem: "The account is offline.",
       recorded: [],
-      released: [],
+      outcomes: [],
     });
   });
 
-  test("offers no Undo when nothing changed, and ends a selection of one", async () => {
-    const picked: InboxSelection = { ...onB, list: { anchor: b.key, picked: new Set([b.key]) } };
-    const { screen, ports, snapshot } = inboxOn(picked);
+  test("offers no Undo when nothing changed, and nothing left", async () => {
     const unchanged: InboxPorts = {
-      ...ports,
+      ...inbox.ports,
       organizeThread: async () => ({ kind: "unchanged" }),
     };
-    expect(await runConversationAction(unchanged, snapshot, archiveB)).toBe(true);
-    expect(screen.recorded).toEqual([]);
-    expect(screen.selection).toEqual(onB);
-  });
-
-  test("leaves the selection alone for a row the reader does not show", async () => {
-    await runConversationAction(inbox.ports, inbox.snapshot, { ...archiveB, entries: [a] });
-    expect(inbox.screen).toMatchObject({ selection: onB, released: [] });
-    expect(inbox.screen.recorded[0]?.threadKey).toBe(a.key);
+    expect(await runConversationAction(unchanged, inbox.snapshot, archiveB)).toBe(true);
+    expect(inbox.screen).toMatchObject({ recorded: [], outcomes: [bStayed] });
   });
 
   test("stays in a list that does not lose the conversation", async () => {
@@ -188,21 +127,20 @@ describe("organizing one conversation", () => {
       { ...inbox.snapshot, moveSource: undefined },
       archiveB,
     );
-    expect(inbox.screen.selection).toBe(onB);
+    expect(inbox.screen.outcomes).toEqual([bStayed]);
   });
 
-  test("stays after a move to the folder it is in, and moves on after one to a mailbox", async () => {
+  test("stays after a move to the folder it is in, and leaves after one to a mailbox", async () => {
     const organize = { kind: "organize", entries: [b], summary: "" } as const;
     await runConversationAction(inbox.ports, inbox.snapshot, {
       ...organize,
       change: { kind: "move", folder: "inbox" },
     });
-    expect(inbox.screen.selection).toBe(onB);
     await runConversationAction(inbox.ports, inbox.snapshot, {
       ...organize,
       change: { kind: "moveToMailbox", mailboxId: 7 },
     });
-    expect(inbox.screen.selection).toEqual(selectOnly(c.key, view));
+    expect(inbox.screen.outcomes).toEqual([bStayed, bLeft]);
   });
 
   test("keeps a conversation unread, and reading it leaves the unread filter", async () => {
@@ -213,19 +151,11 @@ describe("organizing one conversation", () => {
       change: { kind: "setUnread", unread: true },
     });
     expect(inbox.screen.keptUnread).toEqual([b.key]);
-    expect(inbox.screen.selection).toBe(onB);
     await runConversationAction(inbox.ports, unreadOnly, {
       ...organize,
       change: { kind: "setUnread", unread: false },
     });
-    expect(inbox.screen.selection.key).toBe(c.key);
-  });
-
-  test("leaves Reminders when its last conversation goes", async () => {
-    const last = { ...inbox.snapshot, inReminders: true, order: [b.key] };
-    await runConversationAction(inbox.ports, last, archiveB);
-    expect(inbox.screen.leftReminders).toBe(true);
-    expect(inbox.screen.selection).toBe(onB);
+    expect(inbox.screen.outcomes).toEqual([bStayed, bLeft]);
   });
 });
 
@@ -238,25 +168,24 @@ describe("organizing a selection", () => {
   } as const;
 
   async function runWith(outcome: OrganizedThreads) {
-    const { screen, ports, snapshot } = inboxOn(range);
+    const { screen, ports, snapshot } = inboxOnB();
     const organizeThreads = async () => outcome;
     const done = await runConversationAction({ ...ports, organizeThreads }, snapshot, archiveAB);
     return { screen, done };
   }
 
-  test("offers one Undo for all of it and selects what is left", async () => {
+  test("offers one Undo for all of it and says all of it left", async () => {
     const { screen, done } = await runWith({ undo: [reversal], failed: [], interrupted: null });
     expect(done).toBe(true);
     expect(screen).toMatchObject({
-      selection: selectOnly(c.key, view),
       problem: "",
       recorded: [{ summary: "Archived (2 conversations)", threadKey: b.key }],
-      released: [undefined],
+      outcomes: [{ acted: [a.key, b.key], left: [a.key, b.key] }],
     });
   });
 
   test("asks for every chosen conversation at once", async () => {
-    const { screen, ports, snapshot } = inboxOn(range);
+    const { screen, ports, snapshot } = inboxOnB();
     await runConversationAction(ports, snapshot, archiveAB);
     expect(screen.sent).toEqual([
       {
@@ -270,7 +199,7 @@ describe("organizing a selection", () => {
   });
 
   test("keeps unread only the conversations that changed", async () => {
-    const { screen, ports, snapshot } = inboxOn(range);
+    const { screen, ports, snapshot } = inboxOnB();
     const organizeThreads: InboxPorts["organizeThreads"] = async () => ({
       undo: [reversal],
       failed: [{ accountId: 1, threadId: 2, error: { kind: "sourceUnavailable" } }],
@@ -283,15 +212,7 @@ describe("organizing a selection", () => {
     expect(screen.keptUnread).toEqual([a.key]);
   });
 
-  test("leaves Reminders when the selection was all of it", async () => {
-    const { screen, ports, snapshot } = inboxOn(range);
-    const all = { ...snapshot, inReminders: true, order: [a.key, b.key] };
-    await runConversationAction(ports, all, archiveAB);
-    expect(screen.leftReminders).toBe(true);
-    expect(screen.selection.key).toBeNull();
-  });
-
-  test("counts and lands around the conversations that failed", async () => {
+  test("counts only the conversations that changed, and says only those left", async () => {
     const { screen } = await runWith({
       undo: [reversal],
       failed: [{ accountId: 1, threadId: 2, error: { kind: "sourceUnavailable" } }],
@@ -299,7 +220,7 @@ describe("organizing a selection", () => {
     });
     expect(screen.problem).toStartWith("1 conversations could not be changed. ");
     expect(screen.recorded[0]?.summary).toBe("Archived (1 conversations)");
-    expect(screen.selection).toEqual(selectOnly(b.key, view));
+    expect(screen.outcomes).toEqual([{ acted: [a.key, b.key], left: [a.key] }]);
   });
 
   test("says what is unknown and what was not tried when a batch is interrupted", async () => {
@@ -316,23 +237,7 @@ describe("organizing a selection", () => {
       "Of 2 conversations, 1 may not have changed because their request failed and 1 were not changed. The app did not answer.",
     );
     expect(screen.recorded).toEqual([]);
-    expect(screen.released).toEqual([]);
-    expect(screen.selection).toEqual(onB);
-  });
-
-  test("keeps a selection made while it was saving", async () => {
-    const { screen, ports, snapshot } = inboxOn(range);
-    const saving = Promise.withResolvers<OrganizedThreads>();
-    const running = runConversationAction(
-      { ...ports, organizeThreads: () => saving.promise },
-      snapshot,
-      archiveAB,
-    );
-    const newer = selectOnly(c.key, view);
-    screen.selection = newer;
-    saving.resolve({ undo: [reversal], failed: [], interrupted: null });
-    await running;
-    expect(screen.selection).toBe(newer);
+    expect(screen.outcomes).toEqual([{ acted: [a.key, b.key], left: [] }]);
   });
 });
 
@@ -344,11 +249,10 @@ describe("reminders", () => {
     summary: "Reminder set",
   } as const;
 
-  test("setting one offers Undo to the earlier time and selects the next row", async () => {
+  test("setting one offers Undo to the earlier time and says it left", async () => {
     expect(await runConversationAction(inbox.ports, inbox.snapshot, remindB)).toBe(true);
     expect(inbox.screen).toMatchObject({
-      selection: selectOnly(c.key, view),
-      released: [b.key],
+      outcomes: [bLeft],
       sent: [{ accountId: 1, threadId: 2, at: new Date(9000) }],
       recorded: [
         {
@@ -361,42 +265,21 @@ describe("reminders", () => {
     });
   });
 
-  test("setting one keeps a conversation selected while it was saving", async () => {
-    const saving = Promise.withResolvers<ReminderUndo>();
-    const running = runConversationAction(
-      { ...inbox.ports, setReminder: () => saving.promise },
-      inbox.snapshot,
-      remindB,
-    );
-    const newer = selectOnly(a.key, view);
-    inbox.screen.selection = newer;
-    saving.resolve({ previousDueAt: null });
-    await running;
-    expect(inbox.screen.selection).toBe(newer);
-  });
-
-  test("setting a new time in Reminders keeps the conversation selected", async () => {
+  test("setting a new time in Reminders keeps the conversation there", async () => {
     await runConversationAction(inbox.ports, { ...inbox.snapshot, inReminders: true }, remindB);
-    expect(inbox.screen).toMatchObject({ selection: onB, released: [] });
+    expect(inbox.screen.outcomes).toEqual([]);
   });
 
-  test("removing one moves on in Reminders, and leaves it when it was the last", async () => {
-    const reminders = { ...inbox.snapshot, inReminders: true };
+  test("removing one takes it out of Reminders, and out of no other list", async () => {
     const clearB = { kind: "clearReminder", entry: b } as const;
-    await runConversationAction(inbox.ports, reminders, clearB);
+    await runConversationAction(inbox.ports, inbox.snapshot, clearB);
     expect(inbox.screen).toMatchObject({
       sent: [{ accountId: 1, threadId: 2 }],
-      selection: selectOnly(c.key, view),
-      leftReminders: false,
+      outcomes: [],
     });
-    await runConversationAction(inbox.ports, { ...reminders, order: [b.key] }, clearB);
-    expect(inbox.screen.leftReminders).toBe(true);
-  });
-
-  test("removing one in the Inbox leaves the selection alone", async () => {
-    await runConversationAction(inbox.ports, inbox.snapshot, { kind: "clearReminder", entry: b });
-    expect(inbox.screen.selection).toBe(onB);
     expect(inbox.screen.recorded).toHaveLength(1);
+    await runConversationAction(inbox.ports, { ...inbox.snapshot, inReminders: true }, clearB);
+    expect(inbox.screen.outcomes).toEqual([bLeft]);
   });
 });
 
@@ -730,7 +613,7 @@ describe("running an action during an undo", () => {
     expect(inbox.screen).toMatchObject({
       sent: [],
       recorded: [],
-      selection: onB,
+      outcomes: [],
       problem: "Wait for the undo to finish.",
     });
   });

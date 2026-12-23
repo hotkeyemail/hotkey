@@ -14,7 +14,6 @@ import type {
 import type { RecordedChange } from "../../../lib/undo-offer";
 import { type InboxPorts, runConversationAction } from "./conversation-actions";
 import type { SuggestionScreen } from "./conversation-suggestions";
-import { selectOnly } from "./landing";
 
 type Handler = (args?: Record<string, unknown>) => unknown;
 
@@ -175,20 +174,15 @@ function screenOn(targets: readonly ListEntry[]) {
     report: (problem) => asked.problems.push(problem),
     record: (change) => asked.recorded.push(change),
     keepUnread: () => undefined,
-    releaseOpened: () => undefined,
-    select: () => undefined,
-    leaveReminders: () => undefined,
+    land: () => undefined,
   };
-  const cursor = targets[0]?.key ?? null;
   const screen: SuggestionScreen = {
     targets,
     run: (action) =>
       runConversationAction(
         inbox,
         {
-          order: [a.key, b.key],
-          cursor,
-          selection: selectOnly(cursor, ""),
+          open: targets[0]?.key,
           inReminders: false,
           unreadOnly: false,
           moveSource: "inbox",

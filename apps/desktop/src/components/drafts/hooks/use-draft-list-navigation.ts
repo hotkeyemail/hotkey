@@ -1,10 +1,7 @@
 import { useState } from "react";
 import { collapsed, isSelecting, selectedKeys, unselected } from "../../../lib/list-selection";
-import {
-  type ListPosition,
-  type RowModifiers,
-  useListNavigation,
-} from "../../list-navigation/hooks/use-list-navigation";
+import { type ListPosition, type RowModifiers, stepList } from "../../../lib/list-step";
+import { useListNavigation } from "../../list-navigation/hooks/use-list-navigation";
 import { useShortcutActions } from "../../shortcuts/hooks/use-shortcut-actions";
 import { clearSelection } from "../helpers/clear-selection";
 import { draftListCursor } from "../helpers/list-cursor";
@@ -24,8 +21,8 @@ export function useDraftListNavigation(
   const list = useListNavigation({
     keys: order,
     cursor,
-    selection,
-    update: setPosition,
+    step: (step) =>
+      setPosition((previous) => stepList(previous, { keys: order, cursor, selection }, step)),
     rowSelector: (id) => `[data-draft-id="${CSS.escape(id)}"]`,
     emptyReason: "There are no drafts.",
     titles: { toggleSelect: "Select drafts", selectAll: "Select all drafts" },

@@ -182,6 +182,11 @@ async function readListing(
   };
 }
 
+/** Asks Rust whether a list has no conversations now, whatever is cached of it. */
+export async function isListEmpty(scope: ListScope, unreadOnly: boolean): Promise<boolean> {
+  return (await readListing(scope, NEWEST_PAGE, 1, unreadOnly)).entries.length === 0;
+}
+
 /**
  * The conversations of one page. Cursors name their account, so a unified list can walk
  * through accounts without the frontend interpreting them.

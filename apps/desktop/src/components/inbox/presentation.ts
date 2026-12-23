@@ -1,6 +1,4 @@
-import type { Arrival } from "../../lib/reader-swap";
 import type { EmailAddress } from "../../lib/tauri/generated/bindings";
-import type { ListMove } from "../list-navigation/helpers/row-after-move";
 
 /** Shown for a message whose sender has neither a name nor an address. */
 const UNKNOWN_SENDER = "Unknown sender";
@@ -71,15 +69,4 @@ export function bodyPreview(body: string): string {
     return text;
   }
   return `${characters.slice(0, PREVIEW_LENGTH).join("").trimEnd()}…`;
-}
-
-const arrivals: Record<ListMove, Arrival> = {
-  next: { kind: "stepped", direction: "forward" },
-  previous: { kind: "stepped", direction: "backward" },
-  first: { kind: "jumped", direction: "forward" },
-  last: { kind: "jumped", direction: "backward" },
-};
-
-export function arrivalAfter(move: ListMove): Arrival {
-  return arrivals[move];
 }
