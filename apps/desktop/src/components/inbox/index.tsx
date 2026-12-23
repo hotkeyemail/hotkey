@@ -35,16 +35,16 @@ import {
   setReminder,
 } from "../../lib/reminders";
 import { searchScope } from "../../lib/search";
+import { sendHandoff } from "../../lib/send-handoff";
 import type { CommandId } from "../../lib/shortcuts";
 import type { Mailbox_Serialize, ReplyMode } from "../../lib/tauri/generated/bindings";
-import { appToasts } from "../../lib/toasts";
 import { isMergedList, listTitle, moveSource } from "../../lib/viewed-list";
 import { useAccounts } from "../accounts/hooks/use-accounts";
 import { useComposerControls } from "../composer/hooks/use-composer-controls";
 import { useComposerPlacement } from "../composer/hooks/use-composer-placement";
 import { useComposerState } from "../composer/hooks/use-composer-state";
 import { ComposerPanel } from "../composer/panel";
-import { useCreateFolder } from "../dialogs/hooks/use-create-folder";
+import { useOverlays } from "../dialogs/hooks/use-overlays";
 import type { ListMove } from "../list-navigation/helpers/row-after-move";
 import {
   type ListPosition,
@@ -66,7 +66,6 @@ import {
   remindAction,
   runConversationAction,
 } from "./helpers/conversation-actions";
-import type { QueuedSend } from "./helpers/conversation-suggestions";
 import { type InboxSelection, selectOnly } from "./helpers/landing";
 import { undoChange } from "./helpers/undo-change";
 import { useAttachmentActions } from "./hooks/use-attachment-actions";
@@ -92,13 +91,13 @@ const noMailboxes: Mailbox_Serialize[] = [];
 export function InboxRoute() {
   const page = Route.useLoaderData();
   const alert = useLocation({ select: (location) => location.state.inboxAlert });
-  const { setOverlay } = useUiPreferences();
+  const overlays = useOverlays();
   if (page === null) {
     return (
       <main className="empty-state">
         <h1>No account connected</h1>
         <p>Connect Gmail to download and read your mail.</p>
-        <Button onClick={() => setOverlay("connect")}>Connect Gmail</Button>
+        <Button onClick={() => overlays.open({ kind: "connectAccount" })}>Connect Gmail</Button>
       </main>
     );
   }
@@ -149,7 +148,8 @@ const handledAlertRequests = new Set<string>();
 const LOAD_AHEAD_ROWS = 10;
 
 function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
-  const ui = useUiPreferences();
+  const { stored } = useUiPreferences();
+  const overlays = useOverlays();
   const queryClient = useQueryClient();
   const composer = useComposerControls();
   const { accounts } = useAccounts();
@@ -160,7 +160,7 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
   const title = searching ? "Search" : listTitle(list, mailboxes);
   const accountScope = resolveScope(
     accounts.map((item) => item.id),
-    ui.stored.values.lastViewedAccountId,
+    stored.values.lastViewedAccountId,
   );
   const conversationList = useConversationList(list, unreadOnly, !searching);
   const search = useSearchResults(searchScope(merged, accountId), searchText, unreadOnly);
@@ -343,7 +343,6 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
   const organizeMutation = useOrganizeMessage();
   const organizeThread = useOrganizeThread();
   const organizeThreads = useOrganizeThreads();
-  const createFolder = useCreateFolder();
   const { keepUnread } = useMarkReadOnOpen(
     selected,
     Boolean(account?.canOrganize) && !unreadOnly && !selecting && !replying,
@@ -434,20 +433,6 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
     );
   }
 
-  function showQueuedSend({ accountId, queued, replacesEarlier }: QueuedSend) {
-    if (replacesEarlier) {
-      composer.completeSend(queued, { key: -1, accountId });
-      return;
-    }
-    appToasts.add({
-      id: `send-${accountId}-${queued.id}`,
-      timeout: 0,
-      data: { send: { accountId, queued } },
-    });
-  }
-
-  const createFolderFor = (name: string) =>
-    createFolder.mutateAsync({ accountId: selectedAccountId, name });
   function moveToFolder(folder: Pick<Mailbox_Serialize, "id" | "name">): Promise<boolean> {
     return run({
       kind: "organize",
@@ -573,7 +558,7 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
       targets,
       run,
       search: searchFor,
-      showQueuedSend,
+      showQueuedSend: sendHandoff.show,
       openFile: attachmentActions.open.mutateAsync,
       downloadFile: attachmentActions.download.mutateAsync,
     },
@@ -606,7 +591,7 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
       "remind",
       {
         run: () =>
-          ui.openPalettePage({
+          overlays.addPage({
             kind: "remind",
             onRemind: remindSelected,
             onClear: subject && dueFor?.(subject) ? clearSelectedReminder : undefined,
@@ -709,7 +694,6 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
           accountId={selectedAccountId}
           emptyMessage={readerEmptyMessage}
           moveUnavailable={actions.move.unavailable}
-          createFolder={createFolderFor}
           moveToFolder={moveToFolder}
           reply={(mode) => void reply(mode)}
         />

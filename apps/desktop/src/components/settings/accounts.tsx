@@ -23,7 +23,7 @@ import { useAccounts } from "../accounts/hooks/use-accounts";
 import { useConnectAccount } from "../accounts/hooks/use-connect-account";
 import { useSetAccountAppearance } from "../accounts/hooks/use-set-account-appearance";
 import { AccountStatusText } from "../accounts/status-text";
-import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
+import { useOverlays } from "../dialogs/hooks/use-overlays";
 import { AccountMark } from "../shell/account-mark";
 import { useAccountStandings } from "../sidebar/hooks/use-standings";
 import type { SortableHandleProps } from "./helpers/sortable";
@@ -32,7 +32,7 @@ import { useSortableList } from "./hooks/use-sortable-list";
 import { type AccountAction, AccountActionDialog } from "./remove-account";
 
 export function AccountsSettings() {
-  const { setOverlay } = useUiPreferences();
+  const overlays = useOverlays();
   const status = useAccountStatus();
   const { accounts, error: accountsError } = useAccounts();
   const standings = useAccountStandings(accounts);
@@ -54,7 +54,11 @@ export function AccountsSettings() {
           <Users size={14} aria-hidden="true" />
           Your accounts
         </h3>
-        <Button variant="outline" size="sm" onClick={() => setOverlay("connect")}>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => overlays.open({ kind: "connectAccount" })}
+        >
           <UserAddIcon />
           Add account
         </Button>
@@ -97,7 +101,7 @@ function AccountCard({ account, status, standing, handle }: AccountCardProps) {
   const [pendingAction, setPendingAction] = useState<AccountAction | null>(null);
   const connect = useConnectAccount();
   const save = useSetAccountAppearance();
-  const { openAccountIconPicker } = useUiPreferences();
+  const overlays = useOverlays();
   const pending = connect.isPending;
   const connected = status.authentication === "authenticated";
   const needsReconnect = status.authentication === "reconnectRequired" || status.syncFailed;
@@ -139,7 +143,7 @@ function AccountCard({ account, status, standing, handle }: AccountCardProps) {
             className="account-tile"
             aria-label={`Change the icon of ${name}`}
             disabled={save.isPending}
-            onClick={() => openAccountIconPicker(account.id)}
+            onClick={() => overlays.open({ kind: "accountIcon", accountId: account.id })}
           >
             <AccountMark
               appearance={account.appearance}

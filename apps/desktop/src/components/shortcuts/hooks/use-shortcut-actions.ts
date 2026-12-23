@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 import type { ActionId } from "../../../lib/shortcuts";
-import type { Action } from "../context";
+import type { Action } from "../helpers/command-runtime";
 import { useShortcuts } from "./use-shortcuts";
 
 export function useShortcutActions(actions: readonly (readonly [ActionId, Action])[]): void {

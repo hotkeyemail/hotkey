@@ -3,17 +3,10 @@ import type {
   ActionId,
   CommandId,
   Config,
-  Context,
   ShortcutOverrideRemoval,
   SuggestionStore,
 } from "../../lib/shortcuts";
-
-export type Action = {
-  run: () => void;
-  unavailable?: string;
-  title?: string;
-  fallbackShortcut?: CommandId;
-};
+import type { CommandRuntime } from "./helpers/command-runtime";
 
 export type Shortcuts = {
   config: Config;
@@ -24,13 +17,11 @@ export type Shortcuts = {
     removals?: ShortcutOverrideRemoval[],
   ) => Promise<Config | null>;
   label: (id: CommandId) => string;
-  title: (id: ActionId) => string | undefined;
-  hint: (id: ActionId) => string;
+  describe: CommandRuntime["describe"];
+  paletteRows: CommandRuntime["paletteRows"];
   execute: (id: ActionId) => void;
-  context: Context;
   notice: string;
-  unavailable: (id: ActionId) => string | undefined;
-  register: (id: ActionId, action: Action) => () => void;
+  register: CommandRuntime["register"];
   suggestionStore: SuggestionStore;
   runSuggestion: (id: string) => void;
 };

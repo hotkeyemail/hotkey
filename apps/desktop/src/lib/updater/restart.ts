@@ -31,3 +31,22 @@ export function monitorRestart(
     cancel();
   };
 }
+
+export async function acknowledgeDrafts(
+  attempt: number,
+  save: () => Promise<boolean>,
+  reply: (attempt: number, saved: boolean) => Promise<void>,
+): Promise<"delivered" | "deliveryUnknown"> {
+  let saved = false;
+  try {
+    saved = await save();
+  } catch {
+    saved = false;
+  }
+  try {
+    await reply(attempt, saved);
+    return "delivered";
+  } catch {
+    return "deliveryUnknown";
+  }
+}

@@ -38,10 +38,12 @@ const vimOffsets: Record<string, number | undefined> = {
 
 type AccountIconMenuProps = {
   account: Account | undefined;
+  /** Runs the save with the picker held open until it settles. */
+  holdOpen: (save: () => Promise<void>) => Promise<void>;
   onClose: () => void;
 };
 
-export function AccountIconMenu({ account, onClose }: AccountIconMenuProps) {
+export function AccountIconMenu({ account, holdOpen, onClose }: AccountIconMenuProps) {
   const [icon, setIcon] = useState<AccountIcon | null>(null);
   const [active, setActive] = useState("");
   const [query, setQuery] = useState("");
@@ -67,10 +69,11 @@ export function AccountIconMenu({ account, onClose }: AccountIconMenuProps) {
   }
 
   function saveColor(accountId: number, selectedIcon: AccountIcon, color: AccountColor) {
-    if (queryClient.isMutating({ mutationKey: accountIconSaveKey })) {
-      return;
-    }
-    save.mutate({ accountId, appearance: { icon: selectedIcon, color } }, { onSuccess: onClose });
+    void holdOpen(() =>
+      save
+        .mutateAsync({ accountId, appearance: { icon: selectedIcon, color } })
+        .then(onClose, () => undefined),
+    );
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {

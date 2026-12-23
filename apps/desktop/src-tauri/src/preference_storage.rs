@@ -1,17 +1,17 @@
 //! IPC for [`Preferences`]. The schema, its limits and the durable store live in
 //! `hotkey-dotfiles`; this module runs the store's blocking calls off the interface
-//! thread, maps its failures to the generated error type and gives the running sync
-//! workers the saved intervals.
+//! thread and maps its failures to the generated error type.
 use std::sync::Arc;
 
 pub use hotkey_dotfiles::preferences::PreferencesStore;
 use hotkey_dotfiles::preferences::{PreferenceLimits, Preferences, PreferencesError as StoreError};
-use hotkey_engine::{AccountId, Engine, SyncSettings};
+use hotkey_engine::AccountId;
 use hotkey_mail::MailRuntime;
 use serde::Serialize;
 use specta::Type;
 
 use crate::config_files::ConfigFileStatus;
+use crate::configuration::{Configuration, Target};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -36,17 +36,6 @@ impl From<StoreError> for PreferencesError {
             StoreError::WriteFailed => Self::WriteFailed,
             StoreError::CommitUncertain => Self::CommitUncertain,
         }
-    }
-}
-
-/// The engine's synchronization settings with these preferences applied. Settings the
-/// person cannot change keep the engine's values.
-pub fn sync_settings(preferences: &Preferences) -> SyncSettings {
-    SyncSettings {
-        poll_interval: preferences.poll_interval(),
-        uncertain_recheck_interval: preferences.uncertain_recheck_interval(),
-        draft_push_delay: preferences.draft_push_delay(),
-        ..SyncSettings::default()
     }
 }
 
@@ -96,24 +85,21 @@ pub async fn save_preferences(
     store: tauri::State<'_, Arc<PreferencesStore>>,
     mail: tauri::State<'_, Arc<MailRuntime>>,
 ) -> Result<(), PreferencesError> {
-    let engine = mail.engine();
-    blocking(store.inner(), move |store| {
-        store.replace(preferences, &baseline)
-    })
-    .await?;
-    apply_sync_settings(&store, engine).await;
-    crate::intelligence::apply(&store, engine)
-        .await
-        .map_err(|_| PreferencesError::Unavailable)?;
-    Ok(())
+    save(preferences, baseline, store.inner(), mail.engine()).await
 }
 
-/// Gives the running sync workers the saved intervals, so a saved change applies
-/// without a restart. The saved value was validated, so the engine accepts it.
-pub async fn apply_sync_settings(store: &PreferencesStore, engine: &Engine) {
-    let _ = engine
-        .update_sync_settings(sync_settings(&store.current()))
-        .await;
+/// Persists an edit before applying the merged preferences to running workers.
+pub(crate) async fn save(
+    preferences: Preferences,
+    baseline: Preferences,
+    store: &Arc<PreferencesStore>,
+    engine: &impl Target,
+) -> Result<(), PreferencesError> {
+    blocking(store, move |store| store.replace(preferences, &baseline)).await?;
+    Configuration(store)
+        .apply(engine)
+        .await
+        .map_err(|_| PreferencesError::Unavailable)
 }
 
 /// Records which account the sidebar is filtered to (`None` is All Accounts), so the next
@@ -166,53 +152,7 @@ pub async fn set_folder_expanded(
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
-    use hotkey_dotfiles::preferences::{
-        DEFAULT_DRAFT_PUSH_DELAY_SECONDS, DEFAULT_POLL_INTERVAL_SECONDS,
-        DEFAULT_UNCERTAIN_RECHECK_SECONDS, DEFAULT_UNDO_WINDOW_SECONDS, MAX_UNDO_WINDOW_SECONDS,
-    };
-    use hotkey_engine::{DEFAULT_UNDO_WINDOW, MAX_UNDO_WINDOW};
-
     use super::*;
-
-    #[test]
-    fn the_defaults_and_the_cap_match_the_engines() {
-        let engine = SyncSettings::default();
-        let seconds = |duration: Duration| u32::try_from(duration.as_secs()).expect("small");
-        assert_eq!(DEFAULT_UNDO_WINDOW_SECONDS, seconds(DEFAULT_UNDO_WINDOW));
-        assert_eq!(MAX_UNDO_WINDOW_SECONDS, seconds(MAX_UNDO_WINDOW));
-        assert_eq!(DEFAULT_POLL_INTERVAL_SECONDS, seconds(engine.poll_interval));
-        assert_eq!(
-            DEFAULT_UNCERTAIN_RECHECK_SECONDS,
-            seconds(engine.uncertain_recheck_interval)
-        );
-        assert_eq!(
-            DEFAULT_DRAFT_PUSH_DELAY_SECONDS,
-            seconds(engine.draft_push_delay)
-        );
-        assert_eq!(Preferences::default().undo_window(), DEFAULT_UNDO_WINDOW);
-        assert_eq!(sync_settings(&Preferences::default()), engine);
-    }
-
-    #[test]
-    fn preferences_are_applied_to_the_engines_sync_settings() {
-        let preferences = Preferences {
-            poll_interval_seconds: 300,
-            uncertain_recheck_seconds: 120,
-            draft_push_delay_seconds: 20,
-            ..Preferences::default()
-        };
-        let settings = sync_settings(&preferences);
-        assert_eq!(settings.poll_interval, Duration::from_secs(300));
-        assert_eq!(
-            settings.uncertain_recheck_interval,
-            Duration::from_secs(120)
-        );
-        assert_eq!(settings.draft_push_delay, Duration::from_secs(20));
-        // Settings the person cannot change keep the engine's values.
-        assert_eq!(settings.page_size, SyncSettings::default().page_size);
-    }
 
     #[test]
     fn every_store_failure_has_a_generated_error() {

@@ -380,31 +380,6 @@ impl Engine {
         Ok(store.inbox_page(account, request).await?)
     }
 
-    /// One page of any of the account's mailboxes (Sent, Trash, a label), newest
-    /// first.
-    ///
-    /// # Errors
-    /// Returns `UnknownAccount`, `ReadUnavailable`, `MailboxNotFound`,
-    /// `InvalidPage` for a cursor from another account, or `SourceUnavailable`.
-    pub async fn mailbox_page(
-        &self,
-        account: AccountId,
-        mailbox: MailboxId,
-        request: PageRequest,
-    ) -> Result<Page, Error> {
-        if request
-            .cursor_account()
-            .is_some_and(|cursor| cursor != account)
-        {
-            return Err(Error::InvalidPage);
-        }
-        let store = self.readable(account)?;
-        store
-            .mailbox_page(account, mailbox, request)
-            .await?
-            .ok_or(Error::MailboxNotFound)
-    }
-
     /// # Errors
     /// Returns `UnknownAccount`, `ReadUnavailable`, `MessageNotFound`, or
     /// `SourceUnavailable`. Message IDs are always resolved within the account.

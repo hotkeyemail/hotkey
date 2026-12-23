@@ -145,12 +145,53 @@ async fn sent_count(test: &TestEngine) -> Result<usize, Box<dyn Error>> {
         .into_iter()
         .find(|mailbox| mailbox.role == Some(Role::Sent))
         .ok_or("no Sent mailbox")?;
-    Ok(test
+    let scope = ConversationScope::Mailbox {
+        account: ACCOUNT,
+        mailbox: Some(sent.id),
+    };
+    let page = test
         .engine
-        .mailbox_page(ACCOUNT, sent.id, PageRequest::newest(10)?)
-        .await?
-        .messages
-        .len())
+        .conversation_page(scope, PageRequest::newest(10)?)
+        .await?;
+    let mut count = 0;
+    for conversation in page.conversations {
+        let messages = test.engine.thread(ACCOUNT, conversation.thread_id).await?;
+        count += messages
+            .iter()
+            .filter(|message| message.mailboxes.contains(&sent.id))
+            .count();
+    }
+    Ok(count)
+}
+
+#[tokio::test]
+async fn sent_count_excludes_inbox_replies_and_counts_each_filing() -> TestResult {
+    let test = TestEngine::new();
+    test.engine
+        .open_account(ACCOUNT, profile("Test", common::FULL_ACCESS))
+        .await?;
+    let mut mailboxes = common::label_mailboxes();
+    mailboxes.push(hotkey_engine::NewMailbox {
+        name: "Sent".into(),
+        role: Some(Role::Sent),
+        ..Default::default()
+    });
+    let ids = test.engine.add_mailboxes(ACCOUNT, &mailboxes).await?;
+    let [inbox, _, sent] = ids[..] else {
+        return Err("expected Inbox, Trash and Sent".into());
+    };
+    let message = |index, mailbox| hotkey_engine::NewMessage {
+        provider_thread: Some("shared".into()),
+        ..common::synthetic_message(index, "Test", &[mailbox])
+    };
+    test.engine
+        .add_messages(
+            ACCOUNT,
+            &[message(1, sent), message(2, inbox), message(3, sent)],
+        )
+        .await?;
+    assert_eq!(sent_count(&test).await?, 2);
+    Ok(())
 }
 
 fn sending_provider() -> Arc<FakeProvider> {

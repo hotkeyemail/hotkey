@@ -6,9 +6,7 @@ use hotkey_ai::{Ai, Availability, Backend, UnavailableReason};
 use hotkey_ai_apple::{AppleBackend, DEFAULT_BUDGET as APPLE_BUDGET};
 use hotkey_ai_openai_compat::{Config, Endpoint, OpenAiCompatBackend};
 use hotkey_dotfiles::preferences::{AiBackend, Preferences};
-use hotkey_engine::{
-    AccountId, Engine, Intelligence, IntentAction, IntentReading, ThreadId, ThreadIntent,
-};
+use hotkey_engine::{AccountId, Intelligence, IntentAction, IntentReading, ThreadId, ThreadIntent};
 use hotkey_mail::MailRuntime;
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -85,6 +83,19 @@ fn openai_fingerprint(endpoint: &str, model: &str) -> String {
     )
 }
 
+pub(crate) fn local_key(preferences: &Preferences) -> Option<String> {
+    if !preferences.ai_enabled {
+        return None;
+    }
+    match preferences.ai_backend {
+        AiBackend::OpenAiCompatible => Some(openai_fingerprint(
+            &preferences.ai_endpoint,
+            &preferences.ai_model,
+        )),
+        AiBackend::Auto | AiBackend::Apple => None,
+    }
+}
+
 pub fn select(preferences: &Preferences) -> Selection {
     if !preferences.ai_enabled {
         return Selection::unavailable(AiStatus::Off);
@@ -136,33 +147,18 @@ pub fn gated(preferences: &Preferences, verified: Option<&str>) -> Selection {
     selection
 }
 
-/// Gives the engine the selected model, or turns it off. Turning it off reports a failure
-/// to delete cached readings; asking again retries.
-pub async fn apply(store: &PreferencesStore, engine: &Engine) -> Result<(), hotkey_engine::Error> {
-    apply_verified(store, engine, store.ai_verified_model()).await
-}
-
-async fn apply_verified(
-    store: &PreferencesStore,
-    engine: &Engine,
-    verified: Option<String>,
-) -> Result<(), hotkey_engine::Error> {
-    let selection = gated(&store.current(), verified.as_deref());
-    engine.set_intelligence(selection.intelligence).await
-}
-
 #[tauri::command]
 #[specta::specta]
 pub fn ai_status(store: tauri::State<'_, Arc<PreferencesStore>>) -> AiStatus {
-    gated(&store.current(), store.ai_verified_model().as_deref()).status
+    crate::configuration::Configuration(&store).model().status
 }
 
-#[derive(Serialize, Type)]
+#[derive(Debug, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelCheckResult {
-    passed: u32,
-    total: u32,
-    accepted: bool,
+    pub(crate) passed: u32,
+    pub(crate) total: u32,
+    pub(crate) accepted: bool,
 }
 
 /// Runs the mail fixtures through the configured local model. A model that passes is
@@ -173,48 +169,12 @@ pub async fn check_ai_model(
     store: tauri::State<'_, Arc<PreferencesStore>>,
     mail: tauri::State<'_, Arc<MailRuntime>>,
 ) -> Result<ModelCheckResult, crate::preference_storage::PreferencesError> {
-    static ONE_CHECK_AT_A_TIME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-    let _only_check = ONE_CHECK_AT_A_TIME.lock().await;
-    let selection = select(&store.current());
-    let (Some(intelligence), true, Some(fingerprint)) = (
-        selection.intelligence,
-        selection.needs_check,
-        selection.fingerprint,
-    ) else {
-        return Ok(ModelCheckResult {
-            passed: 0,
-            total: 0,
-            accepted: false,
-        });
-    };
-    let check = intelligence.check().await;
-    let still_selected = select(&store.current()).fingerprint.as_deref() == Some(&fingerprint);
-    let accepted = check.accepted() && still_selected;
-    let remembered = accepted.then(|| fingerprint.clone());
-    let write = if still_selected {
-        let preferences = Arc::clone(store.inner());
-        let saved = remembered.clone();
-        tauri::async_runtime::spawn_blocking(move || preferences.set_ai_verified_model(saved))
-            .await
-            .map_err(|_| crate::preference_storage::PreferencesError::CommitUncertain)?
-            .map_err(crate::preference_storage::PreferencesError::from)
-    } else {
-        Ok(())
-    };
-    let verified = if write.is_ok() {
-        remembered.or_else(|| store.ai_verified_model())
-    } else {
-        None
-    };
-    apply_verified(&store, mail.engine(), verified)
-        .await
-        .map_err(|_| crate::preference_storage::PreferencesError::Unavailable)?;
-    write?;
-    Ok(ModelCheckResult {
-        passed: check.passed,
-        total: check.total,
-        accepted,
-    })
+    crate::configuration::Configuration::check_model(
+        store.inner(),
+        mail.engine(),
+        |model| async move { model.check().await },
+    )
+    .await
 }
 
 #[derive(Deserialize, Type)]

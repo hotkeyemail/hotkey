@@ -2,6 +2,8 @@ import type { QueryClient } from "@tanstack/react-query";
 import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { ComposerProvider } from "../components/composer/provider";
+import { OverlaysProvider } from "../components/dialogs/provider";
+import { FolderWorkflowProvider } from "../components/folders/provider";
 import { AppShell } from "../components/shell/app-shell";
 import { ShortcutsProvider } from "../components/shortcuts/provider";
 import { type UnifiedRole, unifiedFromParam } from "../lib/conversations";
@@ -106,10 +108,14 @@ function AppLayout() {
     void enterAppWindow();
   }, []);
   return (
-    <ComposerProvider>
-      <ShortcutsProvider>
-        <AppShell />
-      </ShortcutsProvider>
-    </ComposerProvider>
+    <OverlaysProvider>
+      <FolderWorkflowProvider>
+        <ComposerProvider>
+          <ShortcutsProvider>
+            <AppShell />
+          </ShortcutsProvider>
+        </ComposerProvider>
+      </FolderWorkflowProvider>
+    </OverlaysProvider>
   );
 }

@@ -1,4 +1,5 @@
 import { SECONDS_PER_HOUR } from "../checker/rollup";
+import type { IncidentRow, RollupRow, StatusHistory } from "../checker/store";
 import type { Monitor, Outcome } from "../checker/types";
 import type { Declarations } from "./reports";
 import type {
@@ -26,35 +27,9 @@ const LATENCY_WINDOWS: readonly { window: LatencyWindow; seconds: number }[] = [
   { window: "90d", seconds: 90 * SECONDS_PER_DAY },
 ];
 
-export interface RollupRow {
-  monitorId: string;
-  bucketStart: number;
-  up: number;
-  degraded: number;
-  down: number;
-  p50Ms: number | null;
-  p95Ms: number | null;
-}
-
-export interface StateRow {
-  monitorId: string;
-  state: Outcome;
-}
-
-export interface IncidentRow {
-  id: number;
-  monitorId: string;
-  openedAt: number;
-  closedAt: number | null;
-}
-
-export interface SnapshotInput {
+export interface SnapshotInput extends StatusHistory {
   now: number;
   monitors: readonly Monitor[];
-  rollups: readonly RollupRow[];
-  states: readonly StateRow[];
-  incidents: readonly IncidentRow[];
-  lastCheckAt: number | null;
   declarations: Declarations;
 }
 

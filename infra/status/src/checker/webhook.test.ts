@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { RecordedChange } from "./run-checks";
+import type { RecordedChange } from "./transition";
 import {
   createWebhookNotifier,
   type DeliveryAttempt,

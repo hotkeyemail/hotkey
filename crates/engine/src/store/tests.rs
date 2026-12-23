@@ -890,79 +890,88 @@ async fn read_state_changes_cost_no_index_maintenance_but_text_changes_do() -> T
     Ok(())
 }
 
-/// Walks every page of `mailbox` from newest to oldest, then back from the oldest
-/// page towards the newest. Returns arrival times in both walks, newest first.
-/// Walking back should yield exactly the pages before the oldest one.
-async fn walk_both_ways(
-    store: &AccountStore,
-    mailbox: MailboxId,
-    page_size: u32,
-) -> Result<(Vec<i64>, Vec<i64>, usize), Box<dyn std::error::Error>> {
-    let mut forward = Vec::new();
-    let mut position = PagePosition::Newest;
-    let (last_page_newer, last_page_length) = loop {
-        let page = store
-            .mailbox_page(ACCOUNT, mailbox, PageRequest::new(position, page_size)?)
-            .await?
-            .ok_or("the mailbox exists")?;
-        forward.extend(arrivals(&page));
-        match page.older {
-            Some(older) => position = PagePosition::OlderThan(older),
-            None => break (page.newer, page.messages.len()),
-        }
-    };
+/// Checks one page: its rows, the whole list's total, and a cursor at each edge that
+/// has a neighbor.
+fn assert_message_page(
+    page: &Page,
+    expected: &[MessageId],
+    total: usize,
+    (has_newer, has_older): (bool, bool),
+) -> TestResult {
+    let rows: Vec<MessageId> = page.messages.iter().map(|message| message.id).collect();
+    assert_eq!(rows, expected);
+    assert_eq!(usize::try_from(page.total)?, total);
+    let newer = page.newer.map(|cursor| cursor.message_id);
+    let older = page.older.map(|cursor| cursor.message_id);
+    assert_eq!(newer, expected.first().copied().filter(|_| has_newer));
+    assert_eq!(older, expected.last().copied().filter(|_| has_older));
+    Ok(())
+}
 
-    let mut backward = Vec::new();
-    let mut newer = last_page_newer;
-    while let Some(cursor) = newer {
-        let request = PageRequest::new(PagePosition::NewerThan(cursor), page_size)?;
-        let page = store
-            .mailbox_page(ACCOUNT, mailbox, request)
-            .await?
-            .ok_or("the mailbox exists")?;
-        backward.splice(0..0, arrivals(&page));
-        newer = page.newer;
+/// Reads every Inbox page towards the oldest message, then back to the newest.
+/// `expected` holds the whole Inbox, newest first.
+async fn assert_inbox_walks_both_ways(
+    store: &AccountStore,
+    page_size: u32,
+    expected: &[MessageId],
+) -> TestResult {
+    let pages: Vec<&[MessageId]> = expected.chunks(usize::try_from(page_size)?).collect();
+    let last = pages.len() - 1;
+
+    let mut page = store
+        .inbox_page(ACCOUNT, PageRequest::newest(page_size)?)
+        .await?;
+    assert_message_page(&page, pages[0], expected.len(), (false, last > 0))?;
+    for (index, rows) in pages.iter().enumerate().skip(1) {
+        let position = PagePosition::OlderThan(page.older.ok_or("an older page")?);
+        page = store
+            .inbox_page(ACCOUNT, PageRequest::new(position, page_size)?)
+            .await?;
+        assert_message_page(&page, rows, expected.len(), (true, index < last))?;
     }
-    Ok((forward, backward, last_page_length))
+    for (index, rows) in pages.iter().enumerate().rev().skip(1) {
+        let position = PagePosition::NewerThan(page.newer.ok_or("a newer page")?);
+        page = store
+            .inbox_page(ACCOUNT, PageRequest::new(position, page_size)?)
+            .await?;
+        assert_message_page(&page, rows, expected.len(), (index > 0, true))?;
+    }
+    Ok(())
+}
+
+/// Stores `count` Inbox messages, up to seven arriving at once and each followed by one
+/// in Trash. Returns the Inbox messages, newest first.
+async fn fill_inbox_with_ties(
+    store: &AccountStore,
+    [inbox, trash, _]: [MailboxId; 3],
+    count: i64,
+) -> Result<Vec<MessageId>, Error> {
+    let messages: Vec<NewMessage> = (1..=count)
+        .flat_map(|index| [message(index / 7, &[inbox]), message(index / 7, &[trash])])
+        .collect();
+    let ids = store.add_messages(&messages).await?;
+    Ok(ids.into_iter().step_by(2).rev().collect())
 }
 
 #[tokio::test]
-async fn small_and_large_mailboxes_page_identically_in_both_directions() -> TestResult {
-    let directory = DisposableDirectory::new("mailbox-pages")?;
-    let (store, [inbox, _, projects]) = labelled_store(&directory.0).await?;
-    // 2,500 Inbox messages, more than the small-mailbox limit, so they are paged
-    // in arrival order; every 500th is also labelled Projects (5 messages, paged by
-    // sorting the members).
-    let messages: Vec<NewMessage> = (1..=2_500)
-        .map(|arrival| {
-            if arrival % 500 == 0 {
-                message(arrival, &[inbox, projects])
-            } else {
-                message(arrival, &[inbox])
-            }
-        })
-        .collect();
-    store.add_messages(&messages).await?;
+async fn a_small_inbox_walks_both_ways_without_gaps_or_repeats() -> TestResult {
+    let directory = DisposableDirectory::new("inbox-walk-small")?;
+    let (store, mailboxes) = labelled_store(&directory.0).await?;
+    let expected = fill_inbox_with_ties(&store, mailboxes, 12).await?;
 
-    for (mailbox, page_size, expected) in [
-        (inbox, 100, (1..=2_500).rev().collect::<Vec<i64>>()),
-        (projects, 2, vec![2_500, 2_000, 1_500, 1_000, 500]),
-    ] {
-        let (forward, backward, last_page_length) =
-            walk_both_ways(&store, mailbox, page_size).await?;
-        assert_eq!(
-            forward, expected,
-            "{mailbox:?}: newest first, nothing skipped"
-        );
-        let before_last_page = &expected[..expected.len() - last_page_length];
-        assert_eq!(backward, before_last_page, "{mailbox:?}: walking back");
-    }
+    assert_inbox_walks_both_ways(&store, 4, &expected).await?;
+    assert_inbox_walks_both_ways(&store, 5, &expected).await
+}
 
-    let missing = store
-        .mailbox_page(ACCOUNT, MailboxId(999), PageRequest::newest(10)?)
-        .await?;
-    assert!(missing.is_none());
-    Ok(())
+#[tokio::test]
+async fn a_large_inbox_walks_both_ways_without_gaps_or_repeats() -> TestResult {
+    let directory = DisposableDirectory::new("inbox-walk-large")?;
+    let (store, mailboxes) = labelled_store(&directory.0).await?;
+    // Past SMALL_MAILBOX, so pages walk arrival order instead of membership.
+    let expected = fill_inbox_with_ties(&store, mailboxes, 2_500).await?;
+
+    assert_inbox_walks_both_ways(&store, 100, &expected).await?;
+    assert_inbox_walks_both_ways(&store, 99, &expected).await
 }
 
 #[tokio::test]

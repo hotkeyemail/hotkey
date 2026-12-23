@@ -11,6 +11,8 @@ Terms used across Hotkey's code, docs and issues. Definitions point to the autho
 - **Role**: a fixed mailbox meaning (Inbox, Sent, Drafts, Trash, Spam, Archive, All) that each adapter maps onto its own mailboxes.
 - **Logical message**: the engine's single message, which may have several **remote locations** (a sync scope plus a provider reference).
 - **Conversation**: the thread-level unit of the interface. Actions apply to the whole conversation by default.
+- **Composer session**: owns the one open message, its pending edits and save state, and the reply context until the message is replaced, closed, discarded or sent.
+- **Send handoff**: takes each queued message with its account, whichever screen queued it, and shows its delivery and Undo. A message taken back leaves it and opens in the composer session.
 - **Capability**: what an account or adapter can do (for example multi-membership or provider drafts). Unsupported operations are refused up front.
 
 ## Engine
@@ -29,7 +31,10 @@ Terms used across Hotkey's code, docs and issues. Definitions point to the autho
 - **Desktop Rust**: the Tauri side that owns IPC, OS integration and the mapping from settings to the engine.
 - **Dotfiles**: the user-editable config files and the `dotfiles` crate that owns their schemas and validation.
 - **Shortcut system**: Rust-owned shortcut schema with browser key-event policy in `lib/shortcuts`. See [shortcut system](docs/shortcut-system.md).
+- **Command runtime**: the React-free desktop module that says what each command in the desktop command catalog is called, which keys run it, whether the palette offers it and why it cannot run now, and runs it. It also decides whether a key press belongs to Hotkey. It is not the engine's **command** registry. See [shortcut system](docs/shortcut-system.md#command-runtime).
 - **Command palette**: the contextual keyboard-driven launcher for commands and folders.
+- **Overlay**: what is open above the mail shell: the command palette and its pages, the account icon picker, shortcut help or account connection. One is open at a time.
+- **Folder workflow**: creating, renaming or deleting folders, or moving a conversation to one, from the command that starts it through its overlay pages to its result, including what can be retried.
 - **Suggestion**: a command palette row built from the chosen conversation or open draft rather than from the command catalog. It acts only when a person chooses it.
 - **Reader**: the isolated view that renders a message with scripting disabled and remote images blocked by default.
 

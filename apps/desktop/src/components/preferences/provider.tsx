@@ -1,5 +1,5 @@
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { type ReactNode, useCallback, useState } from "react";
+import type { ReactNode } from "react";
 import { describeError } from "../../lib/error";
 import {
   appInfoQuery,
@@ -7,7 +7,7 @@ import {
   preferencesQuery,
   updatePreferences,
 } from "../../lib/preferences";
-import { Context, type Overlay, type PalettePage } from "./context";
+import { Context } from "./context";
 import { useSavePreferences } from "./hooks/use-save-preferences";
 
 /**
@@ -19,38 +19,6 @@ export function UiPreferencesProvider({ children }: { children: ReactNode }) {
   const { data: stored } = useSuspenseQuery(preferencesQuery);
   const { data: appInfo } = useSuspenseQuery(appInfoQuery);
   const savePreferences = useSavePreferences();
-  const [{ overlay, accountIconTarget, palettePages }, setDialog] = useState<{
-    overlay: Overlay;
-    accountIconTarget: number | null;
-    palettePages: readonly (PalettePage | null)[];
-  }>({ overlay: null, accountIconTarget: null, palettePages: [] });
-  const setOverlay = useCallback((overlay: Overlay) => {
-    setDialog({ overlay, accountIconTarget: null, palettePages: [] });
-  }, []);
-  const closePalettePage = useCallback((page: PalettePage) => {
-    setDialog((current) =>
-      current.palettePages.at(-1) === page
-        ? { overlay: null, accountIconTarget: null, palettePages: [] }
-        : current,
-    );
-  }, []);
-  const openPalettePage = useCallback((page: PalettePage, keepPrevious = false) => {
-    setDialog((current) => {
-      if (!keepPrevious || current.overlay !== "commands" || current.accountIconTarget !== null) {
-        return { overlay: "commands", accountIconTarget: null, palettePages: [page] };
-      }
-      const previousPages = current.palettePages.length > 0 ? current.palettePages : [null];
-      return { ...current, palettePages: [...previousPages, page] };
-    });
-  }, []);
-  const backPalettePage = useCallback(() => {
-    setDialog((current) => {
-      if (current.palettePages.length <= 1) {
-        return { overlay: null, accountIconTarget: null, palettePages: [] };
-      }
-      return { ...current, palettePages: current.palettePages.slice(0, -1) };
-    });
-  }, []);
   const preferences = stored.values;
 
   const update = (change: Partial<Preferences>) => {
@@ -74,15 +42,6 @@ export function UiPreferencesProvider({ children }: { children: ReactNode }) {
         setSyncInspector: (syncInspector) => update({ syncInspector }),
         motion: preferences.animations,
         setMotion: (animations) => update({ animations }),
-        overlay,
-        accountIconTarget,
-        palettePages,
-        backPalettePage,
-        openPalettePage,
-        closePalettePage,
-        setOverlay,
-        openAccountIconPicker: (accountIconTarget) =>
-          setDialog({ overlay: "commands", accountIconTarget, palettePages: [] }),
       }}
     >
       {children}

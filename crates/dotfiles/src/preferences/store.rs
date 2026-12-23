@@ -276,6 +276,30 @@ impl PreferencesStore {
         self.state.set_ai_verified_model(model)
     }
 
+    /// Records the verified model only if `selected` accepts the current settings,
+    /// and returns whether it did.
+    ///
+    /// `selected` runs while the settings write lock is held, so it must not
+    /// call `replace`, `reload`, `reset`, `create_missing` or this method on
+    /// this store.
+    ///
+    /// # Errors
+    ///
+    /// The failures of the file write.
+    pub fn set_ai_verified_model_if(
+        &self,
+        model: Option<String>,
+        selected: impl FnOnce(&Preferences) -> bool,
+    ) -> Result<bool, PreferencesError> {
+        self.config.with_stable_value(|current| {
+            if !selected(current) {
+                return Ok(false);
+            }
+            self.set_ai_verified_model(model)?;
+            Ok(true)
+        })
+    }
+
     /// Remembers the account to open next time. Nothing else changes.
     ///
     /// # Errors
@@ -484,6 +508,40 @@ mod tests {
         store.set_ai_verified_model(None).expect("forget");
         assert_eq!(open(&dir).ai_verified_model(), None);
         assert!(store.set_ai_verified_model(Some("m".repeat(513))).is_err());
+    }
+
+    #[test]
+    fn a_model_is_verified_only_while_the_selection_holds() {
+        let dir = TestDirectory::new();
+        let store = open(&dir);
+        let model = Some("openai:http://127.0.0.1:1:m".to_owned());
+        assert_eq!(
+            store.set_ai_verified_model_if(model.clone(), |_| false),
+            Ok(false)
+        );
+        assert_eq!(store.ai_verified_model(), None);
+        assert!(!dir.path().join("state.json").exists());
+
+        let baseline = store.current();
+        let saved = Preferences {
+            ai_model: "selected".into(),
+            ..baseline.clone()
+        };
+        store.replace(saved, &baseline).expect("save the selection");
+        assert_eq!(
+            store.set_ai_verified_model_if(model.clone(), |current| current.ai_model == "selected"),
+            Ok(true)
+        );
+        assert_eq!(open(&dir).ai_verified_model(), model);
+
+        assert_eq!(store.set_ai_verified_model_if(None, |_| false), Ok(false));
+        assert_eq!(open(&dir).ai_verified_model(), model);
+
+        assert_eq!(
+            store.set_ai_verified_model_if(None, |current| current.ai_model == "selected"),
+            Ok(true)
+        );
+        assert_eq!(open(&dir).ai_verified_model(), None);
     }
 
     #[test]

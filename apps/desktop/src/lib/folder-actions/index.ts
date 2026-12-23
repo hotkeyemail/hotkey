@@ -115,6 +115,28 @@ export function folderManagementUnavailable(
   return undefined;
 }
 
+export type RenameFolderTreeRequest = { accountId: number; changes: FolderChange[] };
+
+/**
+ * Renames a folder and the folders below it, one after another and parents first. If the
+ * provider refuses one, the rest are not tried, and the list is read again to show what changed.
+ */
+export function renameFolderTreeMutation(
+  queryClient: QueryClient,
+): MutationOptions<void, Error, RenameFolderTreeRequest> {
+  return {
+    mutationFn: async ({ accountId, changes }) => {
+      for (const { mailboxId, name } of changes) {
+        await readCommand(
+          commands.renameFolder({ accountId, mailboxId, name }),
+          describeCommandError,
+        );
+      }
+    },
+    onSettled: (_result, _error, { accountId }) => refreshAccount(queryClient, accountId),
+  };
+}
+
 export type DeleteFolderTreeRequest = { accountId: number; mailboxIds: number[] };
 
 /** Deletes deepest first. A mailbox already deleted by an earlier attempt is complete. */

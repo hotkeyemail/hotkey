@@ -11,15 +11,14 @@ import { lazy, Suspense, useCallback, useRef, useState } from "react";
 import { draftAttachmentsQuery } from "../../lib/attachments";
 import { type ComposerSnapshot, saveStatusLabel } from "../../lib/composer";
 import { draftsQuery, isOnProvider } from "../../lib/drafts";
-import { describeOutgoingError } from "../../lib/outgoing";
 import { useAccounts } from "../accounts/hooks/use-accounts";
 import { useShortcutActions } from "../shortcuts/hooks/use-shortcut-actions";
 import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
 import { ComposerAttachments } from "./attachments";
+import { type ComposerState, whySendWaits } from "./context";
 import { useComposerControls } from "./hooks/use-composer-controls";
 import { useComposerState } from "./hooks/use-composer-state";
 import { useRecipientSuggestions } from "./hooks/use-recipient-suggestions";
-import { useSendDraft } from "./hooks/use-send-draft";
 import { RecipientField } from "./recipient-field";
 
 const RichTextEditor = lazy(async () => {
@@ -28,33 +27,23 @@ const RichTextEditor = lazy(async () => {
 });
 
 export function ComposerPanel() {
-  const { composer, reply } = useComposerState();
-  return composer ? (
-    <Composer key={composer.key} composer={composer} answering={reply !== null} />
-  ) : null;
+  const state = useComposerState();
+  const { composer } = state;
+  return composer ? <Composer key={composer.key} composer={composer} state={state} /> : null;
 }
 
-function Composer({ composer, answering }: { composer: ComposerSnapshot; answering: boolean }) {
+function Composer({ composer, state }: { composer: ComposerSnapshot; state: ComposerState }) {
   const { draft } = composer;
+  const { operation, failure, imagesLoading } = state;
+  const answering = state.reply !== null;
+  const busy = operation !== null;
   const { accounts } = useAccounts();
   const controls = useComposerControls();
   const shortcuts = useShortcuts();
-  const sendDraft = useSendDraft();
-  const [sending, setSending] = useState(false);
-  const [readingImages, setReadingImages] = useState(false);
-  const imageReadPending = useRef(false);
-  function setImageReadPending(pending: boolean) {
-    imageReadPending.current = pending;
-    setReadingImages(pending);
-    controls.setImageReadPending(composer.key, pending);
-  }
-  const [discarding, setDiscarding] = useState(false);
-  const [changingSender, setChangingSender] = useState(false);
-  const busy = sending || discarding || changingSender;
-  const [error, setError] = useState("");
   const focusCcOnOpen = useRef(false);
   const [showCopies, setShowCopies] = useState(draft.cc !== "" || draft.bcc !== "");
   const [initialBody] = useState(() => ({ text: draft.body, html: draft.bodyHtmlV1 }));
+  const sendUnavailable = whySendWaits(state);
   const sendShortcut = shortcuts.label("send");
   const people = useRecipientSuggestions(composer.accountId);
   const sender = accounts.find((account) => account.id === composer.accountId);
@@ -62,76 +51,27 @@ function Composer({ composer, answering }: { composer: ComposerSnapshot; answeri
   const hasFiles = (attached.data?.length ?? 0) > 0;
   const canChooseSender = accounts.length > 1 && draft.inReplyTo === null;
 
-  async function changeSender(accountId: number) {
-    setError("");
-    setChangingSender(true);
-    const failure = await controls.changeSender(accountId);
-    setChangingSender(false);
-    if (failure) {
-      setError(failure);
-    }
-  }
-
-  async function send() {
-    if (busy || imageReadPending.current) {
-      return;
-    }
-    setSending(true);
-    setError("");
-    try {
-      const draftId = await controls.prepareToSend();
-      if (draftId === null) {
-        setError("Nothing was sent: the message could not be saved first.");
+  const closeOnEscape = useCallback(
+    (panel: HTMLElement | null) => {
+      if (!panel) {
         return;
       }
-      const queued = await sendDraft.mutateAsync({ accountId: composer.accountId, draftId });
-      controls.completeSend(queued, composer);
-    } catch (failure) {
-      setError(describeOutgoingError(failure));
-    } finally {
-      setSending(false);
-    }
-  }
-
-  async function discard() {
-    if (busy) {
-      return;
-    }
-    setDiscarding(true);
-    setError("");
-    const failure = await controls.discard();
-    setDiscarding(false);
-    if (failure) {
-      setError(failure);
-    }
-  }
-
-  function close() {
-    if (!busy && !imageReadPending.current) {
-      void controls.close();
-    }
-  }
-
-  const latestClose = useRef(close);
-  latestClose.current = close;
-  const closeOnEscape = useCallback((panel: HTMLElement | null) => {
-    if (!panel) {
-      return;
-    }
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (
-        event.key === "Escape" &&
-        !event.defaultPrevented &&
-        !event.isComposing &&
-        !document.querySelector("dialog[open]")
-      ) {
-        event.preventDefault();
-        latestClose.current();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+      const onKeyDown = (event: KeyboardEvent) => {
+        if (
+          event.key === "Escape" &&
+          !event.defaultPrevented &&
+          !event.isComposing &&
+          !document.querySelector("dialog[open]")
+        ) {
+          event.preventDefault();
+          void controls.close();
+        }
+      };
+      window.addEventListener("keydown", onKeyDown);
+      return () => window.removeEventListener("keydown", onKeyDown);
+    },
+    [controls],
+  );
   const [startsInBody] = useState(() => answering && draft.to !== "");
   const focusRecipient = useCallback(
     (input: HTMLInputElement | null) => {
@@ -147,12 +87,8 @@ function Composer({ composer, answering }: { composer: ComposerSnapshot; answeri
     [
       "send",
       {
-        run: () => void send(),
-        unavailable: readingImages
-          ? "Wait for the images to finish loading."
-          : busy
-            ? "This message is already being handled."
-            : undefined,
+        run: () => void controls.send(),
+        unavailable: sendUnavailable,
       },
     ],
   ]);
@@ -168,13 +104,13 @@ function Composer({ composer, answering }: { composer: ComposerSnapshot; answeri
           variant="ghost"
           size="sm"
           aria-label="Close composer"
-          disabled={busy || readingImages}
-          onClick={close}
+          disabled={busy || imagesLoading}
+          onClick={() => void controls.close()}
         >
           <Kbd>Esc</Kbd>
         </Button>
       </header>
-      {readingImages && (
+      {imagesLoading && (
         <p role="status" className="sr-only">
           Images are loading.
         </p>
@@ -195,7 +131,7 @@ function Composer({ composer, answering }: { composer: ComposerSnapshot; answeri
                 value={composer.accountId}
                 disabled={busy || hasFiles}
                 title={hasFiles ? "Remove the attachments to send from another account" : undefined}
-                onChange={(event) => void changeSender(Number(event.target.value))}
+                onChange={(event) => void controls.changeSender(Number(event.target.value))}
               >
                 {accounts.map((account) => (
                   <option key={account.id} value={account.id}>
@@ -275,15 +211,15 @@ function Composer({ composer, answering }: { composer: ComposerSnapshot; answeri
             initialHtml={initialBody.html}
             disabled={busy}
             onChange={controls.edit}
-            onDismiss={close}
-            onImageReadPending={setImageReadPending}
+            onDismiss={() => void controls.close()}
+            onImageReadPending={(pending) => controls.setImageReadPending(composer.key, pending)}
             autoFocus={startsInBody}
           />
         </Suspense>
       </fieldset>
-      {error && (
+      {failure && (
         <p className="compose-error" role="alert">
-          {error} Your text is still here.
+          {failure} Your text is still here.
         </p>
       )}
       <footer className="compose-footer">
@@ -293,11 +229,11 @@ function Composer({ composer, answering }: { composer: ComposerSnapshot; answeri
           before={
             <Button
               className="compose-send"
-              disabled={busy || readingImages}
-              onClick={() => void send()}
+              disabled={sendUnavailable !== undefined}
+              onClick={() => shortcuts.execute("send")}
             >
               <ArrowUpRight />
-              {sending ? "Sending…" : "Send"}
+              {operation === "sending" ? "Sending…" : "Send"}
               {sendShortcut && (
                 <Kbd className="ml-1.5 bg-transparent text-primary-foreground/60">
                   {sendShortcut}
@@ -315,7 +251,7 @@ function Composer({ composer, answering }: { composer: ComposerSnapshot; answeri
                 aria-label="Discard draft"
                 title="Discard draft"
                 disabled={busy}
-                onClick={() => void discard()}
+                onClick={() => void controls.discard()}
               >
                 <TrashIcon />
               </Button>

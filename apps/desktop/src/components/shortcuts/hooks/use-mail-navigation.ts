@@ -7,13 +7,19 @@ import {
 } from "../../../lib/account-scope";
 import { describeError } from "../../../lib/error";
 import { mailboxesQuery } from "../../../lib/mailboxes";
-import { accountNumberOf, type CommandId } from "../../../lib/shortcuts";
+import { accountNumberOf } from "../../../lib/shortcuts";
 import type { MailboxRole } from "../../../lib/tauri/generated/bindings";
 import { useAccounts } from "../../accounts/hooks/use-accounts";
+import {
+  isAccountCommand,
+  type MailboxCommand,
+  type NavigationCommand,
+} from "../helpers/navigation";
 
 /** The go-to commands that open a mailbox the provider lists, and the role each one means. */
-const mailboxRoleForCommand: Partial<
-  Record<CommandId, Extract<MailboxRole, "starred" | "sent" | "trash" | "spam">>
+const mailboxRoleForCommand: Record<
+  MailboxCommand,
+  Extract<MailboxRole, "starred" | "sent" | "trash" | "spam">
 > = {
   goStarred: "starred",
   goSent: "sent",
@@ -22,10 +28,8 @@ const mailboxRoleForCommand: Partial<
 };
 
 export type MailNavigation = {
-  /** Why a navigation command cannot run now, or `undefined` when it can. */
-  unavailable: (id: CommandId) => string | undefined;
   /** Runs a navigation command. Resolves with a safe explanation when it could not. */
-  run: (id: CommandId) => Promise<string | null>;
+  run: (id: NavigationCommand) => Promise<string | null>;
 };
 
 /**
@@ -42,23 +46,6 @@ export function useMailNavigation(
   const router = useRouter();
   const pathname = useLocation().pathname;
   const { accounts } = useAccounts();
-
-  function unavailable(id: CommandId): string | undefined {
-    if (id === "inbox") {
-      return undefined;
-    }
-    if (viewedAccountId === null && accountNumberOf(id) === undefined && id !== "showAllAccounts") {
-      return "No account is connected.";
-    }
-    if ((id === "switchAccount" || id === "showAllAccounts") && accounts.length < 2) {
-      return "Only one account is connected.";
-    }
-    const number = accountNumberOf(id);
-    if (number !== undefined && accounts[number - 1] === undefined) {
-      return `There is no account ${number}.`;
-    }
-    return undefined;
-  }
 
   async function goToRole(accountId: number, role: MailboxRole): Promise<string | null> {
     try {
@@ -95,13 +82,13 @@ export function useMailNavigation(
     return null;
   }
 
-  async function run(id: CommandId): Promise<string | null> {
+  async function run(id: NavigationCommand): Promise<string | null> {
     if (id === "showAllAccounts") {
       return showScope(null);
     }
-    const number = accountNumberOf(id);
-    if (number !== undefined) {
-      const account = accounts[number - 1];
+    if (isAccountCommand(id)) {
+      const number = accountNumberOf(id);
+      const account = number === undefined ? undefined : accounts[number - 1];
       return account ? showScope(account.id) : `There is no account ${number}.`;
     }
     if (id === "inbox") {
@@ -123,9 +110,6 @@ export function useMailNavigation(
       return switchToNextAccount(viewedAccountId);
     }
     const role = mailboxRoleForCommand[id];
-    if (role === undefined) {
-      return null;
-    }
     if (scope.kind === "all" && accounts.length > 1) {
       await navigate({ to: "/", search: { unified: role } });
       return null;
@@ -133,5 +117,5 @@ export function useMailNavigation(
     return goToRole(viewedAccountId, role);
   }
 
-  return { unavailable, run };
+  return { run };
 }

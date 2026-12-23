@@ -1,7 +1,7 @@
 import { expect, spyOn, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ActionId } from "../../../lib/shortcuts";
-import type { Action } from "../../shortcuts/context";
+import type { Action } from "../../shortcuts/helpers/command-runtime";
 import * as shortcutActions from "../../shortcuts/hooks/use-shortcut-actions";
 import { useDraftListNavigation } from "./use-draft-list-navigation";
 

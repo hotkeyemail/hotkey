@@ -19,6 +19,11 @@ export interface StateChange {
   closesIncident: boolean;
 }
 
+export interface RecordedChange extends StateChange {
+  monitorId: string;
+  incidentId: number | null;
+}
+
 export interface Transition {
   state: MonitorState;
   change: StateChange | null;

@@ -10,8 +10,11 @@ use std::{
     time::{Duration, SystemTime},
 };
 
+use crate::update_restart::{RestartAttempt, RestartSafety, UpdateRestartRequested};
+use session::InstallError;
 use tauri::Manager;
 use tauri_plugin_updater::{Update, UpdaterExt};
+use tauri_specta::Event;
 use tokio::sync::{mpsc, watch};
 
 const MAX_DOWNLOAD: usize = 256 * 1024 * 1024;
@@ -161,8 +164,7 @@ async fn run_worker(
         state_tx.send_replace(UpdateSnapshot::Failed);
         return;
     };
-    let mut session = session::Session::new(source);
-    let mut schedule = crate::update_schedule::Schedule::new(SystemTime::now());
+    let mut session = session::Session::new(source, state_tx.clone(), SystemTime::now());
     // Wall time, checked every minute, catches overdue checks after macOS sleep.
     let mut tick = tokio::time::interval(Duration::from_secs(60));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -170,9 +172,9 @@ async fn run_worker(
         let action = tokio::select! {
             _ = stopped.changed() => break,
             request = requests.recv() => match request { Some(action) => action, None => break },
-            _ = tokio::time::sleep(Duration::from_secs(10)), if schedule.due(SystemTime::now() + Duration::from_secs(10), preferences.current().automatic_update_downloads) => Action::Check,
+            _ = tokio::time::sleep(Duration::from_secs(10)), if session.due(SystemTime::now() + Duration::from_secs(10), preferences.current().automatic_update_downloads) => Action::Check,
             _ = tick.tick() => {
-                if !schedule.due(SystemTime::now(), preferences.current().automatic_update_downloads) { continue; }
+                if !session.due(SystemTime::now(), preferences.current().automatic_update_downloads) { continue; }
                 Action::Check
             }
         };
@@ -183,119 +185,104 @@ async fn run_worker(
         ) {
             continue;
         }
-        let mut checked = false;
-        let work = async {
-            if let Action::Channel(channel, reply) = action {
-                let Some(config) = build_config(channel) else {
-                    let _ = reply.send(Err(PreferencesError::Unavailable));
-                    return false;
-                };
-                let Ok(source) = make_source(&app, config) else {
-                    let _ = reply.send(Err(PreferencesError::Unavailable));
-                    return false;
-                };
-                let store = Arc::clone(&preferences);
-                let saved =
-                    tauri::async_runtime::spawn_blocking(move || store.set_update_channel(channel))
-                        .await;
-                let result = saved
-                    .map_err(|_| PreferencesError::CommitUncertain)
-                    .and_then(|r| r.map_err(PreferencesError::from));
-                if result.is_ok() {
-                    session = session::Session::new(source);
-                    state_tx.send_replace(UpdateSnapshot::Idle);
-                }
-                if matches!(result, Err(PreferencesError::CommitUncertain)) {
-                    session.disable();
-                    state_tx.send_replace(UpdateSnapshot::ChannelRecoveryRequired);
-                }
-                let _ = reply.send(result);
-                return true;
+        let finished = match action {
+            Action::Restart => {
+                let safety = app.state::<RestartSafety>();
+                session
+                    .restart(
+                        &safety,
+                        &mut stopped,
+                        SystemTime::now,
+                        |attempt| prepare_restart(&app, attempt),
+                        install_update,
+                        || app.request_restart(),
+                    )
+                    .await;
+                (!*stopped.borrow()).then_some(())
             }
-            if matches!(action, Action::Restart) {
-                let safety = app.state::<crate::update_restart::RestartSafety>();
-                let mail = app.state::<Arc<hotkey_mail::MailRuntime>>();
-                if session.bytes.is_none() || !safety.begin_restart() {
-                    return false;
-                }
-                state_tx.send_replace(UpdateSnapshot::PreparingRestart);
-                let prepared =
-                    tokio::time::timeout(Duration::from_secs(30), safety.prepare(&app, &mail))
-                        .await
-                        == Ok(true);
-                if !prepared {
-                    safety.cancel();
-                    state_tx.send_replace(UpdateSnapshot::RestartBlocked);
-                    return true;
-                }
-                checked = true;
-                let fresh = session::Source::check(&session.source).await;
-                if !matches!(&fresh, Ok(found) if same_offer(session.offer.as_ref(), found.as_ref()))
-                {
-                    safety.cancel();
-                    session.bytes = None;
-                    return false;
-                }
-                let Some(update) = session.offer.clone() else {
-                    safety.cancel();
-                    return false;
+            Action::Channel(channel, reply) => {
+                let change = async {
+                    let Some(config) = build_config(channel) else {
+                        let _ = reply.send(Err(PreferencesError::Unavailable));
+                        return;
+                    };
+                    let Ok(source) = make_source(&app, config) else {
+                        let _ = reply.send(Err(PreferencesError::Unavailable));
+                        return;
+                    };
+                    let store = Arc::clone(&preferences);
+                    let saved = tauri::async_runtime::spawn_blocking(move || {
+                        store.set_update_channel(channel)
+                    })
+                    .await;
+                    let result = saved
+                        .map_err(|_| PreferencesError::CommitUncertain)
+                        .and_then(|r| r.map_err(PreferencesError::from));
+                    if result.is_ok() {
+                        session.change_channel(source, SystemTime::now());
+                    } else if matches!(result, Err(PreferencesError::CommitUncertain)) {
+                        session.disable();
+                    }
+                    let _ = reply.send(result);
                 };
-                let Some(downloaded) = session.bytes.take() else {
-                    safety.cancel();
-                    return false;
-                };
-                // install verifies the signature/version again before extraction.
-                let installed =
-                    tauri::async_runtime::spawn_blocking(move || update.install(downloaded)).await;
-                if let Ok(Err(error)) = &installed
-                    && let Some(recovery) = install_recovery_snapshot(error)
-                {
-                    safety.cancel();
-                    state_tx.send_replace(recovery);
-                    return true;
-                }
-                if matches!(installed, Ok(Ok(()))) {
-                    app.request_restart();
-                    return true;
-                }
-                safety.cancel();
-                return false;
+                session::until_stopped(&mut stopped, change).await
             }
-
-            checked = matches!(action, Action::Check);
-            session
-                .refresh(
-                    matches!(action, Action::Check),
-                    matches!(action, Action::Download)
-                        || preferences.current().automatic_update_downloads,
-                    &state_tx,
-                )
-                .await
+            Action::Download => {
+                let download = session.refresh(session::Request::Download, SystemTime::now);
+                session::until_stopped(&mut stopped, download)
+                    .await
+                    .map(drop)
+            }
+            Action::Check => {
+                let request = session::Request::Check {
+                    automatic_download: preferences.current().automatic_update_downloads,
+                };
+                let check = session.refresh(request, SystemTime::now);
+                session::until_stopped(&mut stopped, check).await.map(drop)
+            }
         };
-        let success = tokio::select! {
-            _ = stopped.changed() => break,
-            success = work => success,
-        };
-        if session.is_disabled() {
+        let Some(()) = finished else {
             break;
-        }
-        if checked {
-            schedule.completed(SystemTime::now(), success);
-        }
-        if !success {
-            state_tx.send_replace(UpdateSnapshot::Failed);
+        };
+        if matches!(*state_tx.borrow(), UpdateSnapshot::ChannelRecoveryRequired) {
+            break;
         }
     }
 }
 
-fn install_recovery_snapshot(error: &tauri_plugin_updater::Error) -> Option<UpdateSnapshot> {
+async fn prepare_restart<'a>(
+    app: &tauri::AppHandle,
+    attempt: RestartAttempt<'a>,
+) -> Option<RestartAttempt<'a>> {
+    let mail = app.state::<Arc<hotkey_mail::MailRuntime>>();
+    let engine = mail.engine();
+    attempt
+        .prepare(
+            |attempt| (UpdateRestartRequested { attempt }).emit(app).is_ok(),
+            engine,
+            |account| async move {
+                let entries = engine.outgoing(account).await.ok()?;
+                Some(entries.into_iter().map(|entry| entry.state).collect())
+            },
+        )
+        .await
+}
+
+async fn install_update(update: Update, bytes: Vec<u8>) -> Result<(), InstallError> {
+    tauri::async_runtime::spawn_blocking(move || update.install(bytes))
+        .await
+        .map_err(|_| InstallError::Failed)?
+        .map_err(|error| install_error(&error))
+}
+
+fn install_error(error: &tauri_plugin_updater::Error) -> InstallError {
     match error {
         tauri_plugin_updater::Error::PreviousAppNotRestored(path) => {
-            Some(UpdateSnapshot::InstallRecoveryRequired {
+            InstallError::RecoveryRequired {
                 previous_app: path.to_string_lossy().into_owned(),
-            })
+            }
         }
-        _ => None,
+        _ => InstallError::Failed,
     }
 }
 
@@ -407,14 +394,14 @@ mod tests {
     #[test]
     fn failed_restore_preserves_the_actionable_recovery_location() {
         let path = std::path::Path::new("/Applications/Hotkey (previous version).app");
-        assert!(
-            install_recovery_snapshot(&tauri_plugin_updater::Error::InsecureTransportProtocol)
-                .is_none()
-        );
+        assert!(matches!(
+            install_error(&tauri_plugin_updater::Error::InsecureTransportProtocol),
+            InstallError::Failed
+        ));
         let error = tauri_plugin_updater::Error::PreviousAppNotRestored(path.into());
-        let snapshot = install_recovery_snapshot(&error);
+        let failure = install_error(&error);
         assert!(
-            matches!(snapshot, Some(UpdateSnapshot::InstallRecoveryRequired { previous_app }) if previous_app == path.to_string_lossy())
+            matches!(failure, InstallError::RecoveryRequired { previous_app } if previous_app == path.to_string_lossy())
         );
     }
 
