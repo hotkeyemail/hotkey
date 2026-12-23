@@ -40,7 +40,7 @@ function isListed(targets: readonly ReaderTarget[], key: string): boolean {
   return targets.some((target) => target.key === key);
 }
 
-function sameTargets(a: readonly ReaderTarget[], b: readonly ReaderTarget[]): boolean {
+export function sameTargets(a: readonly ReaderTarget[], b: readonly ReaderTarget[]): boolean {
   return a.length === b.length && a.every((target, index) => sameTarget(target, b[index] ?? null));
 }
 
