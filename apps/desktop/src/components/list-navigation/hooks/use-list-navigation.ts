@@ -1,8 +1,12 @@
+import {
+  type ListMove,
+  type ListStep,
+  type RowModifiers,
+  rowAfterMove,
+} from "../../../lib/list-step";
 import { motionAllowed } from "../../../lib/motion";
 import type { CommandId } from "../../../lib/shortcuts";
 import { useShortcutActions } from "../../shortcuts/hooks/use-shortcut-actions";
-import type { ListStep, RowModifiers } from "../helpers/list-step";
-import { type ListMove, rowAfterMove } from "../helpers/row-after-move";
 import { cancelActiveScroll, scrollRowIntoView } from "../helpers/scroll";
 
 type ListNavigationOptions = {

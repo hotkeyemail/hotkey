@@ -7,6 +7,7 @@ import {
   selectedKeys,
   unselected,
 } from "../../../lib/list-selection";
+import { type ListMove, type ListStep, stepList } from "../../../lib/list-step";
 import {
   type Arrival,
   chosen,
@@ -15,8 +16,6 @@ import {
   readerTarget,
   sameTargets,
 } from "../../../lib/reader-swap";
-import { type ListStep, stepList } from "../../list-navigation/helpers/list-step";
-import type { ListMove } from "../../list-navigation/helpers/row-after-move";
 
 /** Older mail is needed when the open conversation is this close to the loaded end. */
 const LOAD_AHEAD_ROWS = 10;

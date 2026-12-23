@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { type ListEntry, threadKey } from "../../../lib/conversations";
-import type { ListMove } from "../../list-navigation/helpers/row-after-move";
+import type { ListMove } from "../../../lib/list-step";
 import {
   type InboxListing,
   type InboxView,

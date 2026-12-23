@@ -21,6 +21,7 @@ import {
 } from "../../lib/conversations";
 import { describeError } from "../../lib/error";
 import { starColorOf, starColors } from "../../lib/folders";
+import type { RowModifiers } from "../../lib/list-step";
 import { mailboxesQuery } from "../../lib/mailboxes";
 import { type NativeMenuItem, popUpMenu } from "../../lib/native-menu";
 import { clearReminder, remindersQuery, restoreReminder, setReminder } from "../../lib/reminders";
@@ -36,7 +37,6 @@ import { useComposerPlacement } from "../composer/hooks/use-composer-placement";
 import { useComposerState } from "../composer/hooks/use-composer-state";
 import { ComposerPanel } from "../composer/panel";
 import { useOverlays } from "../dialogs/hooks/use-overlays";
-import type { RowModifiers } from "../list-navigation/helpers/list-step";
 import { useListNavigation } from "../list-navigation/hooks/use-list-navigation";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 import { ResizeHandle } from "../shell/resize-handle";
