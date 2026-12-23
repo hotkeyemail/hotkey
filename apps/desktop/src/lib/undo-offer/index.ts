@@ -34,24 +34,12 @@ export type UndoResult =
   /** A newer change was made meanwhile, so nothing is offered again whatever was refused. */
   | { kind: "replaced"; problem: string | undefined };
 
-/** An Undo that started and has not finished. */
-export type RunningUndo = {
-  change: RecordedChange;
-  /**
-   * Finishes the Undo: confirms it, or offers `refused` again for another attempt. Says whether
-   * its change was still the latest. When a newer one replaced it, nothing is offered again.
-   */
-  finish: (refused?: RecordedChange) => "latest" | "replaced";
-};
-
 /** The one change that can be undone, with its notification and time limit. */
 export type UndoOffer = {
   /** Offers Undo for a change just made, in place of any earlier one. */
   offer: (change: RecordedChange) => void;
-  /** The change Undo would reverse now, or nothing once its offer is over. */
-  latest: () => RecordedChange | null;
-  /** Starts undoing the latest change. Nothing if there is none, or its Undo already runs. */
-  startUndo: () => RunningUndo | undefined;
+  /** Whether there is a change to undo: false once its offer is over. */
+  canUndo: () => boolean;
   /**
    * Undoes the latest change, trying every reversal. Nothing if there is no change to undo, or
    * while any Undo runs.
@@ -114,7 +102,7 @@ export function createUndoOffer(
   /** Stays after its offer is over, so an older Undo cannot be offered again past it. */
   let newest: Offer | null = null;
   let offers = 0;
-  const undoing = new Set<Offer>();
+  let undoRunning = false;
   const listeners = new Set<() => void>();
 
   function announce(): void {
@@ -172,24 +160,6 @@ export function createUndoOffer(
     });
   }
 
-  function finish(offer: Offer, refused: RecordedChange | undefined): "latest" | "replaced" {
-    undoing.delete(offer);
-    if (!refused && !offer.change.reminder) {
-      confirm(offer.change);
-    }
-    if (newest !== offer) {
-      announce();
-      return "replaced";
-    }
-    if (refused) {
-      offerChange(refused);
-    } else {
-      replaceWith(null);
-      announce();
-    }
-    return "latest";
-  }
-
   function settle(offer: Offer, refusal: Refusal | null): UndoResult {
     const replaced = newest !== offer;
     if (refusal) {
@@ -212,30 +182,21 @@ export function createUndoOffer(
 
   /** Always ends the Undo, even on an unexpected failure: every action waits while one runs. */
   async function run(offer: Offer, reversals: Reversals): Promise<UndoResult> {
-    undoing.add(offer);
+    undoRunning = true;
     try {
       announce();
       return settle(offer, await reverse(offer.change, reversals));
     } finally {
-      undoing.delete(offer);
+      undoRunning = false;
       announce();
     }
   }
 
   return {
     offer: offerChange,
-    undo: (reversals) => (open === null || undoing.size > 0 ? undefined : run(open, reversals)),
-    startUndo() {
-      const offer = open;
-      if (offer === null || undoing.has(offer)) {
-        return undefined;
-      }
-      undoing.add(offer);
-      announce();
-      return { change: offer.change, finish: (refused) => finish(offer, refused) };
-    },
-    isUndoRunning: () => undoing.size > 0,
-    latest: () => open?.change ?? null,
+    undo: (reversals) => (open === null || undoRunning ? undefined : run(open, reversals)),
+    isUndoRunning: () => undoRunning,
+    canUndo: () => open !== null,
     subscribe(listener) {
       listeners.add(listener);
       return () => {
