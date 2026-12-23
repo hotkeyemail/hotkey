@@ -59,8 +59,12 @@ function inboxOnB() {
     record: (change) => screen.recorded.push(change),
     keepUnread: (key) => screen.keptUnread.push(key),
     land: (outcome) => screen.outcomes.push(outcome),
+    address: () => "/",
+    isRemindersEmpty: async () => false,
+    openInbox: () => undefined,
   };
   const snapshot: InboxSnapshot = {
+    address: "/",
     open: b.key,
     inReminders: false,
     unreadOnly: false,

@@ -25,7 +25,6 @@ function listingOf(...threadIds: number[]): InboxListing {
   return {
     view: allMail,
     inboxOf: 1,
-    isReminders: false,
     loaded: threadIds.map((id) => entryOf(id)),
     reminders: [],
     alert: undefined,

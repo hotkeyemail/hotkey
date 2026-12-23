@@ -34,8 +34,6 @@ export type InboxListing = {
   view: InboxView;
   /** The account whose Inbox this is, or every account's. Any other list is no one's Inbox. */
   inboxOf: number | "everyAccount" | undefined;
-  /** This is the Reminders list, which a person leaves once it is empty. */
-  isReminders: boolean;
   /** The loaded conversations, in order, or nothing before the list has loaded. */
   loaded: readonly ListEntry[] | undefined;
   /** Every reminder, whether due or not, soonest first. */
@@ -82,8 +80,6 @@ export type InboxPosition = {
   openedReminder: ListEntry | undefined;
   /** The last alert this position acted on, by its `requestId`. */
   usedAlert: string | undefined;
-  /** An action took every conversation out of the list. */
-  emptied: boolean;
   neighbours: readonly ReaderTarget[];
 };
 
@@ -126,8 +122,6 @@ export type PositionAnswers = {
   neighbours: readonly ReaderTarget[];
   /** The open conversation is near the end of what is loaded. */
   needsOlder: boolean;
-  /** An action emptied Reminders, so the person goes back to the Inbox. */
-  returnsToInbox: boolean;
 };
 
 /** The position of a list just opened: its first conversation is open. */
@@ -137,7 +131,6 @@ export function startPosition(view: InboxView): InboxPosition {
     lastOpen: { kind: "awaitingListing" },
     openedReminder: undefined,
     usedAlert: undefined,
-    emptied: false,
     neighbours: [],
   };
 }
@@ -146,7 +139,7 @@ export function startPosition(view: InboxView): InboxPosition {
 export function readPosition(previous: InboxPosition, listing: InboxListing): PositionAnswers {
   const due = dueReminders(listing);
   const { position, alertOutcome } = afterAlert(inView(previous, listing.view), listing, due);
-  const { selection, lastOpen, openedReminder, usedAlert, emptied } = position;
+  const { selection, lastOpen, openedReminder, usedAlert } = position;
   const rows = listedRows(listing, due, selection.key, openedReminder);
   const selecting = isSelecting(selection.list);
   const cursor = cursorIn(rows, selection, lastOpen);
@@ -170,7 +163,6 @@ export function readPosition(previous: InboxPosition, listing: InboxListing): Po
       lastOpen: openedIn(rows, selection, lastOpen, open),
       openedReminder,
       usedAlert,
-      emptied,
       neighbours,
     }),
     rows,
@@ -182,7 +174,6 @@ export function readPosition(previous: InboxPosition, listing: InboxListing): Po
     stepping: selection.arrival.kind === "stepped",
     neighbours,
     needsOlder: index >= 0 && index >= rows.length - LOAD_AHEAD_ROWS,
-    returnsToInbox: listing.isReminders && emptied,
   };
 }
 
@@ -225,11 +216,8 @@ export function landAfterAction(
       : position;
   const order = began.rows.map((entry) => entry.key);
   const emptied = order.length > 0 && order.every((key) => left.includes(key));
-  if (emptied && !hasMovedOn(position, began, left)) {
-    return land({ ...kept, emptied: true }, began, null);
-  }
   const onOpenOrSelection =
-    acted.length > 1 || (began.open !== undefined && acted.includes(began.open.key));
+    emptied || acted.length > 1 || (began.open !== undefined && acted.includes(began.open.key));
   if (!onOpenOrSelection) {
     return kept;
   }
@@ -251,19 +239,6 @@ export function landAfterUndo(
 /** Whether the person made a choice after `began`, even of the same conversation or view. */
 function hasNewerChoice(position: InboxPosition, began: PositionAnswers): boolean {
   return position.selection !== began.position.selection;
-}
-
-/** Whether a newer choice is somewhere that an emptied list does not take away. */
-function hasMovedOn(
-  position: InboxPosition,
-  began: PositionAnswers,
-  left: readonly string[],
-): boolean {
-  const { key, view } = position.selection;
-  return (
-    hasNewerChoice(position, began) &&
-    (view !== began.position.selection.view || (key !== null && !left.includes(key)))
-  );
 }
 
 /** Opens a conversation, or whichever is first with `null`, unless there is a newer choice. */
@@ -438,7 +413,6 @@ function keep(previous: InboxPosition, next: InboxPosition): InboxPosition {
     next.lastOpen === previous.lastOpen &&
     next.openedReminder === previous.openedReminder &&
     next.usedAlert === previous.usedAlert &&
-    next.emptied === previous.emptied &&
     next.neighbours === previous.neighbours
     ? previous
     : next;
