@@ -442,13 +442,17 @@ describe("a newer change made while an older Undo runs", () => {
 
       test(`keeps ${name} and its time when the older Undo ${answer}`, async () => {
         refuse();
-        const result = await undoWhile(older, () => undoOffer.offer(newer));
+        const result = await undoWhile(older, () => {
+          undoOffer.offer(newer);
+          clock.pass(5000);
+        });
         expect(result).toEqual({ kind: "replaced", problem });
-        expect(notifications.titles()).toContain(newer.summary);
-        clock.pass(7999);
+        clock.pass(2999);
         expect(undoOffer.hasOffer()).toBe(true);
+        expect(notifications.titles()).toContain(newer.summary);
         clock.pass(1);
         expect(undoOffer.hasOffer()).toBe(false);
+        expect(notifications.titles()).not.toContain(newer.summary);
       });
     }
 
