@@ -612,7 +612,9 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
     [
       "undo",
       {
-        run: () => void undoLastChange(),
+        run: () => {
+          undoLastChange().catch((error: unknown) => setActionError(describeError(error)));
+        },
         unavailable: undoUnavailable,
       },
     ] as const,
