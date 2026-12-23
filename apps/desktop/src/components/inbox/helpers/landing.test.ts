@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
-import type { ListEntry } from "../../../lib/conversations";
 import type { Change, Folder, OrganizeRequest } from "../../../lib/tauri/generated/bindings";
 import type { ConversationAction, InboxPorts } from "./conversation-actions";
 import type { InboxListing, InboxPosition, InboxView, PositionStep } from "./list-position";
@@ -21,6 +20,7 @@ const { organizeMessageMutation } = await import("../../../lib/mail");
 const { createQueryClient } = await import("../../../lib/query");
 const { clearReminder, restoreReminder, setReminder } = await import("../../../lib/reminders");
 const { createUndoOffer } = await import("../../../lib/undo-offer");
+const { entryOf } = await import("./list-entry.fixture");
 const { runConversationAction } = await import("./conversation-actions");
 const { landAfterAction, landAfterUndo, readPosition, startPosition, stepPosition } = await import(
   "./list-position"
@@ -32,10 +32,9 @@ type Request = {
   threads: { accountId: number; threadId: number }[];
 };
 
-const messageIdOf = (threadId: number) => threadId * 10;
 const reversalOf = (threadId: number): OrganizeRequest => ({
   accountId: 1,
-  messageId: messageIdOf(threadId),
+  messageId: entryOf(threadId).message.id,
   change: { kind: "undo", operationId: String(threadId) },
 });
 
@@ -79,27 +78,6 @@ function rust({ leaves = true, refuses = [] as readonly number[] } = {}) {
   };
 }
 
-function entryOf(threadId: number): ListEntry {
-  return {
-    key: threadKey(1, threadId),
-    accountId: 1,
-    messageCount: 1,
-    unreadCount: 0,
-    message: {
-      id: messageIdOf(threadId),
-      threadId,
-      sender: { name: "Ada", address: "ada@example.com" },
-      subject: `Subject ${threadId}`,
-      snippet: "",
-      bodyComplete: true,
-      receivedAt: "0",
-      unread: false,
-      starred: false,
-      mailboxIds: [1],
-    },
-  };
-}
-
 type List = { inReminders?: boolean; unreadOnly?: boolean; moveSource?: Folder | undefined };
 
 /** A list on screen, with the real actions and Undo running on it. Only Rust is faked. */
@@ -120,7 +98,7 @@ function screenOf(threadIds: number[], list: List = {}) {
     view,
     inboxOf: inReminders ? undefined : 1,
     isReminders: inReminders,
-    loaded: listed.map(entryOf),
+    loaded: listed.map((id) => entryOf(id)),
     reminders: [],
     alert: undefined,
     now: 1000,
@@ -174,7 +152,12 @@ function screenOf(threadIds: number[], list: List = {}) {
       read();
     },
     organize(threadIds: readonly number[], change: Change) {
-      return run({ kind: "organize", entries: threadIds.map(entryOf), change, summary: "Done" });
+      return run({
+        kind: "organize",
+        entries: threadIds.map((id) => entryOf(id)),
+        change,
+        summary: "Done",
+      });
     },
     /** Archives what an action would change now. */
     archive() {

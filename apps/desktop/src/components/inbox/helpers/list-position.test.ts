@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { type ListEntry, threadKey } from "../../../lib/conversations";
+import { threadKey } from "../../../lib/conversations";
 import type { ListMove } from "../../../lib/list-step";
+import { entryOf } from "./list-entry.fixture";
 import {
   type InboxListing,
   type InboxView,
@@ -10,27 +11,6 @@ import {
   startPosition,
   stepPosition,
 } from "./list-position";
-
-function entryOf(threadId: number, accountId = 1): ListEntry {
-  return {
-    key: threadKey(accountId, threadId),
-    accountId,
-    messageCount: 1,
-    unreadCount: 0,
-    message: {
-      id: threadId * 10,
-      threadId,
-      sender: { name: "Ada", address: "ada@example.com" },
-      subject: `Subject ${threadId}`,
-      snippet: "",
-      bodyComplete: true,
-      receivedAt: "0",
-      unread: false,
-      starred: false,
-      mailboxIds: [1],
-    },
-  };
-}
 
 const allMail: InboxView = { searchText: undefined, unreadOnly: false };
 const keyOf = (threadId: number) => threadKey(1, threadId);
