@@ -61,9 +61,10 @@ type LastOpen =
   | { kind: "nothing" }
   /**
    * `reached` once the selection's own conversation was listed. From then on, another one
-   * standing in for it stays open even if it comes back.
+   * standing in for it stays open even if it comes back. `anchor` is where a range extends
+   * from: the selection's own anchor, until the list loses it or opens another conversation.
    */
-  | { kind: "conversation"; key: string; reached: boolean };
+  | { kind: "conversation"; key: string; reached: boolean; anchor: string };
 
 /**
  * What the Inbox remembers of its list position. Read it with `readPosition`. Only `selection`
@@ -187,7 +188,7 @@ export function stepPosition(
   step: PositionStep,
 ): InboxPosition {
   const { position, rows, due, open } = readPosition(previous, listing);
-  const next = selectionAfter(position.selection, rows, open, step);
+  const next = selectionAfter(position, rows, open, step);
   if (next === position.selection) {
     return position;
   }
@@ -419,17 +420,21 @@ function cursorIn(
 
 function openedIn(
   rows: readonly ListEntry[],
-  { key }: InboxSelection,
+  { key, list }: InboxSelection,
   last: LastOpen,
   open: ListEntry | undefined,
 ): LastOpen {
   if (last.kind === "nothing" || !open) {
     return last;
   }
-  const reached = (last.kind === "conversation" && last.reached) || find(rows, key) !== undefined;
-  return last.kind === "conversation" && last.key === open.key && last.reached === reached
-    ? last
-    : { kind: "conversation", key: open.key, reached };
+  const seen = last.kind === "conversation" ? last : undefined;
+  const reached = seen?.reached || find(rows, key) !== undefined;
+  const replaced = seen !== undefined && seen.key !== open.key;
+  const kept = replaced ? undefined : find(rows, seen ? seen.anchor : list.anchor);
+  const anchor = kept?.key ?? open.key;
+  return seen?.key === open.key && seen.reached === reached && seen.anchor === anchor
+    ? seen
+    : { kind: "conversation", key: open.key, reached, anchor };
 }
 
 /** `previous` itself when `next` remembers the same. */
@@ -452,12 +457,21 @@ const arrivals: Record<ListMove, Arrival> = {
   last: { kind: "jumped", direction: "backward" },
 };
 
+/** The selection with its range extending from where the last listing left the person. */
+function anchored({ selection, lastOpen }: InboxPosition): InboxSelection {
+  return lastOpen.kind !== "conversation" || lastOpen.anchor === selection.list.anchor
+    ? selection
+    : { ...selection, list: { ...selection.list, anchor: lastOpen.anchor } };
+}
+
+/** The selection after a step, or the position's own when the step changes nothing. */
 function selectionAfter(
-  selection: InboxSelection,
+  position: InboxPosition,
   rows: readonly ListEntry[],
   open: ListEntry | undefined,
   step: PositionStep,
 ): InboxSelection {
+  const selection = anchored(position);
   if (step.kind === "endSelection") {
     return selectOnly(open?.key ?? null, selection.view);
   }
@@ -468,7 +482,7 @@ function selectionAfter(
   };
   const next = stepList(selection, shown, step);
   if (next === selection) {
-    return selection;
+    return position.selection;
   }
   return {
     ...next,

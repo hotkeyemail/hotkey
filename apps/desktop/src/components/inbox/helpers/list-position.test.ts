@@ -218,6 +218,83 @@ describe("moving and selecting", () => {
   });
 });
 
+describe("extending after the listing changed", () => {
+  /** Thread 2 was chosen, left the list and came back, while thread 1 stood in for it. */
+  function chosenOneReturned() {
+    const inbox = inboxListing(1, 2, 3, 4);
+    inbox.do(choose(2));
+    inbox.list(1, 3, 4);
+    inbox.list(1, 2, 3, 4);
+    expect(inbox.now).toEqual({ open: 1, targets: [1] });
+    return inbox;
+  }
+
+  test.each([
+    ["by keyboard", [move("next", true), move("next", true)]],
+    ["by pointer", [choose(3, extend)]],
+    ["in select mode", [{ kind: "toggleMode" }, move("next"), move("next")]],
+    ["after selecting all", [{ kind: "selectAll" }, choose(3, extend)]],
+  ] satisfies [string, PositionStep[]][])("starts from the open one %s", (_name, steps) => {
+    const inbox = chosenOneReturned();
+    for (const step of steps) {
+      inbox.do(step);
+    }
+    expect(inbox.now).toEqual({ open: 3, targets: [1, 2, 3] });
+  });
+
+  test("toggling adds to the open one", () => {
+    const inbox = chosenOneReturned();
+    inbox.do(choose(3, toggle));
+    expect(inbox.now).toEqual({ open: 3, targets: [1, 3] });
+  });
+
+  test("focusing the one that came back opens it", () => {
+    const inbox = chosenOneReturned();
+    inbox.do({ kind: "focus", key: keyOf(2) });
+    expect(inbox.now).toEqual({ open: 2, targets: [2] });
+  });
+
+  test("starts from the one a selection was reduced to", () => {
+    const inbox = inboxListing(1, 2, 3, 4);
+    inbox.do(choose(2));
+    inbox.do(choose(3, toggle));
+    inbox.list(1, 2, 4);
+    inbox.list(1, 2, 3, 4);
+    expect(inbox.now).toEqual({ open: 2, targets: [2, 3] });
+    inbox.do(move("next", true));
+    expect(inbox.now).toEqual({ open: 3, targets: [2, 3] });
+  });
+
+  test("starts from the open one once the start of a range has left, even if it returns", () => {
+    const inbox = inboxListing(1, 2, 3, 4, 5);
+    inbox.do(choose(2));
+    inbox.do(choose(4, extend));
+    inbox.list(1, 3, 4, 5);
+    inbox.list(1, 2, 3, 4, 5);
+    inbox.do(move("next", true));
+    expect(inbox.now).toEqual({ open: 5, targets: [4, 5] });
+  });
+
+  test("starts from the open one when another opens and the start of a range stays", () => {
+    const inbox = inboxListing(1, 2, 3, 4);
+    inbox.do(choose(2));
+    inbox.do(choose(4, extend));
+    inbox.list(1, 2, 3);
+    expect(inbox.now).toEqual({ open: 1, targets: [2, 3] });
+    inbox.do(move("next", true));
+    expect(inbox.now).toEqual({ open: 2, targets: [1, 2] });
+  });
+
+  test("keeps the start of a range when new mail arrives", () => {
+    const inbox = inboxListing(1, 2, 3, 4);
+    inbox.do(choose(2));
+    inbox.do(choose(4, extend));
+    inbox.list(9, 1, 2, 3, 4);
+    inbox.do(move("previous", true));
+    expect(inbox.now).toEqual({ open: 3, targets: [2, 3] });
+  });
+});
+
 describe("ending a selection", () => {
   test("Escape keeps the same conversation open", () => {
     const inbox = inboxListing(1, 2, 3, 4);
