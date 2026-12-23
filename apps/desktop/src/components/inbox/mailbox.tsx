@@ -35,7 +35,7 @@ type MailboxProps = {
   scope: AccountScope;
   account: { label: string } | undefined;
   /** One row per conversation. */
-  entries: ListEntry[];
+  entries: readonly ListEntry[];
   selected: ListEntry | undefined;
   selectedKeys: ReadonlySet<string>;
   selecting: boolean;
