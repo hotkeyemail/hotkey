@@ -18,19 +18,12 @@ import {
   type Listing,
   type ListScope,
   listEntryOf,
-  threadKey,
 } from "../../lib/conversations";
 import { describeError } from "../../lib/error";
 import { starColorOf, starColors } from "../../lib/folders";
 import { mailboxesQuery } from "../../lib/mailboxes";
 import { type NativeMenuItem, popUpMenu } from "../../lib/native-menu";
-import {
-  clearReminder,
-  inboxRows,
-  remindersQuery,
-  restoreReminder,
-  setReminder,
-} from "../../lib/reminders";
+import { clearReminder, remindersQuery, restoreReminder, setReminder } from "../../lib/reminders";
 import { searchScope } from "../../lib/search";
 import { sendHandoff } from "../../lib/send-handoff";
 import type { CommandId } from "../../lib/shortcuts";
@@ -65,6 +58,7 @@ import {
   type InboxListing,
   type PositionStep,
   readPosition,
+  releaseOpened,
   startPosition,
   stepPosition,
 } from "./helpers/list-position";
@@ -185,7 +179,6 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
   const refreshError = inbox.isError && loadedListing ? describeError(inbox.error) : "";
   const loadError = inbox.isError && !loadedListing ? describeError(inbox.error) : "";
   const [position, setPosition] = useState(() => startPosition({ searchText, unreadOnly }));
-  const chosenKey = position.selection.key;
   const [handledAlert, setHandledAlert] = useState<string>();
   useLayoutEffect(() => {
     if (handledAlert !== undefined) {
@@ -202,65 +195,44 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
     },
     [navigate],
   );
-  const showsReminded =
-    !searching &&
-    !unreadOnly &&
-    (list.kind === "unifiedInbox" || (list.kind === "mailbox" && list.mailboxId === undefined));
+  const inInbox =
+    list.kind === "unifiedInbox" || (list.kind === "mailbox" && list.mailboxId === undefined);
   const reminders = useQuery({
     ...remindersQuery(unreadOnly),
-    enabled: inReminders || showsReminded,
+    enabled: inReminders || (inInbox && !searching && !unreadOnly),
   });
-  const remindedEntries = useMemo(() => {
-    if (!showsReminded) {
-      return [];
-    }
-    const now = Date.now();
-    return (reminders.data?.reminders ?? [])
-      .filter(
-        (reminder) =>
-          Number(reminder.dueAt) <= now &&
-          (merged || reminder.conversation.accountId === accountId),
-      )
-      .map((reminder) => listEntryOf(reminder.conversation));
-  }, [showsReminded, reminders.data, merged, accountId]);
-  const remindedKeys = useMemo(
-    () => new Set(remindedEntries.map((entry) => entry.key)),
-    [remindedEntries],
-  );
-  const dueByKey = useMemo(
+  const inboxReminders = useMemo(
     () =>
-      new Map(
-        (reminders.data?.reminders ?? []).map((reminder) => [
-          threadKey(reminder.conversation.accountId, reminder.conversation.latest.threadId),
-          new Date(Number(reminder.dueAt)),
-        ]),
-      ),
+      (reminders.data?.reminders ?? []).map((reminder) => ({
+        entry: listEntryOf(reminder.conversation),
+        dueAt: Number(reminder.dueAt),
+      })),
     [reminders.data],
   );
-  const dueFor =
-    inReminders || remindedKeys.size > 0
-      ? (entry: ListEntry) =>
-          inReminders || remindedKeys.has(entry.key) ? dueByKey.get(entry.key) : undefined
-      : undefined;
-  const [openedEntry, setOpenedEntry] = useState<ListEntry | null>(null);
-  const entries = useMemo(
-    () =>
-      inboxRows(
-        remindedEntries,
-        searching || unreadOnly ? null : openedEntry,
-        chosenKey,
-        page.entries,
-      ),
-    [remindedEntries, openedEntry, chosenKey, page.entries, searching, unreadOnly],
-  );
-  const listing: InboxListing = { view: { searchText, unreadOnly }, rows: entries };
+  const listing: InboxListing = {
+    view: { searchText, unreadOnly },
+    inboxOf: inInbox ? (merged ? "everyAccount" : accountId) : undefined,
+    loaded: loadedListing?.entries,
+    reminders: inboxReminders,
+    now: Date.now(),
+  };
   const step = (taken: PositionStep) =>
     setPosition((current) => stepPosition(current, listing, taken));
   const answers = readPosition(position, listing);
-  const { open, targets, selecting, neighbours, needsOlder } = answers;
+  const { rows: entries, due, open, targets, selecting, neighbours, needsOlder } = answers;
   if (answers.position !== position) {
     setPosition(answers.position);
   }
+  const dueKeys = new Set(due.map((entry) => entry.key));
+  const dueByKey = useMemo(
+    () => new Map(inboxReminders.map(({ entry, dueAt }) => [entry.key, new Date(dueAt)])),
+    [inboxReminders],
+  );
+  const dueFor =
+    inReminders || dueKeys.size > 0
+      ? (entry: ListEntry) =>
+          inReminders || dueKeys.has(entry.key) ? dueByKey.get(entry.key) : undefined
+      : undefined;
   if (
     alert &&
     alert.requestId !== handledAlert &&
@@ -365,8 +337,7 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
     report: setActionError,
     record: undoOffer.offer,
     keepUnread,
-    releaseOpened: (key) =>
-      setOpenedEntry((opened) => (key === undefined || opened?.key === key ? null : opened)),
+    releaseOpened: (key) => setPosition((current) => releaseOpened(current, key)),
     select: (update) => setPosition((current) => changeSelection(current, update)),
     leaveReminders: () => void navigate({ to: "/", search: {}, replace: true }),
   };
@@ -377,12 +348,11 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
     return target ? run({ kind: "clearReminder", entry: target }) : false;
   }
 
-  function openEntry(key: string) {
-    const entry = remindedEntries.find((candidate) => candidate.key === key);
+  function endOpenedReminder(key: string) {
+    const entry = due.find((candidate) => candidate.key === key);
     if (!entry) {
       return;
     }
-    setOpenedEntry(entry);
     clearReminder(queryClient, entry.accountId, entry.message.threadId).catch((error: unknown) =>
       setActionError(describeError(error)),
     );
@@ -475,7 +445,7 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
   const chooseRow = (key: string, modifiers: RowModifiers) => {
     listNavigation.chooseRow(key, modifiers);
     if (!modifiers.extend && !modifiers.toggle) {
-      openEntry(key);
+      endOpenedReminder(key);
     }
   };
   const listUnavailable = (id: CommandId): string | undefined => {
@@ -616,7 +586,7 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
             accountAppearanceFor={accountAppearanceFor}
             starColorFor={starColorFor}
             dueFor={dueFor}
-            remindedCount={remindedEntries.length}
+            remindedCount={due.length}
             searchText={searchText}
             searchFor={searchFor}
             searching={searching && inbox.isFetching}
