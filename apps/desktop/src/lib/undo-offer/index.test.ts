@@ -151,6 +151,12 @@ beforeEach(() => {
   undoOffer = createUndoOffer(notifications, clock.after);
 });
 
+/** The ways the open offer can end without an Undo. */
+const endings = [
+  ["was dismissed", () => notifications.close(notifications.newest().id)],
+  ["expired", () => clock.pass(8000)],
+] as const;
+
 describe("offering a change", () => {
   test("shows one notification with its summary, icon and Undo button", () => {
     undoOffer.offer(archived);
@@ -317,15 +323,12 @@ describe("a refused Undo", () => {
     expect(rust.restored).toEqual([request, request]);
   });
 
-  for (const [over, endOwn] of [
-    ["was dismissed", () => notifications.close(notifications.newest().id)],
-    ["expired", () => clock.pass(8000)],
-  ] as const) {
+  for (const [over, endOffer] of endings) {
     test(`is offered again when its own offer ${over} meanwhile`, async () => {
       undoOffer.offer(archived);
       rust.refuse(6);
       const undoing = undoOffer.undo(rust.reversals);
-      endOwn();
+      endOffer();
       expect(notifications.titles()).toEqual([]);
       expect(await undoing).toMatchObject({ kind: "refused" });
       expect(notifications.titles()).toEqual(["Archived"]);
@@ -417,15 +420,12 @@ describe("a newer change made while an older Undo runs", () => {
       });
     }
 
-    for (const [over, endNewer] of [
-      ["dismissed", () => notifications.close(notifications.newest().id)],
-      ["expired", () => clock.pass(8000)],
-    ] as const) {
-      test(`offers nothing when the older Undo ${answer} after it was ${over}`, async () => {
+    for (const [over, endOffer] of endings) {
+      test(`offers nothing when the older Undo ${answer} after the newer offer ${over}`, async () => {
         refuse();
         const result = await undoWhile(older, () => {
           undoOffer.offer(trashed);
-          endNewer();
+          endOffer();
         });
         expect(result).toEqual({ kind: "replaced", problem });
         expect(undoOffer.hasOffer()).toBe(false);
