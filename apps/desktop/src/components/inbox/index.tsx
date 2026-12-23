@@ -61,7 +61,6 @@ import {
   landAfterUndo,
   type PositionStep,
   readPosition,
-  rememberAlert,
   startPosition,
   stepPosition,
 } from "./helpers/list-position";
@@ -82,6 +81,8 @@ import { MailboxUnavailable } from "./unavailable";
 
 const Route = getRouteApi("/_app/");
 const noMailboxes: Mailbox_Serialize[] = [];
+/** The alerts this window has acted on, which outlive the list on screen. */
+const usedAlerts = new Set<string>();
 
 export function InboxRoute() {
   const page = Route.useLoaderData();
@@ -179,7 +180,12 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
   const refreshError = inbox.isError && loadedListing ? describeError(inbox.error) : "";
   const loadError = inbox.isError && !loadedListing ? describeError(inbox.error) : "";
   const [position, setPosition] = useState(() => startPosition({ searchText, unreadOnly }));
-  useLayoutEffect(() => rememberAlert(position), [position]);
+  const { usedAlert } = position;
+  useLayoutEffect(() => {
+    if (usedAlert !== undefined) {
+      usedAlerts.add(usedAlert);
+    }
+  }, [usedAlert]);
   const searchRef = useRef<HTMLInputElement>(null);
   const searchFor = useCallback(
     (text: string) => {
@@ -211,6 +217,7 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
     loaded: loadedListing?.entries,
     reminders: inboxReminders,
     alert,
+    usedAlerts,
     now: Date.now(),
   };
   const step = (taken: PositionStep) =>

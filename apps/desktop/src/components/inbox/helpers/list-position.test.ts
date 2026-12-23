@@ -7,7 +7,6 @@ import {
   type InboxView,
   type PositionStep,
   readPosition,
-  rememberAlert,
   startPosition,
   stepPosition,
 } from "./list-position";
@@ -30,13 +29,15 @@ function listingOf(...threadIds: number[]): InboxListing {
     loaded: threadIds.map((id) => entryOf(id)),
     reminders: [],
     alert: undefined,
+    usedAlerts: new Set(),
     now: 1000,
   };
 }
 
 /** An Inbox list on screen. Every answer is read from the latest listing, as a render does. */
 function inboxListing(...threadIds: number[]) {
-  let listed = listingOf(...threadIds);
+  const usedAlerts = new Set<string>();
+  let listed = { ...listingOf(...threadIds), usedAlerts };
   let position = startPosition(allMail);
   let told: string[] = [];
   function read() {
@@ -45,7 +46,9 @@ function inboxListing(...threadIds: number[]) {
     if (answers.alertOutcome) {
       told = [...told, answers.alertOutcome];
     }
-    rememberAlert(position);
+    if (position.usedAlert !== undefined) {
+      usedAlerts.add(position.usedAlert);
+    }
     return answers;
   }
   read();

@@ -101,6 +101,7 @@ function screenOf(threadIds: number[], list: List = {}) {
     loaded: listed.map((id) => entryOf(id)),
     reminders: [],
     alert: undefined,
+    usedAlerts: new Set(),
     now: 1000,
     ...given,
   });

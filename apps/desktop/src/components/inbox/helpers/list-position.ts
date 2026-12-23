@@ -41,6 +41,11 @@ export type InboxListing = {
   /** Every reminder, whether due or not, soonest first. */
   reminders: readonly InboxReminder[];
   alert: InboxAlert | undefined;
+  /**
+   * The `requestId` of every alert acted on so far, by any position: opening another list starts
+   * a new one. Whoever shows the list adds a position's `usedAlert` once it is on screen.
+   */
+  usedAlerts: ReadonlySet<string>;
   /** The current time, in milliseconds since 1970. */
   now: number;
 };
@@ -277,16 +282,6 @@ function selectOnly(key: string | null, view: string): InboxSelection {
   return { key, arrival: chosen, list: collapsed(key), view };
 }
 
-/** The alerts used by every position so far: opening another list starts a new position. */
-const usedAlerts = new Set<string>();
-
-/** Keeps later positions from acting on this one's alert again. Call it once it is on screen. */
-export function rememberAlert({ usedAlert }: InboxPosition): void {
-  if (usedAlert !== undefined) {
-    usedAlerts.add(usedAlert);
-  }
-}
-
 function viewKey({ searchText, unreadOnly }: InboxView): string {
   return `${searchText ?? ""}/${unreadOnly}`;
 }
@@ -318,7 +313,7 @@ function afterAlert(
   listing: InboxListing,
   due: readonly ListEntry[],
 ): Pick<PositionAnswers, "position" | "alertOutcome"> {
-  const { alert, loaded, inboxOf } = listing;
+  const { alert, usedAlerts, loaded, inboxOf } = listing;
   if (
     !alert ||
     !loaded ||
