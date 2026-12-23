@@ -1,5 +1,4 @@
 import { createToastManager } from "@hotkey/ui";
-import type { LastChange } from "../organize-undo";
 import type { OutgoingMessage } from "../tauri/generated/bindings";
 
 export type ToastIconName =
@@ -21,8 +20,8 @@ export type AppToastData = {
   icon?: ToastIconName;
   /** Set on hints that follow the keyboard, which the dismiss command skips. */
   keyHint?: boolean;
-  /** Set on the Undo reminder, which only the inbox can act on. */
-  canUndo?: (change: LastChange | null) => boolean;
+  /** Set on an Undo offer, which only the inbox can act on: whether it can still be used. */
+  canUndo?: () => boolean;
   /** Set on the toast that follows a queued message. */
   send?: { accountId: number; queued: OutgoingMessage };
 };

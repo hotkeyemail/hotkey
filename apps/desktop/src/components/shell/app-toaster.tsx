@@ -3,13 +3,11 @@ import { useLocation } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { type AppToastData, canKeyDismiss } from "../../lib/toasts";
 import { SendToast } from "../composer/send-status";
-import { useLastChange } from "../inbox/hooks/use-last-change";
 import { useShortcuts } from "../shortcuts/hooks/use-shortcuts";
 import { toastIcon } from "./toast-icon";
 
 export function AppToaster({ children }: { children: ReactNode }) {
   const shortcuts = useShortcuts();
-  const { lastChange } = useLastChange();
   const inInbox = useLocation({ select: (location) => location.pathname === "/" });
   return (
     <Toaster<AppToastData>
@@ -23,9 +21,9 @@ export function AppToaster({ children }: { children: ReactNode }) {
         data?.canUndo
           ? {
               title: shortcuts.label("undo"),
-              disabled: !data?.canUndo?.(lastChange),
+              disabled: !data.canUndo(),
               onClick: () => {
-                if (data?.canUndo?.(lastChange)) {
+                if (data.canUndo?.()) {
                   shortcuts.execute("undo");
                 }
               },
