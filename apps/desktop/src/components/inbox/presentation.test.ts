@@ -1,12 +1,5 @@
 import { expect, test } from "bun:test";
-import {
-  arrivalAfter,
-  bodyPreview,
-  initials,
-  recipientLabel,
-  senderAddress,
-  senderName,
-} from "./presentation";
+import { bodyPreview, initials, recipientLabel, senderAddress, senderName } from "./presentation";
 
 const named = { name: "Ana Silva", address: "ana@example.test" };
 const addressOnly = { name: null, address: "ben@example.test" };
@@ -48,11 +41,4 @@ test("a collapsed message previews its text on one line and shortens a long one"
   const long = bodyPreview("word ".repeat(60));
   expect(long.endsWith("…")).toBe(true);
   expect(Array.from(long).length).toBeLessThanOrEqual(111);
-});
-
-test("stepping reads the way the key moves and a jump reads the way the list continues", () => {
-  expect(arrivalAfter("next")).toEqual({ kind: "stepped", direction: "forward" });
-  expect(arrivalAfter("previous")).toEqual({ kind: "stepped", direction: "backward" });
-  expect(arrivalAfter("first")).toEqual({ kind: "jumped", direction: "forward" });
-  expect(arrivalAfter("last")).toEqual({ kind: "jumped", direction: "backward" });
 });

@@ -13,6 +13,7 @@ export {
   previewing,
   type ReaderTarget,
   readerTarget,
+  sameTargets,
 } from "./layers";
 export { neighbourhood } from "./neighbourhood";
 export { isThreadReady, type MessageReadiness } from "./readiness";

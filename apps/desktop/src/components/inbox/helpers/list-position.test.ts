@@ -1,0 +1,340 @@
+import { describe, expect, test } from "bun:test";
+import { type ListEntry, threadKey } from "../../../lib/conversations";
+import type { ListMove } from "../../list-navigation/helpers/row-after-move";
+import { landIfCurrent } from "./landing";
+import {
+  changeSelection,
+  type InboxView,
+  type PositionStep,
+  readPosition,
+  startPosition,
+  stepPosition,
+} from "./list-position";
+
+function entryOf(threadId: number, subject = `Subject ${threadId}`): ListEntry {
+  return {
+    key: threadKey(1, threadId),
+    accountId: 1,
+    messageCount: 1,
+    unreadCount: 0,
+    message: {
+      id: threadId * 10,
+      threadId,
+      sender: { name: "Ada", address: "ada@example.com" },
+      subject,
+      snippet: "",
+      bodyComplete: true,
+      receivedAt: "0",
+      unread: false,
+      starred: false,
+      mailboxIds: [1],
+    },
+  };
+}
+
+const allMail: InboxView = { searchText: undefined, unreadOnly: false };
+const keyOf = (threadId: number) => threadKey(1, threadId);
+
+const choose = (threadId: number, modifiers = { extend: false, toggle: false }): PositionStep => ({
+  kind: "choose",
+  key: keyOf(threadId),
+  modifiers,
+});
+
+/** An Inbox list on screen. Every answer is read from the latest listing, as a render does. */
+function inboxListing(...threadIds: number[]) {
+  let listed = { view: allMail, rows: threadIds.map((id) => entryOf(id)) };
+  let position = startPosition(allMail);
+  function read() {
+    const answers = readPosition(position, listed);
+    position = answers.position;
+    return answers;
+  }
+  read();
+  return {
+    read,
+    list(...ids: number[]) {
+      listed = { ...listed, rows: ids.map((id) => entryOf(id)) };
+      read();
+    },
+    show(view: Partial<InboxView>, ...ids: number[]) {
+      listed = { view: { ...listed.view, ...view }, rows: ids.map((id) => entryOf(id)) };
+    },
+    do(step: PositionStep) {
+      position = stepPosition(position, listed, step);
+    },
+    /** The open thread, and the threads an action would change. */
+    get now() {
+      const { open, targets } = read();
+      return {
+        open: open?.message.threadId,
+        targets: targets.map((entry) => entry.message.threadId),
+      };
+    },
+  };
+}
+
+describe("the open conversation", () => {
+  test("is the first one by default", () => {
+    expect(inboxListing(1, 2, 3).now).toEqual({ open: 1, targets: [1] });
+    expect(inboxListing().now).toEqual({ open: undefined, targets: [] });
+  });
+
+  test("stays open when new mail arrives, whether chosen or open by default", () => {
+    const inbox = inboxListing(1, 2, 3);
+    inbox.list(9, 1, 2, 3);
+    expect(inbox.now.open).toBe(1);
+    inbox.do(choose(2));
+    inbox.list(10, 9, 1, 2, 3);
+    expect(inbox.now.open).toBe(2);
+  });
+
+  test("gives way to the first one when it leaves the list, which then stays open", () => {
+    const inbox = inboxListing(1, 2, 3);
+    inbox.do(choose(2));
+    inbox.list(1, 3);
+    expect(inbox.now).toEqual({ open: 1, targets: [1] });
+    inbox.list(9, 1, 3);
+    expect(inbox.now.open).toBe(1);
+    inbox.list(2, 9, 1, 3);
+    expect(inbox.now.open).toBe(1);
+  });
+
+  test("opens a chosen conversation once it is listed again", () => {
+    // Undo chooses a conversation before the list has read it back.
+    const inbox = inboxListing(1, 3);
+    inbox.do(choose(2));
+    expect(inbox.now.open).toBe(1);
+    inbox.list(1, 2, 3);
+    expect(inbox.now.open).toBe(2);
+  });
+
+  test("is none in an empty list, and the first one once mail arrives", () => {
+    const inbox = inboxListing(1);
+    inbox.list();
+    expect(inbox.now).toEqual({ open: undefined, targets: [] });
+    inbox.list(4, 5);
+    expect(inbox.now.open).toBe(4);
+  });
+});
+
+const move = (to: ListMove, extend = false): PositionStep => ({ kind: "move", move: to, extend });
+const extend = { extend: true, toggle: false };
+const toggle = { extend: false, toggle: true };
+
+describe("moving and selecting", () => {
+  test("moves to the next, previous, first and last row as listed", () => {
+    const inbox = inboxListing(1, 2, 3, 4);
+    const opened = (["next", "next", "previous", "last", "next", "first"] as const).map((to) => {
+      inbox.do(move(to));
+      return inbox.now.open;
+    });
+    expect(opened).toEqual([2, 3, 2, 4, 4, 1]);
+  });
+
+  test("moves on from the conversation that is open after the chosen one left", () => {
+    const inbox = inboxListing(1, 2, 3, 4);
+    inbox.do(choose(4));
+    inbox.list(1, 2, 3);
+    inbox.do(move("next"));
+    expect(inbox.now).toEqual({ open: 2, targets: [2] });
+  });
+
+  test("extends to the same rows by keyboard and pointer", () => {
+    const byKeyboard = inboxListing(1, 2, 3, 4);
+    byKeyboard.do(choose(2));
+    byKeyboard.do(move("next", true));
+    byKeyboard.do(move("next"));
+    const byPointer = inboxListing(1, 2, 3, 4);
+    byPointer.do(choose(2));
+    byPointer.do(choose(4, extend));
+    expect(byKeyboard.now).toEqual({ open: 4, targets: [2, 3, 4] });
+    expect(byPointer.now).toEqual(byKeyboard.now);
+  });
+
+  test("starts a selection on the same row by keyboard and pointer", () => {
+    const byKeyboard = inboxListing(1, 2, 3);
+    byKeyboard.do({ kind: "toggleMode" });
+    byKeyboard.do(move("next"));
+    const byPointer = inboxListing(1, 2, 3);
+    byPointer.do(choose(2, toggle));
+    expect(byKeyboard.now).toEqual({ open: 2, targets: [1, 2] });
+    expect(byPointer.now).toEqual(byKeyboard.now);
+  });
+
+  test("selects every listed conversation and leaves later arrivals out", () => {
+    const inbox = inboxListing(1, 2, 3);
+    inbox.do({ kind: "selectAll" });
+    inbox.list(9, 1, 2, 3);
+    expect(inbox.now).toEqual({ open: 1, targets: [1, 2, 3] });
+  });
+
+  test("focusing a row opens it, and keeps a selection as it is", () => {
+    const inbox = inboxListing(1, 2, 3);
+    inbox.do({ kind: "focus", key: keyOf(3) });
+    expect(inbox.now).toEqual({ open: 3, targets: [3] });
+    inbox.do(choose(1, toggle));
+    inbox.do({ kind: "focus", key: keyOf(2) });
+    expect(inbox.now).toEqual({ open: 2, targets: [1, 3] });
+  });
+
+  test("opens and changes the one conversation a selection is reduced to", () => {
+    const inbox = inboxListing(1, 2, 3, 4);
+    inbox.do(choose(3));
+    inbox.do(choose(4, toggle));
+    inbox.list(1, 2, 3);
+    expect(inbox.now).toEqual({ open: 3, targets: [3] });
+    expect(inbox.read().selecting).toBe(true);
+  });
+
+  test("changes nothing once every selected conversation has left", () => {
+    const inbox = inboxListing(1, 2, 3);
+    inbox.do(choose(2));
+    inbox.do(choose(3, toggle));
+    inbox.list(1);
+    expect(inbox.now).toEqual({ open: 1, targets: [] });
+    expect(inbox.read().selecting).toBe(true);
+  });
+});
+
+describe("ending a selection", () => {
+  test("Escape keeps the same conversation open", () => {
+    const inbox = inboxListing(1, 2, 3, 4);
+    inbox.do(choose(2));
+    inbox.do(choose(4, extend));
+    inbox.do({ kind: "endSelection" });
+    expect(inbox.now).toEqual({ open: 4, targets: [4] });
+    expect(inbox.read().selecting).toBe(false);
+  });
+
+  test("Escape keeps the conversation a selection was reduced to", () => {
+    const inbox = inboxListing(1, 2, 3);
+    inbox.do(choose(2));
+    inbox.do(choose(3, toggle));
+    inbox.list(1, 2);
+    inbox.do({ kind: "endSelection" });
+    expect(inbox.now).toEqual({ open: 2, targets: [2] });
+  });
+
+  test.each([
+    ["search", { searchText: "ada" }],
+    ["unread filter", { unreadOnly: true }],
+  ])("changing the %s ends it in the same step", (_name, view) => {
+    const inbox = inboxListing(1, 2, 3);
+    inbox.do(choose(2));
+    inbox.do(choose(3, toggle));
+    inbox.show(view, 1, 2, 3);
+    const first = inbox.read();
+    expect(first.selecting).toBe(false);
+    expect(first.targets.map((entry) => entry.message.threadId)).toEqual([3]);
+  });
+
+  test("changing the view keeps a listed conversation open and returns to the chosen one", () => {
+    const inbox = inboxListing(1, 2, 3);
+    inbox.do(choose(2));
+    inbox.show({ searchText: "ada" }, 3, 2);
+    expect(inbox.now.open).toBe(2);
+    inbox.show({ searchText: "adam" }, 3);
+    expect(inbox.now.open).toBe(3);
+    inbox.show({ searchText: undefined }, 1, 2, 3);
+    expect(inbox.now.open).toBe(2);
+  });
+});
+
+describe("nothing open", () => {
+  function nothingOpen(...threadIds: number[]) {
+    const inbox = inboxListing(...threadIds);
+    inbox.do({ kind: "openNothing" });
+    return inbox;
+  }
+
+  test("opens and changes nothing, whatever the list and view do", () => {
+    const inbox = nothingOpen(1, 2, 3);
+    expect(inbox.now).toEqual({ open: undefined, targets: [] });
+    inbox.list(9, 1, 2);
+    expect(inbox.now).toEqual({ open: undefined, targets: [] });
+    inbox.show({ unreadOnly: true }, 1, 2);
+    expect(inbox.now).toEqual({ open: undefined, targets: [] });
+  });
+
+  test("lets the movement keys enter the list", () => {
+    const entered = (["next", "first", "previous", "last"] as const).map((to) => {
+      const inbox = nothingOpen(1, 2, 3);
+      inbox.do(move(to));
+      return inbox.now.open;
+    });
+    expect(entered).toEqual([1, 1, 3, 3]);
+  });
+
+  test("stays while selecting starts and ends", () => {
+    const inbox = nothingOpen(1, 2, 3);
+    inbox.do({ kind: "toggleMode" });
+    expect(inbox.now).toEqual({ open: undefined, targets: [] });
+    inbox.do({ kind: "selectAll" });
+    expect(inbox.now).toEqual({ open: undefined, targets: [1, 2, 3] });
+    inbox.do({ kind: "endSelection" });
+    expect(inbox.now).toEqual({ open: undefined, targets: [] });
+  });
+});
+
+describe("what to prepare next", () => {
+  const prepared = (inbox: ReturnType<typeof inboxListing>) =>
+    inbox.read().neighbours.map((target) => target.threadId);
+
+  test("is both sides of a chosen conversation, and what lies ahead of a move", () => {
+    const inbox = inboxListing(1, 2, 3, 4, 5, 6, 7, 8);
+    inbox.do(choose(4));
+    expect(prepared(inbox)).toEqual([5, 3, 6, 2]);
+    expect(inbox.read().stepping).toBe(false);
+    inbox.do(move("next"));
+    expect(prepared(inbox)).toEqual([6, 7, 8]);
+    expect(inbox.read().stepping).toBe(true);
+    inbox.do(move("previous"));
+    expect(prepared(inbox)).toEqual([3, 2, 1]);
+    inbox.do(move("last"));
+    expect(prepared(inbox)).toEqual([7, 6, 5, 4]);
+    expect(inbox.read().stepping).toBe(false);
+    inbox.do(move("first"));
+    expect(prepared(inbox)).toEqual([2, 3, 4, 5]);
+  });
+
+  test("keeps its identity until its contents change", () => {
+    const inbox = inboxListing(1, 2, 3, 4, 5, 6);
+    const { neighbours } = inbox.read();
+    inbox.list(1, 2, 3, 4, 5, 6, 7);
+    expect(inbox.read().neighbours).toBe(neighbours);
+    inbox.list(1, 3, 4, 5);
+    expect(inbox.read().neighbours).not.toBe(neighbours);
+    expect(prepared(inbox)).toEqual([3, 4]);
+  });
+
+  test("asks for older mail within ten rows of the end, unless nothing is open", () => {
+    const inbox = inboxListing(...Array.from({ length: 30 }, (_, index) => index + 1));
+    inbox.do(choose(20));
+    expect(inbox.read().needsOlder).toBe(false);
+    inbox.do(move("next"));
+    expect(inbox.read().needsOlder).toBe(true);
+    inbox.do({ kind: "openNothing" });
+    expect(inbox.read().needsOlder).toBe(false);
+  });
+});
+
+describe("a change to the selection from outside the list", () => {
+  test("is kept as it is, and what was open before does not hold it back", () => {
+    const listing = { view: allMail, rows: [entryOf(1), entryOf(2), entryOf(3)] };
+    const started = readPosition(startPosition(allMail), listing).position;
+    const landed = changeSelection(started, (current) =>
+      landIfCurrent(current, started.selection, keyOf(3)),
+    );
+    expect(readPosition(landed, listing).open?.key).toBe(keyOf(3));
+  });
+
+  test("a list that changed while an action ran does not count as a newer choice", () => {
+    const rows = [entryOf(1), entryOf(2), entryOf(3)];
+    let position = readPosition(startPosition(allMail), { view: allMail, rows }).position;
+    const started = position.selection;
+    position = readPosition(position, { view: allMail, rows: rows.slice(1) }).position;
+    position = changeSelection(position, (current) => landIfCurrent(current, started, keyOf(3)));
+    expect(readPosition(position, { view: allMail, rows }).open?.key).toBe(keyOf(3));
+  });
+});
