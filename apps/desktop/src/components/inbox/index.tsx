@@ -54,14 +54,13 @@ import {
   runConversationAction,
   UNDO_RUNNING,
 } from "./helpers/conversation-actions";
-import { selectOnly } from "./helpers/landing";
 import {
-  changeSelection,
   type InboxAlert,
   type InboxListing,
+  landAfterAction,
+  landAfterUndo,
   type PositionStep,
   readPosition,
-  releaseOpened,
   rememberAlert,
   startPosition,
   stepPosition,
@@ -208,6 +207,7 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
   const listing: InboxListing = {
     view: { searchText, unreadOnly },
     inboxOf: inInbox ? (merged ? "everyAccount" : accountId) : undefined,
+    isReminders: inReminders,
     loaded: loadedListing?.entries,
     reminders: inboxReminders,
     alert,
@@ -216,7 +216,16 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
   const step = (taken: PositionStep) =>
     setPosition((current) => stepPosition(current, listing, taken));
   const answers = readPosition(position, listing);
-  const { rows: entries, due, open, targets, selecting, neighbours, needsOlder } = answers;
+  const {
+    rows: entries,
+    due,
+    open,
+    targets,
+    selecting,
+    neighbours,
+    needsOlder,
+    returnsToInbox,
+  } = answers;
   if (answers.position !== position) {
     setPosition(answers.position);
   }
@@ -249,6 +258,11 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
       loadOlder();
     }
   }, [loadOlder, needsOlder]);
+  useEffect(() => {
+    if (returnsToInbox) {
+      void navigate({ to: "/", search: {}, replace: true });
+    }
+  }, [navigate, returnsToInbox]);
   const message = open?.message;
   const openAccountId = open?.accountId ?? accountId;
   const accountLabelFor =
@@ -312,9 +326,7 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
   });
 
   const snapshot: InboxSnapshot = {
-    order: entryKeys,
-    cursor: open?.key ?? null,
-    selection: position.selection,
+    open: open?.key,
     inReminders,
     unreadOnly,
     moveSource: moveSource(list, mailboxes),
@@ -328,9 +340,8 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
     report: setActionError,
     record: undoOffer.offer,
     keepUnread,
-    releaseOpened: (key) => setPosition((current) => releaseOpened(current, key)),
-    select: (update) => setPosition((current) => changeSelection(current, update)),
-    leaveReminders: () => void navigate({ to: "/", search: {}, replace: true }),
+    // `answers` are those the action began on, whatever is on screen once it has gone through.
+    land: (outcome) => setPosition((current) => landAfterAction(current, answers, outcome)),
   };
   const run = (action: ConversationAction) => runConversationAction(ports, snapshot, action);
 
@@ -366,7 +377,7 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
     const result = await undoing;
     switch (result.kind) {
       case "undone":
-        ports.select((current) => selectOnly(result.threadKey, current.view));
+        setPosition((current) => landAfterUndo(current, result.threadKey));
         return;
       case "refused":
       case "replaced":
