@@ -1,16 +1,15 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef } from "react";
+import { useEffect, useState } from "react";
 import { type ListEntry, markOpenedReadMutation } from "../../../lib/conversations";
+import { createReadOnOpen } from "../helpers/read-on-open";
+
+function afterDelay(delay: number, callback: () => void): () => void {
+  const timer = setTimeout(callback, delay);
+  return () => clearTimeout(timer);
+}
 
 /**
- * How long a conversation stays selected before it counts as opened. Moving through the
- * list with the keyboard selects every conversation in passing; without a delay each one
- * would be marked read.
- */
-const OPEN_DELAY_MS = 1000;
-
-/**
- * Marks the selected conversation read once it has stayed open for [`OPEN_DELAY_MS`].
+ * Marks the selected conversation read once it has stayed open for a moment.
  *
  * Each conversation is marked at most once while the list is mounted, so marking one unread
  * again by hand sticks. The change goes through the ordinary organizing path (recorded
@@ -24,14 +23,11 @@ export function useMarkReadOnOpen(
 ): { keepUnread: (key: string) => void } {
   const queryClient = useQueryClient();
   const { mutate: organize } = useMutation(markOpenedReadMutation(queryClient));
-  const alreadyMarked = useRef(new Set<string>());
+  const [readOnOpen] = useState(() => createReadOnOpen(afterDelay));
   const key = entry?.key;
   const accountId = entry?.accountId;
   const threadId = entry?.message.threadId;
   const unread = (entry?.unreadCount ?? 0) > 0;
-  const keepUnread = useCallback((unreadKey: string) => {
-    alreadyMarked.current.add(unreadKey);
-  }, []);
 
   useEffect(() => {
     if (
@@ -43,17 +39,9 @@ export function useMarkReadOnOpen(
     ) {
       return;
     }
-    if (alreadyMarked.current.has(key)) {
-      return;
-    }
-    const timer = setTimeout(() => {
-      if (alreadyMarked.current.has(key)) {
-        return;
-      }
-      alreadyMarked.current.add(key);
-      organize({ accountId, threadId, change: { kind: "setUnread", unread: false } });
-    }, OPEN_DELAY_MS);
-    return () => clearTimeout(timer);
-  }, [accountId, canOrganize, key, organize, threadId, unread]);
-  return { keepUnread };
+    return readOnOpen.open(key, () =>
+      organize({ accountId, threadId, change: { kind: "setUnread", unread: false } }),
+    );
+  }, [accountId, canOrganize, key, organize, readOnOpen, threadId, unread]);
+  return { keepUnread: readOnOpen.keepUnread };
 }

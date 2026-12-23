@@ -8,8 +8,10 @@ import {
   selectedKeys,
   toggleKey,
   toggleMode,
-} from "../../../lib/list-selection";
+} from "../list-selection";
 import { type ListMove, rowAfterMove } from "./row-after-move";
+
+export { type ListMove, rowAfterMove };
 
 /** The row a person is on, and the rows selected around it. */
 export type ListPosition = { key: string | null; list: ListSelection };

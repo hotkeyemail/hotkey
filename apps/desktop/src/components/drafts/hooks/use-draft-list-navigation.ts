@@ -1,10 +1,6 @@
 import { useState } from "react";
 import { collapsed, isSelecting, selectedKeys, unselected } from "../../../lib/list-selection";
-import {
-  type ListPosition,
-  type RowModifiers,
-  stepList,
-} from "../../list-navigation/helpers/list-step";
+import { type ListPosition, type RowModifiers, stepList } from "../../../lib/list-step";
 import { useListNavigation } from "../../list-navigation/hooks/use-list-navigation";
 import { useShortcutActions } from "../../shortcuts/hooks/use-shortcut-actions";
 import { clearSelection } from "../helpers/clear-selection";

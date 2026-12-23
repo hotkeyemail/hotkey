@@ -1,36 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import { type ListEntry, threadKey } from "../../../lib/conversations";
-import type { ListMove } from "../../list-navigation/helpers/row-after-move";
+import { threadKey } from "../../../lib/conversations";
+import type { ListMove } from "../../../lib/list-step";
+import { entryOf } from "./list-entry.fixture";
 import {
   type InboxListing,
   type InboxView,
   type PositionStep,
   readPosition,
-  rememberAlert,
   startPosition,
   stepPosition,
 } from "./list-position";
-
-function entryOf(threadId: number, accountId = 1): ListEntry {
-  return {
-    key: threadKey(accountId, threadId),
-    accountId,
-    messageCount: 1,
-    unreadCount: 0,
-    message: {
-      id: threadId * 10,
-      threadId,
-      sender: { name: "Ada", address: "ada@example.com" },
-      subject: `Subject ${threadId}`,
-      snippet: "",
-      bodyComplete: true,
-      receivedAt: "0",
-      unread: false,
-      starred: false,
-      mailboxIds: [1],
-    },
-  };
-}
 
 const allMail: InboxView = { searchText: undefined, unreadOnly: false };
 const keyOf = (threadId: number) => threadKey(1, threadId);
@@ -46,17 +25,18 @@ function listingOf(...threadIds: number[]): InboxListing {
   return {
     view: allMail,
     inboxOf: 1,
-    isReminders: false,
     loaded: threadIds.map((id) => entryOf(id)),
     reminders: [],
     alert: undefined,
+    usedAlerts: new Set(),
     now: 1000,
   };
 }
 
 /** An Inbox list on screen. Every answer is read from the latest listing, as a render does. */
 function inboxListing(...threadIds: number[]) {
-  let listed = listingOf(...threadIds);
+  const usedAlerts = new Set<string>();
+  let listed = { ...listingOf(...threadIds), usedAlerts };
   let position = startPosition(allMail);
   let told: string[] = [];
   function read() {
@@ -65,7 +45,9 @@ function inboxListing(...threadIds: number[]) {
     if (answers.alertOutcome) {
       told = [...told, answers.alertOutcome];
     }
-    rememberAlert(position);
+    if (position.usedAlert !== undefined) {
+      usedAlerts.add(position.usedAlert);
+    }
     return answers;
   }
   read();
@@ -235,6 +217,83 @@ describe("moving and selecting", () => {
     inbox.list(1);
     expect(inbox.now).toEqual({ open: 1, targets: [] });
     expect(inbox.read().selecting).toBe(true);
+  });
+});
+
+describe("extending after the listing changed", () => {
+  /** Thread 2 was chosen, left the list and came back, while thread 1 stood in for it. */
+  function chosenOneReturned() {
+    const inbox = inboxListing(1, 2, 3, 4);
+    inbox.do(choose(2));
+    inbox.list(1, 3, 4);
+    inbox.list(1, 2, 3, 4);
+    expect(inbox.now).toEqual({ open: 1, targets: [1] });
+    return inbox;
+  }
+
+  test.each([
+    ["by keyboard", [move("next", true), move("next", true)]],
+    ["by pointer", [choose(3, extend)]],
+    ["in select mode", [{ kind: "toggleMode" }, move("next"), move("next")]],
+    ["after selecting all", [{ kind: "selectAll" }, choose(3, extend)]],
+  ] satisfies [string, PositionStep[]][])("starts from the open one %s", (_name, steps) => {
+    const inbox = chosenOneReturned();
+    for (const step of steps) {
+      inbox.do(step);
+    }
+    expect(inbox.now).toEqual({ open: 3, targets: [1, 2, 3] });
+  });
+
+  test("toggling adds to the open one", () => {
+    const inbox = chosenOneReturned();
+    inbox.do(choose(3, toggle));
+    expect(inbox.now).toEqual({ open: 3, targets: [1, 3] });
+  });
+
+  test("focusing the one that came back opens it", () => {
+    const inbox = chosenOneReturned();
+    inbox.do({ kind: "focus", key: keyOf(2) });
+    expect(inbox.now).toEqual({ open: 2, targets: [2] });
+  });
+
+  test("starts from the one a selection was reduced to", () => {
+    const inbox = inboxListing(1, 2, 3, 4);
+    inbox.do(choose(2));
+    inbox.do(choose(3, toggle));
+    inbox.list(1, 2, 4);
+    inbox.list(1, 2, 3, 4);
+    expect(inbox.now).toEqual({ open: 2, targets: [2, 3] });
+    inbox.do(move("next", true));
+    expect(inbox.now).toEqual({ open: 3, targets: [2, 3] });
+  });
+
+  test("starts from the open one once the start of a range has left, even if it returns", () => {
+    const inbox = inboxListing(1, 2, 3, 4, 5);
+    inbox.do(choose(2));
+    inbox.do(choose(4, extend));
+    inbox.list(1, 3, 4, 5);
+    inbox.list(1, 2, 3, 4, 5);
+    inbox.do(move("next", true));
+    expect(inbox.now).toEqual({ open: 5, targets: [4, 5] });
+  });
+
+  test("starts from the open one when another opens and the start of a range stays", () => {
+    const inbox = inboxListing(1, 2, 3, 4);
+    inbox.do(choose(2));
+    inbox.do(choose(4, extend));
+    inbox.list(1, 2, 3);
+    expect(inbox.now).toEqual({ open: 1, targets: [2, 3] });
+    inbox.do(move("next", true));
+    expect(inbox.now).toEqual({ open: 2, targets: [1, 2] });
+  });
+
+  test("keeps the start of a range when new mail arrives", () => {
+    const inbox = inboxListing(1, 2, 3, 4);
+    inbox.do(choose(2));
+    inbox.do(choose(4, extend));
+    inbox.list(9, 1, 2, 3, 4);
+    inbox.do(move("previous", true));
+    expect(inbox.now).toEqual({ open: 3, targets: [2, 3] });
   });
 });
 

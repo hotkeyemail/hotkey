@@ -7,6 +7,7 @@ import {
   selectedKeys,
   unselected,
 } from "../../../lib/list-selection";
+import { type ListMove, type ListStep, stepList } from "../../../lib/list-step";
 import {
   type Arrival,
   chosen,
@@ -15,8 +16,6 @@ import {
   readerTarget,
   sameTargets,
 } from "../../../lib/reader-swap";
-import { type ListStep, stepList } from "../../list-navigation/helpers/list-step";
-import type { ListMove } from "../../list-navigation/helpers/row-after-move";
 
 /** Older mail is needed when the open conversation is this close to the loaded end. */
 const LOAD_AHEAD_ROWS = 10;
@@ -35,13 +34,16 @@ export type InboxListing = {
   view: InboxView;
   /** The account whose Inbox this is, or every account's. Any other list is no one's Inbox. */
   inboxOf: number | "everyAccount" | undefined;
-  /** This is the Reminders list, which a person leaves once it is empty. */
-  isReminders: boolean;
   /** The loaded conversations, in order, or nothing before the list has loaded. */
   loaded: readonly ListEntry[] | undefined;
   /** Every reminder, whether due or not, soonest first. */
   reminders: readonly InboxReminder[];
   alert: InboxAlert | undefined;
+  /**
+   * The `requestId` of every alert acted on so far, by any position: opening another list starts
+   * a new one. Whoever shows the list adds a position's `usedAlert` once it is on screen.
+   */
+  usedAlerts: ReadonlySet<string>;
   /** The current time, in milliseconds since 1970. */
   now: number;
 };
@@ -57,14 +59,15 @@ type InboxSelection = {
 /** What the last listing had open for the current selection. */
 type LastOpen =
   /** This selection has not met a listing yet. */
-  | { kind: "unread" }
+  | { kind: "awaitingListing" }
   /** Nothing is open until the person opens something. */
   | { kind: "nothing" }
   /**
    * `reached` once the selection's own conversation was listed. From then on, another one
-   * standing in for it stays open even if it comes back.
+   * standing in for it stays open even if it comes back. `anchor` is where a range extends
+   * from: the selection's own anchor, until the list loses it or opens another conversation.
    */
-  | { kind: "conversation"; key: string; reached: boolean };
+  | { kind: "conversation"; key: string; reached: boolean; anchor: string };
 
 /**
  * What the Inbox remembers of its list position. Read it with `readPosition`. Only `selection`
@@ -77,8 +80,6 @@ export type InboxPosition = {
   openedReminder: ListEntry | undefined;
   /** The last alert this position acted on, by its `requestId`. */
   usedAlert: string | undefined;
-  /** An action took every conversation out of the list. */
-  emptied: boolean;
   neighbours: readonly ReaderTarget[];
 };
 
@@ -121,18 +122,15 @@ export type PositionAnswers = {
   neighbours: readonly ReaderTarget[];
   /** The open conversation is near the end of what is loaded. */
   needsOlder: boolean;
-  /** An action emptied Reminders, so the person goes back to the Inbox. */
-  returnsToInbox: boolean;
 };
 
 /** The position of a list just opened: its first conversation is open. */
 export function startPosition(view: InboxView): InboxPosition {
   return {
     selection: { key: null, arrival: chosen, list: unselected, view: viewKey(view) },
-    lastOpen: { kind: "unread" },
+    lastOpen: { kind: "awaitingListing" },
     openedReminder: undefined,
     usedAlert: undefined,
-    emptied: false,
     neighbours: [],
   };
 }
@@ -141,7 +139,7 @@ export function startPosition(view: InboxView): InboxPosition {
 export function readPosition(previous: InboxPosition, listing: InboxListing): PositionAnswers {
   const due = dueReminders(listing);
   const { position, alertOutcome } = afterAlert(inView(previous, listing.view), listing, due);
-  const { selection, lastOpen, openedReminder, usedAlert, emptied } = position;
+  const { selection, lastOpen, openedReminder, usedAlert } = position;
   const rows = listedRows(listing, due, selection.key, openedReminder);
   const selecting = isSelecting(selection.list);
   const cursor = cursorIn(rows, selection, lastOpen);
@@ -165,7 +163,6 @@ export function readPosition(previous: InboxPosition, listing: InboxListing): Po
       lastOpen: openedIn(rows, selection, lastOpen, open),
       openedReminder,
       usedAlert,
-      emptied,
       neighbours,
     }),
     rows,
@@ -177,7 +174,6 @@ export function readPosition(previous: InboxPosition, listing: InboxListing): Po
     stepping: selection.arrival.kind === "stepped",
     neighbours,
     needsOlder: index >= 0 && index >= rows.length - LOAD_AHEAD_ROWS,
-    returnsToInbox: listing.isReminders && emptied,
   };
 }
 
@@ -188,7 +184,7 @@ export function stepPosition(
   step: PositionStep,
 ): InboxPosition {
   const { position, rows, due, open } = readPosition(previous, listing);
-  const next = selectionAfter(position.selection, rows, open, step);
+  const next = selectionAfter(position, rows, open, step);
   if (next === position.selection) {
     return position;
   }
@@ -197,7 +193,7 @@ export function stepPosition(
     {
       ...position,
       selection: next,
-      lastOpen: { kind: staysClosed ? "nothing" : "unread" },
+      lastOpen: { kind: staysClosed ? "nothing" : "awaitingListing" },
       openedReminder: reminderOpenedBy(step, due) ?? position.openedReminder,
     },
     listing,
@@ -220,11 +216,8 @@ export function landAfterAction(
       : position;
   const order = began.rows.map((entry) => entry.key);
   const emptied = order.length > 0 && order.every((key) => left.includes(key));
-  if (emptied && !hasMovedOn(position, began, left)) {
-    return land({ ...kept, emptied: true }, began, null);
-  }
   const onOpenOrSelection =
-    acted.length > 1 || (began.open !== undefined && acted.includes(began.open.key));
+    emptied || acted.length > 1 || (began.open !== undefined && acted.includes(began.open.key));
   if (!onOpenOrSelection) {
     return kept;
   }
@@ -248,19 +241,6 @@ function hasNewerChoice(position: InboxPosition, began: PositionAnswers): boolea
   return position.selection !== began.position.selection;
 }
 
-/** Whether a newer choice is somewhere that an emptied list does not take away. */
-function hasMovedOn(
-  position: InboxPosition,
-  began: PositionAnswers,
-  left: readonly string[],
-): boolean {
-  const { key, view } = position.selection;
-  return (
-    hasNewerChoice(position, began) &&
-    (view !== began.position.selection.view || (key !== null && !left.includes(key)))
-  );
-}
-
 /** Opens a conversation, or whichever is first with `null`, unless there is a newer choice. */
 function land(position: InboxPosition, began: PositionAnswers, key: string | null): InboxPosition {
   return hasNewerChoice(position, began)
@@ -268,23 +248,13 @@ function land(position: InboxPosition, began: PositionAnswers, key: string | nul
     : {
         ...position,
         selection: selectOnly(key, position.selection.view),
-        lastOpen: { kind: "unread" },
+        lastOpen: { kind: "awaitingListing" },
       };
 }
 
 /** The selection of one conversation, or of none with `null`. */
 function selectOnly(key: string | null, view: string): InboxSelection {
   return { key, arrival: chosen, list: collapsed(key), view };
-}
-
-/** The alerts used by every position so far: opening another list starts a new position. */
-const usedAlerts = new Set<string>();
-
-/** Keeps later positions from acting on this one's alert again. Call it once it is on screen. */
-export function rememberAlert({ usedAlert }: InboxPosition): void {
-  if (usedAlert !== undefined) {
-    usedAlerts.add(usedAlert);
-  }
 }
 
 function viewKey({ searchText, unreadOnly }: InboxView): string {
@@ -300,7 +270,7 @@ function inView(position: InboxPosition, view: InboxView): InboxPosition {
   return {
     ...position,
     selection: { ...selection, list: unselected, view: current },
-    lastOpen: lastOpen.kind === "nothing" ? lastOpen : { kind: "unread" },
+    lastOpen: lastOpen.kind === "nothing" ? lastOpen : { kind: "awaitingListing" },
   };
 }
 
@@ -318,7 +288,7 @@ function afterAlert(
   listing: InboxListing,
   due: readonly ListEntry[],
 ): Pick<PositionAnswers, "position" | "alertOutcome"> {
-  const { alert, loaded, inboxOf } = listing;
+  const { alert, usedAlerts, loaded, inboxOf } = listing;
   if (
     !alert ||
     !loaded ||
@@ -335,7 +305,7 @@ function afterAlert(
     position: {
       ...position,
       selection: selectOnly(found?.key ?? null, selection.view),
-      lastOpen: { kind: found ? "unread" : "nothing" },
+      lastOpen: { kind: found ? "awaitingListing" : "nothing" },
       usedAlert: alert.requestId,
     },
     alertOutcome: found ? "opened" : "notListed",
@@ -420,17 +390,21 @@ function cursorIn(
 
 function openedIn(
   rows: readonly ListEntry[],
-  { key }: InboxSelection,
+  { key, list }: InboxSelection,
   last: LastOpen,
   open: ListEntry | undefined,
 ): LastOpen {
   if (last.kind === "nothing" || !open) {
     return last;
   }
-  const reached = (last.kind === "conversation" && last.reached) || find(rows, key) !== undefined;
-  return last.kind === "conversation" && last.key === open.key && last.reached === reached
-    ? last
-    : { kind: "conversation", key: open.key, reached };
+  const seen = last.kind === "conversation" ? last : undefined;
+  const reached = seen?.reached || find(rows, key) !== undefined;
+  const replaced = seen !== undefined && seen.key !== open.key;
+  const kept = replaced ? undefined : find(rows, seen ? seen.anchor : list.anchor);
+  const anchor = kept?.key ?? open.key;
+  return seen?.key === open.key && seen.reached === reached && seen.anchor === anchor
+    ? seen
+    : { kind: "conversation", key: open.key, reached, anchor };
 }
 
 /** `previous` itself when `next` remembers the same. */
@@ -439,7 +413,6 @@ function keep(previous: InboxPosition, next: InboxPosition): InboxPosition {
     next.lastOpen === previous.lastOpen &&
     next.openedReminder === previous.openedReminder &&
     next.usedAlert === previous.usedAlert &&
-    next.emptied === previous.emptied &&
     next.neighbours === previous.neighbours
     ? previous
     : next;
@@ -453,12 +426,21 @@ const arrivals: Record<ListMove, Arrival> = {
   last: { kind: "jumped", direction: "backward" },
 };
 
+/** The selection with its range extending from where the last listing left the person. */
+function anchored({ selection, lastOpen }: InboxPosition): InboxSelection {
+  return lastOpen.kind !== "conversation" || lastOpen.anchor === selection.list.anchor
+    ? selection
+    : { ...selection, list: { ...selection.list, anchor: lastOpen.anchor } };
+}
+
+/** The selection after a step, or the position's own when the step changes nothing. */
 function selectionAfter(
-  selection: InboxSelection,
+  position: InboxPosition,
   rows: readonly ListEntry[],
   open: ListEntry | undefined,
   step: PositionStep,
 ): InboxSelection {
+  const selection = anchored(position);
   if (step.kind === "endSelection") {
     return selectOnly(open?.key ?? null, selection.view);
   }
@@ -469,7 +451,7 @@ function selectionAfter(
   };
   const next = stepList(selection, shown, step);
   if (next === selection) {
-    return selection;
+    return position.selection;
   }
   return {
     ...next,

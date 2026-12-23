@@ -1,6 +1,6 @@
 import { Button } from "@hotkey/ui";
 import { useIsMutating, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { getRouteApi, useLocation } from "@tanstack/react-router";
+import { getRouteApi, useLocation, useRouter } from "@tanstack/react-router";
 import {
   type CSSProperties,
   useCallback,
@@ -14,6 +14,7 @@ import {
 import { resolveScope } from "../../lib/account-scope";
 import {
   chosenChangeKey,
+  isListEmpty,
   type ListEntry,
   type Listing,
   type ListScope,
@@ -21,6 +22,7 @@ import {
 } from "../../lib/conversations";
 import { describeError } from "../../lib/error";
 import { starColorOf, starColors } from "../../lib/folders";
+import type { RowModifiers } from "../../lib/list-step";
 import { mailboxesQuery } from "../../lib/mailboxes";
 import { type NativeMenuItem, popUpMenu } from "../../lib/native-menu";
 import { clearReminder, remindersQuery, restoreReminder, setReminder } from "../../lib/reminders";
@@ -36,7 +38,6 @@ import { useComposerPlacement } from "../composer/hooks/use-composer-placement";
 import { useComposerState } from "../composer/hooks/use-composer-state";
 import { ComposerPanel } from "../composer/panel";
 import { useOverlays } from "../dialogs/hooks/use-overlays";
-import type { RowModifiers } from "../list-navigation/helpers/list-step";
 import { useListNavigation } from "../list-navigation/hooks/use-list-navigation";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 import { ResizeHandle } from "../shell/resize-handle";
@@ -61,7 +62,6 @@ import {
   landAfterUndo,
   type PositionStep,
   readPosition,
-  rememberAlert,
   startPosition,
   stepPosition,
 } from "./helpers/list-position";
@@ -82,6 +82,8 @@ import { MailboxUnavailable } from "./unavailable";
 
 const Route = getRouteApi("/_app/");
 const noMailboxes: Mailbox_Serialize[] = [];
+/** The alerts this window has acted on, which outlive the list on screen. */
+const usedAlerts = new Set<string>();
 
 export function InboxRoute() {
   const page = Route.useLoaderData();
@@ -176,10 +178,17 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
   const { reply: activeReply } = useComposerState();
   const pinnedReply = replying ? activeReply?.target : undefined;
   const navigate = Route.useNavigate();
+  const router = useRouter();
+  const address = useLocation({ select: (location) => location.href });
   const refreshError = inbox.isError && loadedListing ? describeError(inbox.error) : "";
   const loadError = inbox.isError && !loadedListing ? describeError(inbox.error) : "";
   const [position, setPosition] = useState(() => startPosition({ searchText, unreadOnly }));
-  useLayoutEffect(() => rememberAlert(position), [position]);
+  const { usedAlert } = position;
+  useLayoutEffect(() => {
+    if (usedAlert !== undefined) {
+      usedAlerts.add(usedAlert);
+    }
+  }, [usedAlert]);
   const searchRef = useRef<HTMLInputElement>(null);
   const searchFor = useCallback(
     (text: string) => {
@@ -207,25 +216,16 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
   const listing: InboxListing = {
     view: { searchText, unreadOnly },
     inboxOf: inInbox ? (merged ? "everyAccount" : accountId) : undefined,
-    isReminders: inReminders,
     loaded: loadedListing?.entries,
     reminders: inboxReminders,
     alert,
+    usedAlerts,
     now: Date.now(),
   };
   const step = (taken: PositionStep) =>
     setPosition((current) => stepPosition(current, listing, taken));
   const answers = readPosition(position, listing);
-  const {
-    rows: entries,
-    due,
-    open,
-    targets,
-    selecting,
-    neighbours,
-    needsOlder,
-    returnsToInbox,
-  } = answers;
+  const { rows: entries, due, open, targets, selecting, neighbours, needsOlder } = answers;
   if (answers.position !== position) {
     setPosition(answers.position);
   }
@@ -258,11 +258,6 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
       loadOlder();
     }
   }, [loadOlder, needsOlder]);
-  useEffect(() => {
-    if (returnsToInbox) {
-      void navigate({ to: "/", search: {}, replace: true });
-    }
-  }, [navigate, returnsToInbox]);
   const message = open?.message;
   const openAccountId = open?.accountId ?? accountId;
   const accountLabelFor =
@@ -326,6 +321,7 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
   });
 
   const snapshot: InboxSnapshot = {
+    address,
     open: open?.key,
     inReminders,
     unreadOnly,
@@ -342,6 +338,9 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
     keepUnread,
     // `answers` are those the action began on, whatever is on screen once it has gone through.
     land: (outcome) => setPosition((current) => landAfterAction(current, answers, outcome)),
+    address: () => router.latestLocation.href,
+    isRemindersEmpty: () => isListEmpty({ kind: "reminders" }, unreadOnly),
+    openInbox: () => void navigate({ to: "/", search: {}, replace: true }),
   };
   const run = (action: ConversationAction) => runConversationAction(ports, snapshot, action);
 

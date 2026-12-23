@@ -12,6 +12,7 @@ import {
   type InboxSnapshot,
   runConversationAction,
 } from "./conversation-actions";
+import { entryOf } from "./list-entry.fixture";
 import type { ActionOutcome } from "./list-position";
 
 const reversal: OrganizeRequest = {
@@ -20,27 +21,6 @@ const reversal: OrganizeRequest = {
   change: { kind: "undo", operationId: "5" },
 };
 const archive = { kind: "move", folder: "archive" } as const;
-
-function entryOf(threadId: number): ListEntry {
-  return {
-    key: threadKey(1, threadId),
-    accountId: 1,
-    messageCount: 1,
-    unreadCount: 0,
-    message: {
-      id: threadId * 10,
-      threadId,
-      sender: { name: "Ada", address: "ada@example.com" },
-      subject: `Subject ${threadId}`,
-      snippet: "",
-      bodyComplete: true,
-      receivedAt: "0",
-      unread: false,
-      starred: false,
-      mailboxIds: [1],
-    },
-  };
-}
 
 const [a, b, c] = [entryOf(1), entryOf(2), entryOf(3)];
 
@@ -79,8 +59,12 @@ function inboxOnB() {
     record: (change) => screen.recorded.push(change),
     keepUnread: (key) => screen.keptUnread.push(key),
     land: (outcome) => screen.outcomes.push(outcome),
+    address: () => "/",
+    isRemindersEmpty: async () => false,
+    openInbox: () => undefined,
   };
   const snapshot: InboxSnapshot = {
+    address: "/",
     open: b.key,
     inReminders: false,
     unreadOnly: false,

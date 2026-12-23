@@ -34,6 +34,8 @@ export function remindAction(entry: ListEntry, at: Date): ConversationAction {
 
 /** The Inbox as it was when the action began. */
 export type InboxSnapshot = {
+  /** Where the window was, which names the list, its search and its filter. */
+  address: string;
   /** The conversation the reader shows, which Undo of a batch opens again. */
   open: string | undefined;
   inReminders: boolean;
@@ -291,6 +293,11 @@ export type InboxPorts = {
   keepUnread: (key: string) => void;
   /** Says what became of the conversations, from which the list position lands. */
   land: (outcome: ActionOutcome) => void;
+  /** Where the window is now. */
+  address: () => string;
+  /** Reads whether Reminders lists nothing any more, under the filter the action began with. */
+  isRemindersEmpty: () => Promise<boolean>;
+  openInbox: () => void;
 };
 
 /**
@@ -321,6 +328,28 @@ export function runConversationAction(
       return remind(ports, inbox, action);
     case "clearReminder":
       return clearReminder(ports, inbox, action.entry);
+  }
+}
+
+/**
+ * Says what became of the conversations. An action that took the last one out of Reminders also
+ * goes back to the Inbox, unless the person went somewhere else meanwhile.
+ */
+async function settle(
+  ports: InboxPorts,
+  inbox: InboxSnapshot,
+  outcome: ActionOutcome,
+): Promise<void> {
+  ports.land(outcome);
+  if (!inbox.inReminders || outcome.left.length === 0) {
+    return;
+  }
+  try {
+    if ((await ports.isRemindersEmpty()) && ports.address() === inbox.address) {
+      ports.openInbox();
+    }
+  } catch (error) {
+    ports.report(describeError(error));
   }
 }
 
@@ -383,7 +412,7 @@ async function organizeOne(
     });
   }
   const left = recorded && leavesList(inbox, change);
-  ports.land({ acted: [entry.key], left: left ? [entry.key] : [] });
+  await settle(ports, inbox, { acted: [entry.key], left: left ? [entry.key] : [] });
   return true;
 }
 
@@ -424,7 +453,7 @@ async function organizeMany(
   for (const key of keysKeptUnread(change, changed)) {
     ports.keepUnread(key);
   }
-  ports.land({
+  await settle(ports, inbox, {
     acted: entries.map((entry) => entry.key),
     left: leavesList(inbox, change) ? changed : [],
   });
@@ -502,7 +531,7 @@ async function clearReminder(
     () => ports.clearReminder(threadOf(entry)),
   );
   if (cleared && inbox.inReminders) {
-    ports.land({ acted: [entry.key], left: [entry.key] });
+    await settle(ports, inbox, { acted: [entry.key], left: [entry.key] });
   }
   return cleared;
 }
