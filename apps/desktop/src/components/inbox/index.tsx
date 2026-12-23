@@ -377,7 +377,7 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
     const result = await undoing;
     switch (result.kind) {
       case "undone":
-        setPosition((current) => landAfterUndo(current, result.threadKey));
+        setPosition((current) => landAfterUndo(current, answers, result.threadKey));
         return;
       case "refused":
       case "replaced":

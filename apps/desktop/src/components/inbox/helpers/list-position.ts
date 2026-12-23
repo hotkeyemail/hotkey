@@ -234,13 +234,13 @@ export function landAfterAction(
   return began.selecting ? land(kept, began, began.open?.key ?? null) : kept;
 }
 
-/** The position once an Undo has brought a conversation back. */
-export function landAfterUndo(position: InboxPosition, key: string): InboxPosition {
-  return {
-    ...position,
-    selection: selectOnly(key, position.selection.view),
-    lastOpen: { kind: "unread" },
-  };
+/** The position once an Undo that `began` on these answers has brought a conversation back. */
+export function landAfterUndo(
+  position: InboxPosition,
+  began: PositionAnswers,
+  key: string,
+): InboxPosition {
+  return land(position, began, key);
 }
 
 /** Whether the person made a choice after `began`, even of the same conversation or view. */

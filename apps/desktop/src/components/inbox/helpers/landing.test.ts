@@ -184,6 +184,7 @@ function screenOf(threadIds: number[], list: List = {}) {
       run({ kind: "remind", entry: entryOf(threadId), at: new Date(9000), summary: "Set" }),
     clearReminder: (threadId: number) => run({ kind: "clearReminder", entry: entryOf(threadId) }),
     async undo() {
+      const began = read();
       const result = await offer.undo({
         organizeMessage: (request) =>
           new MutationObserver(queryClient, organizeMessageMutation(queryClient)).mutate(request),
@@ -191,7 +192,7 @@ function screenOf(threadIds: number[], list: List = {}) {
       });
       read();
       if (result?.kind === "undone") {
-        position = landAfterUndo(position, result.threadKey);
+        position = landAfterUndo(position, began, result.threadKey);
       }
       return result?.kind;
     },
@@ -542,6 +543,18 @@ describe("a finished Undo", () => {
     await screen.archive();
     await screen.undo();
     expect(screen.now).toEqual(only(2));
+  });
+
+  test("keeps a choice made while it ran", async () => {
+    const screen = screenOf([1, 2, 3, 4]);
+    screen.choose(2);
+    await screen.archive();
+    const saving = slowly();
+    const undoing = screen.undo();
+    screen.choose(4);
+    saving.finish();
+    expect(await undoing).toBe("undone");
+    expect(screen.now).toEqual(only(4));
   });
 
   test("opens nothing when it was refused or a newer change was made", async () => {
