@@ -35,6 +35,7 @@ Terms used across Hotkey's code, docs and issues. Definitions point to the autho
 - **Command palette**: the contextual keyboard-driven launcher for commands and folders.
 - **Overlay**: what is open above the mail shell: the command palette and its pages, the account icon picker, shortcut help or account connection. One is open at a time.
 - **Folder workflow**: creating, renaming or deleting folders, or moving a conversation to one, from the command that starts it through its overlay pages to its result, including what can be retried.
+- **Undo offer**: the latest change to mail or a reminder that a person can still undo, with its notification and time limit. A newer change replaces it, and dismissing the notification withdraws it. Undo of a sent message belongs to the **send handoff**.
 - **Suggestion**: a command palette row built from the chosen conversation or open draft rather than from the command catalog. It acts only when a person chooses it.
 - **Reader**: the isolated view that renders a message with scripting disabled and remote images blocked by default.
 
