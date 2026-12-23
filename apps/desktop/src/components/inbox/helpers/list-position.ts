@@ -56,7 +56,7 @@ type InboxSelection = {
 /** What the last listing had open for the current selection. */
 type LastOpen =
   /** This selection has not met a listing yet. */
-  | { kind: "unread" }
+  | { kind: "awaitingListing" }
   /** Nothing is open until the person opens something. */
   | { kind: "nothing" }
   /**
@@ -128,7 +128,7 @@ export type PositionAnswers = {
 export function startPosition(view: InboxView): InboxPosition {
   return {
     selection: { key: null, arrival: chosen, list: unselected, view: viewKey(view) },
-    lastOpen: { kind: "unread" },
+    lastOpen: { kind: "awaitingListing" },
     openedReminder: undefined,
     usedAlert: undefined,
     emptied: false,
@@ -196,7 +196,7 @@ export function stepPosition(
     {
       ...position,
       selection: next,
-      lastOpen: { kind: staysClosed ? "nothing" : "unread" },
+      lastOpen: { kind: staysClosed ? "nothing" : "awaitingListing" },
       openedReminder: reminderOpenedBy(step, due) ?? position.openedReminder,
     },
     listing,
@@ -267,7 +267,7 @@ function land(position: InboxPosition, began: PositionAnswers, key: string | nul
     : {
         ...position,
         selection: selectOnly(key, position.selection.view),
-        lastOpen: { kind: "unread" },
+        lastOpen: { kind: "awaitingListing" },
       };
 }
 
@@ -299,7 +299,7 @@ function inView(position: InboxPosition, view: InboxView): InboxPosition {
   return {
     ...position,
     selection: { ...selection, list: unselected, view: current },
-    lastOpen: lastOpen.kind === "nothing" ? lastOpen : { kind: "unread" },
+    lastOpen: lastOpen.kind === "nothing" ? lastOpen : { kind: "awaitingListing" },
   };
 }
 
@@ -334,7 +334,7 @@ function afterAlert(
     position: {
       ...position,
       selection: selectOnly(found?.key ?? null, selection.view),
-      lastOpen: { kind: found ? "unread" : "nothing" },
+      lastOpen: { kind: found ? "awaitingListing" : "nothing" },
       usedAlert: alert.requestId,
     },
     alertOutcome: found ? "opened" : "notListed",
