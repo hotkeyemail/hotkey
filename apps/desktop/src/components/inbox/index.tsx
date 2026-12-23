@@ -22,11 +22,9 @@ import {
 } from "../../lib/conversations";
 import { describeError } from "../../lib/error";
 import { starColorOf, starColors } from "../../lib/folders";
-import { isSelecting, selectedKeys as selectedKeysOf, unselected } from "../../lib/list-selection";
 import { mailboxesQuery } from "../../lib/mailboxes";
 import { type NativeMenuItem, popUpMenu } from "../../lib/native-menu";
 import { hasPendingUndo, subscribePendingUndo } from "../../lib/organize-undo";
-import { chosen, neighbourhood, readerTarget } from "../../lib/reader-swap";
 import {
   clearReminder,
   inboxRows,
@@ -45,7 +43,7 @@ import { useComposerPlacement } from "../composer/hooks/use-composer-placement";
 import { useComposerState } from "../composer/hooks/use-composer-state";
 import { ComposerPanel } from "../composer/panel";
 import { useOverlays } from "../dialogs/hooks/use-overlays";
-import { type ListStep, type RowModifiers, stepList } from "../list-navigation/helpers/list-step";
+import type { RowModifiers } from "../list-navigation/helpers/list-step";
 import { useListNavigation } from "../list-navigation/hooks/use-list-navigation";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
 import { ResizeHandle } from "../shell/resize-handle";
@@ -62,7 +60,14 @@ import {
   remindAction,
   runConversationAction,
 } from "./helpers/conversation-actions";
-import { type InboxSelection, selectOnly } from "./helpers/landing";
+import {
+  changeSelection,
+  type InboxListing,
+  type PositionStep,
+  readPosition,
+  startPosition,
+  stepPosition,
+} from "./helpers/list-position";
 import { undoChange } from "./helpers/undo-change";
 import { useAttachmentActions } from "./hooks/use-attachment-actions";
 import { useConversationList } from "./hooks/use-conversation-list";
@@ -76,7 +81,6 @@ import { usePrefetchSenderLogos } from "./hooks/use-prefetch-sender-logos";
 import { useSearchResults } from "./hooks/use-search-results";
 import { clampListWidth, DEFAULT_LIST_WIDTH, MAX_LIST_WIDTH, MIN_LIST_WIDTH } from "./list-width";
 import { Mailbox } from "./mailbox";
-import { arrivalAfter } from "./presentation";
 import { MessageReader } from "./reader";
 import { SelectionSummary } from "./selection-summary";
 import { MailboxUnavailable } from "./unavailable";
@@ -136,12 +140,7 @@ const emptyListing: Listing = {
   newer: null,
 };
 
-/** A selection that matches no row, for when a requested conversation is not listed. */
-const NO_CONVERSATION = "none";
 const handledAlertRequests = new Set<string>();
-
-/** The next older page is requested when the selection is this close to the loaded end. */
-const LOAD_AHEAD_ROWS = 10;
 
 function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
   const { stored } = useUiPreferences();
@@ -186,39 +185,14 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
   const navigate = Route.useNavigate();
   const refreshError = inbox.isError && loadedListing ? describeError(inbox.error) : "";
   const loadError = inbox.isError && !loadedListing ? describeError(inbox.error) : "";
-  const viewKey = `${searchText ?? ""}/${unreadOnly}`;
-  const [selection, setSelection] = useState<InboxSelection>({
-    key: null,
-    arrival: chosen,
-    list: unselected,
-    view: viewKey,
-  });
-  const selectedKey = selection.key;
-  if (selection.view !== viewKey) {
-    setSelection({ ...selection, list: unselected, view: viewKey });
-  }
-  const listSelection = selection.view === viewKey ? selection.list : unselected;
-  const setSelectedKey = useCallback(
-    (key: string | null) => setSelection(selectOnly(key, viewKey)),
-    [viewKey],
-  );
+  const [position, setPosition] = useState(() => startPosition({ searchText, unreadOnly }));
+  const chosenKey = position.selection.key;
   const [handledAlert, setHandledAlert] = useState<string>();
   useLayoutEffect(() => {
     if (handledAlert !== undefined) {
       handledAlertRequests.add(handledAlert);
     }
   }, [handledAlert]);
-  if (
-    alert &&
-    alert.requestId !== handledAlert &&
-    !handledAlertRequests.has(alert.requestId) &&
-    loadedListing
-  ) {
-    const found = loadedListing.entries.some((entry) => entry.key === alert.key);
-    setHandledAlert(alert.requestId);
-    setSelectedKey(found ? alert.key : NO_CONVERSATION);
-    setActionError(found ? "" : "That conversation is no longer in the Inbox list.");
-  }
   const searchRef = useRef<HTMLInputElement>(null);
   const searchFor = useCallback(
     (text: string) => {
@@ -275,45 +249,50 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
       inboxRows(
         remindedEntries,
         searching || unreadOnly ? null : openedEntry,
-        selectedKey,
+        chosenKey,
         page.entries,
       ),
-    [remindedEntries, openedEntry, selectedKey, page.entries, searching, unreadOnly],
+    [remindedEntries, openedEntry, chosenKey, page.entries, searching, unreadOnly],
   );
-  const cursorEntry =
-    selectedKey === NO_CONVERSATION
-      ? undefined
-      : (entries.find((entry) => entry.key === selectedKey) ?? entries[0]);
+  const listing: InboxListing = { view: { searchText, unreadOnly }, rows: entries };
+  const step = (taken: PositionStep) =>
+    setPosition((current) => stepPosition(current, listing, taken));
+  const answers = readPosition(position, listing);
+  const { open, targets, selecting, neighbours, needsOlder } = answers;
+  if (answers.position !== position) {
+    setPosition(answers.position);
+  }
+  if (
+    alert &&
+    alert.requestId !== handledAlert &&
+    !handledAlertRequests.has(alert.requestId) &&
+    loadedListing
+  ) {
+    const found = loadedListing.entries.some((entry) => entry.key === alert.key);
+    setHandledAlert(alert.requestId);
+    step(
+      found
+        ? { kind: "choose", key: alert.key, modifiers: { extend: false, toggle: false } }
+        : { kind: "openNothing" },
+    );
+    setActionError(found ? "" : "That conversation is no longer in the Inbox list.");
+  }
   const entryKeys = useMemo(() => entries.map((entry) => entry.key), [entries]);
-  const selecting = isSelecting(listSelection);
-  const chosenKeys = selectedKeysOf(listSelection, entryKeys, cursorEntry?.key);
-  const chosenKeySet = new Set(chosenKeys);
-  const targets = entries.filter((entry) => chosenKeySet.has(entry.key));
+  const targetKeys = new Set(targets.map((entry) => entry.key));
   const multiple = targets.length > 1;
-  const surviving = selecting && targets.length === 1 ? targets[0] : undefined;
-  const selected = surviving ?? cursorEntry;
   const { fetchNextPage, hasNextPage, isFetching, isFetchNextPageError } = conversationList.query;
   const canLoadOlder = !searching && hasNextPage && !isFetching && !isFetchNextPageError;
   const loadOlder = useMemo(
     () => (canLoadOlder ? () => void fetchNextPage() : undefined),
     [canLoadOlder, fetchNextPage],
   );
-  const selectedIndex = entries.findIndex((entry) => entry.key === selected?.key);
-  const arrival = selection.arrival;
-  const neighbours = useMemo(
-    () =>
-      neighbourhood(entries, selectedIndex, arrival).map((entry) =>
-        readerTarget(entry.accountId, entry.message.threadId, entry.message.subject),
-      ),
-    [entries, selectedIndex, arrival],
-  );
   useEffect(() => {
-    if (loadOlder && selectedIndex >= 0 && selectedIndex >= entries.length - LOAD_AHEAD_ROWS) {
+    if (loadOlder && needsOlder) {
       loadOlder();
     }
-  }, [loadOlder, selectedIndex, entries.length]);
-  const message = selected?.message;
-  const selectedAccountId = selected?.accountId ?? accountId;
+  }, [loadOlder, needsOlder]);
+  const message = open?.message;
+  const openAccountId = open?.accountId ?? accountId;
   const accountLabelFor =
     merged && accounts.length > 1
       ? (id: number) => accounts.find((item) => item.id === id)?.appearance.name
@@ -322,7 +301,7 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
     merged && accounts.length > 1
       ? (id: number) => accounts.find((item) => item.id === id)?.appearance
       : undefined;
-  const account = accounts.find((item) => item.id === selectedAccountId);
+  const account = accounts.find((item) => item.id === openAccountId);
   const rowAccounts = [...new Set(entries.map((entry) => entry.accountId))];
   const accountMailboxes = useQueries({
     queries: rowAccounts.map((id) => mailboxesQuery(id)),
@@ -335,12 +314,11 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
     const colors = rowStarColors.get(entry.accountId);
     return colors ? starColorOf(entry.message.mailboxIds, colors) : undefined;
   };
-  const subject = selecting ? targets[0] : selected;
   const organizeMutation = useOrganizeMessage();
   const organizeThread = useOrganizeThread();
   const organizeThreads = useOrganizeThreads();
   const { keepUnread } = useMarkReadOnOpen(
-    selected,
+    open,
     Boolean(account?.canOrganize) && !unreadOnly && !selecting && !replying,
   );
   const { lastChange, setLastChange } = useLastChange();
@@ -373,8 +351,8 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
 
   const snapshot: InboxSnapshot = {
     order: entryKeys,
-    cursor: selected?.key ?? null,
-    selection,
+    cursor: open?.key ?? null,
+    selection: position.selection,
     inReminders,
     unreadOnly,
     moveSource: moveSource(list, mailboxes),
@@ -390,13 +368,14 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
     keepUnread,
     releaseOpened: (key) =>
       setOpenedEntry((opened) => (key === undefined || opened?.key === key ? null : opened)),
-    select: setSelection,
+    select: (update) => setPosition((current) => changeSelection(current, update)),
     leaveReminders: () => void navigate({ to: "/", search: {}, replace: true }),
   };
   const run = (action: ConversationAction) => runConversationAction(ports, snapshot, action);
 
-  async function clearSelectedReminder(): Promise<boolean> {
-    return subject ? run({ kind: "clearReminder", entry: subject }) : false;
+  async function clearTargetReminder(): Promise<boolean> {
+    const [target] = targets;
+    return target ? run({ kind: "clearReminder", entry: target }) : false;
   }
 
   function openEntry(key: string) {
@@ -410,8 +389,9 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
     );
   }
 
-  async function remindSelected(at: Date): Promise<boolean> {
-    return subject ? run(remindAction(subject, at)) : false;
+  async function remindTarget(at: Date): Promise<boolean> {
+    const [target] = targets;
+    return target ? run(remindAction(target, at)) : false;
   }
 
   async function undoLastChange(): Promise<void> {
@@ -441,7 +421,7 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
     const original =
       pinnedReply ??
       (message && {
-        accountId: selectedAccountId,
+        accountId: openAccountId,
         threadId: message.threadId,
         messageId: message.id,
         subject: message.subject,
@@ -492,30 +472,10 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
     void popUpMenu(items, anchor).catch(() => undefined);
   }
 
-  const stepPosition = (step: ListStep) => {
-    setSelection((previous) => {
-      const next = stepList(
-        previous,
-        { keys: entryKeys, cursor: selected?.key, selection: listSelection },
-        step,
-      );
-      if (next === previous) {
-        return previous;
-      }
-      if (next.list === previous.list) {
-        return { ...previous, key: next.key };
-      }
-      return {
-        ...next,
-        arrival: step.kind === "move" ? arrivalAfter(step.move) : chosen,
-        view: viewKey,
-      };
-    });
-  };
   const listNavigation = useListNavigation({
     keys: entryKeys,
-    cursor: selected?.key,
-    step: stepPosition,
+    cursor: open?.key,
+    step,
     rowSelector: (key) => `[data-message="${key}"]`,
     emptyReason: "There are no conversations.",
   });
@@ -596,8 +556,8 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
         run: () =>
           overlays.addPage({
             kind: "remind",
-            onRemind: remindSelected,
-            onClear: subject && dueFor?.(subject) ? clearSelectedReminder : undefined,
+            onRemind: remindTarget,
+            onClear: targets[0] && dueFor?.(targets[0]) ? clearTargetReminder : undefined,
           }),
         unavailable: actions.remind.unavailable,
       },
@@ -620,7 +580,7 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
           event.target instanceof HTMLElement && event.target.closest("input,textarea,select");
         if (event.key === "Escape" && selecting && !event.defaultPrevented && !editing) {
           event.preventDefault();
-          setSelectedKey(selected?.key ?? null);
+          step({ kind: "endSelection" });
         }
       }}
     >
@@ -656,8 +616,8 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
             scope={merged ? accountScope : { kind: "account", accountId }}
             account={merged ? { label: "All accounts" } : account}
             entries={entries}
-            selected={selected}
-            selectedKeys={chosenKeySet}
+            selected={open}
+            selectedKeys={targetKeys}
             selecting={selecting}
             accountLabelFor={accountLabelFor}
             accountAppearanceFor={accountAppearanceFor}
@@ -686,15 +646,15 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
           count={targets.length}
           panel={describeSelectionPanel(facts)}
           perform={(action) => void run(action)}
-          clear={() => setSelectedKey(selected?.key ?? null)}
+          clear={() => step({ kind: "endSelection" })}
         />
       ) : (
         <MessageReader
           message={pinnedReply ? undefined : message}
           pinnedReply={pinnedReply}
           neighbours={pinnedReply ? [] : neighbours}
-          stepping={!pinnedReply && arrival.kind === "stepped"}
-          accountId={selectedAccountId}
+          stepping={!pinnedReply && answers.stepping}
+          accountId={openAccountId}
           emptyMessage={readerEmptyMessage}
           moveUnavailable={actions.move.unavailable}
           moveToFolder={moveToFolder}
