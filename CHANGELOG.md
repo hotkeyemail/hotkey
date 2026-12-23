@@ -6,6 +6,13 @@ Pending PR notes live in `.changes/` until the approved version bump. Declare br
 `bun run release:bump -- --breaking`; Conventional Commit subjects alone are not
 authoritative.
 
+## 0.27.1
+
+- If you leave a message while it is being sent or discarded and come back, Hotkey still shows its progress and any failure, and a second press cannot repeat the action.
+- Opening another message while a draft is still loading no longer warns that your text could not be saved, and the slower draft no longer opens or reports a loading error over what you did since.
+- The Drafts list no longer sends or discards a draft that is still being sent, discarded or moved after you open another message, and discarding several drafts leaves a message you started meanwhile alone.
+- When discarding the open draft fails, the error no longer appears in the Drafts list after you close the message.
+
 ## 0.27.0
 
 - Command palette suggestions now appear only when one conversation is chosen, stay with that conversation if new mail arrives while the palette is open, and say why when they fail.
