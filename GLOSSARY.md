@@ -38,6 +38,7 @@ Terms used across Hotkey's code, docs and issues. Definitions point to the autho
 - **Undo offer**: the latest change to mail or a reminder that a person can still undo, with its notification and time limit. A newer change replaces it, and dismissing the notification withdraws it. Undo of a sent message belongs to the **send handoff**.
 - **Suggestion**: a command palette row built from the chosen conversation or open draft rather than from the command catalog. It acts only when a person chooses it.
 - **List position**: where a person is in the Inbox list: which **conversations** are listed, which one is open, if any, and which ones an action would change. One module in the Inbox feature owns it.
+- **Landing**: the **list position** choosing which conversation opens once an action or an Undo has finished. A choice the person made meanwhile stays.
 - **Reader**: the isolated view that renders a message with scripting disabled and remote images blocked by default.
 
 ## Services
