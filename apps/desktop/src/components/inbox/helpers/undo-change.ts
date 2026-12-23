@@ -1,15 +1,9 @@
 import { describeError } from "../../../lib/error";
-import {
-  announceUndone,
-  beginLastChangeUndo,
-  type LastChange,
-  type RecordedChange,
-  settleUndo,
-} from "../../../lib/organize-undo";
 import type {
   OrganizeRequest,
   RestoreReminderRequest,
 } from "../../../lib/tauri/generated/bindings";
+import type { UndoOffer } from "../../../lib/undo-offer";
 import type { InboxPorts } from "./conversation-actions";
 import { selectOnly } from "./landing";
 
@@ -18,44 +12,32 @@ export type UndoPorts = Pick<InboxPorts, "report" | "select"> & {
   /** Reverses one recorded message change. */
   organizeMessage: (request: OrganizeRequest) => Promise<unknown>;
   restoreReminder: (request: RestoreReminderRequest) => Promise<unknown>;
-  /** Offers Undo for a change, or for nothing with `null`. */
-  record: (change: RecordedChange | null) => void;
+  startUndo: UndoOffer["startUndo"];
 };
 
 /**
- * Undoes a change and selects its conversation again. Every reversal is tried; the refused ones
- * are reported and kept for another attempt. A change made meanwhile is newer, so it keeps its
- * Undo and the selection stays. Does nothing while the same change is already being undone.
+ * Undoes the latest change and selects its conversation again. Every reversal is tried; the
+ * refused ones are reported and kept for another attempt. A change made meanwhile is newer, so it
+ * keeps its Undo and the selection stays. Does nothing without a change to undo, or while its Undo
+ * runs.
  */
-export async function undoChange(ports: UndoPorts, change: LastChange): Promise<void> {
-  const finish = beginLastChangeUndo(change);
-  if (!finish) {
+export async function undoChange(ports: UndoPorts): Promise<void> {
+  const running = ports.startUndo();
+  if (!running) {
     return;
   }
-  let attempt: Attempt;
-  try {
-    ports.report("");
-    attempt = change.reminder
-      ? await undoReminder(ports, change.reminder)
-      : await undoMessages(ports, change.undo);
-  } finally {
-    finish();
-  }
-  const { remaining, problem } = attempt;
+  const { change } = running;
+  ports.report("");
+  const { remaining, problem } = change.reminder
+    ? await undoReminder(ports, change.reminder)
+    : await undoMessages(ports, change.undo);
   if (problem !== undefined) {
     ports.report(problem);
-  } else if (!change.reminder) {
-    announceUndone(change);
+    running.finish({ ...change, undo: remaining });
+    return;
   }
-  switch (settleUndo(change, problem === undefined ? 0 : 1)) {
-    case "superseded":
-      return;
-    case "retry":
-      ports.record({ ...change, undo: remaining });
-      return;
-    case "done":
-      ports.record(null);
-      ports.select((current) => selectOnly(change.threadKey, current.view));
+  if (running.finish() === "latest") {
+    ports.select((current) => selectOnly(change.threadKey, current.view));
   }
 }
 
