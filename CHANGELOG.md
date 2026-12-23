@@ -6,6 +6,10 @@ Pending PR notes live in `.changes/` until the approved version bump. Declare br
 `bun run release:bump -- --breaking`; Conventional Commit subjects alone are not
 authoritative.
 
+## 0.28.0
+
+- Pressing Undo again while an earlier Undo is still running now tells you to wait for it to finish.
+
 ## 0.27.1
 
 - If you leave a message while it is being sent or discarded and come back, Hotkey still shows its progress and any failure, and a second press cannot repeat the action.
