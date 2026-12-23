@@ -20,8 +20,8 @@ export type AppToastData = {
   icon?: ToastIconName;
   /** Set on hints that follow the keyboard, which the dismiss command skips. */
   keyHint?: boolean;
-  /** Set on an Undo offer, which only the inbox can act on: whether it can still be used. */
-  canUndo?: () => boolean;
+  /** Set on an Undo offer, which only the inbox can act on: whether that offer is still open. */
+  isUndoOfferOpen?: () => boolean;
   /** Set on the toast that follows a queued message. */
   send?: { accountId: number; queued: OutgoingMessage };
 };
@@ -34,7 +34,7 @@ const openToasts = new Map<string, AppToastData>();
 
 /** Whether the dismiss command may close a toast on this screen. */
 export function canKeyDismiss(data: AppToastData | undefined, inInbox: boolean): boolean {
-  return !data?.keyHint && (inInbox || data?.canUndo === undefined);
+  return !data?.keyHint && (inInbox || data?.isUndoOfferOpen === undefined);
 }
 
 /** The one stack of transient feedback, kept outside React so any event handler can post. */

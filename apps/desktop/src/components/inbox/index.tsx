@@ -52,7 +52,9 @@ import {
   type RowAction,
   remindAction,
   runConversationAction,
+  UNDO_RUNNING,
 } from "./helpers/conversation-actions";
+import { selectOnly } from "./helpers/landing";
 import {
   changeSelection,
   type InboxAlert,
@@ -64,7 +66,6 @@ import {
   startPosition,
   stepPosition,
 } from "./helpers/list-position";
-import { undoChange } from "./helpers/undo-change";
 import { useAttachmentActions } from "./hooks/use-attachment-actions";
 import { useConversationList } from "./hooks/use-conversation-list";
 import { useConversationSuggestions } from "./hooks/use-conversation-suggestions";
@@ -278,7 +279,7 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
     open,
     Boolean(account?.canOrganize) && !unreadOnly && !selecting && !replying,
   );
-  const lastChange = useSyncExternalStore(undoOffer.subscribe, undoOffer.latest);
+  const hasUndoOffer = useSyncExternalStore(undoOffer.subscribe, undoOffer.hasOffer);
   let readerEmptyMessage = "Choose a conversation from the list to read it.";
   if (entries.length === 0) {
     readerEmptyMessage =
@@ -287,6 +288,10 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
         : `There are no messages to read in ${title}.`;
   }
   const undoRunning = useSyncExternalStore(undoOffer.subscribe, undoOffer.isUndoRunning);
+  let undoUnavailable = hasUndoOffer ? undefined : "There is no change to undo.";
+  if (undoRunning) {
+    undoUnavailable = UNDO_RUNNING;
+  }
   // Counted across screens: changing the list remounts this one while a change is still saving.
   const saving = useIsMutating({ mutationKey: chosenChangeKey }) > 0;
   const facts: ActionFacts = {
@@ -349,13 +354,26 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
     return target ? run(remindAction(target, at)) : false;
   }
 
-  function undoLastChange(): Promise<void> {
-    return undoChange({
-      ...ports,
-      startUndo: undoOffer.startUndo,
+  async function undoLastChange(): Promise<void> {
+    const undoing = undoOffer.undo({
       organizeMessage: organizeMutation.mutateAsync,
       restoreReminder: (request) => restoreReminder(queryClient, request),
     });
+    if (undoing === undefined) {
+      return;
+    }
+    setActionError("");
+    const result = await undoing;
+    switch (result.kind) {
+      case "undone":
+        ports.select((current) => selectOnly(result.threadKey, current.view));
+        return;
+      case "refused":
+      case "replaced":
+        if (result.problem !== undefined) {
+          setActionError(result.problem);
+        }
+    }
   }
 
   function moveToFolder(folder: Pick<Mailbox_Serialize, "id" | "name">): Promise<boolean> {
@@ -514,8 +532,10 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
     [
       "undo",
       {
-        run: () => void undoLastChange(),
-        unavailable: lastChange ? undefined : "There is no change to undo.",
+        run: () => {
+          undoLastChange().catch((error: unknown) => setActionError(describeError(error)));
+        },
+        unavailable: undoUnavailable,
       },
     ] as const,
   ]);

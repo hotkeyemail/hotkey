@@ -93,7 +93,8 @@ export type ActionDescriptions = Record<
   remind: Pick<DescribedAction, "unavailable">;
 };
 
-const UNDO_RUNNING = "Wait for the undo to finish.";
+/** Why nothing else can be done, including a second Undo, while an Undo runs. */
+export const UNDO_RUNNING = "Wait for the undo to finish.";
 
 /**
  * Describes every action on the chosen conversations. A toggle reverses a state only when every
