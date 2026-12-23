@@ -38,8 +38,8 @@ export type UndoResult =
 export type UndoOffer = {
   /** Offers Undo for a change just made, in place of any earlier one. */
   offer: (change: RecordedChange) => void;
-  /** Whether there is a change to undo: false once its offer is over. */
-  canUndo: () => boolean;
+  /** Whether an offer is open. It can be while an Undo runs, when `undo` does nothing. */
+  hasOffer: () => boolean;
   /**
    * Undoes the latest change, trying every reversal. Nothing if there is no change to undo, or
    * while any Undo runs.
@@ -143,7 +143,7 @@ export function createUndoOffer(
       title: change.summary,
       timeout: 0,
       actionProps: { children: "Undo" },
-      data: { icon: change.icon, canUndo: () => open === offer },
+      data: { icon: change.icon, isUndoOfferOpen: () => open === offer },
       onClose: () => end(offer),
     });
     announce();
@@ -196,7 +196,7 @@ export function createUndoOffer(
     offer: offerChange,
     undo: (reversals) => (open === null || undoRunning ? undefined : run(open, reversals)),
     isUndoRunning: () => undoRunning,
-    canUndo: () => open !== null,
+    hasOffer: () => open !== null,
     subscribe(listener) {
       listeners.add(listener);
       return () => {

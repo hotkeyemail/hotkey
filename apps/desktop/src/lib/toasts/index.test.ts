@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { appToasts } from "./index";
 
 test("the dismiss command takes the newest toast it may close", () => {
-  appToasts.add({ id: "undo", data: { canUndo: () => true } });
+  appToasts.add({ id: "undo", data: { isUndoOfferOpen: () => true } });
   appToasts.add({ id: "send", data: { icon: "info" } });
   appToasts.add({ id: "sequence", data: { keyHint: true } });
 

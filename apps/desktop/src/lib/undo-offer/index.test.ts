@@ -154,7 +154,7 @@ beforeEach(() => {
 describe("offering a change", () => {
   test("shows one notification with its summary, icon and Undo button", () => {
     undoOffer.offer(archived);
-    expect(undoOffer.canUndo()).toBe(true);
+    expect(undoOffer.hasOffer()).toBe(true);
     expect(notifications.titles()).toEqual(["Archived"]);
     expect(notifications.newest()).toMatchObject({
       timeout: 0,
@@ -168,16 +168,16 @@ describe("how long an offer lasts", () => {
   test("ends after 8 seconds, with its notification", () => {
     undoOffer.offer(archived);
     clock.pass(7999);
-    expect(undoOffer.canUndo()).toBe(true);
+    expect(undoOffer.hasOffer()).toBe(true);
     clock.pass(1);
-    expect(undoOffer.canUndo()).toBe(false);
+    expect(undoOffer.hasOffer()).toBe(false);
     expect(notifications.titles()).toEqual([]);
   });
 
   test("ends when a person dismisses the notification", () => {
     undoOffer.offer(archived);
     notifications.close(notifications.newest().id);
-    expect(undoOffer.canUndo()).toBe(false);
+    expect(undoOffer.hasOffer()).toBe(false);
   });
 
   for (const newer of [trashed, archived]) {
@@ -187,17 +187,17 @@ describe("how long an offer lasts", () => {
       undoOffer.offer(newer);
       expect(notifications.titles()).toEqual([newer.summary]);
       clock.pass(7999);
-      expect(undoOffer.canUndo()).toBe(true);
+      expect(undoOffer.hasOffer()).toBe(true);
       expect(notifications.titles()).toEqual([newer.summary]);
       clock.pass(1);
-      expect(undoOffer.canUndo()).toBe(false);
+      expect(undoOffer.hasOffer()).toBe(false);
       expect(notifications.titles()).toEqual([]);
     });
   }
 
   test("tells the screen when an offer is made, replaced and over", () => {
     const seen: boolean[] = [];
-    const stop = undoOffer.subscribe(() => seen.push(undoOffer.canUndo()));
+    const stop = undoOffer.subscribe(() => seen.push(undoOffer.hasOffer()));
     undoOffer.offer(archived);
     undoOffer.offer(trashed);
     clock.pass(8000);
@@ -212,12 +212,12 @@ describe("an old notification", () => {
     test(`does nothing to ${newer === archived ? "the same change made again" : "a newer offer"}`, () => {
       undoOffer.offer(archived);
       const old = notifications.newest();
-      expect(old.data?.canUndo?.()).toBe(true);
+      expect(old.data?.isUndoOfferOpen?.()).toBe(true);
       undoOffer.offer(newer);
-      expect(old.data?.canUndo?.()).toBe(false);
+      expect(old.data?.isUndoOfferOpen?.()).toBe(false);
       old.onClose?.();
-      expect(undoOffer.canUndo()).toBe(true);
-      expect(notifications.newest().data?.canUndo?.()).toBe(true);
+      expect(undoOffer.hasOffer()).toBe(true);
+      expect(notifications.newest().data?.isUndoOfferOpen?.()).toBe(true);
       expect(notifications.titles()).toEqual([newer.summary]);
     });
   }
@@ -226,7 +226,7 @@ describe("an old notification", () => {
     undoOffer.offer(archived);
     const old = notifications.newest();
     clock.pass(8000);
-    expect(old.data?.canUndo?.()).toBe(false);
+    expect(old.data?.isUndoOfferOpen?.()).toBe(false);
   });
 });
 
@@ -235,7 +235,7 @@ describe("undoing the latest change", () => {
     undoOffer.offer(archived);
     expect(await undoOffer.undo(rust.reversals)).toEqual({ kind: "undone", threadKey: "1:4" });
     expect(rust.organized).toEqual([reversal(6), reversal(7), reversal(8)]);
-    expect(undoOffer.canUndo()).toBe(false);
+    expect(undoOffer.hasOffer()).toBe(false);
     expect(notifications.titles()).toEqual(["Restored"]);
     expect(notifications.newest()).toMatchObject({
       description: "Undone: Archived",
@@ -261,7 +261,7 @@ describe("undoing the latest change", () => {
       expect(await undoOffer.undo(rust.reversals)).toEqual({ kind: "undone", threadKey: "1:4" });
       expect(rust.restored).toEqual([{ accountId: 1, threadId: 4, previousDueAt }]);
       expect(rust.organized).toEqual([]);
-      expect(undoOffer.canUndo()).toBe(false);
+      expect(undoOffer.hasOffer()).toBe(false);
       expect(notifications.titles()).toEqual([]);
     });
   }
@@ -302,7 +302,7 @@ describe("a refused Undo", () => {
       problem: `3 of 3 changes could not be undone. ${UNAVAILABLE}`,
     });
     clock.pass(8000);
-    expect(undoOffer.canUndo()).toBe(false);
+    expect(undoOffer.hasOffer()).toBe(false);
     expect(notifications.titles()).toEqual([]);
   });
 
@@ -411,9 +411,9 @@ describe("a newer change made while an older Undo runs", () => {
         expect(result).toEqual({ kind: "replaced", problem });
         expect(notifications.titles()).toContain(newer.summary);
         clock.pass(7999);
-        expect(undoOffer.canUndo()).toBe(true);
+        expect(undoOffer.hasOffer()).toBe(true);
         clock.pass(1);
-        expect(undoOffer.canUndo()).toBe(false);
+        expect(undoOffer.hasOffer()).toBe(false);
       });
     }
 
@@ -428,7 +428,7 @@ describe("a newer change made while an older Undo runs", () => {
           endNewer();
         });
         expect(result).toEqual({ kind: "replaced", problem });
-        expect(undoOffer.canUndo()).toBe(false);
+        expect(undoOffer.hasOffer()).toBe(false);
         expect(notifications.titles()).not.toContain(older.summary);
       });
     }
