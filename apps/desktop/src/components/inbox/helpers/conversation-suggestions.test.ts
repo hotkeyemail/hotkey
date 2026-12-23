@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { type QueryKey, QueryObserver, type QueryObserverOptions } from "@tanstack/react-query";
 import { type ListEntry, threadKey } from "../../../lib/conversations";
 import { type ListSelection, selectedKeys, unselected } from "../../../lib/list-selection";
-import type { RecordedChange } from "../../../lib/organize-undo";
 import type { QueuedSend } from "../../../lib/send-handoff";
 import { createSuggestionStore } from "../../../lib/shortcuts/suggestions";
 import type {
@@ -12,6 +11,7 @@ import type {
   OutgoingMessage,
   SignalSummary,
 } from "../../../lib/tauri/generated/bindings";
+import type { RecordedChange } from "../../../lib/undo-offer";
 import { type InboxPorts, runConversationAction } from "./conversation-actions";
 import type { SuggestionScreen } from "./conversation-suggestions";
 import { selectOnly } from "./landing";

@@ -24,7 +24,6 @@ import { describeError } from "../../lib/error";
 import { starColorOf, starColors } from "../../lib/folders";
 import { mailboxesQuery } from "../../lib/mailboxes";
 import { type NativeMenuItem, popUpMenu } from "../../lib/native-menu";
-import { hasPendingUndo, subscribePendingUndo } from "../../lib/organize-undo";
 import {
   clearReminder,
   inboxRows,
@@ -36,6 +35,7 @@ import { searchScope } from "../../lib/search";
 import { sendHandoff } from "../../lib/send-handoff";
 import type { CommandId } from "../../lib/shortcuts";
 import type { Mailbox_Serialize, ReplyMode } from "../../lib/tauri/generated/bindings";
+import { undoOffer } from "../../lib/undo-offer";
 import { isMergedList, listTitle, moveSource } from "../../lib/viewed-list";
 import { useAccounts } from "../accounts/hooks/use-accounts";
 import { useComposerControls } from "../composer/hooks/use-composer-controls";
@@ -72,7 +72,6 @@ import { undoChange } from "./helpers/undo-change";
 import { useAttachmentActions } from "./hooks/use-attachment-actions";
 import { useConversationList } from "./hooks/use-conversation-list";
 import { useConversationSuggestions } from "./hooks/use-conversation-suggestions";
-import { useLastChange } from "./hooks/use-last-change";
 import { useMarkReadOnOpen } from "./hooks/use-mark-read-on-open";
 import { useOrganizeMessage } from "./hooks/use-organize-message";
 import { useOrganizeThread } from "./hooks/use-organize-thread";
@@ -321,7 +320,7 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
     open,
     Boolean(account?.canOrganize) && !unreadOnly && !selecting && !replying,
   );
-  const { lastChange, setLastChange } = useLastChange();
+  const lastChange = useSyncExternalStore(undoOffer.subscribe, undoOffer.latest);
   let readerEmptyMessage = "Choose a conversation from the list to read it.";
   if (entries.length === 0) {
     readerEmptyMessage =
@@ -329,7 +328,7 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
         ? "Mail is still downloading. Messages appear here as they arrive."
         : `There are no messages to read in ${title}.`;
   }
-  const undoRunning = useSyncExternalStore(subscribePendingUndo, hasPendingUndo);
+  const undoRunning = useSyncExternalStore(undoOffer.subscribe, undoOffer.isUndoRunning);
   // Counted across screens: changing the list remounts this one while a change is still saving.
   const saving = useIsMutating({ mutationKey: chosenChangeKey }) > 0;
   const facts: ActionFacts = {
@@ -358,13 +357,13 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
     moveSource: moveSource(list, mailboxes),
   };
   const ports: InboxPorts = {
-    undoRunning: hasPendingUndo,
+    undoRunning: undoOffer.isUndoRunning,
     organizeThread: organizeThread.mutateAsync,
     organizeThreads: organizeThreads.mutateAsync,
     setReminder: ({ accountId, threadId }, at) => setReminder(queryClient, accountId, threadId, at),
     clearReminder: ({ accountId, threadId }) => clearReminder(queryClient, accountId, threadId),
     report: setActionError,
-    record: setLastChange,
+    record: undoOffer.offer,
     keepUnread,
     releaseOpened: (key) =>
       setOpenedEntry((opened) => (key === undefined || opened?.key === key ? null : opened)),
@@ -394,19 +393,13 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
     return target ? run(remindAction(target, at)) : false;
   }
 
-  async function undoLastChange(): Promise<void> {
-    if (!lastChange) {
-      return;
-    }
-    await undoChange(
-      {
-        ...ports,
-        organizeMessage: organizeMutation.mutateAsync,
-        restoreReminder: (request) => restoreReminder(queryClient, request),
-        record: setLastChange,
-      },
-      lastChange,
-    );
+  function undoLastChange(): Promise<void> {
+    return undoChange({
+      ...ports,
+      startUndo: undoOffer.startUndo,
+      organizeMessage: organizeMutation.mutateAsync,
+      restoreReminder: (request) => restoreReminder(queryClient, request),
+    });
   }
 
   function moveToFolder(folder: Pick<Mailbox_Serialize, "id" | "name">): Promise<boolean> {
@@ -443,7 +436,7 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
   function openRowMenu(entry: ListEntry, anchor?: HTMLElement) {
     const menu = describeRowMenu(entry, () => ({
       ...latestFacts.current,
-      undoRunning: hasPendingUndo(),
+      undoRunning: undoOffer.isUndoRunning(),
     }));
 
     function item(name: RowAction) {

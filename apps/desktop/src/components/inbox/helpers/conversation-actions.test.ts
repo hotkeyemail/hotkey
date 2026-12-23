@@ -2,13 +2,13 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { type ListEntry, type OrganizedThreads, threadKey } from "../../../lib/conversations";
 import { DesktopRequestError, DesktopTransportError } from "../../../lib/error";
 import { extendTo } from "../../../lib/list-selection";
-import type { RecordedChange } from "../../../lib/organize-undo";
 import type { ReminderUndo } from "../../../lib/reminders";
 import type {
   Mailbox_Serialize,
   OrganizeRequest,
   OrganizeThreadOutcome,
 } from "../../../lib/tauri/generated/bindings";
+import type { RecordedChange } from "../../../lib/undo-offer";
 import {
   type ActionFacts,
   describeConversationActions,
