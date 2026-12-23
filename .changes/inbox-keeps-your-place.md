@@ -1,0 +1,1 @@
+The Inbox keeps your place more reliably: new mail and reminders no longer move you off the open conversation, a conversation you choose while an Undo runs stays open, and a notification for another account opens the right conversation.
