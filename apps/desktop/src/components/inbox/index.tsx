@@ -346,7 +346,7 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
     selected,
     Boolean(account?.canOrganize) && !unreadOnly && !selecting && !replying,
   );
-  const canUndo = useSyncExternalStore(undoOffer.subscribe, undoOffer.canUndo);
+  const hasUndoOffer = useSyncExternalStore(undoOffer.subscribe, undoOffer.hasOffer);
   let readerEmptyMessage = "Choose a conversation from the list to read it.";
   if (entries.length === 0) {
     readerEmptyMessage =
@@ -355,7 +355,7 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
         : `There are no messages to read in ${title}.`;
   }
   const undoRunning = useSyncExternalStore(undoOffer.subscribe, undoOffer.isUndoRunning);
-  let undoUnavailable = canUndo ? undefined : "There is no change to undo.";
+  let undoUnavailable = hasUndoOffer ? undefined : "There is no change to undo.";
   if (undoRunning) {
     undoUnavailable = UNDO_RUNNING;
   }
@@ -612,7 +612,9 @@ function Inbox({ alert, accountId, list, searchText, unreadOnly }: InboxProps) {
     [
       "undo",
       {
-        run: () => void undoLastChange(),
+        run: () => {
+          undoLastChange().catch((error: unknown) => setActionError(describeError(error)));
+        },
         unavailable: undoUnavailable,
       },
     ] as const,

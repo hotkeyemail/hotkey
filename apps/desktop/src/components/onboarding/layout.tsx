@@ -26,7 +26,7 @@ export function OnboardingLayout() {
         <Outlet />
       </main>
       <Toaster<AppToastData>
-        isHidden={({ data }) => data?.canUndo !== undefined || data?.send !== undefined}
+        isHidden={({ data }) => data?.isUndoOfferOpen !== undefined || data?.send !== undefined}
         renderIcon={({ data }) => toastIcon(data?.icon)}
       />
     </div>
