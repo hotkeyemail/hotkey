@@ -213,6 +213,38 @@ describe("how long an offer lasts", () => {
   });
 });
 
+describe("an offer whose screen is replaced", () => {
+  /** Offers a change, then has the only screen leave after 5 seconds and a new one arrive. */
+  function offerAcrossScreens(): boolean[] {
+    const leave = undoOffer.subscribe(() => undefined);
+    undoOffer.offer(archived);
+    clock.pass(5000);
+    leave();
+    const seen: boolean[] = [];
+    undoOffer.subscribe(() => seen.push(undoOffer.hasOffer()));
+    return seen;
+  }
+
+  test("keeps its notification and the time it had left", () => {
+    const seen = offerAcrossScreens();
+    clock.pass(2999);
+    expect(undoOffer.hasOffer()).toBe(true);
+    expect(notifications.titles()).toEqual(["Archived"]);
+    expect(seen).toEqual([]);
+    clock.pass(1);
+    expect(undoOffer.hasOffer()).toBe(false);
+    expect(notifications.titles()).toEqual([]);
+    expect(seen).toEqual([false]);
+  });
+
+  test("can still be undone", async () => {
+    offerAcrossScreens();
+    expect(notifications.newest().data?.isUndoOfferOpen?.()).toBe(true);
+    expect(await undoOffer.undo(rust.reversals)).toEqual({ kind: "undone", threadKey: "1:4" });
+    expect(rust.organized).toEqual(archived.undo);
+  });
+});
+
 describe("an old notification", () => {
   for (const newer of [trashed, archived]) {
     test(`does nothing to ${newer === archived ? "the same change made again" : "a newer offer"}`, () => {
