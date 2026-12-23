@@ -25,7 +25,6 @@ const { folderTree } = await import("../../lib/folders");
 const { createOverlays } = await import("../../lib/overlays");
 const { createQueryClient } = await import("../../lib/query");
 const { runConversationAction } = await import("../inbox/helpers/conversation-actions");
-const { selectOnly } = await import("../inbox/helpers/landing");
 const { createFolderWorkflow, folderCommandUnavailable, folderDeletion } = await import(
   "./workflow"
 );
@@ -366,13 +365,10 @@ test("a move goes to the chosen folder and keeps the Undo the reader records", a
         organizeThread: async () => ({ kind: "recorded", undo: [undo] }),
         report: () => undefined,
         record: (change: RecordedChange) => recorded.push(change),
-        releaseOpened: () => undefined,
-        select: () => undefined,
+        land: () => undefined,
       } as unknown as InboxPorts,
       {
-        order: [key],
-        cursor: key,
-        selection: selectOnly(key, ""),
+        open: key,
         inReminders: false,
         unreadOnly: false,
         moveSource: "inbox",

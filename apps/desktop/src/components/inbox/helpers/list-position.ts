@@ -1,5 +1,12 @@
 import type { ListEntry } from "../../../lib/conversations";
-import { isSelecting, selectedKeys, unselected } from "../../../lib/list-selection";
+import {
+  collapsed,
+  isSelecting,
+  type ListSelection,
+  landingAfterRemoval,
+  selectedKeys,
+  unselected,
+} from "../../../lib/list-selection";
 import {
   type Arrival,
   chosen,
@@ -10,7 +17,6 @@ import {
 } from "../../../lib/reader-swap";
 import { type ListStep, stepList } from "../../list-navigation/helpers/list-step";
 import type { ListMove } from "../../list-navigation/helpers/row-after-move";
-import { type InboxSelection, selectOnly } from "./landing";
 
 /** Older mail is needed when the open conversation is this close to the loaded end. */
 const LOAD_AHEAD_ROWS = 10;
@@ -29,6 +35,8 @@ export type InboxListing = {
   view: InboxView;
   /** The account whose Inbox this is, or every account's. Any other list is no one's Inbox. */
   inboxOf: number | "everyAccount" | undefined;
+  /** This is the Reminders list, which a person leaves once it is empty. */
+  isReminders: boolean;
   /** The loaded conversations, in order, or nothing before the list has loaded. */
   loaded: readonly ListEntry[] | undefined;
   /** Every reminder, whether due or not, soonest first. */
@@ -36,6 +44,14 @@ export type InboxListing = {
   alert: InboxAlert | undefined;
   /** The current time, in milliseconds since 1970. */
   now: number;
+};
+
+/** The list's cursor, how it got there, and the rows selected around it, in one view. */
+type InboxSelection = {
+  key: string | null;
+  arrival: Arrival;
+  list: ListSelection;
+  view: string;
 };
 
 /** What the last listing had open for the current selection. */
@@ -61,11 +77,21 @@ export type InboxPosition = {
   openedReminder: ListEntry | undefined;
   /** The last alert this position acted on, by its `requestId`. */
   usedAlert: string | undefined;
+  /** An action took every conversation out of the list. */
+  emptied: boolean;
   neighbours: readonly ReaderTarget[];
 };
 
 /** Something that moves the list position. */
 export type PositionStep = ListStep | { kind: "endSelection" };
+
+/** What became of the conversations an action was for, by key. */
+export type ActionOutcome = {
+  /** Every conversation the action was for. */
+  acted: readonly string[];
+  /** Those the list lost to it. */
+  left: readonly string[];
+};
 
 /** The list position as one listing shows it. */
 export type PositionAnswers = {
@@ -95,6 +121,8 @@ export type PositionAnswers = {
   neighbours: readonly ReaderTarget[];
   /** The open conversation is near the end of what is loaded. */
   needsOlder: boolean;
+  /** An action emptied Reminders, so the person goes back to the Inbox. */
+  returnsToInbox: boolean;
 };
 
 /** The position of a list just opened: its first conversation is open. */
@@ -104,6 +132,7 @@ export function startPosition(view: InboxView): InboxPosition {
     lastOpen: { kind: "unread" },
     openedReminder: undefined,
     usedAlert: undefined,
+    emptied: false,
     neighbours: [],
   };
 }
@@ -112,7 +141,7 @@ export function startPosition(view: InboxView): InboxPosition {
 export function readPosition(previous: InboxPosition, listing: InboxListing): PositionAnswers {
   const due = dueReminders(listing);
   const { position, alertOutcome } = afterAlert(inView(previous, listing.view), listing, due);
-  const { selection, lastOpen, openedReminder, usedAlert } = position;
+  const { selection, lastOpen, openedReminder, usedAlert, emptied } = position;
   const rows = listedRows(listing, due, selection.key, openedReminder);
   const selecting = isSelecting(selection.list);
   const cursor = cursorIn(rows, selection, lastOpen);
@@ -136,6 +165,7 @@ export function readPosition(previous: InboxPosition, listing: InboxListing): Po
       lastOpen: openedIn(rows, selection, lastOpen, open),
       openedReminder,
       usedAlert,
+      emptied,
       neighbours,
     }),
     rows,
@@ -147,6 +177,7 @@ export function readPosition(previous: InboxPosition, listing: InboxListing): Po
     stepping: selection.arrival.kind === "stepped",
     neighbours,
     needsOlder: index >= 0 && index >= rows.length - LOAD_AHEAD_ROWS,
+    returnsToInbox: listing.isReminders && emptied,
   };
 }
 
@@ -173,15 +204,77 @@ export function stepPosition(
   ).position;
 }
 
-/** Changes the selection from outside the list, as landing after an action and Undo do. */
-export function changeSelection(
+/**
+ * The position once an action that `began` on these answers has gone through. The person lands
+ * beside the conversations that left. Acting on one row that is not open leaves the rest alone.
+ */
+export function landAfterAction(
   position: InboxPosition,
-  update: (current: InboxSelection) => InboxSelection,
+  began: PositionAnswers,
+  { acted, left }: ActionOutcome,
 ): InboxPosition {
-  const selection = update(position.selection);
-  return selection === position.selection
+  const { openedReminder } = position;
+  const kept =
+    openedReminder && left.includes(openedReminder.key)
+      ? { ...position, openedReminder: undefined }
+      : position;
+  const order = began.rows.map((entry) => entry.key);
+  const emptied = order.length > 0 && order.every((key) => left.includes(key));
+  if (emptied && !hasMovedOn(position, began, left)) {
+    return land({ ...kept, emptied: true }, began, null);
+  }
+  const onOpenOrSelection =
+    acted.length > 1 || (began.open !== undefined && acted.includes(began.open.key));
+  if (!onOpenOrSelection) {
+    return kept;
+  }
+  if (left.length > 0) {
+    return land(kept, began, landingAfterRemoval(order, left) ?? null);
+  }
+  return began.selecting ? land(kept, began, began.open?.key ?? null) : kept;
+}
+
+/** The position once an Undo that `began` on these answers has brought a conversation back. */
+export function landAfterUndo(
+  position: InboxPosition,
+  began: PositionAnswers,
+  key: string,
+): InboxPosition {
+  return land(position, began, key);
+}
+
+/** Whether the person made a choice after `began`, even of the same conversation or view. */
+function hasNewerChoice(position: InboxPosition, began: PositionAnswers): boolean {
+  return position.selection !== began.position.selection;
+}
+
+/** Whether a newer choice is somewhere that an emptied list does not take away. */
+function hasMovedOn(
+  position: InboxPosition,
+  began: PositionAnswers,
+  left: readonly string[],
+): boolean {
+  const { key, view } = position.selection;
+  return (
+    hasNewerChoice(position, began) &&
+    (view !== began.position.selection.view || (key !== null && !left.includes(key)))
+  );
+}
+
+/** Opens a conversation, or whichever is first with `null`, unless there is a newer choice. */
+function land(position: InboxPosition, began: PositionAnswers, key: string | null): InboxPosition {
+  return hasNewerChoice(position, began)
     ? position
-    : { ...position, selection, lastOpen: { kind: "unread" } };
+    : {
+        ...position,
+        selection: selectOnly(key, position.selection.view),
+        lastOpen: { kind: "unread" },
+      };
+}
+
+/** The selection of one conversation, or of none with `null`. */
+function selectOnly(key: string | null, view: string): InboxSelection {
+  return { key, arrival: chosen, list: collapsed(key), view };
 }
 
 /** The alerts used by every position so far: opening another list starts a new position. */
@@ -192,14 +285,6 @@ export function rememberAlert({ usedAlert }: InboxPosition): void {
   if (usedAlert !== undefined) {
     usedAlerts.add(usedAlert);
   }
-}
-
-/** Stops keeping an opened reminder listed: the named conversation, or any with no key. */
-export function releaseOpened(position: InboxPosition, key?: string): InboxPosition {
-  const { openedReminder } = position;
-  return openedReminder === undefined || (key !== undefined && openedReminder.key !== key)
-    ? position
-    : { ...position, openedReminder: undefined };
 }
 
 function viewKey({ searchText, unreadOnly }: InboxView): string {
@@ -354,6 +439,7 @@ function keep(previous: InboxPosition, next: InboxPosition): InboxPosition {
     next.lastOpen === previous.lastOpen &&
     next.openedReminder === previous.openedReminder &&
     next.usedAlert === previous.usedAlert &&
+    next.emptied === previous.emptied &&
     next.neighbours === previous.neighbours
     ? previous
     : next;

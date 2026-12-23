@@ -1,14 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { type ListEntry, threadKey } from "../../../lib/conversations";
 import type { ListMove } from "../../list-navigation/helpers/row-after-move";
-import { landIfCurrent } from "./landing";
 import {
-  changeSelection,
   type InboxListing,
   type InboxView,
   type PositionStep,
   readPosition,
-  releaseOpened,
   rememberAlert,
   startPosition,
   stepPosition,
@@ -49,6 +46,7 @@ function listingOf(...threadIds: number[]): InboxListing {
   return {
     view: allMail,
     inboxOf: 1,
+    isReminders: false,
     loaded: threadIds.map((id) => entryOf(id)),
     reminders: [],
     alert: undefined,
@@ -91,9 +89,6 @@ function inboxListing(...threadIds: number[]) {
     },
     do(step: PositionStep) {
       position = stepPosition(position, listed, step);
-    },
-    release(key?: string) {
-      position = releaseOpened(position, key);
     },
     /** What became of each alert that acted, in order. */
     get alerts() {
@@ -372,26 +367,6 @@ describe("what to prepare next", () => {
   });
 });
 
-describe("a change to the selection from outside the list", () => {
-  test("is kept as it is, and what was open before does not hold it back", () => {
-    const listing = listingOf(1, 2, 3);
-    const started = readPosition(startPosition(allMail), listing).position;
-    const landed = changeSelection(started, (current) =>
-      landIfCurrent(current, started.selection, keyOf(3)),
-    );
-    expect(readPosition(landed, listing).open?.key).toBe(keyOf(3));
-  });
-
-  test("a list that changed while an action ran does not count as a newer choice", () => {
-    const listing = listingOf(1, 2, 3);
-    let position = readPosition(startPosition(allMail), listing).position;
-    const started = position.selection;
-    position = readPosition(position, listingOf(2, 3)).position;
-    position = changeSelection(position, (current) => landIfCurrent(current, started, keyOf(3)));
-    expect(readPosition(position, listing).open?.key).toBe(keyOf(3));
-  });
-});
-
 const reminder = (threadId: number, dueAt: number, accountId = 1) => ({
   entry: entryOf(threadId, accountId),
   dueAt,
@@ -473,14 +448,6 @@ describe("an opened reminder", () => {
     expect(inbox.rows).toEqual([9, 1, 8, 2]);
     inbox.do(choose(2));
     expect(inbox.rows).toEqual([9, 1, 8, 2]);
-  });
-
-  test("goes when an action takes it out of the list", () => {
-    const inbox = openedReminder();
-    inbox.release(keyOf(1));
-    expect(inbox.rows).toEqual([9, 8, 1, 2]);
-    inbox.release(keyOf(8));
-    expect(inbox.rows).toEqual([9, 1, 2]);
   });
 
   test.each([
