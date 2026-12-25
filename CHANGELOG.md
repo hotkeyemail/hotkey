@@ -6,6 +6,10 @@ Pending PR notes live in `.changes/` until the approved version bump. Declare br
 `bun run release:bump -- --breaking`; Conventional Commit subjects alone are not
 authoritative.
 
+## 0.29.2
+
+- Fixed undoing one sent message also closing the notification and Undo of another message you had just sent.
+
 ## 0.29.1
 
 - Large accounts stay fast while syncing: conversation lists, unread counts, and search remain responsive up to 100,000 messages.

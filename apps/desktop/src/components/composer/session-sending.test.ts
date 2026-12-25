@@ -73,7 +73,9 @@ function setup() {
         return id;
       },
       close: (id) => {
-        toasts.splice(toasts.indexOf(id), 1);
+        if (toasts.includes(id)) {
+          toasts.splice(toasts.indexOf(id), 1);
+        }
       },
     }),
     publish: (next) => {
