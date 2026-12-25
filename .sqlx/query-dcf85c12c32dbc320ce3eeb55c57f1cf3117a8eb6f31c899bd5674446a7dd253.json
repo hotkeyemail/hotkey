@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT COUNT(DISTINCT thread_id) AS \"total!: i64\"\n                       FROM mailbox_conversations\n                       WHERE mailbox_id IN (SELECT value FROM json_each(?))\n                         AND unread_count > 0",
+  "describe": {
+    "columns": [
+      {
+        "name": "total!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "dcf85c12c32dbc320ce3eeb55c57f1cf3117a8eb6f31c899bd5674446a7dd253"
+}

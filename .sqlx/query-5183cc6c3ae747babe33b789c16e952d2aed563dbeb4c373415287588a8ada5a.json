@@ -1,0 +1,143 @@
+{
+  "db_name": "SQLite",
+  "query": "WITH page AS (\n                       SELECT mc.latest_message_id AS message_id,\n                              mc.latest_received_at AS received_at\n                       FROM mailbox_conversations AS mc\n                       WHERE mc.mailbox_id = ?1\n                         AND mc.unread_count > 0\n                         AND (mc.latest_received_at, mc.latest_message_id) < (?2, ?3)\n                         AND (?5 = 0 OR NOT EXISTS (SELECT 1 FROM reminders\n                                                    WHERE reminders.thread_id = mc.thread_id))\n                       ORDER BY mc.latest_received_at DESC, mc.latest_message_id DESC\n                       LIMIT ?4\n                   )\n                   SELECT messages.message_id AS \"message_id!\", messages.thread_id,\n                          messages.received_at, messages.sender_name, messages.sender_address,\n                          messages.subject, messages.snippet, messages.body_complete,\n                          messages.unread,\n                          (SELECT group_concat(mailbox_id) FROM message_mailboxes AS membership\n                           WHERE membership.message_id = messages.message_id)\n                              AS \"mailbox_ids?: String\",\n                          (SELECT COUNT(*) FROM messages AS sibling\n                           WHERE sibling.thread_id = messages.thread_id)\n                              AS \"message_count!: i64\",\n                          (SELECT COUNT(*) FROM messages AS sibling\n                           WHERE sibling.thread_id = messages.thread_id AND sibling.unread)\n                              AS \"unread_count!: i64\"\n                   FROM page\n                   JOIN messages ON messages.message_id = page.message_id\n                   ORDER BY page.received_at DESC, page.message_id DESC",
+  "describe": {
+    "columns": [
+      {
+        "name": "message_id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "message_id"
+          }
+        }
+      },
+      {
+        "name": "thread_id",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "thread_id"
+          }
+        }
+      },
+      {
+        "name": "received_at",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "received_at"
+          }
+        }
+      },
+      {
+        "name": "sender_name",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "sender_name"
+          }
+        }
+      },
+      {
+        "name": "sender_address",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "sender_address"
+          }
+        }
+      },
+      {
+        "name": "subject",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "subject"
+          }
+        }
+      },
+      {
+        "name": "snippet",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "snippet"
+          }
+        }
+      },
+      {
+        "name": "body_complete",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "body_complete"
+          }
+        }
+      },
+      {
+        "name": "unread",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "unread"
+          }
+        }
+      },
+      {
+        "name": "mailbox_ids?: String",
+        "ordinal": 9,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "message_count!: i64",
+        "ordinal": 10,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "unread_count!: i64",
+        "ordinal": 11,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "5183cc6c3ae747babe33b789c16e952d2aed563dbeb4c373415287588a8ada5a"
+}

@@ -1,0 +1,28 @@
+{
+  "db_name": "SQLite",
+  "query": "WITH matched AS (\n                       SELECT CASE\n                                  WHEN mc_c.latest_message_id = mc_i.latest_message_id\n                                  THEN mc_c.latest_received_at\n                                  ELSE (\n                                      SELECT m.received_at\n                                      FROM messages AS m\n                                      JOIN message_mailboxes AS mm_c\n                                        ON mm_c.message_id = m.message_id AND mm_c.mailbox_id = ?1\n                                      JOIN message_mailboxes AS mm_i\n                                        ON mm_i.message_id = m.message_id AND mm_i.mailbox_id = ?2\n                                      WHERE m.thread_id = mc_c.thread_id\n                                      ORDER BY m.received_at DESC, m.message_id DESC\n                                      LIMIT 1\n                                  )\n                              END AS received_at,\n                              CASE\n                                  WHEN mc_c.latest_message_id = mc_i.latest_message_id\n                                  THEN mc_c.latest_message_id\n                                  ELSE (\n                                      SELECT m.message_id\n                                      FROM messages AS m\n                                      JOIN message_mailboxes AS mm_c\n                                        ON mm_c.message_id = m.message_id AND mm_c.mailbox_id = ?1\n                                      JOIN message_mailboxes AS mm_i\n                                        ON mm_i.message_id = m.message_id AND mm_i.mailbox_id = ?2\n                                      WHERE m.thread_id = mc_c.thread_id\n                                      ORDER BY m.received_at DESC, m.message_id DESC\n                                      LIMIT 1\n                                  )\n                              END AS message_id\n                       FROM mailbox_conversations AS mc_c\n                       JOIN mailbox_conversations AS mc_i\n                         ON mc_i.mailbox_id = ?2 AND mc_i.thread_id = mc_c.thread_id\n                       WHERE mc_c.mailbox_id = ?1\n                         AND NOT EXISTS (SELECT 1 FROM reminders\n                                         WHERE reminders.thread_id = mc_c.thread_id)\n                   )\n                   SELECT received_at AS \"received_at!\", message_id AS \"message_id!\"\n                   FROM matched\n                   WHERE message_id IS NOT NULL\n                     AND (received_at, message_id) < (?3, ?4)\n                   ORDER BY received_at DESC, message_id DESC\n                   LIMIT ?5",
+  "describe": {
+    "columns": [
+      {
+        "name": "received_at!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "message_id!",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "bfef4ceeb34999f804884a35ddeeee83d434374975c34e6973a25a1d3d021c20"
+}

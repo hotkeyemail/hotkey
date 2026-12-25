@@ -865,12 +865,22 @@ async fn read_state_changes_cost_no_index_maintenance_but_text_changes_do() -> T
     let mut guard = store.writer.lock().await;
     let writer = super::open_writer(&mut guard)?;
 
+    let fts_before: Vec<(i64, Vec<u8>)> =
+        sqlx::query_as("SELECT id, block FROM mail_search_data ORDER BY id")
+            .fetch_all(&mut *writer)
+            .await?;
+
     let before = total_changes(writer).await?;
     sqlx::query("UPDATE messages SET unread = 0 WHERE message_id = ?")
         .bind(id)
         .execute(&mut *writer)
         .await?;
     let read_state_cost = total_changes(writer).await? - before;
+
+    let fts_after_read: Vec<(i64, Vec<u8>)> =
+        sqlx::query_as("SELECT id, block FROM mail_search_data ORDER BY id")
+            .fetch_all(&mut *writer)
+            .await?;
 
     let before = total_changes(writer).await?;
     sqlx::query("UPDATE messages SET subject = 'Changed subject' WHERE message_id = ?")
@@ -879,12 +889,21 @@ async fn read_state_changes_cost_no_index_maintenance_but_text_changes_do() -> T
         .await?;
     let text_cost = total_changes(writer).await? - before;
 
+    let fts_after_text: Vec<(i64, Vec<u8>)> =
+        sqlx::query_as("SELECT id, block FROM mail_search_data ORDER BY id")
+            .fetch_all(&mut *writer)
+            .await?;
+
     assert_eq!(
-        read_state_cost, 1,
-        "marking read changes only the message row"
+        read_state_cost, 2,
+        "marking read changes only the message row and its single mailbox_conversations row"
+    );
+    assert_eq!(
+        fts_before, fts_after_read,
+        "marking read must not touch the full-text search index"
     );
     assert!(
-        text_cost > 1,
+        text_cost > 1 && fts_after_text != fts_after_read,
         "changing the subject must reindex it (positive control), cost {text_cost}"
     );
     Ok(())
@@ -1734,5 +1753,264 @@ async fn a_folder_created_before_an_in_flight_push_finishes_never_takes_the_dele
         "the push's move into the deleted folder does not land in the new one"
     );
     assert_eq!(store.folder_relocation_count().await?, 0);
+    Ok(())
+}
+
+type ProjectionRow = (i64, i64, i64, i64, i64, i64);
+
+/// Verifies `mailbox_conversations` matches a fresh aggregation of `messages` and
+/// `message_mailboxes` row for row.
+async fn assert_projection_matches_source(store: &AccountStore) -> TestResult {
+    let actual: Vec<ProjectionRow> = sqlx::query_as(
+        "SELECT mailbox_id, thread_id, latest_received_at, latest_message_id,
+                message_count, unread_count
+         FROM mailbox_conversations
+         ORDER BY mailbox_id, thread_id",
+    )
+    .fetch_all(&store.readers)
+    .await?;
+    let expected: Vec<ProjectionRow> = sqlx::query_as(
+        "SELECT mailbox_id, thread_id, received_at, message_id, message_count, unread_count
+         FROM (
+             SELECT mm.mailbox_id,
+                    m.thread_id,
+                    m.received_at,
+                    m.message_id,
+                    COUNT(*) OVER (PARTITION BY mm.mailbox_id, m.thread_id) AS message_count,
+                    SUM(m.unread) OVER (PARTITION BY mm.mailbox_id, m.thread_id) AS unread_count,
+                    ROW_NUMBER() OVER (
+                        PARTITION BY mm.mailbox_id, m.thread_id
+                        ORDER BY m.received_at DESC, m.message_id DESC
+                    ) AS rn
+             FROM message_mailboxes AS mm
+             JOIN messages AS m ON m.message_id = mm.message_id
+         )
+         WHERE rn = 1
+         ORDER BY mailbox_id, thread_id",
+    )
+    .fetch_all(&store.readers)
+    .await?;
+    assert_eq!(
+        actual, expected,
+        "mailbox_conversations drifted from source"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn migration_0031_backfills_mailbox_conversations_from_pre_0031_database() -> TestResult {
+    use super::{ConversationWalk, ListedMailbox};
+    let directory = DisposableDirectory::new("backfill-0031")?;
+    let options = sqlx::sqlite::SqliteConnectOptions::new()
+        .filename(directory.0.join(DATABASE_FILE))
+        .create_if_missing(true);
+    let mut legacy = SqliteConnection::connect_with(&options).await?;
+    MIGRATOR.run_direct(Some(30), &mut legacy, false).await?;
+
+    // Seed mailboxes (Inbox, Trash, sparse label, category, Starred, colored star),
+    // threads with ties and mixed unread states, and one Inbox reminder.
+    sqlx::query(
+        "INSERT INTO mailboxes (mailbox_id, name, role, provider_ref, kind) VALUES
+            (1, 'Inbox', 'inbox', 'INBOX', NULL),
+            (2, 'Trash', 'trash', 'TRASH', NULL),
+            (3, 'Projects', NULL, 'Label_1', NULL),
+            (4, 'Promotions', NULL, 'CATEGORY_PROMOTIONS', 'category:promotions'),
+            (5, 'Starred', 'starred', 'STARRED', NULL),
+            (6, 'Red Star', NULL, 'RED_STAR', 'star:red');
+         INSERT INTO threads (thread_id, provider_ref) VALUES
+            (1, 't1'), (2, 't2'), (3, 't3'), (4, 't4');
+         INSERT INTO messages (message_id, thread_id, received_at, sender, sender_name,
+                               sender_address, subject, body, snippet, unread) VALUES
+            (1, 1, 100, 'a@test', '', 'a@test', 't1 old unread', 'b', 'b', 1),
+            (2, 1, 100, 'a@test', '', 'a@test', 't1 tie read', 'b', 'b', 0),
+            (3, 2, 200, 'b@test', '', 'b@test', 't2 inbox promo', 'b', 'b', 1),
+            (4, 2, 250, 'b@test', '', 'b@test', 't2 trash only', 'b', 'b', 0),
+            (5, 3, 150, 'c@test', '', 'c@test', 't3 reminded', 'b', 'b', 1),
+            (6, 4, 300, 'd@test', '', 'd@test', 't4 red star', 'b', 'b', 1);
+         INSERT INTO message_mailboxes (message_id, mailbox_id) VALUES
+            (1, 1), (1, 3),
+            (2, 1),
+            (3, 1), (3, 4), (3, 5),
+            (4, 2),
+            (5, 1), (5, 4),
+            (6, 3), (6, 6);
+         INSERT INTO reminders (thread_id, due_at, created_at) VALUES (3, 9999, 500);",
+    )
+    .execute(&mut legacy)
+    .await?;
+    legacy.close().await?;
+
+    let store = AccountStore::open(&directory.0).await?;
+    assert_projection_matches_source(&store).await?;
+
+    // Pre-migration backup of v30 was created before applying 0031.
+    assert!(
+        directory
+            .0
+            .join(format!("{DATABASE_FILE}.backup-v30"))
+            .is_file()
+    );
+
+    let all_older = ConversationWalk::OlderThan {
+        received_at: i64::MAX,
+        message_id: i64::MAX,
+    };
+
+    // Inbox hides reminded thread 3; thread 1 resolves tie to message 2 (same timestamp, higher ID).
+    let inbox_page = store
+        .conversations(&ListedMailbox::Inbox, all_older, false, 10)
+        .await?
+        .ok_or("inbox")?;
+    let inbox_ids: Vec<MessageId> = inbox_page.records.iter().map(|r| r.latest.id).collect();
+    assert_eq!(inbox_ids, [MessageId(3), MessageId(2)]);
+    assert_eq!(inbox_page.total, 2);
+
+    // Unread-only Inbox still lists thread 1 at message 2 (newest in Inbox, though message 1 is the unread one).
+    let inbox_unread = store
+        .conversations(&ListedMailbox::Inbox, all_older, true, 10)
+        .await?
+        .ok_or("inbox unread")?;
+    let inbox_unread_ids: Vec<MessageId> =
+        inbox_unread.records.iter().map(|r| r.latest.id).collect();
+    assert_eq!(inbox_unread_ids, [MessageId(3), MessageId(2)]);
+    assert_eq!(inbox_unread.total, 2);
+
+    // Sparse label lists thread 4 then thread 1.
+    let sparse_page = store
+        .conversations(&ListedMailbox::Specific(MailboxId(3)), all_older, false, 10)
+        .await?
+        .ok_or("projects")?;
+    let sparse_ids: Vec<MessageId> = sparse_page.records.iter().map(|r| r.latest.id).collect();
+    assert_eq!(sparse_ids, [MessageId(6), MessageId(1)]);
+    assert_eq!(sparse_page.total, 2);
+
+    // Promotions category intersects Inbox and hides reminded thread 3.
+    let promo_page = store
+        .conversations(&ListedMailbox::Specific(MailboxId(4)), all_older, false, 10)
+        .await?
+        .ok_or("promotions")?;
+    let promo_ids: Vec<MessageId> = promo_page.records.iter().map(|r| r.latest.id).collect();
+    assert_eq!(promo_ids, [MessageId(3)]);
+    assert_eq!(promo_page.total, 1);
+
+    // Starred aggregates plain Starred + Red Star.
+    let starred_page = store
+        .conversations(&ListedMailbox::Specific(MailboxId(5)), all_older, false, 10)
+        .await?
+        .ok_or("starred")?;
+    let starred_ids: Vec<MessageId> = starred_page.records.iter().map(|r| r.latest.id).collect();
+    assert_eq!(starred_ids, [MessageId(6), MessageId(3)]);
+    assert_eq!(starred_page.total, 2);
+
+    // Unread counts per mailbox (Inbox includes reminded thread 3; Starred aggregates Red Star).
+    let unread: Vec<(MailboxId, u32)> = store
+        .unread_conversations()
+        .await?
+        .into_iter()
+        .map(|entry| (entry.mailbox, entry.conversations))
+        .collect();
+    assert_eq!(
+        unread,
+        [
+            (MailboxId(1), 3),
+            (MailboxId(3), 2),
+            (MailboxId(4), 2),
+            (MailboxId(5), 2),
+            (MailboxId(6), 1),
+        ]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn mailbox_conversations_projection_stays_consistent_across_all_mutations() -> TestResult {
+    let directory = DisposableDirectory::new("projection-consistency")?;
+    let (store, [inbox, trash, projects]) = labelled_store(&directory.0).await?;
+    let archive = store
+        .add_mailboxes(&[mailbox("Archive", Some(Role::Archive), "ARCHIVE")])
+        .await?[0];
+
+    // 1. Inserts: multi-message thread, out-of-order arrivals, ties, multi-mailbox.
+    let mut m1 = located(200, &[inbox, projects], "m1");
+    m1.rfc_message_id = Some("m1@test".into());
+    let mut m2 = located(100, &[inbox], "m2");
+    m2.rfc_message_id = Some("m2@test".into());
+    m2.reply_headers.references = vec!["m1@test".into()];
+    let mut m3 = located(200, &[inbox], "m3");
+    m3.rfc_message_id = Some("m3@test".into());
+    m3.reply_headers.references = vec!["m1@test".into()];
+    let mut m4 = located(150, &[inbox, projects], "m4");
+    m4.rfc_message_id = Some("m4@test".into());
+    m4.unread = false;
+    let ids = store.add_messages(&[m1, m2, m3, m4]).await?;
+    assert_projection_matches_source(&store).await?;
+
+    // 2. Unread toggles (decrement 3->2, 2->1, increment 0->1).
+    let op_read = store
+        .record(ids[0], &Change::SetUnread(false), MembershipModel::Labels)
+        .await?
+        .ok_or("read op")?;
+    assert_projection_matches_source(&store).await?;
+    store
+        .record(ids[2], &Change::SetUnread(false), MembershipModel::Labels)
+        .await?;
+    assert_projection_matches_source(&store).await?;
+    store
+        .record(ids[3], &Change::SetUnread(true), MembershipModel::Labels)
+        .await?;
+    assert_projection_matches_source(&store).await?;
+
+    // 3. Undo operation restores unread state cleanly.
+    store
+        .undo_operation(ids[0], op_read, MembershipModel::Labels)
+        .await?;
+    assert_projection_matches_source(&store).await?;
+
+    // 4. Move latest message of a thread out of Inbox (latest must fall back to sibling).
+    store
+        .record(
+            ids[2],
+            &Change::Move(Folder::Trash),
+            MembershipModel::Labels,
+        )
+        .await?;
+    assert_projection_matches_source(&store).await?;
+
+    // 5. Thread merge via bridging RFC reference across overlapping mailboxes and unread states.
+    let mut bridge = located(180, &[inbox], "bridge");
+    bridge.reply_headers.references = vec!["m1@test".into(), "m4@test".into()];
+    store.add_messages(&[bridge]).await?;
+    assert_projection_matches_source(&store).await?;
+
+    // 6. Direct received_at update and simultaneous received_at + unread update.
+    store
+        .execute_raw("UPDATE messages SET received_at = 500 WHERE message_id = 2")
+        .await?;
+    assert_projection_matches_source(&store).await?;
+    store
+        .execute_raw("UPDATE messages SET received_at = 50, unread = 0 WHERE message_id = 2")
+        .await?;
+    assert_projection_matches_source(&store).await?;
+
+    // 7. Folder deletion with keep_in relocates memberships into Archive.
+    store.delete_folder(projects, Some(archive)).await?;
+    assert_projection_matches_source(&store).await?;
+
+    // 8. Deleting a message without pending work removes it; one with pending work becomes obsolete.
+    store.remove_location("account", "m2").await?;
+    assert_projection_matches_source(&store).await?;
+    store.remove_location("account", "m1").await?;
+    assert_projection_matches_source(&store).await?;
+
+    // 9. Remove remaining copies of trash message until mailbox becomes empty.
+    store.remove_location("account", "m3").await?;
+    assert_projection_matches_source(&store).await?;
+    assert!(
+        store
+            .unread_conversations()
+            .await?
+            .iter()
+            .all(|entry| entry.mailbox != trash)
+    );
     Ok(())
 }

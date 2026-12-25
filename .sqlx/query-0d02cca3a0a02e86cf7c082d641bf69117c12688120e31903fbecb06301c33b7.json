@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT (SELECT COUNT(*) FROM mailbox_conversations WHERE mailbox_id = ?1)\n                            - (SELECT COUNT(*) FROM reminders AS r\n                               WHERE EXISTS (SELECT 1 FROM mailbox_conversations AS mc\n                                             WHERE mc.mailbox_id = ?1\n                                               AND mc.thread_id = r.thread_id))\n                           AS \"total!: i64\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "total!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "0d02cca3a0a02e86cf7c082d641bf69117c12688120e31903fbecb06301c33b7"
+}
