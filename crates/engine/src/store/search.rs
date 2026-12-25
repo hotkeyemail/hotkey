@@ -30,6 +30,16 @@ const MAX_EXCLUDED_THREADS: usize = 256;
 /// drives directly from that selective set instead of walking arrival order.
 const SELECTIVE_FILTER_LIMIT: i64 = 2_000;
 
+fn initial_batch_size(limit: i64) -> i64 {
+    limit
+        .saturating_mul(INITIAL_BATCH_MULTIPLIER)
+        .max(INITIAL_BATCH_MIN)
+}
+
+fn grow_batch_size(current: i64) -> i64 {
+    current.saturating_mul(4).min(MAX_BATCH_SIZE)
+}
+
 #[derive(Clone, Copy)]
 struct SearchCandidate {
     message_id: i64,
@@ -239,9 +249,7 @@ async fn fts_candidate_ids(
     limit: i64,
 ) -> Result<Vec<i64>, StoreError> {
     let mut collector = BatchCollector::new(params, limit)?;
-    let mut batch_size = limit
-        .saturating_mul(INITIAL_BATCH_MULTIPLIER)
-        .max(INITIAL_BATCH_MIN);
+    let mut batch_size = initial_batch_size(limit);
 
     loop {
         let excluded_json = collector.excluded_threads_json();
@@ -282,16 +290,17 @@ async fn fts_candidate_ids(
         // next batch compact because `NOT IN` will skip the rest of that thread;
         // otherwise grow geometrically to finish selective filters in few passes.
         if collector.seen_threads.len() == seen_before {
-            batch_size = batch_size.saturating_mul(4).min(MAX_BATCH_SIZE);
+            batch_size = grow_batch_size(batch_size);
         }
     }
 }
 
 /// Fetches the `batch_size` newest FTS5 hits strictly older than `(cur_ts, cur_id)`
-/// using the narrow covering index `messages_search_meta`.
+/// using the narrow covering index `messages_search_meta`, or `messages_search_addresses`
+/// when `from:`/`to:` text filters are active.
 ///
-/// Explicit `INDEXED BY messages_search_meta` is required because SQLite otherwise
-/// chooses `INTEGER PRIMARY KEY (rowid=?)`, dragging wide `messages` table pages
+/// Explicit `INDEXED BY` is required because SQLite otherwise chooses
+/// `INTEGER PRIMARY KEY (rowid=?)`, dragging wide `messages` table pages
 /// (holding multi-kilobyte `body` text) into the reader cache for every FTS5 hit.
 async fn fts_top_k_batch(
     reader: &mut SqliteConnection,
@@ -302,6 +311,18 @@ async fn fts_top_k_batch(
     excluded_threads: Option<&str>,
     batch_size: i64,
 ) -> Result<Vec<SearchCandidate>, StoreError> {
+    if params.has_text_filters() {
+        return fts_top_k_batch_with_text_filters(
+            reader,
+            expr,
+            params,
+            cur_ts,
+            cur_id,
+            excluded_threads,
+            batch_size,
+        )
+        .await;
+    }
     let unread_only = i64::from(params.unread_only);
     let attachment = i64::from(params.has_attachment);
     match (
@@ -427,8 +448,106 @@ async fn fts_top_k_batch(
     }
 }
 
-/// Validates a bounded batch of FTS candidates against mailbox membership, Trash
-/// exclusion, and any `from:`/`to:` text filters.
+/// Fetches the `batch_size` newest FTS5 hits matching `from:`/`to:` filters
+/// using the covering index `messages_search_addresses` so selective or
+/// nonexistent senders scan FTS once without touching wide `messages` pages.
+async fn fts_top_k_batch_with_text_filters(
+    reader: &mut SqliteConnection,
+    expr: &str,
+    params: &SearchParams<'_>,
+    cur_ts: i64,
+    cur_id: i64,
+    excluded_threads: Option<&str>,
+    batch_size: i64,
+) -> Result<Vec<SearchCandidate>, StoreError> {
+    let unread_only = i64::from(params.unread_only);
+    let attachment = i64::from(params.has_attachment);
+    match excluded_threads {
+        None => Ok(sqlx::query_as!(
+            SearchCandidate,
+            r#"SELECT m.message_id AS "message_id!", m.thread_id, m.received_at
+               FROM mail_search AS ms
+               JOIN messages AS m INDEXED BY messages_search_addresses ON m.message_id = ms.rowid
+               WHERE ms.mail_search MATCH ?1
+                 AND (m.received_at, m.message_id) < (?2, ?3)
+                 AND (?4 = 0 OR m.unread)
+                 AND (?5 IS NULL OR m.received_at >= ?5)
+                 AND (?6 IS NULL OR m.received_at < ?6)
+                 AND (?7 IS NULL OR instr(lower(m.sender), lower(?7)) > 0)
+                 AND (?8 IS NULL OR instr(lower(m.to_recipients), lower(?8)) > 0
+                      OR instr(lower(m.cc_recipients), lower(?8)) > 0)
+                 AND (?9 IS NULL OR EXISTS (
+                     SELECT 1 FROM message_mailboxes AS filtered
+                     WHERE filtered.message_id = m.message_id
+                       AND filtered.mailbox_id = ?9
+                 ))
+                 AND (?10 = 0 OR EXISTS (
+                     SELECT 1 FROM message_attachments AS attachment
+                     WHERE attachment.message_id = m.message_id
+                       AND attachment.inline = 0
+                 ))
+               ORDER BY m.received_at DESC, m.message_id DESC
+               LIMIT ?11"#,
+            expr,
+            cur_ts,
+            cur_id,
+            unread_only,
+            params.since,
+            params.before,
+            params.sender,
+            params.recipient,
+            params.mailbox,
+            attachment,
+            batch_size
+        )
+        .fetch_all(reader)
+        .await?),
+        Some(excluded) => Ok(sqlx::query_as!(
+            SearchCandidate,
+            r#"SELECT m.message_id AS "message_id!", m.thread_id, m.received_at
+               FROM mail_search AS ms
+               JOIN messages AS m INDEXED BY messages_search_addresses ON m.message_id = ms.rowid
+               WHERE ms.mail_search MATCH ?1
+                 AND (m.received_at, m.message_id) < (?2, ?3)
+                 AND (?4 = 0 OR m.unread)
+                 AND (?5 IS NULL OR m.received_at >= ?5)
+                 AND (?6 IS NULL OR m.received_at < ?6)
+                 AND (?7 IS NULL OR instr(lower(m.sender), lower(?7)) > 0)
+                 AND (?8 IS NULL OR instr(lower(m.to_recipients), lower(?8)) > 0
+                      OR instr(lower(m.cc_recipients), lower(?8)) > 0)
+                 AND (?9 IS NULL OR EXISTS (
+                     SELECT 1 FROM message_mailboxes AS filtered
+                     WHERE filtered.message_id = m.message_id
+                       AND filtered.mailbox_id = ?9
+                 ))
+                 AND (?10 = 0 OR EXISTS (
+                     SELECT 1 FROM message_attachments AS attachment
+                     WHERE attachment.message_id = m.message_id
+                       AND attachment.inline = 0
+                 ))
+                 AND m.thread_id NOT IN (SELECT value FROM json_each(?11))
+               ORDER BY m.received_at DESC, m.message_id DESC
+               LIMIT ?12"#,
+            expr,
+            cur_ts,
+            cur_id,
+            unread_only,
+            params.since,
+            params.before,
+            params.sender,
+            params.recipient,
+            params.mailbox,
+            attachment,
+            excluded,
+            batch_size
+        )
+        .fetch_all(reader)
+        .await?),
+    }
+}
+
+/// Validates a bounded batch of FTS candidates against mailbox membership and
+/// Trash exclusion without touching the wide `messages` table.
 async fn validate_fts_batch(
     reader: &mut SqliteConnection,
     params: &SearchParams<'_>,
@@ -436,41 +555,19 @@ async fn validate_fts_batch(
 ) -> Result<HashSet<i64>, StoreError> {
     let ids: Vec<i64> = batch.iter().map(|candidate| candidate.message_id).collect();
     let json = ids_json(&ids);
-    let valid = if !params.has_text_filters() {
-        sqlx::query_scalar!(
-            r#"SELECT CAST(j.value AS INTEGER) AS "message_id!: i64"
-               FROM json_each(?1) AS j
-               WHERE EXISTS (SELECT 1 FROM message_mailboxes AS member
-                             WHERE member.message_id = j.value)
-                 AND NOT EXISTS (SELECT 1 FROM message_mailboxes AS trashed
-                                 WHERE trashed.message_id = j.value
-                                   AND trashed.mailbox_id = ?2)"#,
-            json,
-            params.trash
-        )
-        .fetch_all(reader)
-        .await?
-    } else {
-        sqlx::query_scalar!(
-            r#"SELECT m.message_id AS "message_id!"
-               FROM json_each(?1) AS j
-               JOIN messages AS m ON m.message_id = j.value
-               WHERE EXISTS (SELECT 1 FROM message_mailboxes AS member
-                             WHERE member.message_id = m.message_id)
-                 AND NOT EXISTS (SELECT 1 FROM message_mailboxes AS trashed
-                                 WHERE trashed.message_id = m.message_id
-                                   AND trashed.mailbox_id = ?2)
-                 AND (?3 IS NULL OR instr(lower(m.sender), lower(?3)) > 0)
-                 AND (?4 IS NULL OR instr(lower(m.to_recipients), lower(?4)) > 0
-                      OR instr(lower(m.cc_recipients), lower(?4)) > 0)"#,
-            json,
-            params.trash,
-            params.sender,
-            params.recipient
-        )
-        .fetch_all(reader)
-        .await?
-    };
+    let valid = sqlx::query_scalar!(
+        r#"SELECT CAST(j.value AS INTEGER) AS "message_id!: i64"
+           FROM json_each(?1) AS j
+           WHERE EXISTS (SELECT 1 FROM message_mailboxes AS member
+                         WHERE member.message_id = j.value)
+             AND NOT EXISTS (SELECT 1 FROM message_mailboxes AS trashed
+                             WHERE trashed.message_id = j.value
+                               AND trashed.mailbox_id = ?2)"#,
+        json,
+        params.trash
+    )
+    .fetch_all(reader)
+    .await?;
     Ok(valid.into_iter().collect())
 }
 
@@ -518,47 +615,86 @@ async fn small_mailbox_filter_ids(
 ) -> Result<Vec<i64>, StoreError> {
     let unread_only = i64::from(params.unread_only);
     let attachment = i64::from(params.has_attachment);
-    Ok(sqlx::query_scalar!(
-        r#"SELECT message_id AS "message_id!" FROM (
-               SELECT m.message_id, m.received_at,
-                      ROW_NUMBER() OVER (PARTITION BY m.thread_id
-                          ORDER BY m.received_at DESC, m.message_id DESC) AS rank
-               FROM message_mailboxes AS filtered
-               JOIN messages AS m ON m.message_id = filtered.message_id
-               WHERE filtered.mailbox_id = ?1
-                 AND NOT EXISTS (SELECT 1 FROM message_mailboxes AS trashed
-                                 WHERE trashed.message_id = m.message_id
-                                   AND trashed.mailbox_id = ?2)
-                 AND (?4 = 0 OR m.unread)
-                 AND (?7 IS NULL OR instr(lower(m.sender), lower(?7)) > 0)
-                 AND (?8 IS NULL OR instr(lower(m.to_recipients), lower(?8)) > 0
-                      OR instr(lower(m.cc_recipients), lower(?8)) > 0)
-                 AND (?9 IS NULL OR m.received_at >= ?9)
-                 AND (?10 IS NULL OR m.received_at < ?10)
-                 AND (?11 = 0 OR EXISTS (
-                     SELECT 1 FROM message_attachments AS attachment
-                     WHERE attachment.message_id = m.message_id
-                       AND attachment.inline = 0
-                 ))
-           )
-           WHERE rank = 1
-             AND (received_at, message_id) < (?5, ?6)
-           ORDER BY received_at DESC, message_id DESC
-           LIMIT ?3"#,
-        mailbox_id,
-        params.trash,
-        limit,
-        unread_only,
-        params.after_received_at,
-        params.after_message_id,
-        params.sender,
-        params.recipient,
-        params.since,
-        params.before,
-        attachment
-    )
-    .fetch_all(reader)
-    .await?)
+    if !params.has_text_filters() {
+        Ok(sqlx::query_scalar!(
+            r#"SELECT message_id AS "message_id!" FROM (
+                   SELECT m.message_id, m.received_at,
+                          ROW_NUMBER() OVER (PARTITION BY m.thread_id
+                              ORDER BY m.received_at DESC, m.message_id DESC) AS rank
+                   FROM message_mailboxes AS filtered
+                   JOIN messages AS m INDEXED BY messages_search_meta ON m.message_id = filtered.message_id
+                   WHERE filtered.mailbox_id = ?1
+                     AND NOT EXISTS (SELECT 1 FROM message_mailboxes AS trashed
+                                     WHERE trashed.message_id = m.message_id
+                                       AND trashed.mailbox_id = ?2)
+                     AND (?4 = 0 OR m.unread)
+                     AND (?7 IS NULL OR m.received_at >= ?7)
+                     AND (?8 IS NULL OR m.received_at < ?8)
+                     AND (?9 = 0 OR EXISTS (
+                         SELECT 1 FROM message_attachments AS attachment
+                         WHERE attachment.message_id = m.message_id
+                           AND attachment.inline = 0
+                     ))
+               )
+               WHERE rank = 1
+                 AND (received_at, message_id) < (?5, ?6)
+               ORDER BY received_at DESC, message_id DESC
+               LIMIT ?3"#,
+            mailbox_id,
+            params.trash,
+            limit,
+            unread_only,
+            params.after_received_at,
+            params.after_message_id,
+            params.since,
+            params.before,
+            attachment
+        )
+        .fetch_all(reader)
+        .await?)
+    } else {
+        Ok(sqlx::query_scalar!(
+            r#"SELECT message_id AS "message_id!" FROM (
+                   SELECT m.message_id, m.received_at,
+                          ROW_NUMBER() OVER (PARTITION BY m.thread_id
+                              ORDER BY m.received_at DESC, m.message_id DESC) AS rank
+                   FROM message_mailboxes AS filtered
+                   JOIN messages AS m INDEXED BY messages_search_addresses ON m.message_id = filtered.message_id
+                   WHERE filtered.mailbox_id = ?1
+                     AND NOT EXISTS (SELECT 1 FROM message_mailboxes AS trashed
+                                     WHERE trashed.message_id = m.message_id
+                                       AND trashed.mailbox_id = ?2)
+                     AND (?4 = 0 OR m.unread)
+                     AND (?7 IS NULL OR instr(lower(m.sender), lower(?7)) > 0)
+                     AND (?8 IS NULL OR instr(lower(m.to_recipients), lower(?8)) > 0
+                          OR instr(lower(m.cc_recipients), lower(?8)) > 0)
+                     AND (?9 IS NULL OR m.received_at >= ?9)
+                     AND (?10 IS NULL OR m.received_at < ?10)
+                     AND (?11 = 0 OR EXISTS (
+                         SELECT 1 FROM message_attachments AS attachment
+                         WHERE attachment.message_id = m.message_id
+                           AND attachment.inline = 0
+                     ))
+               )
+               WHERE rank = 1
+                 AND (received_at, message_id) < (?5, ?6)
+               ORDER BY received_at DESC, message_id DESC
+               LIMIT ?3"#,
+            mailbox_id,
+            params.trash,
+            limit,
+            unread_only,
+            params.after_received_at,
+            params.after_message_id,
+            params.sender,
+            params.recipient,
+            params.since,
+            params.before,
+            attachment
+        )
+        .fetch_all(reader)
+        .await?)
+    }
 }
 
 async fn small_attachment_filter_ids(
@@ -567,47 +703,86 @@ async fn small_attachment_filter_ids(
     limit: i64,
 ) -> Result<Vec<i64>, StoreError> {
     let unread_only = i64::from(params.unread_only);
-    Ok(sqlx::query_scalar!(
-        r#"SELECT message_id AS "message_id!" FROM (
-               SELECT m.message_id, m.received_at,
-                      ROW_NUMBER() OVER (PARTITION BY m.thread_id
-                          ORDER BY m.received_at DESC, m.message_id DESC) AS rank
-               FROM (SELECT DISTINCT message_id FROM message_attachments WHERE inline = 0) AS attached
-               JOIN messages AS m ON m.message_id = attached.message_id
-               WHERE EXISTS (SELECT 1 FROM message_mailboxes AS member
-                             WHERE member.message_id = m.message_id)
-                 AND NOT EXISTS (SELECT 1 FROM message_mailboxes AS trashed
-                                 WHERE trashed.message_id = m.message_id
-                                   AND trashed.mailbox_id = ?1)
-                 AND (?3 = 0 OR m.unread)
-                 AND (?6 IS NULL OR instr(lower(m.sender), lower(?6)) > 0)
-                 AND (?7 IS NULL OR instr(lower(m.to_recipients), lower(?7)) > 0
-                      OR instr(lower(m.cc_recipients), lower(?7)) > 0)
-                 AND (?8 IS NULL OR m.received_at >= ?8)
-                 AND (?9 IS NULL OR m.received_at < ?9)
-                 AND (?10 IS NULL OR EXISTS (
-                     SELECT 1 FROM message_mailboxes AS filtered
-                     WHERE filtered.message_id = m.message_id
-                       AND filtered.mailbox_id = ?10
-                 ))
-           )
-           WHERE rank = 1
-             AND (received_at, message_id) < (?4, ?5)
-           ORDER BY received_at DESC, message_id DESC
-           LIMIT ?2"#,
-        params.trash,
-        limit,
-        unread_only,
-        params.after_received_at,
-        params.after_message_id,
-        params.sender,
-        params.recipient,
-        params.since,
-        params.before,
-        params.mailbox
-    )
-    .fetch_all(reader)
-    .await?)
+    if !params.has_text_filters() {
+        Ok(sqlx::query_scalar!(
+            r#"SELECT message_id AS "message_id!" FROM (
+                   SELECT m.message_id, m.received_at,
+                          ROW_NUMBER() OVER (PARTITION BY m.thread_id
+                              ORDER BY m.received_at DESC, m.message_id DESC) AS rank
+                   FROM (SELECT DISTINCT message_id FROM message_attachments WHERE inline = 0) AS attached
+                   JOIN messages AS m INDEXED BY messages_search_meta ON m.message_id = attached.message_id
+                   WHERE EXISTS (SELECT 1 FROM message_mailboxes AS member
+                                 WHERE member.message_id = m.message_id)
+                     AND NOT EXISTS (SELECT 1 FROM message_mailboxes AS trashed
+                                     WHERE trashed.message_id = m.message_id
+                                       AND trashed.mailbox_id = ?1)
+                     AND (?3 = 0 OR m.unread)
+                     AND (?6 IS NULL OR m.received_at >= ?6)
+                     AND (?7 IS NULL OR m.received_at < ?7)
+                     AND (?8 IS NULL OR EXISTS (
+                         SELECT 1 FROM message_mailboxes AS filtered
+                         WHERE filtered.message_id = m.message_id
+                           AND filtered.mailbox_id = ?8
+                     ))
+               )
+               WHERE rank = 1
+                 AND (received_at, message_id) < (?4, ?5)
+               ORDER BY received_at DESC, message_id DESC
+               LIMIT ?2"#,
+            params.trash,
+            limit,
+            unread_only,
+            params.after_received_at,
+            params.after_message_id,
+            params.since,
+            params.before,
+            params.mailbox
+        )
+        .fetch_all(reader)
+        .await?)
+    } else {
+        Ok(sqlx::query_scalar!(
+            r#"SELECT message_id AS "message_id!" FROM (
+                   SELECT m.message_id, m.received_at,
+                          ROW_NUMBER() OVER (PARTITION BY m.thread_id
+                              ORDER BY m.received_at DESC, m.message_id DESC) AS rank
+                   FROM (SELECT DISTINCT message_id FROM message_attachments WHERE inline = 0) AS attached
+                   JOIN messages AS m INDEXED BY messages_search_addresses ON m.message_id = attached.message_id
+                   WHERE EXISTS (SELECT 1 FROM message_mailboxes AS member
+                                 WHERE member.message_id = m.message_id)
+                     AND NOT EXISTS (SELECT 1 FROM message_mailboxes AS trashed
+                                     WHERE trashed.message_id = m.message_id
+                                       AND trashed.mailbox_id = ?1)
+                     AND (?3 = 0 OR m.unread)
+                     AND (?6 IS NULL OR instr(lower(m.sender), lower(?6)) > 0)
+                     AND (?7 IS NULL OR instr(lower(m.to_recipients), lower(?7)) > 0
+                          OR instr(lower(m.cc_recipients), lower(?7)) > 0)
+                     AND (?8 IS NULL OR m.received_at >= ?8)
+                     AND (?9 IS NULL OR m.received_at < ?9)
+                     AND (?10 IS NULL OR EXISTS (
+                         SELECT 1 FROM message_mailboxes AS filtered
+                         WHERE filtered.message_id = m.message_id
+                           AND filtered.mailbox_id = ?10
+                     ))
+               )
+               WHERE rank = 1
+                 AND (received_at, message_id) < (?4, ?5)
+               ORDER BY received_at DESC, message_id DESC
+               LIMIT ?2"#,
+            params.trash,
+            limit,
+            unread_only,
+            params.after_received_at,
+            params.after_message_id,
+            params.sender,
+            params.recipient,
+            params.since,
+            params.before,
+            params.mailbox
+        )
+        .fetch_all(reader)
+        .await?)
+    }
 }
 
 /// Walks `messages_by_arrival` in descending arrival order for filter-only queries,
@@ -618,9 +793,7 @@ async fn arrival_walk_candidate_ids(
     limit: i64,
 ) -> Result<Vec<i64>, StoreError> {
     let mut collector = BatchCollector::new(params, limit)?;
-    let mut batch_size = limit
-        .saturating_mul(INITIAL_BATCH_MULTIPLIER)
-        .max(INITIAL_BATCH_MIN);
+    let mut batch_size = initial_batch_size(limit);
 
     loop {
         let batch = arrival_walk_batch(
@@ -643,7 +816,7 @@ async fn arrival_walk_candidate_ids(
             return Ok(collector.winners);
         }
         collector.advance_cursor(&last);
-        batch_size = batch_size.saturating_mul(4).min(MAX_BATCH_SIZE);
+        batch_size = grow_batch_size(batch_size);
     }
 }
 
@@ -699,6 +872,8 @@ async fn arrival_walk_batch(
             SearchCandidate,
             r#"SELECT m.message_id AS "message_id!", m.thread_id, m.received_at
                FROM messages AS m INDEXED BY messages_by_arrival
+               JOIN messages AS m_addr INDEXED BY messages_search_addresses
+                 ON m_addr.message_id = m.message_id
                WHERE (m.received_at, m.message_id) < (?1, ?2)
                  AND (?3 = 0 OR m.unread)
                  AND (?4 IS NULL OR m.received_at >= ?4)
@@ -718,9 +893,9 @@ async fn arrival_walk_batch(
                      WHERE attachment.message_id = m.message_id
                        AND attachment.inline = 0
                  ))
-                 AND (?9 IS NULL OR instr(lower(m.sender), lower(?9)) > 0)
-                 AND (?10 IS NULL OR instr(lower(m.to_recipients), lower(?10)) > 0
-                      OR instr(lower(m.cc_recipients), lower(?10)) > 0)
+                 AND (?9 IS NULL OR instr(lower(m_addr.sender), lower(?9)) > 0)
+                 AND (?10 IS NULL OR instr(lower(m_addr.to_recipients), lower(?10)) > 0
+                      OR instr(lower(m_addr.cc_recipients), lower(?10)) > 0)
                ORDER BY m.received_at DESC, m.message_id DESC
                LIMIT ?11"#,
             cur_ts,

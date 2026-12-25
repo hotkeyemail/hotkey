@@ -11,6 +11,11 @@
 CREATE INDEX messages_search_meta
     ON messages (message_id, thread_id, received_at, unread);
 
+-- Covering index for `from:`/`to:` address-filtered search so FTS hits and
+-- selective filter walks stay index-only without hydrating wide `messages` body pages.
+CREATE INDEX messages_search_addresses
+    ON messages (message_id, thread_id, received_at, unread, sender, to_recipients, cc_recipients);
+
 -- Widen the arrival-order index to cover thread_id and unread so arrival walks
 -- and unread-filtered pages avoid wide `messages` table lookups.
 DROP INDEX messages_by_arrival;

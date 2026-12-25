@@ -858,3 +858,107 @@ async fn category_unread_paging_handles_split_and_mixed_read_threads_across_curs
     assert_eq!(arrivals(&back), [70, 60]);
     Ok(())
 }
+
+#[tokio::test]
+async fn category_unread_mixed_read_threads_update_across_toggles() -> TestResult {
+    let test = TestEngine::new();
+    let mailboxes = open_with(
+        &test,
+        ACCOUNT,
+        &[NewMailbox {
+            name: "Promotions".into(),
+            kind: MailboxKind::Category(hotkey_engine::Category::Promotions),
+            provider_ref: Some("CATEGORY_PROMOTIONS".into()),
+            ..NewMailbox::default()
+        }],
+    )
+    .await?;
+    let [inbox, _, promotions] = mailboxes[..] else {
+        return Err("three mailboxes".into());
+    };
+
+    let ids = test
+        .engine
+        .add_messages(
+            ACCOUNT,
+            &[
+                NewMessage {
+                    provider_thread: Some("mixed".into()),
+                    unread: false,
+                    ..message(100, &[inbox, promotions])
+                },
+                NewMessage {
+                    provider_thread: Some("mixed".into()),
+                    unread: true,
+                    ..message(50, &[inbox, promotions])
+                },
+                NewMessage {
+                    provider_thread: Some("split-disjoint".into()),
+                    unread: false,
+                    ..message(90, &[inbox, promotions])
+                },
+                NewMessage {
+                    provider_thread: Some("split-disjoint".into()),
+                    unread: true,
+                    ..message(40, &[promotions])
+                },
+                NewMessage {
+                    provider_thread: Some("split-disjoint".into()),
+                    unread: true,
+                    ..message(30, &[inbox])
+                },
+            ],
+        )
+        .await?;
+
+    let scope = mailbox_scope(ACCOUNT, promotions);
+    let page = test
+        .engine
+        .conversation_page(scope, PageRequest::newest(10)?.unread_only(true))
+        .await?;
+    assert_eq!(page.total, 1);
+    assert_eq!(arrivals(&page), [100]);
+
+    let marked_read = test
+        .engine
+        .execute(hotkey_engine::Command {
+            target: MessageTarget {
+                account_id: ACCOUNT,
+                message_id: ids[1],
+            },
+            change: Change::SetUnread(false),
+        })
+        .await?;
+    assert!(matches!(
+        marked_read,
+        hotkey_engine::Outcome::Recorded { .. }
+    ));
+    let after_read = test
+        .engine
+        .conversation_page(scope, PageRequest::newest(10)?.unread_only(true))
+        .await?;
+    assert_eq!(after_read.total, 0);
+    assert!(after_read.conversations.is_empty());
+
+    let marked_unread = test
+        .engine
+        .execute(hotkey_engine::Command {
+            target: MessageTarget {
+                account_id: ACCOUNT,
+                message_id: ids[0],
+            },
+            change: Change::SetUnread(true),
+        })
+        .await?;
+    assert!(matches!(
+        marked_unread,
+        hotkey_engine::Outcome::Recorded { .. }
+    ));
+    let after_unread = test
+        .engine
+        .conversation_page(scope, PageRequest::newest(10)?.unread_only(true))
+        .await?;
+    assert_eq!(after_unread.total, 1);
+    assert_eq!(arrivals(&after_unread), [100]);
+    Ok(())
+}

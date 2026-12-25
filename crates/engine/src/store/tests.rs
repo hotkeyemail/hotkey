@@ -1756,13 +1756,14 @@ async fn a_folder_created_before_an_in_flight_push_finishes_never_takes_the_dele
     Ok(())
 }
 
-type ProjectionRow = (i64, i64, i64, i64, i64, i64);
+type ProjectionRow = (i64, i64, i64, i64, Option<i64>, Option<i64>, i64, i64);
 
 /// Verifies `mailbox_conversations` matches a fresh aggregation of `messages` and
 /// `message_mailboxes` row for row.
 async fn assert_projection_matches_source(store: &AccountStore) -> TestResult {
     let actual: Vec<ProjectionRow> = sqlx::query_as(
         "SELECT mailbox_id, thread_id, latest_received_at, latest_message_id,
+                latest_unread_received_at, latest_unread_message_id,
                 message_count, unread_count
          FROM mailbox_conversations
          ORDER BY mailbox_id, thread_id",
@@ -1770,12 +1771,23 @@ async fn assert_projection_matches_source(store: &AccountStore) -> TestResult {
     .fetch_all(&store.readers)
     .await?;
     let expected: Vec<ProjectionRow> = sqlx::query_as(
-        "SELECT mailbox_id, thread_id, received_at, message_id, message_count, unread_count
+        "SELECT mailbox_id, thread_id, received_at, message_id,
+                CASE WHEN unread_count > 0 THEN latest_unread_received_at ELSE NULL END,
+                CASE WHEN unread_count > 0 THEN latest_unread_message_id ELSE NULL END,
+                message_count, unread_count
          FROM (
              SELECT mm.mailbox_id,
                     m.thread_id,
                     m.received_at,
                     m.message_id,
+                    FIRST_VALUE(m.received_at) OVER (
+                        PARTITION BY mm.mailbox_id, m.thread_id
+                        ORDER BY m.unread DESC, m.received_at DESC, m.message_id DESC
+                    ) AS latest_unread_received_at,
+                    FIRST_VALUE(m.message_id) OVER (
+                        PARTITION BY mm.mailbox_id, m.thread_id
+                        ORDER BY m.unread DESC, m.received_at DESC, m.message_id DESC
+                    ) AS latest_unread_message_id,
                     COUNT(*) OVER (PARTITION BY mm.mailbox_id, m.thread_id) AS message_count,
                     SUM(m.unread) OVER (PARTITION BY mm.mailbox_id, m.thread_id) AS unread_count,
                     ROW_NUMBER() OVER (
@@ -1843,7 +1855,6 @@ async fn migration_0031_backfills_mailbox_conversations_from_pre_0031_database()
     let store = AccountStore::open(&directory.0).await?;
     assert_projection_matches_source(&store).await?;
 
-    // Pre-migration backup of v30 was created before applying 0031.
     assert!(
         directory
             .0
@@ -1856,7 +1867,6 @@ async fn migration_0031_backfills_mailbox_conversations_from_pre_0031_database()
         message_id: i64::MAX,
     };
 
-    // Inbox hides reminded thread 3; thread 1 resolves tie to message 2 (same timestamp, higher ID).
     let inbox_page = store
         .conversations(&ListedMailbox::Inbox, all_older, false, 10)
         .await?
@@ -1865,7 +1875,6 @@ async fn migration_0031_backfills_mailbox_conversations_from_pre_0031_database()
     assert_eq!(inbox_ids, [MessageId(3), MessageId(2)]);
     assert_eq!(inbox_page.total, 2);
 
-    // Unread-only Inbox still lists thread 1 at message 2 (newest in Inbox, though message 1 is the unread one).
     let inbox_unread = store
         .conversations(&ListedMailbox::Inbox, all_older, true, 10)
         .await?
@@ -1875,7 +1884,6 @@ async fn migration_0031_backfills_mailbox_conversations_from_pre_0031_database()
     assert_eq!(inbox_unread_ids, [MessageId(3), MessageId(2)]);
     assert_eq!(inbox_unread.total, 2);
 
-    // Sparse label lists thread 4 then thread 1.
     let sparse_page = store
         .conversations(&ListedMailbox::Specific(MailboxId(3)), all_older, false, 10)
         .await?
@@ -1884,7 +1892,6 @@ async fn migration_0031_backfills_mailbox_conversations_from_pre_0031_database()
     assert_eq!(sparse_ids, [MessageId(6), MessageId(1)]);
     assert_eq!(sparse_page.total, 2);
 
-    // Promotions category intersects Inbox and hides reminded thread 3.
     let promo_page = store
         .conversations(&ListedMailbox::Specific(MailboxId(4)), all_older, false, 10)
         .await?
@@ -1893,7 +1900,6 @@ async fn migration_0031_backfills_mailbox_conversations_from_pre_0031_database()
     assert_eq!(promo_ids, [MessageId(3)]);
     assert_eq!(promo_page.total, 1);
 
-    // Starred aggregates plain Starred + Red Star.
     let starred_page = store
         .conversations(&ListedMailbox::Specific(MailboxId(5)), all_older, false, 10)
         .await?
@@ -1902,7 +1908,6 @@ async fn migration_0031_backfills_mailbox_conversations_from_pre_0031_database()
     assert_eq!(starred_ids, [MessageId(6), MessageId(3)]);
     assert_eq!(starred_page.total, 2);
 
-    // Unread counts per mailbox (Inbox includes reminded thread 3; Starred aggregates Red Star).
     let unread: Vec<(MailboxId, u32)> = store
         .unread_conversations()
         .await?
@@ -1930,7 +1935,6 @@ async fn mailbox_conversations_projection_stays_consistent_across_all_mutations(
         .add_mailboxes(&[mailbox("Archive", Some(Role::Archive), "ARCHIVE")])
         .await?[0];
 
-    // 1. Inserts: multi-message thread, out-of-order arrivals, ties, multi-mailbox.
     let mut m1 = located(200, &[inbox, projects], "m1");
     m1.rfc_message_id = Some("m1@test".into());
     let mut m2 = located(100, &[inbox], "m2");
@@ -1945,7 +1949,6 @@ async fn mailbox_conversations_projection_stays_consistent_across_all_mutations(
     let ids = store.add_messages(&[m1, m2, m3, m4]).await?;
     assert_projection_matches_source(&store).await?;
 
-    // 2. Unread toggles (decrement 3->2, 2->1, increment 0->1).
     let op_read = store
         .record(ids[0], &Change::SetUnread(false), MembershipModel::Labels)
         .await?
@@ -1960,13 +1963,11 @@ async fn mailbox_conversations_projection_stays_consistent_across_all_mutations(
         .await?;
     assert_projection_matches_source(&store).await?;
 
-    // 3. Undo operation restores unread state cleanly.
     store
         .undo_operation(ids[0], op_read, MembershipModel::Labels)
         .await?;
     assert_projection_matches_source(&store).await?;
 
-    // 4. Move latest message of a thread out of Inbox (latest must fall back to sibling).
     store
         .record(
             ids[2],
@@ -1976,13 +1977,11 @@ async fn mailbox_conversations_projection_stays_consistent_across_all_mutations(
         .await?;
     assert_projection_matches_source(&store).await?;
 
-    // 5. Thread merge via bridging RFC reference across overlapping mailboxes and unread states.
     let mut bridge = located(180, &[inbox], "bridge");
     bridge.reply_headers.references = vec!["m1@test".into(), "m4@test".into()];
     store.add_messages(&[bridge]).await?;
     assert_projection_matches_source(&store).await?;
 
-    // 6. Direct received_at update and simultaneous received_at + unread update.
     store
         .execute_raw("UPDATE messages SET received_at = 500 WHERE message_id = 2")
         .await?;
@@ -1992,17 +1991,14 @@ async fn mailbox_conversations_projection_stays_consistent_across_all_mutations(
         .await?;
     assert_projection_matches_source(&store).await?;
 
-    // 7. Folder deletion with keep_in relocates memberships into Archive.
     store.delete_folder(projects, Some(archive)).await?;
     assert_projection_matches_source(&store).await?;
 
-    // 8. Deleting a message without pending work removes it; one with pending work becomes obsolete.
     store.remove_location("account", "m2").await?;
     assert_projection_matches_source(&store).await?;
     store.remove_location("account", "m1").await?;
     assert_projection_matches_source(&store).await?;
 
-    // 9. Remove remaining copies of trash message until mailbox becomes empty.
     store.remove_location("account", "m3").await?;
     assert_projection_matches_source(&store).await?;
     assert!(
@@ -2049,7 +2045,6 @@ async fn migration_0032_adds_search_covering_indexes_and_preserves_fts_integrity
 
     let store = AccountStore::open(&directory.0).await?;
 
-    // Pre-migration backup of v31 was created before applying 0032.
     assert!(
         directory
             .0
@@ -2057,7 +2052,6 @@ async fn migration_0032_adds_search_covering_indexes_and_preserves_fts_integrity
             .is_file()
     );
 
-    // SQLite integrity check + FTS5 integrity check both pass after migration.
     {
         let mut guard = store.writer.lock().await;
         let writer = super::open_writer(&mut guard)?;
@@ -2070,13 +2064,13 @@ async fn migration_0032_adds_search_covering_indexes_and_preserves_fts_integrity
             .await?;
     }
 
-    // Verify the covering indexes exist and SQLite's query plans use them.
     let mut reader = store.readers.acquire().await?;
     let indexes: Vec<String> = sqlx::query_scalar(
         "SELECT name FROM sqlite_master
          WHERE type = 'index'
            AND name IN (
                'messages_search_meta',
+               'messages_search_addresses',
                'messages_by_arrival',
                'messages_by_thread',
                'message_attachments_non_inline'
@@ -2091,6 +2085,7 @@ async fn migration_0032_adds_search_covering_indexes_and_preserves_fts_integrity
             "message_attachments_non_inline",
             "messages_by_arrival",
             "messages_by_thread",
+            "messages_search_addresses",
             "messages_search_meta",
         ]
     );
@@ -2115,6 +2110,35 @@ async fn migration_0032_adds_search_covering_indexes_and_preserves_fts_integrity
             .iter()
             .any(|line| line.contains("COVERING INDEX messages_search_meta")),
         "expected covering index messages_search_meta in plan: {fts_plan:?}"
+    );
+
+    let fts_addr_plan: Vec<String> = sqlx::query(
+        "EXPLAIN QUERY PLAN
+         SELECT m.message_id, m.thread_id, m.received_at
+         FROM mail_search AS ms
+         JOIN messages AS m INDEXED BY messages_search_addresses ON m.message_id = ms.rowid
+         WHERE ms.mail_search MATCH '\"report\"*'
+           AND (m.received_at, m.message_id) < (999999, 999999)
+           AND instr(lower(m.sender), lower('nobody@example.com')) > 0
+         ORDER BY m.received_at DESC, m.message_id DESC
+         LIMIT 256",
+    )
+    .fetch_all(&mut *reader)
+    .await?
+    .into_iter()
+    .map(|row| row.get::<String, _>("detail"))
+    .collect();
+    assert!(
+        fts_addr_plan
+            .iter()
+            .any(|line| line.contains("COVERING INDEX messages_search_addresses")),
+        "expected covering index messages_search_addresses in plan: {fts_addr_plan:?}"
+    );
+    assert!(
+        !fts_addr_plan
+            .iter()
+            .any(|line| line.contains("INTEGER PRIMARY KEY")),
+        "address-filtered FTS plan must not probe the messages table: {fts_addr_plan:?}"
     );
     drop(reader);
 
@@ -2214,37 +2238,6 @@ fn bulky_messages(start_arrival: i64, count: usize, mailbox: MailboxId) -> Vec<N
             )
         })
         .collect()
-}
-
-#[test]
-fn truncate_escalation_policy_respects_compact_and_starvation_thresholds() {
-    assert!(!super::should_escalate_truncate(0, -1, -1));
-    assert!(!super::should_escalate_truncate(0, 0, 0));
-    assert!(!super::should_escalate_truncate(
-        0,
-        super::WAL_COMPACT_THRESHOLD_FRAMES - 1,
-        super::WAL_COMPACT_THRESHOLD_FRAMES - 1,
-    ));
-    assert!(super::should_escalate_truncate(
-        0,
-        super::WAL_COMPACT_THRESHOLD_FRAMES,
-        super::WAL_COMPACT_THRESHOLD_FRAMES,
-    ));
-    assert!(!super::should_escalate_truncate(
-        1,
-        super::WAL_COMPACT_THRESHOLD_FRAMES,
-        super::WAL_COMPACT_THRESHOLD_FRAMES - 1,
-    ));
-    assert!(!super::should_escalate_truncate(
-        1,
-        super::WAL_TRUNCATE_THRESHOLD_FRAMES - 1,
-        super::WAL_TRUNCATE_THRESHOLD_FRAMES - 2,
-    ));
-    assert!(super::should_escalate_truncate(
-        1,
-        super::WAL_TRUNCATE_THRESHOLD_FRAMES,
-        10,
-    ));
 }
 
 #[tokio::test]

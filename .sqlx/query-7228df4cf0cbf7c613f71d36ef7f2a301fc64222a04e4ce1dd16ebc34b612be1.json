@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT mc_c.thread_id AS \"thread_id!\",\n                      mc_c.latest_received_at AS \"cat_received_at!\",\n                      mc_c.latest_message_id AS \"cat_message_id!\",\n                      mc_c.message_count AS \"cat_message_count!\",\n                      mc_c.unread_count AS \"cat_unread_count!\",\n                      mc_i.latest_message_id AS \"inbox_message_id!\",\n                      mc_i.message_count AS \"inbox_message_count!\",\n                      mc_i.unread_count AS \"inbox_unread_count!\"\n               FROM mailbox_conversations AS mc_c\n               INDEXED BY mailbox_conversations_unread_by_arrival\n               JOIN mailbox_conversations AS mc_i\n                 ON mc_i.mailbox_id = ?2 AND mc_i.thread_id = mc_c.thread_id\n               WHERE mc_c.mailbox_id = ?1\n                 AND mc_c.unread_count > 0\n                 AND mc_i.unread_count > 0\n                 AND (mc_c.latest_received_at, mc_c.latest_message_id) < (?3, ?4)\n                 AND NOT EXISTS (SELECT 1 FROM reminders\n                                 WHERE reminders.thread_id = mc_c.thread_id)\n               ORDER BY mc_c.latest_received_at DESC, mc_c.latest_message_id DESC\n               LIMIT ?5",
+  "query": "SELECT mc_c.thread_id AS \"thread_id!\",\n                      mc_c.latest_received_at AS \"cat_received_at!\",\n                      mc_c.latest_message_id AS \"cat_message_id!\",\n                      mc_c.latest_unread_message_id AS \"cat_latest_unread_message_id?\",\n                      mc_c.message_count AS \"cat_message_count!\",\n                      mc_c.unread_count AS \"cat_unread_count!\",\n                      mc_i.latest_message_id AS \"inbox_message_id!\",\n                      mc_i.latest_unread_message_id AS \"inbox_latest_unread_message_id?\",\n                      mc_i.message_count AS \"inbox_message_count!\",\n                      mc_i.unread_count AS \"inbox_unread_count!\"\n               FROM mailbox_conversations AS mc_c\n               INDEXED BY mailbox_conversations_by_arrival\n               JOIN mailbox_conversations AS mc_i\n                 ON mc_i.mailbox_id = ?2 AND mc_i.thread_id = mc_c.thread_id\n               WHERE mc_c.mailbox_id = ?1\n                 AND (mc_c.latest_received_at, mc_c.latest_message_id) < (?3, ?4)\n                 AND NOT EXISTS (SELECT 1 FROM reminders\n                                 WHERE reminders.thread_id = mc_c.thread_id)\n               ORDER BY mc_c.latest_received_at DESC, mc_c.latest_message_id DESC\n               LIMIT ?5",
   "describe": {
     "columns": [
       {
@@ -37,8 +37,19 @@
         }
       },
       {
-        "name": "cat_message_count!",
+        "name": "cat_latest_unread_message_id?",
         "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "mailbox_conversations",
+            "name": "latest_unread_message_id"
+          }
+        }
+      },
+      {
+        "name": "cat_message_count!",
+        "ordinal": 4,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -49,7 +60,7 @@
       },
       {
         "name": "cat_unread_count!",
-        "ordinal": 4,
+        "ordinal": 5,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -60,7 +71,7 @@
       },
       {
         "name": "inbox_message_id!",
-        "ordinal": 5,
+        "ordinal": 6,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -70,8 +81,19 @@
         }
       },
       {
+        "name": "inbox_latest_unread_message_id?",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "mailbox_conversations",
+            "name": "latest_unread_message_id"
+          }
+        }
+      },
+      {
         "name": "inbox_message_count!",
-        "ordinal": 6,
+        "ordinal": 8,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -82,7 +104,7 @@
       },
       {
         "name": "inbox_unread_count!",
-        "ordinal": 7,
+        "ordinal": 9,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -99,12 +121,14 @@
       null,
       false,
       false,
+      true,
       false,
       false,
       false,
+      true,
       false,
       false
     ]
   },
-  "hash": "8b1d4fdc111e98e8498cb59c09e5abfe67dc2251b0bffdfd8c0ec9ea1b6acf1f"
+  "hash": "7228df4cf0cbf7c613f71d36ef7f2a301fc64222a04e4ce1dd16ebc34b612be1"
 }

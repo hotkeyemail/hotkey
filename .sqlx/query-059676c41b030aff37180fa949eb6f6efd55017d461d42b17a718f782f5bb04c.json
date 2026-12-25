@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT m.message_id AS \"message_id!\", m.thread_id, m.received_at\n               FROM mail_search AS ms\n               JOIN messages AS m INDEXED BY messages_search_addresses ON m.message_id = ms.rowid\n               WHERE ms.mail_search MATCH ?1\n                 AND (m.received_at, m.message_id) < (?2, ?3)\n                 AND (?4 = 0 OR m.unread)\n                 AND (?5 IS NULL OR m.received_at >= ?5)\n                 AND (?6 IS NULL OR m.received_at < ?6)\n                 AND (?7 IS NULL OR instr(lower(m.sender), lower(?7)) > 0)\n                 AND (?8 IS NULL OR instr(lower(m.to_recipients), lower(?8)) > 0\n                      OR instr(lower(m.cc_recipients), lower(?8)) > 0)\n                 AND (?9 IS NULL OR EXISTS (\n                     SELECT 1 FROM message_mailboxes AS filtered\n                     WHERE filtered.message_id = m.message_id\n                       AND filtered.mailbox_id = ?9\n                 ))\n                 AND (?10 = 0 OR EXISTS (\n                     SELECT 1 FROM message_attachments AS attachment\n                     WHERE attachment.message_id = m.message_id\n                       AND attachment.inline = 0\n                 ))\n               ORDER BY m.received_at DESC, m.message_id DESC\n               LIMIT ?11",
+  "describe": {
+    "columns": [
+      {
+        "name": "message_id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "message_id"
+          }
+        }
+      },
+      {
+        "name": "thread_id",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "thread_id"
+          }
+        }
+      },
+      {
+        "name": "received_at",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "received_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 11
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "059676c41b030aff37180fa949eb6f6efd55017d461d42b17a718f782f5bb04c"
+}

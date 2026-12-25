@@ -461,9 +461,10 @@ async fn conversation_total(
                          AND NOT EXISTS (SELECT 1 FROM reminders
                                          WHERE reminders.thread_id = mc_c.thread_id)
                          AND (
-                             (mc_c.latest_message_id = mc_i.latest_message_id
-                              AND (mc_c.unread_count = mc_c.message_count
-                                   OR mc_i.unread_count = mc_i.message_count))
+                             mc_c.latest_unread_message_id = mc_i.latest_unread_message_id
+                             OR (mc_c.latest_message_id = mc_i.latest_message_id
+                                 AND (mc_c.unread_count = mc_c.message_count
+                                      OR mc_i.unread_count = mc_i.message_count))
                              OR EXISTS (
                                  SELECT 1 FROM messages AS m INDEXED BY messages_by_thread
                                  JOIN message_mailboxes AS mm_c
@@ -943,9 +944,11 @@ struct CategoryBatchRow {
     thread_id: i64,
     cat_received_at: i64,
     cat_message_id: i64,
+    cat_latest_unread_message_id: Option<i64>,
     cat_message_count: i64,
     cat_unread_count: i64,
     inbox_message_id: i64,
+    inbox_latest_unread_message_id: Option<i64>,
     inbox_message_count: i64,
     inbox_unread_count: i64,
 }
@@ -965,9 +968,11 @@ async fn category_batch_older(
             r#"SELECT mc_c.thread_id AS "thread_id!",
                       mc_c.latest_received_at AS "cat_received_at!",
                       mc_c.latest_message_id AS "cat_message_id!",
+                      mc_c.latest_unread_message_id AS "cat_latest_unread_message_id?",
                       mc_c.message_count AS "cat_message_count!",
                       mc_c.unread_count AS "cat_unread_count!",
                       mc_i.latest_message_id AS "inbox_message_id!",
+                      mc_i.latest_unread_message_id AS "inbox_latest_unread_message_id?",
                       mc_i.message_count AS "inbox_message_count!",
                       mc_i.unread_count AS "inbox_unread_count!"
                FROM mailbox_conversations AS mc_c
@@ -996,9 +1001,11 @@ async fn category_batch_older(
             r#"SELECT mc_c.thread_id AS "thread_id!",
                       mc_c.latest_received_at AS "cat_received_at!",
                       mc_c.latest_message_id AS "cat_message_id!",
+                      mc_c.latest_unread_message_id AS "cat_latest_unread_message_id?",
                       mc_c.message_count AS "cat_message_count!",
                       mc_c.unread_count AS "cat_unread_count!",
                       mc_i.latest_message_id AS "inbox_message_id!",
+                      mc_i.latest_unread_message_id AS "inbox_latest_unread_message_id?",
                       mc_i.message_count AS "inbox_message_count!",
                       mc_i.unread_count AS "inbox_unread_count!"
                FROM mailbox_conversations AS mc_c
@@ -1169,6 +1176,8 @@ async fn category_ranked_older(
         for row in batch {
             if row.cat_message_id == row.inbox_message_id {
                 let qualifies = !unread_only
+                    || (row.cat_latest_unread_message_id.is_some()
+                        && row.cat_latest_unread_message_id == row.inbox_latest_unread_message_id)
                     || row.cat_unread_count == row.cat_message_count
                     || row.inbox_unread_count == row.inbox_message_count
                     || category_thread_has_unread(reader, row.thread_id, category_id, inbox_id)
@@ -1282,9 +1291,10 @@ async fn category_rows(
                                  mc_c.unread_count > 0
                                  AND mc_i.unread_count > 0
                                  AND (
-                                     (mc_c.latest_message_id = mc_i.latest_message_id
-                                      AND (mc_c.unread_count = mc_c.message_count
-                                           OR mc_i.unread_count = mc_i.message_count))
+                                     mc_c.latest_unread_message_id = mc_i.latest_unread_message_id
+                                     OR (mc_c.latest_message_id = mc_i.latest_message_id
+                                         AND (mc_c.unread_count = mc_c.message_count
+                                              OR mc_i.unread_count = mc_i.message_count))
                                      OR EXISTS (
                                          SELECT 1 FROM messages AS u INDEXED BY messages_by_thread
                                          JOIN message_mailboxes AS mm_c

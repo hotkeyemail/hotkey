@@ -624,13 +624,39 @@ fn file_size(path: &Path) -> u64 {
 }
 
 fn shell_output(program: &str, args: &[&str]) -> Option<String> {
-    let output = Command::new(program).args(args).output().ok()?;
+    let output = match Command::new(program).args(args).output() {
+        Ok(output) => output,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(error) => {
+            eprintln!("storage_gate: failed to run {program}: {error}");
+            return None;
+        }
+    };
     if !output.status.success() {
+        eprintln!("storage_gate: {program} exited with {}", output.status);
         return None;
     }
-    let text = String::from_utf8(output.stdout).ok()?;
+    let text = match String::from_utf8(output.stdout) {
+        Ok(text) => text,
+        Err(error) => {
+            eprintln!("storage_gate: {program} produced non-UTF-8 stdout: {error}");
+            return None;
+        }
+    };
     let trimmed = text.trim();
     (!trimmed.is_empty()).then(|| trimmed.to_owned())
+}
+
+#[cfg(target_os = "linux")]
+fn read_optional_file(path: &str) -> Option<String> {
+    match std::fs::read_to_string(path) {
+        Ok(content) => Some(content),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => {
+            eprintln!("storage_gate: failed to read {path}: {error}");
+            None
+        }
+    }
 }
 
 fn parse_linux_cpu_model(cpuinfo: &str) -> Option<String> {
@@ -725,13 +751,11 @@ fn hardware_summary() -> String {
     };
     #[cfg(target_os = "linux")]
     let (cpu, os) = {
-        let cpu = std::fs::read_to_string("/proc/cpuinfo")
-            .ok()
+        let cpu = read_optional_file("/proc/cpuinfo")
             .and_then(|content| parse_linux_cpu_model(&content))
             .or_else(|| shell_output("lscpu", &[]).and_then(|content| parse_lscpu_model(&content)))
             .unwrap_or_else(|| std::env::consts::ARCH.to_owned());
-        let distro = std::fs::read_to_string("/etc/os-release")
-            .ok()
+        let distro = read_optional_file("/etc/os-release")
             .and_then(|content| parse_os_release_pretty_name(&content));
         let kernel = shell_output("uname", &["-sr"]);
         let arch = std::env::consts::ARCH;
@@ -752,10 +776,15 @@ fn hardware_summary() -> String {
 }
 
 /// This process's resident memory in kilobytes.
-fn resident_kilobytes() -> u64 {
-    shell_output("ps", &["-o", "rss=", "-p", &std::process::id().to_string()])
-        .and_then(|text| text.parse().ok())
-        .unwrap_or(0)
+fn resident_kilobytes() -> Option<u64> {
+    let text = shell_output("ps", &["-o", "rss=", "-p", &std::process::id().to_string()])?;
+    match text.parse() {
+        Ok(kb) => Some(kb),
+        Err(error) => {
+            eprintln!("storage_gate: failed to parse ps rss {text:?}: {error}");
+            None
+        }
+    }
 }
 
 const SPARSE_LABEL_NAME: &str = "GateSparse";
@@ -948,7 +977,7 @@ async fn measure_mixed_load() -> TestResult {
     // The foreground: a person reading, searching and organizing while it imports.
     let (mut inbox, mut search, mut write) =
         (Samples::default(), Samples::default(), Samples::default());
-    let (mut peak_log, mut peak_rss, mut iterations) = (0_u64, 0_u64, 0_u32);
+    let (mut peak_log, mut peak_rss, mut iterations) = (0_u64, None::<u64>, 0_u32);
     let mut organized_unread = false;
     loop {
         let timer = Instant::now();
@@ -975,8 +1004,10 @@ async fn measure_mixed_load() -> TestResult {
             }
         }
         peak_log = peak_log.max(file_size(&write_ahead_log));
-        if iterations % 50 == 0 {
-            peak_rss = peak_rss.max(resident_kilobytes());
+        if iterations % 50 == 0
+            && let Some(rss) = resident_kilobytes()
+        {
+            peak_rss = Some(peak_rss.map_or(rss, |peak| peak.max(rss)));
         }
         if iterations == 200 {
             provider.deliver(50);
@@ -1018,6 +1049,7 @@ async fn measure_mixed_load() -> TestResult {
     let mut conversations = Samples::default();
     let mut unread_counts = Samples::default();
     let mut completed_search = Samples::default();
+    let mut selective_sender_search = Samples::default();
     for _ in 0..100 {
         let timer = Instant::now();
         let page = relaunched
@@ -1041,6 +1073,14 @@ async fn measure_mixed_load() -> TestResult {
         assert!(
             !search_page.conversations.is_empty(),
             "common-word search on completed database must return matches"
+        );
+        let timer = Instant::now();
+        let missing_sender =
+            search_conversations(&relaunched, "report from:nobody@example.com").await?;
+        selective_sender_search.record(timer);
+        assert!(
+            missing_sender.conversations.is_empty(),
+            "nonexistent sender filter must return no matches"
         );
     }
 
@@ -1128,6 +1168,10 @@ async fn measure_mixed_load() -> TestResult {
         "{}",
         completed_search.summary("search 'report' (25), warm after reopen")
     );
+    println!(
+        "{}",
+        selective_sender_search.summary("search 'report from:nobody' (25), warm")
+    );
     println!("{}", write.summary("durable organize write"));
     println!(
         "storage: database {:.1} MiB ({:.0} bytes/message), peak log {:.1} MiB, log before close {:.1} MiB, after close {} bytes",
@@ -1137,7 +1181,10 @@ async fn measure_mixed_load() -> TestResult {
         before_shutdown.saturating_sub(database_bytes) as f64 / 1_048_576.0,
         log_after_close
     );
-    println!("peak resident memory: {:.0} MiB", peak_rss as f64 / 1024.0);
+    match peak_rss {
+        Some(kb) => println!("peak resident memory: {:.0} MiB", kb as f64 / 1024.0),
+        None => println!("peak resident memory: unavailable"),
+    }
     println!(
         "cold start: open {:?}, first inbox page {:?}, first search {:?}, repeat search {:?} ({} found)",
         opened,
@@ -1239,9 +1286,11 @@ async fn measure_completed_gate_queries() -> TestResult {
         mut filtered,
         mut unread,
         mut search,
+        mut selective_sender_search,
         mut sparse_label_page,
         mut large_thread_read,
     ) = (
+        Samples::default(),
         Samples::default(),
         Samples::default(),
         Samples::default(),
@@ -1283,6 +1332,15 @@ async fn measure_completed_gate_queries() -> TestResult {
         search.record(started);
 
         let started = Instant::now();
+        assert!(
+            search_conversations(&engine, "report from:nobody@example.com")
+                .await?
+                .conversations
+                .is_empty()
+        );
+        selective_sender_search.record(started);
+
+        let started = Instant::now();
         let sparse_page = engine
             .conversation_page(sparse_scope, PageRequest::newest(50)?)
             .await?;
@@ -1313,5 +1371,9 @@ async fn measure_completed_gate_queries() -> TestResult {
         large_thread_read.summary("large thread read (120 msgs)")
     );
     println!("{}", search.summary("search report (25)"));
+    println!(
+        "{}",
+        selective_sender_search.summary("search 'report from:nobody' (25)")
+    );
     Ok(())
 }
