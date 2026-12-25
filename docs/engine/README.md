@@ -463,6 +463,26 @@ A view is an **account scope** (all, a chosen set, or one account) combined with
   command palette and Option or Alt plus a digit switch it. See
   [the decision](../adr/0009-accounts-authentication-and-lifecycle.md).
 
+### Conversation counts
+
+One rule in the engine decides what a mailbox's conversations are counted from, and
+the list, its total, its unread badge and the provider's figures all use it:
+
+| Mailbox | Counts |
+| --- | --- |
+| Inbox | Its conversations, except the [reminded](#reminders) ones |
+| Inbox category | The Inbox mail that carries it, except the reminded conversations |
+| Starred | Plain and colored stars together, each conversation once |
+| Any other mailbox | All of its conversations |
+
+- The unread badge of a mailbox equals the total of its unread list, for one account and
+  under All Accounts. A label with labels below it is the exception: its badge sums them,
+  as [ADR 0010](../adr/0010-folders-labels-and-conversations.md) decides.
+- While older mail is still downloading, the provider's count replaces the local one, with
+  queued changes applied and hidden conversations left out, and never goes below zero. A
+  provider counts single whole mailboxes, so categories, Starred with colored stars and the
+  list of a label with labels below it always use local counts.
+
 ### Search
 
 Local only: word-based FTS5 with sender, recipient, date, mailbox and
@@ -598,8 +618,10 @@ outbox entry, no synchronization. It lives in the account database as one row pe
 setting another replaces it. Times are milliseconds since the Unix epoch, and the caller
 passes `now`, so the engine reads no clock.
 
-- **Hiding.** A conversation with a reminder is left out of the Inbox list and its count,
-  including an inbox category. Other mailboxes and search still show it. The Reminded and Remind
+- **Hiding.** A conversation with a reminder is left out of the Inbox and its categories: the
+  list, its total, the unread badge and the
+  [provider's figures](#conversation-counts). Other mailboxes and search still show and count
+  it. A due reminder still hides its conversation until it is opened. The Reminded and Remind
   Me lists come from `reminders`, soonest first, capped at 200, across readable accounts. The
   unread filter applies before the cap, and the list's total counts past it.
 - **Ending.** A database trigger removes the reminder when a message arrives in its thread at or
@@ -609,8 +631,6 @@ passes `now`, so the engine reads no clock.
   reminder never outlives "done". Undoing that change does not bring it back.
 - **Undo.** `set_reminder` and `clear_reminder` return the earlier due time; `restore_reminder`
   puts it back. The caller keeps that value as the undo.
-- **Known gaps.** The Inbox's unread badge and its provider-reported total still count
-  reminded conversations until the interface step reads them from this layer.
 
 ## Content safety
 
