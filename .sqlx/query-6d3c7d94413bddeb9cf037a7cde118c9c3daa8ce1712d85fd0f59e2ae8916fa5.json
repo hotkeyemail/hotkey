@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT ms.rowid AS \"message_id!\"\n           FROM mail_search AS ms\n           WHERE ms.mail_search MATCH ?1\n             AND ms.rowid >= ?2\n             AND ms.rowid <= ?3\n             AND (+ms.rowid) IN (SELECT value FROM json_each(?4))",
+  "describe": {
+    "columns": [
+      {
+        "name": "message_id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "mail_search",
+            "name": "rowid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "6d3c7d94413bddeb9cf037a7cde118c9c3daa8ce1712d85fd0f59e2ae8916fa5"
+}

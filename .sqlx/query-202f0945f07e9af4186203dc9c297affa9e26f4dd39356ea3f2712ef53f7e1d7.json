@@ -1,0 +1,33 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT mailbox_id AS \"mailbox_id!\",\n                      COUNT(*) AS \"conversations!: i64\"\n               FROM mailbox_conversations\n               WHERE unread_count > 0\n               GROUP BY mailbox_id\n               ORDER BY mailbox_id",
+  "describe": {
+    "columns": [
+      {
+        "name": "mailbox_id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "mailbox_conversations",
+            "name": "mailbox_id"
+          }
+        }
+      },
+      {
+        "name": "conversations!: i64",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "202f0945f07e9af4186203dc9c297affa9e26f4dd39356ea3f2712ef53f7e1d7"
+}

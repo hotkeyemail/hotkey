@@ -865,12 +865,22 @@ async fn read_state_changes_cost_no_index_maintenance_but_text_changes_do() -> T
     let mut guard = store.writer.lock().await;
     let writer = super::open_writer(&mut guard)?;
 
+    let fts_before: Vec<(i64, Vec<u8>)> =
+        sqlx::query_as("SELECT id, block FROM mail_search_data ORDER BY id")
+            .fetch_all(&mut *writer)
+            .await?;
+
     let before = total_changes(writer).await?;
     sqlx::query("UPDATE messages SET unread = 0 WHERE message_id = ?")
         .bind(id)
         .execute(&mut *writer)
         .await?;
     let read_state_cost = total_changes(writer).await? - before;
+
+    let fts_after_read: Vec<(i64, Vec<u8>)> =
+        sqlx::query_as("SELECT id, block FROM mail_search_data ORDER BY id")
+            .fetch_all(&mut *writer)
+            .await?;
 
     let before = total_changes(writer).await?;
     sqlx::query("UPDATE messages SET subject = 'Changed subject' WHERE message_id = ?")
@@ -879,12 +889,21 @@ async fn read_state_changes_cost_no_index_maintenance_but_text_changes_do() -> T
         .await?;
     let text_cost = total_changes(writer).await? - before;
 
+    let fts_after_text: Vec<(i64, Vec<u8>)> =
+        sqlx::query_as("SELECT id, block FROM mail_search_data ORDER BY id")
+            .fetch_all(&mut *writer)
+            .await?;
+
     assert_eq!(
-        read_state_cost, 1,
-        "marking read changes only the message row"
+        read_state_cost, 2,
+        "marking read changes only the message row and its single mailbox_conversations row"
+    );
+    assert_eq!(
+        fts_before, fts_after_read,
+        "marking read must not touch the full-text search index"
     );
     assert!(
-        text_cost > 1,
+        text_cost > 1 && fts_after_text != fts_after_read,
         "changing the subject must reindex it (positive control), cost {text_cost}"
     );
     Ok(())
@@ -1734,5 +1753,737 @@ async fn a_folder_created_before_an_in_flight_push_finishes_never_takes_the_dele
         "the push's move into the deleted folder does not land in the new one"
     );
     assert_eq!(store.folder_relocation_count().await?, 0);
+    Ok(())
+}
+
+type ProjectionRow = (i64, i64, i64, i64, Option<i64>, Option<i64>, i64, i64);
+
+/// Verifies `mailbox_conversations` matches a fresh aggregation of `messages` and
+/// `message_mailboxes` row for row.
+async fn assert_projection_matches_source(store: &AccountStore) -> TestResult {
+    let actual: Vec<ProjectionRow> = sqlx::query_as(
+        "SELECT mailbox_id, thread_id, latest_received_at, latest_message_id,
+                latest_unread_received_at, latest_unread_message_id,
+                message_count, unread_count
+         FROM mailbox_conversations
+         ORDER BY mailbox_id, thread_id",
+    )
+    .fetch_all(&store.readers)
+    .await?;
+    let expected: Vec<ProjectionRow> = sqlx::query_as(
+        "SELECT mailbox_id, thread_id, received_at, message_id,
+                CASE WHEN unread_count > 0 THEN latest_unread_received_at ELSE NULL END,
+                CASE WHEN unread_count > 0 THEN latest_unread_message_id ELSE NULL END,
+                message_count, unread_count
+         FROM (
+             SELECT mm.mailbox_id,
+                    m.thread_id,
+                    m.received_at,
+                    m.message_id,
+                    FIRST_VALUE(m.received_at) OVER (
+                        PARTITION BY mm.mailbox_id, m.thread_id
+                        ORDER BY m.unread DESC, m.received_at DESC, m.message_id DESC
+                    ) AS latest_unread_received_at,
+                    FIRST_VALUE(m.message_id) OVER (
+                        PARTITION BY mm.mailbox_id, m.thread_id
+                        ORDER BY m.unread DESC, m.received_at DESC, m.message_id DESC
+                    ) AS latest_unread_message_id,
+                    COUNT(*) OVER (PARTITION BY mm.mailbox_id, m.thread_id) AS message_count,
+                    SUM(m.unread) OVER (PARTITION BY mm.mailbox_id, m.thread_id) AS unread_count,
+                    ROW_NUMBER() OVER (
+                        PARTITION BY mm.mailbox_id, m.thread_id
+                        ORDER BY m.received_at DESC, m.message_id DESC
+                    ) AS rn
+             FROM message_mailboxes AS mm
+             JOIN messages AS m ON m.message_id = mm.message_id
+         )
+         WHERE rn = 1
+         ORDER BY mailbox_id, thread_id",
+    )
+    .fetch_all(&store.readers)
+    .await?;
+    assert_eq!(
+        actual, expected,
+        "mailbox_conversations drifted from source"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn migration_0031_backfills_mailbox_conversations_from_pre_0031_database() -> TestResult {
+    use super::{ConversationWalk, ListedMailbox};
+    let directory = DisposableDirectory::new("backfill-0031")?;
+    let options = sqlx::sqlite::SqliteConnectOptions::new()
+        .filename(directory.0.join(DATABASE_FILE))
+        .create_if_missing(true);
+    let mut legacy = SqliteConnection::connect_with(&options).await?;
+    MIGRATOR.run_direct(Some(30), &mut legacy, false).await?;
+
+    // Seed mailboxes (Inbox, Trash, sparse label, category, Starred, colored star),
+    // threads with ties and mixed unread states, and one Inbox reminder.
+    sqlx::query(
+        "INSERT INTO mailboxes (mailbox_id, name, role, provider_ref, kind) VALUES
+            (1, 'Inbox', 'inbox', 'INBOX', NULL),
+            (2, 'Trash', 'trash', 'TRASH', NULL),
+            (3, 'Projects', NULL, 'Label_1', NULL),
+            (4, 'Promotions', NULL, 'CATEGORY_PROMOTIONS', 'category:promotions'),
+            (5, 'Starred', 'starred', 'STARRED', NULL),
+            (6, 'Red Star', NULL, 'RED_STAR', 'star:red');
+         INSERT INTO threads (thread_id, provider_ref) VALUES
+            (1, 't1'), (2, 't2'), (3, 't3'), (4, 't4');
+         INSERT INTO messages (message_id, thread_id, received_at, sender, sender_name,
+                               sender_address, subject, body, snippet, unread) VALUES
+            (1, 1, 100, 'a@test', '', 'a@test', 't1 old unread', 'b', 'b', 1),
+            (2, 1, 100, 'a@test', '', 'a@test', 't1 tie read', 'b', 'b', 0),
+            (3, 2, 200, 'b@test', '', 'b@test', 't2 inbox promo', 'b', 'b', 1),
+            (4, 2, 250, 'b@test', '', 'b@test', 't2 trash only', 'b', 'b', 0),
+            (5, 3, 150, 'c@test', '', 'c@test', 't3 reminded', 'b', 'b', 1),
+            (6, 4, 300, 'd@test', '', 'd@test', 't4 red star', 'b', 'b', 1);
+         INSERT INTO message_mailboxes (message_id, mailbox_id) VALUES
+            (1, 1), (1, 3),
+            (2, 1),
+            (3, 1), (3, 4), (3, 5),
+            (4, 2),
+            (5, 1), (5, 4),
+            (6, 3), (6, 6);
+         INSERT INTO reminders (thread_id, due_at, created_at) VALUES (3, 9999, 500);",
+    )
+    .execute(&mut legacy)
+    .await?;
+    legacy.close().await?;
+
+    let store = AccountStore::open(&directory.0).await?;
+    assert_projection_matches_source(&store).await?;
+
+    assert!(
+        directory
+            .0
+            .join(format!("{DATABASE_FILE}.backup-v30"))
+            .is_file()
+    );
+
+    let all_older = ConversationWalk::OlderThan {
+        received_at: i64::MAX,
+        message_id: i64::MAX,
+    };
+
+    let inbox_page = store
+        .conversations(&ListedMailbox::Inbox, all_older, false, 10)
+        .await?
+        .ok_or("inbox")?;
+    let inbox_ids: Vec<MessageId> = inbox_page.records.iter().map(|r| r.latest.id).collect();
+    assert_eq!(inbox_ids, [MessageId(3), MessageId(2)]);
+    assert_eq!(inbox_page.total, 2);
+
+    let inbox_unread = store
+        .conversations(&ListedMailbox::Inbox, all_older, true, 10)
+        .await?
+        .ok_or("inbox unread")?;
+    let inbox_unread_ids: Vec<MessageId> =
+        inbox_unread.records.iter().map(|r| r.latest.id).collect();
+    assert_eq!(inbox_unread_ids, [MessageId(3), MessageId(2)]);
+    assert_eq!(inbox_unread.total, 2);
+
+    let sparse_page = store
+        .conversations(&ListedMailbox::Specific(MailboxId(3)), all_older, false, 10)
+        .await?
+        .ok_or("projects")?;
+    let sparse_ids: Vec<MessageId> = sparse_page.records.iter().map(|r| r.latest.id).collect();
+    assert_eq!(sparse_ids, [MessageId(6), MessageId(1)]);
+    assert_eq!(sparse_page.total, 2);
+
+    let promo_page = store
+        .conversations(&ListedMailbox::Specific(MailboxId(4)), all_older, false, 10)
+        .await?
+        .ok_or("promotions")?;
+    let promo_ids: Vec<MessageId> = promo_page.records.iter().map(|r| r.latest.id).collect();
+    assert_eq!(promo_ids, [MessageId(3)]);
+    assert_eq!(promo_page.total, 1);
+
+    let starred_page = store
+        .conversations(&ListedMailbox::Specific(MailboxId(5)), all_older, false, 10)
+        .await?
+        .ok_or("starred")?;
+    let starred_ids: Vec<MessageId> = starred_page.records.iter().map(|r| r.latest.id).collect();
+    assert_eq!(starred_ids, [MessageId(6), MessageId(3)]);
+    assert_eq!(starred_page.total, 2);
+
+    let unread: Vec<(MailboxId, u32)> = store
+        .unread_conversations()
+        .await?
+        .into_iter()
+        .map(|entry| (entry.mailbox, entry.conversations))
+        .collect();
+    assert_eq!(
+        unread,
+        [
+            (MailboxId(1), 3),
+            (MailboxId(3), 2),
+            (MailboxId(4), 2),
+            (MailboxId(5), 2),
+            (MailboxId(6), 1),
+        ]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn mailbox_conversations_projection_stays_consistent_across_all_mutations() -> TestResult {
+    let directory = DisposableDirectory::new("projection-consistency")?;
+    let (store, [inbox, trash, projects]) = labelled_store(&directory.0).await?;
+    let archive = store
+        .add_mailboxes(&[mailbox("Archive", Some(Role::Archive), "ARCHIVE")])
+        .await?[0];
+
+    let mut m1 = located(200, &[inbox, projects], "m1");
+    m1.rfc_message_id = Some("m1@test".into());
+    let mut m2 = located(100, &[inbox], "m2");
+    m2.rfc_message_id = Some("m2@test".into());
+    m2.reply_headers.references = vec!["m1@test".into()];
+    let mut m3 = located(200, &[inbox], "m3");
+    m3.rfc_message_id = Some("m3@test".into());
+    m3.reply_headers.references = vec!["m1@test".into()];
+    let mut m4 = located(150, &[inbox, projects], "m4");
+    m4.rfc_message_id = Some("m4@test".into());
+    m4.unread = false;
+    let ids = store.add_messages(&[m1, m2, m3, m4]).await?;
+    assert_projection_matches_source(&store).await?;
+
+    let op_read = store
+        .record(ids[0], &Change::SetUnread(false), MembershipModel::Labels)
+        .await?
+        .ok_or("read op")?;
+    assert_projection_matches_source(&store).await?;
+    store
+        .record(ids[2], &Change::SetUnread(false), MembershipModel::Labels)
+        .await?;
+    assert_projection_matches_source(&store).await?;
+    store
+        .record(ids[3], &Change::SetUnread(true), MembershipModel::Labels)
+        .await?;
+    assert_projection_matches_source(&store).await?;
+
+    store
+        .undo_operation(ids[0], op_read, MembershipModel::Labels)
+        .await?;
+    assert_projection_matches_source(&store).await?;
+
+    store
+        .record(
+            ids[2],
+            &Change::Move(Folder::Trash),
+            MembershipModel::Labels,
+        )
+        .await?;
+    assert_projection_matches_source(&store).await?;
+
+    let mut bridge = located(180, &[inbox], "bridge");
+    bridge.reply_headers.references = vec!["m1@test".into(), "m4@test".into()];
+    store.add_messages(&[bridge]).await?;
+    assert_projection_matches_source(&store).await?;
+
+    store
+        .execute_raw("UPDATE messages SET received_at = 500 WHERE message_id = 2")
+        .await?;
+    assert_projection_matches_source(&store).await?;
+    store
+        .execute_raw("UPDATE messages SET received_at = 50, unread = 0 WHERE message_id = 2")
+        .await?;
+    assert_projection_matches_source(&store).await?;
+
+    store.delete_folder(projects, Some(archive)).await?;
+    assert_projection_matches_source(&store).await?;
+
+    store.remove_location("account", "m2").await?;
+    assert_projection_matches_source(&store).await?;
+    store.remove_location("account", "m1").await?;
+    assert_projection_matches_source(&store).await?;
+
+    store.remove_location("account", "m3").await?;
+    assert_projection_matches_source(&store).await?;
+    assert!(
+        store
+            .unread_conversations()
+            .await?
+            .iter()
+            .all(|entry| entry.mailbox != trash)
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn migration_0032_adds_search_covering_indexes_and_preserves_fts_integrity() -> TestResult {
+    use sqlx::Row;
+
+    let directory = DisposableDirectory::new("upgrade-0032")?;
+    let options = sqlx::sqlite::SqliteConnectOptions::new()
+        .filename(directory.0.join(DATABASE_FILE))
+        .create_if_missing(true);
+    let mut legacy = SqliteConnection::connect_with(&options).await?;
+    MIGRATOR.run_direct(Some(31), &mut legacy, false).await?;
+
+    sqlx::query(
+        "INSERT INTO mailboxes (mailbox_id, name, role, provider_ref, kind) VALUES
+            (1, 'Inbox', 'inbox', 'INBOX', NULL),
+            (2, 'Trash', 'trash', 'TRASH', NULL);
+         INSERT INTO threads (thread_id, provider_ref) VALUES (1, 't1'), (2, 't2');
+         INSERT INTO messages (message_id, thread_id, received_at, sender, sender_name,
+                               sender_address, subject, body, snippet, unread) VALUES
+            (1, 1, 100, 'a@test', '', 'a@test', 'Report old', 'Quarterly report', 'Quarterly', 1),
+            (2, 2, 200, 'b@test', '', 'b@test', 'Report mid', 'Quarterly report', 'Quarterly', 0),
+            (3, 1, 300, 'a@test', '', 'a@test', 'Report new', 'Quarterly report', 'Quarterly', 1),
+            (4, 2, 400, 'b@test', '', 'b@test', 'Report trash', 'Quarterly report', 'Quarterly', 1);
+         INSERT INTO message_mailboxes (message_id, mailbox_id) VALUES
+            (1, 1), (2, 1), (3, 1), (4, 2);
+         INSERT INTO message_attachments (message_id, part, file_name, content_type, size, inline) VALUES
+            (2, 1, 'doc.pdf', 'application/pdf', 100, 0),
+            (3, 1, 'logo.png', 'image/png', 50, 1);",
+    )
+    .execute(&mut legacy)
+    .await?;
+    legacy.close().await?;
+
+    let store = AccountStore::open(&directory.0).await?;
+
+    assert!(
+        directory
+            .0
+            .join(format!("{DATABASE_FILE}.backup-v31"))
+            .is_file()
+    );
+
+    {
+        let mut guard = store.writer.lock().await;
+        let writer = super::open_writer(&mut guard)?;
+        let verdict: String = sqlx::query_scalar("PRAGMA integrity_check")
+            .fetch_one(&mut *writer)
+            .await?;
+        assert_eq!(verdict, "ok");
+        sqlx::query("INSERT INTO mail_search (mail_search, rank) VALUES ('integrity-check', 1)")
+            .execute(&mut *writer)
+            .await?;
+    }
+
+    let mut reader = store.readers.acquire().await?;
+    let indexes: Vec<String> = sqlx::query_scalar(
+        "SELECT name FROM sqlite_master
+         WHERE type = 'index'
+           AND name IN (
+               'messages_search_meta',
+               'messages_search_addresses',
+               'messages_by_arrival',
+               'messages_by_thread',
+               'message_attachments_non_inline'
+           )
+         ORDER BY name",
+    )
+    .fetch_all(&mut *reader)
+    .await?;
+    assert_eq!(
+        indexes,
+        [
+            "message_attachments_non_inline",
+            "messages_by_arrival",
+            "messages_by_thread",
+            "messages_search_addresses",
+            "messages_search_meta",
+        ]
+    );
+
+    let fts_plan: Vec<String> = sqlx::query(
+        "EXPLAIN QUERY PLAN
+         SELECT m.message_id, m.thread_id, m.received_at
+         FROM mail_search AS ms
+         JOIN messages AS m INDEXED BY messages_search_meta ON m.message_id = ms.rowid
+         WHERE ms.mail_search MATCH '\"report\"*'
+           AND (m.received_at, m.message_id) < (999999, 999999)
+         ORDER BY m.received_at DESC, m.message_id DESC
+         LIMIT 256",
+    )
+    .fetch_all(&mut *reader)
+    .await?
+    .into_iter()
+    .map(|row| row.get::<String, _>("detail"))
+    .collect();
+    assert!(
+        fts_plan
+            .iter()
+            .any(|line| line.contains("COVERING INDEX messages_search_meta")),
+        "expected covering index messages_search_meta in plan: {fts_plan:?}"
+    );
+
+    let fts_addr_plan: Vec<String> = sqlx::query(
+        "EXPLAIN QUERY PLAN
+         SELECT m.message_id, m.thread_id, m.received_at
+         FROM mail_search AS ms
+         JOIN messages AS m INDEXED BY messages_search_addresses ON m.message_id = ms.rowid
+         WHERE ms.mail_search MATCH '\"report\"*'
+           AND (m.received_at, m.message_id) < (999999, 999999)
+           AND instr(lower(m.sender), lower('nobody@example.com')) > 0
+         ORDER BY m.received_at DESC, m.message_id DESC
+         LIMIT 256",
+    )
+    .fetch_all(&mut *reader)
+    .await?
+    .into_iter()
+    .map(|row| row.get::<String, _>("detail"))
+    .collect();
+    assert!(
+        fts_addr_plan
+            .iter()
+            .any(|line| line.contains("COVERING INDEX messages_search_addresses")),
+        "expected covering index messages_search_addresses in plan: {fts_addr_plan:?}"
+    );
+    assert!(
+        !fts_addr_plan
+            .iter()
+            .any(|line| line.contains("INTEGER PRIMARY KEY")),
+        "address-filtered FTS plan must not probe the messages table: {fts_addr_plan:?}"
+    );
+    drop(reader);
+
+    // Page 1 returns thread 1 (msg 3, t=300); page 2 after (300, 3) returns thread 2
+    // (msg 2, t=200, skipping trashed msg 4) and does NOT repeat thread 1's older msg 1.
+    let newest = crate::conversations::older_than(ACCOUNT, None);
+    let page1 = store
+        .matching_conversations(Some("\"report\"*"), &Default::default(), 1, false, newest)
+        .await?;
+    assert_eq!(page1.len(), 1);
+    assert_eq!(page1[0].latest.id, MessageId(3));
+
+    let after_page1 = PageCursor {
+        received_at: page1[0].latest.received_at,
+        account_id: ACCOUNT,
+        message_id: page1[0].latest.id,
+    };
+    let page2 = store
+        .matching_conversations(
+            Some("\"report\"*"),
+            &Default::default(),
+            10,
+            false,
+            after_page1,
+        )
+        .await?;
+    let page2_ids: Vec<MessageId> = page2.iter().map(|row| row.latest.id).collect();
+    assert_eq!(page2_ids, [MessageId(2)]);
+
+    // `has:attachment` finds only msg 2 (inline=0), not msg 3 (inline=1).
+    let attached = store
+        .matching_conversations(
+            None,
+            &crate::search::SearchFilters {
+                has_attachment: true,
+                ..Default::default()
+            },
+            10,
+            false,
+            newest,
+        )
+        .await?;
+    let attached_ids: Vec<MessageId> = attached.iter().map(|row| row.latest.id).collect();
+    assert_eq!(attached_ids, [MessageId(2)]);
+    Ok(())
+}
+
+fn file_size_or_zero(path: &Path) -> std::io::Result<u64> {
+    match std::fs::metadata(path) {
+        Ok(metadata) => Ok(metadata.len()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(0),
+        Err(error) => Err(error),
+    }
+}
+
+async fn assert_durability_and_timeout_pragmas(store: &AccountStore) -> TestResult {
+    let mut guard = store.writer.lock().await;
+    let writer = super::open_writer(&mut guard)?;
+    let journal_mode: String = sqlx::query_scalar("PRAGMA journal_mode")
+        .fetch_one(&mut *writer)
+        .await?;
+    let synchronous: i64 = sqlx::query_scalar("PRAGMA synchronous")
+        .fetch_one(&mut *writer)
+        .await?;
+    let fullfsync: i64 = sqlx::query_scalar("PRAGMA fullfsync")
+        .fetch_one(&mut *writer)
+        .await?;
+    let foreign_keys: i64 = sqlx::query_scalar("PRAGMA foreign_keys")
+        .fetch_one(&mut *writer)
+        .await?;
+    let busy_timeout: i64 = sqlx::query_scalar("PRAGMA busy_timeout")
+        .fetch_one(&mut *writer)
+        .await?;
+
+    assert_eq!(journal_mode.to_ascii_lowercase(), "wal");
+    assert_eq!(synchronous, 2, "synchronous must stay FULL");
+    assert_eq!(fullfsync, 1, "fullfsync must stay ON");
+    assert_eq!(foreign_keys, 1, "foreign_keys must stay ON");
+    assert_eq!(
+        busy_timeout,
+        i64::try_from(super::database::BUSY_TIMEOUT.as_millis())?,
+        "normal writer busy_timeout must be restored"
+    );
+    Ok(())
+}
+
+/// Generates `count` messages each with a 64 KiB single-token body so SQLite
+/// writes ~16 WAL pages per message with negligible FTS tokenization cost.
+fn bulky_messages(start_arrival: i64, count: usize, mailbox: MailboxId) -> Vec<NewMessage> {
+    let body = "a".repeat(65_536);
+    (0..count)
+        .map(|offset| NewMessage {
+            body: body.clone(),
+            ..message(
+                start_arrival + i64::try_from(offset).unwrap_or(0),
+                &[mailbox],
+            )
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn checkpoint_folds_unpinned_frames_passively_without_blocking_below_threshold() -> TestResult
+{
+    use std::time::{Duration, Instant};
+
+    let directory = DisposableDirectory::new("wal-passive-no-block")?;
+    let (store, [inbox, ..]) = labelled_store(&directory.0).await?;
+    let db_path = directory.0.join(DATABASE_FILE);
+    let wal_path = db_path.with_extension("sqlite-wal");
+
+    // Batch 1 (~512 KiB = ~130 WAL frames): well below autocheckpoint and compact thresholds.
+    store.add_messages(&bulky_messages(1, 8, inbox)).await?;
+    let db_size_before = file_size_or_zero(&db_path)?;
+    assert!(
+        file_size_or_zero(&wal_path)? > 0,
+        "writes should be sitting in the WAL before checkpoint"
+    );
+
+    // Pin an open read transaction at batch 1's snapshot.
+    let mut reader = store.readers.acquire().await?;
+    sqlx::query("BEGIN TRANSACTION")
+        .execute(&mut *reader)
+        .await?;
+    let visible: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM messages")
+        .fetch_one(&mut *reader)
+        .await?;
+    assert_eq!(visible, 8);
+
+    // Batch 2 writes newer frames beyond the reader's snapshot, still well below threshold.
+    store.add_messages(&bulky_messages(100, 2, inbox)).await?;
+
+    // First checkpoint folds batch 1's unpinned frames into mail.sqlite without waiting.
+    let started = Instant::now();
+    store.checkpoint().await;
+    let first_elapsed = started.elapsed();
+
+    let db_size_after = file_size_or_zero(&db_path)?;
+    assert!(
+        db_size_after > db_size_before,
+        "passive checkpoint must fold unpinned frames into the main database ({db_size_before} -> {db_size_after})"
+    );
+    assert!(
+        first_elapsed < Duration::from_millis(80),
+        "passive checkpoint should not stall behind the active reader (took {first_elapsed:?})"
+    );
+
+    // Repeated calls while the reader stays open must not trigger bounded TRUNCATE waits
+    // (5 * TRUNCATE_BUSY_TIMEOUT = 125 ms if escalation wrongly fired).
+    let repeated_start = Instant::now();
+    for _ in 0..5 {
+        store.checkpoint().await;
+    }
+    let repeated_elapsed = repeated_start.elapsed();
+    assert!(
+        repeated_elapsed < super::TRUNCATE_BUSY_TIMEOUT * 3,
+        "below-threshold checkpoints must stay non-blocking (5 calls took {repeated_elapsed:?})"
+    );
+    assert!(
+        file_size_or_zero(&wal_path)? > 0,
+        "WAL stays non-empty while a reader pins newer frames below threshold"
+    );
+
+    sqlx::query("COMMIT").execute(&mut *reader).await?;
+    drop(reader);
+    assert_durability_and_timeout_pragmas(&store).await
+}
+
+#[tokio::test]
+async fn checkpoint_escalates_to_bounded_truncate_above_threshold_and_restores_timeout()
+-> TestResult {
+    use std::time::{Duration, Instant};
+
+    let directory = DisposableDirectory::new("wal-escalate-truncate")?;
+    let (store, [inbox, ..]) = labelled_store(&directory.0).await?;
+    let db_path = directory.0.join(DATABASE_FILE);
+    let wal_path = db_path.with_extension("sqlite-wal");
+
+    // Seed one message and pin a reader so subsequent writes accumulate in the WAL
+    // past WAL_TRUNCATE_THRESHOLD_FRAMES (~16 MiB) without wrapping.
+    store.add_messages(&[message(1, &[inbox])]).await?;
+    let mut reader = store.readers.acquire().await?;
+    sqlx::query("BEGIN TRANSACTION")
+        .execute(&mut *reader)
+        .await?;
+    let _: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM messages")
+        .fetch_one(&mut *reader)
+        .await?;
+
+    // 290 * 64 KiB ~= 18.1 MiB -> > 4,600 WAL frames (above 4,096-frame threshold).
+    store.add_messages(&bulky_messages(10, 290, inbox)).await?;
+    let wal_before = file_size_or_zero(&wal_path)?;
+    assert!(
+        wal_before >= 16 * 1024 * 1024,
+        "expected WAL >= 16 MiB to cross starvation threshold, got {wal_before} bytes"
+    );
+
+    // While the reader remains active, escalation runs a bounded TRUNCATE (waits up to
+    // TRUNCATE_BUSY_TIMEOUT, never the full 2 s writer timeout) and restores busy_timeout.
+    let started = Instant::now();
+    store.checkpoint().await;
+    let blocked_elapsed = started.elapsed();
+    assert!(
+        blocked_elapsed >= super::TRUNCATE_BUSY_TIMEOUT.saturating_sub(Duration::from_millis(5)),
+        "above-threshold checkpoint should escalate to bounded TRUNCATE (took {blocked_elapsed:?})"
+    );
+    assert!(
+        blocked_elapsed < Duration::from_millis(500),
+        "escalated TRUNCATE must remain bounded well below the 2 s writer timeout (took {blocked_elapsed:?})"
+    );
+    assert_durability_and_timeout_pragmas(&store).await?;
+
+    // Once the reader releases, escalation folds and truncates the WAL to 0 bytes.
+    sqlx::query("COMMIT").execute(&mut *reader).await?;
+    drop(reader);
+    store.checkpoint().await;
+    assert_eq!(
+        file_size_or_zero(&wal_path)?,
+        0,
+        "above-threshold checkpoint must truncate WAL to 0 bytes once readers release"
+    );
+    assert_durability_and_timeout_pragmas(&store).await
+}
+
+#[tokio::test]
+async fn checkpoint_compacts_uncontended_wal_above_compact_threshold() -> TestResult {
+    use std::time::Instant;
+
+    let directory = DisposableDirectory::new("wal-compact-threshold")?;
+    let (store, [inbox, ..]) = labelled_store(&directory.0).await?;
+    let db_path = directory.0.join(DATABASE_FILE);
+    let wal_path = db_path.with_extension("sqlite-wal");
+
+    // Pin a reader so writes land between WAL_COMPACT_THRESHOLD_FRAMES (~8 MiB) and
+    // WAL_TRUNCATE_THRESHOLD_FRAMES (~16 MiB).
+    store.add_messages(&[message(1, &[inbox])]).await?;
+    let mut reader = store.readers.acquire().await?;
+    sqlx::query("BEGIN TRANSACTION")
+        .execute(&mut *reader)
+        .await?;
+    let _: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM messages")
+        .fetch_one(&mut *reader)
+        .await?;
+
+    // 160 * 64 KiB ~= 10 MiB -> ~2,600 WAL frames (between 2,048 and 4,096).
+    store.add_messages(&bulky_messages(10, 160, inbox)).await?;
+    let wal_before = file_size_or_zero(&wal_path)?;
+    assert!(
+        (9 * 1024 * 1024..15 * 1024 * 1024).contains(&wal_before),
+        "expected WAL between 9 MiB and 15 MiB, got {wal_before} bytes"
+    );
+
+    // While the reader pins frames (busy = 1) and WAL is below the 16 MiB starvation
+    // threshold, checkpoint must stay non-blocking.
+    let started = Instant::now();
+    for _ in 0..5 {
+        store.checkpoint().await;
+    }
+    let elapsed = started.elapsed();
+    assert!(
+        elapsed < super::TRUNCATE_BUSY_TIMEOUT * 3,
+        "busy WAL below starvation threshold must stay non-blocking (5 calls took {elapsed:?})"
+    );
+
+    // Once the reader releases, PASSIVE folds every frame (busy = 0) and compacts
+    // because log >= WAL_COMPACT_THRESHOLD_FRAMES.
+    sqlx::query("COMMIT").execute(&mut *reader).await?;
+    drop(reader);
+    store.checkpoint().await;
+    assert_eq!(
+        file_size_or_zero(&wal_path)?,
+        0,
+        "uncontended WAL above compact threshold should truncate to 0 bytes"
+    );
+    assert_durability_and_timeout_pragmas(&store).await
+}
+
+#[tokio::test]
+async fn cancelling_checkpoint_mid_truncate_still_restores_writer_busy_timeout() -> TestResult {
+    use std::time::Duration;
+
+    let directory = DisposableDirectory::new("wal-cancel-restore")?;
+    let (store, [inbox, ..]) = labelled_store(&directory.0).await?;
+
+    store.add_messages(&[message(1, &[inbox])]).await?;
+    let mut reader = store.readers.acquire().await?;
+    sqlx::query("BEGIN TRANSACTION")
+        .execute(&mut *reader)
+        .await?;
+    let _: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM messages")
+        .fetch_one(&mut *reader)
+        .await?;
+
+    // Cross WAL_TRUNCATE_THRESHOLD_FRAMES (~16 MiB) so checkpoint escalates to TRUNCATE.
+    store.add_messages(&bulky_messages(10, 290, inbox)).await?;
+
+    // Cancel the caller future mid-truncate (5 ms < 25 ms TRUNCATE_BUSY_TIMEOUT).
+    let timed_out = tokio::time::timeout(Duration::from_millis(5), store.checkpoint()).await;
+    assert!(
+        timed_out.is_err(),
+        "caller future should cancel while TRUNCATE is waiting on the reader"
+    );
+
+    // Acquiring the writer waits for the spawned checkpoint task to finish and
+    // restore the normal 2 s busy_timeout before releasing the lock.
+    sqlx::query("COMMIT").execute(&mut *reader).await?;
+    drop(reader);
+    assert_durability_and_timeout_pragmas(&store).await
+}
+
+#[tokio::test]
+async fn closing_a_store_truncates_wal_to_zero_bytes_even_below_sync_threshold() -> TestResult {
+    let directory = DisposableDirectory::new("wal-close-truncate")?;
+    let (store, [inbox, ..]) = labelled_store(&directory.0).await?;
+    let db_path = directory.0.join(DATABASE_FILE);
+    let wal_path = db_path.with_extension("sqlite-wal");
+
+    store
+        .add_messages(&[message(1, &[inbox]), message(2, &[inbox])])
+        .await?;
+    assert!(
+        file_size_or_zero(&wal_path)? > 0,
+        "small write should leave frames in the WAL before close"
+    );
+
+    store.close().await;
+    assert_eq!(
+        file_size_or_zero(&wal_path)?,
+        0,
+        "closing an account must truncate the WAL to 0 bytes"
+    );
+
+    // Reopen and verify stored mail, SQLite integrity, and FTS5 integrity.
+    let reopened = AccountStore::open(&directory.0).await?;
+    assert_eq!(reopened.inbox_page(ACCOUNT, first_page()?).await?.total, 2);
+    {
+        let mut guard = reopened.writer.lock().await;
+        let writer = super::open_writer(&mut guard)?;
+        let verdict: String = sqlx::query_scalar("PRAGMA integrity_check")
+            .fetch_one(&mut *writer)
+            .await?;
+        assert_eq!(verdict, "ok");
+        sqlx::query("INSERT INTO mail_search (mail_search, rank) VALUES ('integrity-check', 1)")
+            .execute(&mut *writer)
+            .await?;
+    }
     Ok(())
 }

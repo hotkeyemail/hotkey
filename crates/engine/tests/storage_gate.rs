@@ -29,8 +29,10 @@ use hotkey_engine::provider::{
     Changes, ListedPage, MailProvider, ProviderError, ProviderFuture, RemoteMailbox, RemoteState,
 };
 use hotkey_engine::{
-    AccountId, Change, Command as MailCommand, ConversationSearchResults, Engine, MessageId,
-    MessageTarget, Outcome, PageRequest, SearchScope, SyncCoverage, SyncEvent, SyncSettings,
+    AccountId, Change, Command as MailCommand, ConversationScope, ConversationSearchResults,
+    Engine, MailboxId, MessageId, MessageTarget, NewMailbox, NewMessage, Outcome, PageRequest,
+    RemoteLocation, ReplyHeaders, Role, SearchScope, SyncCoverage, SyncEvent, SyncSettings,
+    ThreadId,
 };
 use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
 
@@ -621,20 +623,313 @@ fn file_size(path: &Path) -> u64 {
     std::fs::metadata(path).map_or(0, |metadata| metadata.len())
 }
 
-fn shell(program: &str, args: &[&str]) -> String {
-    Command::new(program)
-        .args(args)
-        .output()
-        .ok()
-        .and_then(|output| String::from_utf8(output.stdout).ok())
-        .map_or_else(|| "unknown".to_owned(), |text| text.trim().to_owned())
+fn shell_output(program: &str, args: &[&str]) -> Option<String> {
+    let output = match Command::new(program).args(args).output() {
+        Ok(output) => output,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(error) => {
+            eprintln!("storage_gate: failed to run {program}: {error}");
+            return None;
+        }
+    };
+    if !output.status.success() {
+        eprintln!("storage_gate: {program} exited with {}", output.status);
+        return None;
+    }
+    let text = match String::from_utf8(output.stdout) {
+        Ok(text) => text,
+        Err(error) => {
+            eprintln!("storage_gate: {program} produced non-UTF-8 stdout: {error}");
+            return None;
+        }
+    };
+    let trimmed = text.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_owned())
+}
+
+#[cfg(target_os = "linux")]
+fn read_optional_file(path: &str) -> Option<String> {
+    match std::fs::read_to_string(path) {
+        Ok(content) => Some(content),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => {
+            eprintln!("storage_gate: failed to read {path}: {error}");
+            None
+        }
+    }
+}
+
+fn parse_linux_cpu_model(cpuinfo: &str) -> Option<String> {
+    for key in ["model name", "Model", "Hardware"] {
+        for line in cpuinfo.lines() {
+            let Some((field, value)) = line.split_once(':') else {
+                continue;
+            };
+            if field.trim() == key {
+                let model = value.trim();
+                if !model.is_empty() {
+                    return Some(model.to_owned());
+                }
+            }
+        }
+    }
+    None
+}
+
+fn parse_lscpu_model(lscpu: &str) -> Option<String> {
+    for line in lscpu.lines() {
+        let Some((field, value)) = line.split_once(':') else {
+            continue;
+        };
+        if field.trim() == "Model name" {
+            let model = value.trim();
+            if !model.is_empty() {
+                return Some(model.to_owned());
+            }
+        }
+    }
+    None
+}
+
+fn unquote_os_release_value(value: &str) -> &str {
+    let trimmed = value.trim();
+    trimmed
+        .strip_prefix('"')
+        .and_then(|rest| rest.strip_suffix('"'))
+        .or_else(|| {
+            trimmed
+                .strip_prefix('\'')
+                .and_then(|rest| rest.strip_suffix('\''))
+        })
+        .unwrap_or(trimmed)
+}
+
+fn parse_os_release_pretty_name(os_release: &str) -> Option<String> {
+    let mut name = None;
+    let mut version = None;
+    for line in os_release.lines() {
+        let Some((key, raw_value)) = line.split_once('=') else {
+            continue;
+        };
+        let value = unquote_os_release_value(raw_value);
+        if value.is_empty() {
+            continue;
+        }
+        match key.trim() {
+            "PRETTY_NAME" => return Some(value.to_owned()),
+            "NAME" => name = Some(value.to_owned()),
+            "VERSION_ID" => version = Some(value.to_owned()),
+            _ => {}
+        }
+    }
+    match (name, version) {
+        (Some(name), Some(version)) => Some(format!("{name} {version}")),
+        (Some(name), None) => Some(name),
+        _ => None,
+    }
+}
+
+fn hardware_summary() -> String {
+    let build = if cfg!(debug_assertions) {
+        "debug"
+    } else {
+        "release"
+    };
+    #[cfg(target_os = "macos")]
+    let (cpu, os) = {
+        let cpu = shell_output("sysctl", &["-n", "machdep.cpu.brand_string"])
+            .unwrap_or_else(|| std::env::consts::ARCH.to_owned());
+        let os = match (
+            shell_output("sw_vers", &["-productName"]),
+            shell_output("sw_vers", &["-productVersion"]),
+        ) {
+            (Some(name), Some(version)) => format!("{name} {version}"),
+            (Some(name), None) => name,
+            _ => std::env::consts::OS.to_owned(),
+        };
+        (cpu, os)
+    };
+    #[cfg(target_os = "linux")]
+    let (cpu, os) = {
+        let cpu = read_optional_file("/proc/cpuinfo")
+            .and_then(|content| parse_linux_cpu_model(&content))
+            .or_else(|| shell_output("lscpu", &[]).and_then(|content| parse_lscpu_model(&content)))
+            .unwrap_or_else(|| std::env::consts::ARCH.to_owned());
+        let distro = read_optional_file("/etc/os-release")
+            .and_then(|content| parse_os_release_pretty_name(&content));
+        let kernel = shell_output("uname", &["-sr"]);
+        let arch = std::env::consts::ARCH;
+        let os = match (distro, kernel) {
+            (Some(distro), Some(kernel)) => format!("{distro} ({kernel} {arch})"),
+            (Some(distro), None) => format!("{distro} ({arch})"),
+            (None, Some(kernel)) => format!("{kernel} {arch}"),
+            (None, None) => format!("{} {arch}", std::env::consts::OS),
+        };
+        (cpu, os)
+    };
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    let (cpu, os) = (
+        std::env::consts::ARCH.to_owned(),
+        std::env::consts::OS.to_owned(),
+    );
+    format!("{cpu} | {os} | {build} build")
 }
 
 /// This process's resident memory in kilobytes.
-fn resident_kilobytes() -> u64 {
-    shell("ps", &["-o", "rss=", "-p", &std::process::id().to_string()])
-        .parse()
-        .unwrap_or(0)
+fn resident_kilobytes() -> Option<u64> {
+    let text = shell_output("ps", &["-o", "rss=", "-p", &std::process::id().to_string()])?;
+    match text.parse() {
+        Ok(kb) => Some(kb),
+        Err(error) => {
+            eprintln!("storage_gate: failed to parse ps rss {text:?}: {error}");
+            None
+        }
+    }
+}
+
+const SPARSE_LABEL_NAME: &str = "GateSparse";
+const SPARSE_LABEL_REF: &str = "GATE_SPARSE";
+const SPARSE_LABEL_MESSAGES: usize = 8;
+const LARGE_THREAD_REF: &str = "gate-large-thread";
+const LARGE_THREAD_MESSAGES: u32 = 120;
+const STRESS_EXTRA_MESSAGES: u32 = SPARSE_LABEL_MESSAGES as u32 + LARGE_THREAD_MESSAGES;
+
+struct StressFixtures {
+    sparse_label: MailboxId,
+    large_thread: ThreadId,
+}
+
+/// Seeds a sparse custom label (8 messages spread across arrival history) and a
+/// large Inbox thread (120 messages at the newest end of the Inbox). Uses stable
+/// remote locations so repeated runs on a retained database remain idempotent.
+async fn seed_stress_shapes(
+    engine: &Engine,
+    base_messages: u64,
+) -> Result<StressFixtures, Box<dyn std::error::Error>> {
+    let inbox = engine
+        .mailboxes(ACCOUNT)
+        .await?
+        .into_iter()
+        .find(|mailbox| mailbox.role == Some(Role::Inbox))
+        .ok_or("account has no Inbox mailbox")?
+        .id;
+    let sparse_label = engine
+        .add_mailboxes(
+            ACCOUNT,
+            &[NewMailbox {
+                name: SPARSE_LABEL_NAME.into(),
+                role: None,
+                provider_ref: Some(SPARSE_LABEL_REF.into()),
+                ..NewMailbox::default()
+            }],
+        )
+        .await?[0];
+
+    let mut extra = Vec::with_capacity(SPARSE_LABEL_MESSAGES + LARGE_THREAD_MESSAGES as usize);
+    let step = (base_messages / (SPARSE_LABEL_MESSAGES as u64 + 1)).max(1);
+    for index in 0..SPARSE_LABEL_MESSAGES {
+        let ordinal = u64::try_from(index + 1)?;
+        let received_at = i64::try_from(ordinal.saturating_mul(step))?
+            .saturating_mul(1000)
+            .saturating_add(500);
+        extra.push(NewMessage {
+            received_at,
+            sender: hotkey_engine::mime::Address {
+                name: Some(format!("Sparse Sender {ordinal}")),
+                address: format!("sparse{ordinal}@example.test"),
+            },
+            subject: format!("Sparse label note #{ordinal}"),
+            body: format!(
+                "Synthetic sparse label message {ordinal} for quarterly schedule review."
+            ),
+            unread: index % 2 == 0,
+            mailboxes: vec![sparse_label],
+            provider_thread: Some(format!("gate-sparse-{ordinal}")),
+            location: Some(RemoteLocation {
+                scope: "gate-extra".into(),
+                reference: format!("sparse-{ordinal}"),
+            }),
+            rfc_message_id: None,
+            reply_headers: ReplyHeaders::default(),
+        });
+    }
+
+    let large_body = "Synthetic large thread discussion update and review notes. ".repeat(36);
+    for index in 0..LARGE_THREAD_MESSAGES {
+        let ordinal = u64::from(index) + 1;
+        let received_at =
+            i64::try_from(base_messages.saturating_add(ordinal))?.saturating_mul(1000);
+        extra.push(NewMessage {
+            received_at,
+            sender: hotkey_engine::mime::Address {
+                name: Some(format!("Thread Participant {}", index % 12)),
+                address: format!("participant{}@example.test", index % 12),
+            },
+            subject: "Re: Large thread storage gate benchmark".into(),
+            body: format!("Message #{ordinal} in large thread.\n\n{large_body}"),
+            unread: index % 2 == 0,
+            mailboxes: vec![inbox],
+            provider_thread: Some(LARGE_THREAD_REF.into()),
+            location: Some(RemoteLocation {
+                scope: "gate-extra".into(),
+                reference: format!("large-thread-{ordinal}"),
+            }),
+            rfc_message_id: None,
+            reply_headers: ReplyHeaders::default(),
+        });
+    }
+
+    let ids = engine.add_messages(ACCOUNT, &extra).await?;
+    let first_large_message = ids
+        .get(SPARSE_LABEL_MESSAGES)
+        .copied()
+        .ok_or("large thread messages were not stored")?;
+    let large_thread = engine
+        .message(ACCOUNT, first_large_message)
+        .await?
+        .thread_id;
+    Ok(StressFixtures {
+        sparse_label,
+        large_thread,
+    })
+}
+
+#[test]
+fn hardware_summary_reports_real_platform_details() {
+    let summary = hardware_summary();
+    let parts: Vec<&str> = summary.split(" | ").collect();
+    assert_eq!(parts.len(), 3, "expected 'cpu | os | build': {summary:?}");
+    assert!(
+        parts.iter().all(|part| !part.trim().is_empty()),
+        "hardware summary must not have empty fields: {summary:?}"
+    );
+    assert!(
+        !summary.contains("unknown"),
+        "hardware summary must not contain 'unknown': {summary:?}"
+    );
+    assert!(
+        parts[2] == "debug build" || parts[2] == "release build",
+        "unexpected build label: {summary:?}"
+    );
+
+    assert_eq!(
+        parse_linux_cpu_model("processor\t: 0\nmodel name\t: Test CPU @ 3.10GHz\n"),
+        Some("Test CPU @ 3.10GHz".to_owned())
+    );
+    assert_eq!(
+        parse_linux_cpu_model("Hardware\t: BCM2835\nModel\t\t: Raspberry Pi 4\n"),
+        Some("Raspberry Pi 4".to_owned())
+    );
+    assert_eq!(parse_linux_cpu_model("processor : 0\n"), None);
+
+    assert_eq!(
+        parse_os_release_pretty_name("NAME=\"Ubuntu\"\nPRETTY_NAME=\"Ubuntu 26.04.1 LTS\"\n"),
+        Some("Ubuntu 26.04.1 LTS".to_owned())
+    );
+    assert_eq!(
+        parse_os_release_pretty_name("NAME=Alpine\nVERSION_ID=3.20\n"),
+        Some("Alpine 3.20".to_owned())
+    );
 }
 
 /// The search the gate measures: a page of 25 conversations of one account.
@@ -682,7 +977,7 @@ async fn measure_mixed_load() -> TestResult {
     // The foreground: a person reading, searching and organizing while it imports.
     let (mut inbox, mut search, mut write) =
         (Samples::default(), Samples::default(), Samples::default());
-    let (mut peak_log, mut peak_rss, mut iterations) = (0_u64, 0_u64, 0_u32);
+    let (mut peak_log, mut peak_rss, mut iterations) = (0_u64, None::<u64>, 0_u32);
     let mut organized_unread = false;
     loop {
         let timer = Instant::now();
@@ -709,8 +1004,10 @@ async fn measure_mixed_load() -> TestResult {
             }
         }
         peak_log = peak_log.max(file_size(&write_ahead_log));
-        if iterations % 50 == 0 {
-            peak_rss = peak_rss.max(resident_kilobytes());
+        if iterations % 50 == 0
+            && let Some(rss) = resident_kilobytes()
+        {
+            peak_rss = Some(peak_rss.map_or(rss, |peak| peak.max(rss)));
         }
         if iterations == 200 {
             provider.deliver(50);
@@ -751,11 +1048,13 @@ async fn measure_mixed_load() -> TestResult {
 
     let mut conversations = Samples::default();
     let mut unread_counts = Samples::default();
+    let mut completed_search = Samples::default();
+    let mut selective_sender_search = Samples::default();
     for _ in 0..100 {
         let timer = Instant::now();
         let page = relaunched
             .conversation_page(
-                hotkey_engine::ConversationScope::Mailbox {
+                ConversationScope::Mailbox {
                     account: ACCOUNT,
                     mailbox: None,
                 },
@@ -768,19 +1067,69 @@ async fn measure_mixed_load() -> TestResult {
         let timer = Instant::now();
         relaunched.unread_counts(ACCOUNT).await?;
         unread_counts.record(timer);
+        let timer = Instant::now();
+        let search_page = search_conversations(&relaunched, "report").await?;
+        completed_search.record(timer);
+        assert!(
+            !search_page.conversations.is_empty(),
+            "common-word search on completed database must return matches"
+        );
+        let timer = Instant::now();
+        let missing_sender =
+            search_conversations(&relaunched, "report from:nobody@example.com").await?;
+        selective_sender_search.record(timer);
+        assert!(
+            missing_sender.conversations.is_empty(),
+            "nonexistent sender filter must return no matches"
+        );
     }
+
+    let stress = seed_stress_shapes(&relaunched, imported).await?;
+    let mut sparse_label_page = Samples::default();
+    let mut large_thread_list = Samples::default();
+    let mut large_thread_read = Samples::default();
+    for _ in 0..100 {
+        let timer = Instant::now();
+        let sparse_page = relaunched
+            .conversation_page(
+                ConversationScope::Mailbox {
+                    account: ACCOUNT,
+                    mailbox: Some(stress.sparse_label),
+                },
+                PageRequest::newest(50)?,
+            )
+            .await?;
+        sparse_label_page.record(timer);
+        assert_eq!(sparse_page.conversations.len(), SPARSE_LABEL_MESSAGES);
+        assert_eq!(usize::try_from(sparse_page.total)?, SPARSE_LABEL_MESSAGES);
+
+        let timer = Instant::now();
+        let inbox_page = relaunched
+            .conversation_page(
+                ConversationScope::Mailbox {
+                    account: ACCOUNT,
+                    mailbox: None,
+                },
+                PageRequest::newest(50)?,
+            )
+            .await?;
+        large_thread_list.record(timer);
+        assert_eq!(u64::from(inbox_page.total), imported / 3 + 2);
+        let top = inbox_page
+            .conversations
+            .first()
+            .ok_or("expected large thread at top of Inbox")?;
+        assert_eq!(top.thread_id, stress.large_thread);
+        assert_eq!(top.message_count, LARGE_THREAD_MESSAGES);
+
+        let timer = Instant::now();
+        let thread = relaunched.thread(ACCOUNT, stress.large_thread).await?;
+        large_thread_read.record(timer);
+        assert_eq!(thread.len(), usize::try_from(LARGE_THREAD_MESSAGES)?);
+    }
+
     println!("\n=== storage gate: mixed load ===");
-    println!(
-        "hardware: {} | {} {} | {} build",
-        shell("sysctl", &["-n", "machdep.cpu.brand_string"]),
-        shell("sw_vers", &["-productName"]),
-        shell("sw_vers", &["-productVersion"]),
-        if cfg!(debug_assertions) {
-            "debug"
-        } else {
-            "release"
-        }
-    );
+    println!("hardware: {}", hardware_summary());
     println!(
         "sqlite: {}",
         sqlx::query_scalar::<_, String>("SELECT sqlite_version()")
@@ -802,7 +1151,27 @@ async fn measure_mixed_load() -> TestResult {
         "{}",
         unread_counts.summary("unread conversation counts, warm after reopen")
     );
+    println!(
+        "{}",
+        sparse_label_page.summary("sparse label page (50), 8 msgs")
+    );
+    println!(
+        "{}",
+        large_thread_list.summary("inbox page w/ large thread (50)")
+    );
+    println!(
+        "{}",
+        large_thread_read.summary("large thread read (120 msgs)")
+    );
     println!("{}", search.summary("search 'report' (25)"));
+    println!(
+        "{}",
+        completed_search.summary("search 'report' (25), warm after reopen")
+    );
+    println!(
+        "{}",
+        selective_sender_search.summary("search 'report from:nobody' (25), warm")
+    );
     println!("{}", write.summary("durable organize write"));
     println!(
         "storage: database {:.1} MiB ({:.0} bytes/message), peak log {:.1} MiB, log before close {:.1} MiB, after close {} bytes",
@@ -812,7 +1181,10 @@ async fn measure_mixed_load() -> TestResult {
         before_shutdown.saturating_sub(database_bytes) as f64 / 1_048_576.0,
         log_after_close
     );
-    println!("peak resident memory: {:.0} MiB", peak_rss as f64 / 1024.0);
+    match peak_rss {
+        Some(kb) => println!("peak resident memory: {:.0} MiB", kb as f64 / 1024.0),
+        None => println!("peak resident memory: unavailable"),
+    }
     println!(
         "cold start: open {:?}, first inbox page {:?}, first search {:?}, repeat search {:?} ({} found)",
         opened,
@@ -827,6 +1199,10 @@ async fn measure_mixed_load() -> TestResult {
         ("inbox p95", inbox.percentile(95) > 50_000),
         ("write p95", write.percentile(95) > 50_000),
         ("search p95", search.percentile(95) > 200_000),
+        (
+            "completed search p95",
+            completed_search.percentile(95) > 200_000,
+        ),
     ];
     for (name, missed) in misses {
         println!("  {name}: {}", if missed { "MISSED" } else { "met" });
@@ -844,6 +1220,7 @@ async fn measure_mixed_load() -> TestResult {
         !found.conversations.is_empty(),
         "code-like identifiers are searchable"
     );
+    relaunched.shutdown(Duration::from_secs(10)).await;
     assert_database_is_sound(&database).await
 }
 
@@ -852,7 +1229,6 @@ async fn measure_mixed_load() -> TestResult {
 #[tokio::test]
 #[ignore = "requires HOTKEY_GATE_ROOT pointing to a synthetic storage-gate database"]
 async fn measure_completed_gate_queries() -> TestResult {
-    use hotkey_engine::ConversationScope;
     let directory = PathBuf::from(std::env::var("HOTKEY_GATE_ROOT")?);
     if !directory.is_absolute() || !mail_database(&directory, ACCOUNT).is_file() {
         return Err(
@@ -872,6 +1248,18 @@ async fn measure_completed_gate_queries() -> TestResult {
         "use the complete 100,000-message gate fixture"
     );
     assert_eq!(engine.sync_coverage(ACCOUNT).await?, SyncCoverage::Complete);
+    let already_seeded = engine
+        .mailboxes(ACCOUNT)
+        .await?
+        .iter()
+        .any(|mailbox| mailbox.name == SPARSE_LABEL_NAME);
+    let base_messages = if already_seeded {
+        messages
+            .checked_sub(STRESS_EXTRA_MESSAGES)
+            .ok_or("seeded gate dataset has fewer messages than stress fixtures")?
+    } else {
+        messages
+    };
     let scope = ConversationScope::Mailbox {
         account: ACCOUNT,
         mailbox: None,
@@ -881,8 +1269,30 @@ async fn measure_completed_gate_queries() -> TestResult {
         .conversation_page(scope, PageRequest::newest(50)?)
         .await?;
     let cold = started.elapsed();
-    assert_eq!(first.total, messages / 3 + 1);
-    let (mut conversations, mut filtered, mut unread, mut search) = (
+    let expected_before_seed = if already_seeded {
+        base_messages / 3 + 2
+    } else {
+        base_messages / 3 + 1
+    };
+    assert_eq!(first.total, expected_before_seed);
+    let stress = seed_stress_shapes(&engine, u64::from(base_messages)).await?;
+    let expected_inbox_conversations = base_messages / 3 + 2;
+    let sparse_scope = ConversationScope::Mailbox {
+        account: ACCOUNT,
+        mailbox: Some(stress.sparse_label),
+    };
+    let (
+        mut conversations,
+        mut filtered,
+        mut unread,
+        mut search,
+        mut selective_sender_search,
+        mut sparse_label_page,
+        mut large_thread_read,
+    ) = (
+        Samples::default(),
+        Samples::default(),
+        Samples::default(),
         Samples::default(),
         Samples::default(),
         Samples::default(),
@@ -894,15 +1304,24 @@ async fn measure_completed_gate_queries() -> TestResult {
             .conversation_page(scope, PageRequest::newest(50)?)
             .await?;
         conversations.record(started);
-        assert_eq!(page.total, first.total);
+        assert_eq!(page.total, expected_inbox_conversations);
+        let top = page
+            .conversations
+            .first()
+            .ok_or("expected large thread at top of Inbox")?;
+        assert_eq!(top.thread_id, stress.large_thread);
+        assert_eq!(top.message_count, LARGE_THREAD_MESSAGES);
+
         let started = Instant::now();
         engine
             .conversation_page(scope, PageRequest::newest(50)?.unread_only(true))
             .await?;
         filtered.record(started);
+
         let started = Instant::now();
         assert!(!engine.unread_counts(ACCOUNT).await?.is_empty());
         unread.record(started);
+
         let started = Instant::now();
         assert!(
             !search_conversations(&engine, "report")
@@ -911,16 +1330,50 @@ async fn measure_completed_gate_queries() -> TestResult {
                 .is_empty()
         );
         search.record(started);
+
+        let started = Instant::now();
+        assert!(
+            search_conversations(&engine, "report from:nobody@example.com")
+                .await?
+                .conversations
+                .is_empty()
+        );
+        selective_sender_search.record(started);
+
+        let started = Instant::now();
+        let sparse_page = engine
+            .conversation_page(sparse_scope, PageRequest::newest(50)?)
+            .await?;
+        sparse_label_page.record(started);
+        assert_eq!(sparse_page.conversations.len(), SPARSE_LABEL_MESSAGES);
+        assert_eq!(usize::try_from(sparse_page.total)?, SPARSE_LABEL_MESSAGES);
+
+        let started = Instant::now();
+        let thread = engine.thread(ACCOUNT, stress.large_thread).await?;
+        large_thread_read.record(started);
+        assert_eq!(thread.len(), usize::try_from(LARGE_THREAD_MESSAGES)?);
     }
+    engine.shutdown(Duration::from_secs(10)).await;
     assert_database_is_sound(&mail_database(&directory, ACCOUNT)).await?;
+    println!("hardware: {}", hardware_summary());
     println!(
-        "synthetic messages={messages} conversations={} open={opened:?} first_page={cold:?}",
-        first.total
+        "synthetic messages={base_messages} (+{STRESS_EXTRA_MESSAGES} stress) conversations={expected_inbox_conversations} open={opened:?} first_page={cold:?}"
     );
     println!("{}", conversations.summary("conversation page (50)"));
     println!("{}", filtered.summary("unread conversation page (50)"));
     println!("{}", unread.summary("unread conversation counts"));
+    println!(
+        "{}",
+        sparse_label_page.summary("sparse label page (50), 8 msgs")
+    );
+    println!(
+        "{}",
+        large_thread_read.summary("large thread read (120 msgs)")
+    );
     println!("{}", search.summary("search report (25)"));
-    engine.shutdown(Duration::from_secs(10)).await;
+    println!(
+        "{}",
+        selective_sender_search.summary("search 'report from:nobody' (25)")
+    );
     Ok(())
 }

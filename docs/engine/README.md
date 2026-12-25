@@ -397,10 +397,14 @@ are recorded in
   silently swallowed.
 - **Migrations:** an existing database is copied aside (`VACUUM INTO`) before a
   migration changes it; a failed migration leaves it at its previous version.
-- **Write-ahead log:** a pass ends with a best-effort checkpoint so the log can be
-  restarted while a person is reading (see the gate results).
-- **Page queries** walk `messages` in arrival order and check membership per row,
-  so a page costs the page rather than the mailbox.
+- **Write-ahead log:** backfill runs non-blocking `PASSIVE` checkpoints between
+  pages and at pass end, escalating to a bounded `TRUNCATE` only when WAL growth
+  crosses its compaction or starvation threshold (and always truncating on
+  account close; see [ADR 0013](../adr/0013-storage-attachments-and-search.md)).
+- **Page queries:** conversation paging, totals, sparse labels, and per-mailbox
+  unread counts read from the transactionally maintained `mailbox_conversations`
+  projection; message-level paging walks `messages` in arrival order and checks
+  membership per row, so each page costs the page rather than the mailbox.
 
 ## Scheduling, retries and failure states
 

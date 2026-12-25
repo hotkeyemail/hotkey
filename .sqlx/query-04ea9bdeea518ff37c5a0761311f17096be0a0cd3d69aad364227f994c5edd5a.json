@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT mc.latest_received_at AS \"received_at!\",\n                                  mc.latest_message_id AS \"message_id!\"\n                           FROM mailbox_conversations AS mc\n                           WHERE mc.mailbox_id = ?1\n                             AND (mc.latest_received_at, mc.latest_message_id) < (?2, ?3)\n                             AND NOT EXISTS (\n                                 SELECT 1 FROM mailbox_conversations AS newer\n                                 WHERE newer.mailbox_id IN (SELECT value FROM json_each(?5))\n                                   AND newer.thread_id = mc.thread_id\n                                   AND (newer.latest_received_at, newer.latest_message_id, newer.mailbox_id)\n                                       > (mc.latest_received_at, mc.latest_message_id, mc.mailbox_id)\n                             )\n                             AND (?6 = 0 OR EXISTS (\n                                 SELECT 1 FROM mailbox_conversations AS unread_mc\n                                 WHERE unread_mc.mailbox_id IN (SELECT value FROM json_each(?5))\n                                   AND unread_mc.thread_id = mc.thread_id\n                                   AND unread_mc.unread_count > 0\n                             ))\n                           ORDER BY mc.latest_received_at DESC, mc.latest_message_id DESC\n                           LIMIT ?4",
+  "describe": {
+    "columns": [
+      {
+        "name": "received_at!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "mailbox_conversations",
+            "name": "latest_received_at"
+          }
+        }
+      },
+      {
+        "name": "message_id!",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "mailbox_conversations",
+            "name": "latest_message_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "04ea9bdeea518ff37c5a0761311f17096be0a0cd3d69aad364227f994c5edd5a"
+}

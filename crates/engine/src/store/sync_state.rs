@@ -101,13 +101,19 @@ impl AccountStore {
     }
 
     pub(crate) async fn sync_coverage(&self) -> Result<SyncCoverage, StoreError> {
+        // Keep the `message_locations` check nested under `messages WHERE body_complete = 0`
+        // so SQLite drives from the partial index `messages_pending_body` instead of
+        // scanning every row of `message_locations` once history is complete.
         let progress = sqlx::query!(
             r#"SELECT EXISTS(SELECT 1 FROM sync_scopes) AS "started!: bool",
                       EXISTS(SELECT 1 FROM sync_scopes WHERE recent_complete = 0)
                           AS "recent_pending!: bool",
                       (EXISTS(SELECT 1 FROM sync_scopes WHERE backfill_complete = 0)
-                        OR EXISTS(SELECT 1 FROM messages JOIN message_locations USING (message_id)
-                                  WHERE body_complete = 0 AND remote_missing = 0))
+                        OR EXISTS(SELECT 1 FROM messages
+                                  WHERE body_complete = 0
+                                    AND EXISTS(SELECT 1 FROM message_locations
+                                               WHERE message_locations.message_id = messages.message_id
+                                                 AND remote_missing = 0)))
                           AS "history_pending!: bool""#
         )
         .fetch_one(&self.readers)

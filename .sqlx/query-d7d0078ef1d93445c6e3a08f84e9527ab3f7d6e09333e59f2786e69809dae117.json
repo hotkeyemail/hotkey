@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT CAST(j.value AS INTEGER) AS \"message_id!: i64\"\n           FROM json_each(?1) AS j\n           WHERE EXISTS (SELECT 1 FROM message_mailboxes AS member\n                         WHERE member.message_id = j.value)\n             AND NOT EXISTS (SELECT 1 FROM message_mailboxes AS trashed\n                             WHERE trashed.message_id = j.value\n                               AND trashed.mailbox_id = ?2)",
+  "describe": {
+    "columns": [
+      {
+        "name": "message_id!: i64",
+        "ordinal": 0,
+        "type_info": "Null",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "d7d0078ef1d93445c6e3a08f84e9527ab3f7d6e09333e59f2786e69809dae117"
+}

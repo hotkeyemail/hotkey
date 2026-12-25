@@ -44,7 +44,9 @@ pub(crate) use raw::{AttachmentRow, Download, RawRead};
 pub(crate) use sync_state::SyncState;
 
 use std::collections::BTreeSet;
+use std::fmt::Write as _;
 use std::path::Path;
+use std::sync::Arc;
 
 use sqlx::{Connection, SqliteConnection, SqlitePool, Transaction};
 use tokio::sync::{Mutex, MutexGuard};
@@ -54,6 +56,19 @@ use crate::{Error, MailboxId};
 const DATABASE_FILE: &str = "mail.sqlite";
 /// Where an account keeps its attachment files, beside its database.
 const ATTACHMENT_DIRECTORY: &str = "attachments";
+/// WAL frame threshold (~8 MiB at SQLite's 4 KiB page size) at which a passive
+/// checkpoint that already folded every frame escalates to a bounded `TRUNCATE`
+/// to reclaim disk space.
+const WAL_COMPACT_THRESHOLD_FRAMES: i64 = 2_048;
+/// WAL frame threshold (~16 MiB at SQLite's 4 KiB page size) at which
+/// `checkpoint` escalates to a bounded `TRUNCATE` even when readers pinned
+/// frames during `PASSIVE`, preventing unbounded WAL growth during sustained
+/// backfill.
+const WAL_TRUNCATE_THRESHOLD_FRAMES: i64 = 4_096;
+/// Maximum reader wait when escalating to `wal_checkpoint(TRUNCATE)`. Kept well
+/// below the 50 ms foreground responsiveness target because the account writer
+/// lock is held across the checkpoint.
+const TRUNCATE_BUSY_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(25);
 static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!();
 
 /// Storage failures inside the engine. Callers outside the store only learn that
@@ -93,8 +108,10 @@ impl From<sqlx::Error> for Error {
 
 pub(crate) struct AccountStore {
     /// `None` once the store is closed, so a write racing a removal fails instead
-    /// of recreating files in a deleted directory.
-    writer: Mutex<Option<SqliteConnection>>,
+    /// of recreating files in a deleted directory. Shared via `Arc` so bounded
+    /// WAL truncation can finish restoring `busy_timeout` even if the caller's
+    /// future is cancelled mid-await.
+    writer: Arc<Mutex<Option<SqliteConnection>>>,
     pub(crate) synchronization: Mutex<()>,
     provider_counts: std::sync::Mutex<
         std::collections::BTreeMap<crate::MailboxId, crate::provider::RemoteMailboxCounts>,
@@ -139,10 +156,34 @@ async fn membership_of(
         .collect()
 }
 
+/// Encodes integer IDs as a JSON array for SQLite `json_each(?)` parameters.
+pub(super) fn ids_json(ids: &[i64]) -> String {
+    let mut out = String::with_capacity(ids.len().saturating_mul(8) + 2);
+    out.push('[');
+    for (index, id) in ids.iter().enumerate() {
+        if index > 0 {
+            out.push(',');
+        }
+        let _ = write!(out, "{id}");
+    }
+    out.push(']');
+    out
+}
+
+/// Whether a `PASSIVE` checkpoint result warrants escalating to a bounded
+/// `TRUNCATE` checkpoint.
+fn should_escalate_truncate(busy: i64, log: i64, checkpointed: i64) -> bool {
+    if log < 0 {
+        return false;
+    }
+    log >= WAL_TRUNCATE_THRESHOLD_FRAMES
+        || (busy == 0 && checkpointed >= log && log >= WAL_COMPACT_THRESHOLD_FRAMES)
+}
+
 impl AccountStore {
     /// Opens the account's database in `directory`, creating it as needed.
     pub(crate) async fn open(directory: &Path) -> Result<Self, StoreError> {
-        let database = database::open(directory, DATABASE_FILE, &MIGRATOR)
+        let database = database::open_account(directory, DATABASE_FILE, &MIGRATOR)
             .await
             .map_err(|error| {
                 if error.is_migration_failure() {
@@ -160,7 +201,7 @@ impl AccountStore {
         .ok()
         .map(std::sync::Arc::new);
         Ok(Self {
-            writer: Mutex::new(Some(database.writer.into_inner())),
+            writer: Arc::new(Mutex::new(Some(database.writer.into_inner()))),
             synchronization: Mutex::new(()),
             provider_counts: std::sync::Mutex::default(),
             change_notifier: std::sync::Mutex::new(None),
@@ -198,32 +239,76 @@ impl AccountStore {
         }
     }
 
-    /// Folds the write-ahead log into the database and, when no reader is using
-    /// it, restarts the log from the beginning so it stops growing.
+    /// Folds unpinned write-ahead log frames into the main database without
+    /// waiting on active readers, escalating to a bounded `TRUNCATE` checkpoint
+    /// only when WAL growth crosses the compaction or starvation threshold.
     ///
-    /// SQLite can only restart the log while no reader holds an older snapshot.
-    /// During a long import with a person constantly reading, that moment never
-    /// comes by itself, and a log of many megabytes slows every read. This asks
-    /// for it between sync passes, waiting only briefly for readers: the writer
-    /// is held meanwhile, so a long wait would stall the person's own edits.
-    /// Best effort: a busy database just tries again after the next pass.
+    /// During sustained backfill with continuous foreground reads, running a
+    /// blocking `TRUNCATE` on every pass stalls foreground durable writes behind
+    /// the writer lock whenever a reader is active. `PASSIVE` folds already
+    /// unpinned frames immediately without waiting; `TRUNCATE` (with a bounded
+    /// busy timeout, always restoring the normal writer timeout afterward) runs
+    /// only when the WAL has grown past [`WAL_TRUNCATE_THRESHOLD_FRAMES`] or
+    /// when `PASSIVE` already folded every frame past
+    /// [`WAL_COMPACT_THRESHOLD_FRAMES`].
     pub(crate) async fn checkpoint(&self) {
-        const PATIENCE: &str = "PRAGMA busy_timeout = 100";
-        let restored = format!(
-            "PRAGMA busy_timeout = {}",
-            database::BUSY_TIMEOUT.as_millis()
-        );
-        let mut guard = self.writer.lock().await;
-        let Ok(writer) = open_writer(&mut guard) else {
+        let mut guard = Arc::clone(&self.writer).lock_owned().await;
+        let Some(writer) = guard.as_mut() else {
             return;
         };
-        let _ = sqlx::query(PATIENCE).execute(&mut *writer).await;
-        let _ = sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
-            .execute(&mut *writer)
-            .await;
-        let _ = sqlx::query(sqlx::AssertSqlSafe(restored))
-            .execute(&mut *writer)
-            .await;
+        let (busy, log, checkpointed) =
+            match sqlx::query_as::<_, (i64, i64, i64)>("PRAGMA wal_checkpoint(PASSIVE)")
+                .fetch_one(&mut *writer)
+                .await
+            {
+                Ok(result) => result,
+                Err(error) => {
+                    eprintln!("hotkey-engine: passive WAL checkpoint failed: {error}");
+                    return;
+                }
+            };
+        if !should_escalate_truncate(busy, log, checkpointed) {
+            return;
+        }
+        // Run the short-timeout TRUNCATE and timeout restoration inside a
+        // spawned task that owns the writer lock, so cancelling the caller
+        // (e.g. `synchronize_once` or shutdown) can never leave the shared
+        // writer stuck at the 25 ms checkpoint timeout.
+        let handle = tokio::spawn(async move {
+            let Some(writer) = guard.as_mut() else {
+                return;
+            };
+            let truncate_timeout = format!(
+                "PRAGMA busy_timeout = {}",
+                TRUNCATE_BUSY_TIMEOUT.as_millis()
+            );
+            let restored_timeout = format!(
+                "PRAGMA busy_timeout = {}",
+                database::BUSY_TIMEOUT.as_millis()
+            );
+            if let Err(error) = sqlx::query(sqlx::AssertSqlSafe(truncate_timeout))
+                .execute(&mut *writer)
+                .await
+            {
+                eprintln!("hotkey-engine: failed to set WAL truncate busy_timeout: {error}");
+                return;
+            }
+            if let Err(error) = sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
+                .execute(&mut *writer)
+                .await
+            {
+                eprintln!("hotkey-engine: bounded WAL truncate checkpoint failed: {error}");
+            }
+            if let Err(error) = sqlx::query(sqlx::AssertSqlSafe(restored_timeout))
+                .execute(&mut *writer)
+                .await
+            {
+                eprintln!("hotkey-engine: failed to restore writer busy_timeout: {error}");
+            }
+        });
+        if let Err(error) = handle.await {
+            eprintln!("hotkey-engine: WAL truncate checkpoint task failed: {error}");
+        }
     }
 
     /// Closes every connection so the database files can be deleted. Later reads

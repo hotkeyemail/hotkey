@@ -508,3 +508,457 @@ async fn starred_unread_counts_deduplicate_threads_across_all_star_memberships()
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn nested_folders_unread_filter_keeps_the_newest_message_across_descendants() -> TestResult {
+    let test = TestEngine::new();
+    let ids = open_with(
+        &test,
+        ACCOUNT,
+        &[
+            label("Clients", "Label_1"),
+            label("Clients/Acme", "Label_2"),
+            label("Clients/Globex", "Label_3"),
+        ],
+    )
+    .await?;
+    let [_, _, clients, acme, globex] = ids[..] else {
+        return Err("five mailboxes".into());
+    };
+    // Thread A has an older unread message in Acme and a newer read message in Globex.
+    // Thread B is fully read in Acme. Thread C is unread in Clients.
+    test.engine
+        .add_messages(
+            ACCOUNT,
+            &[
+                NewMessage {
+                    provider_thread: Some("thread-a".into()),
+                    unread: true,
+                    ..message(10, &[acme])
+                },
+                NewMessage {
+                    provider_thread: Some("thread-a".into()),
+                    unread: false,
+                    ..message(30, &[globex])
+                },
+                NewMessage {
+                    provider_thread: Some("thread-b".into()),
+                    unread: false,
+                    ..message(25, &[acme])
+                },
+                NewMessage {
+                    provider_thread: Some("thread-c".into()),
+                    unread: true,
+                    ..message(20, &[clients])
+                },
+            ],
+        )
+        .await?;
+
+    let scope = mailbox_scope(ACCOUNT, clients);
+    let first = test
+        .engine
+        .conversation_page(scope, PageRequest::newest(1)?.unread_only(true))
+        .await?;
+    assert_eq!(first.total, 2);
+    assert_eq!(arrivals(&first), [30]);
+
+    let older = first.older.ok_or("older page")?;
+    let second = test
+        .engine
+        .conversation_page(
+            scope,
+            PageRequest::new(PagePosition::OlderThan(older), 1)?.unread_only(true),
+        )
+        .await?;
+    assert_eq!(arrivals(&second), [20]);
+
+    let newer = second.newer.ok_or("newer page")?;
+    let back = test
+        .engine
+        .conversation_page(
+            scope,
+            PageRequest::new(PagePosition::NewerThan(newer), 1)?.unread_only(true),
+        )
+        .await?;
+    assert_eq!(arrivals(&back), [30]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn category_intersection_handles_split_threads_unread_filtering_and_reminders() -> TestResult
+{
+    let test = TestEngine::new();
+    let ids = open_with(
+        &test,
+        ACCOUNT,
+        &[category(Category::Promotions, "CATEGORY_PROMOTIONS")],
+    )
+    .await?;
+    let [inbox, _, promotions] = ids[..] else {
+        return Err("three mailboxes".into());
+    };
+    let stored = test
+        .engine
+        .add_messages(
+            ACCOUNT,
+            &[
+                // Thread split: separate messages in Inbox and Promotions, none in both -> excluded.
+                NewMessage {
+                    provider_thread: Some("split".into()),
+                    unread: true,
+                    ..message(10, &[inbox])
+                },
+                NewMessage {
+                    provider_thread: Some("split".into()),
+                    unread: true,
+                    ..message(60, &[promotions])
+                },
+                // Thread archived-newer: older message in Inbox+Promotions (unread),
+                // newer archived message in Promotions only -> listed at t=15, below t=30.
+                NewMessage {
+                    provider_thread: Some("archived-newer".into()),
+                    unread: true,
+                    ..message(15, &[inbox, promotions])
+                },
+                NewMessage {
+                    provider_thread: Some("archived-newer".into()),
+                    unread: false,
+                    ..message(50, &[promotions])
+                },
+                // Thread read-in-both: read message in Inbox+Promotions, unread messages
+                // outside the intersection -> listed in all, excluded from unread_only.
+                NewMessage {
+                    provider_thread: Some("read-in-both".into()),
+                    unread: false,
+                    ..message(25, &[inbox, promotions])
+                },
+                NewMessage {
+                    provider_thread: Some("read-in-both".into()),
+                    unread: true,
+                    ..message(26, &[promotions])
+                },
+                NewMessage {
+                    provider_thread: Some("read-in-both".into()),
+                    unread: true,
+                    ..message(27, &[inbox])
+                },
+                // Ordinary matching conversation at t=30.
+                NewMessage {
+                    provider_thread: Some("ordinary".into()),
+                    unread: true,
+                    ..message(30, &[inbox, promotions])
+                },
+                // Reminded conversation in Inbox+Promotions -> hidden from category.
+                NewMessage {
+                    provider_thread: Some("reminded".into()),
+                    unread: true,
+                    ..message(40, &[inbox, promotions])
+                },
+            ],
+        )
+        .await?;
+    let reminded_thread = test.engine.message(ACCOUNT, stored[8]).await?.thread_id;
+    test.engine
+        .set_reminder(ACCOUNT, reminded_thread, 9_000, 1_000)
+        .await?;
+
+    let scope = mailbox_scope(ACCOUNT, promotions);
+    let all = test
+        .engine
+        .conversation_page(scope, PageRequest::newest(10)?)
+        .await?;
+    assert_eq!(all.total, 3);
+    assert_eq!(arrivals(&all), [30, 25, 15]);
+
+    // Walk forward and backward one row at a time across the split-thread order.
+    let first = test
+        .engine
+        .conversation_page(scope, PageRequest::newest(1)?)
+        .await?;
+    assert_eq!(arrivals(&first), [30]);
+    let second = test
+        .engine
+        .conversation_page(
+            scope,
+            PageRequest::new(PagePosition::OlderThan(first.older.ok_or("older")?), 1)?,
+        )
+        .await?;
+    assert_eq!(arrivals(&second), [25]);
+    let third = test
+        .engine
+        .conversation_page(
+            scope,
+            PageRequest::new(PagePosition::OlderThan(second.older.ok_or("older")?), 1)?,
+        )
+        .await?;
+    assert_eq!(arrivals(&third), [15]);
+    let back = test
+        .engine
+        .conversation_page(
+            scope,
+            PageRequest::new(PagePosition::NewerThan(third.newer.ok_or("newer")?), 1)?,
+        )
+        .await?;
+    assert_eq!(arrivals(&back), [25]);
+
+    let unread = test
+        .engine
+        .conversation_page(scope, PageRequest::newest(10)?.unread_only(true))
+        .await?;
+    assert_eq!(unread.total, 2);
+    assert_eq!(arrivals(&unread), [30, 15]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn empty_and_all_read_mailboxes_return_empty_conversation_pages() -> TestResult {
+    let test = TestEngine::new();
+    let ids = open_with(&test, ACCOUNT, &[label("Empty", "Label_1")]).await?;
+    let [inbox, _, empty] = ids[..] else {
+        return Err("three mailboxes".into());
+    };
+    test.engine
+        .add_messages(
+            ACCOUNT,
+            &[NewMessage {
+                unread: false,
+                ..message(10, &[inbox])
+            }],
+        )
+        .await?;
+
+    let empty_page = list(&test.engine, mailbox_scope(ACCOUNT, empty)).await?;
+    assert!(empty_page.conversations.is_empty());
+    assert_eq!(empty_page.total, 0);
+
+    let unread_inbox = test
+        .engine
+        .conversation_page(
+            mailbox_scope(ACCOUNT, inbox),
+            PageRequest::newest(10)?.unread_only(true),
+        )
+        .await?;
+    assert!(unread_inbox.conversations.is_empty());
+    assert_eq!(unread_inbox.total, 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn category_unread_paging_handles_split_and_mixed_read_threads_across_cursors() -> TestResult
+{
+    let test = TestEngine::new();
+    let ids = open_with(
+        &test,
+        ACCOUNT,
+        &[NewMailbox {
+            name: "Promotions".into(),
+            kind: MailboxKind::Category(hotkey_engine::Category::Promotions),
+            provider_ref: Some("CATEGORY_PROMOTIONS".into()),
+            ..NewMailbox::default()
+        }],
+    )
+    .await?;
+    let [inbox, _, promotions] = ids[..] else {
+        return Err("three mailboxes".into());
+    };
+
+    // Thread 1 (split, unread in intersection): newest in Promotions only (t=90, unread),
+    // older in Inbox+Promotions (t=40, unread). True intersection arrival is 40.
+    // Thread 2 (single, unread): Inbox+Promotions (t=70, unread) -> fast path.
+    // Thread 3 (mixed read/unread, unread in intersection): newest in Inbox+Promotions (t=60, read),
+    // older in Inbox+Promotions (t=20, unread). Both unread_count=1 < message_count=2.
+    // Thread 4 (mixed read/unread, NO unread in intersection): newest in Inbox+Promotions (t=80, read),
+    // older in Promotions only (t=15, unread), older in Inbox only (t=10, unread).
+    // Thread 5 (single, unread): Inbox+Promotions (t=30, unread) -> fast path.
+    test.engine
+        .add_messages(
+            ACCOUNT,
+            &[
+                NewMessage {
+                    provider_thread: Some("t1".into()),
+                    unread: true,
+                    ..message(90, &[promotions])
+                },
+                NewMessage {
+                    provider_thread: Some("t1".into()),
+                    unread: true,
+                    ..message(40, &[inbox, promotions])
+                },
+                NewMessage {
+                    provider_thread: Some("t2".into()),
+                    unread: true,
+                    ..message(70, &[inbox, promotions])
+                },
+                NewMessage {
+                    provider_thread: Some("t3".into()),
+                    unread: false,
+                    ..message(60, &[inbox, promotions])
+                },
+                NewMessage {
+                    provider_thread: Some("t3".into()),
+                    unread: true,
+                    ..message(20, &[inbox, promotions])
+                },
+                NewMessage {
+                    provider_thread: Some("t4".into()),
+                    unread: false,
+                    ..message(80, &[inbox, promotions])
+                },
+                NewMessage {
+                    provider_thread: Some("t4".into()),
+                    unread: true,
+                    ..message(15, &[promotions])
+                },
+                NewMessage {
+                    provider_thread: Some("t4".into()),
+                    unread: true,
+                    ..message(10, &[inbox])
+                },
+                NewMessage {
+                    provider_thread: Some("t5".into()),
+                    unread: true,
+                    ..message(30, &[inbox, promotions])
+                },
+            ],
+        )
+        .await?;
+
+    let scope = mailbox_scope(ACCOUNT, promotions);
+    // Expected unread order: t2 (70), t3 (60), t1 (40), t5 (30). t4 must be excluded.
+    let p1 = test
+        .engine
+        .conversation_page(scope, PageRequest::newest(2)?.unread_only(true))
+        .await?;
+    assert_eq!(p1.total, 4);
+    assert_eq!(arrivals(&p1), [70, 60]);
+
+    // Page 2 cursor is 60: t1 has cat_latest=90 >= 60 (above cursor!) but intersection=40 < 60.
+    let p2 = test
+        .engine
+        .conversation_page(
+            scope,
+            PageRequest::new(PagePosition::OlderThan(p1.older.ok_or("older")?), 2)?
+                .unread_only(true),
+        )
+        .await?;
+    assert_eq!(p2.total, 4);
+    assert_eq!(arrivals(&p2), [40, 30]);
+    assert!(p2.older.is_none());
+
+    // NewerThan from 40 should return [60, 70] (reversed back to [70, 60] in UI order).
+    let back = test
+        .engine
+        .conversation_page(
+            scope,
+            PageRequest::new(PagePosition::NewerThan(p2.newer.ok_or("newer")?), 2)?
+                .unread_only(true),
+        )
+        .await?;
+    assert_eq!(arrivals(&back), [70, 60]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn category_unread_mixed_read_threads_update_across_toggles() -> TestResult {
+    let test = TestEngine::new();
+    let mailboxes = open_with(
+        &test,
+        ACCOUNT,
+        &[NewMailbox {
+            name: "Promotions".into(),
+            kind: MailboxKind::Category(hotkey_engine::Category::Promotions),
+            provider_ref: Some("CATEGORY_PROMOTIONS".into()),
+            ..NewMailbox::default()
+        }],
+    )
+    .await?;
+    let [inbox, _, promotions] = mailboxes[..] else {
+        return Err("three mailboxes".into());
+    };
+
+    let ids = test
+        .engine
+        .add_messages(
+            ACCOUNT,
+            &[
+                NewMessage {
+                    provider_thread: Some("mixed".into()),
+                    unread: false,
+                    ..message(100, &[inbox, promotions])
+                },
+                NewMessage {
+                    provider_thread: Some("mixed".into()),
+                    unread: true,
+                    ..message(50, &[inbox, promotions])
+                },
+                NewMessage {
+                    provider_thread: Some("split-disjoint".into()),
+                    unread: false,
+                    ..message(90, &[inbox, promotions])
+                },
+                NewMessage {
+                    provider_thread: Some("split-disjoint".into()),
+                    unread: true,
+                    ..message(40, &[promotions])
+                },
+                NewMessage {
+                    provider_thread: Some("split-disjoint".into()),
+                    unread: true,
+                    ..message(30, &[inbox])
+                },
+            ],
+        )
+        .await?;
+
+    let scope = mailbox_scope(ACCOUNT, promotions);
+    let page = test
+        .engine
+        .conversation_page(scope, PageRequest::newest(10)?.unread_only(true))
+        .await?;
+    assert_eq!(page.total, 1);
+    assert_eq!(arrivals(&page), [100]);
+
+    let marked_read = test
+        .engine
+        .execute(hotkey_engine::Command {
+            target: MessageTarget {
+                account_id: ACCOUNT,
+                message_id: ids[1],
+            },
+            change: Change::SetUnread(false),
+        })
+        .await?;
+    assert!(matches!(
+        marked_read,
+        hotkey_engine::Outcome::Recorded { .. }
+    ));
+    let after_read = test
+        .engine
+        .conversation_page(scope, PageRequest::newest(10)?.unread_only(true))
+        .await?;
+    assert_eq!(after_read.total, 0);
+    assert!(after_read.conversations.is_empty());
+
+    let marked_unread = test
+        .engine
+        .execute(hotkey_engine::Command {
+            target: MessageTarget {
+                account_id: ACCOUNT,
+                message_id: ids[0],
+            },
+            change: Change::SetUnread(true),
+        })
+        .await?;
+    assert!(matches!(
+        marked_unread,
+        hotkey_engine::Outcome::Recorded { .. }
+    ));
+    let after_unread = test
+        .engine
+        .conversation_page(scope, PageRequest::newest(10)?.unread_only(true))
+        .await?;
+    assert_eq!(after_unread.total, 1);
+    assert_eq!(arrivals(&after_unread), [100]);
+    Ok(())
+}

@@ -38,6 +38,7 @@ pub(super) async fn synchronize(
     let lanes = Lanes::new(provider);
     foreground(store, &lanes, settings, &mut false).await?;
     incremental(store, &lanes, settings, report).await?;
+    let mut checkpointed = false;
     for scope in lanes.incremental.scopes().await? {
         let backfill = Backfill {
             store,
@@ -50,10 +51,15 @@ pub(super) async fn synchronize(
             if backfill.step().await? == Step::Idle {
                 break;
             }
+            // Fold unpinned WAL frames incrementally between backfill pages.
+            store.checkpoint().await;
+            checkpointed = true;
         }
     }
-    // Between passes nothing is mid-write, which is when the log can be reset.
-    store.checkpoint().await;
+    if !checkpointed {
+        // Between passes nothing is mid-write, which is when the log can be folded or reset.
+        store.checkpoint().await;
+    }
     Ok(())
 }
 

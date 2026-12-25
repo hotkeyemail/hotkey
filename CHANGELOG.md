@@ -6,6 +6,10 @@ Pending PR notes live in `.changes/` until the approved version bump. Declare br
 `bun run release:bump -- --breaking`; Conventional Commit subjects alone are not
 authoritative.
 
+## 0.29.1
+
+- Large accounts stay fast while syncing: conversation lists, unread counts, and search remain responsive up to 100,000 messages.
+
 ## 0.29.0
 
 - The Inbox keeps your place more reliably: new mail and reminders no longer move you off the open conversation, a conversation you choose while an Undo runs stays open, and a notification for another account opens the right conversation.

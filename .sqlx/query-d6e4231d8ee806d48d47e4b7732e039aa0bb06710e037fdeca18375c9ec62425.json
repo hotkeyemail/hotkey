@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT mc_c.thread_id AS \"thread_id!\"\n           FROM mailbox_conversations AS mc_c\n           INDEXED BY mailbox_conversations_by_arrival\n           JOIN mailbox_conversations AS mc_i\n             ON mc_i.mailbox_id = ?2 AND mc_i.thread_id = mc_c.thread_id\n           WHERE mc_c.mailbox_id = ?1\n             AND (mc_c.latest_received_at, mc_c.latest_message_id) >= (?3, ?4)\n             AND mc_c.latest_message_id != mc_i.latest_message_id\n             AND (?5 = 0 OR (mc_c.unread_count > 0 AND mc_i.unread_count > 0))\n             AND NOT EXISTS (SELECT 1 FROM reminders\n                             WHERE reminders.thread_id = mc_c.thread_id)",
+  "describe": {
+    "columns": [
+      {
+        "name": "thread_id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "mailbox_conversations",
+            "name": "thread_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "d6e4231d8ee806d48d47e4b7732e039aa0bb06710e037fdeca18375c9ec62425"
+}

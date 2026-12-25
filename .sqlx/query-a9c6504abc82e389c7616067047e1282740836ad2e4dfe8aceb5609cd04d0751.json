@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT m.thread_id, m.message_id AS \"message_id!\"\n               FROM json_each(?1) AS t\n               JOIN messages AS m INDEXED BY messages_by_thread ON m.thread_id = t.value\n               WHERE (m.received_at, m.message_id) >= (?2, ?3)\n                 AND (?4 = 0 OR m.unread)\n                 AND (?5 IS NULL OR m.received_at >= ?5)\n                 AND (?6 IS NULL OR m.received_at < ?6)\n                 AND EXISTS (SELECT 1 FROM message_mailboxes AS member\n                             WHERE member.message_id = m.message_id)\n                 AND NOT EXISTS (SELECT 1 FROM message_mailboxes AS trashed\n                                 WHERE trashed.message_id = m.message_id\n                                   AND trashed.mailbox_id = ?7)\n                 AND (?8 IS NULL OR EXISTS (\n                     SELECT 1 FROM message_mailboxes AS filtered\n                     WHERE filtered.message_id = m.message_id\n                       AND filtered.mailbox_id = ?8\n                 ))\n                 AND (?9 = 0 OR EXISTS (\n                     SELECT 1 FROM message_attachments AS attachment\n                     WHERE attachment.message_id = m.message_id\n                       AND attachment.inline = 0\n                 ))",
+  "describe": {
+    "columns": [
+      {
+        "name": "thread_id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "thread_id"
+          }
+        }
+      },
+      {
+        "name": "message_id!",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "message_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 9
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "a9c6504abc82e389c7616067047e1282740836ad2e4dfe8aceb5609cd04d0751"
+}

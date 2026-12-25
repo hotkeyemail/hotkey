@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT EXISTS (\n               SELECT 1 FROM messages AS u INDEXED BY messages_by_thread\n               JOIN message_mailboxes AS mm_c\n                 ON mm_c.message_id = u.message_id AND mm_c.mailbox_id = ?2\n               JOIN message_mailboxes AS mm_i\n                 ON mm_i.message_id = u.message_id AND mm_i.mailbox_id = ?3\n               WHERE u.thread_id = ?1 AND u.unread\n           ) AS \"found!: i64\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "found!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "029bb0841de6caaa56f96bb3b0cdd92a9162b96737023588d7514f5527f83629"
+}
