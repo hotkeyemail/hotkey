@@ -2,8 +2,9 @@ mod common;
 
 use common::{FULL_ACCESS, TestEngine, TestResult, label_mailboxes, profile, synthetic_message};
 use hotkey_engine::{
-    AccountId, Change, Command, ConversationScope, Engine, Error, Folder, MailboxId, MessageTarget,
-    NewMessage, PageRequest, ReminderChange, ThreadId,
+    AccountId, Category, Change, Command, ConversationScope, Engine, Error, Folder, MailboxId,
+    MailboxKind, MessageTarget, NewMailbox, NewMessage, PageRequest, ReminderChange, Role,
+    StarColor, ThreadId,
 };
 
 const ACCOUNT: AccountId = AccountId(1);
@@ -71,6 +72,176 @@ async fn inbox_subjects(engine: &Engine) -> Result<Vec<String>, Error> {
         .iter()
         .map(|conversation| conversation.latest.subject.clone())
         .collect())
+}
+
+/// The badge of `mailbox`: how many of its conversations have unread mail.
+async fn badge(engine: &Engine, mailbox: MailboxId) -> Result<u32, Error> {
+    Ok(engine
+        .unread_counts(ACCOUNT)
+        .await?
+        .into_iter()
+        .find(|count| count.mailbox == mailbox)
+        .map_or(0, |count| count.conversations))
+}
+
+async fn unread_total(engine: &Engine, scope: ConversationScope<'_>) -> Result<u32, Error> {
+    let newest = PageRequest::newest(10)?.unread_only(true);
+    Ok(engine.conversation_page(scope, newest).await?.total)
+}
+
+/// Checks the one-account badge, the All Accounts badge and the unread list of the Inbox.
+async fn assert_inbox_unread(engine: &Engine, inbox: MailboxId, expected: u32) -> TestResult {
+    let own_list = ConversationScope::Mailbox {
+        account: ACCOUNT,
+        mailbox: None,
+    };
+    assert_eq!(badge(engine, inbox).await?, expected, "one-account badge");
+    assert_eq!(
+        unread_total(engine, ConversationScope::UnifiedInbox).await?,
+        expected,
+        "All Accounts badge"
+    );
+    assert_eq!(unread_total(engine, own_list).await?, expected, "list");
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_inbox_badge_and_list_change_together_as_a_reminder_comes_and_goes() -> TestResult {
+    let Fixture {
+        test,
+        inbox,
+        threads,
+    } = fixture().await?;
+    let engine = &test.engine;
+    assert_inbox_unread(engine, inbox, 3).await?;
+
+    let change = engine.set_reminder(ACCOUNT, threads[1], 5_000, NOW).await?;
+    assert_inbox_unread(engine, inbox, 2).await?;
+
+    engine
+        .restore_reminder(ACCOUNT, threads[1], change, NOW)
+        .await?;
+    assert_inbox_unread(engine, inbox, 3).await?;
+    engine.set_reminder(ACCOUNT, threads[1], 5_000, NOW).await?;
+
+    // A due reminder is announced, and the conversation stays aside until it is opened.
+    assert_eq!(engine.claim_due_reminder_alerts(ACCOUNT, 6_000).await?, 1);
+    assert_inbox_unread(engine, inbox, 2).await?;
+    engine.clear_reminder(ACCOUNT, threads[1]).await?;
+    assert_inbox_unread(engine, inbox, 3).await?;
+
+    // A reply ends the reminder.
+    engine.set_reminder(ACCOUNT, threads[1], 5_000, NOW).await?;
+    engine
+        .add_messages(ACCOUNT, &[message(NOW + 1, "second", inbox)])
+        .await?;
+    assert_inbox_unread(engine, inbox, 3).await?;
+
+    // A reminded conversation without unread mail was never in the badge.
+    let _ = engine
+        .execute_thread(ACCOUNT, threads[0], Change::SetUnread(false))
+        .await?;
+    engine.set_reminder(ACCOUNT, threads[0], 5_000, NOW).await?;
+    assert_inbox_unread(engine, inbox, 2).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn every_badge_equals_its_unread_list_with_and_without_reminders() -> TestResult {
+    let test = TestEngine::new();
+    let engine = &test.engine;
+    engine
+        .open_account(ACCOUNT, profile("Test", FULL_ACCESS))
+        .await?;
+    let extra = |name: &str, role, kind| NewMailbox {
+        name: name.into(),
+        role,
+        kind,
+        provider_ref: Some(name.into()),
+        ..NewMailbox::default()
+    };
+    let mut mailboxes = label_mailboxes();
+    mailboxes.extend([
+        extra("Starred", Some(Role::Starred), MailboxKind::Label),
+        extra("Red", None, MailboxKind::Star(StarColor::Red)),
+        extra(
+            "Promotions",
+            None,
+            MailboxKind::Category(Category::Promotions),
+        ),
+        extra("Social", None, MailboxKind::Category(Category::Social)),
+        extra("Projects", None, MailboxKind::Label),
+    ]);
+    let ids = engine.add_mailboxes(ACCOUNT, &mailboxes).await?;
+    let [inbox, trash, starred, red, promotions, social, projects] = ids[..] else {
+        return Err("seven mailboxes".into());
+    };
+    let unread = |received_at, thread: &str, mailboxes: &[MailboxId]| NewMessage {
+        mailboxes: mailboxes.to_vec(),
+        ..message(received_at, thread, inbox)
+    };
+    let stored = engine
+        .add_messages(
+            ACCOUNT,
+            &[
+                unread(10, "everywhere", &[inbox, starred, promotions, projects]),
+                unread(20, "red", &[inbox, red, promotions]),
+                unread(30, "both-stars", &[inbox, starred, red]),
+                unread(40, "plain", &[inbox]),
+                // Archived mail keeps its category at the provider, but no category lists it.
+                unread(50, "archived", &[promotions, social, projects]),
+                // The Inbox message and the category message are different ones.
+                unread(60, "split", &[inbox]),
+                unread(61, "split", &[promotions]),
+                unread(70, "trashed", &[trash]),
+            ],
+        )
+        .await?;
+
+    let list = |mailbox| ConversationScope::Mailbox {
+        account: ACCOUNT,
+        mailbox: Some(mailbox),
+    };
+    let expectations = [
+        // (Inbox, Starred, Promotions, Projects) before any reminder, then with one on each
+        // of the first two conversations.
+        (None, (5, 3, 2, 2)),
+        (Some(stored[0]), (4, 3, 1, 2)),
+        (Some(stored[1]), (3, 3, 0, 2)),
+    ];
+    for (reminded, (in_inbox, in_starred, in_promotions, in_projects)) in expectations {
+        if let Some(message) = reminded {
+            let thread = engine.message(ACCOUNT, message).await?.thread_id;
+            engine.set_reminder(ACCOUNT, thread, 5_000, NOW).await?;
+        }
+        for (mailbox, expected) in [
+            (inbox, in_inbox),
+            (trash, 1),
+            (starred, in_starred),
+            (red, 2),
+            (promotions, in_promotions),
+            (social, 0),
+            (projects, in_projects),
+        ] {
+            assert_eq!(
+                (
+                    badge(engine, mailbox).await?,
+                    unread_total(engine, list(mailbox)).await?
+                ),
+                (expected, expected),
+                "badge and list of {mailbox:?} with a reminder on {reminded:?}"
+            );
+        }
+        // A mailbox whose list is empty has no count at all.
+        assert!(
+            engine
+                .unread_counts(ACCOUNT)
+                .await?
+                .iter()
+                .all(|count| count.conversations > 0)
+        );
+    }
+    Ok(())
 }
 
 #[tokio::test]
