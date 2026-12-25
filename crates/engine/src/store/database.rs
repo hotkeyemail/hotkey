@@ -18,12 +18,21 @@ use sqlx::{
 use tokio::sync::Mutex;
 
 const READER_LIMIT: u32 = 2;
-/// Per-reader SQLite page cache budget in KiB (negative values denote KiB in
-/// `PRAGMA cache_size`). 16 MiB per reader (32 MiB ceiling across the two
-/// readers) keeps hot index pages resident for large mailboxes while keeping
-/// multi-account RSS bounded.
-const READER_CACHE_SIZE_KIB: i32 = -16_384;
+/// Per-reader SQLite page cache budget in KiB for account mail databases
+/// (negative values denote KiB in `PRAGMA cache_size`). 16 MiB per reader
+/// (32 MiB ceiling across the two readers) keeps hot index pages resident for
+/// large mailboxes while keeping multi-account RSS bounded.
+const ACCOUNT_READER_CACHE_SIZE_KIB: i32 = -16_384;
 pub(super) const BUSY_TIMEOUT: Duration = Duration::from_secs(2);
+
+#[derive(Clone, Copy)]
+enum ReaderMemory {
+    /// Keep SQLite's default reader memory settings (e.g., small shared `app.sqlite`).
+    Default,
+    /// Configure an explicit page cache and in-memory temp store for large
+    /// per-account mail databases.
+    Account,
+}
 
 /// An open database: the single writer and the read-only pool.
 pub struct Database {
@@ -201,9 +210,8 @@ impl Error for NonUtf8Path {}
 ///
 /// Writes use WAL with `synchronous=FULL`, `fullfsync`, and `foreign_keys=ON`:
 /// a write is only acknowledged once SQLite reports it durable. These settings
-/// are not relaxed for speed. Reader connections add a bounded page cache and
-/// in-memory temporary storage without altering durability settings. Use an
-/// application-owned directory, never a user-supplied path.
+/// are not relaxed for speed. Use an application-owned directory, never a
+/// user-supplied path.
 ///
 /// # Errors
 /// Returns `OpenError` if the directory or database cannot be prepared or a
@@ -212,6 +220,26 @@ pub async fn open(
     directory: &Path,
     file_name: &str,
     migrator: &Migrator,
+) -> Result<Database, OpenError> {
+    open_with_memory(directory, file_name, migrator, ReaderMemory::Default).await
+}
+
+/// Opens an account mail database with the shared durability settings plus
+/// read-path memory pragmas (`cache_size` and `temp_store = MEMORY`) on its
+/// reader pool.
+pub(crate) async fn open_account(
+    directory: &Path,
+    file_name: &str,
+    migrator: &Migrator,
+) -> Result<Database, OpenError> {
+    open_with_memory(directory, file_name, migrator, ReaderMemory::Account).await
+}
+
+async fn open_with_memory(
+    directory: &Path,
+    file_name: &str,
+    migrator: &Migrator,
+    reader_memory: ReaderMemory,
 ) -> Result<Database, OpenError> {
     let directory = directory.to_path_buf();
     let database_path = directory.join(file_name);
@@ -236,15 +264,16 @@ pub async fn open(
     run_migrations(migrator, &mut writer)
         .await
         .map_err(migration_error)?;
-    // Keep reader temp B-trees (sorts, window functions, distinct counts) in
-    // memory, and leave `mmap_size` disabled (0) so read I/O errors or file
-    // truncation return SQLite errors instead of raising SIGBUS or holding OS
-    // file mappings open across account removal.
-    let reader_options = options
-        .create_if_missing(false)
-        .read_only(true)
-        .pragma("cache_size", READER_CACHE_SIZE_KIB.to_string())
-        .pragma("temp_store", "MEMORY");
+    // Leave `mmap_size` disabled (0) so read I/O errors or file truncation
+    // return SQLite errors instead of raising SIGBUS or holding OS file
+    // mappings open across account removal.
+    let base_reader = options.create_if_missing(false).read_only(true);
+    let reader_options = match reader_memory {
+        ReaderMemory::Default => base_reader,
+        ReaderMemory::Account => base_reader
+            .pragma("cache_size", ACCOUNT_READER_CACHE_SIZE_KIB.to_string())
+            .pragma("temp_store", "MEMORY"),
+    };
     let readers = SqlitePoolOptions::new()
         .max_connections(READER_LIMIT)
         .connect_with(reader_options)
@@ -473,10 +502,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn readers_configure_memory_pragmas_and_stay_read_only() -> TestResult {
+    async fn account_readers_configure_memory_pragmas_and_stay_read_only() -> TestResult {
         let directory = DisposableDirectory::new("reader-pragmas")?;
         let v1 = migrator(&directory, "v1", &[(1, CREATE_NOTES)]).await?;
-        let database = open(&directory.0, DATABASE, &v1).await?;
+        let database = open_account(&directory.0, DATABASE, &v1).await?;
 
         // Acquire every connection the pool allows so we verify pool-wide setup.
         let mut connections = Vec::new();
@@ -507,7 +536,7 @@ mod tests {
                 .fetch_one(&mut **connection)
                 .await?;
 
-            assert_eq!(cache_size, i64::from(READER_CACHE_SIZE_KIB));
+            assert_eq!(cache_size, i64::from(ACCOUNT_READER_CACHE_SIZE_KIB));
             assert_eq!(temp_store, 2, "temp_store must be MEMORY");
             assert_eq!(mmap_size.unwrap_or(0), 0, "mmap_size must remain disabled");
             assert_eq!(journal_mode.to_ascii_lowercase(), "wal");
@@ -523,6 +552,31 @@ mod tests {
                 "reader connections must reject writes"
             );
         }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn shared_open_keeps_default_reader_memory_policy() -> TestResult {
+        let directory = DisposableDirectory::new("shared-reader-pragmas")?;
+        let v1 = migrator(&directory, "v1", &[(1, CREATE_NOTES)]).await?;
+        let database = open(&directory.0, DATABASE, &v1).await?;
+
+        let cache_size: i64 = sqlx::query_scalar("PRAGMA cache_size")
+            .fetch_one(&database.readers)
+            .await?;
+        let temp_store: i64 = sqlx::query_scalar("PRAGMA temp_store")
+            .fetch_one(&database.readers)
+            .await?;
+
+        assert_ne!(
+            cache_size,
+            i64::from(ACCOUNT_READER_CACHE_SIZE_KIB),
+            "shared databases must not inherit the per-account 16 MiB reader cache"
+        );
+        assert_eq!(
+            temp_store, 0,
+            "shared databases keep SQLite's default temp_store"
+        );
         Ok(())
     }
 }

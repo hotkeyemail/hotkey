@@ -743,3 +743,118 @@ async fn empty_and_all_read_mailboxes_return_empty_conversation_pages() -> TestR
     assert_eq!(unread_inbox.total, 0);
     Ok(())
 }
+
+#[tokio::test]
+async fn category_unread_paging_handles_split_and_mixed_read_threads_across_cursors() -> TestResult
+{
+    let test = TestEngine::new();
+    let ids = open_with(
+        &test,
+        ACCOUNT,
+        &[NewMailbox {
+            name: "Promotions".into(),
+            kind: MailboxKind::Category(hotkey_engine::Category::Promotions),
+            provider_ref: Some("CATEGORY_PROMOTIONS".into()),
+            ..NewMailbox::default()
+        }],
+    )
+    .await?;
+    let [inbox, _, promotions] = ids[..] else {
+        return Err("three mailboxes".into());
+    };
+
+    // Thread 1 (split, unread in intersection): newest in Promotions only (t=90, unread),
+    // older in Inbox+Promotions (t=40, unread). True intersection arrival is 40.
+    // Thread 2 (single, unread): Inbox+Promotions (t=70, unread) -> fast path.
+    // Thread 3 (mixed read/unread, unread in intersection): newest in Inbox+Promotions (t=60, read),
+    // older in Inbox+Promotions (t=20, unread). Both unread_count=1 < message_count=2.
+    // Thread 4 (mixed read/unread, NO unread in intersection): newest in Inbox+Promotions (t=80, read),
+    // older in Promotions only (t=15, unread), older in Inbox only (t=10, unread).
+    // Thread 5 (single, unread): Inbox+Promotions (t=30, unread) -> fast path.
+    test.engine
+        .add_messages(
+            ACCOUNT,
+            &[
+                NewMessage {
+                    provider_thread: Some("t1".into()),
+                    unread: true,
+                    ..message(90, &[promotions])
+                },
+                NewMessage {
+                    provider_thread: Some("t1".into()),
+                    unread: true,
+                    ..message(40, &[inbox, promotions])
+                },
+                NewMessage {
+                    provider_thread: Some("t2".into()),
+                    unread: true,
+                    ..message(70, &[inbox, promotions])
+                },
+                NewMessage {
+                    provider_thread: Some("t3".into()),
+                    unread: false,
+                    ..message(60, &[inbox, promotions])
+                },
+                NewMessage {
+                    provider_thread: Some("t3".into()),
+                    unread: true,
+                    ..message(20, &[inbox, promotions])
+                },
+                NewMessage {
+                    provider_thread: Some("t4".into()),
+                    unread: false,
+                    ..message(80, &[inbox, promotions])
+                },
+                NewMessage {
+                    provider_thread: Some("t4".into()),
+                    unread: true,
+                    ..message(15, &[promotions])
+                },
+                NewMessage {
+                    provider_thread: Some("t4".into()),
+                    unread: true,
+                    ..message(10, &[inbox])
+                },
+                NewMessage {
+                    provider_thread: Some("t5".into()),
+                    unread: true,
+                    ..message(30, &[inbox, promotions])
+                },
+            ],
+        )
+        .await?;
+
+    let scope = mailbox_scope(ACCOUNT, promotions);
+    // Expected unread order: t2 (70), t3 (60), t1 (40), t5 (30). t4 must be excluded.
+    let p1 = test
+        .engine
+        .conversation_page(scope, PageRequest::newest(2)?.unread_only(true))
+        .await?;
+    assert_eq!(p1.total, 4);
+    assert_eq!(arrivals(&p1), [70, 60]);
+
+    // Page 2 cursor is 60: t1 has cat_latest=90 >= 60 (above cursor!) but intersection=40 < 60.
+    let p2 = test
+        .engine
+        .conversation_page(
+            scope,
+            PageRequest::new(PagePosition::OlderThan(p1.older.ok_or("older")?), 2)?
+                .unread_only(true),
+        )
+        .await?;
+    assert_eq!(p2.total, 4);
+    assert_eq!(arrivals(&p2), [40, 30]);
+    assert!(p2.older.is_none());
+
+    // NewerThan from 40 should return [60, 70] (reversed back to [70, 60] in UI order).
+    let back = test
+        .engine
+        .conversation_page(
+            scope,
+            PageRequest::new(PagePosition::NewerThan(p2.newer.ok_or("newer")?), 2)?
+                .unread_only(true),
+        )
+        .await?;
+    assert_eq!(arrivals(&back), [70, 60]);
+    Ok(())
+}

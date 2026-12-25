@@ -2162,8 +2162,12 @@ async fn migration_0032_adds_search_covering_indexes_and_preserves_fts_integrity
     Ok(())
 }
 
-fn file_size_or_zero(path: &Path) -> u64 {
-    std::fs::metadata(path).map_or(0, |metadata| metadata.len())
+fn file_size_or_zero(path: &Path) -> std::io::Result<u64> {
+    match std::fs::metadata(path) {
+        Ok(metadata) => Ok(metadata.len()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(0),
+        Err(error) => Err(error),
+    }
 }
 
 async fn assert_durability_and_timeout_pragmas(store: &AccountStore) -> TestResult {
@@ -2255,9 +2259,9 @@ async fn checkpoint_folds_unpinned_frames_passively_without_blocking_below_thres
 
     // Batch 1 (~512 KiB = ~130 WAL frames): well below autocheckpoint and compact thresholds.
     store.add_messages(&bulky_messages(1, 8, inbox)).await?;
-    let db_size_before = file_size_or_zero(&db_path);
+    let db_size_before = file_size_or_zero(&db_path)?;
     assert!(
-        file_size_or_zero(&wal_path) > 0,
+        file_size_or_zero(&wal_path)? > 0,
         "writes should be sitting in the WAL before checkpoint"
     );
 
@@ -2279,7 +2283,7 @@ async fn checkpoint_folds_unpinned_frames_passively_without_blocking_below_thres
     store.checkpoint().await;
     let first_elapsed = started.elapsed();
 
-    let db_size_after = file_size_or_zero(&db_path);
+    let db_size_after = file_size_or_zero(&db_path)?;
     assert!(
         db_size_after > db_size_before,
         "passive checkpoint must fold unpinned frames into the main database ({db_size_before} -> {db_size_after})"
@@ -2301,7 +2305,7 @@ async fn checkpoint_folds_unpinned_frames_passively_without_blocking_below_thres
         "below-threshold checkpoints must stay non-blocking (5 calls took {repeated_elapsed:?})"
     );
     assert!(
-        file_size_or_zero(&wal_path) > 0,
+        file_size_or_zero(&wal_path)? > 0,
         "WAL stays non-empty while a reader pins newer frames below threshold"
     );
 
@@ -2333,7 +2337,7 @@ async fn checkpoint_escalates_to_bounded_truncate_above_threshold_and_restores_t
 
     // 290 * 64 KiB ~= 18.1 MiB -> > 4,600 WAL frames (above 4,096-frame threshold).
     store.add_messages(&bulky_messages(10, 290, inbox)).await?;
-    let wal_before = file_size_or_zero(&wal_path);
+    let wal_before = file_size_or_zero(&wal_path)?;
     assert!(
         wal_before >= 16 * 1024 * 1024,
         "expected WAL >= 16 MiB to cross starvation threshold, got {wal_before} bytes"
@@ -2359,7 +2363,7 @@ async fn checkpoint_escalates_to_bounded_truncate_above_threshold_and_restores_t
     drop(reader);
     store.checkpoint().await;
     assert_eq!(
-        file_size_or_zero(&wal_path),
+        file_size_or_zero(&wal_path)?,
         0,
         "above-threshold checkpoint must truncate WAL to 0 bytes once readers release"
     );
@@ -2388,7 +2392,7 @@ async fn checkpoint_compacts_uncontended_wal_above_compact_threshold() -> TestRe
 
     // 160 * 64 KiB ~= 10 MiB -> ~2,600 WAL frames (between 2,048 and 4,096).
     store.add_messages(&bulky_messages(10, 160, inbox)).await?;
-    let wal_before = file_size_or_zero(&wal_path);
+    let wal_before = file_size_or_zero(&wal_path)?;
     assert!(
         (9 * 1024 * 1024..15 * 1024 * 1024).contains(&wal_before),
         "expected WAL between 9 MiB and 15 MiB, got {wal_before} bytes"
@@ -2412,10 +2416,43 @@ async fn checkpoint_compacts_uncontended_wal_above_compact_threshold() -> TestRe
     drop(reader);
     store.checkpoint().await;
     assert_eq!(
-        file_size_or_zero(&wal_path),
+        file_size_or_zero(&wal_path)?,
         0,
         "uncontended WAL above compact threshold should truncate to 0 bytes"
     );
+    assert_durability_and_timeout_pragmas(&store).await
+}
+
+#[tokio::test]
+async fn cancelling_checkpoint_mid_truncate_still_restores_writer_busy_timeout() -> TestResult {
+    use std::time::Duration;
+
+    let directory = DisposableDirectory::new("wal-cancel-restore")?;
+    let (store, [inbox, ..]) = labelled_store(&directory.0).await?;
+
+    store.add_messages(&[message(1, &[inbox])]).await?;
+    let mut reader = store.readers.acquire().await?;
+    sqlx::query("BEGIN TRANSACTION")
+        .execute(&mut *reader)
+        .await?;
+    let _: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM messages")
+        .fetch_one(&mut *reader)
+        .await?;
+
+    // Cross WAL_TRUNCATE_THRESHOLD_FRAMES (~16 MiB) so checkpoint escalates to TRUNCATE.
+    store.add_messages(&bulky_messages(10, 290, inbox)).await?;
+
+    // Cancel the caller future mid-truncate (5 ms < 25 ms TRUNCATE_BUSY_TIMEOUT).
+    let timed_out = tokio::time::timeout(Duration::from_millis(5), store.checkpoint()).await;
+    assert!(
+        timed_out.is_err(),
+        "caller future should cancel while TRUNCATE is waiting on the reader"
+    );
+
+    // Acquiring the writer waits for the spawned checkpoint task to finish and
+    // restore the normal 2 s busy_timeout before releasing the lock.
+    sqlx::query("COMMIT").execute(&mut *reader).await?;
+    drop(reader);
     assert_durability_and_timeout_pragmas(&store).await
 }
 
@@ -2430,13 +2467,13 @@ async fn closing_a_store_truncates_wal_to_zero_bytes_even_below_sync_threshold()
         .add_messages(&[message(1, &[inbox]), message(2, &[inbox])])
         .await?;
     assert!(
-        file_size_or_zero(&wal_path) > 0,
+        file_size_or_zero(&wal_path)? > 0,
         "small write should leave frames in the WAL before close"
     );
 
     store.close().await;
     assert_eq!(
-        file_size_or_zero(&wal_path),
+        file_size_or_zero(&wal_path)?,
         0,
         "closing an account must truncate the WAL to 0 bytes"
     );

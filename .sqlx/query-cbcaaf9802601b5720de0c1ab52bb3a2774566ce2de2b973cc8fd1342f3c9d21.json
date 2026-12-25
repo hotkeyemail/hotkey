@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT m.message_id AS \"message_id!\", m.thread_id, m.received_at\n               FROM mail_search AS ms\n               JOIN messages AS m INDEXED BY messages_search_meta ON m.message_id = ms.rowid\n               WHERE ms.mail_search MATCH ?1\n                 AND (m.received_at, m.message_id) < (?2, ?3)\n                 AND (?4 = 0 OR m.unread)\n                 AND (?5 IS NULL OR m.received_at >= ?5)\n                 AND (?6 IS NULL OR m.received_at < ?6)\n                 AND m.thread_id NOT IN (SELECT value FROM json_each(?7))\n               ORDER BY m.received_at DESC, m.message_id DESC\n               LIMIT ?8",
+  "describe": {
+    "columns": [
+      {
+        "name": "message_id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "message_id"
+          }
+        }
+      },
+      {
+        "name": "thread_id",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "thread_id"
+          }
+        }
+      },
+      {
+        "name": "received_at",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "received_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 8
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "cbcaaf9802601b5720de0c1ab52bb3a2774566ce2de2b973cc8fd1342f3c9d21"
+}

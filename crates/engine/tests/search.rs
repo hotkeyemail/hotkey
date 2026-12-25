@@ -1159,7 +1159,7 @@ async fn combined_structured_filters_work_with_and_without_fts_terms() -> TestRe
     extra.extend([filter_thread_old, filter_thread_mid, filter_thread_new]);
     test.engine.add_messages(ACCOUNT, &extra).await?;
 
-    // Combined FTS + all structured filters (falls back past the 300 newer noise reports).
+    // Combined FTS + all structured filters.
     let with_fts = test
         .engine
         .search_conversations(
@@ -1172,6 +1172,29 @@ async fn combined_structured_filters_work_with_and_without_fts_terms() -> TestRe
         .await?;
     assert_eq!(with_fts.conversations.len(), 1);
     assert_eq!(with_fts.conversations[0].latest.subject, "Quarterly report");
+
+    // Multi-batch FTS + text-filter stepping: all 300 newer noise messages pass
+    // FTS + `in:Inbox` + `unread_only` (filling batch 1 of 256) and are rejected
+    // only by `from:ALICE`, forcing progressive keyset stepping past batch 1.
+    let stepped_text_filter = test
+        .engine
+        .search_conversations(
+            SearchScope::Account(ACCOUNT),
+            "report from:ALICE@example.test in:Inbox",
+            10,
+            true,
+            None,
+        )
+        .await?;
+    let stepped_subjects: Vec<&str> = stepped_text_filter
+        .conversations
+        .iter()
+        .map(|row| row.latest.subject.as_str())
+        .collect();
+    assert_eq!(
+        stepped_subjects,
+        ["Quarterly report inline", "Quarterly report"]
+    );
 
     // Same combined filters WITHOUT FTS words.
     let without_fts = test
@@ -1276,5 +1299,63 @@ async fn trashed_or_unmapped_newer_siblings_do_not_suppress_older_inbox_matches(
     )
     .await?;
     assert_eq!(filter_rows, fts_rows);
+    Ok(())
+}
+
+#[tokio::test]
+async fn fts_giant_newest_thread_skips_past_seen_thread_across_batches() -> TestResult {
+    let test = TestEngine::new();
+    let mut batch = Vec::with_capacity(355);
+    // 350 newest matching messages all in one thread (> INITIAL_BATCH_MIN = 256),
+    // forcing progressive batching with `thread_id NOT IN (...)` to skip the rest
+    // of the giant thread and discover older matching threads.
+    for i in 0..350_i64 {
+        batch.push(threaded(
+            "giant-thread",
+            100_000 + i * 10,
+            &format!("Giant report #{i}"),
+        ));
+    }
+    for i in 1..=5_i64 {
+        batch.push(threaded(
+            &format!("older-thread-{i}"),
+            i * 1_000,
+            &format!("Older report #{i}"),
+        ));
+    }
+    open_with(&test, ACCOUNT, &batch).await?;
+
+    let first_page = search(&test.engine, "report", 3).await?;
+    let first_subjects: Vec<&str> = first_page
+        .conversations
+        .iter()
+        .map(|row| row.latest.subject.as_str())
+        .collect();
+    assert_eq!(
+        first_subjects,
+        ["Giant report #349", "Older report #5", "Older report #4"]
+    );
+    let cursor = first_page.older.ok_or("expected second page cursor")?;
+
+    let second_page = test
+        .engine
+        .search_conversations(
+            SearchScope::Account(ACCOUNT),
+            "report",
+            10,
+            false,
+            Some(cursor),
+        )
+        .await?;
+    let second_subjects: Vec<&str> = second_page
+        .conversations
+        .iter()
+        .map(|row| row.latest.subject.as_str())
+        .collect();
+    assert_eq!(
+        second_subjects,
+        ["Older report #3", "Older report #2", "Older report #1"]
+    );
+    assert!(second_page.older.is_none());
     Ok(())
 }

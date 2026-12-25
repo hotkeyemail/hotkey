@@ -1017,6 +1017,7 @@ async fn measure_mixed_load() -> TestResult {
 
     let mut conversations = Samples::default();
     let mut unread_counts = Samples::default();
+    let mut completed_search = Samples::default();
     for _ in 0..100 {
         let timer = Instant::now();
         let page = relaunched
@@ -1034,6 +1035,13 @@ async fn measure_mixed_load() -> TestResult {
         let timer = Instant::now();
         relaunched.unread_counts(ACCOUNT).await?;
         unread_counts.record(timer);
+        let timer = Instant::now();
+        let search_page = search_conversations(&relaunched, "report").await?;
+        completed_search.record(timer);
+        assert!(
+            !search_page.conversations.is_empty(),
+            "common-word search on completed database must return matches"
+        );
     }
 
     let stress = seed_stress_shapes(&relaunched, imported).await?;
@@ -1116,6 +1124,10 @@ async fn measure_mixed_load() -> TestResult {
         large_thread_read.summary("large thread read (120 msgs)")
     );
     println!("{}", search.summary("search 'report' (25)"));
+    println!(
+        "{}",
+        completed_search.summary("search 'report' (25), warm after reopen")
+    );
     println!("{}", write.summary("durable organize write"));
     println!(
         "storage: database {:.1} MiB ({:.0} bytes/message), peak log {:.1} MiB, log before close {:.1} MiB, after close {} bytes",
@@ -1140,6 +1152,10 @@ async fn measure_mixed_load() -> TestResult {
         ("inbox p95", inbox.percentile(95) > 50_000),
         ("write p95", write.percentile(95) > 50_000),
         ("search p95", search.percentile(95) > 200_000),
+        (
+            "completed search p95",
+            completed_search.percentile(95) > 200_000,
+        ),
     ];
     for (name, missed) in misses {
         println!("  {name}: {}", if missed { "MISSED" } else { "met" });

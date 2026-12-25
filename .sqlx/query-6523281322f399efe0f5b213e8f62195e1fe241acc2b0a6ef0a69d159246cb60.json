@@ -1,0 +1,110 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT mc_c.thread_id AS \"thread_id!\",\n                      mc_c.latest_received_at AS \"cat_received_at!\",\n                      mc_c.latest_message_id AS \"cat_message_id!\",\n                      mc_c.message_count AS \"cat_message_count!\",\n                      mc_c.unread_count AS \"cat_unread_count!\",\n                      mc_i.latest_message_id AS \"inbox_message_id!\",\n                      mc_i.message_count AS \"inbox_message_count!\",\n                      mc_i.unread_count AS \"inbox_unread_count!\"\n               FROM mailbox_conversations AS mc_c\n               INDEXED BY mailbox_conversations_by_arrival\n               JOIN mailbox_conversations AS mc_i\n                 ON mc_i.mailbox_id = ?2 AND mc_i.thread_id = mc_c.thread_id\n               WHERE mc_c.mailbox_id = ?1\n                 AND (mc_c.latest_received_at, mc_c.latest_message_id) < (?3, ?4)\n                 AND NOT EXISTS (SELECT 1 FROM reminders\n                                 WHERE reminders.thread_id = mc_c.thread_id)\n               ORDER BY mc_c.latest_received_at DESC, mc_c.latest_message_id DESC\n               LIMIT ?5",
+  "describe": {
+    "columns": [
+      {
+        "name": "thread_id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "mailbox_conversations",
+            "name": "thread_id"
+          }
+        }
+      },
+      {
+        "name": "cat_received_at!",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "mailbox_conversations",
+            "name": "latest_received_at"
+          }
+        }
+      },
+      {
+        "name": "cat_message_id!",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "mailbox_conversations",
+            "name": "latest_message_id"
+          }
+        }
+      },
+      {
+        "name": "cat_message_count!",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "mailbox_conversations",
+            "name": "message_count"
+          }
+        }
+      },
+      {
+        "name": "cat_unread_count!",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "mailbox_conversations",
+            "name": "unread_count"
+          }
+        }
+      },
+      {
+        "name": "inbox_message_id!",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "mailbox_conversations",
+            "name": "latest_message_id"
+          }
+        }
+      },
+      {
+        "name": "inbox_message_count!",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "mailbox_conversations",
+            "name": "message_count"
+          }
+        }
+      },
+      {
+        "name": "inbox_unread_count!",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "mailbox_conversations",
+            "name": "unread_count"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": [
+      null,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "6523281322f399efe0f5b213e8f62195e1fe241acc2b0a6ef0a69d159246cb60"
+}

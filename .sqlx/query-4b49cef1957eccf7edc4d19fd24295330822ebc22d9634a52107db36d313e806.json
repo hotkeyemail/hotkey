@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT m.received_at AS \"received_at!\", m.message_id AS \"message_id!\"\n           FROM messages AS m INDEXED BY messages_by_thread\n           JOIN message_mailboxes AS mm_c\n             ON mm_c.message_id = m.message_id AND mm_c.mailbox_id = ?2\n           JOIN message_mailboxes AS mm_i\n             ON mm_i.message_id = m.message_id AND mm_i.mailbox_id = ?3\n           WHERE m.thread_id = ?1\n           ORDER BY m.received_at DESC, m.message_id DESC\n           LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "received_at!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "received_at"
+          }
+        }
+      },
+      {
+        "name": "message_id!",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "message_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "4b49cef1957eccf7edc4d19fd24295330822ebc22d9634a52107db36d313e806"
+}
