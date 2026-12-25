@@ -923,6 +923,14 @@ fn hardware_summary_reports_real_platform_details() {
     assert_eq!(parse_linux_cpu_model("processor : 0\n"), None);
 
     assert_eq!(
+        parse_lscpu_model(
+            "Architecture:       aarch64\nBIOS Model name:    Board CPU @ 2.0GHz\nModel name:         Neoverse-N1\n"
+        ),
+        Some("Neoverse-N1".to_owned())
+    );
+    assert_eq!(parse_lscpu_model("Architecture: aarch64\n"), None);
+
+    assert_eq!(
         parse_os_release_pretty_name("NAME=\"Ubuntu\"\nPRETTY_NAME=\"Ubuntu 26.04.1 LTS\"\n"),
         Some("Ubuntu 26.04.1 LTS".to_owned())
     );
