@@ -1,10 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { orderedAccounts } from "../account-profile";
-import { accountStatusQuery, accountsQuery } from "../mail";
 import { preferencesQuery } from "../preferences";
 import { commands } from "../tauri/generated/bindings";
 import { settleCommand } from "../tauri/result";
-import { readViewedAccount } from "../viewed-account";
 
 /**
  * Which mail the sidebar lists: every account together, or one account.
@@ -29,55 +26,8 @@ export function resolveScope(
   return { kind: "all" };
 }
 
-/** What a view's account is chosen from. An account that is not connected is never chosen. */
-export type AccountChoices = {
-  /** The connected accounts in the order they are shown. */
-  accountIds: readonly number[];
-  /** The account named in the address. */
-  named: number | undefined;
-  /** The account the sidebar is filtered to, or `null` for All Accounts. */
-  selected: number | null;
-  /** The account viewed last. */
-  viewed: number | null;
-};
-
-/** The sidebar's scope, and the account a view shows: `undefined` when none is connected. */
-export type ViewedAccount = { scope: AccountScope; accountId: number | undefined };
-
-/**
- * The account a view shows: the one named in the address, else the one the sidebar is filtered
- * to, else the one viewed last, else the first.
- */
-export function resolveViewedAccount(choices: AccountChoices): ViewedAccount {
-  const { accountIds, named, selected, viewed } = choices;
-  const scope = resolveScope(accountIds, selected);
-  const preferred = [named, scope.kind === "account" ? scope.accountId : undefined, viewed];
-  const accountId =
-    preferred.find((id) => typeof id === "number" && accountIds.includes(id)) ?? accountIds[0];
-  return { scope, accountId };
-}
-
-/** The same answer for a route loader, which reads the accounts and the stored choice first. */
-export async function loadViewedAccount(
-  queryClient: QueryClient,
-  named: number | undefined,
-): Promise<ViewedAccount> {
-  const [accounts] = await Promise.all([
-    queryClient.ensureQueryData(accountsQuery),
-    // Without the stored preferences nothing was chosen, so the view falls back.
-    queryClient.ensureQueryData(preferencesQuery).catch(() => undefined),
-  ]);
-  const statuses = queryClient.getQueryData(accountStatusQuery.queryKey)?.accounts;
-  return resolveViewedAccount({
-    accountIds: orderedAccounts(accounts, statuses).map((account) => account.id),
-    named,
-    selected: readSelectedAccount(queryClient),
-    viewed: readViewedAccount(queryClient),
-  });
-}
-
 /** The stored choice from the cached preferences, or `null` before they are read. */
-function readSelectedAccount(queryClient: QueryClient): number | null {
+export function readSelectedAccount(queryClient: QueryClient): number | null {
   return queryClient.getQueryData(preferencesQuery.queryKey)?.values.lastViewedAccountId ?? null;
 }
 

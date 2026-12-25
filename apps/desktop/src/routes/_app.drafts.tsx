@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { DraftsRoute } from "../components/drafts";
-import { loadViewedAccount } from "../lib/account-scope";
+import { loadCurrentView } from "../lib/current-view";
 import { draftsQuery } from "../lib/drafts";
 
 /** The viewed account's stored drafts. The account comes from the layout's search. */
@@ -11,7 +11,7 @@ export const Route = createFileRoute("/_app/drafts")({
     // so an earlier answer is not shown while the new one loads.
     staleReloadMode: "blocking",
     handler: async ({ deps, context: { queryClient } }) => {
-      const { accountId } = await loadViewedAccount(queryClient, deps.account);
+      const { accountId } = await loadCurrentView(queryClient, deps);
       if (accountId === undefined) {
         return null;
       }

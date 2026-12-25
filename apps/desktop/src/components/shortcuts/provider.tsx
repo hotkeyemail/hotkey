@@ -16,11 +16,11 @@ import {
 import { commands } from "../../lib/tauri/generated/bindings";
 import { appToasts } from "../../lib/toasts";
 import { useAccounts } from "../accounts/hooks/use-accounts";
-import { useViewedAccount } from "../accounts/hooks/use-viewed-account";
 import { useComposerControls } from "../composer/hooks/use-composer-controls";
 import { useComposerPlacement } from "../composer/hooks/use-composer-placement";
 import { useOpenDialog } from "../dialogs/hooks/use-open-dialog";
 import { useOverlays } from "../dialogs/hooks/use-overlays";
+import { useCurrentView } from "../shell/hooks/use-current-view";
 import { useDebugBuild } from "../shell/hooks/use-debug-build";
 import { ShortcutContext } from "./context";
 import {
@@ -43,7 +43,7 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
   const composer = useComposerControls();
   const storedShortcuts = useQuery(shortcutConfigQuery);
   const search = appRoute.useSearch();
-  const { scope, accountId: shownAccountId } = useViewedAccount();
+  const { scope, accountId: shownAccountId } = useCurrentView();
   const accountId = shownAccountId ?? null;
   const navigate = useNavigate();
   const navigation = useMailNavigation(accountId, scope);

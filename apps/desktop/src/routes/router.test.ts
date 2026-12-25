@@ -143,6 +143,7 @@ mock.module("@tauri-apps/api/core", () => ({
 }));
 const { createAppRouter } = await import("./router");
 const { createQueryClient } = await import("../lib/query");
+const { loadCurrentView } = await import("../lib/current-view");
 const { accountsQuery } = await import("../lib/mail");
 const { preferencesQuery } = await import("../lib/preferences");
 const { completeOnboarding, resetOnboarding } = await import("../lib/onboarding");
@@ -177,6 +178,12 @@ function routerAt(path: string) {
   );
 }
 
+/** The account and list the Inbox shows at the router's address. */
+function shownBy(router: ReturnType<typeof routerAt>) {
+  const search = router.state.matches.at(-1)?.search ?? {};
+  return loadCurrentView(router.options.context.queryClient, search);
+}
+
 test("inbox loader validates URL state and uses the first Rust account by default", async () => {
   const router = routerAt("/?account=invalid&page=%7B%22kind%22%3A%22olderThan%22%7D");
   await router.load();
@@ -190,7 +197,7 @@ test("a link to a removed account opens one Hotkey has", async () => {
   const router = routerAt("/?account=9");
   await router.load();
 
-  expect(router.state.matches.at(-1)?.loaderData).toMatchObject({ accountId: 1 });
+  expect(await shownBy(router)).toMatchObject({ accountId: 1 });
   expect(router.state.location.search.account).toBeUndefined();
   expect(requests.map((request) => request.accountId)).toEqual([1]);
 });
@@ -200,7 +207,7 @@ test("a mailbox or folder of a missing account is not looked up in another accou
     const router = routerAt(`/?account=9&${place}`);
     await router.load();
 
-    expect(router.state.matches.at(-1)?.loaderData).toMatchObject({ accountId: 1 });
+    expect(await shownBy(router)).toMatchObject({ accountId: 1 });
     expect(router.state.location.search).not.toHaveProperty("mailbox", 7);
     expect(router.state.location.search).not.toHaveProperty("folder", "Clients");
   }
@@ -297,7 +304,7 @@ test("the inbox opens its account connection state without asking Rust for mail"
 
   const inbox = router.state.matches.at(-1);
   expect(inbox?.status).toBe("success");
-  expect(inbox?.loaderData).toBeNull();
+  expect((await shownBy(router)).list).toBeNull();
   expect(requests).toHaveLength(0);
 });
 
@@ -329,14 +336,16 @@ test("a mailbox that cannot be opened is explained in place and invalidation ret
   // instead of the route error replacing the whole workspace.
   const inbox = router.state.matches.at(-1);
   expect(inbox?.status).toBe("success");
-  expect(inbox?.loaderData).toMatchObject({ accountId: 1, mailUnavailable: true });
+  expect(inbox?.loaderData).toEqual({
+    unavailableList: { kind: "mailbox", accountId: 1, mailboxId: undefined },
+  });
   expect(requests.length).toBe(1);
   unavailable = false;
   // The same call the inline "Try again" makes: wait for the reload instead of
   // refreshing in the background.
   await router.invalidate({ sync: true });
   expect(requests.length).toBe(2);
-  expect(router.state.matches.at(-1)?.loaderData).toMatchObject({ mailUnavailable: false });
+  expect(router.state.matches.at(-1)?.loaderData).toEqual({ unavailableList: null });
 });
 
 test("a failed shell snapshot keeps the inbox open and route retry refetches only that snapshot", async () => {
@@ -558,9 +567,8 @@ test("the unified inbox reads every account's Inbox and ignores a mailbox beside
   expect(searchRequests).toMatchObject([
     { scope: { kind: "allAccounts" }, query: "invoice", unreadOnly: false },
   ]);
-  expect(unified.state.matches.at(-1)?.loaderData).toMatchObject({
+  expect(await shownBy(unified)).toMatchObject({
     list: { kind: "unifiedInbox" },
-    searchText: "invoice",
   });
 });
 
@@ -568,13 +576,13 @@ test("under All Accounts the Inbox lists every account together, and a named acc
   selectedAccount = null;
   const merged = routerAt("/");
   await merged.load();
-  expect(merged.state.matches.at(-1)?.loaderData).toMatchObject({ list: { kind: "unifiedInbox" } });
+  expect(await shownBy(merged)).toMatchObject({ list: { kind: "unifiedInbox" } });
   expect(unifiedRequests).toBe(1);
 
   const anchored = routerAt("/?account=2");
   await anchored.load();
-  expect(anchored.state.matches.at(-1)?.loaderData).toMatchObject({ accountId: 2 });
-  expect(anchored.state.matches.at(-1)?.loaderData).not.toMatchObject({
+  expect(await shownBy(anchored)).toMatchObject({ accountId: 2 });
+  expect(await shownBy(anchored)).not.toMatchObject({
     list: { kind: "unifiedInbox" },
   });
 });
@@ -583,7 +591,7 @@ test("a stored account filters the sidebar's Inbox to that account", async () =>
   selectedAccount = 2;
   const router = routerAt("/");
   await router.load();
-  expect(router.state.matches.at(-1)?.loaderData).toMatchObject({ accountId: 2 });
+  expect(await shownBy(router)).toMatchObject({ accountId: 2 });
   expect(unifiedRequests).toBe(0);
 });
 
@@ -594,7 +602,7 @@ test("another role of every account is read as its own merged view", async () =>
   expect(router.state.matches.at(-1)?.status).toBe("success");
   expect(unifiedRoleRequests).toEqual(["sent"]);
   expect(unifiedRequests).toBe(0);
-  expect(router.state.matches.at(-1)?.loaderData).toMatchObject({
+  expect(await shownBy(router)).toMatchObject({
     list: { kind: "unifiedRole", role: "sent" },
   });
 });
@@ -634,8 +642,7 @@ test("an unnamed search under All Accounts searches every account", async () => 
   selectedAccount = null;
   const router = routerAt("/?q=invoice&unread=true");
   await router.load();
-  expect(router.state.matches.at(-1)?.loaderData).toMatchObject({
-    searchText: "invoice",
+  expect(await shownBy(router)).toMatchObject({
     list: { kind: "unifiedInbox" },
   });
   expect(searchRequests).toMatchObject([
@@ -657,10 +664,11 @@ test("choosing All Accounts reloads an already unnamed Inbox", async () => {
   selectedAccount = 2;
   const router = routerAt("/");
   await router.load();
-  expect(router.state.matches.at(-1)?.loaderData).toMatchObject({
+  expect(await shownBy(router)).toMatchObject({
     accountId: 2,
     list: { kind: "mailbox", accountId: 2, mailboxId: undefined },
   });
   await navigateAccountScope(router.options.context.queryClient, null, router);
-  expect(router.state.matches.at(-1)?.loaderData).toMatchObject({ list: { kind: "unifiedInbox" } });
+  expect(unifiedRequests).toBe(1);
+  expect(await shownBy(router)).toMatchObject({ list: { kind: "unifiedInbox" } });
 });

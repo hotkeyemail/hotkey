@@ -14,8 +14,8 @@ import {
   undoWindowPresets,
 } from "../../lib/preferences";
 import { useAccounts } from "../accounts/hooks/use-accounts";
-import { useViewedAccount } from "../accounts/hooks/use-viewed-account";
 import { useUiPreferences } from "../preferences/hooks/use-ui-preferences";
+import { useCurrentView } from "../shell/hooks/use-current-view";
 import { DesktopIntegrationSettings } from "./desktop-integration";
 import { SecondsSelect } from "./seconds-select";
 import { UpdateSettings } from "./updates";
@@ -26,7 +26,7 @@ export function GeneralSettings() {
   const app = useUiPreferences();
   const { values, limits } = app.stored;
   const { accounts } = useAccounts();
-  const accountId = useViewedAccount().accountId ?? null;
+  const accountId = useCurrentView().accountId ?? null;
   const navigate = Route.useNavigate();
   return (
     <>

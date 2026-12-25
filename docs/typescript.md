@@ -19,6 +19,8 @@ Enforced by: Biome `noRestrictedImports` for `lib/` (no React, no TanStack Query
 
 TanStack Query hooks live in the feature that calls them. React owns UI state and edits awaiting acknowledgment. Rust owns the shortcut schema; `lib/shortcuts` owns browser key-event policy.
 
+`lib/current-view` decides which list the person is viewing. The sidebar and the Inbox read it as they render, and the route loader calls it only to warm the queries they read. A loader's answer is kept with its address and can be out of date when the person returns, so a screen never takes the account or list from it unless the route waits for a new answer, as Drafts does.
+
 Enforced by: review.
 
 ## IPC and errors

@@ -5,9 +5,9 @@ import { getDraft, observeQuitRequests, reloadDrafts, saveDraft } from "../../li
 import { draftReply } from "../../lib/outgoing";
 import { sendHandoff } from "../../lib/send-handoff";
 import { observeUpdateRestart } from "../../lib/updater";
-import { useViewedAccount } from "../accounts/hooks/use-viewed-account";
 import { useOverlays } from "../dialogs/hooks/use-overlays";
 import { useDiscardDraft } from "../drafts/hooks/use-discard-draft";
+import { useCurrentView } from "../shell/hooks/use-current-view";
 import { type ComposerState, ControlsContext, NOTHING_OPEN, StateContext } from "./context";
 import { viewSignature } from "./helpers/placement";
 import { useSendDraft } from "./hooks/use-send-draft";
@@ -26,7 +26,7 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
   const sendStoredDraft = useSendDraft();
   const takeBackMessage = useTakeBack();
   const discardStoredDraft = useDiscardDraft();
-  const viewedAccountId = useViewedAccount().accountId ?? null;
+  const viewedAccountId = useCurrentView().accountId ?? null;
 
   const [state, publish] = useState<ComposerState>(NOTHING_OPEN);
   const navigate = useNavigate();
