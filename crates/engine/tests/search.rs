@@ -922,3 +922,359 @@ async fn an_account_without_the_in_mailbox_has_no_matches_but_keeps_its_coverage
     assert_eq!(in_neither.account_coverage, both);
     Ok(())
 }
+
+#[tokio::test]
+async fn common_word_pagination_never_duplicates_threads_spanning_page_cursors() -> TestResult {
+    let test = TestEngine::new();
+    let mut batch = Vec::new();
+    // 320 messages across 32 threads (> INITIAL_BATCH_MIN = 256) all matching "report",
+    // with interleaved timestamps so threads span across multiple page boundaries.
+    for thread_index in 0..32_i64 {
+        let thread = format!("common-{thread_index}");
+        for copy in 0..10_i64 {
+            let received_at = (copy * 100 + thread_index) * 1_000;
+            let mut msg = threaded(
+                &thread,
+                received_at,
+                &format!("Report t{thread_index} c{copy}"),
+            );
+            // Make only older copies unread on even threads to test unread_only spanning.
+            msg.unread = if thread_index % 2 == 0 {
+                copy < 5
+            } else {
+                true
+            };
+            batch.push(msg);
+        }
+    }
+    // Two matching messages in the same thread sharing an exact timestamp on a page
+    // boundary, plus an even newer unmatched reply in that same thread.
+    batch.push(threaded("tie-span", 950_000, "Report tie older"));
+    batch.push(threaded("tie-span", 950_000, "Report tie newer"));
+    batch.push(threaded("tie-span", 990_000, "Unmatched follow-up"));
+    // A 280-message single-thread burst at the very newest end forces progressive
+    // window expansion past the initial 256-row candidate window.
+    for burst in 0..280_i64 {
+        batch.push(threaded(
+            "burst-thread",
+            2_000_000 + burst * 10,
+            &format!("Report burst {burst}"),
+        ));
+    }
+    open_with(&test, ACCOUNT, &batch).await?;
+
+    // Page through every conversation in small pages of 5.
+    let mut after = None;
+    let mut seen_threads = std::collections::BTreeSet::new();
+    let mut results = Vec::new();
+    loop {
+        let page = test
+            .engine
+            .search_conversations(SearchScope::Account(ACCOUNT), "report", 5, false, after)
+            .await?;
+        for conv in &page.conversations {
+            assert!(
+                seen_threads.insert(conv.thread_id),
+                "conversation {:?} ({}) was duplicated across pages",
+                conv.thread_id,
+                conv.latest.subject
+            );
+            results.push((
+                conv.latest.subject.clone(),
+                conv.message_count,
+                conv.unread_count,
+            ));
+        }
+        after = page.older;
+        if after.is_none() {
+            break;
+        }
+    }
+
+    assert_eq!(results.len(), 34, "32 threads + tie-span + burst-thread");
+    assert_eq!(results[0], ("Report burst 279".to_owned(), 280, 280));
+    assert_eq!(results[1], ("Report tie newer".to_owned(), 3, 3));
+    for (idx, thread_index) in (0..32_i64).rev().enumerate() {
+        let expected_unread = if thread_index % 2 == 0 { 5 } else { 10 };
+        assert_eq!(
+            results[2 + idx],
+            (format!("Report t{thread_index} c9"), 10, expected_unread)
+        );
+    }
+
+    // With unread_only = true, even threads have read matches at copy 5..9 (newer than
+    // the cursor of earlier pages) and unread matches at copy 4: those read newer
+    // siblings must NOT suppress the older unread match.
+    let mut unread_after = None;
+    let mut unread_seen = std::collections::BTreeSet::new();
+    let mut unread_subjects = Vec::new();
+    loop {
+        let page = test
+            .engine
+            .search_conversations(
+                SearchScope::Account(ACCOUNT),
+                "report",
+                4,
+                true,
+                unread_after,
+            )
+            .await?;
+        for conv in &page.conversations {
+            assert!(unread_seen.insert(conv.thread_id));
+            assert!(conv.latest.state.unread);
+            unread_subjects.push(conv.latest.subject.clone());
+        }
+        unread_after = page.older;
+        if unread_after.is_none() {
+            break;
+        }
+    }
+    assert_eq!(unread_subjects.len(), 34);
+    for thread_index in 0..32_i64 {
+        let expected = if thread_index % 2 == 0 {
+            format!("Report t{thread_index} c4")
+        } else {
+            format!("Report t{thread_index} c9")
+        };
+        assert!(
+            unread_subjects.contains(&expected),
+            "missing expected newest unread match {expected}"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn rare_word_search_finds_oldest_message_beyond_initial_window() -> TestResult {
+    let test = TestEngine::new();
+    let mut batch = Vec::with_capacity(401);
+    // Insert 400 newer messages first (mimicking newest-first backfill) so the oldest
+    // message has both the lowest timestamp AND sits outside any 256-row window.
+    for index in (2..=401_i64).rev() {
+        batch.push(threaded(
+            &format!("noise-{index}"),
+            index * 1_000,
+            &format!("Common report {index}"),
+        ));
+    }
+    let mut ancient = threaded("ancient-thread", 1_000, "Archive note");
+    ancient.body = "Historical xylophone_rare_needle entry.".into();
+    batch.push(ancient);
+    open_with(&test, ACCOUNT, &batch).await?;
+
+    let found = search(&test.engine, "xylophone_rare_needle", 25).await?;
+    assert_eq!(found.conversations.len(), 1);
+    assert_eq!(found.conversations[0].latest.subject, "Archive note");
+    assert_eq!(found.conversations[0].latest.received_at, 1_000);
+    assert!(found.older.is_none());
+    Ok(())
+}
+
+#[tokio::test]
+async fn combined_structured_filters_work_with_and_without_fts_terms() -> TestResult {
+    const DAY: i64 = 86_400_000;
+    let test = TestEngine::new();
+    let provider = Arc::new(FakeProvider::new(Shape::Labels));
+    // Message 1: matches all filters (attached non-inline file, Projects label, Cc recipient,
+    // day 2, unread, contains "report").
+    provider.deliver("match-all", "Quarterly report", 2 * DAY + 1_000);
+    provider.set_raw(
+        "match-all",
+        concat!(
+            "From: Alice <alice@example.test>\r\n",
+            "To: team@example.test\r\n",
+            "Cc: bob.cc@example.test\r\n",
+            "Subject: Quarterly report\r\n",
+            "MIME-Version: 1.0\r\n",
+            "Content-Type: multipart/mixed; boundary=b1\r\n",
+            "\r\n",
+            "--b1\r\n",
+            "Content-Type: text/plain\r\n\r\n",
+            "Budget report attached.\r\n",
+            "--b1\r\n",
+            "Content-Type: application/pdf\r\n",
+            "Content-Disposition: attachment; filename=q3.pdf\r\n\r\n",
+            "pdfbytes\r\n",
+            "--b1--\r\n"
+        )
+        .as_bytes()
+        .to_vec(),
+    );
+    // Message 2: inline-only attachment (must NOT match has:attachment).
+    provider.deliver("inline-only", "Quarterly report inline", 2 * DAY + 2_000);
+    provider.set_raw(
+        "inline-only",
+        concat!(
+            "From: Alice <alice@example.test>\r\n",
+            "To: bob.cc@example.test\r\n",
+            "Subject: Quarterly report inline\r\n",
+            "MIME-Version: 1.0\r\n",
+            "Content-Type: multipart/related; boundary=b2\r\n",
+            "\r\n",
+            "--b2\r\n",
+            "Content-Type: text/plain\r\n\r\n",
+            "Inline image only.\r\n",
+            "--b2\r\n",
+            "Content-Type: image/png\r\n",
+            "Content-Disposition: inline; filename=logo.png\r\n",
+            "Content-ID: <logo@example.test>\r\n\r\n",
+            "pngbytes\r\n",
+            "--b2--\r\n"
+        )
+        .as_bytes()
+        .to_vec(),
+    );
+    test.engine
+        .open_account(ACCOUNT, profile("Filters", provider.capabilities()))
+        .await?;
+    for _ in 0..4 {
+        test.engine
+            .synchronize_once(ACCOUNT, &provider, SyncSettings::default())
+            .await?;
+    }
+
+    // Add 300 newer "report" messages from another sender to exercise the FTS + text-filter
+    // fallback path, plus a multi-message thread spanning filter-only pages.
+    let mut extra = Vec::with_capacity(304);
+    for i in 0..300_i64 {
+        let mut msg = NewMessage {
+            received_at: 10 * DAY + i * 1_000,
+            sender: hotkey_engine::mime::Address {
+                name: Some("Noise".into()),
+                address: "noise@example.test".into(),
+            },
+            subject: format!("Report noise {i}"),
+            body: "Common report body.".into(),
+            ..synthetic_message(1, "Filters", &[INBOX])
+        };
+        msg.provider_thread = Some(format!("noise-{i}"));
+        extra.push(msg);
+    }
+    let mut filter_thread_old = threaded("f-span", 2 * DAY + 500, "Filter span old");
+    filter_thread_old.sender.address = "carol@example.test".into();
+    let mut filter_thread_mid = threaded("f-mid", 2 * DAY + 700, "Filter mid");
+    filter_thread_mid.sender.address = "carol@example.test".into();
+    let mut filter_thread_new = threaded("f-span", 2 * DAY + 900, "Filter span new");
+    filter_thread_new.sender.address = "carol@example.test".into();
+    extra.extend([filter_thread_old, filter_thread_mid, filter_thread_new]);
+    test.engine.add_messages(ACCOUNT, &extra).await?;
+
+    // Combined FTS + all structured filters (falls back past the 300 newer noise reports).
+    let with_fts = test
+        .engine
+        .search_conversations(
+            SearchScope::Account(ACCOUNT),
+            "report from:ALICE@example.test to:BOB.CC@example.test has:attachment in:Inbox after:1970-01-03 before:1970-01-04",
+            10,
+            true,
+            None,
+        )
+        .await?;
+    assert_eq!(with_fts.conversations.len(), 1);
+    assert_eq!(with_fts.conversations[0].latest.subject, "Quarterly report");
+
+    // Same combined filters WITHOUT FTS words.
+    let without_fts = test
+        .engine
+        .search_conversations(
+            SearchScope::Account(ACCOUNT),
+            "from:ALICE@example.test to:BOB.CC@example.test has:attachment in:Inbox after:1970-01-03 before:1970-01-04",
+            10,
+            true,
+            None,
+        )
+        .await?;
+    assert_eq!(without_fts.conversations.len(), 1);
+    assert_eq!(
+        without_fts.conversations[0].latest.subject,
+        "Quarterly report"
+    );
+
+    // Filter-only pagination across a thread spanning the page cursor.
+    let carol_rows = pages(
+        &test.engine,
+        SearchScope::Account(ACCOUNT),
+        "from:carol@example.test",
+        false,
+    )
+    .await?;
+    let carol_subjects: Vec<&str> = carol_rows.iter().map(|row| row.1.as_str()).collect();
+    assert_eq!(carol_subjects, ["Filter span new", "Filter mid"]);
+
+    // Impossible ranges and `in:Trash` return empty both with and without FTS.
+    assert!(subjects(&test.engine, "report in:Trash").await?.is_empty());
+    assert!(subjects(&test.engine, "in:Trash").await?.is_empty());
+    assert!(
+        subjects(&test.engine, "report after:1970-01-05 before:1970-01-02")
+            .await?
+            .is_empty()
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn trashed_or_unmapped_newer_siblings_do_not_suppress_older_inbox_matches() -> TestResult {
+    let test = TestEngine::new();
+    let mailboxes = common::label_mailboxes();
+    let trash = MailboxId(2);
+    test.engine
+        .open_account(ACCOUNT, profile("TrashEdge", common::FULL_ACCESS))
+        .await?;
+    test.engine.add_mailboxes(ACCOUNT, &mailboxes).await?;
+
+    // Thread A: older match in Inbox (t=10), newer match in Trash (t=40).
+    let a_inbox = threaded("a", 10, "Report A inbox older");
+    let a_trash = NewMessage {
+        mailboxes: vec![trash],
+        ..threaded("a", 40, "Report A trash newer")
+    };
+    // Thread B: older match in Trash (t=15), newer match in Inbox (t=35).
+    let b_trash = NewMessage {
+        mailboxes: vec![trash],
+        ..threaded("b", 15, "Report B trash older")
+    };
+    let b_inbox = threaded("b", 35, "Report B inbox newer");
+    // Thread C: older match in Inbox (t=20), newer match has NO mailboxes (unmapped copy).
+    let c_inbox = threaded("c", 20, "Report C inbox older");
+    let c_unmapped = NewMessage {
+        mailboxes: Vec::new(),
+        ..threaded("c", 45, "Report C unmapped newer")
+    };
+    // Thread D: sits between them at t=30 so paging with limit=1 puts the cursor between
+    // the invalid newer siblings (40, 45) and the valid older Inbox matches (10, 20).
+    let d_inbox = threaded("d", 30, "Report D middle");
+
+    test.engine
+        .add_messages(
+            ACCOUNT,
+            &[
+                a_inbox, a_trash, b_trash, b_inbox, c_inbox, c_unmapped, d_inbox,
+            ],
+        )
+        .await?;
+
+    // Page 1-by-1 with FTS: cursor moves past 35 -> 30 -> 20 -> 10.
+    // Neither A's trashed sibling (t=40) nor C's unmapped sibling (t=45) may match OR
+    // suppress A (t=10) and C (t=20) after the cursor!
+    let fts_rows = pages(&test.engine, SearchScope::Account(ACCOUNT), "report", false).await?;
+    assert_eq!(
+        fts_rows,
+        [
+            (ACCOUNT, "Report B inbox newer".to_owned(), 2, 2),
+            (ACCOUNT, "Report D middle".to_owned(), 1, 1),
+            (ACCOUNT, "Report C inbox older".to_owned(), 2, 2),
+            (ACCOUNT, "Report A inbox older".to_owned(), 2, 2),
+        ]
+    );
+
+    // Same exact behavior for a filter-only search (`from:ana@example.test`).
+    let filter_rows = pages(
+        &test.engine,
+        SearchScope::Account(ACCOUNT),
+        "from:ana@example.test",
+        false,
+    )
+    .await?;
+    assert_eq!(filter_rows, fts_rows);
+    Ok(())
+}

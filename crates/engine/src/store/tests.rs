@@ -2014,3 +2014,150 @@ async fn mailbox_conversations_projection_stays_consistent_across_all_mutations(
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn migration_0032_adds_search_covering_indexes_and_preserves_fts_integrity() -> TestResult {
+    use sqlx::Row;
+
+    let directory = DisposableDirectory::new("upgrade-0032")?;
+    let options = sqlx::sqlite::SqliteConnectOptions::new()
+        .filename(directory.0.join(DATABASE_FILE))
+        .create_if_missing(true);
+    let mut legacy = SqliteConnection::connect_with(&options).await?;
+    MIGRATOR.run_direct(Some(31), &mut legacy, false).await?;
+
+    sqlx::query(
+        "INSERT INTO mailboxes (mailbox_id, name, role, provider_ref, kind) VALUES
+            (1, 'Inbox', 'inbox', 'INBOX', NULL),
+            (2, 'Trash', 'trash', 'TRASH', NULL);
+         INSERT INTO threads (thread_id, provider_ref) VALUES (1, 't1'), (2, 't2');
+         INSERT INTO messages (message_id, thread_id, received_at, sender, sender_name,
+                               sender_address, subject, body, snippet, unread) VALUES
+            (1, 1, 100, 'a@test', '', 'a@test', 'Report old', 'Quarterly report', 'Quarterly', 1),
+            (2, 2, 200, 'b@test', '', 'b@test', 'Report mid', 'Quarterly report', 'Quarterly', 0),
+            (3, 1, 300, 'a@test', '', 'a@test', 'Report new', 'Quarterly report', 'Quarterly', 1),
+            (4, 2, 400, 'b@test', '', 'b@test', 'Report trash', 'Quarterly report', 'Quarterly', 1);
+         INSERT INTO message_mailboxes (message_id, mailbox_id) VALUES
+            (1, 1), (2, 1), (3, 1), (4, 2);
+         INSERT INTO message_attachments (message_id, part, file_name, content_type, size, inline) VALUES
+            (2, 1, 'doc.pdf', 'application/pdf', 100, 0),
+            (3, 1, 'logo.png', 'image/png', 50, 1);",
+    )
+    .execute(&mut legacy)
+    .await?;
+    legacy.close().await?;
+
+    let store = AccountStore::open(&directory.0).await?;
+
+    // Pre-migration backup of v31 was created before applying 0032.
+    assert!(
+        directory
+            .0
+            .join(format!("{DATABASE_FILE}.backup-v31"))
+            .is_file()
+    );
+
+    // SQLite integrity check + FTS5 integrity check both pass after migration.
+    {
+        let mut guard = store.writer.lock().await;
+        let writer = super::open_writer(&mut guard)?;
+        let verdict: String = sqlx::query_scalar("PRAGMA integrity_check")
+            .fetch_one(&mut *writer)
+            .await?;
+        assert_eq!(verdict, "ok");
+        sqlx::query("INSERT INTO mail_search (mail_search, rank) VALUES ('integrity-check', 1)")
+            .execute(&mut *writer)
+            .await?;
+    }
+
+    // Verify the covering indexes exist and SQLite's query plans use them.
+    let mut reader = store.readers.acquire().await?;
+    let indexes: Vec<String> = sqlx::query_scalar(
+        "SELECT name FROM sqlite_master
+         WHERE type = 'index'
+           AND name IN (
+               'messages_search_meta',
+               'messages_by_arrival',
+               'messages_by_thread',
+               'message_attachments_non_inline'
+           )
+         ORDER BY name",
+    )
+    .fetch_all(&mut *reader)
+    .await?;
+    assert_eq!(
+        indexes,
+        [
+            "message_attachments_non_inline",
+            "messages_by_arrival",
+            "messages_by_thread",
+            "messages_search_meta",
+        ]
+    );
+
+    let fts_plan: Vec<String> = sqlx::query(
+        "EXPLAIN QUERY PLAN
+         SELECT m.message_id, m.thread_id, m.received_at
+         FROM mail_search AS ms
+         JOIN messages AS m INDEXED BY messages_search_meta ON m.message_id = ms.rowid
+         WHERE ms.mail_search MATCH '\"report\"*'
+           AND (m.received_at, m.message_id) < (999999, 999999)
+         ORDER BY m.received_at DESC, m.message_id DESC
+         LIMIT 256",
+    )
+    .fetch_all(&mut *reader)
+    .await?
+    .into_iter()
+    .map(|row| row.get::<String, _>("detail"))
+    .collect();
+    assert!(
+        fts_plan
+            .iter()
+            .any(|line| line.contains("COVERING INDEX messages_search_meta")),
+        "expected covering index messages_search_meta in plan: {fts_plan:?}"
+    );
+    drop(reader);
+
+    // Page 1 returns thread 1 (msg 3, t=300); page 2 after (300, 3) returns thread 2
+    // (msg 2, t=200, skipping trashed msg 4) and does NOT repeat thread 1's older msg 1.
+    let newest = crate::conversations::older_than(ACCOUNT, None);
+    let page1 = store
+        .matching_conversations(Some("\"report\"*"), &Default::default(), 1, false, newest)
+        .await?;
+    assert_eq!(page1.len(), 1);
+    assert_eq!(page1[0].latest.id, MessageId(3));
+
+    let after_page1 = PageCursor {
+        received_at: page1[0].latest.received_at,
+        account_id: ACCOUNT,
+        message_id: page1[0].latest.id,
+    };
+    let page2 = store
+        .matching_conversations(
+            Some("\"report\"*"),
+            &Default::default(),
+            10,
+            false,
+            after_page1,
+        )
+        .await?;
+    let page2_ids: Vec<MessageId> = page2.iter().map(|row| row.latest.id).collect();
+    assert_eq!(page2_ids, [MessageId(2)]);
+
+    // `has:attachment` finds only msg 2 (inline=0), not msg 3 (inline=1).
+    let attached = store
+        .matching_conversations(
+            None,
+            &crate::search::SearchFilters {
+                has_attachment: true,
+                ..Default::default()
+            },
+            10,
+            false,
+            newest,
+        )
+        .await?;
+    let attached_ids: Vec<MessageId> = attached.iter().map(|row| row.latest.id).collect();
+    assert_eq!(attached_ids, [MessageId(2)]);
+    Ok(())
+}
