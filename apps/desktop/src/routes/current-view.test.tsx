@@ -330,6 +330,17 @@ describe("leaving Settings", () => {
     }
   });
 
+  test("ignores a list to return to that another screen's address carries", async () => {
+    const returnTo = encodeURIComponent('{"unified":"sent"}');
+    for (const path of ["/drafts", "/outbox"]) {
+      const app = await openApp(`${path}?returnTo=${returnTo}`);
+      app.run("settings");
+      await app.arriveAt("/settings");
+      await leaveSettings(app);
+      expect(app.address()).toBe("/");
+    }
+  });
+
   test("returns to the unavailable account's Inbox", async () => {
     mailUnavailable = true;
     const app = await openApp("/?account=2");

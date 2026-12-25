@@ -28,17 +28,27 @@ export function settingsSearchFromParams(search: {
 
 /**
  * The address of Settings opened from the screen at `from`. It names an account only if that
- * screen's address did, and opening Settings again from inside it keeps the list to return to.
+ * screen's address did. Opening Settings again from inside it keeps the list to return to, and
+ * a screen that is not a list has none.
  */
 export function settingsOpenedFrom(
   from: { pathname: string; search: object },
   shown: { section?: Section; account?: number } = {},
 ): SettingsSearch & { account?: number } {
   const address = listAddressFromParams({ ...from.search });
-  return {
-    account: address.account,
-    returnTo:
-      from.pathname === "/" ? address : settingsSearchFromParams({ ...from.search }).returnTo,
-    ...shown,
-  };
+  return { account: address.account, returnTo: listToReturnTo(from, address), ...shown };
+}
+
+function listToReturnTo(
+  { pathname, search }: { pathname: string; search: object },
+  address: ListAddress,
+): ListAddress | undefined {
+  switch (pathname) {
+    case "/":
+      return address;
+    case "/settings":
+      return settingsSearchFromParams({ ...search }).returnTo;
+    default:
+      return undefined;
+  }
 }
