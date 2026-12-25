@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { EMPTY_DRAFT } from "../../../lib/composer";
+import { createSendHandoff } from "../../../lib/send-handoff";
 import type { OutgoingMessage } from "../../../lib/tauri/generated/bindings";
 import { type ComposerState, NOTHING_OPEN } from "../../composer/context";
 import { createComposerSession } from "../../composer/session";
@@ -22,6 +23,7 @@ const queued: OutgoingMessage = {
 function setup() {
   const asked: string[] = [];
   const reported: string[] = [];
+  const toasts = new Set<string>();
   let state: ComposerState = NOTHING_OPEN;
   const engine = {
     send: async () => queued,
@@ -35,7 +37,15 @@ function setup() {
     asked.push(`discard ${accountId}/${draftId}`);
     return engine.discard();
   };
-  const handoff = { show: () => {}, takenBack: () => {} };
+  const handoff = createSendHandoff({
+    add: ({ id }) => {
+      toasts.add(id);
+      return id;
+    },
+    close: (id) => {
+      toasts.delete(id);
+    },
+  });
   const session = createComposerSession({
     account: () => 1,
     connect: () => {},
@@ -68,7 +78,7 @@ function setup() {
       report: (failure) => reported.push(failure),
     });
   }
-  return { asked, reported, engine, session, change, state: () => state };
+  return { asked, reported, toasts, engine, session, change, state: () => state };
 }
 
 test.each([
@@ -164,4 +174,15 @@ test("a failed discard of a draft the composer does not hold is told by the list
   expect(failure).not.toBe("");
   expect(reported).toEqual([failure]);
   expect(state().failure).toBe("");
+});
+
+test("Undo of a draft sent from the list keeps the toast of the composer's message", async () => {
+  const { toasts, session, change } = setup();
+  await session.openDraft(1, "a");
+  await session.send();
+  expect(await change("send", "b", 2)).toBe("");
+  expect([...toasts]).toEqual(["send-1-out", "send-2-out"]);
+
+  expect(await session.takeBack(2, "out", "undo")).toBeNull();
+  expect([...toasts]).toEqual(["send-1-out"]);
 });

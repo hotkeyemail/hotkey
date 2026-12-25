@@ -291,7 +291,7 @@ export function createComposerSession(ports: SessionPorts): ComposerSession {
       return startFrom(
         async () => {
           const restored = await ports.takeBack({ accountId, outgoingId, action });
-          ports.handoff.takenBack();
+          ports.handoff.takenBack(accountId, outgoingId);
           return { accountId, draftId: restored.id, draft: restored.draft };
         },
         describeOutgoingError,
