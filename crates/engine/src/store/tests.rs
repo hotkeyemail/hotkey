@@ -1098,6 +1098,24 @@ async fn an_unread_page_holds_and_counts_only_unread_messages_in_a_large_mailbox
     Ok(())
 }
 
+/// How many conversations the list of `mailbox` says it holds.
+async fn list_total(
+    store: &AccountStore,
+    mailbox: MailboxId,
+    unread_only: bool,
+) -> Result<u32, Box<dyn std::error::Error>> {
+    use super::{ConversationWalk, ListedMailbox};
+    let newest = ConversationWalk::OlderThan {
+        received_at: i64::MAX,
+        message_id: i64::MAX,
+    };
+    let slice = store
+        .conversations(&ListedMailbox::Specific(mailbox), newest, unread_only, 1)
+        .await?
+        .ok_or("mailbox")?;
+    Ok(slice.total)
+}
+
 #[tokio::test]
 async fn provider_only_count_refresh_and_fallback_notify_mail_observers() -> TestResult {
     use std::sync::{
@@ -1123,10 +1141,10 @@ async fn provider_only_count_refresh_and_fallback_notify_mail_observers() -> Tes
         },
     );
     assert_eq!(changes.load(Ordering::Relaxed), 1);
-    assert_eq!(store.provider_conversations(inbox, false).await?, Some(40));
+    assert_eq!(list_total(&store, inbox, false).await?, 40);
     store.clear_provider_counts();
     assert_eq!(changes.load(Ordering::Relaxed), 2);
-    assert_eq!(store.provider_conversations(inbox, false).await?, None);
+    assert_eq!(list_total(&store, inbox, false).await?, 0);
     Ok(())
 }
 
@@ -1322,31 +1340,66 @@ async fn upgraded_unclassified_targets_are_refused_until_mailbox_sync() -> TestR
 }
 
 #[tokio::test]
-async fn ordinary_provider_counts_do_not_override_the_colored_star_union() -> TestResult {
-    let directory = DisposableDirectory::new("starred-provider-count")?;
+async fn provider_counts_apply_only_to_lists_of_one_whole_mailbox() -> TestResult {
+    let directory = DisposableDirectory::new("one-mailbox-provider-count")?;
     let (store, [inbox, ..]) = labelled_store(&directory.0).await?;
-    let star = store
-        .add_mailboxes(&[mailbox("Starred", Some(Role::Starred), "STARRED")])
-        .await?[0];
-    let counts = crate::provider::RemoteMailboxCounts {
-        messages: 100,
-        messages_unread: 30,
-        conversations: Some(40),
-        conversations_unread: Some(20),
-    };
-    store.set_provider_counts(inbox, counts);
-    store.set_provider_counts(star, counts);
-    assert_eq!(
-        store.provider_unread_conversations().await?,
-        [(inbox, 20), (star, 20)]
-    );
+    let ids = store
+        .add_mailboxes(&[
+            mailbox("Starred", Some(Role::Starred), "STARRED"),
+            NewMailbox {
+                kind: crate::MailboxKind::Category(crate::Category::Promotions),
+                ..mailbox("Promotions", None, "CATEGORY_PROMOTIONS")
+            },
+        ])
+        .await?;
+    let (star, promotions) = (ids[0], ids[1]);
+    // The provider counts archived promotions too, and the category lists only the Inbox's.
+    store
+        .add_messages(&[
+            located(100, &[inbox, star, promotions], "m1"),
+            located(90, &[promotions], "m2"),
+        ])
+        .await?;
+    for mailbox in [inbox, star, promotions] {
+        store.set_provider_counts(
+            mailbox,
+            crate::provider::RemoteMailboxCounts {
+                messages: 100,
+                messages_unread: 30,
+                conversations: Some(40),
+                conversations_unread: Some(20),
+            },
+        );
+    }
+    assert_unread_figures(&store, &[(inbox, 20), (star, 20), (promotions, 1)]).await?;
+
+    // Starred now lists colored stars as well, which the provider's own count leaves out.
     store
         .add_mailboxes(&[NewMailbox {
             kind: crate::MailboxKind::Star(crate::StarColor::Red),
             ..mailbox("Red", None, "RED_STAR")
         }])
         .await?;
-    assert_eq!(store.provider_unread_conversations().await?, [(inbox, 20)]);
+    assert_unread_figures(&store, &[(inbox, 20), (star, 1), (promotions, 1)]).await?;
+    Ok(())
+}
+
+/// Checks every unread badge, and that the unread list of its mailbox has the same total.
+async fn assert_unread_figures(store: &AccountStore, expected: &[(MailboxId, u32)]) -> TestResult {
+    let badges: Vec<_> = store
+        .unread_conversations()
+        .await?
+        .into_iter()
+        .map(|entry| (entry.mailbox, entry.conversations))
+        .collect();
+    assert_eq!(badges, expected);
+    for &(mailbox, conversations) in expected {
+        assert_eq!(
+            list_total(store, mailbox, true).await?,
+            conversations,
+            "unread list of {mailbox:?}"
+        );
+    }
     Ok(())
 }
 
@@ -1917,9 +1970,9 @@ async fn migration_0031_backfills_mailbox_conversations_from_pre_0031_database()
     assert_eq!(
         unread,
         [
-            (MailboxId(1), 3),
+            (MailboxId(1), 2),
             (MailboxId(3), 2),
-            (MailboxId(4), 2),
+            (MailboxId(4), 1),
             (MailboxId(5), 2),
             (MailboxId(6), 1),
         ]

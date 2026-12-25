@@ -139,18 +139,7 @@ impl Engine {
         &self,
         account: AccountId,
     ) -> Result<Vec<MailboxUnreadCount>, Error> {
-        let store = self.readable(account)?;
-        let mut counts = store.unread_conversations().await?;
-        for (mailbox, conversations) in store.provider_unread_conversations().await? {
-            if let Some(count) = counts.iter_mut().find(|count| count.mailbox == mailbox) {
-                count.conversations = conversations;
-            } else if conversations > 0 {
-                counts.push(MailboxUnread {
-                    mailbox,
-                    conversations,
-                });
-            }
-        }
+        let counts = self.readable(account)?.unread_conversations().await?;
         Ok(counts
             .into_iter()
             .map(
@@ -333,15 +322,7 @@ async fn gather(
             .conversations(&source.listed, walk, unread_only, limit)
             .await?
             .ok_or(Error::MailboxNotFound)?;
-        let total = match slice.mailbox {
-            Some(mailbox) => source
-                .store
-                .provider_conversations(mailbox, unread_only)
-                .await?
-                .unwrap_or(slice.total),
-            None => slice.total,
-        };
-        candidates.total = candidates.total.saturating_add(total);
+        candidates.total = candidates.total.saturating_add(slice.total);
         candidates.rows.extend(
             slice
                 .records

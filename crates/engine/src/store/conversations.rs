@@ -11,6 +11,8 @@
 //! Paging, totals and per-mailbox unread counts read from the `mailbox_conversations`
 //! projection (migration 0031) rather than scanning `messages` or `message_mailboxes`,
 //! then hydrate only the winning page's message rows by primary key.
+use std::collections::BTreeMap;
+
 use sqlx::SqliteConnection;
 
 use super::mailboxes::role_mailboxes;
@@ -35,8 +37,12 @@ pub(crate) enum ListedMailbox {
     Folder(String),
 }
 
-/// The mailboxes a list reads, resolved from [`ListedMailbox`] inside one snapshot.
-enum Selection {
+/// What a mailbox's conversations are counted from: the mailboxes read and the
+/// conversations left out.
+///
+/// The list, its total, the unread badge and the provider's figures all read the same
+/// `Selection`, so they cannot disagree about what a list hides.
+pub(super) enum Selection {
     Empty,
     /// One mailbox read directly from `mailbox_conversations`.
     Single {
@@ -67,11 +73,32 @@ impl Selection {
         }
     }
 
-    /// The mailbox whose provider counts describe this list exactly.
-    fn single_mailbox(&self) -> Option<i64> {
-        match self {
-            Self::Single { mailbox_id, .. } => Some(*mailbox_id),
-            Self::Empty | Self::Union { .. } | Self::Category { .. } => None,
+    /// What `mailbox` lists by itself, leaving aside the labels nested under it.
+    fn of_mailbox(mailbox: MailboxId, kind: MailboxKind, roles: &RoleMailboxes) -> Self {
+        let mailbox_id = i64::from(mailbox.0);
+        match kind {
+            MailboxKind::Category(_) => match roles.inbox {
+                Some(inbox) => Self::Category {
+                    category_id: mailbox_id,
+                    inbox_id: i64::from(inbox.0),
+                },
+                None => Self::Empty,
+            },
+            MailboxKind::Label
+            | MailboxKind::Star(_)
+            | MailboxKind::Important
+            | MailboxKind::Chat
+                if roles.starred == Some(mailbox) =>
+            {
+                starred_selection(mailbox, roles)
+            }
+            MailboxKind::Label
+            | MailboxKind::Star(_)
+            | MailboxKind::Important
+            | MailboxKind::Chat => Self::Single {
+                mailbox_id,
+                hide_reminded: roles.inbox == Some(mailbox),
+            },
         }
     }
 }
@@ -101,17 +128,21 @@ fn in_folder(name: &str, path: &str) -> bool {
             .is_some_and(|rest| rest.starts_with('/'))
 }
 
+async fn label_rows(reader: &mut SqliteConnection) -> Result<Vec<LabelRow>, StoreError> {
+    Ok(sqlx::query_as!(
+        LabelRow,
+        "SELECT mailbox_id, name, role, kind FROM mailboxes ORDER BY mailbox_id"
+    )
+    .fetch_all(reader)
+    .await?)
+}
+
 async fn resolve_selection(
     reader: &mut SqliteConnection,
     listed: &ListedMailbox,
     roles: &RoleMailboxes,
 ) -> Result<Option<Selection>, StoreError> {
-    let labels = sqlx::query_as!(
-        LabelRow,
-        "SELECT mailbox_id, name, role, kind FROM mailboxes ORDER BY mailbox_id"
-    )
-    .fetch_all(reader)
-    .await?;
+    let labels = label_rows(reader).await?;
     let is_label = |label: &LabelRow| {
         label.role.is_none()
             && matches!(
@@ -119,76 +150,32 @@ async fn resolve_selection(
                 MailboxKind::Label
             )
     };
-    let selection = match listed {
-        ListedMailbox::Inbox => match roles.inbox {
-            Some(inbox) => Selection::Single {
-                mailbox_id: i64::from(inbox.0),
-                hide_reminded: true,
-            },
-            None => Selection::Empty,
-        },
-        ListedMailbox::Specific(mailbox) => {
-            let id = i64::from(mailbox.0);
-            let Some(label) = labels.iter().find(|label| label.mailbox_id == id) else {
-                return Ok(None);
-            };
-            match MailboxKind::from_column(label.kind.as_deref()) {
-                MailboxKind::Category(_) => match roles.inbox {
-                    Some(inbox) => Selection::Category {
-                        category_id: id,
-                        inbox_id: i64::from(inbox.0),
-                    },
-                    None => Selection::Empty,
-                },
-                MailboxKind::Label
-                | MailboxKind::Star(_)
-                | MailboxKind::Important
-                | MailboxKind::Chat
-                    if roles.inbox == Some(*mailbox) =>
-                {
-                    Selection::Single {
-                        mailbox_id: id,
-                        hide_reminded: true,
-                    }
-                }
-                MailboxKind::Label
-                | MailboxKind::Star(_)
-                | MailboxKind::Important
-                | MailboxKind::Chat
-                    if roles.starred == Some(*mailbox) =>
-                {
-                    starred_selection(*mailbox, roles)
-                }
-                MailboxKind::Label if is_label(label) => {
-                    let members = labels
-                        .iter()
-                        .filter(|other| is_label(other) && in_folder(&other.name, &label.name))
-                        .map(|other| other.mailbox_id)
-                        .collect();
-                    Selection::from_members(members)
-                }
-                MailboxKind::Label
-                | MailboxKind::Star(_)
-                | MailboxKind::Important
-                | MailboxKind::Chat => Selection::Single {
-                    mailbox_id: id,
-                    hide_reminded: false,
-                },
-            }
-        }
-        ListedMailbox::Folder(path) => {
-            let members: Vec<i64> = labels
-                .iter()
-                .filter(|label| is_label(label) && in_folder(&label.name, path))
-                .map(|label| label.mailbox_id)
-                .collect();
-            if members.is_empty() {
-                return Ok(None);
-            }
-            Selection::from_members(members)
-        }
+    let labels_in = |path: &str| -> Vec<i64> {
+        labels
+            .iter()
+            .filter(|label| is_label(label) && in_folder(&label.name, path))
+            .map(|label| label.mailbox_id)
+            .collect()
     };
-    Ok(Some(selection))
+    let specific = |mailbox: MailboxId| {
+        let label = labels
+            .iter()
+            .find(|label| label.mailbox_id == i64::from(mailbox.0))?;
+        Some(if is_label(label) {
+            Selection::from_members(labels_in(&label.name))
+        } else {
+            let kind = MailboxKind::from_column(label.kind.as_deref());
+            Selection::of_mailbox(mailbox, kind, roles)
+        })
+    };
+    Ok(match listed {
+        ListedMailbox::Inbox => roles.inbox.map_or(Some(Selection::Empty), specific),
+        ListedMailbox::Specific(mailbox) => specific(*mailbox),
+        ListedMailbox::Folder(path) => {
+            let members = labels_in(path);
+            (!members.is_empty()).then(|| Selection::from_members(members))
+        }
+    })
 }
 
 /// Rows strictly beyond a position in `(arrival time, message ID)` order.
@@ -209,9 +196,9 @@ pub(crate) struct ConversationRecord {
     pub unread_count: u32,
 }
 
-/// The conversations of one read, and how many the mailbox holds in all.
+/// The conversations of one read, and how many the mailbox holds in all, counting the
+/// ones only the provider has while older mail is still downloading.
 pub(crate) struct ConversationSlice {
-    pub mailbox: Option<MailboxId>,
     pub records: Vec<ConversationRecord>,
     pub total: u32,
 }
@@ -243,8 +230,8 @@ struct RankedMessage {
 }
 
 impl AccountStore {
-    /// Up to `limit` conversations beyond `walk`, and the mailbox's conversation
-    /// count, from one snapshot. `None` when a specific mailbox does not exist.
+    /// Up to `limit` conversations beyond `walk` from one snapshot, and the mailbox's
+    /// conversation count. `None` when a specific mailbox does not exist.
     pub(crate) async fn conversations(
         &self,
         listed: &ListedMailbox,
@@ -260,7 +247,6 @@ impl AccountStore {
         if matches!(selection, Selection::Empty) {
             reader.commit().await?;
             return Ok(Some(ConversationSlice {
-                mailbox: None,
                 records: Vec::new(),
                 total: 0,
             }));
@@ -272,27 +258,29 @@ impl AccountStore {
             conversation_rows(&mut reader, &selection, walk, unread_only, limit, total).await?
         };
         reader.commit().await?;
-        let mailbox = selection
-            .single_mailbox()
-            .map(|id| id_from_column(id).map(MailboxId))
-            .transpose()?;
+        let total = self
+            .provider_total(&selection, unread_only)
+            .await?
+            .unwrap_or(total);
 
         let records = rows
             .into_iter()
             .map(|row| record_from_row(row, &roles))
             .collect::<Result<Vec<_>, _>>()?;
-        Ok(Some(ConversationSlice {
-            mailbox,
-            records,
-            total,
-        }))
+        Ok(Some(ConversationSlice { records, total }))
     }
 
-    /// For each mailbox holding unread mail, the number of conversations with unread
-    /// mail in it. Mailboxes without any are left out.
+    /// For each mailbox with unread conversations, how many its unread list holds. A
+    /// label counts its own mail only, not the labels nested under it.
     pub(crate) async fn unread_conversations(&self) -> Result<Vec<MailboxUnread>, StoreError> {
         let mut reader = self.readers.begin().await?;
         let roles = role_mailboxes(&mut reader).await?;
+        let mut selections = Vec::new();
+        for label in label_rows(&mut reader).await? {
+            let mailbox = MailboxId(id_from_column(label.mailbox_id)?);
+            let kind = MailboxKind::from_column(label.kind.as_deref());
+            selections.push((mailbox, Selection::of_mailbox(mailbox, kind, &roles)));
+        }
         let rows = sqlx::query!(
             r#"SELECT mailbox_id AS "mailbox_id!",
                       COUNT(*) AS "conversations!: i64"
@@ -303,30 +291,43 @@ impl AccountStore {
         )
         .fetch_all(&mut *reader)
         .await?;
-        let mut counts = rows
-            .into_iter()
-            .map(|row| {
-                Ok(MailboxUnread {
-                    mailbox: MailboxId(id_from_column(row.mailbox_id)?),
-                    conversations: u32::try_from(row.conversations)
-                        .map_err(|_| StoreError::Corrupt)?,
-                })
-            })
-            .collect::<Result<Vec<_>, StoreError>>()?;
-        if let Some(starred) = roles.starred.filter(|_| !roles.colored_stars.is_empty()) {
+        let mut counts = BTreeMap::new();
+        for row in rows {
             let conversations =
-                conversation_total(&mut reader, &starred_selection(starred, &roles), true).await?;
-            counts.retain(|count| count.mailbox != starred);
-            if conversations > 0 {
-                counts.push(MailboxUnread {
-                    mailbox: starred,
-                    conversations,
-                });
-                counts.sort_by_key(|count| count.mailbox);
+                u32::try_from(row.conversations).map_err(|_| StoreError::Corrupt)?;
+            counts.insert(MailboxId(id_from_column(row.mailbox_id)?), conversations);
+        }
+        // The grouped read is already right for a mailbox that lists all of its own
+        // conversations, however many labels there are. Only the Inbox, Starred with
+        // colored stars and the categories list something else.
+        for (mailbox, selection) in &selections {
+            match selection {
+                Selection::Single {
+                    hide_reminded: false,
+                    ..
+                } => {}
+                Selection::Empty
+                | Selection::Single {
+                    hide_reminded: true,
+                    ..
+                }
+                | Selection::Union { .. }
+                | Selection::Category { .. } => {
+                    let total = conversation_total(&mut reader, selection, true).await?;
+                    counts.insert(*mailbox, total);
+                }
             }
         }
         reader.commit().await?;
-        Ok(counts)
+        counts.extend(self.provider_unread_totals(&selections).await?);
+        Ok(counts
+            .into_iter()
+            .filter(|&(_, conversations)| conversations > 0)
+            .map(|(mailbox, conversations)| MailboxUnread {
+                mailbox,
+                conversations,
+            })
+            .collect())
     }
 }
 

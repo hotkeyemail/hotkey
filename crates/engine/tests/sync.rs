@@ -9,8 +9,8 @@ use common::fake_provider::{FakeProvider, Shape};
 use common::{TestEngine, TestResult, profile};
 use hotkey_engine::provider::{MailProvider, ProviderError};
 use hotkey_engine::{
-    AccountId, Change, Command, Engine, Folder, MessageTarget, Outcome, PageRequest, SyncActivity,
-    SyncEvent, SyncFailure, SyncSettings,
+    AccountId, Change, Command, ConversationScope, Engine, Error, Folder, MailboxId, MessageTarget,
+    Outcome, PageRequest, Role, SyncActivity, SyncEvent, SyncFailure, SyncSettings,
 };
 use tokio::sync::mpsc;
 
@@ -917,7 +917,6 @@ async fn failed_reconciliation_listing_keeps_even_copies_absent_from_the_first_p
 
 #[tokio::test]
 async fn provider_counts_cover_unloaded_mail_and_project_queued_read_and_archive() -> TestResult {
-    use hotkey_engine::ConversationScope;
     let provider = Arc::new(FakeProvider::new(Shape::Labels));
     provider.deliver("m1", "One", 1);
     provider.report_counts(100, 50);
@@ -954,7 +953,7 @@ async fn provider_counts_cover_unloaded_mail_and_project_queued_read_and_archive
         .mailboxes(ACCOUNT)
         .await?
         .into_iter()
-        .find(|mailbox| mailbox.role == Some(hotkey_engine::Role::Inbox))
+        .find(|mailbox| mailbox.role == Some(Role::Inbox))
         .expect("inbox");
     assert_eq!(
         test.engine
@@ -985,7 +984,6 @@ async fn provider_counts_cover_unloaded_mail_and_project_queued_read_and_archive
 
 #[tokio::test]
 async fn archiving_one_message_of_a_thread_keeps_the_provider_conversation_count() -> TestResult {
-    use hotkey_engine::ConversationScope;
     let provider = Arc::new(FakeProvider::new(Shape::Labels));
     provider.deliver("m1", "One", 1);
     provider.deliver("m2", "Two", 2);
@@ -1101,5 +1099,138 @@ async fn synthetic_large_thread_malformed_mime_and_attachment_survive_the_real_i
             );
         }
     }
+    Ok(())
+}
+
+/// The Inbox total, the unread Inbox total and the Inbox badge.
+async fn inbox_figures(engine: &Engine) -> Result<[u32; 3], Box<dyn std::error::Error>> {
+    let inbox = engine
+        .mailboxes(ACCOUNT)
+        .await?
+        .into_iter()
+        .find(|mailbox| mailbox.role == Some(Role::Inbox))
+        .ok_or("inbox")?
+        .id;
+    let [total, unread] = figures_of(engine, None).await?;
+    let badge = engine
+        .unread_counts(ACCOUNT)
+        .await?
+        .into_iter()
+        .find(|count| count.mailbox == inbox)
+        .map_or(0, |count| count.conversations);
+    Ok([total, unread, badge])
+}
+
+/// The total of a mailbox's list and of its unread list; the Inbox without `mailbox`.
+async fn figures_of(engine: &Engine, mailbox: Option<MailboxId>) -> Result<[u32; 2], Error> {
+    let scope = ConversationScope::Mailbox {
+        account: ACCOUNT,
+        mailbox,
+    };
+    let newest = PageRequest::newest(10)?;
+    Ok([
+        engine.conversation_page(scope, newest).await?.total,
+        engine
+            .conversation_page(scope, newest.unread_only(true))
+            .await?
+            .total,
+    ])
+}
+
+#[tokio::test]
+async fn provider_counts_leave_out_only_the_conversations_a_reminder_hides() -> TestResult {
+    let provider = Arc::new(FakeProvider::new(Shape::Labels));
+    provider.deliver("m1", "Unread in the Inbox", 1);
+    provider.deliver("m2", "Read in the Inbox", 2);
+    provider.deliver_to("m3", "Projects only", 3, &["Projects"]);
+    provider.report_counts(100, 50);
+    let test = engine_for(&provider).await?;
+    let engine = &test.engine;
+    engine
+        .synchronize_once(
+            ACCOUNT,
+            &provider,
+            SyncSettings {
+                recent_messages: 10,
+                backfill_pages_per_pass: 0,
+                ..settings()
+            },
+        )
+        .await?;
+    let projects = engine
+        .mailboxes(ACCOUNT)
+        .await?
+        .into_iter()
+        .find(|mailbox| mailbox.name == "Projects")
+        .ok_or("projects")?
+        .id;
+    let inbox_page = engine
+        .conversation_page(ConversationScope::UnifiedInbox, PageRequest::newest(10)?)
+        .await?;
+    let [read, unread] = inbox_page.conversations.as_slice() else {
+        return Err("two Inbox conversations".into());
+    };
+    let (read, unread) = (read.thread_id, unread.thread_id);
+    let projects_scope = ConversationScope::Mailbox {
+        account: ACCOUNT,
+        mailbox: Some(projects),
+    };
+    let elsewhere = engine
+        .conversation_page(projects_scope, PageRequest::newest(10)?)
+        .await?
+        .conversations[0]
+        .thread_id;
+    let _ = engine
+        .execute_thread(ACCOUNT, read, Change::SetUnread(false))
+        .await?;
+    assert_eq!(inbox_figures(engine).await?, [100, 49, 49]);
+
+    engine.set_reminder(ACCOUNT, unread, 5_000, 1_000).await?;
+    assert_eq!(inbox_figures(engine).await?, [99, 48, 48]);
+    // A conversation without unread mail leaves the total, not the unread figures.
+    engine.set_reminder(ACCOUNT, read, 5_000, 1_000).await?;
+    assert_eq!(inbox_figures(engine).await?, [98, 48, 48]);
+    // One outside the Inbox changes no Inbox figure, and its own mailbox still lists it.
+    engine
+        .set_reminder(ACCOUNT, elsewhere, 5_000, 1_000)
+        .await?;
+    assert_eq!(inbox_figures(engine).await?, [98, 48, 48]);
+    assert_eq!(figures_of(engine, Some(projects)).await?, [100, 50]);
+
+    // Reading the hidden conversation does not take it out of the unread figure twice.
+    let _ = engine
+        .execute_thread(ACCOUNT, unread, Change::SetUnread(false))
+        .await?;
+    assert_eq!(inbox_figures(engine).await?, [98, 48, 48]);
+
+    engine.clear_reminder(ACCOUNT, unread).await?;
+    engine.clear_reminder(ACCOUNT, read).await?;
+    assert_eq!(inbox_figures(engine).await?, [100, 48, 48]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_reminder_never_takes_an_outdated_provider_count_below_zero() -> TestResult {
+    let provider = Arc::new(FakeProvider::new(Shape::Labels));
+    provider.deliver("m1", "One", 1);
+    provider.report_counts(0, 0);
+    let test = engine_for(&provider).await?;
+    let engine = &test.engine;
+    let settings = SyncSettings {
+        backfill_pages_per_pass: 0,
+        ..settings()
+    };
+    engine
+        .synchronize_once(ACCOUNT, &provider, settings)
+        .await?;
+    let listed = engine
+        .conversation_page(ConversationScope::UnifiedInbox, PageRequest::newest(10)?)
+        .await?;
+
+    engine
+        .set_reminder(ACCOUNT, listed.conversations[0].thread_id, 5_000, 1_000)
+        .await?;
+
+    assert_eq!(inbox_figures(engine).await?, [0, 0, 0]);
     Ok(())
 }
