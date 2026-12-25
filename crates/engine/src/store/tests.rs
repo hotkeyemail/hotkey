@@ -2161,3 +2161,299 @@ async fn migration_0032_adds_search_covering_indexes_and_preserves_fts_integrity
     assert_eq!(attached_ids, [MessageId(2)]);
     Ok(())
 }
+
+fn file_size_or_zero(path: &Path) -> u64 {
+    std::fs::metadata(path).map_or(0, |metadata| metadata.len())
+}
+
+async fn assert_durability_and_timeout_pragmas(store: &AccountStore) -> TestResult {
+    let mut guard = store.writer.lock().await;
+    let writer = super::open_writer(&mut guard)?;
+    let journal_mode: String = sqlx::query_scalar("PRAGMA journal_mode")
+        .fetch_one(&mut *writer)
+        .await?;
+    let synchronous: i64 = sqlx::query_scalar("PRAGMA synchronous")
+        .fetch_one(&mut *writer)
+        .await?;
+    let fullfsync: i64 = sqlx::query_scalar("PRAGMA fullfsync")
+        .fetch_one(&mut *writer)
+        .await?;
+    let foreign_keys: i64 = sqlx::query_scalar("PRAGMA foreign_keys")
+        .fetch_one(&mut *writer)
+        .await?;
+    let busy_timeout: i64 = sqlx::query_scalar("PRAGMA busy_timeout")
+        .fetch_one(&mut *writer)
+        .await?;
+
+    assert_eq!(journal_mode.to_ascii_lowercase(), "wal");
+    assert_eq!(synchronous, 2, "synchronous must stay FULL");
+    assert_eq!(fullfsync, 1, "fullfsync must stay ON");
+    assert_eq!(foreign_keys, 1, "foreign_keys must stay ON");
+    assert_eq!(
+        busy_timeout,
+        i64::try_from(super::database::BUSY_TIMEOUT.as_millis())?,
+        "normal writer busy_timeout must be restored"
+    );
+    Ok(())
+}
+
+/// Generates `count` messages each with a 64 KiB single-token body so SQLite
+/// writes ~16 WAL pages per message with negligible FTS tokenization cost.
+fn bulky_messages(start_arrival: i64, count: usize, mailbox: MailboxId) -> Vec<NewMessage> {
+    let body = "a".repeat(65_536);
+    (0..count)
+        .map(|offset| NewMessage {
+            body: body.clone(),
+            ..message(
+                start_arrival + i64::try_from(offset).unwrap_or(0),
+                &[mailbox],
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn truncate_escalation_policy_respects_compact_and_starvation_thresholds() {
+    assert!(!super::should_escalate_truncate(0, -1, -1));
+    assert!(!super::should_escalate_truncate(0, 0, 0));
+    assert!(!super::should_escalate_truncate(
+        0,
+        super::WAL_COMPACT_THRESHOLD_FRAMES - 1,
+        super::WAL_COMPACT_THRESHOLD_FRAMES - 1,
+    ));
+    assert!(super::should_escalate_truncate(
+        0,
+        super::WAL_COMPACT_THRESHOLD_FRAMES,
+        super::WAL_COMPACT_THRESHOLD_FRAMES,
+    ));
+    assert!(!super::should_escalate_truncate(
+        1,
+        super::WAL_COMPACT_THRESHOLD_FRAMES,
+        super::WAL_COMPACT_THRESHOLD_FRAMES - 1,
+    ));
+    assert!(!super::should_escalate_truncate(
+        1,
+        super::WAL_TRUNCATE_THRESHOLD_FRAMES - 1,
+        super::WAL_TRUNCATE_THRESHOLD_FRAMES - 2,
+    ));
+    assert!(super::should_escalate_truncate(
+        1,
+        super::WAL_TRUNCATE_THRESHOLD_FRAMES,
+        10,
+    ));
+}
+
+#[tokio::test]
+async fn checkpoint_folds_unpinned_frames_passively_without_blocking_below_threshold() -> TestResult
+{
+    use std::time::{Duration, Instant};
+
+    let directory = DisposableDirectory::new("wal-passive-no-block")?;
+    let (store, [inbox, ..]) = labelled_store(&directory.0).await?;
+    let db_path = directory.0.join(DATABASE_FILE);
+    let wal_path = db_path.with_extension("sqlite-wal");
+
+    // Batch 1 (~512 KiB = ~130 WAL frames): well below autocheckpoint and compact thresholds.
+    store.add_messages(&bulky_messages(1, 8, inbox)).await?;
+    let db_size_before = file_size_or_zero(&db_path);
+    assert!(
+        file_size_or_zero(&wal_path) > 0,
+        "writes should be sitting in the WAL before checkpoint"
+    );
+
+    // Pin an open read transaction at batch 1's snapshot.
+    let mut reader = store.readers.acquire().await?;
+    sqlx::query("BEGIN TRANSACTION")
+        .execute(&mut *reader)
+        .await?;
+    let visible: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM messages")
+        .fetch_one(&mut *reader)
+        .await?;
+    assert_eq!(visible, 8);
+
+    // Batch 2 writes newer frames beyond the reader's snapshot, still well below threshold.
+    store.add_messages(&bulky_messages(100, 2, inbox)).await?;
+
+    // First checkpoint folds batch 1's unpinned frames into mail.sqlite without waiting.
+    let started = Instant::now();
+    store.checkpoint().await;
+    let first_elapsed = started.elapsed();
+
+    let db_size_after = file_size_or_zero(&db_path);
+    assert!(
+        db_size_after > db_size_before,
+        "passive checkpoint must fold unpinned frames into the main database ({db_size_before} -> {db_size_after})"
+    );
+    assert!(
+        first_elapsed < Duration::from_millis(80),
+        "passive checkpoint should not stall behind the active reader (took {first_elapsed:?})"
+    );
+
+    // Repeated calls while the reader stays open must not trigger bounded TRUNCATE waits
+    // (5 * TRUNCATE_BUSY_TIMEOUT = 125 ms if escalation wrongly fired).
+    let repeated_start = Instant::now();
+    for _ in 0..5 {
+        store.checkpoint().await;
+    }
+    let repeated_elapsed = repeated_start.elapsed();
+    assert!(
+        repeated_elapsed < super::TRUNCATE_BUSY_TIMEOUT * 3,
+        "below-threshold checkpoints must stay non-blocking (5 calls took {repeated_elapsed:?})"
+    );
+    assert!(
+        file_size_or_zero(&wal_path) > 0,
+        "WAL stays non-empty while a reader pins newer frames below threshold"
+    );
+
+    sqlx::query("COMMIT").execute(&mut *reader).await?;
+    drop(reader);
+    assert_durability_and_timeout_pragmas(&store).await
+}
+
+#[tokio::test]
+async fn checkpoint_escalates_to_bounded_truncate_above_threshold_and_restores_timeout()
+-> TestResult {
+    use std::time::{Duration, Instant};
+
+    let directory = DisposableDirectory::new("wal-escalate-truncate")?;
+    let (store, [inbox, ..]) = labelled_store(&directory.0).await?;
+    let db_path = directory.0.join(DATABASE_FILE);
+    let wal_path = db_path.with_extension("sqlite-wal");
+
+    // Seed one message and pin a reader so subsequent writes accumulate in the WAL
+    // past WAL_TRUNCATE_THRESHOLD_FRAMES (~16 MiB) without wrapping.
+    store.add_messages(&[message(1, &[inbox])]).await?;
+    let mut reader = store.readers.acquire().await?;
+    sqlx::query("BEGIN TRANSACTION")
+        .execute(&mut *reader)
+        .await?;
+    let _: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM messages")
+        .fetch_one(&mut *reader)
+        .await?;
+
+    // 290 * 64 KiB ~= 18.1 MiB -> > 4,600 WAL frames (above 4,096-frame threshold).
+    store.add_messages(&bulky_messages(10, 290, inbox)).await?;
+    let wal_before = file_size_or_zero(&wal_path);
+    assert!(
+        wal_before >= 16 * 1024 * 1024,
+        "expected WAL >= 16 MiB to cross starvation threshold, got {wal_before} bytes"
+    );
+
+    // While the reader remains active, escalation runs a bounded TRUNCATE (waits up to
+    // TRUNCATE_BUSY_TIMEOUT, never the full 2 s writer timeout) and restores busy_timeout.
+    let started = Instant::now();
+    store.checkpoint().await;
+    let blocked_elapsed = started.elapsed();
+    assert!(
+        blocked_elapsed >= super::TRUNCATE_BUSY_TIMEOUT.saturating_sub(Duration::from_millis(5)),
+        "above-threshold checkpoint should escalate to bounded TRUNCATE (took {blocked_elapsed:?})"
+    );
+    assert!(
+        blocked_elapsed < Duration::from_millis(500),
+        "escalated TRUNCATE must remain bounded well below the 2 s writer timeout (took {blocked_elapsed:?})"
+    );
+    assert_durability_and_timeout_pragmas(&store).await?;
+
+    // Once the reader releases, escalation folds and truncates the WAL to 0 bytes.
+    sqlx::query("COMMIT").execute(&mut *reader).await?;
+    drop(reader);
+    store.checkpoint().await;
+    assert_eq!(
+        file_size_or_zero(&wal_path),
+        0,
+        "above-threshold checkpoint must truncate WAL to 0 bytes once readers release"
+    );
+    assert_durability_and_timeout_pragmas(&store).await
+}
+
+#[tokio::test]
+async fn checkpoint_compacts_uncontended_wal_above_compact_threshold() -> TestResult {
+    use std::time::Instant;
+
+    let directory = DisposableDirectory::new("wal-compact-threshold")?;
+    let (store, [inbox, ..]) = labelled_store(&directory.0).await?;
+    let db_path = directory.0.join(DATABASE_FILE);
+    let wal_path = db_path.with_extension("sqlite-wal");
+
+    // Pin a reader so writes land between WAL_COMPACT_THRESHOLD_FRAMES (~8 MiB) and
+    // WAL_TRUNCATE_THRESHOLD_FRAMES (~16 MiB).
+    store.add_messages(&[message(1, &[inbox])]).await?;
+    let mut reader = store.readers.acquire().await?;
+    sqlx::query("BEGIN TRANSACTION")
+        .execute(&mut *reader)
+        .await?;
+    let _: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM messages")
+        .fetch_one(&mut *reader)
+        .await?;
+
+    // 160 * 64 KiB ~= 10 MiB -> ~2,600 WAL frames (between 2,048 and 4,096).
+    store.add_messages(&bulky_messages(10, 160, inbox)).await?;
+    let wal_before = file_size_or_zero(&wal_path);
+    assert!(
+        (9 * 1024 * 1024..15 * 1024 * 1024).contains(&wal_before),
+        "expected WAL between 9 MiB and 15 MiB, got {wal_before} bytes"
+    );
+
+    // While the reader pins frames (busy = 1) and WAL is below the 16 MiB starvation
+    // threshold, checkpoint must stay non-blocking.
+    let started = Instant::now();
+    for _ in 0..5 {
+        store.checkpoint().await;
+    }
+    let elapsed = started.elapsed();
+    assert!(
+        elapsed < super::TRUNCATE_BUSY_TIMEOUT * 3,
+        "busy WAL below starvation threshold must stay non-blocking (5 calls took {elapsed:?})"
+    );
+
+    // Once the reader releases, PASSIVE folds every frame (busy = 0) and compacts
+    // because log >= WAL_COMPACT_THRESHOLD_FRAMES.
+    sqlx::query("COMMIT").execute(&mut *reader).await?;
+    drop(reader);
+    store.checkpoint().await;
+    assert_eq!(
+        file_size_or_zero(&wal_path),
+        0,
+        "uncontended WAL above compact threshold should truncate to 0 bytes"
+    );
+    assert_durability_and_timeout_pragmas(&store).await
+}
+
+#[tokio::test]
+async fn closing_a_store_truncates_wal_to_zero_bytes_even_below_sync_threshold() -> TestResult {
+    let directory = DisposableDirectory::new("wal-close-truncate")?;
+    let (store, [inbox, ..]) = labelled_store(&directory.0).await?;
+    let db_path = directory.0.join(DATABASE_FILE);
+    let wal_path = db_path.with_extension("sqlite-wal");
+
+    store
+        .add_messages(&[message(1, &[inbox]), message(2, &[inbox])])
+        .await?;
+    assert!(
+        file_size_or_zero(&wal_path) > 0,
+        "small write should leave frames in the WAL before close"
+    );
+
+    store.close().await;
+    assert_eq!(
+        file_size_or_zero(&wal_path),
+        0,
+        "closing an account must truncate the WAL to 0 bytes"
+    );
+
+    // Reopen and verify stored mail, SQLite integrity, and FTS5 integrity.
+    let reopened = AccountStore::open(&directory.0).await?;
+    assert_eq!(reopened.inbox_page(ACCOUNT, first_page()?).await?.total, 2);
+    {
+        let mut guard = reopened.writer.lock().await;
+        let writer = super::open_writer(&mut guard)?;
+        let verdict: String = sqlx::query_scalar("PRAGMA integrity_check")
+            .fetch_one(&mut *writer)
+            .await?;
+        assert_eq!(verdict, "ok");
+        sqlx::query("INSERT INTO mail_search (mail_search, rank) VALUES ('integrity-check', 1)")
+            .execute(&mut *writer)
+            .await?;
+    }
+    Ok(())
+}

@@ -636,12 +636,15 @@ fn spawn_worker(
                                 // Stored mail reaches the list through the store's own
                                 // change notifications.
                                 clocks.history.succeeded(Instant::now());
+                                // Fold unpinned WAL frames incrementally between backfill
+                                // pages without blocking active readers.
+                                store.checkpoint().await;
                             }
                             ControlFlow::Continue(Some(Step::Idle)) => {
                                 clocks.history.succeeded(Instant::now());
                                 clocks.history_idle = true;
                                 // Between steps nothing is mid-write, which is when the
-                                // log can be reset.
+                                // log can be folded or reset.
                                 store.checkpoint().await;
                                 reporter.activity(SyncActivity::WaitingForNextCheck);
                             }

@@ -361,6 +361,44 @@ The two reads cost the same. The 200 ms target was met during import in this run
 missed at 230.3 ms p95 in an earlier, more heavily loaded one. It is missed on the
 completed database by both reads, so this machine does not establish the target there.
 
+## 100,000-message scaling measurement — 2026-12-25
+
+Scope: `measure_mixed_load` after reader pragma tuning
+([#273](https://github.com/hotkeyemail/hotkey/issues/273)), per-mailbox conversation
+projection ([#274](https://github.com/hotkeyemail/hotkey/issues/274)), search covering
+indexes ([#275](https://github.com/hotkeyemail/hotkey/issues/275)), and passive
+backfill WAL checkpoints with thresholded bounded truncation
+([#276](https://github.com/hotkeyemail/hotkey/issues/276)).
+
+Setup: Intel(R) Core(TM) i5-4440 CPU @ 3.10GHz, Ubuntu 26.04.1 LTS
+(Linux 7.0.0-48-generic x86_64), release build, bundled SQLite 3.51.3, WAL,
+`synchronous=FULL`, `fullfsync=ON`, `foreign_keys=ON`, one writer and two readers
+(`cache_size = -16384`, `temp_store = MEMORY`, `mmap_size = 0`). 100,050 synthetic
+messages (50 arrived mid-import), 2,298 foreground iterations, plus seeded sparse-label
+(8 messages) and large-thread (120 messages) stress shapes after reopen.
+
+| Measurement | Samples | p50 | p95 | p99 | max |
+| --- | --- | --- | --- | --- | --- |
+| Inbox page (50), during import | 2,298 | 3.3 ms | 5.8 ms | 6.3 ms | 11.1 ms |
+| Conversation page (50), warm after reopen | 100 | 3.2 ms | 6.3 ms | 8.2 ms | 8.2 ms |
+| Unread conversation counts, warm after reopen | 100 | 3.0 ms | 4.0 ms | 4.5 ms | 4.5 ms |
+| Sparse label page (50), 8 messages | 100 | 0.5 ms | 0.8 ms | 3.4 ms | 3.4 ms |
+| Inbox page with large thread (50) | 100 | 2.4 ms | 2.9 ms | 4.3 ms | 4.3 ms |
+| Large thread read (120 messages) | 100 | 1.6 ms | 2.3 ms | 3.7 ms | 3.7 ms |
+| Search `report` (25), during import | 2,298 | 15.3 ms | 45.3 ms | 60.4 ms | 65.4 ms |
+| Durable organize write, during import | 2,297 | 0.8 ms | 1.7 ms | 3.1 ms | 11.0 ms |
+
+- Import: 100.3 s, 998 messages/s (on tmpfs-backed `/tmp`).
+- Storage: database 551.8 MiB (5,783 bytes/message), peak WAL 10.7 MiB, WAL before
+  close 10.7 MiB, WAL after close 0 bytes.
+- Memory: peak 43 MiB resident for the process.
+- Cold start (new engine over the stored 100,050 messages): open 2.8 ms, first Inbox
+  page 5.6 ms, first search (`account_id`, 25 found) 5.1 ms, repeat search 4.5 ms.
+- Provisional targets (cold inbox < 2,000 ms, inbox/write p95 < 50 ms, search p95
+  < 200 ms): all met with margin, including worst-case durable write (11.0 ms) and
+  common-word search (65.4 ms). This still measures the engine on synthetic data rather
+  than native UI rendering or power-loss durability.
+
 ## Raw MIME and attachment files — 2026-11-19
 
 Scope: `crates/engine` migrations 0015 and 0016, `raw_mime.rs`, `file_store.rs`,

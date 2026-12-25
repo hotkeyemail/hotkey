@@ -54,6 +54,19 @@ use crate::{Error, MailboxId};
 const DATABASE_FILE: &str = "mail.sqlite";
 /// Where an account keeps its attachment files, beside its database.
 const ATTACHMENT_DIRECTORY: &str = "attachments";
+/// WAL frame threshold (~8 MiB at SQLite's 4 KiB page size) at which a passive
+/// checkpoint that already folded every frame escalates to a bounded `TRUNCATE`
+/// to reclaim disk space.
+const WAL_COMPACT_THRESHOLD_FRAMES: i64 = 2_048;
+/// WAL frame threshold (~16 MiB at SQLite's 4 KiB page size) at which
+/// `checkpoint` escalates to a bounded `TRUNCATE` even when readers pinned
+/// frames during `PASSIVE`, preventing unbounded WAL growth during sustained
+/// backfill.
+const WAL_TRUNCATE_THRESHOLD_FRAMES: i64 = 4_096;
+/// Maximum reader wait when escalating to `wal_checkpoint(TRUNCATE)`. Kept well
+/// below the 50 ms foreground responsiveness target because the account writer
+/// lock is held across the checkpoint.
+const TRUNCATE_BUSY_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(25);
 static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!();
 
 /// Storage failures inside the engine. Callers outside the store only learn that
@@ -139,6 +152,16 @@ async fn membership_of(
         .collect()
 }
 
+/// Whether a `PASSIVE` checkpoint result warrants escalating to a bounded
+/// `TRUNCATE` checkpoint.
+fn should_escalate_truncate(busy: i64, log: i64, checkpointed: i64) -> bool {
+    if log < 0 {
+        return false;
+    }
+    log >= WAL_TRUNCATE_THRESHOLD_FRAMES
+        || (busy == 0 && checkpointed >= log && log >= WAL_COMPACT_THRESHOLD_FRAMES)
+}
+
 impl AccountStore {
     /// Opens the account's database in `directory`, creating it as needed.
     pub(crate) async fn open(directory: &Path) -> Result<Self, StoreError> {
@@ -198,30 +221,53 @@ impl AccountStore {
         }
     }
 
-    /// Folds the write-ahead log into the database and, when no reader is using
-    /// it, restarts the log from the beginning so it stops growing.
+    /// Folds unpinned write-ahead log frames into the main database without
+    /// waiting on active readers, escalating to a bounded `TRUNCATE` checkpoint
+    /// only when WAL growth crosses the compaction or starvation threshold.
     ///
-    /// SQLite can only restart the log while no reader holds an older snapshot.
-    /// During a long import with a person constantly reading, that moment never
-    /// comes by itself, and a log of many megabytes slows every read. This asks
-    /// for it between sync passes, waiting only briefly for readers: the writer
-    /// is held meanwhile, so a long wait would stall the person's own edits.
-    /// Best effort: a busy database just tries again after the next pass.
+    /// During sustained backfill with continuous foreground reads, running a
+    /// blocking `TRUNCATE` on every pass stalls foreground durable writes behind
+    /// the writer lock whenever a reader is active. `PASSIVE` folds already
+    /// unpinned frames immediately without waiting; `TRUNCATE` (with a bounded
+    /// busy timeout, always restoring the normal writer timeout afterward) runs
+    /// only when the WAL has grown past [`WAL_TRUNCATE_THRESHOLD_FRAMES`] or
+    /// when `PASSIVE` already folded every frame past
+    /// [`WAL_COMPACT_THRESHOLD_FRAMES`].
     pub(crate) async fn checkpoint(&self) {
-        const PATIENCE: &str = "PRAGMA busy_timeout = 100";
-        let restored = format!(
-            "PRAGMA busy_timeout = {}",
-            database::BUSY_TIMEOUT.as_millis()
-        );
         let mut guard = self.writer.lock().await;
         let Ok(writer) = open_writer(&mut guard) else {
             return;
         };
-        let _ = sqlx::query(PATIENCE).execute(&mut *writer).await;
-        let _ = sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
+        let Ok((busy, log, checkpointed)) =
+            sqlx::query_as::<_, (i64, i64, i64)>("PRAGMA wal_checkpoint(PASSIVE)")
+                .fetch_one(&mut *writer)
+                .await
+        else {
+            return;
+        };
+        if !should_escalate_truncate(busy, log, checkpointed) {
+            return;
+        }
+        let truncate_timeout = format!(
+            "PRAGMA busy_timeout = {}",
+            TRUNCATE_BUSY_TIMEOUT.as_millis()
+        );
+        let restored_timeout = format!(
+            "PRAGMA busy_timeout = {}",
+            database::BUSY_TIMEOUT.as_millis()
+        );
+        // Only run TRUNCATE if the shorter busy timeout took effect, and always
+        // restore the normal writer timeout even when TRUNCATE fails.
+        if sqlx::query(sqlx::AssertSqlSafe(truncate_timeout))
             .execute(&mut *writer)
-            .await;
-        let _ = sqlx::query(sqlx::AssertSqlSafe(restored))
+            .await
+            .is_ok()
+        {
+            let _ = sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
+                .execute(&mut *writer)
+                .await;
+        }
+        let _ = sqlx::query(sqlx::AssertSqlSafe(restored_timeout))
             .execute(&mut *writer)
             .await;
     }
